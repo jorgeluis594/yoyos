@@ -22,11 +22,11 @@ Every change of a variant's stock in the main warehouse writes, in the same SQL 
 | --- | --- |
 | Owner | `products`, which already owns `Warehouse` and `WarehouseStock`. No separate inventory feature. |
 | Single writer | `apps/core/src/features/products/infrastructure/stock-movements.ts` is the only code that writes `WarehouseStock` or `StockMovement`. Every write and its movements are one SQL statement, so a stock change without its movement cannot commit. A static test fails if any other non-test source writes either table. |
-| Immutability | The app role gets `SELECT, INSERT` on `StockMovement` and `StockAdjustment`, never `UPDATE`. Movements are removed only by the cascade of a deleted variant. |
+| Immutability | The app role gets `SELECT, INSERT` on `StockMovement` and `StockAdjustment`, never `UPDATE` or `DELETE`. `apps/core/scripts/provision-role.sql`, which re-grants full DML on every public table after each migrate (deploy, `compose.yaml`, `run-tests.sh`, `run-evals.sh`), carries these two tables as an insert-only exception, like the read-only `Courier` and `DeliveryAgency`; the migration also revokes what the default privileges grant at creation. Movements are removed only by the cascade of a deleted variant. |
 | Movement kinds | `sale`, `cancellation`, `order_edit`, `adjustment`, `count_edit`, `initial_stock`, a `CHECK` on the column. |
 | Sale origin and user | Not stored. Read from the order at list time through an orders capability: `catalog`/`whatsapp` show «Cliente», `manual` shows the order's seller. Reason: the order already holds both and never changes its source. |
-| Who moved it | `StockMovement.userId`, required for `adjustment`, `count_edit`, `cancellation`, `order_edit`; null for `sale` and for the deployment load. `OrderCancelled` and `OrderEdited` gain `userId`; `ProductAccess` gains `userId`; the assistant passes `AssistantAccess.userId`. |
-| Order reference | `StockMovement.orderId` without a foreign key. Reason: the expired catalog orders job deletes orders and must never be blocked by a movement; a missing order shows no link. |
+| Who moved it | `StockMovement.userId`, required for `adjustment`, `count_edit`, `cancellation`, `order_edit`; null for `sale` and for the deployment load. `OrderCancelled` and `OrderEdited` gain `userId`. `ProductAccess` becomes `{ companyId, userId }` (one type: every current user of it is a seller write); the adjustment, reads and searches take it too; the assistant passes `AssistantAccess.userId`. |
+| Order reference | `StockMovement.orderId` without a foreign key. Reason: the reference is only for display and `Order` belongs to orders (its key includes `createdAt`); deleting an order (for example the expired catalog orders job) stays independent of movements, and a missing order shows no link. |
 | Warehouse on the movement | `StockMovement.warehouseId` (always the main warehouse today). Reason: the movement describes one `WarehouseStock` row; future warehouses only add rows. Never shown. |
 | Ordering | `position BIGINT GENERATED ALWAYS AS IDENTITY`, list sorted by `position DESC`. Reason: movements of one transaction share the moment, and row locks make `position` follow the real order per variant. `createdAt` defaults to `clock_timestamp()` and is only displayed. |
 | Adjustment idempotency | The client generates the adjustment UUID when the form opens. `INSERT … ON CONFLICT DO NOTHING` decides; a repeat answers `409 ADJUSTMENT_ALREADY_RECORDED`, which the clients show as «Este ajuste ya estaba guardado.». No other idempotency state. |
@@ -53,7 +53,9 @@ Every change of a variant's stock in the main warehouse writes, in the same SQL 
 | Ship / deliver deduction | `orders/application/fulfill-order.ts` | `deductStockBulk` with the order's lines. |
 | Cancellation restore | `products/application/restore-cancelled-order-stock.ts`, wired in `src/composition/event-handlers.ts` | pg-boss job on `order_cancelled` (`{ orderId, companyId }`, strict parser in `orders/infrastructure/event-payloads.ts`); restores per line and publishes `product_stock_increased`. |
 | `OrderEdited` | `orders/application/events.ts`, published by `apply-items-edit.ts#settleEditStock` from `edit-order.ts` and `confirm-order-review.ts` | `{ companyId, orderId, returns? }`; no user. |
-| `ProductAccess` | `products/application/repository.ts` | `{ companyId }` only. |
+| `ProductAccess` | `products/application/repository.ts` | `{ companyId }` only; used by 12 application files, all seller writes. |
+| App role grants | `apps/core/scripts/provision-role.sql` | Runs after every migrate; grants `SELECT, INSERT, UPDATE, DELETE` on every public table except `_prisma_migrations` and the read-only `Courier`, `DeliveryAgency`; default privileges give full DML at creation. |
+| Test reset and fixtures | `products/infrastructure/product-seed.ts` (`warehouseStock.deleteMany({})`, `setTestStock`), `product-search-fixtures.ts` (`warehouseStock.createMany`) | Write `WarehouseStock` directly; run as the app role. |
 | `AssistantAccess` | `assistants/application/resolve-assistant-access.ts` | Carries `userId`. |
 | Order source | `orders/domain/order-state-machine.ts#orderSource` | Derived from `fromCatalog` and `chatId`. |
 | Producer transaction limits | `orders/composition.ts#producerTransaction` | 2000 ms lock, 3000 ms statement, 5000 ms transaction. |
@@ -84,7 +86,6 @@ export type RecordStockAdjustmentInput = Readonly<{
   lines: readonly [AdjustmentLine, ...AdjustmentLine[]];   // distinct variants, at most stockAdjustmentLimits.lines
   note: AdjustmentNote | null;
 }>;
-export type StockAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 export type RecordStockAdjustmentError =
   | Readonly<{ code: "ADJUSTMENT_ALREADY_RECORDED"; message: string }>
   | Readonly<{ code: "VARIANT_NOT_FOUND"; variantIds: readonly VariantId[]; message: string }>
@@ -102,7 +103,7 @@ export type RecordStockAdjustmentDependencies = Readonly<{
   publishStockIncreased: (event: ProductStockIncreased) => Promise<Result<ServeOutcome | null, RecordStockAdjustmentError>>;
   clock: () => Date;
 }>;
-export async function recordStockAdjustment(input: RecordStockAdjustmentInput, access: StockAccess, deps: RecordStockAdjustmentDependencies):
+export async function recordStockAdjustment(input: RecordStockAdjustmentInput, access: ProductAccess, deps: RecordStockAdjustmentDependencies):
   Promise<Result<RecordedAdjustment, RecordStockAdjustmentError>>;
 ```
 
@@ -120,7 +121,7 @@ Flow:
 ### 5.2 `listStockMovements` (new, `products/application/list-stock-movements.ts`)
 
 - `input`: `{ variantId: VariantId | null; kind: StockMovementKind | null; page: PositiveInteger }` (presentation parses; the use case applies `stockMovementPageSize`).
-- `access`: `{ companyId }`.
+- `access`: `ProductAccess`.
 - `deps`: `readMovementPage(criteria, companyId) → Result<{ rows: readonly StoredMovementRow[]; total: number; variant: MovementVariant | null }, ListStockMovementsError>` (one read snapshot; rows with product name, option values in option order, variant status, product hidden); `findOrderReferences(orderIds) → Result<ReadonlyMap<OrderId, OrderReference>, …>` (orders capability: `number`, `source`, `sellerId`); `findUserNames(userIds) → Result<ReadonlyMap<UserId, string>, …>` (users capability).
 - Output: `{ items: readonly StockMovementView[]; page; pageSize; total; variant }`, where each item resolves `actor: { kind: "user"; userId; name } | { kind: "customer" } | { kind: "none" }` and `order: { id; number } | null` by the rule of §6.
 - Errors: `PERSISTENCE_UNAVAILABLE`, `INVALID_STORED_DATA`. A failed order or user lookup fails the whole read (never a row without its user).
@@ -128,17 +129,17 @@ Flow:
 ### 5.3 `searchStockVariants` (new, `products/application/search-stock-variants.ts`)
 
 - `input`: `{ search: SearchText }` (1–100 characters after trim).
-- `access`: `{ companyId }`.
+- `access`: `ProductAccess`.
 - `deps`: `searchVariantsWithStock(search, limit) → Result<readonly StockSearchProduct[], …>`: products whose name or a variant's SKU matches (existing trigram indexes), any product and variant status, ordered by name, at most 20 products, each with all its variants in saved order, their option values, SKU, status and main-warehouse stock.
 - Output: the products. Errors: `PERSISTENCE_UNAVAILABLE`, `INVALID_STORED_DATA`.
 
 ### 5.4 `setVariantStock` (modified)
 
-Signature gains the actor: `setVariantStock(input, access: StockAccess, deps)`. `writeStock` is replaced by `setStockCounts(counts, actor)` of the movement module, which locks, computes `new − current` per variant, writes the counts and inserts `count_edit` movements for non-zero differences in one statement. Behavior otherwise unchanged (publishes nothing).
+Its `ProductAccess` now carries `userId`, which becomes the movement's user. `writeStock` is replaced by `setStockCounts(counts, actor)` of the movement module, which locks, computes `new − current` per variant, writes the counts and inserts `count_edit` movements for non-zero differences in one statement. Behavior otherwise unchanged (publishes nothing).
 
 ### 5.5 Product creation, structure save, variant deletion (modified)
 
-- `createProduct`, `createForAssistant`, `saveProduct` receive `StockAccess`; `insertProduct` and `applyStructureChange` insert stock rows through `insertStockRows(rows, actor)`, which records `initial_stock` for `quantity > 0`.
+- `createProduct`, `createForAssistant`, `saveProduct` read `userId` from their `ProductAccess`; `insertProduct` and `applyStructureChange` insert stock rows through `insertStockRows(rows, actor)`, which records `initial_stock` for `quantity > 0`.
 - `applyStructureChange` and `applyVariantDeletion` delete stock rows through `deleteEmptyStockRows(variantIds)`; a row with stock answers the existing `VARIANT_HAS_STOCK`.
 
 ### 5.6 Order stock paths (modified, behavior unchanged)
@@ -255,7 +256,10 @@ Constraints (SQL, named by concept):
 - `StockMovement_user_check`: `kind = 'sale' AND "userId" IS NULL OR kind IN ('adjustment','count_edit','cancellation','order_edit') AND "userId" IS NOT NULL OR kind = 'initial_stock'`.
 - `StockAdjustment_note_check`: `note IS NULL OR length(note) BETWEEN 1 AND 500`.
 
-Isolation and grants: both tables `ENABLE` and `FORCE ROW LEVEL SECURITY` with the company policy on `current_setting('app.company_id')`; the app role gets `SELECT, INSERT` on both and `USAGE` on the identity sequence; no `UPDATE`, no `DELETE` (the variant cascade runs as a referential action). Composite foreign keys include `companyId`.
+Isolation and grants: both tables `ENABLE` and `FORCE ROW LEVEL SECURITY` with the company policy on `current_setting('app.company_id')`; composite foreign keys include `companyId`. The app role ends with `SELECT, INSERT` on both, no `UPDATE`, no `DELETE` (the variant cascade runs as a referential action with the owner's rights):
+- The migration runs `REVOKE ALL ON "StockMovement", "StockAdjustment" FROM core_app` and `GRANT SELECT, INSERT` on both, because `ALTER DEFAULT PRIVILEGES` in `provision-role.sql` grants full DML when the tables are created.
+- `apps/core/scripts/provision-role.sql` adds both tables to the exclusion list of the full-DML grant and grants them `SELECT, INSERT` in their own statement, next to the `Courier`/`DeliveryAgency` read-only grant, with a comment: movements and adjustments are immutable. Without this, the next deploy or test run re-grants `UPDATE, DELETE`.
+- Test resets delete `StockMovement` and `StockAdjustment` through `systemPrisma` (the migration connection), never as the app role.
 
 Backfill in the same migration, failing closed unless the migration role bypasses RLS (same guard as `add_main_warehouse`): one `INSERT INTO "StockMovement" (id, "companyId", "warehouseId", "variantId", kind, quantity, "resultingStock", "createdAt") SELECT gen_random_uuid(), s."companyId", s."warehouseId", s."variantId", 'initial_stock', s.quantity, s.quantity, now() FROM "WarehouseStock" s JOIN "Warehouse" w ON … AND w."isMain" WHERE s.quantity > 0`, then a check that for every main-warehouse row the sum of movements equals `quantity` (raise otherwise). Tables are new and small; no concurrent index build is needed.
 
@@ -397,12 +401,12 @@ Lock order stays the same everywhere: order row, then stock rows by `variantId`.
 
 `apps/core/src/features/products/`:
 - `domain/stock-movement.ts` (cause union, `NonZeroInteger`), `domain/stock-adjustment.ts` (`planAdjustmentMovements`, parsers).
-- `application/record-stock-adjustment.ts`, `list-stock-movements.ts`, `search-stock-variants.ts`; modified `set-variant-stock.ts`, `restore-cancelled-order-stock.ts`, `repository.ts` (`ProductAccess` → `StockAccess` for writes), `create.ts`, `save-product.ts`, `update-variant.ts`, `create-for-assistant.ts`, `edit-variant-for-assistant.ts`.
-- `infrastructure/stock-movements.ts` (single writer), `stock-adjustment-repository.ts`, `stock-movement-read.ts`, `stock-variant-search.ts`; modified `order-stock.ts`, `stock-repository.ts` (removed: its function moves into the writer), `repository.ts`, `variant-repository.ts`, `product-seed.ts`.
+- `application/record-stock-adjustment.ts`, `list-stock-movements.ts`, `search-stock-variants.ts`; modified `set-variant-stock.ts`, `restore-cancelled-order-stock.ts`, `repository.ts` (`ProductAccess` gains `userId`), `create.ts`, `save-product.ts`, `update-variant.ts`, `create-for-assistant.ts`, `edit-variant-for-assistant.ts`.
+- `infrastructure/stock-movements.ts` (single writer), `stock-adjustment-repository.ts`, `stock-movement-read.ts`, `stock-variant-search.ts`; modified `order-stock.ts`, `stock-repository.ts` (removed: its function moves into the writer), `repository.ts`, `variant-repository.ts`, `product-seed.ts` (stock through the writer; reset of the two new tables through `systemPrisma`), `product-search-fixtures.ts` (stock through the writer).
 - `presentation/stock-api-routes.ts`, `stock-texts.ts` (web texts), web components `stock-movements-table.tsx`, `stock-adjustment-form.tsx`, `stock-adjustment-model.ts`, `stock-variant-combobox.tsx`, `stock-client.ts`.
 - `product-editing.ts`, `product-variant-actions.ts`, `product-assistant-*.ts`: pass the user.
 
-`apps/core/src/features/orders/`: `application/events.ts`, `cancel-order.ts`, `apply-items-edit.ts`, `deduct-due-stock.ts`, `fulfill-order.ts`, `infrastructure/event-payloads.ts`, `infrastructure/order-references.ts` (new), `composition.ts`.
+`apps/core/src/features/orders/`: `domain/stock-deduction.ts` (`StockLine` gains `orderId`), `application/events.ts`, `cancel-order.ts`, `apply-items-edit.ts`, `deduct-due-stock.ts`, `fulfill-order.ts`, `update-order-shipping.ts` (reuses the fulfillment `deductStockBulk` type), `infrastructure/event-payloads.ts`, `infrastructure/order-references.ts` (new), `composition.ts`.
 
 `apps/core/src/features/users/`: `infrastructure/user-repository.ts` (`findUserNames`), `composition.ts`.
 
@@ -411,6 +415,8 @@ Lock order stays the same everywhere: order row, then stock rows by `variantId`.
 `apps/core/app/`: `routes/stock-movements.tsx`, `routes/stock-adjustment-new.tsx`, `routes.ts` (public and localized entries before `products/:productId`), `routes/product-list.tsx`, `locales.ts`; `src/features/products/presentation/price-stock-card.tsx` and `variant-panel.tsx` (**Ver movimientos**). `src/app.ts` mounts `/api/stock` with `no-store`.
 
 `shared/`: `contracts/stock.ts`, `stock-adjustment.ts` (+ `.test.mjs`).
+
+`apps/core/scripts/provision-role.sql`: insert-only grants for `StockMovement` and `StockAdjustment` (§7).
 
 ## 13. Observability
 
@@ -444,6 +450,7 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 - `test("answers already recorded when the adjustment id exists and writes nothing")`
 - `test("writes nothing when a line is short")`
 - `test("keeps the adjustment when serving waiting orders fails contained")`
+- `test("a transaction-ending failure while serving returns the failure and nothing is kept")`
 
 `products/application/list-stock-movements.test.ts`
 - `test("shows the order seller on a sale of a manual order and the customer on catalog and WhatsApp sales")`
@@ -476,7 +483,8 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 - `test("inserting stock rows records initial stock only above zero")`
 - `test("deleting a stock row with units is refused")`
 - `test("another company's variant is neither moved nor listed")`
-- `test("the app role cannot update a movement or an adjustment")`
+- `test("the app role cannot update or delete a movement or an adjustment after provision-role.sql has run")`
+- `test("the app role can still insert movements and adjustments after provision-role.sql has run")`
 
 `products/infrastructure/stock-movement-migration.integration.test.ts`
 - `test("the migration gives every main-warehouse row with stock one initial stock movement without user")`
@@ -487,6 +495,7 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 - `test("an adjustment of −5 on stock 3 and +2 answers 422 with the short line and changes nothing")`
 - `test("resending the same adjustment id answers 409 and stock changes once")`
 - `test("two concurrent sends of the same adjustment change stock once")`
+- `test("a transaction-ending failure while serving answers 503 and saves neither the adjustment nor its stock")`
 - `test("an adjustment of +5 serves the waiting order in the same transaction and lists its sale after the adjustment")`
 - `test("a variant of another company answers 422 variant not found")`
 - `test("filtering by sale lists catalog, WhatsApp and manual sales and nothing else")`
@@ -499,7 +508,7 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 - `test("editing a deducted order from 3 to 1 records an order edit of +2")`
 - `test("units an edit left pending and deducted later by recovery are sales")`
 - `test("shipping an undeducted order records its sale")`
-- `test("after sales, cancellations, edits, adjustments and count edits every variant's movements sum to its stock")`
+- `test("after sales, cancellations, edits, count edits and adjustment movements every variant's movements sum to its stock")` (adjustment movements written through the writer with a seeded adjustment row)
 
 `products/infrastructure/create-product.integration.test.ts` (extended)
 - `test("creating a product with stocks 5 and 0 records one initial stock movement")`
@@ -515,6 +524,9 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 - `test("a rejected adjustment marks the short row with «Quedan 3» and keeps every value")`
 - `test("offline before sending keeps the form editable")`
 - `test("a late response of an earlier attempt does not change the screen")`
+- `test("Cancelar with rows added asks «¿Descartar ajuste?» and Seguir editando keeps rows and quantities")`
+- `test("Cancelar while in doubt asks with the «Puede que ya se haya guardado» message")`
+- `test("a new form after discarding gets a new adjustment id")`
 - `test("tapping a WhatsApp sale opens the sheet with «Cliente» and Ver pedido")`
 - `test("a failed next page keeps the loaded rows and shows Reintentar at the foot")`
 - `test("Ver movimientos opens the history filtered by the variant and Nuevo ajuste adds it")`
@@ -526,6 +538,11 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 - `test("Guardar ajuste stays disabled until a row is added")`
 - `test("the variant combobox marks variants already in the adjustment")`
 - `test("leaving with rows asks «¿Descartar ajuste?»")`
+- `test("a lost response locks the form with the alert and Reintentar, which stays after the toast closes")`
+- `test("Reintentar after in doubt resends the same id and body")`
+- `test("a 409 on Reintentar shows «Este ajuste ya estaba guardado.» and opens the history without filters")`
+- `test("a late response of an earlier attempt does not change the form")`
+- `test("offline before sending keeps the form editable and resends what is on screen")`
 - `test("the history keeps filters in the address and Quitar filtros clears them")`
 
 ### Web E2E (happy path)
@@ -541,7 +558,8 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 
 ## 15. Limits and checks during implementation
 
-- Verify that the `ON DELETE CASCADE` from `ProductVariant` to `StockMovement` runs under forced RLS and the app role without `DELETE` on `StockMovement` (referential actions run as the table owner); if not, grant `DELETE` and keep the static test as the guard.
+- Verify whether `INSERT` into a table with a `GENERATED ALWAYS AS IDENTITY` column needs `USAGE` on its sequence for `core_app`; if it does, `provision-role.sql` grants it for that sequence only.
+- Verify that the `ON DELETE CASCADE` from `ProductVariant` to `StockMovement` runs under forced RLS and the app role without `DELETE` on `StockMovement` (referential actions run as the table owner); if not, grant `DELETE` on `StockMovement` only, in both the migration and `provision-role.sql`, and keep the static test as the guard.
 - Verify that `GENERATED ALWAYS AS IDENTITY` on `position` survives `prisma migrate diff` (Prisma models it as `autoincrement()`); adjust by hand in the migration if Prisma emits `SERIAL`.
 - Measure the serving statement with one line per order (100 candidates) against the 500 ms budget; it adds rows to the `VALUES` list, not statements.
 - `order_cancelled` jobs queued before the deploy fail their strict parse; with no businesses in production this is accepted.
@@ -554,92 +572,254 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 
 ```text
 Wave 1: T1
-Wave 2: T2, T4   (in parallel, after T1)
-Wave 3: T3       (after T2)
+Wave 2: T2, T3, T5   (in parallel, after T1)
+Wave 3: T4           (after T3)
 ```
 
-4 tasks, and why not fewer: T1 changes every existing stock write and the schema, which T2 (new use cases on the same writer) and T4 (mobile, on the shared contract) both need, so it unblocks two parallel tasks; T2 plus the web pages would exceed 1,500 lines, and the web pages cannot start before T2's use cases exist; mobile is a different application that runs beside T2 only on the contract.
+5 tasks, and why not fewer:
+- T1 plus the rewiring of every existing writer was estimated at about 2,100 lines (migration and backfill, the writer and its integration suite, the contract and form rules, the user plumbing, the rewiring of orders and products and their extended suites), above the 1,500-line limit. So it is split by flow:
+  - T1 is the foundation: schema, writer, user plumbing and the contract.
+  - T2 makes the existing paths record movements.
+- T1 frees three parallel tasks:
+  - T2, the existing writes.
+  - T3, the core API, which only needs the tables, the writer and `ProductAccess.userId`.
+  - T5, mobile, which only needs the contract and runs on a fake transport.
+- T2 and T3 both touch `products/application` and `products/infrastructure`, but each is about 1,000 lines and they gain from running in parallel.
+- T3 plus the web pages would exceed 1,500 lines, and the web pages cannot start before T3's use cases exist.
+- Mobile is a different application.
 
-### T1. Every stock change records a movement
+Shared files touched by more than one task:
+- `orders/composition.ts` (T2 rewiring, T3 one export).
+- `products/infrastructure/stock-writes.test.ts` (T1 creates it, T2 empties its allowlist).
+- `shared/contracts/stock.ts` (T1 creates it; any later change is reported to the coordinator).
 
-**Scope:** migration `add_stock_movements` (tables, checks, RLS, grants, backfill); `stock-movements.ts` as the single writer; `order-stock.ts` capabilities delegating to it; one line per order in `serveWaitingOrders`; `orderId` on deduction lines; `userId` on `order_cancelled` and `order_edited`; `StockAccess` with `userId` through product creation, structure save, count edits (web, mobile API, assistant); guarded stock row deletion; test seeds through the writer; static writer test; `shared/contracts/stock.ts` and `shared/stock-adjustment.ts`.
-**Out of scope:** the adjustment use case, the history read and search, routes, any screen.
+### T1. Movement foundation: schema, single writer, user on product access and contract
+
+**Scope:**
+- Migration `add_stock_movements`: tables, checks, RLS, revoke and insert-only grants, backfill with sum check.
+- `provision-role.sql` insert-only exception.
+- `products/domain/stock-movement.ts`.
+- `stock-movements.ts` with `applyStockMovements`, `setStockCounts`, `insertStockRows` and `deleteEmptyStockRows`, and its integration suite.
+- `ProductAccess` becomes `{ companyId, userId }`, and every place that builds it passes the session or assistant user: product API routes, web product actions, `product-editing.ts`, `product-variant-actions.ts`, `product-assistant-*.ts`, `src/composition/assistant-*-capabilities.ts`.
+- The static writer test, with an allowlist that names today's legacy writers (`order-stock.ts`, `stock-repository.ts`, `repository.ts`, `variant-repository.ts`, `product-search-fixtures.ts`, `product-seed.ts`).
+- `shared/contracts/stock.ts` and `shared/stock-adjustment.ts`.
+
+**Out of scope:**
+- Rewiring the existing writers to the writer (T2).
+- The adjustment use case, reads, routes and screens.
+
 **Acceptance criteria:**
-1. A catalog order of 2 «M / Azul», a WhatsApp order of 1 and a manual order of 3 are paid: three `sale` movements −2, −1, −3 with their `orderId`; cancelling each records `cancellation` +2, +1, +3 with the cancelling user.
-2. A deducted order with 3 «M / Azul» edited to 1 records `order_edit` +2 with the editing user.
-3. Saving 12 in the stock field of a variant at 10 records `count_edit` +2 with resulting stock 12; saving 12 again records nothing; a waiting order is still served by recovery.
-4. Creating a product with 5 and 0 records one `initial_stock` +5 · 5.
-5. After the migration, a variant at 7 has one `initial_stock` +7 · 7 without user; one at 0 has none.
-6. For every variant, movements sum to stock after a mixed integration scenario.
-7. The static test fails when a non-test source outside the writer contains a write to `WarehouseStock` or `StockMovement`.
-8. Deleting a variant whose stock became 5 concurrently answers `VARIANT_HAS_STOCK`.
-**Tests:** §14 unit `deduct-due-stock`, `set-variant-stock`, `stock-writes`, `shared/stock-adjustment`; integration `stock-movements`, `stock-movement-migration`, extended `stock-deduction`, `create-product`, `assistant-edit-variant-capabilities`.
-**Files:** modifies `apps/core/prisma/schema.prisma`, `products/infrastructure/{order-stock,stock-repository,repository,variant-repository,product-seed}.ts`, `products/application/{repository,set-variant-stock,restore-cancelled-order-stock,create,save-product,update-variant,create-for-assistant,edit-variant-for-assistant}.ts`, `products/{product-editing,product-variant-actions,product-assistant-create,product-assistant-edit,product-assistant-variant}.ts`, products API routes and web product actions that build access, `orders/application/{events,cancel-order,apply-items-edit,deduct-due-stock,fulfill-order}.ts`, `orders/infrastructure/event-payloads.ts`, `orders/composition.ts`, `src/composition/{event-handlers,assistant-*-capabilities}.ts`; creates `prisma/migrations/<timestamp>_add_stock_movements/migration.sql`, `products/domain/stock-movement.ts`, `products/infrastructure/stock-movements.ts` (+ integration test), `products/infrastructure/stock-writes.test.ts`, `shared/contracts/stock.ts`, `shared/stock-adjustment.ts` (+ test); pattern to follow: `products/infrastructure/order-stock.ts#deductStockBulk` and migration `20261219060000_move_stock_to_main_warehouse`.
+1. After `migrate` and `provision-role.sql`, the app role can insert into `StockMovement` and `StockAdjustment` and cannot update or delete either.
+2. After the migration, a variant at 7 has one `initial_stock` +7 · 7 without user, and one at 0 has none. The migration fails closed without RLS bypass.
+3. `applyStockMovements` with −2 and −1 on the same variant at 5 writes resulting stocks 3 and 2. A line short by one writes nothing.
+4. `setStockCounts` from 10 to 12 records `count_edit` +2 · 12, and 12 to 12 records nothing.
+5. `insertStockRows` with 5 and 0 records one `initial_stock` +5 · 5.
+6. `deleteEmptyStockRows` on a row with 5 deletes nothing.
+7. Product routes and the assistant still answer as before, with `userId` reaching `ProductAccess`.
+8. The static test fails when a source outside the writer and the allowlist writes `WarehouseStock` or `StockMovement`.
+
+**Tests:** from §14:
+- Unit: `stock-writes`, `shared/stock-adjustment`.
+- Integration: `stock-movements` (all titles, including the two `provision-role.sql` titles), `stock-movement-migration`.
+
+**Files:**
+- Modifies `apps/core/prisma/schema.prisma` and `apps/core/scripts/provision-role.sql`.
+- Modifies `products/application/repository.ts` and the callers that build `ProductAccess`: `products/{product-editing,product-variant-actions,product-assistant-create,product-assistant-edit,product-assistant-variant}.ts`, `products/presentation/{api-routes,variant-api-routes}.ts`, the web product route actions, and `src/composition/assistant-*-capabilities.ts`.
+- Creates `prisma/migrations/<timestamp>_add_stock_movements/migration.sql`, `products/domain/stock-movement.ts`, `products/infrastructure/stock-movements.ts` (+ integration test), `products/infrastructure/stock-movement-migration.integration.test.ts`, `products/infrastructure/stock-writes.test.ts`, `shared/contracts/stock.ts` and `shared/stock-adjustment.ts` (+ test).
+- Patterns to follow: `products/infrastructure/order-stock.ts#deductStockBulk`, migration `20261219060000_move_stock_to_main_warehouse`, and the `Courier` grant in `provision-role.sql`.
+
 **Implementation notes:**
-- `applyStockMovements` and `deleteEmptyStockRows` take their row locks in `variantId` order inside the statement (a `SELECT … ORDER BY "variantId" FOR UPDATE` step before the `UPDATE`/`DELETE`) when the caller has not locked them already (cancellation restore, structure save); a bare `UPDATE … FROM (VALUES …)` locks in join order and can deadlock (40P01) against an adjustment or a sale that locks the same variants in `variantId` order.
-- The cancellation restore writes all its lines in one `applyStockMovements` call, replacing today's one `restoreProductStock` statement per line.
-- `insertStockRows` inserts the stock rows and their `initial_stock` movements in one statement for the whole product, not per variant; movement `id` comes from `gen_random_uuid()` in SQL and the statement `RETURNING`s only what the caller maps, with no re-read.
-**Review:** own — stock, locks and the serving transaction, a migration that loads data, RLS and grants, and the new web–mobile contract.
+- `applyStockMovements` and `deleteEmptyStockRows` take their row locks in `variantId` order inside the statement when the caller has not locked them already (cancellation restore, structure save): a `SELECT … ORDER BY "variantId" FOR UPDATE` step before the `UPDATE` or `DELETE`. A bare `UPDATE … FROM (VALUES …)` locks in join order and can deadlock (40P01) against an adjustment or a sale that locks the same variants in `variantId` order.
+- `insertStockRows` inserts the stock rows and their `initial_stock` movements in one statement for the whole product, not per variant. Movement `id` comes from `gen_random_uuid()` in SQL, and the statement `RETURNING`s only what the caller maps, with no re-read.
+- Push after each stable point: the migration with grants, the writer with its suite, the access plumbing.
+
+**Review:** own. It touches stock, locks, a migration that loads data, RLS and role grants, and the new web–mobile contract.
+
 **Depends on:** nothing.
 
-### T2. Record adjustments and read the history (core API)
+### T2. Every existing stock change records a movement
 
-**Scope:** `planAdjustmentMovements`; `recordStockAdjustment`, `listStockMovements`, `searchStockVariants`; their repositories; `findOrderReferences` (orders) and `findUserNames` (users); `src/composition/stock-movements.ts`; `stock-api-routes.ts` mounted at `/api/stock`; logs of §13.
-**Out of scope:** web pages and mobile screens; any change to order deduction rules.
+**Scope:**
+- Rewire every existing stock write through the T1 writer:
+  - `order-stock.ts` capabilities delegate to it.
+  - `orderId` on deduction lines (`StockLine`).
+  - One line per order in `serveWaitingOrders`.
+  - `order_edit` with the editing user in `adjustDeductedOrder`.
+  - `sale` in `fulfill-order.ts`.
+  - `cancellation` with the payload user in `restoreCancelledOrderStock`, in one call.
+  - `userId` on `order_cancelled` (strict parser) and `order_edited`.
+  - `setVariantStock` through `setStockCounts`.
+  - Creation and structure save through `insertStockRows`.
+  - Variant deletion through `deleteEmptyStockRows`.
+- Test seeds and fixtures through the writer; the reset of the new tables through `systemPrisma`.
+- Empty the static test allowlist.
+
+**Out of scope:**
+- The adjustment use case, reads, routes and screens.
+- Any change to deduction rules.
+
 **Acceptance criteria:**
-1. «M / Azul» 8 and «L / Azul» 3: `POST` +12 and +6 with note answers `201`; stock 20 and 9; `GET /api/stock/movements` shows two `adjustment` rows on top with the note and the user's name.
-2. «M / Azul» 3, «L / Azul» 9: −5 and +2 answers `422 INSUFFICIENT_STOCK` with `available: 3` for «M / Azul»; neither stock changes.
-3. Order #1010 waits for 2 «M / Azul» at stock 0: +5 answers `201`, the order is deducted, and the history lists `sale −2 · 3 · #1010` above `adjustment +5 · 5`.
-4. The same body sent twice answers `201` then `409 ADJUSTMENT_ALREADY_RECORDED`; stock changes once (also when both are concurrent).
-5. `kind=sale` lists catalog, WhatsApp and manual sales with `actor` customer, customer and the seller.
-6. A user of another company gets `422 VARIANT_NOT_FOUND` and an empty history for that variant.
-7. The search for «polo» returns inactive variants and hidden products with their stock.
-**Tests:** §14 unit `stock-adjustment`, `record-stock-adjustment`, `list-stock-movements`; integration `stock-api-routes`.
-**Files:** creates `products/domain/stock-adjustment.ts`, `products/application/{record-stock-adjustment,list-stock-movements,search-stock-variants}.ts` (+ tests), `products/infrastructure/{stock-adjustment-repository,stock-movement-read,stock-variant-search}.ts`, `products/presentation/stock-api-routes.ts` (+ integration test), `orders/infrastructure/order-references.ts`, `src/composition/stock-movements.ts`; modifies `orders/composition.ts`, `users/infrastructure/user-repository.ts`, `users/composition.ts`, `src/app.ts`; pattern to follow: `products/application/restore-cancelled-order-stock.ts` (in-transaction publish) and `products/presentation/variant-api-routes.ts`.
+1. A catalog order of 2 «M / Azul», a WhatsApp order of 1 and a manual order of 3 are paid: three `sale` movements −2, −1, −3 with their `orderId`. Cancelling each records `cancellation` +2, +1, +3 with the cancelling user.
+2. A deducted order with 3 «M / Azul» edited to 1 records `order_edit` +2 with the editing user.
+3. Two waiting orders of 2 and 1 «M / Azul» served by one restock record two `sale` movements.
+4. Saving 12 in the stock field of a variant at 10 records `count_edit` +2 · 12. A waiting order is still served by recovery.
+5. Creating a product with 5 and 0 records one `initial_stock` +5 · 5. An assistant stock edit records `count_edit` with the connecting user.
+6. Deleting a variant whose stock became 5 concurrently answers `VARIANT_HAS_STOCK`. The deletion conditions are otherwise unchanged.
+7. For every variant, movements sum to stock after a mixed integration scenario.
+8. The static test passes with an empty allowlist.
+
+**Tests:** from §14:
+- Unit: `deduct-due-stock`, `set-variant-stock`.
+- Integration: extended `stock-deduction`, `create-product` and `assistant-edit-variant-capabilities`.
+
+**Files:**
+- Modifies, in `products/infrastructure/`: `order-stock.ts`, `stock-repository.ts` (removed), `repository.ts`, `variant-repository.ts`, `product-seed.ts`, `product-search-fixtures.ts` and `stock-writes.test.ts`.
+- Modifies, in `products/application/`: `set-variant-stock.ts`, `restore-cancelled-order-stock.ts`, `create.ts`, `save-product.ts`, `update-variant.ts`, `create-for-assistant.ts` and `edit-variant-for-assistant.ts`.
+- Modifies `orders/domain/stock-deduction.ts`.
+- Modifies, in `orders/application/`: `events.ts`, `cancel-order.ts`, `apply-items-edit.ts`, `deduct-due-stock.ts`, `fulfill-order.ts` and `update-order-shipping.ts`.
+- Modifies `orders/infrastructure/event-payloads.ts`, `orders/composition.ts` and `src/composition/event-handlers.ts`.
+- Pattern to follow: `orders/application/deduct-due-stock.ts#serveWaitingOrders`.
+
 **Implementation notes:**
-- `readMovementPage` runs a fixed number of queries whatever the page size. One statement for the page (`ORDER BY position DESC LIMIT 20 OFFSET …`) joined to `ProductVariant` and `Product`. One `loadAttributesOfVariants` call for the page's distinct variants. The `count(*)` in the same read snapshot. The indexes `(companyId, variantId, position)` and `(companyId, kind, position)` serve the filters, and the variant index serves both filters together.
-- The composition calls `findOrderReferences` once with the page's distinct `orderId`s, then `findUserNames` once with the distinct movement users plus the sellers of manual orders; never per row.
-- `searchVariantsWithStock` matches product ids by name and by variant SKU as two subqueries joined with `UNION` (an `OR` across `Product` and `ProductVariant` cannot use both trigram indexes). It then applies `ORDER BY name LIMIT 20` and loads those products' variants, main-warehouse stock and option values in batched queries, not per product. It escapes `\`, `%` and `_` as `searchSaleCatalog` does.
-- `lockAdjustedStock` computes the product totals in the same statement as the lock (a join on `ProductVariant.productId` over main-warehouse rows), not with one query per product.
-**Review:** own — stock writes with locks and idempotency, company isolation of a new read, and the contract mobile consumes.
+- The cancellation restore writes all its lines in one `applyStockMovements` call. This replaces today's one `restoreProductStock` statement per line.
+
+**Review:** own. It touches stock deduction and restoration, the serving transaction, and event payloads.
+
 **Depends on:** T1.
 
-### T3. Web: «Movimientos de stock» and «Nuevo ajuste»
+### T3. Record adjustments and read the history (core API)
 
-**Scope:** routes `products/stock-movements` and `products/stock-movements/new` (public and localized); history table with filters in the address, numbered pagination and states; adjustment form with variant combobox, grouped rows, signed quantities, note, validation, toasts, discard confirmation and the locked in-doubt state; entry points in the product list header, «Precio y stock» card and variant panel; Spanish and Portuguese texts in `locales.ts`; E2E.
-**Out of scope:** API or use case changes (reported to the coordinator if needed).
+**Scope:**
+- `planAdjustmentMovements`.
+- The use cases `recordStockAdjustment`, `listStockMovements` and `searchStockVariants`, and their repositories.
+- `findOrderReferences` (orders) and `findUserNames` (users).
+- `src/composition/stock-movements.ts`.
+- `stock-api-routes.ts`, mounted at `/api/stock`.
+- The logs of §13.
+
+**Out of scope:**
+- Web pages and mobile screens.
+- Rewiring existing writers (T2).
+- Silent changes to `shared/contracts/stock.ts`: any change is reported to the coordinator, because T5 builds against it in parallel.
+
 **Acceptance criteria:**
-1. Typing 12 and 6 on «M / Azul» 8 and «L / Azul» 3 shows «8 → 20» and «3 → 9»; saving shows «Ajuste guardado: 2 variantes actualizadas.» and the history without filters with both rows on top.
+1. «M / Azul» 8 and «L / Azul» 3: `POST` +12 and +6 with a note answers `201`. Stock is 20 and 9, and `GET /api/stock/movements` shows two `adjustment` rows on top with the note and the user's name.
+2. «M / Azul» 3 and «L / Azul» 9: −5 and +2 answers `422 INSUFFICIENT_STOCK` with `available: 3` for «M / Azul». Neither stock changes.
+3. Order #1010 waits for 2 «M / Azul» at stock 0: +5 answers `201`, the order is deducted, and the history lists `sale −2 · 3 · #1010` above `adjustment +5 · 5`.
+4. The same body sent twice answers `201` and then `409 ADJUSTMENT_ALREADY_RECORDED`. Stock changes once, also when both sends are concurrent.
+5. A transaction-ending failure while serving answers `503` and saves nothing.
+6. `kind=sale` lists catalog, WhatsApp and manual sales with `actor` «Cliente», «Cliente» and the seller.
+7. A user of another company gets `422 VARIANT_NOT_FOUND` and an empty history for that variant.
+8. The search for «polo» returns inactive variants and hidden products with their stock.
+
+**Tests:** from §14:
+- Unit: `stock-adjustment`, `record-stock-adjustment`, `list-stock-movements`.
+- Integration: `stock-api-routes`.
+
+**Files:**
+- Creates `products/domain/stock-adjustment.ts`.
+- Creates `products/application/{record-stock-adjustment,list-stock-movements,search-stock-variants}.ts` (+ tests).
+- Creates `products/infrastructure/{stock-adjustment-repository,stock-movement-read,stock-variant-search}.ts`.
+- Creates `products/presentation/stock-api-routes.ts` (+ integration test).
+- Creates `orders/infrastructure/order-references.ts` and `src/composition/stock-movements.ts`.
+- Modifies `orders/composition.ts` (one export), `users/infrastructure/user-repository.ts`, `users/composition.ts` and `src/app.ts`.
+- Patterns to follow: `products/application/restore-cancelled-order-stock.ts` (in-transaction publish) and `products/presentation/variant-api-routes.ts`.
+
+**Implementation notes:**
+- `readMovementPage` runs a fixed number of queries whatever the page size:
+  - One statement for the page (`ORDER BY position DESC LIMIT 20 OFFSET …`), joined to `ProductVariant` and `Product`.
+  - One `loadAttributesOfVariants` call for the page's distinct variants.
+  - The `count(*)` in the same read snapshot.
+
+  The indexes `(companyId, variantId, position)` and `(companyId, kind, position)` serve the filters. The variant index also serves both filters together.
+- The composition calls `findOrderReferences` once with the page's distinct `orderId`s. It then calls `findUserNames` once with the distinct movement users plus the sellers of manual orders. Neither is ever called per row.
+- `searchVariantsWithStock` matches product ids by name and by variant SKU as two subqueries joined with `UNION`, because an `OR` across `Product` and `ProductVariant` cannot use both trigram indexes. It then applies `ORDER BY name LIMIT 20`. The variants, main-warehouse stock and option values of those products load in batched queries, not per product. It escapes `\`, `%` and `_` as `searchSaleCatalog` does.
+- `lockAdjustedStock` computes the product totals in the same statement as the lock, with a join on `ProductVariant.productId` over main-warehouse rows, not one query per product.
+
+**Review:** own. It touches stock writes with locks and idempotency, company isolation of a new read, and the contract mobile consumes.
+
+**Depends on:** T1.
+
+### T4. Web: «Movimientos de stock» and «Nuevo ajuste»
+
+**Scope:**
+- Routes `products/stock-movements` and `products/stock-movements/new`, public and localized.
+- The history table: filters in the address, numbered pagination and states.
+- The adjustment form:
+  - Variant combobox, grouped rows, signed quantities and note.
+  - Validation, toasts and the discard confirmation.
+  - The client half of idempotency: an adjustment id made when the form opens and kept on every retry; the locked in-doubt state; late responses of earlier attempts ignored.
+- Entry points in the product list header, the «Precio y stock» card and the variant panel.
+- Spanish and Portuguese texts in `locales.ts`.
+- E2E.
+
+**Out of scope:** API or use case changes. If one is needed, it is reported to the coordinator.
+
+**Acceptance criteria:**
+1. Typing 12 and 6 on «M / Azul» 8 and «L / Azul» 3 shows «8 → 20» and «3 → 9». Saving shows «Ajuste guardado: 2 variantes actualizadas.» and the history without filters, with both rows on top.
 2. A rejected −5 on stock 3 marks the row «Quedan 3», keeps every value and shows the toast naming the variant.
-3. With the response lost, the form locks with the alert and **Reintentar**; retrying shows «Este ajuste ya estaba guardado.».
-4. **Ver movimientos** of «M / Azul» opens the history filtered by it; **Nuevo ajuste** from there opens the form with «M / Azul» added.
-5. Reloading `?kind=sale` keeps the «Ventas» filter; **Quitar filtros** clears it.
-**Tests:** §14 web unit and E2E.
-**Files:** creates `apps/core/app/routes/stock-movements.tsx`, `apps/core/app/routes/stock-adjustment-new.tsx`, `products/presentation/{stock-movements-table,stock-adjustment-form,stock-adjustment-model,stock-variant-combobox,stock-client,stock-texts}.ts(x)` (+ tests), `apps/core/tests/e2e/stock-adjustments.spec.ts`; modifies `apps/core/app/routes.ts`, `apps/core/app/routes/product-list.tsx`, `apps/core/app/locales.ts`, `products/presentation/{price-stock-card,variant-panel}.tsx`; pattern to follow: `apps/core/app/routes/product-categories.tsx` and `product-list.tsx`.
+3. With the response lost, the form locks with the alert and **Reintentar**. Retrying sends the same id and body, and a 409 shows «Este ajuste ya estaba guardado.».
+4. A response of an earlier attempt that arrives late does not change the form.
+5. **Ver movimientos** of «M / Azul» opens the history filtered by it. **Nuevo ajuste** from there opens the form with «M / Azul» added.
+6. Reloading `?kind=sale` keeps the «Ventas» filter. **Quitar filtros** clears it.
+
+**Tests:** from §14: web unit and E2E.
+
+**Files:**
+- Creates `apps/core/app/routes/stock-movements.tsx` and `apps/core/app/routes/stock-adjustment-new.tsx`.
+- Creates `products/presentation/{stock-movements-table,stock-adjustment-form,stock-adjustment-model,stock-variant-combobox,stock-client,stock-texts}.ts(x)` (+ tests).
+- Creates `apps/core/tests/e2e/stock-adjustments.spec.ts`.
+- Modifies `apps/core/app/routes.ts`, `apps/core/app/routes/product-list.tsx`, `apps/core/app/locales.ts` and `products/presentation/{price-stock-card,variant-panel}.tsx`.
+- Patterns to follow: `apps/core/app/routes/product-categories.tsx` and `product-list.tsx`; `orders/presentation/cancellation-client.ts` for a same-origin API call with a timeout.
+
 **Implementation notes:**
-- The variant combobox (form and history filter) debounces the search (about 300 ms, starting at 1 character) and shows only the response to the latest text.
-- The filter label of the history comes from the list response's `variant`; no extra request.
-**Review:** final.
-**Depends on:** T2.
+- The variant combobox, in the form and in the history filter, debounces the search (about 300 ms, starting at 1 character) and shows only the response to the latest text.
+- The filter label of the history comes from the list response's `variant`, with no extra request.
 
-### T4. Mobile: history, adjustment and toast
+**Review:** own. It implements the client half of adjustment idempotency. A new id on retry or re-render, or a late response that updates the screen, adjusts stock twice or misreports it, and the server cannot detect either.
 
-**Scope:** `components/ui/toast.tsx` with its provider; signed `QuantityStepper`; stock API adapter, operations, screens, sheets and routes of §10; entry points in the Productos tab header, product form and variant inline editor; translations.
-**Out of scope:** core changes; offline queueing.
+**Depends on:** T3.
+
+### T5. Mobile: history, adjustment and toast
+
+**Scope:**
+- `components/ui/toast.tsx` with its provider.
+- A signed `QuantityStepper`.
+- The stock API adapter, operations, screens, sheets and routes of §10, including the client half of idempotency: the same id across retries, the in-doubt lock, and late responses ignored.
+- Entry points in the Productos tab header, the product form and the variant inline editor.
+- Translations.
+
+**Out of scope:**
+- Core changes.
+- Offline queueing.
+
 **Acceptance criteria:**
-1. Tapping **−** twice on «M / Azul» 20 reads «−2» and «20 → 18»; saving opens the history with the toast «Ajuste guardado: 1 variante actualizada.».
+1. Tapping **−** twice on «M / Azul» 20 reads «−2» and «20 → 18». Saving opens the history with the toast «Ajuste guardado: 1 variante actualizada.».
 2. A rejected adjustment shows the toast and the row reason, both announced to the screen reader.
-3. A lost response locks the form with the notice and **Reintentar**, still present after the toast closes; retrying resends the same id.
-4. Tapping a «Venta · WhatsApp» row opens the sheet with «Cliente» and **Ver pedido #1001**; going back keeps filters and scroll.
-5. A failed next page keeps the loaded rows and shows «No pudimos cargar más movimientos.» with **Reintentar**.
-**Tests:** §14 mobile.
-**Files:** creates `apps/mobile/src/components/ui/toast.tsx` (+ test, stories), `apps/mobile/src/features/products/{domain/stock-movement,application/stock-operations,infrastructure/stock-api}.ts` (+ tests), `apps/mobile/src/features/products/presentation/{stock-movements-screen,stock-movement-sheet,stock-filter-sheets,stock-adjustment-screen,stock-variant-search-sheet,use-stock-adjustment,stock-translations}.ts(x)` (+ tests), `apps/mobile/src/app/products/stock-movements/{index,new}.tsx`; modifies `apps/mobile/src/app/_layout.tsx`, `apps/mobile/src/components/ui/quantity-stepper.tsx`, `apps/mobile/src/features/products/{composition.ts,presentation/catalog-screen.tsx,presentation/product-top-bar.tsx,presentation/product-form.tsx,presentation/variant-row-editor.tsx,presentation/translations.ts}`; pattern to follow: `apps/mobile/src/features/products/presentation/category-picker-sheet.tsx` and `infrastructure/product-api.ts`.
+3. A lost response locks the form with the notice and **Reintentar**, still present after the toast closes. Retrying resends the same id, and a late response of the first attempt changes nothing.
+4. **Cancelar** with two rows asks «¿Descartar ajuste?», and **Seguir editando** keeps rows and quantities.
+5. Tapping a «Venta · WhatsApp» row opens the sheet with «Cliente» and **Ver pedido #1001**. Going back keeps filters and scroll.
+6. A failed next page keeps the loaded rows and shows «No pudimos cargar más movimientos.» with **Reintentar**.
+
+**Tests:** from §14: mobile. They run on a fake transport validated by the shared schemas, so no server is needed.
+
+**Files:**
+- Creates `apps/mobile/src/components/ui/toast.tsx` (+ test, stories).
+- Creates `apps/mobile/src/features/products/{domain/stock-movement,application/stock-operations,infrastructure/stock-api}.ts` (+ tests).
+- Creates `apps/mobile/src/features/products/presentation/{stock-movements-screen,stock-movement-sheet,stock-filter-sheets,stock-adjustment-screen,stock-variant-search-sheet,use-stock-adjustment,stock-translations}.ts(x)` (+ tests).
+- Creates `apps/mobile/src/app/products/stock-movements/{index,new}.tsx`.
+- Modifies `apps/mobile/src/app/_layout.tsx` and `apps/mobile/src/components/ui/quantity-stepper.tsx`.
+- Modifies, in `apps/mobile/src/features/products/`: `composition.ts`, and in `presentation/`: `catalog-screen.tsx`, `product-top-bar.tsx`, `product-form.tsx`, `variant-row-editor.tsx` and `translations.ts`.
+- Patterns to follow: `apps/mobile/src/features/products/presentation/category-picker-sheet.tsx` and `infrastructure/product-api.ts`.
+
 **Implementation notes:**
-- **Cargar más** pages by number over a list that grows at the top. Appended items are deduplicated by `id`, so a movement recorded between two pages is not shown twice (and `FlatList` keys stay unique). Pull to refresh replaces the list with page 1.
+- **Cargar más** pages by number over a list that grows at the top. Appended items are deduplicated by `id`, so a movement recorded between two pages is not shown twice and `FlatList` keys stay unique. Pull to refresh replaces the list with page 1.
 - The variant search sheet debounces (about 300 ms) and shows only the response to the latest text.
-- The history is one request per page; the filter chip label comes from the response's `variant`.
-**Review:** final.
-**Depends on:** T1 (contract and shared form rules).
+- The history is one request per page. The filter chip label comes from the response's `variant`.
+
+**Review:** own. It implements the client half of adjustment idempotency (same reason as T4).
+
+**Depends on:** T1 (the contract and the shared form rules). The emulator checks run after T3 is merged, in the final verification.
 
 ### Final verification
 
@@ -650,3 +830,18 @@ Wave 3: T3       (after T2)
 ## 17. Open items and questions
 
 No open questions with the founder.
+
+## Questions decided by the review gate
+
+Architecture and performance gate, round 1, 19/12/2026. Answered by the coordinator; the founder confirms them in the final pull request.
+
+1. **Can mobile (T5) run in parallel with the core API (T3)?** Yes. T1 creates `shared/contracts/stock.ts` and `shared/stock-adjustment.ts`, which is all mobile compiles against. The mobile tests run on Jest with the stock API adapter over a fake transport, validated by the shared schemas. The emulator checks belong to the final verification. Any change T3 needs in the contract is reported to the coordinator. Discarded: making T5 wait for T3, which adds a wave for no gain.
+2. **Does the guarded deletion change the deletion rules?** No. `products/domain/variant-rules.ts` and `product-structure.ts` already reject a variant with stock above 0 with `VARIANT_HAS_STOCK`. `DELETE … WHERE quantity = 0` only closes the race between that unlocked check and the delete, with the same code. Discarded: locking the product row in the adjustment, which adds a lock to every adjustment.
+
+Gate corrections applied:
+- `provision-role.sql` carries the insert-only grants (§2, §7, T1).
+- T4 and T5 are `Review: own`, because they implement the client half of idempotency.
+- T1 was split into T1 (foundation) and T2 (existing writes) for size.
+- Missing files were added.
+- `ProductAccess` gains `userId`; no separate `StockAccess`.
+- Test titles were added for web in-doubt, mobile discard and serving failures that end the transaction.
