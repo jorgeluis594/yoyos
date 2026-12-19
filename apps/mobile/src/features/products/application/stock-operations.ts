@@ -1,0 +1,35 @@
+import type { StockAdjustmentRequest } from "@shared/contracts/stock";
+import type { Result } from "@shared/result";
+import type { StockMovementPage, SearchedProduct, MovementKindFilter } from "../domain/stock-movement";
+
+export type StockLoadError = Readonly<{ code: string; message: string }>;
+export type MovementListQuery = Readonly<{ variantId?: string; kind?: MovementKindFilter; page: number }>;
+
+export type AdjustmentRejection = "insufficient_stock" | "variant_not_found" | "invalid_total" | "invalid_input";
+export type RejectedLine = Readonly<{ variantId: string; available?: number }>;
+
+/**
+ * What the adjustment attempt came to. `not_sent` and `rejected` are definite answers (nothing was saved); `in_doubt` is a request that left
+ * the phone and got no usable answer, so it may or may not have been saved and only a retry with the same id settles it.
+ */
+export type AdjustmentOutcome =
+  | Readonly<{ status: "saved"; variants: number }>
+  | Readonly<{ status: "already_saved" }>
+  | Readonly<{ status: "rejected"; reason: AdjustmentRejection; lines: readonly RejectedLine[] }>
+  | Readonly<{ status: "not_sent" }>
+  | Readonly<{ status: "in_doubt" }>;
+
+export type StockApi = Readonly<{
+  listMovements: (query: MovementListQuery) => Promise<Result<StockMovementPage, StockLoadError>>;
+  searchVariants: (search: string, signal?: AbortSignal) => Promise<Result<readonly SearchedProduct[], StockLoadError>>;
+  recordAdjustment: (request: StockAdjustmentRequest) => Promise<AdjustmentOutcome>;
+}>;
+
+export function createStockOperations(api: StockApi) {
+  return {
+    listStockMovements: (query: MovementListQuery) => api.listMovements(query),
+    searchStockVariants: (search: string, signal?: AbortSignal) => api.searchVariants(search.trim(), signal),
+    recordStockAdjustment: (request: StockAdjustmentRequest) => api.recordAdjustment(request),
+  };
+}
+export type StockOperations = ReturnType<typeof createStockOperations>;
