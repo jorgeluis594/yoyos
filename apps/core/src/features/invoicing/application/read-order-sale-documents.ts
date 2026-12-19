@@ -19,19 +19,19 @@ export type SaleDocumentCardRow = Readonly<{
 
 /** The nota de venta of an order as the card reads it: its id and number, never its customer, lines or amounts. */
 export type SalesNoteCardRow = Readonly<{ id: SaleDocumentId; series: Series; number: DocumentNumber }>;
-/** What the one card query finds: the order's latest boleta or factura (with its submission) and its nota de venta. */
+/** What the one card query finds: the order's latest tax document (with its submission) and its sales note. */
 export type OrderDocumentsRead = Readonly<{ taxDocument: SaleDocumentCardRow | null; salesNote: SalesNoteCardRow | null }>;
 
 export type OrderSaleDocumentCard =
   | Readonly<{ kind: "unavailable" }>
-  /** A boleta or factura exists: nothing more can be issued. The nota de venta, when there is one, shows after it. */
+  /** A tax document exists: nothing more can be issued. The sales note, when there is one, shows after it. */
   | Readonly<{ kind: "tax_document"; taxDocument: SaleDocumentCardRow; overdue: boolean; salesNote: SalesNoteCardRow | null }>
-  /** No boleta or factura: one can still be issued when the profile is complete, and a nota de venta when there is none. */
+  /** No tax document: one can still be issued when the profile is complete, and a sales note when there is none. */
   | Readonly<{ kind: "open"; profileComplete: boolean; salesNote: SalesNoteCardRow | null; blocking: IssueBlock | null }>;
 
 export type ReadOrderSaleDocumentsDeps = Readonly<{
   countryOf: (country: string) => InvoicingCountryRules | null;
-  /** One query: the order's latest boleta or factura with its submission, and its nota de venta; filters `"companyId"` explicitly. */
+  /** One query: the order's latest tax document with its submission, and its sales note; filters `"companyId"` explicitly. */
   findOrderDocumentsCard: (orderId: OrderId) => Promise<Result<OrderDocumentsRead, PersistenceUnavailable | InvalidStoredData>>;
   findFiscalProfile: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
   /** `overdue` threshold: a document without a verdict this long after it was requested (INVOICING_OVERDUE_AFTER_SECONDS). */
@@ -67,7 +67,7 @@ export async function readOrderSaleDocuments(input: Readonly<{ order: OrderForSa
   return cardOf(input.order, access, rules, deps, read.data);
 }
 
-/** For the card's refresh. A boleta or factura is read from its own row alone, and it blocks issuing; a card without one reads the order too. */
+/** For the card's refresh. A tax document is read from its own row alone, and it blocks issuing; a card without one reads the order too. */
 export async function readSaleDocumentCard(input: Readonly<{ orderId: OrderId }>, access: SellerAccess, deps: ReadSaleDocumentCardDeps): Promise<Result<OrderSaleDocumentCard, ReadSaleDocumentCardError>> {
   const rules = deps.countryOf(access.country);
   if (!rules) return ok({ kind: "unavailable" });

@@ -20,14 +20,14 @@ export type SalesNote = Readonly<{
   total: Money; snapshot: SalesNoteSnapshot;
 }>;
 export type SalesNoteRefusal = Readonly<{ code: "ORDER_HAS_SALES_NOTE" | "ORDER_HAS_TAX_DOCUMENT" | "ORDER_CANCELLED" | "NOTHING_TO_INVOICE"; message: string }>;
-/** What an order already has: whether any boleta or factura (any state) and the id of its nota de venta. */
+/** What an order already has: whether any tax document (any state) and the id of its sales note. */
 export type OrderDocumentKinds = Readonly<{ taxDocument: boolean; salesNote: SaleDocumentId | null }>;
 /** One read by id: where the document belongs and, only when it is a nota de venta of the order asked for, the note. */
 export type SaleDocumentReplay = Readonly<{ orderId: OrderId; kind: SaleDocumentKind; salesNote: SalesNote | null }>;
 
 const refuse = (code: SalesNoteRefusal["code"], message: string): Result<null, SalesNoteRefusal> => err({ code, message });
 
-/** A nota de venta comes first: an existing note, then an existing boleta or factura, then a cancelled order, then an order with nothing to invoice. */
+/** A sales note comes first: an existing note, then an existing tax document, then a cancelled order, then an order with nothing to invoice. */
 export function canIssueSalesNote(order: OrderForSaleDocument, kinds: OrderDocumentKinds): Result<null, SalesNoteRefusal> {
   if (kinds.salesNote !== null) return refuse("ORDER_HAS_SALES_NOTE", "The order already has a sales note");
   if (kinds.taxDocument) return refuse("ORDER_HAS_TAX_DOCUMENT", "The order already has a tax document");
@@ -46,7 +46,7 @@ export function parseCustomerName(value: unknown): Result<string | null, Readonl
   return ok(name === "" ? null : name);
 }
 
-/** The boleta's lines without base and tax. */
+/** A tax document's lines without base and tax. */
 export const salesNoteLinesOf = (lines: readonly SaleDocumentLine[]): readonly SalesNoteLine[] =>
   lines.map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, total: line.total }));
 

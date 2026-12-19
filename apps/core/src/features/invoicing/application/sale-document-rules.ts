@@ -21,7 +21,7 @@ export function previewOf(order: OrderForSaleDocument, kind: TaxDocumentKind, se
     digest: saleDocumentDigest(kind, lines, totals, sha256Hex) } };
 }
 
-/** What the seller sees before issuing a nota de venta: the boleta's lines without tax, the total and the digest the issue request must send back. */
+/** What the seller sees before issuing a sales note: a tax document's lines without tax, the total and the digest the issue request must send back. */
 export type SalesNotePreview = Readonly<{ series: Series; issueDate: string; lines: readonly SalesNoteLine[]; total: Money; digest: string }>;
 
 export function salesNotePreviewOf(order: OrderForSaleDocument, series: Series, now: Date, rules: InvoicingCountryRules, sha256Hex: (text: string) => string): Result<SalesNotePreview, BuildLinesError> {
