@@ -82,7 +82,7 @@ test("a short line writes neither stock nor movements", async () => {
   await withTenantIsolation(companyId, async () => {
     const [a, b] = (await seedProduct({ variants: [{ attributes: { Talla: "S" }, stock: 5 }, { attributes: { Talla: "M" }, stock: 5 }] })).variantIds as [string, string];
     const result = await apply([sale(a, -2), sale(b, -6)]);
-    expect(result).toEqual({ success: true, data: { kind: "short", variantIds: [b] } });
+    expect(result).toEqual({ success: true, data: { kind: "short", variantIds: [b], stock: new Map([[b, 5]]) } });
     expect(await stockOf(a)).toBe(5);
     expect(await stockOf(b)).toBe(5);
     expect(await movements()).toEqual([]);
