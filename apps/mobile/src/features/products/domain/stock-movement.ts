@@ -1,10 +1,15 @@
-import type { StockMovementListResponse, StockVariantSearchResponse } from "@shared/contracts/stock";
-
 /** The screen models keep core's names; every string field a later core release may extend stays a plain string. */
-export type StockMovement = StockMovementListResponse["items"][number];
-export type MovementVariant = StockMovement["variant"];
+export type MovementVariant = Readonly<{
+  id: string; productId: string; productName: string; optionValues: readonly string[]; status: string; productHidden: boolean;
+}>;
+export type StockMovement = Readonly<{
+  id: string; createdAt: string; kind: string; saleOrigin: string | null; variant: MovementVariant; quantity: number; resultingStock: number; note: string | null;
+  actor: Readonly<{ kind: string; name?: string | undefined }>;
+  order: Readonly<{ id: string; number: number }> | null;
+}>;
 export type StockMovementPage = Readonly<{ items: readonly StockMovement[]; page: number; pageSize: number; total: number; variant: MovementVariant | null }>;
-export type SearchedProduct = StockVariantSearchResponse["products"][number];
+export type SearchedVariant = Readonly<{ id: string; optionValues: readonly string[]; sku: string | null; stock: number; status: string }>;
+export type SearchedProduct = Readonly<{ id: string; name: string; hidden: boolean; hasOptions: boolean; variants: readonly SearchedVariant[] }>;
 
 /** A variant picked from the search, with what the adjustment form and the history filter need to show it. */
 export type VariantChoice = Readonly<{

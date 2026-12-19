@@ -1,12 +1,11 @@
 import * as Network from "expo-network";
 import {
-  stockAdjustmentResponseSchema, stockApiErrorSchema, stockMovementListResponseSchema, stockVariantSearchResponseSchema,
-  type StockAdjustmentRequest,
+  stockAdjustmentRequestSchema, stockAdjustmentResponseSchema, stockApiErrorSchema, stockMovementListResponseSchema, stockVariantSearchResponseSchema,
 } from "@shared/contracts/stock";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { AdjustmentOutcome, AdjustmentRejection, MovementListQuery, StockApi, StockLoadError } from "../application/stock-operations";
+import type { AdjustmentOutcome, StockAdjustmentRequest, AdjustmentRejection, MovementListQuery, StockApi, StockLoadError } from "../application/stock-operations";
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
 
@@ -58,7 +57,8 @@ export function createStockApi(request: Request): StockApi {
       return parsed.success ? ok(parsed.data.products) : loadFailure("Server returned invalid stock variants");
     },
     async recordAdjustment(adjustment: StockAdjustmentRequest) {
-      if (await offline()) return { status: "not_sent" };
+      // A body core would refuse is a client bug: it never leaves the phone.
+      if (!stockAdjustmentRequestSchema.safeParse(adjustment).success || await offline()) return { status: "not_sent" };
       // The same body and id on every retry of one form: core answers 409 when the first attempt had been saved.
       const result = await request("/api/stock/adjustments", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(adjustment) });
       if (!result.success) return adjustmentFailure(result.error);

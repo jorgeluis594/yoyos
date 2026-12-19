@@ -1,7 +1,8 @@
-import type { StockAdjustmentRequest } from "@shared/contracts/stock";
 import type { Result } from "@shared/result";
 import type { StockMovementPage, SearchedProduct, MovementKindFilter } from "../domain/stock-movement";
 
+/** One adjustment as it is sent; the same value, id included, on every retry of one form. */
+export type StockAdjustmentRequest = Readonly<{ id: string; lines: readonly Readonly<{ variantId: string; quantity: number }>[]; note: string | null }>;
 export type StockLoadError = Readonly<{ code: string; message: string }>;
 export type MovementListQuery = Readonly<{ variantId?: string; kind?: MovementKindFilter; page: number }>;
 

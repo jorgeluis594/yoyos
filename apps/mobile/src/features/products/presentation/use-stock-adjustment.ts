@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Crypto from "expo-crypto";
 import { useTranslation } from "react-i18next";
-import { stockAdjustmentLimits, type StockAdjustmentRequest } from "@shared/contracts/stock";
+import { stockAdjustmentLimits } from "@shared/contracts/stock";
 import { adjustmentRowIssue, parseAdjustmentQuantity, resultingStock, type AdjustmentQuantityIssue } from "@shared/stock-adjustment";
 import { useToast } from "@mobile/components/ui/toast";
 import { stock } from "@mobile/features/products/composition";
-import type { AdjustmentOutcome, RejectedLine } from "../application/stock-operations";
+import type { AdjustmentOutcome, RejectedLine, StockAdjustmentRequest } from "../application/stock-operations";
 import { variantLabel, type VariantChoice } from "../domain/stock-movement";
 
 export type RowMark = "short" | "gone" | "total";
