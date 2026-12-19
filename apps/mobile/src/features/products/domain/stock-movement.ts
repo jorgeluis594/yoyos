@@ -21,7 +21,7 @@ export type MovementKindFilter = (typeof movementKindFilters)[number];
 export const isKindFilter = (value: unknown): value is MovementKindFilter => movementKindFilters.some((kind) => kind === value);
 
 export const kindLabelKey = (kind: string): string => isKindFilter(kind) ? `stockKind_${kind}` : "stockKind_other";
-export const originLabelKey = (origin: string | null): string | null => origin === "catalog" || origin === "whatsapp" || origin === "manual" ? `stockOrigin_${origin}` : null;
+export const originLabelKey = (origin: string | null): string | null => origin === "catalog" || origin === "whatsapp" ? `stockOrigin_${origin}` : null;
 
 /** «M / Azul», or the product name alone for a product without options. */
 export const variantLabel = (variant: Readonly<{ productName: string; optionValues: readonly string[] }>): string =>

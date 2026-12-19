@@ -49,10 +49,12 @@ test("the history keeps filters in the address and Quitar filtros clears it", as
 
 test("a row shows the date in Lima, the type with its origin, the signed quantity, the stock, the user and the order link", async () => {
   await open(list([item(), item({ id: "6f1b1b7e-2b9a-4a8e-9a53-7c7d1b6c0a22", kind: "sale", saleOrigin: "whatsapp", quantity: -2, resultingStock: 18, actor: { kind: "customer" }, note: null,
-    order: { id: "6f1b1b7e-2b9a-4a8e-9a53-7c7d1b6c0a31", number: 1001 } })]), { variantId: null, kind: null, page: 1 });
+    order: { id: "6f1b1b7e-2b9a-4a8e-9a53-7c7d1b6c0a31", number: 1001 } }),
+    item({ id: "6f1b1b7e-2b9a-4a8e-9a53-7c7d1b6c0a23", kind: "sale", saleOrigin: "manual", quantity: -1, resultingStock: 17, actor: { kind: "user", name: "Rosa Quispe" }, note: null, order: null })]), { variantId: null, kind: null, page: 1 });
   const rows = [...document.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent));
   expect(rows[0]).toEqual(["18/12/2026 16:42", "Polo básico · M / Azul", "Ajuste", "+12", "20", "Llegó pedido del proveedor", "Rosa Quispe", ""]);
   expect(rows[1]).toEqual(["18/12/2026 16:42", "Polo básico · M / Azul", "Venta · WhatsApp", "−2", "18", "—", "Cliente", "Pedido #1001"]);
+  expect(rows[2]![2]).toBe("Venta manual");
   expect(link("Pedido #1001").getAttribute("href")).toBe("/es-PE/orders/6f1b1b7e-2b9a-4a8e-9a53-7c7d1b6c0a31");
 });
 

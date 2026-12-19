@@ -4,13 +4,14 @@ import { salesTimeZone } from "@shared/orders-date";
 import type { AdjustmentRow, Rejection, RowMark } from "@core/src/features/products/presentation/stock-adjustment-model";
 import { rowName, variantTitle } from "@core/src/features/products/presentation/stock-adjustment-model";
 
-/** «Venta · WhatsApp», «Ajuste»; a kind or origin a newer server adds shows as it comes. */
+/** «Venta · WhatsApp», «Venta manual», «Ajuste»; a kind or origin a newer server adds shows as it comes. */
 export function movementKindText(t: TFunction, kind: string, saleOrigin: string | null): string {
   const labels: Readonly<Record<string, string>> = { sale: t("stock.kind.sale"), cancellation: t("stock.kind.cancellation"), order_edit: t("stock.kind.order_edit"),
     adjustment: t("stock.kind.adjustment"), count_edit: t("stock.kind.count_edit"), initial_stock: t("stock.kind.initial_stock") };
-  const origins: Readonly<Record<string, string>> = { catalog: t("stock.origin.catalog"), whatsapp: t("stock.origin.whatsapp"), manual: t("stock.origin.manual") };
+  const origins: Readonly<Record<string, string>> = { catalog: t("stock.origin.catalog"), whatsapp: t("stock.origin.whatsapp") };
   const label = labels[kind] ?? kind;
   if (kind !== "sale" || saleOrigin === null) return label;
+  if (saleOrigin === "manual") return t("stock.kind.saleManual");
   return `${label} · ${origins[saleOrigin] ?? saleOrigin}`;
 }
 

@@ -7,10 +7,11 @@ import { kindLabelKey, movementDate, originLabelKey, signedQuantity, variantLabe
 import { StockSheetFrame } from "./stock-sheet-frame";
 import tokens from "../../../../../../docs/design-tokens.json";
 
-/** «Venta · WhatsApp» for a sale, the plain type otherwise. */
+/** «Venta · WhatsApp» or «Venta manual» for a sale, the plain type otherwise. */
 export function useKindText() {
   const { t } = useTranslation();
   return (movement: Pick<StockMovement, "kind" | "saleOrigin">) => {
+    if (movement.kind === "sale" && movement.saleOrigin === "manual") return t("stockKind_saleManual");
     const origin = originLabelKey(movement.saleOrigin);
     return origin ? `${t(kindLabelKey(movement.kind))} · ${t(origin)}` : t(kindLabelKey(movement.kind));
   };

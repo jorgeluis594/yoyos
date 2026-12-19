@@ -84,7 +84,7 @@ export function StockVariantCombobox({ id, label, mode, onPick, pickedIds, disab
   const entries = view.kind === "results" ? view.entries : view.kind === "searching" ? view.previous : noEntries;
   const message = view.kind === "searching" ? t("stock.searching") : view.kind === "empty" ? t("stock.noResults", { search: text.trim() })
     : view.kind === "error" ? t("stock.searchFailed") : null;
-  return <div className="grid gap-2">
+  return <div className={mode === "filter" ? "relative grid gap-2" : "grid gap-2"}>
     <Label htmlFor={id}>{label}</Label>
     <SelectPortalContainer.Provider value={null}>
       <Combobox<VariantEntry> items={entries} filter={null} value={null} open={open && entries.length > 0} disabled={disabled} inputValue={text}
@@ -106,8 +106,11 @@ export function StockVariantCombobox({ id, label, mode, onPick, pickedIds, disab
         </ComboboxContent>
       </Combobox>
     </SelectPortalContainer.Provider>
-    <div role="status" aria-live="polite" className="min-h-5 text-sm text-muted-foreground">{message}</div>
-    {view.kind === "error" && <Button type="button" variant="outline" className="w-fit" onClick={retry}>{t("stock.retry")}</Button>}
+    {/* In the filter row the status floats under the input, so the field lines up with its neighbours; in the adjustment it keeps its own line. */}
+    <div className={mode === "filter" ? "absolute inset-x-0 top-full z-10 mt-1 grid justify-items-start gap-2" : "contents"}>
+      <div role="status" aria-live="polite" className={mode === "filter" ? "text-sm text-muted-foreground" : "min-h-5 text-sm text-muted-foreground"}>{message}</div>
+      {view.kind === "error" && <Button type="button" variant="outline" className="w-fit" onClick={retry}>{t("stock.retry")}</Button>}
+    </div>
     {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
   </div>;
 }

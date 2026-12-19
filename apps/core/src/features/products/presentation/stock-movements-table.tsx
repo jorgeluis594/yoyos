@@ -109,7 +109,7 @@ export function StockMovementsTable({ list, base, filters, search }: Props) {
           <SelectContent>{kindItems.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
         </Select>
       </Field>
-      {filtered && <div className="pb-1">{clearFilters}</div>}
+      {filtered && clearFilters}
     </div>
     {filters.variantId !== null && list.variant && <p className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="variant-filter">
       <span className="text-muted-foreground">{t("stock.variantFilter")}:</span>
