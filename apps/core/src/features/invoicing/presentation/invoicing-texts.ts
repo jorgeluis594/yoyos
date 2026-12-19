@@ -115,8 +115,8 @@ export const saleDocumentTextsEs = {
     sendFailed: "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.", inDoubt: "No sabemos si se creó la nota de venta. Verificando…",
   },
   dialog: {
-    title: "Emitir boleta o factura", description: "Revisa el detalle y los datos del comprador antes de emitir.", close: "Cerrar", cancel: "Cancelar",
-    tabs: "Tipo de comprobante", buyer: "Comprador", detail: "Detalle", loading: "Cargando detalle…", loadFailed: "No pudimos cargar el detalle del comprobante.",
+    title: { consumer: "Emitir boleta", business: "Emitir factura" }, description: "Revisa el detalle y los datos del comprador antes de emitir.", close: "Cerrar", cancel: "Cancelar",
+    detail: "Detalle", loading: "Cargando detalle…", loadFailed: "No pudimos cargar el detalle del comprobante.",
     issueConsumer: "Emitir boleta", issueBusiness: "Emitir factura", issuing: "Emitiendo…",
     documentType: "Tipo de documento", documentNumber: "Número de documento", name: "Nombre", consumerHint: "Déjalo vacío para emitirla a Clientes Varios.",
     requiredHint: "Para boletas de más de S/ 700.00 se necesita el documento y el nombre del comprador.",
@@ -168,8 +168,8 @@ export const saleDocumentTextsPt = {
     sendFailed: "Não foi possível enviar. Verifique sua conexão e tente de novo.", inDoubt: "Não sabemos se a nota de venda foi criada. Verificando…",
   },
   dialog: {
-    title: "Emitir boleta ou fatura", description: "Revise o detalhe e os dados do comprador antes de emitir.", close: "Fechar", cancel: "Cancelar",
-    tabs: "Tipo de comprovante", buyer: "Comprador", detail: "Detalhe", loading: "Carregando detalhe…", loadFailed: "Não foi possível carregar o detalhe do comprovante.",
+    title: { consumer: "Emitir boleta", business: "Emitir fatura" }, description: "Revise o detalhe e os dados do comprador antes de emitir.", close: "Fechar", cancel: "Cancelar",
+    detail: "Detalhe", loading: "Carregando detalhe…", loadFailed: "Não foi possível carregar o detalhe do comprovante.",
     issueConsumer: "Emitir boleta", issueBusiness: "Emitir fatura", issuing: "Emitindo…",
     documentType: "Tipo de documento", documentNumber: "Número do documento", name: "Nome", consumerHint: "Deixe vazio para emitir para Clientes Varios.",
     requiredHint: "Para boletas acima de S/ 700,00 são necessários o documento e o nome do comprador.",

@@ -4,9 +4,9 @@ import { XIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
-import { Field, FieldError, FieldLabel, controlClass } from "@core/app/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@core/app/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { TextLink } from "@core/app/components/ui/text-link";
 import type { BuyerDocumentType, TaxDocumentKind } from "@core/src/features/invoicing/domain/sale-document";
 import type { BuyerIssue } from "@core/src/features/invoicing/domain/invoicing-country-rules";
@@ -20,8 +20,12 @@ type Fields = Readonly<{
 }>;
 type FieldName = BuyerIssue["field"];
 type Marks = Readonly<Partial<Record<FieldName, string>>>;
-type Previews = Readonly<Partial<Record<TaxDocumentKind, SaleDocumentPreviewJson>>>;
 type Alerting = Readonly<{ text: string; tokenLink?: boolean }>;
+
+// The short field (document type, RUC) and the field it qualifies share a row from 640 px; on a phone they stack.
+const pairRow = "grid items-start gap-5 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3";
+
+const documentTypes = ["national_id", "foreign_id", "passport"] as const satisfies readonly BuyerDocumentType[];
 
 const blank: Fields = { consumer: { documentType: "national_id", documentNumber: "", name: "" }, business: { taxId: "", legalName: "", address: "" } };
 
@@ -38,8 +42,8 @@ const fieldOrder: readonly FieldName[] = ["documentType", "documentNumber", "nam
 
 export type IssueSaleDocumentDialogProps = Readonly<{
   api: SaleDocumentApi;
-  /** The type the dialog opens on and the buyer it starts with: the order's billing data, or none. */
-  initialType?: TaxDocumentKind; initialBuyer?: TaxBuyerJson | null;
+  /** The type the seller picked in the menu, and the buyer the fields start with: the order's billing data, or none. */
+  type: TaxDocumentKind; initialBuyer?: TaxBuyerJson | null;
   /** «Configurar facturación»; it opens in a new tab so the dialog and its data stay. */
   settingsHref: string;
   money: (amount: number) => string;
@@ -69,38 +73,36 @@ function presenceIssues(kind: TaxDocumentKind, buyer: Fields[TaxDocumentKind], t
 
 const dateText = (iso: string) => iso.split("-").reverse().join("/");
 
-/** «Emitir boleta o factura»: the tabs, the buyer block, the detail the seller will issue and the send. One attempt per mount: its `saleDocumentId` makes a repeat safe. */
-export function IssueSaleDocumentDialog({ api, initialType = "consumer", initialBuyer = null, settingsHref, money, onCancel, onIssued, onHasTaxDocument, onOrderCancelled }: IssueSaleDocumentDialogProps) {
+/** «Emitir boleta» or «Emitir factura», the type the seller picked in the menu: the buyer fields prefilled with the order's billing data, the detail the seller will issue and the send. One attempt per mount: its `saleDocumentId` makes a repeat safe. */
+export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settingsHref, money, onCancel, onIssued, onHasTaxDocument, onOrderCancelled }: IssueSaleDocumentDialogProps) {
   const { t } = useTranslation();
-  const [type, setType] = useState<TaxDocumentKind>(initialType);
   const [fields, setFields] = useState<Fields>(() => fieldsOf(initialBuyer));
-  const [previews, setPreviews] = useState<Previews>({});
-  // Loading is kept per tax document kind: a late answer of one tab never changes what the other shows.
-  const [loadStates, setLoadStates] = useState<Partial<Record<TaxDocumentKind, "loading" | "failed">>>({ [initialType]: "loading" });
+  const [preview, setPreview] = useState<SaleDocumentPreviewJson | undefined>(undefined);
+  const [loading, setLoading] = useState<"loading" | "failed" | "ready">("loading");
   const [sending, setSending] = useState(false);
+  // The modal traps outside clicks: the document type list opens inside it.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
   const [marks, setMarks] = useState<Marks>({});
   const [markCount, setMarkCount] = useState(0);
   const [alert, setAlert] = useState<Alerting | null>(null);
   const saleDocumentId = useRef(crypto.randomUUID());
   const alertRef = useRef<HTMLDivElement>(null);
-  const preview = previews[type];
-  const loading = loadStates[type] ?? "ready";
 
   type PreviewAnswer = Awaited<ReturnType<SaleDocumentApi["preview"]>>;
-  function received(kind: TaxDocumentKind, result: PreviewAnswer) {
+  function received(result: PreviewAnswer) {
     if (result.success) {
-      setPreviews((current) => ({ ...current, [kind]: result.data }));
-      setLoadStates((current) => ({ ...current, [kind]: undefined }));
+      setPreview(result.data);
+      setLoading("ready");
     } else if (result.error.code === "ORDER_CANCELLED") onOrderCancelled();
     else if (result.error.code === "ORDER_HAS_TAX_DOCUMENT") onHasTaxDocument();
-    else setLoadStates((current) => ({ ...current, [kind]: "failed" }));
+    else setLoading("failed");
   }
-  async function loadPreview(kind: TaxDocumentKind) {
-    setLoadStates((current) => ({ ...current, [kind]: "loading" }));
-    received(kind, await api.preview(kind));
+  async function loadPreview() {
+    setLoading("loading");
+    received(await api.preview(type));
   }
   // The dialog opens already «loading»: the first answer only fills it in.
-  useEffect(() => { void api.preview(initialType).then((result) => received(initialType, result)); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void api.preview(type).then(received); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fieldText = (issue: BuyerIssue): string => {
     const prefix = "saleDocument.dialog.errors.";
@@ -154,8 +156,8 @@ export function IssueSaleDocumentDialog({ api, initialType = "consumer", initial
       }
       case "ORDER_CHANGED": {
         const fresh = error.preview;
-        setPreviews(fresh ? { [type]: fresh } : {});
-        if (!fresh) void loadPreview(type);
+        setPreview(fresh);
+        if (!fresh) void loadPreview();
         alertFocus({ text: t("saleDocument.dialog.orderChanged") });
         // A boleta whose new total crosses the limit marks its buyer block as required.
         if (fresh) {
@@ -185,12 +187,6 @@ export function IssueSaleDocumentDialog({ api, initialType = "consumer", initial
     }
   }
 
-  function chooseType(next: TaxDocumentKind) {
-    if (sending || next === type) return;
-    setType(next); setMarks({}); setMarkCount(0);
-    if (!previews[next] && loadStates[next] !== "loading") void loadPreview(next);
-  }
-
   const set = <K extends TaxDocumentKind>(kind: K, patch: Partial<Fields[K]>) => { setFields((current) => ({ ...current, [kind]: { ...current[kind], ...patch } })); };
   const total = preview?.totals.total ?? 0;
   const required = type === "consumer" && preview !== undefined && total > preview.buyerRequiredAbove;
@@ -211,47 +207,45 @@ export function IssueSaleDocumentDialog({ api, initialType = "consumer", initial
   const buyerHint = required ? t("saleDocument.dialog.requiredHint") : t("saleDocument.dialog.consumerHint");
 
   return <Dialog open onOpenChange={(open) => { if (!open && !sending) onCancel(); }}>
-    <DialogContent aria-describedby="issue-sale-document-description" closeLabel={undefined}
+    <DialogContent ref={setContent} aria-describedby="issue-sale-document-description" closeLabel={undefined}
       className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 max-sm:h-dvh max-sm:max-h-dvh max-sm:max-w-none max-sm:rounded-none sm:max-w-xl"
-      onOpenAutoFocus={(event) => { event.preventDefault(); document.getElementById(`sale-document-tab-${type}`)?.focus(); }} onCloseAutoFocus={(event) => event.preventDefault()}
+      onOpenAutoFocus={(event) => { event.preventDefault(); document.getElementById(fieldIds[type === "consumer" ? "documentNumber" : "taxId"])?.focus(); }} onCloseAutoFocus={(event) => event.preventDefault()}
       onEscapeKeyDown={(event) => { if (sending) event.preventDefault(); }} onInteractOutside={(event) => { if (sending) event.preventDefault(); }}>
       <DialogHeader className="border-b p-4 pr-16 sm:p-6 sm:pr-16">
-        <DialogTitle className="text-lg font-semibold">{t("saleDocument.dialog.title")}</DialogTitle>
+        <DialogTitle className="text-lg font-semibold">{t(`saleDocument.dialog.title.${type}`)}</DialogTitle>
         <DialogDescription id="issue-sale-document-description" className="sr-only">{t("saleDocument.dialog.description")}</DialogDescription>
       </DialogHeader>
       <Button type="button" variant="ghost" size="icon-sm" className="absolute top-3 right-3 min-h-touch min-w-touch" aria-label={t("saleDocument.dialog.close")} disabled={sending} onClick={onCancel}><XIcon aria-hidden="true" /></Button>
+      <SelectPortalContainer.Provider value={content}>
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto p-4 sm:p-6">
         {alert && <Alert ref={alertRef} variant="destructive" role="alert" tabIndex={-1} className="outline-none"><AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{alert.text}</span>
           {alert.tokenLink && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer">{t("saleDocument.configure")}</a></TextLink>}
         </AlertDescription></Alert>}
         {markCount > 0 && <p role="alert" className="text-sm text-destructive">{t("saleDocument.dialog.invalid", { count: markCount })}</p>}
-        <Tabs value={type} className="gap-4" onValueChange={(value) => chooseType(value as TaxDocumentKind)}>
-          <TabsList aria-label={t("saleDocument.dialog.tabs")} className="w-full group-data-horizontal/tabs:h-auto">
-            {(["consumer", "business"] as const).map((value) => <TabsTrigger key={value} id={`sale-document-tab-${value}`} value={value} disabled={sending} className="min-h-touch">{t(`saleDocument.typeTitle.${value}`)}</TabsTrigger>)}
-          </TabsList>
-          <TabsContent value="consumer" className="grid gap-4">
-            <h3 className="text-base font-semibold">{t("saleDocument.dialog.buyer")}</h3>
-            {field("documentType", t("saleDocument.dialog.documentType"), ({ id, invalid, describedBy }) =>
-              <select id={id} data-slot="select" className={controlClass} value={fields.consumer.documentType} disabled={sending} aria-invalid={invalid || undefined} aria-describedby={describedBy}
-                onChange={(event) => set("consumer", { documentType: event.target.value as BuyerDocumentType })}>
-                {(["national_id", "foreign_id", "passport"] as const).map((value) => <option key={value} value={value}>{t(`saleDocument.dialog.documentTypes.${value}`)}</option>)}
-              </select>)}
-            {text("documentNumber", "consumer", t("saleDocument.dialog.documentNumber"), fields.consumer.documentNumber, buyerHint)}
-            {text("name", "consumer", t("saleDocument.dialog.name"), fields.consumer.name)}
-          </TabsContent>
-          <TabsContent value="business" className="grid gap-4">
-            <h3 className="text-base font-semibold">{t("saleDocument.dialog.buyer")}</h3>
-            {text("taxId", "business", t("saleDocument.dialog.taxId"), fields.business.taxId, undefined, "numeric")}
-            {text("legalName", "business", t("saleDocument.dialog.legalName"), fields.business.legalName)}
-            {text("address", "business", t("saleDocument.dialog.address"), fields.business.address)}
-          </TabsContent>
-        </Tabs>
+        {type === "consumer" ? <>
+          <div className={pairRow}>
+          {field("documentType", t("saleDocument.dialog.documentType"), ({ id, invalid, describedBy }) =>
+            <Select items={documentTypes.map((value) => ({ value, label: t(`saleDocument.dialog.documentTypes.${value}`) }))} value={fields.consumer.documentType} disabled={sending}
+              onValueChange={(value) => { if (value) set("consumer", { documentType: value as BuyerDocumentType }); }}>
+              <SelectTrigger id={id} className="w-full" aria-invalid={invalid || undefined} aria-describedby={describedBy}><SelectValue /></SelectTrigger>
+              <SelectContent>{documentTypes.map((value) => <SelectItem key={value} value={value}>{t(`saleDocument.dialog.documentTypes.${value}`)}</SelectItem>)}</SelectContent>
+            </Select>)}
+          {text("documentNumber", "consumer", t("saleDocument.dialog.documentNumber"), fields.consumer.documentNumber, buyerHint)}
+          </div>
+          {text("name", "consumer", t("saleDocument.dialog.name"), fields.consumer.name)}
+        </> : <>
+          <div className={pairRow}>
+          {text("taxId", "business", t("saleDocument.dialog.taxId"), fields.business.taxId, undefined, "numeric")}
+          {text("legalName", "business", t("saleDocument.dialog.legalName"), fields.business.legalName)}
+          </div>
+          {text("address", "business", t("saleDocument.dialog.address"), fields.business.address)}
+        </>}
         <section aria-labelledby="sale-document-detail-title" className="grid gap-2">
           <h3 id="sale-document-detail-title" className="text-base font-semibold">{t("saleDocument.dialog.detail")}</h3>
           <div role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{loading === "loading" ? t("saleDocument.dialog.loading") : ""}</div>
           {loading === "failed" && !preview && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-destructive">{t("saleDocument.dialog.loadFailed")}</p>
-            <Button type="button" variant="outline" onClick={() => void loadPreview(type)}>{t("saleDocument.retry")}</Button></div>}
+            <Button type="button" variant="outline" onClick={() => void loadPreview()}>{t("saleDocument.retry")}</Button></div>}
           {preview && <>
             <ul className="divide-y">{preview.lines.map((line, index) => <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
               <span className="min-w-0 flex-1">{line.description}</span>
@@ -268,6 +262,7 @@ export function IssueSaleDocumentDialog({ api, initialType = "consumer", initial
           </>}
         </section>
       </div>
+      </SelectPortalContainer.Provider>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t p-4 sm:p-6">
         <Button type="button" variant="outline" className="min-h-touch" disabled={sending} onClick={onCancel}>{t("saleDocument.dialog.cancel")}</Button>
         <Button type="button" className="min-h-touch" disabled={!preview} aria-busy={sending || undefined} aria-disabled={sending || undefined} onClick={() => void issue()}>

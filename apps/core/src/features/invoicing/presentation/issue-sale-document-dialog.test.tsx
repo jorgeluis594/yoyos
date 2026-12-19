@@ -41,7 +41,7 @@ async function mount(api: SaleDocumentApi, over: Partial<IssueSaleDocumentDialog
   const handlers = { onCancel: vi.fn(), onIssued: vi.fn(), onHasTaxDocument: vi.fn(), onOrderCancelled: vi.fn() };
   root = createRoot(document.body.appendChild(document.createElement("div")));
   await act(async () => root!.render(<I18nextProvider i18n={i18n}>
-    <IssueSaleDocumentDialog api={api} settingsHref="/es-PE/settings/invoicing" money={(amount) => `S/ ${amount.toFixed(2)}`} {...handlers} {...over} /></I18nextProvider>));
+    <IssueSaleDocumentDialog api={api} type="consumer" settingsHref="/es-PE/settings/invoicing" money={(amount) => `S/ ${amount.toFixed(2)}`} {...handlers} {...over} /></I18nextProvider>));
   await settle();
   return handlers;
 }
@@ -59,17 +59,18 @@ async function type(id: string, value: string) {
     element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
   });
 }
-const tab = (name: string) => buttons().find((element) => element.getAttribute("role") === "tab" && element.textContent === name)!;
-const choose = (name: string) => act(async () => { tab(name).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
+const title = () => dialog().querySelector("h2")?.textContent;
 const issueButton = (type: "consumer" | "business" = "consumer") => button(type === "consumer" ? "Emitir boleta" : "Emitir factura");
 
 describe("IssueSaleDocumentDialog", () => {
-  test("opens on Boleta with the detail, Clientes Varios and focus on the tab", async () => {
+  test("a boleta opens as «Emitir boleta» with only its buyer fields, the detail, Clientes Varios and focus on the document number", async () => {
     const api = fakeApi();
     await mount(api);
     expect(api.preview).toHaveBeenCalledWith("consumer");
-    expect(tab("Boleta").getAttribute("aria-selected")).toBe("true");
-    expect(document.activeElement).toBe(tab("Boleta"));
+    expect(title()).toBe("Emitir boleta");
+    expect(dialog().querySelector('[role="tab"]')).toBeNull();
+    expect(field("sale-document-tax-id")).toBeNull();
+    expect(document.activeElement).toBe(field("sale-document-document-number"));
     expect(text()).toContain("Déjalo vacío para emitirla a Clientes Varios.");
     expect(text()).toContain("Traje de Príncipe Azul · M");
     expect(text()).toContain("Op. gravada");
@@ -79,7 +80,7 @@ describe("IssueSaleDocumentDialog", () => {
     expect(text()).toContain("S/ 89.00");
     expect(text()).toContain("Se emitirá con la serie B001.");
     expect(text()).toContain("Fecha de emisión: 30/11/2026");
-    expect(field("sale-document-document-type").value).toBe("national_id");
+    expect(field("sale-document-document-type").textContent).toContain("DNI");
   });
 
   test("a boleta without buyer data is sent with the digest the seller saw", async () => {
@@ -93,8 +94,7 @@ describe("IssueSaleDocumentDialog", () => {
 
   test("a factura whose RUC the server refuses marks the field with the server's issue", async () => {
     const api = fakeApi({ issue: vi.fn(async () => err({ code: "INVALID_BUYER", message: "x", issues: [{ field: "taxId", rule: "format" }] })) });
-    await mount(api);
-    await choose("Factura");
+    await mount(api, { type: "business" });
     await type("sale-document-tax-id", "2060123456");
     await type("sale-document-legal-name", "Bodega Rosita S.A.C.");
     await click(issueButton("business"));
@@ -107,8 +107,7 @@ describe("IssueSaleDocumentDialog", () => {
 
   test("a factura needs the RUC and the razón social, and its address is optional", async () => {
     const api = fakeApi();
-    const { onIssued } = await mount(api);
-    await choose("Factura");
+    const { onIssued } = await mount(api, { type: "business" });
     await click(issueButton("business"));
     expect(text()).toContain("No se emitió: revisa 2 campos marcados.");
     expect(api.issue).not.toHaveBeenCalled();
@@ -121,10 +120,8 @@ describe("IssueSaleDocumentDialog", () => {
 
   test("a pasaporte the server refuses is marked with its own text and one of only a number asks for both without sending", async () => {
     const api = fakeApi({ issue: vi.fn(async () => err({ code: "INVALID_BUYER", message: "x", issues: [{ field: "documentNumber", rule: "format" }] })) });
-    await mount(api);
-    await type("sale-document-document-type", "passport");
-    await type("sale-document-document-number", "ABCDEFGHIJKLM");
-    await type("sale-document-name", "Rosa Quispe");
+    await mount(api, { initialBuyer: { kind: "person", document: { type: "passport", number: "ABCDEFGHIJKLM" }, name: "Rosa Quispe" } });
+    expect(field("sale-document-document-type").textContent).toContain("Pasaporte");
     await click(issueButton());
     expect(text()).toContain("El pasaporte tiene hasta 12 letras o números.");
     expect(api.issue).toHaveBeenCalledTimes(1);
@@ -145,17 +142,13 @@ describe("IssueSaleDocumentDialog", () => {
     expect(api.issue).not.toHaveBeenCalled();
   });
 
-  test("switching tabs keeps what was typed in each one", async () => {
-    await mount(fakeApi());
-    await type("sale-document-document-number", "45678912");
-    await type("sale-document-name", "Rosa Quispe");
-    await choose("Factura");
-    await type("sale-document-tax-id", "20601234567");
-    await choose("Boleta");
-    expect(field("sale-document-document-number").value).toBe("45678912");
-    expect(field("sale-document-name").value).toBe("Rosa Quispe");
-    await choose("Factura");
-    expect(field("sale-document-tax-id").value).toBe("20601234567");
+  test("a factura opens as «Emitir factura» with only the business fields and focus on the RUC", async () => {
+    const api = fakeApi();
+    await mount(api, { type: "business" });
+    expect(api.preview).toHaveBeenCalledWith("business");
+    expect(title()).toBe("Emitir factura");
+    expect(field("sale-document-document-number")).toBeNull();
+    expect(document.activeElement).toBe(field("sale-document-tax-id"));
     expect(text()).toContain("Se emitirá con la serie F001.");
   });
 
@@ -194,21 +187,6 @@ describe("IssueSaleDocumentDialog", () => {
     expect(onIssued).not.toHaveBeenCalled();
     await click(issueButton());
     expect(api.issue).toHaveBeenLastCalledWith(expect.objectContaining({ expectedDigest: "digest-99" }));
-  });
-
-  test("a late answer of one tab does not change what the other tab shows", async () => {
-    let finishBoleta: (value: Awaited<ReturnType<SaleDocumentApi["preview"]>>) => void = () => {};
-    const api = fakeApi({ preview: vi.fn((kind) => kind === "consumer"
-      ? new Promise<Awaited<ReturnType<SaleDocumentApi["preview"]>>>((resolve) => { finishBoleta = resolve; })
-      : Promise.resolve(err({ code: "no_answer", message: "x" }))) });
-    await mount(api);
-    await choose("Factura");
-    await settle();
-    expect(text()).toContain("No pudimos cargar el detalle del comprobante.");
-    await act(async () => finishBoleta(ok(preview())));
-    expect(text()).toContain("No pudimos cargar el detalle del comprobante.");
-    expect(button("Reintentar")).toBeDefined();
-    expect(issueButton("business").disabled).toBe(true);
   });
 
   test("an order change that pushes a boleta over S/ 700.00 marks the buyer block and counts the marked fields", async () => {
@@ -302,9 +280,9 @@ describe("IssueSaleDocumentDialog", () => {
 
   test("Emitir de nuevo reopens on Factura with the previous buyer, address included", async () => {
     const api = fakeApi();
-    await mount(api, { initialType: "business", initialBuyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" } });
+    await mount(api, { type: "business", initialBuyer: { kind: "business", taxId: "20601234567", legalName: "Bodega Rosita S.A.C.", address: "Av. Lima 123" } });
     expect(api.preview).toHaveBeenCalledWith("business");
-    expect(tab("Factura").getAttribute("aria-selected")).toBe("true");
+    expect(title()).toBe("Emitir factura");
     expect(field("sale-document-tax-id").value).toBe("20601234567");
     expect(field("sale-document-legal-name").value).toBe("Bodega Rosita S.A.C.");
     expect(field("sale-document-address").value).toBe("Av. Lima 123");

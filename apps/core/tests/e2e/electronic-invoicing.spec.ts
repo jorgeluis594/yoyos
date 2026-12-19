@@ -56,7 +56,7 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
     await page.getByRole("menuitem", { name: type, exact: true }).click();
   };
   await issue("Boleta");
-  const dialog = page.getByRole("dialog", { name: "Emitir boleta o factura" });
+  const dialog = page.getByRole("dialog", { name: "Emitir boleta" });
   await browserExpect(dialog.getByText("Se emitirá con la serie B001.")).toBeVisible();
   // Issuing answers at once with Yoyos's own PDF: it downloads without waiting for the provider.
   const downloading = page.waitForEvent("download");
@@ -102,13 +102,12 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await browserExpect(confirmation.getByText(/no cubren el total del pedido/)).toBeVisible();
   await confirmation.getByRole("button", { name: "Volver" }).click();
   await browserExpect(confirmation).toBeHidden();
-  await issue("Boleta");
+  await issue("Factura");
   await page.getByRole("dialog", { name: "¿Emitir de todos modos?" }).getByRole("button", { name: "Emitir de todos modos" }).click();
-  await browserExpect(page.getByRole("dialog", { name: "Emitir boleta o factura" })).toBeVisible();
 
   // The country's formats are the server's to judge: a RUC of 10 digits is sent, refused with INVALID_BUYER and marked on its field.
-  const issueDialog = page.getByRole("dialog", { name: "Emitir boleta o factura" });
-  await issueDialog.getByRole("tab", { name: "Factura" }).click();
+  const issueDialog = page.getByRole("dialog", { name: "Emitir factura" });
+  await browserExpect(issueDialog).toBeVisible();
   await issueDialog.getByLabel("RUC", { exact: true }).fill("2060123456");
   await issueDialog.getByLabel("Razón social", { exact: true }).fill("Bodega Rosita S.A.C.");
   await issueDialog.getByRole("button", { name: "Emitir factura", exact: true }).click();
@@ -168,7 +167,7 @@ test("a seller issues a sales note, then a boleta for the same order, and prints
   await page.goto(`/es-PE/orders/${orderId}`);
   await page.getByRole("button", { name: "Emitir comprobante" }).click();
   await page.getByRole("menuitem", { name: "Boleta", exact: true }).click();
-  const boletaDialog = page.getByRole("dialog", { name: "Emitir boleta o factura" });
+  const boletaDialog = page.getByRole("dialog", { name: "Emitir boleta" });
   const boletaPdf = page.waitForEvent("download");
   await boletaDialog.getByRole("button", { name: "Emitir boleta", exact: true }).click();
   await expectPdf(await boletaPdf, "B002-1.pdf");

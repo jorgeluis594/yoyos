@@ -107,14 +107,14 @@ describe("useOrderSaleDocumentActions", () => {
     expect(item("Boleta")).toBeUndefined();
   });
 
-  test("nothing issued: Emitir comprobante › Boleta opens the dialog on Boleta and no number shows", async () => {
+  test("nothing issued: Emitir comprobante › Boleta opens «Emitir boleta» and no number shows", async () => {
     const { api } = await mount({ card: none() });
     expect(number()).toBe("");
     await open("Emitir comprobante");
     await click(item("Boleta"));
     await settle();
     expect(api.preview).toHaveBeenCalledWith("consumer");
-    expect(dialog()?.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe("Boleta");
+    expect(dialog()?.querySelector("h2")?.textContent).toBe("Emitir boleta");
   });
 
   test("the order's RUC prefills Factura with its address; Boleta on the same order opens with the buyer empty", async () => {

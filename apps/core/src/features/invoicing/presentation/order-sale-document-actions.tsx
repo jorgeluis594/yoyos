@@ -195,7 +195,7 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
         </DialogFooter>
       </DialogContent>
     </Dialog>}
-    {dialog && dialog.type !== "sales_note" && <IssueSaleDocumentDialog api={api} initialType={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
+    {dialog && dialog.type !== "sales_note" && <IssueSaleDocumentDialog api={api} type={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
       onCancel={closeDialog} onIssued={issued} onHasTaxDocument={hasTaxDocument} onOrderCancelled={orderCancelledNow} />}
     {dialog?.type === "sales_note" && <IssueSalesNoteDialog api={salesNoteApi} readCard={api.read} initialCustomerName={customerName} money={money}
       onCancel={closeDialog} onIssued={salesNoteIssued} onHasSalesNote={hasSalesNote} onHasTaxDocument={hasTaxDocument} onOrderCancelled={orderCancelledNow} />}
