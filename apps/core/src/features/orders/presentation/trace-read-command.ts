@@ -57,5 +57,6 @@ function present(stored: StoredMessageTraceRead) {
     traces: stored.traces.map((trace) => ({ ...trace, text: texts.get(trace.messageId) ?? expiredText,
       contextTexts: trace.contextMessageIds.map((messageId) => ({ messageId, text: texts.get(messageId) ?? expiredText })) })),
     verdicts: stored.verdicts,
+    cases: stored.cases,
   };
 }

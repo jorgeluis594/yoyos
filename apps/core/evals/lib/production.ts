@@ -199,6 +199,8 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     saveChatPendings,
     findTagVocabulary: async () => ok(emptyTagVocabulary),
     findRecentPhotoProducts: async () => ok([]),
+    recordCaseResolution: async () => ok(null),
+    saveScreenshotCase: async () => ok(null),
     readImage: (imageId) => readRegisteredImage(imageId),
     identifyProductsInImage: identify,
     loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),

@@ -19,6 +19,7 @@ import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserI
 import type { ContextMessageRef, ExtractedRequest, IntentReading, ItemRef, PendingRef, ProductResolution, ReaderStage, Reading, RequestIntent, RequestRef } from "@core/src/features/orders/domain/reader/readings";
 import type { CatalogItem, MatchConfidence } from "@core/src/features/products/domain/image-identification";
 import type { VariantPricing } from "@shared/volume-prices";
+import type { SaveScreenshotCaseInput } from "@core/src/features/orders/application/save-screenshot-case";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { CatalogSearchReadiness } from "@core/src/features/products/domain/text-identification";
@@ -144,6 +145,8 @@ function harness(options: Options = {}) {
   const outcomeTimes: Date[] = [];
   const identifyInputs: IdentifyInput[] = [];
   const recentSince: Date[] = [];
+  const resolutions: { pendingId: ChatPendingId; productId: ProductId }[] = [];
+  const savedCases: SaveScreenshotCaseInput[] = [];
   const store: Store = { changes: [], orders: new Map(), pendings: options.pendings ?? pendingSet(), memory: options.memory ?? { lastIncomingPhoto: null, lastRequestAt: null }, customers: new Set(), messages: new Map(), outcomes: new Map(), linkNotices: [] };
   const called = <T,>(name: string, value: T): T => { calls.push(name); return value; };
   const target: ChatOrderTarget = options.target ?? { kind: "none" };
@@ -163,6 +166,8 @@ function harness(options: Options = {}) {
     readImage: async () => called("readImage", ok({ bytes: new Uint8Array([1]), contentType: "image/jpeg" })),
     identifyProductsInImage: async (input) => { identifyInputs.push(input); return called("identifyProductsInImage", ok(options.identification ?? visual(productCap))); },
     findTagVocabulary: async () => called("findTagVocabulary", ok(options.vocabulary ?? emptyTagVocabulary)),
+    recordCaseResolution: async (pendingId, productId) => { resolutions.push({ pendingId, productId }); return called("recordCaseResolution", ok(null)); },
+    saveScreenshotCase: async (input) => { savedCases.push(input); return called("saveScreenshotCase", ok(null)); },
     findRecentPhotoProducts: async (_chat, since) => { recentSince.push(since); return called("findRecentPhotoProducts", ok(options.recent ?? [])); },
     loadReadingContext: async (loaded, loadedTarget, pendings) => called("loadReadingContext", ok(contextOf(loaded, loadedTarget, pendings))),
     findMentionCandidates: async (mentions) => called("findMentionCandidates", ok({ mentions: mentions.map(({ words }) => ({ productIds: [words.includes("gorra") ? productCap : productPolo], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 4, timedOut: false })),
@@ -207,7 +212,7 @@ function harness(options: Options = {}) {
     ...options.overrides,
   };
   const controller = new AbortController();
-  return { identifyInputs, recentSince, calls, stageLog, signals, pendingSaves, changeSaves, traces, outcomeTimes, store, controller, deps, run: () => applyChatMessage({ companyId, messageId }, deps, controller.signal) };
+  return { identifyInputs, recentSince, resolutions, savedCases, calls, stageLog, signals, pendingSaves, changeSaves, traces, outcomeTimes, store, controller, deps, run: () => applyChatMessage({ companyId, messageId }, deps, controller.signal) };
 }
 
 const quantityOf = (store: Store, variantId: VariantId) => [...store.orders.values()].flatMap((order) => order.items).find((item) => item.variantId === variantId)?.quantity;
@@ -472,6 +477,28 @@ describe("applyChatMessage: the staged pipeline", () => {
 
     expect(h.traces[0]!.photo).toMatchObject({ usage: { inputTokens: 300, outputTokens: 30 }, costUsd: 0.003 });
     expect(result).toMatchObject({ photoCase: { reading, orderId: null, pendingId: null } });
+  });
+
+  test("keeps the screenshot case after the message commits, with the order and pending it ended with", async () => {
+    const reading = { location: { kind: "several" }, candidates: [], choice: null, calls: [], durationMs: 10 } as never;
+    const h = harness({ identification: { kind: "between", productIds: [productPolo, productCap], reading } });
+    const result = await succeeded(h.run());
+
+    expect(h.calls.indexOf("saveScreenshotCase")).toBeGreaterThan(h.calls.indexOf("transaction"));
+    expect(h.savedCases).toEqual([expect.objectContaining({ companyId, messageId, reading, identification: expect.objectContaining({ kind: "between" }), orderId: null,
+      pendingId: expect.any(String) })]);
+    expect(result).toMatchObject({ photoCase: { pendingId: h.savedCases[0]!.pendingId } });
+  });
+
+  test("keeps no case for a text, and a failing case save leaves the photo applied", async () => {
+    const text = harness({ message: textMessage("hola") });
+    await succeeded(text.run());
+    expect(text.savedCases).toEqual([]);
+
+    const reading = { location: { kind: "several" }, candidates: [], choice: null, calls: [], durationMs: 10 } as never;
+    const failing = harness({ identification: { kind: "not_found", reason: "several_products", reading }, overrides: { saveScreenshotCase: async () => { throw new Error("down"); } } });
+    expect(await succeeded(failing.run())).toMatchObject({ kind: "applied", outcomes: [{ kind: "not_identified", photoMiss: "several_products" }, { kind: "questions" }] });
+    expect(failing.store.outcomes.size).toBe(1);
   });
 
   test("retries when a stage's provider is unavailable and writes nothing", async () => {

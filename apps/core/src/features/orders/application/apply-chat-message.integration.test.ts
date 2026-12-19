@@ -28,6 +28,8 @@ import { identifyProductsInImage } from "@core/src/features/products/application
 import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import { saveScreenshotCase } from "@core/src/features/orders/application/save-screenshot-case";
+import { insertScreenshotCase, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
@@ -99,6 +101,8 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveChatPendings,
     findTagVocabulary: async () => ok(emptyTagVocabulary),
     findRecentPhotoProducts: async () => ok([]),
+    recordCaseResolution: recordResolvedProduct,
+    saveScreenshotCase: (input) => saveScreenshotCase(input, { taxonomyVersion: () => "test-taxonomy", retentionDays: 90, insertScreenshotCase }),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
     identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),

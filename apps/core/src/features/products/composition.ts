@@ -279,6 +279,8 @@ export const products = {
   /** The tags at least one offered product of the company has, capped by product count and a short budget; a timeout gives an empty vocabulary with `timedOut`. */
   findTagVocabulary: () => findTagVocabulary({ companyId: getCompanyId() as CompanyId }, { taxonomy: loadTaxonomy(), limit: tagVocabularyLimits.limit,
     readOfferedTagCounts: (limit) => readOfferedTagCounts(limit, tagVocabularyLimits.timeoutMs) }),
+  /** The version of the committed taxonomy, for what orders keeps next to a screenshot read. */
+  taxonomyVersion: () => loadTaxonomy().version,
   catalogSearchReadiness: () => catalogSearchReadiness(readinessDependencies),
   /** Active variants of offered products (active and not hidden) with their stock: the buyer's cart and **Continuar**. */
   findOfferedVariants,

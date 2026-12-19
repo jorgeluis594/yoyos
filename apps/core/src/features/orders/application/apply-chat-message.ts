@@ -47,6 +47,7 @@ import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageReadError } from "@core/src/shared/images";
 import type { IdentifyProductsError } from "@core/src/features/products/application/identify-products-in-image";
 import type { VariantPricing } from "@shared/volume-prices";
+import type { SaveScreenshotCaseInput } from "@core/src/features/orders/application/save-screenshot-case";
 import { log } from "@core/src/shared/infrastructure/logger";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -182,6 +183,10 @@ export type ApplyChatMessageDependencies = Readonly<{
   buildMessageTrace: BuildMessageTrace;
   /** After commit, best effort: a failure logs `reader_trace_save_failed` and never fails the job. */
   saveMessageTrace: (trace: MessageTrace, masks: readonly MaskedText[]) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
+  /** In the reader transaction, one set-based statement: the product that completed a screenshot doubt's pending, for the case that holds it. A message without such a pending sends no query. */
+  recordCaseResolution: (pendingId: ChatPendingId, productId: ProductId) => Promise<Result<null, PersistenceError>>;
+  /** After commit, best effort: keeps the screenshot read as a case. A failure logs `screenshot_case_save_failed` and never fails the job. */
+  saveScreenshotCase: (input: SaveScreenshotCaseInput) => Promise<Result<null, PersistenceError | InvalidStoredData>>;
   /** Phase 5 only; null when off. */
   shadowReader: LegacyShadowReader | null;
   limits: ChatMessageLimits & ReadingLimits;
@@ -273,8 +278,10 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     if (!committed.success) return committed.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(committed.error));
     const { applied, decided, commitAt } = committed.data;
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
+    const photoCase = photoCaseOf(staged.data.photoCase, applied);
+    if (photoCase) await keepScreenshotCase(message, photoCase, deps);
     return ok({ kind: "applied", orderId: applied.orderId, createdOrder: applied.createdOrder, outcomes: applied.outcomes, noticeDue: chooseSellerNotice(applied.outcomes) !== null,
-      pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, repricedLines: applied.repricedLines, trace, photoCase: photoCaseOf(staged.data.photoCase, applied) });
+      pendingsBefore: applied.pendingsBefore, pendingsAfter: applied.pendingsAfter, repricedLines: applied.repricedLines, trace, photoCase });
   } finally {
     shadowEnd.abort();
   }
@@ -285,6 +292,27 @@ function photoCaseOf(staged: Staged["photoCase"], applied: AppliedChatMessage): 
   const created = applied.outcomes.find((outcome) => outcome.kind === "pending_created");
   const added = applied.outcomes.some((outcome) => outcome.kind === "added");
   return { ...staged, pendingId: created && "pendingId" in created ? created.pendingId : null, orderId: added ? applied.orderId : null };
+}
+
+/** After commit and after the trace: the case insert never fails the message, and its own failure is already logged by the use case. */
+async function keepScreenshotCase(message: ChatSourceMessage, photoCase: PhotoCase, deps: ApplyChatMessageDependencies): Promise<void> {
+  try {
+    await deps.saveScreenshotCase({ companyId: message.companyId, messageId: message.id, chatId: message.chatId, orderId: photoCase.orderId, pendingId: photoCase.pendingId,
+      messageAt: message.receivedAt, reading: photoCase.reading, identification: photoCase.identification });
+  } catch (cause) {
+    log.error({ event: "screenshot_case_save_failed", companyId: message.companyId, messageId: message.id, errorCode: "UNEXPECTED", err: cause }, "screenshot_case_save_failed");
+  }
+}
+
+/** The product each pending completed by this message's decided actions ended with: the first item's product when the pending was split into several. */
+function completedPendingProducts(outcomes: ChatMessageOutcomes, actions: readonly ResolvedChatAction[]): ReadonlyMap<ChatPendingId, ProductId> {
+  const products = new Map<ChatPendingId, ProductId>();
+  for (const outcome of outcomes) {
+    if (outcome.kind !== "pending_completed" || products.has(outcome.pendingId)) continue;
+    const action = actions.find((candidate) => candidate.kind === "advance_pending" && candidate.request.pendingId === outcome.pendingId);
+    if (action?.kind === "advance_pending") products.set(outcome.pendingId, action.request.productId);
+  }
+  return products;
 }
 
 /** The transaction rolled back because another run recorded the message first. */
@@ -698,6 +726,10 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
       const savedChanges = await deps.saveMessageChanges(rows);
       if (!savedChanges.success) return savedChanges;
     }
+  }
+  for (const [pendingId, productId] of completedPendingProducts(finalOutcomes, actions)) {
+    const resolved = await deps.recordCaseResolution(pendingId, productId);
+    if (!resolved.success) return resolved;
   }
   const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now });
   if (!recordedOutcome.success) return recordedOutcome;

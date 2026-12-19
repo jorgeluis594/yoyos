@@ -98,6 +98,8 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveChatPendings,
     findTagVocabulary: async () => ok(emptyTagVocabulary),
     findRecentPhotoProducts: async () => ok([]),
+    recordCaseResolution: async () => ok(null),
+    saveScreenshotCase: async () => ok(null),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
     identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),

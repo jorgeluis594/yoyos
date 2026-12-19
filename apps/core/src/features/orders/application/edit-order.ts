@@ -89,6 +89,7 @@ export type EditOrderDependencies = Readonly<{
    */
   setVerdictsForEdit?: (orderId: OrderId, companyId: CompanyId, verdicts: EditVerdicts, at: Date) => Promise<Result<null, EditOrderError>>;
   saveSellerActedAt?: (orderId: OrderId, companyId: CompanyId, at: Date) => Promise<Result<null, EditOrderError>>;
+  markCorrectedCases?: ItemsEditRecords<EditOrderError>["markCorrectedCases"];
   clock?: () => Date;
 }>;
 
@@ -198,6 +199,7 @@ const itemsRecords = (deps: EditOrderDependencies): ItemsEditRecords<EditOrderEr
   saveItemChanges: deps.saveItemChanges,
   setVerdictsForEdit: deps.setVerdictsForEdit ?? (async () => ok(null)),
   saveSellerActedAt: deps.saveSellerActedAt ?? (async () => ok(null)),
+  ...deps.markCorrectedCases && { markCorrectedCases: deps.markCorrectedCases },
   clock: deps.clock ?? (() => new Date()),
 });
 
