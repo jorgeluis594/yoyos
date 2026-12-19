@@ -3,9 +3,10 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { err } from "@shared/functional";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { productAssistantCreate } from "@core/src/features/products/product-assistant-create";
-import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import type { ImageId } from "@core/src/features/products/domain/product";
 import type { AssistantCreateInput } from "@core/src/features/products/application/create-for-assistant";
+import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
 
 const companyId = randomUUID();
 const categoryId = randomUUID();
@@ -14,7 +15,7 @@ const images = [randomUUID(), randomUUID(), randomUUID()] as ImageId[];
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
   await withTenantIsolation(companyId, async () => {
-    await createTestCompany({ data: { id: companyId, name: companyId, country: "PE" } });
+    await createTestCompanyWithSeller({ data: { id: companyId, name: companyId, country: "PE" } });
     await prisma.productCategory.create({ data: { id: categoryId, name: "Blusas", normalizedName: "blusas" } });
     for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
   });
@@ -28,6 +29,7 @@ afterAll(async () => {
     await prisma.productPhoto.deleteMany({});
     await prisma.image.deleteMany({});
     await prisma.warehouse.deleteMany();
+    await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.$disconnect();
@@ -41,7 +43,7 @@ const blusa = (): AssistantCreateInput => ({
 
 test("creates a product with variants, categories and photos inside the caller's transaction", async () => {
   await withTenantIsolation(companyId, async () => {
-    const result = await withinTransaction(() => productAssistantCreate.create(blusa()));
+    const result = await withinTransaction(() => productAssistantCreate.create(blusa(), testSeller()));
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.categories).toEqual(["Blusas"]);
@@ -58,7 +60,7 @@ test("rolls back the product when the caller's transaction fails after the creat
     const before = await prisma.product.count();
     const input = { ...blusa(), name: "Blusa fallida", variants: blusa().variants.map((variant, index) => ({ ...variant, sku: `RB-${index}` })) };
     const outcome = await withinTransaction(async () => {
-      const created = await productAssistantCreate.create(input);
+      const created = await productAssistantCreate.create(input, testSeller());
       expect(created.success).toBe(true);
       return err({ code: "AUDIT_FAILED", message: "audit failed" });
     });

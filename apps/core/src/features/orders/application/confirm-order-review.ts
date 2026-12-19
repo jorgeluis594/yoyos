@@ -76,7 +76,7 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     // The lock is taken before this read, so a repeat that waited on the first request finds its review here.
     const existing = await deps.findReview(input.reviewId);
     if (!existing.success) return existing;
-    if (existing.data) return existing.data.orderId === order.id ? rebuilt(order, existing.data, deps) : err({ code: "INVALID_INPUT", message: "The review belongs to another order" });
+    if (existing.data) return existing.data.orderId === order.id ? rebuilt(order, existing.data, access.userId, deps) : err({ code: "INVALID_INPUT", message: "The review belongs to another order" });
 
     const shown = await deps.findChangesByIds(order.id, input.loaded.changeIds);
     if (!shown.success) return shown;
@@ -139,7 +139,7 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     const acted = await deps.saveSellerActedAt(order.id, order.companyId, now);
     if (!acted.success) return acted;
 
-    const settled = await settleEditStock(order, next, { items: edited, delivery: false }, returns, deps);
+    const settled = await settleEditStock(order, next, { items: edited, delivery: false }, returns, access.userId, deps);
     if (!settled.success) return settled;
     const shownIds = new Set(input.loaded.changeIds);
     const doubtfulShown = shown.data.filter((change) => shownIds.has(change.id) && change.decision.kind === "doubtful").length;
@@ -159,10 +159,10 @@ function linesAfter(order: OrderAggregate, corrections: ConfirmOrderReviewInput[
   }));
 }
 
-async function rebuilt(order: OrderAggregate, review: StoredReview, deps: ConfirmOrderReviewDependencies): Promise<Result<ConfirmedReview, ConfirmOrderReviewError>> {
+async function rebuilt(order: OrderAggregate, review: StoredReview, actor: UserId, deps: ConfirmOrderReviewDependencies): Promise<Result<ConfirmedReview, ConfirmOrderReviewError>> {
   const after = await deps.findChangesAfter(order.id, review.changesThrough);
   if (!after.success) return after;
-  const settled = await settleEditStock(order, order, { items: false, delivery: false }, [], deps);
+  const settled = await settleEditStock(order, order, { items: false, delivery: false }, [], actor, deps);
   if (!settled.success) return settled;
   return ok({ review, order, changedMeanwhile: changedMeanwhileOf(after.data, review.changesThrough, review.confirmedThrough), total: order.total, stockDue: settled.data.stockDue, doubtfulShown: 0, pointsAcknowledged: 0, repricedLines: 0 });
 }

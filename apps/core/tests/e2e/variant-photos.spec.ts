@@ -1,3 +1,4 @@
+import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { browserExpect, prepareVerifiedCompany, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { Page } from "@playwright/test";
@@ -16,11 +17,13 @@ async function mockImages(page: Page, ids: ReadonlyMap<string, string>) {
 }
 
 async function cleanup(email: string) {
+  // The seller's stock movements keep the user: they go first.
   const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
+  if (user?.companyId) await resetCompanyStock(user.companyId);
   await systemPrisma.user.deleteMany({ where: { email } });
   if (!user?.companyId) return;
   await withTenantIsolation(user.companyId, async () => {
-    for (const model of [prisma.productPhoto, prisma.warehouseStock, prisma.productVariant, prisma.productOption, prisma.product, prisma.image] as const) await (model as unknown as { deleteMany: (args: object) => Promise<unknown> }).deleteMany({ where: { companyId: user.companyId! } });
+    for (const model of [prisma.productPhoto, prisma.productVariant, prisma.productOption, prisma.product, prisma.image] as const) await (model as unknown as { deleteMany: (args: object) => Promise<unknown> }).deleteMany({ where: { companyId: user.companyId! } });
     await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
   });
 }

@@ -288,7 +288,7 @@ test("publishes order_edited once when items and delivery change", async () => {
   const { deps, publishStockEvent } = dependencies({ current: stored });
   await editOrder(request(stored, { items: { lines: deadpoolTwo }, delivery: { change: replaceEdit() } }), access, deps);
   expect(publishStockEvent).toHaveBeenCalledTimes(1);
-  expect(publishStockEvent).toHaveBeenCalledWith({ companyId: access.companyId, orderId: stored.id });
+  expect(publishStockEvent).toHaveBeenCalledWith({ companyId: access.companyId, orderId: stored.id, userId: access.userId });
 });
 
 test("publishes nothing for a customer-only edit", async () => {

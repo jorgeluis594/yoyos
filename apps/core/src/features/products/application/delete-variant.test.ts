@@ -6,7 +6,7 @@ import type { VariantDeletionPlan } from "@core/src/features/products/domain/var
 import type { Product, VariantId } from "@core/src/features/products/domain/product";
 import { lAzul, large, lNegro, mAzul, productId, shirts, simple, when } from "@core/src/features/products/application/variant-action-fixtures";
 
-const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never };
+const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never, userId: "00000000-0000-4000-8000-0000000000b1" as never };
 
 function setup(stored: Product, ordered: readonly VariantId[] = []) {
   const writes: VariantDeletionPlan[] = [];

@@ -116,6 +116,7 @@ export default function ProductList() {
         </PageHeader.Title>
       </PageHeader.Heading>
       <PageHeader.Actions>
+        <Button asChild variant="outline"><Link to={`${base}/stock-movements`}>{t("stock.historyTitle")}</Link></Button>
         <Button asChild variant="outline"><Link to={`${base}/categories`}>{t("productCategories.screenButton")}</Link></Button>
         <Button asChild><Link to={`${base}/new`}>{t("products.new")}</Link></Button>
       </PageHeader.Actions>

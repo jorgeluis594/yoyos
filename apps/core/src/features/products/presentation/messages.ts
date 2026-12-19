@@ -101,6 +101,7 @@ function translate(error: CreateError | SaveProductError | InputError, language:
     case "DUPLICATE_COMBINATION": return { form: t("productErrors.duplicateAttributes") };
     case "PRODUCT_CHANGED": return { changed: t("productEditor.changed") };
     case "VARIANT_HAS_ORDERS": return { form: t("productEditor.deletedBlocked") };
+    case "VARIANT_HAS_STOCK": return { form: t("productEditor.hasStock") };
     case "IMAGE_NOT_FOUND": return { form: t("productErrors.imageNotFound") };
     case "PERSISTENCE_UNAVAILABLE": return { form: t("productErrors.persistenceUnavailable") };
     case "INVALID_STORED_DATA": return { form: t("productErrors.invalidStoredData") };

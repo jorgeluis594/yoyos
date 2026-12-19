@@ -39,9 +39,9 @@ const audits = (productId: string) => withTenantIsolation(companyId, async () =>
 const photoIds = (productId: string) => withTenantIsolation(companyId, async () => (await prisma.productPhoto.findMany({ where: { productId }, orderBy: { position: "asc" } })).map((photo) => photo.imageId));
 
 beforeAll(async () => {
-  await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test` } });
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Tienda", country: "PE" } });
+    await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test`, companyId } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId, returnKind: "this_device", scopes: ["products:write"], authorizedAt: new Date() } });
   });
 });
@@ -54,9 +54,9 @@ afterAll(async () => {
     await prisma.image.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
     await prisma.warehouse.deleteMany();
+    await systemPrisma.user.deleteMany({ where: { id: userId } });
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
-  await systemPrisma.user.deleteMany({ where: { id: userId } });
   await systemPrisma.$disconnect();
 });
 

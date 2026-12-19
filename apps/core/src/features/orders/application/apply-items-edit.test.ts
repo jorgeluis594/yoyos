@@ -87,6 +87,7 @@ test("stops at the first write that fails", async () => {
   expect(records.setVerdictsForEdit).not.toHaveBeenCalled();
 });
 
+const actor = "seller-1" as UserId;
 const stockDeps = () => ({ publishStockEvent: vi.fn(async () => ok({ kind: "not_due" as const })), publishStockIncreased: vi.fn(async () => ok(null)),
   findVariantStock: async () => ok(new Map<VariantId, bigint>()) });
 
@@ -95,10 +96,10 @@ test("settles the stock with one order_edited carrying the returns, then serves 
   const after = order([item(3, 2, 2)], { stockDeducted: true, stockDeductedAt: at });
   const deps = stockDeps();
   deps.publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", returnedUnits: 1, deductedUnits: 0, pending: [], deductedByVariant: new Map(), returnedVariantIds: [variantOf(4)] } as never));
-  const result = await settleEditStock(before, after, { items: true, delivery: false }, [{ variantId: variantOf(4), quantity: 1 as PositiveInteger }], deps);
+  const result = await settleEditStock(before, after, { items: true, delivery: false }, [{ variantId: variantOf(4), quantity: 1 as PositiveInteger }], actor, deps);
   expect(result.success).toBe(true);
   expect(deps.publishStockEvent).toHaveBeenCalledTimes(1);
-  expect(deps.publishStockEvent).toHaveBeenCalledWith({ companyId: before.companyId, orderId: before.id, returns: [{ variantId: variantOf(4), quantity: 1 }] });
+  expect(deps.publishStockEvent).toHaveBeenCalledWith({ companyId: before.companyId, orderId: before.id, userId: actor, returns: [{ variantId: variantOf(4), quantity: 1 }] });
   expect(deps.publishStockIncreased).toHaveBeenCalledWith([variantOf(4)]);
 });
 
@@ -106,13 +107,13 @@ test("rolls a deducted order back when the listener failed", async () => {
   const stored = order([item(3, 1, 1)], { stockDeducted: true, stockDeductedAt: at });
   const deps = stockDeps();
   deps.publishStockEvent.mockResolvedValue(ok({ kind: "failed", stage: "deduct_stock", errorCode: "X" } as never));
-  expect(await settleEditStock(stored, stored, { items: true, delivery: false }, [], deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+  expect(await settleEditStock(stored, stored, { items: true, delivery: false }, [], actor, deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
 });
 
 test("publishes nothing for a delivery-only edit of a deducted order and describes its stock", async () => {
   const stored = order([item(3, 1, 1)], { stockDeducted: true, stockDeductedAt: at });
   const deps = stockDeps();
-  const result = await settleEditStock(stored, stored, { items: false, delivery: true }, [], deps);
+  const result = await settleEditStock(stored, stored, { items: false, delivery: true }, [], actor, deps);
   expect(deps.publishStockEvent).not.toHaveBeenCalled();
   expect(result).toMatchObject({ success: true, data: { outcome: null } });
 });

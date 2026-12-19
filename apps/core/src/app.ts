@@ -17,6 +17,7 @@ import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-
 import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { registerMobileMessage } from "@core/src/features/chats";
 import { createProductRoutes } from "@core/src/features/products/presentation/api-routes";
+import { stockRoutes } from "@core/src/features/products/presentation/stock-api-routes";
 import { variantRoutes } from "@core/src/features/products/presentation/variant-api-routes";
 import { walletPaymentRoutes } from "@core/src/features/wallet-payments/presentation/api-routes";
 import { customerRoutes } from "@core/src/features/customers/presentation/api-routes";
@@ -63,6 +64,7 @@ app.use("/api/products", (_request, response, next) => {
   response.set("Cache-Control", "no-store");
   next();
 });
+app.use("/api/stock", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/orders", (_request, response, next) => {
   response.set("Cache-Control", "no-store");
   next();
@@ -129,6 +131,7 @@ app.use("/api/company/payment-methods", paymentMethodRoutes);
 app.use("/api/company/dispatch-sender", dispatchSenderRoutes);
 app.use("/api/dispatch-labels", dispatchLabelRoutes);
 app.use("/api/courier-upload-files", courierUploadFileRoutes);
+app.use("/api/stock", stockRoutes);
 app.use("/api/products/:productId/variants", variantRoutes);
 app.use("/api/products", createProductRoutes({ describeStorefront: catalogStorefront.describe }));
 app.use("/api/orders", messageUndoRoutes);
@@ -148,7 +151,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
     return apiError(response, 400, "INVALID_INPUT", "Duplicate JSON key");
   if (error instanceof SyntaxError && "body" in error) return apiError(response, 400, isFeatureRequest ? "INVALID_INPUT" : "INVALID_COMPANY", "Invalid JSON", isFeatureRequest ? [{ field: "body", reason: "INVALID_JSON" }] : undefined);

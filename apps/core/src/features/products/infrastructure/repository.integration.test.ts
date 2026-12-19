@@ -6,7 +6,8 @@ import type { CreateInput } from "@core/src/features/products/application/create
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
-import { seedProduct, deleteSeededProducts, seedMainWarehouse, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
+import { createTestCompanyWithSeller, deleteTestSeller, testSellerOf } from "@core/tests/support/test-seller";
 import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 test("product persistence is atomic, isolated, and constrained", async () => {
@@ -35,11 +36,11 @@ test("product persistence is atomic, isolated, and constrained", async () => {
   const { productCreateDependencies, productGetDependencies } = await import("@core/src/features/products/product-editing");
   await expect(productRepository.get(randomUUID() as ProductId)).resolves.toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
   const newDeps = (companyId: string) => ({ ...productCreateDependencies(companyId), findImages: async (ids: readonly ImageId[]) => ok(new Set((await prisma.image.findMany({ where: { id: { in: [...ids] } }, select: { id: true } })).map((row) => row.id as ImageId))), newId: randomUUID, clock: () => new Date("2026-09-24T00:00:00.000Z"), publishProductPhotosAdded: async () => ok(undefined) });
-  const create = (companyId: string, input: CreateInput, overrides: Partial<ReturnType<typeof newDeps>> = {}) => createProduct(input, { companyId: companyId as CompanyId }, { ...newDeps(companyId), ...overrides });
+  const create = (companyId: string, input: CreateInput, overrides: Partial<ReturnType<typeof newDeps>> = {}) => createProduct(input, { companyId: companyId as CompanyId, userId: testSellerOf(companyId) }, { ...newDeps(companyId), ...overrides });
   const detail = (id: ProductId, resolveImages: typeof productGetDependencies.resolveImages = async () => ok({ images: [], failures: [] })) => getProduct(id, { ...productGetDependencies, resolveImages });
   const base = (sku?: string): CreateInput => ({ name: "Camisa", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 19.99, purchasePrice: 0, ...(sku === undefined ? {} : { sku }), initialStock: 4 }] });
   try {
-    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
+    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompanyWithSeller({ data: { id, name: id, country: "PE" } }));
     await withTenantIsolation(companyB, async () => await prisma.image.create({ data: { id: imageId, storageKey: "image" } }));
 
     await withTenantIsolation(companyA, async () => {
@@ -126,6 +127,7 @@ test("product persistence is atomic, isolated, and constrained", async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({ where: { companyId: id } });
       await prisma.warehouse.deleteMany();
+      await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id } });
     });
   }
@@ -150,7 +152,7 @@ async function withSeededVariants(run: (ctx: { mine: { id: string; qrCode: strin
   const mine = seed({ color: "azul" });
   const foreign = seed({});
   try {
-    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
+    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompanyWithSeller({ data: { id, name: id, country: "PE" } }));
     await withTenantIsolation(companyA, mine.create);
     await withTenantIsolation(companyB, foreign.create);
     await run({ mine, foreign, companyA, find: (codes) => findSellableVariantsByQrCodes(codes), withTenantIsolation });
@@ -158,6 +160,7 @@ async function withSeededVariants(run: (ctx: { mine: { id: string; qrCode: strin
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
       await prisma.warehouse.deleteMany();
+      await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id } });
     });
   }

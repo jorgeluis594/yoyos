@@ -23,9 +23,9 @@ const audits = () => withTenantIsolation(companyId, async () => await prisma.ass
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test` } });
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Tienda", country: "PE" } });
+    await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test`, companyId } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId: access.oauthClientId, returnKind: "this_device", scopes: ["products:read", "products:write"], authorizedAt } });
   });
 });
@@ -38,9 +38,9 @@ afterAll(async () => {
     await prisma.assistantWriteAudit.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
     await prisma.warehouse.deleteMany();
+    await systemPrisma.user.deleteMany({ where: { id: userId } });
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
-  await systemPrisma.user.deleteMany({ where: { id: userId } });
   await systemPrisma.$disconnect();
 });
 
@@ -68,6 +68,8 @@ test("editar_variante stock goes through setVariantStock and records the audit",
   expect(writes).toHaveLength(1);
   const stored = await withTenantIsolation(companyId, async () => await prisma.warehouseStock.findFirst({ where: { variantId: seeded.variantIds[0]! } }));
   expect(stored?.quantity).toBe(5n);
+  const moved = await withTenantIsolation(companyId, async () => await prisma.stockMovement.findMany({ where: { variantId: seeded.variantIds[0]!, kind: "count_edit" } }));
+  expect(moved.map((row) => [Number(row.quantity), Number(row.resultingStock), row.userId])).toEqual([[3, 5, userId]]);
   const rows = await audits();
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({

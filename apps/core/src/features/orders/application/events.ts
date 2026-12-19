@@ -3,9 +3,11 @@ import type { DeductionOutcome, ServeOutcome } from "@core/src/features/orders/a
 import type { ProductStockIncreased } from "@core/src/features/products/application/events";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { Result } from "@shared/result";
+import type { UserId } from "@shared/identity";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
 
-export type OrderCancelled = Readonly<{ orderId: OrderId; companyId: CompanyId }>;
+/** `userId` is the seller who cancelled: the restoration's movements record it. */
+export type OrderCancelled = Readonly<{ orderId: OrderId; companyId: CompanyId; userId: UserId }>;
 /** A message was read and its outcomes call for a notice to the seller who registered it. */
 export type ChatMessageProcessed = Readonly<{ companyId: CompanyId; messageId: ChatMessageId }>;
 /** A buyer reported a payment: it is matched against the read payments of the seller's phone. */
@@ -20,7 +22,8 @@ export type PublishChatMessageProcessed = (payload: ChatMessageProcessed) => Pro
 /** In-transaction events (see docs/event-bus.md): the handler runs inside the producer's transaction and its outcome comes back to the producer. */
 export type PaymentConfirmed = Readonly<{ companyId: CompanyId; orderId: OrderId; paymentId: PaymentId }>;
 export type OrderDeliveryChanged = Readonly<{ companyId: CompanyId; orderId: OrderId }>;
-export type OrderEdited = Readonly<{ companyId: CompanyId; orderId: OrderId }>;
+/** `userId` is the seller who edited the order: the units the edit takes or returns record it. */
+export type OrderEdited = Readonly<{ companyId: CompanyId; orderId: OrderId; userId: UserId }>;
 export type OrderStockDeductionOverdue = Readonly<{ companyId: CompanyId; orderId: OrderId }>;
 declare module "@core/src/shared/events/application/in-transaction-events" {
   interface InTransactionEvents {

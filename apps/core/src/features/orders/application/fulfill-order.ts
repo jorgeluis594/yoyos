@@ -11,7 +11,7 @@ export type FulfillOrderDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, FulfillOrderError>>) => Promise<Result<T, FulfillOrderError>>;
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, FulfillOrderError>>;
   saveFulfillment: (id: OrderId, companyId: CompanyId, change: FulfillmentChange) => Promise<Result<null, FulfillOrderError>>;
-  /** Stock capabilities of products: lock the rows (waiting), then one guarded statement that decrements every line or none. */
+  /** Stock capabilities of products: lock the rows (waiting), then one guarded bulk change, inside this transaction, that decrements every line or none. */
   lockVariantStock: (variantIds: readonly VariantId[], mode: "wait") => Promise<Result<ReadonlyMap<VariantId, unknown>, FulfillOrderError>>;
   deductStockBulk: (lines: readonly StockLine[]) => Promise<Result<number, FulfillOrderError>>;
   saveStockDeduction: (id: OrderId, companyId: CompanyId, stockDeductedAt: Date) => Promise<Result<null, FulfillOrderError>>;
@@ -24,7 +24,7 @@ export type FulfillOrderDependencies = Readonly<{
 export function pendingStockLines(order: OrderAggregate): StockLine[] {
   return order.items.flatMap((item): StockLine[] => {
     const pending = item.quantity - item.stockDeductedQuantity;
-    return pending > 0 ? [{ variantId: item.variantId, quantity: pending as StockLine["quantity"] }] : [];
+    return pending > 0 ? [{ variantId: item.variantId, quantity: pending as StockLine["quantity"], orderId: order.id }] : [];
   });
 }
 

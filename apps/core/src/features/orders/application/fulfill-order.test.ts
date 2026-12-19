@@ -35,14 +35,14 @@ function setup(stock: ReadonlyMap<VariantId, number>, bulkResult?: number) {
 
 test("pendingStockLines lists only what each line still lacks", () => {
   expect(pendingStockLines(deductedOrder([3, 2]))).toEqual([]);
-  expect(pendingStockLines(deductedOrder([1, 2]))).toEqual([{ variantId: variantA, quantity: 2 }]);
-  expect(pendingStockLines(deductedOrder([0, 0]))).toEqual([{ variantId: variantA, quantity: 3 }, { variantId: variantB, quantity: 2 }]);
+  expect(pendingStockLines(deductedOrder([1, 2]))).toEqual([{ variantId: variantA, quantity: 2, orderId: id(2) as OrderId }]);
+  expect(pendingStockLines(deductedOrder([0, 0]))).toEqual([{ variantId: variantA, quantity: 3, orderId: id(2) as OrderId }, { variantId: variantB, quantity: 2, orderId: id(2) as OrderId }]);
 });
 
 test("deductPendingStock takes only the pending part when it fits", async () => {
   const f = setup(new Map([[variantA, 2], [variantB, 0]]));
   expect(await deductPendingStock(deductedOrder([1, 2]), at, f.deps)).toEqual(ok(null));
-  expect(f.calls.deduct).toHaveBeenCalledWith([{ variantId: variantA, quantity: 2 }]);
+  expect(f.calls.deduct).toHaveBeenCalledWith([{ variantId: variantA, quantity: 2, orderId: id(2) as OrderId }]);
   expect(f.calls.save).toHaveBeenCalledTimes(1);
 });
 
@@ -79,7 +79,7 @@ function paidOrder(deducted: readonly [number, number]): OrderAggregate {
 test("deliverOrder takes the pending part before delivering", async () => {
   const f = setup(new Map([[variantA, 2]]));
   expect(await deliverOrder(paidOrder([1, 2]), at, f.deps)).toMatchObject({ success: true, data: { deliveryStatus: "delivered" } });
-  expect(f.calls.deduct).toHaveBeenCalledWith([{ variantId: variantA, quantity: 2 }]);
+  expect(f.calls.deduct).toHaveBeenCalledWith([{ variantId: variantA, quantity: 2, orderId: id(2) as OrderId }]);
 });
 
 test("delivering a paid order fixes not_reviewed on its unverdicted changes", async () => {

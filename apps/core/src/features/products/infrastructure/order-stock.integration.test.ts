@@ -3,9 +3,10 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { deductStockBulk, findOfferedVariants, findSellableVariantsByQrCodes, findSellableVariants, findSellableVariantStock, findVariantStock, lockVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
+import { deductStockBulk } from "@core/src/features/products/stock-writer";
+import { findOfferedVariants, findSellableVariantsByQrCodes, findSellableVariants, findSellableVariantStock, findVariantStock, lockVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import type { PositiveInteger } from "@core/src/features/orders/domain/order";
+import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 
 async function withStock<T>(stocks: number[], status: "active" | "inactive", work: (companyId: string, variants: VariantId[]) => Promise<T>) {
   const companyId = randomUUID();
@@ -54,7 +55,7 @@ test("locks stock rows in variant order and skips rows held by another transacti
 
 test("the bulk decrement changes every row or none", async () => {
   await withStock([5, 3], "active", async (_companyId, [first, second]) => {
-    const line = (variantId: VariantId, n: number) => ({ variantId, quantity: n as PositiveInteger });
+    const line = (variantId: VariantId, n: number) => ({ variantId, quantity: n as PositiveInteger, orderId: randomUUID() as OrderId });
     const short = await withinTransaction(async () => {
       const count = await deductStockBulk([line(first, 2), line(second, 4)]);
       const stock = await findVariantStock([first, second]);
