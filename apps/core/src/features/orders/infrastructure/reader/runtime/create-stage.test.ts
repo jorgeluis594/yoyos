@@ -8,8 +8,8 @@ import type { ReadingInput } from "@core/src/features/orders/domain/reader/readi
 
 const registry = {
   intent: { "intent-v1": testVersion("intent", "intent-v1") },
-  extraction: { "extraction-v1": testVersion("extraction", "extraction-v1") },
-  resolution: { "resolution-v1": testVersion("resolution", "resolution-v1") },
+  extraction: { "extraction-v1": testVersion("extraction", "extraction-v1"), "extraction-v2": testVersion("extraction", "extraction-v2") },
+  resolution: { "resolution-v1": testVersion("resolution", "resolution-v1"), "resolution-v2": testVersion("resolution", "resolution-v2") },
 } as unknown as PromptRegistry;
 const signal = new AbortController().signal;
 const spyClient = (): StructuredModel & { calls: string[] } => {

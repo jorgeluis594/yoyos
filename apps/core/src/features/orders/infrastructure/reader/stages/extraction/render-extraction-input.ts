@@ -1,5 +1,7 @@
 import { defaultReadingBudgets } from "@core/src/features/orders/domain/reader/budgets";
 import type { ExtractionInput } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
+import type { TagVocabularyEntry } from "@core/src/features/products/domain/product-tags";
+import { tagRef } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-parser";
 import { photoLeftText, pendingLines } from "@core/src/features/orders/infrastructure/reader/stages/render-pending";
 import type { ReadingContextMessage, ReadingInput, ReadingItem, RequestIntent } from "@core/src/features/orders/domain/reader/readings";
 
@@ -25,6 +27,24 @@ export function currencyNames(currency: string): readonly string[] {
   return [...new Set(names.filter((name): name is string => name !== undefined && name !== currency))];
 }
 
+/** The vocabulary lists at most this share of the stage input; the most common tags come first, so the cut leaves the rarest out. */
+const tagBudgetShare = 0.4;
+
+const tagLine = (entry: TagVocabularyEntry, index: number) => `${tagRef(index)}: ${entry.attribute ? `${entry.attribute}: ` : ""}${entry.label}`;
+
+/** The store tag lines that fit their share of the budget, in vocabulary order. */
+function tagLines(vocabulary: readonly TagVocabularyEntry[], maxChars: number): readonly string[] {
+  let used = 0;
+  const lines: string[] = [];
+  for (const [index, entry] of vocabulary.entries()) {
+    const line = tagLine(entry, index);
+    if (used + line.length + 1 > maxChars * tagBudgetShare) break;
+    used += line.length + 1;
+    lines.push(line);
+  }
+  return lines;
+}
+
 function photoLines(input: ReadingInput): string[] {
   const { current, photo, photoMemory, currency } = input;
   const shown = photo === null ? [] : [photo.productId === null ? "The photo shows no catalog product." : "The photo shows a catalog product."];
@@ -37,12 +57,13 @@ function photoLines(input: ReadingInput): string[] {
 
 /**
  * What the extraction stage reads after its fixed instructions: the requests to extract, the photo facts, recent messages oldest first,
- * the order lines, the pendings and last the buyer's message. Only refs, never ids. The result never passes `maxChars` on the real rendered
+ * the order lines, the pendings and last the buyer's message. A version that reads tags also lists the store tags after the requests (never more than 40% of the budget). Only refs, never ids. The result never passes `maxChars` on the real rendered
  * text: the oldest context messages go first, then what is left is filled by priority (current message and requests, order lines newest
  * first, pendings). The requests and the buyer's message are never cut.
  */
-export function renderExtractionInput({ input, intents }: ExtractionInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars): string {
-  const head = [...photoLines(input), "Requests to extract:", ...intents.map(intentLine)];
+export function renderExtractionInput({ input, intents }: ExtractionInput, maxChars: number = defaultReadingBudgets.stageInputMaxChars, withTags: boolean = false): string {
+  const tags = withTags ? tagLines(input.tagVocabulary ?? [], maxChars) : [];
+  const head = [...photoLines(input), "Requests to extract:", ...intents.map(intentLine), ...tags.length ? ["Store tags (refs for the request's tags):", ...tags] : []];
   const tail = ["Buyer's message:", input.current.text === "" ? "(no text)" : input.current.text];
   const assemble = (context: readonly string[], items: readonly string[], pendings: readonly string[]) => [
     ...head,

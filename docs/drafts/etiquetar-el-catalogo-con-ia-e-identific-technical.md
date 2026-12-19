@@ -166,7 +166,7 @@ export async function findTagVocabulary(access: Readonly<{ companyId: CompanyId 
 
 - The search statement adds, per mention, `tagMatches = count(ProductTag where taxonomyId = any(mention tags))` over offered products. A product qualifies by name coverage (as today) or by `tagMatches ≥ 1`. Rank: `nameScore + weight × tagMatches`, then the shorter name, then the id. Unavailable twins are unchanged and come only from name matches.
 - The statement returns, for every candidate it keeps, why it came: its name score (the summed word similarity, or `null` when no word matched) and the mention tags it matched. `MentionMatches.reasons` carries them in candidate order. Nothing else changes in the result.
-- `TagVocabularyEntry`, `TagVocabulary` and `emptyTagVocabulary` live in `products/domain/product-tags.ts` (the orders reader domain types them), and `find-tag-vocabulary.ts` re-exports them. Orders gets `emptyTagVocabulary` from `products/composition.ts`.
+- `TagVocabularyEntry`, `TagVocabulary` and `emptyTagVocabulary` live in `products/domain/product-tags.ts` (the orders reader domain types them), and `find-tag-vocabulary.ts` re-exports them. Orders gets `emptyTagVocabulary` from `products/composition.ts`. (Decided in T2: `runReading` imports only the type and uses a local empty value, because a value import from `products/application` breaks the feature dependency rule, and going through the composition would pull the products adapters into orders application code and its unit tests.)
 - Vocabulary: ids are mapped to labels through the taxonomy. An id missing from the loaded version is dropped and logged once per read (`product_tag_vocabulary_unknown_ids`, count).
 - `findProductsForReading`: `ProductForReading` gains `tags: readonly string[]`, the labels of the category path and the values (`"Ropa › Vestidos"`, `"Color: rojo"`). Hidden products keep `[]`, like their attributes.
 
@@ -688,6 +688,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 - The vocabulary loaded in `runReading`, unless `started.vocabulary` is given.
 - `extraction-v2` and `extraction_confirm-v2` with `tags` per request: parser, renderer and pinned model-text files.
 - `ProductMention.tagIds` passed to the search, and `resolution-v2` rendering candidate tags; v2 as the default versions.
+- Eval synonym cases (decided in T2): «vestido rojo largo» → «Modelo 015» as designed, and «canguro gris» → «Polera con capucha» instead of «chompa» → «Suéter tejido», because the committed eval catalog already names a product «Chompa tejida».
 - The trace: `candidateReasons` on the resolution stage record from `MentionMatches.reasons`, and the extraction tag ids in the stored output. Both default to `[]` in the schema, so traces stored before this task still parse.
 - The eval fixture catalog's tags from a committed fixture file, the synonym cases, and the `mentionCandidateRecall` metric.
 

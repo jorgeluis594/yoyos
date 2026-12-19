@@ -8,6 +8,8 @@ import type { ExtractedRequest, IntentReading, ContextMessageRef, ProductResolut
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
+import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
+import { emptyTagVocabulary } from "@core/src/features/products/domain/product-tags";
 
 const productId = "00000000-0000-4000-8000-000000000021" as ProductId;
 const text = "dame la polera gris en M";
@@ -32,10 +34,14 @@ function fakes(over: { intent?: IntentReading; confirms?: boolean; extraction?: 
   };
   const deps: RunReadingDependencies = { stages, candidatesPerMention: 5, withAbort,
     findMentionCandidates: async (mentions) => { log.searches += 1; return ok({ mentions: mentions.map(() => ({ productIds: [productId], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 5, timedOut: false }); },
-    findProductsForReading: async () => ok([product]) };
+    findProductsForReading: async () => ok([product]), findTagVocabulary: async () => ok(emptyTagVocabulary) };
   return { deps, log };
 }
 const signal = () => new AbortController().signal;
+const sweaters = "2271" as TaxonomyId;
+const vocabulary = { entries: [{ id: sweaters, kind: "category" as const, label: "Ropa › Suéteres", attribute: null }], timedOut: false };
+const addIntent: IntentReading = { kind: "requests", requests: [intent("R1", "add")], language: "es", addresses: [] };
+const tagged = (tags: readonly TaxonomyId[]): ExtractedRequest => ({ ...request("R1", "add"), tags });
 
 describe("runReading", () => {
   test("skips extraction and resolution when the intent is no intent", async () => {
@@ -223,5 +229,82 @@ describe("values-only resolution", () => {
     expect(run.success).toBe(true);
     expect(log.calls).toContain("resolution:primary");
     expect(log.searches).toBe(0);
+  });
+});
+
+describe("runReading with the store's tags", () => {
+  test("reads the vocabulary once for the extraction, searches a mention with its tags and records why each candidate came", async () => {
+    const { deps, log } = fakes({ intent: addIntent, extraction: [tagged([sweaters])], confirms: false });
+    const searched: unknown[] = [];
+    let extractionInput: unknown = null;
+    let reads = 0;
+    const stages: ReaderStages = { ...deps.stages, extractRequests: async (input, ...rest) => { extractionInput = input.tagVocabulary; return deps.stages.extractRequests(input, ...rest); } };
+    const run = await runReading({ ...deps, stages, findTagVocabulary: async () => { reads += 1; return ok(vocabulary); },
+      findMentionCandidates: async (mentions) => { searched.push(...mentions); return ok({ mentions: [{ productIds: [productId], unavailableProductIds: [], matchCount: 1, tagMatchCount: 1, wordsSearched: 2,
+        reasons: [{ productId, nameScore: null, tagIds: [sweaters] }] }], durationMs: 3, timedOut: false }); } }, context, [], signal());
+
+    if (!run.success) throw new Error("expected a reading");
+    expect(reads).toBe(1);
+    expect(extractionInput).toEqual(vocabulary.entries);
+    expect(searched).toEqual([{ words: "la polera gris", tagIds: [sweaters] }]);
+    const resolution = run.data.records.find(({ stage }) => stage === "resolution");
+    expect(resolution?.input.candidateReasons).toEqual([{ productId, nameScore: null, tagIds: [sweaters] }]);
+    expect(log.calls).toContain("resolution:primary");
+  });
+
+  test("stores the name score and matched tags of each text candidate on the resolution stage record of the trace", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [tagged([sweaters])], confirms: false });
+    const run = await runReading({ ...deps, findTagVocabulary: async () => ok(vocabulary),
+      findMentionCandidates: async () => ok({ mentions: [{ productIds: [productId], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, wordsSearched: 2,
+        reasons: [{ productId, nameScore: 0.8, tagIds: [] }, { productId: "other" as ProductId, nameScore: 0.4, tagIds: [] }] }], durationMs: 3, timedOut: false }) }, context, [], signal());
+
+    if (!run.success) throw new Error("expected a reading");
+    const stages = traceStagesOf(run.data.records);
+    expect(stages.find(({ call }) => call.stage === "resolution")?.input.candidateReasons).toEqual([{ productId, nameScore: 0.8, tagIds: [] }]);
+    expect(stages.find(({ call }) => call.stage === "intent")?.input.candidateReasons).toEqual([]);
+  });
+
+  test("keeps the extraction tag ids of each request in the stored stage output", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [tagged([sweaters])], confirms: false });
+    const run = await runReading({ ...deps, findTagVocabulary: async () => ok(vocabulary) }, context, [], signal());
+
+    if (!run.success) throw new Error("expected a reading");
+    expect(run.data.records.find(({ stage }) => stage === "extraction")?.output).toMatchObject({ stage: "extraction", requests: [{ tags: [sweaters] }] });
+  });
+
+  test("a store with no tagged product renders no vocabulary and searches by name alone", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [request("R1", "add")], confirms: false });
+    const searched: unknown[] = [];
+    let seen: unknown = "unset";
+    const stages: ReaderStages = { ...deps.stages, extractRequests: async (input, ...rest) => { seen = input.tagVocabulary; return deps.stages.extractRequests(input, ...rest); } };
+    await runReading({ ...deps, stages, findMentionCandidates: async (mentions) => { searched.push(...mentions); return deps.findMentionCandidates(mentions); } }, context, [], signal());
+
+    expect(seen).toBeUndefined();
+    expect(searched).toEqual([{ words: "la polera gris", tagIds: [] }]);
+  });
+
+  test("searches by name when the vocabulary cannot be read", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [request("R1", "add")], confirms: false });
+    const run = await runReading({ ...deps, findTagVocabulary: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "down" }) }, context, [], signal());
+
+    expect(run.success).toBe(true);
+  });
+
+  test("searches by name when the vocabulary read throws, even while the intent is still being read", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [request("R1", "add")], confirms: false });
+    const run = await runReading({ ...deps, findTagVocabulary: async () => { throw new Error("unexpected"); } }, context, [], signal());
+
+    expect(run.success).toBe(true);
+  });
+
+  test("reads the store vocabulary once for a captioned photo and shares it with the staged reading", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [tagged([sweaters])], confirms: false });
+    let reads = 0;
+    let seen: unknown = null;
+    const stages: ReaderStages = { ...deps.stages, extractRequests: async (input, ...rest) => { seen = input.tagVocabulary; return deps.stages.extractRequests(input, ...rest); } };
+    await runReading({ ...deps, stages, findTagVocabulary: async () => { reads += 1; return ok(vocabulary); } }, context, [], signal(), { vocabulary });
+
+    expect(reads).toBe(0);
+    expect(seen).toEqual(vocabulary.entries);
   });
 });

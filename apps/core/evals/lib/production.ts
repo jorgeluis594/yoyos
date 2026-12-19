@@ -209,7 +209,6 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     findChatPendingsForUpdate,
     findChatMemory,
     saveChatPendings,
-    findTagVocabulary: async () => ok(emptyTagVocabulary),
     findRecentPhotoProducts: async () => ok([]),
     recordCaseResolution: async () => ok(null),
     saveScreenshotCase: async () => ok(null),
@@ -218,6 +217,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    findTagVocabulary: () => products.findTagVocabulary(),
     // The eval path reads through the staged stages; T16 wires the fake mode and the compare command on top of it.
     get stages() { return createReaderStagePorts(); },
     createDeadline: (budgetMs, meta, jobSignal) => createReadingDeadline(budgetMs, meta, Date.now, jobSignal).signal,

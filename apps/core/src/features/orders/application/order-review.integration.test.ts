@@ -25,7 +25,6 @@ import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-e
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
-import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -96,7 +95,6 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findChatPendingsForUpdate,
     findChatMemory,
     saveChatPendings,
-    findTagVocabulary: async () => ok(emptyTagVocabulary),
     findRecentPhotoProducts: async () => ok([]),
     recordCaseResolution: async () => ok(null),
     saveScreenshotCase: async () => ok(null),
@@ -107,6 +105,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     loadReadingContext: (loaded, target, pendings, photoMemory) => loadReadingContext(loaded, target, pendings, photoMemory),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    findTagVocabulary: () => products.findTagVocabulary(),
     catalogSearchReadiness: async () => ok("no_searchable_photos"),
     // These tests read only label photos, which call no stage.
     stages: null,

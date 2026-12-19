@@ -141,6 +141,8 @@ const extractedRequest: z.ZodType<ExtractedRequest> = z.strictObject({
   quantity: z.strictObject({ value: z.number(), mode: z.enum(["add", "set", "decrease"]), quote: storedQuote }).nullable(),
   price: z.strictObject({ amount: z.number(), currency: z.enum(["order", "other"]), basis: z.enum(["unit", "lot", "not_explicit"]), quote: storedQuote }).nullable(),
   changeVerb: storedQuote.nullable(),
+  /** Traces stored before the tags existed have none. */
+  tags: z.array(z.string().min(1)).default([]),
 }) as unknown as z.ZodType<ExtractedRequest>;
 
 const resolvedValue = z.strictObject({ attribute: z.string(), value: z.string(), quote: storedQuote });

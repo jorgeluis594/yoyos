@@ -4,7 +4,7 @@ import type { ChatPendingId } from "@core/src/features/orders/domain/chat-messag
 import type { LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
 import type { OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import type { TagVocabularyEntry } from "@core/src/features/products/domain/product-tags";
+import type { TagVocabularyEntry, TaxonomyId } from "@core/src/features/products/domain/product-tags";
 
 import type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, QuoteId, RequestRef } from "@core/src/features/orders/domain/reader/refs";
 
@@ -45,6 +45,8 @@ export type ExtractedRequest = Readonly<{
   quantity: Readonly<{ value: number; mode: "add" | "set" | "decrease"; quote: Quote }> | null;
   price: Readonly<{ amount: number; currency: "order" | "other"; basis: "unit" | "lot" | "not_explicit"; quote: Quote }> | null;
   changeVerb: Quote | null;
+  /** The store tags the buyer's words for the product point at (taxonomy ids from the store vocabulary); empty for a version that reads no tags. */
+  tags?: readonly TaxonomyId[];
 }>;
 /** `price` is the price the request states, so that the resolution can tell products apart by it; `units` is the quantity the request states (1 when none). */
 export type MentionPrice = Readonly<{ amount: number; units: number; basis: "unit" | "lot" | "not_explicit" }>;
@@ -53,7 +55,7 @@ export type MentionPrice = Readonly<{ amount: number; units: number; basis: "uni
  * `valuesOnly` marks a request that names no product by words but carries values: its target already fixes the candidates, and `words` repeats its first value words.
  * `fixed` marks a request that quotes a name for an order line or a pending: the target fixes the candidates, `words` is that quote and the resolution says whether it names one of them.
  */
-export type ProductMention = Readonly<{ request: RequestRef; words: Quote; values: ExtractedRequest["values"]; candidateIds?: readonly ProductId[]; valuesOnly?: boolean; fixed?: boolean; price?: MentionPrice }>;
+export type ProductMention = Readonly<{ request: RequestRef; words: Quote; values: ExtractedRequest["values"]; tagIds?: readonly TaxonomyId[]; candidateIds?: readonly ProductId[]; valuesOnly?: boolean; fixed?: boolean; price?: MentionPrice }>;
 /** A buyer's value words mapped to a catalog value. */
 export type ResolvedValue = Readonly<{ attribute: string; value: string; quote: Quote }>;
 export type ProductResolution =
@@ -94,6 +96,6 @@ export type ReadingInput = Readonly<{
   photo: Readonly<{ productId: ProductId | null }> | null;
   /** The currency of the shop's prices (from the company's country); the extraction names it to the model so that a price in it counts as the order's. */
   currency?: Currency;
-  /** The tags of the store's offered products, absent when empty. The reader's tag stages use it; nothing reads it yet. */
+  /** The tags of the store's offered products, absent when empty. The extraction lists it to the model as refs T1...; the parser maps the refs back to ids. */
   tagVocabulary?: readonly TagVocabularyEntry[];
 }>;
