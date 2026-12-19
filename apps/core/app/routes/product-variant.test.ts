@@ -8,7 +8,7 @@ import type { Detail } from "@core/src/features/products/application/get";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const productId = id(50), variantId = id(60), color = id(1), azul = id(2);
-const context = { get: () => ({ company: { id: id(9), country: "PE" } }) } as unknown as ActionFunctionArgs["context"];
+const context = { get: () => ({ company: { id: id(9), country: "PE" }, user: { id: "user-1" } }) } as unknown as ActionFunctionArgs["context"];
 const url = `http://localhost/es-PE/products/${productId}/variants/${variantId}`;
 const loadArgs = (variant = variantId, path = url) => ({ context, params: { productId, variantId: variant }, request: new Request(path) }) as unknown as LoaderFunctionArgs;
 const post = (body: unknown) => ({ context, params: { productId, variantId }, request: new Request(url, { method: "POST", body: JSON.stringify(body) }) }) as unknown as ActionFunctionArgs;
@@ -40,10 +40,10 @@ test("the old variant address of an id that is not a product answers not found",
 test("variant detail action runs the requested use case and answers the rejection next to its field", async () => {
   const update = vi.spyOn(productVariantActions, "update").mockResolvedValue({ success: false, error: { code: "DUPLICATE_SKU", message: "dup" } });
   expect(await action(post({ intent: "update", sku: "A-1" }))).toEqual({ intent: "update", failed: true, errors: { sku: "Este SKU ya lo usa otra variante." } });
-  expect(update).toHaveBeenCalledWith({ productId, variantId, sku: "A-1" });
+  expect(update).toHaveBeenCalledWith({ productId, variantId, sku: "A-1" }, "user-1");
   const status = vi.spyOn(productVariantActions, "changeStatus").mockResolvedValue({ success: true, data: detail() });
   expect(await action(post({ intent: "status", status: "inactive" }))).toMatchObject({ intent: "status", saved: "Variante desactivada.", product: { id: productId } });
-  expect(status).toHaveBeenCalledWith({ productId, variantId, status: "inactive" });
+  expect(status).toHaveBeenCalledWith({ productId, variantId, status: "inactive" }, "user-1");
 });
 
 test("variant detail action rejects unknown fields and reports an uncertain result as in doubt", async () => {
