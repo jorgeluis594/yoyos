@@ -20,7 +20,8 @@ describe("issueSaleDocument", () => {
     expect(world.state.order.taxSubmissionLock).toEqual({ saleDocumentId: saleDocumentId(), status: "in_doubt" });
     expect(world.state.next.consumer).toBe(125);
     expect(world.calls.filter((call) => call === "tx:issue")).toHaveLength(1);
-    expect(world.logs.map((entry) => entry.event)).toContain("tax_submission_queued");
+    expect(world.logs).toContainEqual(expect.objectContaining({ event: "sale_document_issued", fields: expect.objectContaining({ orderId: expect.anything(), saleDocumentId: saleDocumentId(), kind: "consumer", series: expect.anything(), number: expect.anything(), durationMs: expect.any(Number) }) }));
+    expect(world.logs.map((entry) => entry.event)).not.toContain("tax_submission_queued");
   });
   test("publishes submission created after commit and still succeeds when publishing fails", async () => {
     const world = createWorld();

@@ -23,6 +23,8 @@ ALTER TABLE "ElectronicReceiptXml" RENAME TO "TaxSubmissionXml";
 ALTER TABLE "TaxSubmissionXml" RENAME COLUMN "receiptId" TO "saleDocumentId";
 ALTER TABLE "ReceiptSeries" RENAME TO "DocumentSeries";
 ALTER TABLE "DocumentSeries" RENAME COLUMN "receiptKind" TO "kind";
+-- The frozen snapshot carries the same name as a top-level key and its strict reader now requires `kind`; only that key moves (the buyer's own `kind` is nested).
+UPDATE "SaleDocument" SET "document" = ("document" - 'receiptKind') || jsonb_build_object('kind', "document" -> 'receiptKind') WHERE "document" ? 'receiptKind';
 
 -- Primary keys and foreign keys (constraints; their indexes follow)
 ALTER TABLE "SaleDocument" RENAME CONSTRAINT "ElectronicReceipt_pkey" TO "SaleDocument_pkey";

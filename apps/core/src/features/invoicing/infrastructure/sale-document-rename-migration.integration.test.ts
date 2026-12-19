@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readdirSync } from "node:fs";
 import pg from "pg";
 import { expect, test } from "vitest";
+import { documentFromJson } from "@core/src/features/invoicing/infrastructure/sale-document-rows";
 
 const migrations = readdirSync("prisma/migrations", { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
 const target = migrations.findIndex((name) => name.endsWith("_rename_receipts_to_sale_documents"));
@@ -11,7 +12,7 @@ function migrate(url: string, names: readonly string[]) {
   execFileSync("psql", [url, "-q", "-v", "ON_ERROR_STOP=1", ...names.flatMap((migration) => ["-f", `prisma/migrations/${migration}/migration.sql`])], { stdio: "pipe" });
 }
 
-const document = (series: string, number: number) => ({ receiptKind: "consumer", series, number, issuedOn: "2026-12-01", issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" },
+const document = (kind: string, series: string, number: number) => ({ receiptKind: kind, series, number, issuedOn: "2026-12-01", issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" },
   buyer: { kind: "anonymous" }, lines: [], totals: { taxable: { amount: 75.42, currency: "PEN" }, tax: { amount: 13.58, currency: "PEN" }, total: { amount: 89, currency: "PEN" } }, currency: "PEN", payment: "cash" });
 
 /** Applies every migration before the rename and seeds production-like rows as the administrator: issued with XML, rejected, unconfirmed and due, both series, order locks. */
@@ -40,7 +41,7 @@ async function seededDatabase() {
   }
   const insert = async (id: string, orderId: string, kind: string, series: string, number: number, status: string, extra: Record<string, unknown> = {}) => {
     const row = { id, companyId: company, orderId, receiptKind: kind, series, number, status, requestedAt, taxableAmount: 75.42, taxAmount: 13.58, totalAmount: 89, currency: "PEN", pdfSource: "own",
-      document: JSON.stringify(document(series, number)), ...extra };
+      document: JSON.stringify(document(kind, series, number)), ...extra };
     const columns = Object.keys(row);
     await db.query(`INSERT INTO "ElectronicReceipt" (${columns.map((column) => `"${column}"`).join(", ")}) VALUES (${columns.map((_, position) => `$${position + 1}`).join(", ")})`, Object.values(row));
   };
@@ -67,6 +68,12 @@ test("the rename migration keeps every boleta, factura, series and XML row with 
     expect(rows[ids.unconfirmed]).toMatchObject({ status: "unconfirmed", nextCheckAt: new Date("2026-12-01T15:05:00Z") });
     expect((await db.query(`SELECT "saleDocumentId", content FROM "TaxSubmissionXml"`)).rows).toEqual([{ saleDocumentId: ids.issued, content: "<xml/>" }]);
     expect((await db.query(`SELECT kind, series, "nextNumber" FROM "DocumentSeries" ORDER BY kind`)).rows).toEqual([{ kind: "business", series: "F001", nextNumber: "38" }, { kind: "consumer", series: "B001", nextNumber: "126" }]);
+    // The frozen snapshot moves its top-level key with the column, so every stored document still parses.
+    for (const row of Object.values(rows)) {
+      expect(row.document).not.toHaveProperty("receiptKind");
+      expect(row.document).toMatchObject({ kind: row.kind });
+      expect(documentFromJson(row.document)).toMatchObject({ success: true });
+    }
     const lock = async (order: string) => (await db.query(`SELECT "taxSubmissionLock" FROM "Order" WHERE id = $1`, [order])).rows[0].taxSubmissionLock;
     expect(await lock(orders.unconfirmed)).toEqual({ saleDocumentId: ids.unconfirmed, status: "in_doubt" });
     expect(await lock(orders.issued)).toEqual({ saleDocumentId: ids.issued, status: "issued" });

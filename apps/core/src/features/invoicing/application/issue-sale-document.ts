@@ -69,8 +69,8 @@ export async function issueSaleDocument(input: IssueSaleDocumentInput, access: S
     return stored.data ? ok(stored.data) : err({ code: "PERSISTENCE_UNAVAILABLE", message: "The submission is no longer stored" });
   }
   const { submission, document } = recorded.data;
-  deps.log.info({ event: "tax_submission_queued", companyId: access.companyId, orderId: input.orderId, saleDocumentId: input.saleDocumentId, kind: input.kind,
-    series: submission.series, number: submission.number, durationMs: deps.clock().getTime() - started.getTime() }, "tax_submission_queued");
+  deps.log.info({ event: "sale_document_issued", companyId: access.companyId, orderId: input.orderId, saleDocumentId: input.saleDocumentId, kind: input.kind,
+    series: submission.series, number: submission.number, durationMs: deps.clock().getTime() - started.getTime() }, "sale_document_issued");
   const published = await deps.publishTaxSubmissionQueued({ companyId: access.companyId, saleDocumentId: input.saleDocumentId });
   if (!published.success) {
     deps.log.warn({ event: "tax_submission_delivery_not_published", companyId: access.companyId, saleDocumentId: input.saleDocumentId, errorCode: published.error.code }, "tax_submission_delivery_not_published");
