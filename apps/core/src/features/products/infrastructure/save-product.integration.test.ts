@@ -235,7 +235,7 @@ function emptyChange(productId: string): ProductStructureChange {
 }
 
 async function applied(change: ProductStructureChange): Promise<SaveProductError | null> {
-  const result = await productTransaction(companyA, () => applyStructureChange(change));
+  const result = await productTransaction(companyA, () => applyStructureChange(change, testSellerOf(companyA)));
   return result.success ? null : result.error as SaveProductError;
 }
 

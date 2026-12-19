@@ -5,12 +5,12 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { deleteSeededProducts, seedProduct, setTestStock } from "@core/src/features/products/infrastructure/product-seed";
 import { deductStockBulk, findSellableVariantStock, findVariantStock, lockVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
-import { writeStock } from "@core/src/features/products/infrastructure/stock-repository";
+import { setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { listCompaniesWithOverdueStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { cleanupCompanies, newCompany, newOrder } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import type { CompanyId } from "@shared/identity";
+import type { OrderId } from "@core/src/features/orders/domain/order";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
 
 const companies: string[] = [];
@@ -56,7 +56,7 @@ test("creating a product fails with INVALID_STORED_DATA and logs main_warehouse_
       await prisma.warehouse.deleteMany();
       const created = await productEditing.create(newProduct(5), testSeller());
       expect(created).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
-      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "create_product" }), "main_warehouse_missing");
+      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "write_stock" }), "main_warehouse_missing");
       expect(await prisma.product.count()).toBe(0);
     });
   } finally { errorLog.mockRestore(); }
@@ -71,7 +71,7 @@ test("a deduction on a company without a main warehouse is a contained failure",
       await prisma.warehouseStock.deleteMany();
       await prisma.warehouse.deleteMany();
       const variantId = seeded.variantIds[0] as VariantId;
-      const outcome = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 1 }])));
+      const outcome = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 1, orderId: randomUUID() as OrderId }])));
       expect(outcome).toMatchObject({ success: true, data: { success: false, error: { code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "main_warehouse" } } });
       expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "deduct_stock" }), "main_warehouse_missing");
     });
@@ -90,11 +90,11 @@ test("stock rows of a non-main warehouse are ignored by reads, writes and deduct
     expect(sellable.success && sellable.data.get(variantId)).toBe(2);
     const catalog = await searchSaleCatalog("", [variantId]);
     expect(catalog.success && catalog.data[0]?.variants[0]?.stock).toBe(2);
-    const short = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 3 }])));
+    const short = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 3, orderId: randomUUID() as OrderId }])));
     expect(short).toMatchObject({ success: true, data: { success: true, data: 0 } });
     const locked = await withinTransaction(async () => ok(await lockVariantStock([variantId], "wait")));
     expect(locked.success && locked.data.success && [...locked.data.data.values()].map(Number)).toEqual([2]);
-    const written = await withinTransaction(() => writeStock(companyId as CompanyId, [{ variantId, stock: 9 }]));
+    const written = await withinTransaction(() => setStockCounts([{ variantId, stock: 9 }], testSeller()));
     expect(written.success).toBe(true);
     expect((await prisma.warehouseStock.findMany({ where: { warehouse: { isMain: false } } })).map((row) => row.quantity)).toEqual([50n]);
     expect((await prisma.warehouseStock.findMany({ where: { warehouse: { isMain: true } } })).map((row) => row.quantity)).toEqual([9n]);
