@@ -19,6 +19,10 @@ export const invoicingTextsEs = {
   notSaved_one: "No se guardó: revisa {{count}} campo marcado.", notSaved_other: "No se guardó: revisa {{count}} campos marcados.",
   loadError: "No pudimos cargar tus datos de facturación.", retry: "Reintentar",
   leaveTitle: "¿Descartar los cambios?", leaveConfirm: "Descartar cambios", leaveStay: "Seguir editando",
+  salesNote: { title: "Nota de venta", series: "Serie", nextNumber: "Próximo número", hint: "La serie y el número con los que Yoyos numera tus notas de venta.",
+    saved: "Serie de nota de venta guardada.", saveFailed: "No se guardó. Inténtalo de nuevo.", inDoubt: "No sabemos si se guardó la serie. Verificando…",
+    errors: { required: "Completa este campo.", series: "La serie tiene 4 letras o números y no empieza con B ni F.", nextNumber: "Escribe un número de 1 o más.",
+      notAboveLast: "Debe ser mayor que {{lastUsed}}, la última que emitiste con {{series}}." } },
   errors: {
     required: "Completa este campo.", districtCode: "Elige un distrito válido.", taxId: "El RUC tiene 11 dígitos y empieza con 1 o 2.",
     consumerSeries: "La serie de boletas empieza con B y tiene 4 caracteres, por ejemplo B001.",
@@ -49,6 +53,10 @@ export const invoicingTextsPt = {
   notSaved_one: "Não foi salvo: revise {{count}} campo marcado.", notSaved_other: "Não foi salvo: revise {{count}} campos marcados.",
   loadError: "Não foi possível carregar seus dados de faturamento.", retry: "Tentar novamente",
   leaveTitle: "Descartar as alterações?", leaveConfirm: "Descartar alterações", leaveStay: "Continuar editando",
+  salesNote: { title: "Nota de venda", series: "Série", nextNumber: "Próximo número", hint: "A série e o número com os quais o Yoyos numera suas notas de venda.",
+    saved: "Série da nota de venda salva.", saveFailed: "Não foi salva. Tente de novo.", inDoubt: "Não sabemos se a série foi salva. Verificando…",
+    errors: { required: "Preencha este campo.", series: "A série tem 4 letras ou números e não começa com B nem F.", nextNumber: "Escreva um número de 1 ou mais.",
+      notAboveLast: "Deve ser maior que {{lastUsed}}, a última que você emitiu com {{series}}." } },
   errors: {
     required: "Preencha este campo.", districtCode: "Escolha um distrito válido.", taxId: "O RUC tem 11 dígitos e começa com 1 ou 2.",
     consumerSeries: "A série de boletas começa com B e tem 4 caracteres, por exemplo B001.",

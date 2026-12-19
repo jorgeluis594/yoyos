@@ -7,10 +7,16 @@ const seriesRequest = z.strictObject({ series: z.string(), nextNumber: z.string(
 
 /** What the browser sends: the typed texts. There is no provider credential: the business is set up at the provider by Yoyos. */
 export const saveFiscalProfileRequestSchema = z.strictObject({
+  intent: z.literal("profile"),
   issuer: issuerRequest,
   series: z.strictObject({ consumer: seriesRequest, business: seriesRequest }),
 });
 export type SaveFiscalProfileRequest = z.infer<typeof saveFiscalProfileRequestSchema>;
+/** The sales note series card: its own request on the same route, because it does not depend on the business data. */
+export const saveSalesNoteSeriesRequestSchema = z.strictObject({ intent: z.literal("sales_note_series"), series: z.string(), nextNumber: z.string() });
+export type SaveSalesNoteSeriesRequest = z.infer<typeof saveSalesNoteSeriesRequestSchema>;
+/** The settings action takes either form, told apart by `intent`. */
+export const settingsActionRequestSchema = z.discriminatedUnion("intent", [saveFiscalProfileRequestSchema, saveSalesNoteSeriesRequestSchema]);
 
 const viewSchema = z.strictObject({
   issuer: z.strictObject({ taxId: z.string(), legalName: z.string(), tradeName: z.string().nullable(), address: z.string(), districtCode: z.string(), establishmentCode: z.string() }),
@@ -18,11 +24,15 @@ const viewSchema = z.strictObject({
   connected: z.boolean(),
 });
 /** The profile as the page reads it: `connected` says whether the business is set up at the provider. */
-export const fiscalProfileResponseSchema = z.strictObject({ profile: viewSchema.nullable() });
+export const fiscalProfileResponseSchema = z.strictObject({
+  profile: viewSchema.nullable(),
+  /** The sales note series: the stored one, or the country's default with number 1. */
+  salesNoteSeries: z.strictObject({ series: z.string(), nextNumber: z.number() }),
+});
 export type FiscalProfileResponse = z.infer<typeof fiscalProfileResponseSchema>;
 
-export function toFiscalProfileResponse(profile: FiscalProfileView | null): FiscalProfileResponse {
-  return fiscalProfileResponseSchema.parse({ profile: profile && { issuer: profile.issuer, series: profile.series, connected: profile.connected } });
+export function toFiscalProfileResponse(profile: FiscalProfileView | null, salesNoteSeries: Readonly<{ series: string; nextNumber: number }>): FiscalProfileResponse {
+  return fiscalProfileResponseSchema.parse({ profile: profile && { issuer: profile.issuer, series: profile.series, connected: profile.connected }, salesNoteSeries });
 }
 
 /**
@@ -38,7 +48,11 @@ export const fiscalProfileFormSchema = z.object({
 });
 export type FiscalProfileFormValues = Readonly<{ issuer: SaveFiscalProfileRequest["issuer"]; series: SaveFiscalProfileRequest["series"] }>;
 
-export const toSaveRequest = (values: FiscalProfileFormValues): SaveFiscalProfileRequest => ({ issuer: values.issuer, series: values.series });
+export const toSaveRequest = (values: FiscalProfileFormValues): SaveFiscalProfileRequest => ({ intent: "profile", issuer: values.issuer, series: values.series });
+
+/** The sales note card checks only that both fields are filled; the format of the series and the number are the server's to judge. */
+export const salesNoteSeriesFormSchema = z.object({ series: filled, nextNumber: filled });
+export type SalesNoteSeriesFormValues = Readonly<{ series: string; nextNumber: string }>;
 
 // ---- Issuing: the order card, its preview and the issue request. Invoicing contracts are web-only: mobile never reads them. ----
 

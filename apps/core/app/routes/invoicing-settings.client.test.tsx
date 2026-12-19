@@ -16,6 +16,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 const stored: NonNullable<FiscalProfileResponse["profile"]> = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
   series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, connected: true };
+const salesNoteSeries = { series: "NV01", nextNumber: 1 };
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); });
@@ -30,7 +31,7 @@ const lose = (how: Lost): never => { if (how === "offline") throw new TypeError(
 async function mount(workingReads: number, how: Lost = "offline", reread?: () => FiscalProfileResponse) {
   let reads = 0;
   let layoutReads = 0;
-  const serverLoader = async () => { if (reads++ >= workingReads) return lose(how); return reread && reads > 1 ? reread() : { profile: structuredClone(stored) }; };
+  const serverLoader = async () => { if (reads++ >= workingReads) return lose(how); return reread && reads > 1 ? reread() : { profile: structuredClone(stored), salesNoteSeries }; };
   const router = createMemoryRouter([{ path: "/", ErrorBoundary: () => <p>ROOT_BOUNDARY</p>, children: [{ id: "layout", Component: Outlet,
     loader: () => { layoutReads++; if (layoutReads > 1 && reads > workingReads) return lose(how); return null; },
     children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
@@ -64,7 +65,7 @@ test.each<Lost>(["offline", "gateway"])("a save lost to %s, inside the private l
 
 test("a save without answer whose re-read finds it stored shows Datos guardados, reading the layout once", async () => {
   const saved = { ...stored, issuer: { ...stored.issuer, legalName: "Kira Perú SAC" } };
-  const page = await mount(5, "offline", () => ({ profile: structuredClone(saved) }));
+  const page = await mount(5, "offline", () => ({ profile: structuredClone(saved), salesNoteSeries }));
   await expect.poll(() => button("Guardar")).toBeTruthy();
   await type("issuer.legalName", "Kira Perú SAC");
   await act(async () => { button("Guardar")?.click(); });

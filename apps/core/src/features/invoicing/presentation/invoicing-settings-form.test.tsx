@@ -37,7 +37,7 @@ async function mount(options: { initial?: FiscalProfileResponse["profile"]; answ
   const reads: number[] = [];
   let calls = 0;
   const router = createMemoryRouter([{ path: "/settings/invoicing", Component: Page,
-    loader: () => { reads.push(reads.length); return { profile: current && structuredClone(current) }; },
+    loader: () => { reads.push(reads.length); return { profile: current && structuredClone(current), salesNoteSeries: { series: "NV01", nextNumber: 1 } }; },
     action: async ({ request }): Promise<SaveAnswer> => {
       const call = calls++;
       if (options.persisted) current = options.persisted(await request.json());
