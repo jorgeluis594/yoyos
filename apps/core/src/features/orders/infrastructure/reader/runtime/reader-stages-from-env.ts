@@ -15,6 +15,6 @@ export function readerStagesFromEnv(env: Env, stageInputMaxChars: number): Reade
   const { OPENAI_API_KEY, AI_TIMEOUT_MS } = readChatReaderEnv(env);
   const openai = OPENAI_API_KEY ? createOpenAiStructuredModel(new OpenAI({ apiKey: OPENAI_API_KEY, timeout: AI_TIMEOUT_MS, maxRetries: 0 })) : null;
   // Extraction is the one stage with a confirming configuration by default (technical design 2).
-  const withDefaults = { ...env, READER_EXTRACTION_CONFIRM_PROMPT: env.READER_EXTRACTION_CONFIRM_PROMPT || "extraction_confirm-v1" };
+  const withDefaults = { ...env, READER_EXTRACTION_CONFIRM_PROMPT: env.READER_EXTRACTION_CONFIRM_PROMPT || "extraction_confirm-v2" };
   return createReaderStages(withDefaults, createPromptRegistry(stageInputMaxChars), { openai, fake: null });
 }

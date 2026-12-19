@@ -3,9 +3,11 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, Quote, TargetReference } from "@core/src/features/orders/domain/reader/readings";
 import type { ExtractionInput } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
-import { extractionEntrySchema, type ExtractionEntry } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-schema";
+import { log } from "@core/src/shared/infrastructure/logger";
+import type { TaxonomyId } from "@core/src/features/products/domain/product-tags";
+import { extractionEntrySchema, extractionEntryV2Schema, type ExtractionEntry } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-schema";
 
-type Entry = ExtractionEntry;
+type Entry = ExtractionEntry & Readonly<{ tags?: readonly string[] }>;
 type ParsedQuote = NonNullable<Entry["changeVerb"]>;
 type Refusal = Readonly<{ message: string }>;
 
@@ -18,7 +20,18 @@ const listedAnswer = z.object({ requests: z.array(z.unknown()) });
  * price), repeated or missing leaves its request out: the reading then answers for the intent with a doubt, and the other requests still apply.
  * A reason never carries model text.
  */
-export function parseExtractionAnswer(answer: unknown, { input, intents }: ExtractionInput): Result<readonly ExtractedRequest[]> {
+export const parseExtractionAnswer = (answer: unknown, extraction: ExtractionInput): Result<readonly ExtractedRequest[]> => parseAnswer(answer, extraction, extractionEntrySchema);
+
+/**
+ * The same parse for version 2, whose entries also carry `tags`: refs `T1...` of the vocabulary the input listed, mapped to taxonomy ids. A ref outside the
+ * vocabulary is dropped (counted in `reader_tags_dropped`) and the request stays.
+ */
+export const parseExtractionAnswerV2 = (answer: unknown, extraction: ExtractionInput): Result<readonly ExtractedRequest[]> => parseAnswer(answer, extraction, extractionEntryV2Schema);
+
+/** The ref the extraction input gives the vocabulary entry at `index`. */
+export const tagRef = (index: number): string => `T${index + 1}`;
+
+function parseAnswer(answer: unknown, { input, intents }: ExtractionInput, entrySchema: z.ZodType<Entry>): Result<readonly ExtractedRequest[]> {
   const listed = listedAnswer.safeParse(answer);
   if (!listed.success) return err(refusal("The extraction answer does not match its schema"));
 
@@ -45,10 +58,21 @@ export function parseExtractionAnswer(answer: unknown, { input, intents }: Extra
     }
   };
 
+  const tagByRef = new Map<string, TaxonomyId>((input.tagVocabulary ?? []).map(({ id }, index) => [tagRef(index), id]));
+  let droppedTags = 0;
+  const tagsOf = (entry: Entry): readonly TaxonomyId[] => {
+    const ids = new Set<TaxonomyId>();
+    for (const raw of entry.tags ?? []) {
+      const id = tagByRef.get(raw.trim().toUpperCase());
+      if (id) ids.add(id); else droppedTags += 1;
+    }
+    return [...ids];
+  };
+
   const byRequest = new Map<string, Entry>();
   const repeated = new Set<string>();
   for (const candidate of listed.data.requests) {
-    const parsed = extractionEntrySchema.safeParse(candidate);
+    const parsed = entrySchema.safeParse(candidate);
     if (!parsed.success) continue;
     if (byRequest.has(parsed.data.request)) repeated.add(parsed.data.request);
     else byRequest.set(parsed.data.request, parsed.data);
@@ -81,9 +105,10 @@ export function parseExtractionAnswer(answer: unknown, { input, intents }: Extra
       values: attributes.map(({ attribute, value }) => ({ attributeWords: attribute.quote, valueWords: value as Quote })),
       quantity: entry.quantity && amount.quote ? { value: entry.quantity.value, mode: entry.quantity.mode, quote: amount.quote } : null,
       price: entry.price && priceQuote.quote ? { amount: entry.price.amount, currency: entry.price.currency, basis: entry.price.basis, quote: priceQuote.quote } : null,
-      changeVerb: verb.quote,
+      changeVerb: verb.quote, ...(entry.tags === undefined ? {} : { tags: tagsOf(entry) }),
     });
   }
+  if (droppedTags > 0) log.info({ event: "reader_tags_dropped", count: droppedTags }, "reader_tags_dropped");
   // An answer with no usable entry at all is not a reading: it is refused (retried) instead of leaving every request to a doubt.
   return requests.length === 0 && intents.length > 0 ? err(refusal("The extraction answer has no usable entry")) : ok(requests);
 }

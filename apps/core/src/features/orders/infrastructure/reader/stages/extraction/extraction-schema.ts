@@ -3,6 +3,7 @@ import { z } from "zod";
 /** At most this many entries in the strict schema; the application passes at most ten requests, and the parser needs exactly one entry for each. */
 const maxListedRequests = 30;
 const maxListedValues = 10;
+const maxListedTags = 6;
 
 const messageField = z.string().describe("current for the buyer's message, or the reference of a listed recent message, such as M3.");
 const quote = (description: string) => z.strictObject({
@@ -46,6 +47,11 @@ const request = z.strictObject({
   changeVerb: words.nullable().describe("For a change of an attribute, the verb the buyer uses to ask for the change. Null when the buyer uses none."),
 });
 
+/** Version 2 adds the store tags the buyer's words for the product point at, as the refs of the vocabulary the input lists. */
+const requestV2 = request.extend({
+  tags: z.array(z.string()).max(maxListedTags).describe("The refs (T1...) of the listed store tags that the buyer's words for the product mean, such as a category or a color. Only refs from the input's tag list; empty when none fits or no tag list is given."),
+});
+
 /** The validated shape of the answer, the same for the primary and the confirming reading. */
 export const extractionAnswerSchema = z.strictObject({
   requests: z.array(request).max(maxListedRequests).describe("One entry for each request listed in the input, with its reference."),
@@ -55,9 +61,18 @@ export type ExtractionAnswer = z.output<typeof extractionAnswerSchema>;
 export const extractionEntrySchema = request;
 export type ExtractionEntry = z.output<typeof request>;
 
+/** The parse of a version 2 entry is lenient about the tag list alone: a malformed `tags` leaves the request with none instead of losing it. */
+export const extractionEntryV2Schema = request.extend({ tags: z.array(z.string()).catch([]) });
+const extractionAnswerV2Schema = z.strictObject({
+  requests: z.array(requestV2).max(maxListedRequests).describe("One entry for each request listed in the input, with its reference."),
+});
+
+const jsonSchemaOf = (schema: z.ZodType): Record<string, unknown> => {
+  const json: Record<string, unknown> = z.toJSONSchema(schema, { target: "draft-7" });
+  delete json.$schema;
+  return json;
+};
+
 /** The JSON schema sent as the strict output format. */
-export const extractionJsonSchema: Record<string, unknown> = (() => {
-  const schema: Record<string, unknown> = z.toJSONSchema(extractionAnswerSchema, { target: "draft-7" });
-  delete schema.$schema;
-  return schema;
-})();
+export const extractionJsonSchema: Record<string, unknown> = jsonSchemaOf(extractionAnswerSchema);
+export const extractionJsonSchemaV2: Record<string, unknown> = jsonSchemaOf(extractionAnswerV2Schema);

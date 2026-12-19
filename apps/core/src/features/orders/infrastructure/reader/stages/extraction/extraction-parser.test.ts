@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { answerEntry, contextMessage, currentQuote, extractionInput, intent, item, pending, readingInput } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-test-support";
-import { parseExtractionAnswer } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-parser";
+import type { TagVocabularyEntry, TaxonomyId } from "@core/src/features/products/domain/product-tags";
+import { parseExtractionAnswer, parseExtractionAnswerV2 } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-parser";
 
 const quote = (text: string, message = "current") => ({ message, text });
 const input = extractionInput(
@@ -113,5 +114,37 @@ describe("extraction parser", () => {
       expect(parsed.success).toBe(false);
       if (!parsed.success) expect(parsed.error.message).not.toContain("campo");
     }
+  });
+});
+
+describe("extraction parser, version 2", () => {
+  const entry = (id: string, label: string): TagVocabularyEntry => ({ id: id as TaxonomyId, kind: "category", label, attribute: null });
+  const tagged = extractionInput(
+    readingInput({ current: { messageId: "m" as never, kind: "text", text: "quiero la chompa" }, tagVocabulary: [entry("1", "Ropa › Suéteres"), entry("2", "Ropa › Vestidos"), entry("3", "Rojo")] }),
+    [intent(1, "add", "quiero la chompa")],
+  );
+  const named = { target: { kind: "named", ref: null, named: quote("chompa"), basis: null } };
+
+  test("the extraction parser maps tag refs to taxonomy ids and drops refs outside the vocabulary", () => {
+    const parsed = parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T1", "t3", "T9", "T1", "polera"] }), tagged);
+
+    expect(parsed).toMatchObject({ success: true, data: [{ request: "R1", kind: "add", tags: ["1", "3"] }] });
+  });
+
+  test("keeps the request with no tags when every ref is outside the vocabulary", () => {
+    const parsed = parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T7"] }), tagged);
+
+    expect(parsed).toMatchObject({ success: true, data: [{ request: "R1", tags: [] }] });
+  });
+
+  test("reads an entry with no tag list as having no tags", () => {
+    expect(parseExtractionAnswerV2(answer(answerEntry("R1", named)), tagged)).toMatchObject({ success: true, data: [{ tags: [] }] });
+    expect(parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: "T1" }), tagged)).toMatchObject({ success: true, data: [{ tags: [] }] });
+  });
+
+  test("maps no ref when the store has no vocabulary", () => {
+    const untagged = extractionInput(readingInput(), [intent(1, "add", "quiero dos")]);
+
+    expect(parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T1"] }), untagged)).toMatchObject({ success: true, data: [{ tags: [] }] });
   });
 });
