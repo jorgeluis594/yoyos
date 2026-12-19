@@ -33,7 +33,7 @@ import { createLegacyShadowReader } from "@core/src/features/orders/application/
 import { readChatReaderEnv } from "@core/src/features/orders/infrastructure/chat-reader-env";
 import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import { buildMessageTrace } from "@core/src/features/orders/application/reader/build-message-trace";
-import { minShowsProduct, type ImageBytes, type MatchConfidence, type VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import { type ImageBytes, type MatchConfidence, type VariantQrCode } from "@core/src/features/products/domain/image-identification";
 import { applyChatMessage, isRetryableChatMessageError, type ApplyChatMessageDependencies, type ChatMessageLimits, type ApplyChatMessageOutcome, type ApplyChatMessageError } from "@core/src/features/orders/application/apply-chat-message";
 import { chatMessageDeadlineMs } from "@core/src/features/orders/application/chat-message-policy";
 import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, findOrderForUpdate, recordProcessedMessage, saveCancellation, saveCompletion, savePayment, savePendingOrder, updatePayment } from "@core/src/features/orders/infrastructure/order-repository";
@@ -73,6 +73,9 @@ export type Certainty = Readonly<{ source: CertaintySource; confidence: number; 
 
 /** What the models decided while one case ran, and the reading trace the staged `applyChatMessage` built for it (null when no reading ran). */
 export type Observation = { certainties: Certainty[]; trace: MessageTrace | null };
+
+/** The production gate of the «shows a product» certainty: the locator answers yes or no, so it is a certainty of one or zero. */
+const showsProductGate = 0.5;
 
 const newObservation = (): Observation => ({ certainties: [], trace: null });
 const observed = new AsyncLocalStorage<Observation>();
@@ -114,18 +117,27 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
   const legacyReader = reader === "legacy" ? createChatReaderFromEnv(env) : null;
   const visualSetup = createVisualSearch(env);
   if ((reader === "legacy" && !legacyReader) || !visualSetup.visual || !visualSetup.embedder) throw new Error("The production path needs OPENAI_API_KEY");
-  const visual = { ...visualSetup.visual, readImage: readRegisteredImage, chooseProduct: async (input: Parameters<NonNullable<typeof visualSetup.visual>["chooseProduct"]>[0], signal?: AbortSignal) => {
-    const choice = await visualSetup.visual!.chooseProduct(input, signal);
-    // Every answer is recorded: the product or «none» (gated at the match confidence) and whether the photo shows a product (at 0.5).
-    if (choice.success) {
-      const product = choice.data.kind === "product" ? productById(choice.data.productId)?.key ?? choice.data.productId : null;
-      observe({ source: product === null ? "visual_none" : "visual", confidence: choice.data.confidence, gate: visualSetup.visual!.minConfidence,
-        pick: product, detail: product ?? "none" });
-      const shows = choice.data.showsProduct >= minShowsProduct ? "product" : "not_product";
-      observe({ source: "shows_product", confidence: choice.data.showsProduct, gate: minShowsProduct, pick: shows, detail: shows });
-    }
-    return choice;
-  } };
+  const visual = { ...visualSetup.visual, readImage: readRegisteredImage,
+    locateProduct: async (input: Parameters<NonNullable<typeof visualSetup.visual>["locateProduct"]>[0], signal?: AbortSignal) => {
+      const located = await visualSetup.visual!.locateProduct(input, signal);
+      // The locator is the only not-a-product guard: «not_product» is recorded as a zero certainty that the photo shows a product, any other answer as one.
+      if (located.success) {
+        const shows = located.data.location.kind === "not_product" ? "not_product" : "product";
+        observe({ source: "shows_product", confidence: shows === "product" ? 1 : 0, gate: showsProductGate, pick: shows, detail: `${shows} (${located.data.location.kind})` });
+      }
+      return located;
+    },
+    chooseProduct: async (input: Parameters<NonNullable<typeof visualSetup.visual>["chooseProduct"]>[0], signal?: AbortSignal) => {
+      const chosen = await visualSetup.visual!.chooseProduct(input, signal);
+      // Every answer is recorded: the product (gated at the match confidence) or «none»; a doubt between products has no confidence and counts as none.
+      if (chosen.success) {
+        const { choice } = chosen.data;
+        const product = choice.kind === "product" ? productById(choice.productId)?.key ?? choice.productId : null;
+        observe({ source: product === null ? "visual_none" : "visual", confidence: choice.kind === "product" ? choice.confidence : 0, gate: visualSetup.visual!.minConfidence,
+          pick: product, detail: product ?? choice.kind });
+      }
+      return chosen;
+    } };
   const imageIdentification: IdentifyProductsDependencies = {
     readQrCodes,
     findVariantsByCodes: async (codes) => {

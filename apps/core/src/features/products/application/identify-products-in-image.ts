@@ -1,20 +1,27 @@
 import { err, ok } from "@shared/functional";
+import { log } from "@core/src/shared/infrastructure/logger";
 import type { Result } from "@shared/result";
 import type { ImageReadError } from "@core/src/shared/images";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
-import type { ScreenshotReading } from "@core/src/features/products/domain/screenshot-reading";
+import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
+import {
+  acceptScreenshotChoice, assembleScreenshotCandidates,
+  type CropBox, type ProductLocation, type ScreenshotCandidate, type ScreenshotChoice, type ScreenshotReading,
+} from "@core/src/features/products/domain/screenshot-reading";
+import type { MentionCandidates, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
+import type { TagVocabularyEntry } from "@core/src/features/products/domain/product-tags";
 import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ReadQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import type { EmbedImage } from "@core/src/features/products/application/index-product-photos";
 import {
-  acceptVisualMatch, selectProductCode, showsProduct,
-  type CatalogItem, type ChooserUsage, type EmbeddingModel, type EmbeddingVector, type ImageBytes, type MatchConfidence, type VariantQrCode, type VisualCandidate, type VisualChoice,
+  selectProductCode,
+  type CatalogItem, type ChooserUsage, type EmbeddingModel, type EmbeddingVector, type ImageBytes, type MatchConfidence, type VariantQrCode, type VisualCandidate,
 } from "@core/src/features/products/domain/image-identification";
 
 /** A sellable variant read from its QR code, with the product it belongs to. */
 export type IdentifiedItem = CatalogItem & Readonly<{ productId: ProductId }>;
 
-/** What the cascade is asked about one image. The caption, recent products and vocabulary are for the screenshot pipeline; until it replaces the visual step the cascade ignores them. */
+/** What the cascade is asked about one image. The caption says where to look, the recent products and the vocabulary help it find the product. */
 export type IdentifyInput = Readonly<{
   image: ImageBytes;
   caption: string | null;
@@ -50,30 +57,42 @@ export type IdentificationMissReason =
 
 export type IdentifyProductsError = Readonly<{
   code: "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE" | "QR_READER_UNAVAILABLE"
-    | "EMBEDDER_UNAVAILABLE" | "INVALID_EMBEDDING" | "PRODUCT_LOCATOR_UNAVAILABLE" | "PRODUCT_MATCHER_UNAVAILABLE" | "INVALID_MATCHER_RESPONSE";
+    | "EMBEDDER_UNAVAILABLE" | "INVALID_EMBEDDING" | "PRODUCT_LOCATOR_UNAVAILABLE" | "PRODUCT_MATCHER_UNAVAILABLE";
   message: string;
 }>;
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
-/** `detail` is a second view of `query`: the photo cut out of a post or chat screenshot, or the brightened copy of a dim photo. */
-export type ChooserDetail = Readonly<{ kind: "post_photo" | "brightened"; image: ImageBytes }>;
-export type ChooseProduct = (input: Readonly<{ query: ImageBytes; detail?: ChooserDetail; candidates: readonly Readonly<{ productId: ProductId; image: ImageBytes }>[] }>, signal?: AbortSignal) =>
-  Promise<Result<VisualChoice, Readonly<{ code: "PRODUCT_MATCHER_UNAVAILABLE" | "INVALID_MATCHER_RESPONSE"; message: string }>>>;
+type LocatorFailure = Readonly<{ code: "PRODUCT_LOCATOR_UNAVAILABLE" | "INVALID_LOCATOR_RESPONSE"; call: ModelCallSummary | null; message: string }>;
+type MatcherFailure = Readonly<{ code: "PRODUCT_MATCHER_UNAVAILABLE" | "INVALID_MATCHER_RESPONSE"; call: ModelCallSummary | null; message: string }>;
+
+export type LocateProduct = (input: Readonly<{ image: ImageBytes; caption: string | null; vocabulary: readonly TagVocabularyEntry[] }>, signal?: AbortSignal) =>
+  Promise<Result<Readonly<{ location: ProductLocation; call: ModelCallSummary }>, LocatorFailure>>;
+
+/** `crop` is the located product; `brightened` is its copy with the contrast stretched when the crop is dim. */
+export type ChooseProduct = (input: Readonly<{ crop: ImageBytes; brightened: ImageBytes | null; whole: ImageBytes; caption: string | null;
+  candidates: readonly Readonly<{ productId: ProductId; image: ImageBytes }>[] }>, signal?: AbortSignal) =>
+  Promise<Result<Readonly<{ choice: ScreenshotChoice; call: ModelCallSummary }>, MatcherFailure>>;
 
 export type VisualSearch = Readonly<{
   model: EmbeddingModel;
-  candidates: number;
+  /** The nearest products to the crop's embedding. */
+  imageCandidates: number;
+  /** The cap of the candidates the final choice sees. */
+  finalCandidates: number;
   minConfidence: MatchConfidence;
   embedImage: EmbedImage;
   /** A dark or washed-out photo with its contrast stretched, or null for a clear one. */
   brightenDimPhoto: (image: ImageBytes) => Promise<ImageBytes | null>;
-  /** The photo inside a post or chat screenshot, or null for any other image. */
-  cropPostPhoto: (image: ImageBytes) => Promise<ImageBytes | null>;
+  cropImage: (image: ImageBytes, box: CropBox) => Promise<Result<ImageBytes, Readonly<{ code: "INVALID_BOX"; message: string }>>>;
   hasIndexedProducts: (model: EmbeddingModel) => Promise<Result<boolean, PersistenceError>>;
   findNearestProductImages: (vector: EmbeddingVector, model: EmbeddingModel, limit: number) =>
     Promise<Result<readonly VisualCandidate[], PersistenceError>>;
+  findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
+  /** The first photo of each of these products that is offered; the others are missing from the map. */
+  findFirstPhotos: (ids: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, ImageId>, PersistenceError>>;
   readImage: (imageId: ImageId) => Promise<Result<ImageBytes, ImageReadError>>;
+  locateProduct: LocateProduct;
   chooseProduct: ChooseProduct;
 }>;
 
@@ -84,9 +103,9 @@ export type IdentifyProductsDependencies = Readonly<{
 }>;
 
 type Identified = Result<ImageIdentification, IdentifyProductsError>;
-const notFound = (reason: IdentificationMissReason, distances?: VisualDistances, usage?: ChooserUsage): Identified => ok({ kind: "not_found", reason, ...distances, ...usage && { usage } });
+const notFound = (reason: IdentificationMissReason, extra: Readonly<{ reading?: ScreenshotReading }> = {}): Identified => ok({ kind: "not_found", reason, ...extra });
 
-/** Cascade: printed QR first; visual search only when the image carries no QR code at all. */
+/** Cascade: printed QR first; the screenshot pipeline only when the image carries no QR code at all. */
 export async function identifyProductsInImage(input: IdentifyInput, deps: IdentifyProductsDependencies, signal?: AbortSignal): Promise<Identified> {
   const { image } = input;
   const decoded = await deps.readQrCodes(image);
@@ -94,7 +113,7 @@ export async function identifyProductsInImage(input: IdentifyInput, deps: Identi
   if (!decoded.success) return decoded.error.code === "QR_READER_UNAVAILABLE" ? err({ code: decoded.error.code, message: decoded.error.message }) : notFound("unreadable_image");
   const selection = selectProductCode(decoded.data);
   if (selection.kind === "skip" && selection.reason === "unrecognized_qr_code") return ok({ kind: "not_product" }); // Yape/Plin, URLs; visual is not attempted
-  if (selection.kind === "skip") return deps.visual ? searchVisually(image, deps.visual, signal) : notFound("visual_search_disabled");
+  if (selection.kind === "skip") return deps.visual ? readScreenshot(input, deps.visual, signal) : notFound("visual_search_disabled");
   const variants = await deps.findVariantsByCodes(selection.codes);
   if (!variants.success) return variants;
   if (!variants.data.length) return notFound("unknown_qr_codes");
@@ -102,35 +121,88 @@ export async function identifyProductsInImage(input: IdentifyInput, deps: Identi
   return ok({ kind: "found", method: "qr", items: variants.data, unknownCodes: selection.codes.filter((code) => !known.has(code)) });
 }
 
-async function searchVisually(image: ImageBytes, visual: VisualSearch, signal?: AbortSignal): Promise<Identified> {
-  // Cheap check first: without indexed products, embedding the customer image is a wasted provider call.
+const sumUsage = (calls: readonly ModelCallSummary[]): ChooserUsage | undefined => {
+  const used = calls.flatMap(({ usage }) => usage ? [usage] : []);
+  return used.length ? { inputTokens: used.reduce((sum, { inputTokens }) => sum + inputTokens, 0), outputTokens: used.reduce((sum, { outputTokens }) => sum + outputTokens, 0) } : undefined;
+};
+
+/** Locate the product, cut it out, gather candidates from the image, the tags and name, and the recent photos, then let the chooser decide. */
+async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal?: AbortSignal): Promise<Identified> {
+  const started = performance.now();
+  // Cheap check first: without indexed products, every model call would be wasted.
   const indexed = await visual.hasIndexedProducts(visual.model);
   if (!indexed.success) return indexed;
   if (!indexed.data) return notFound("no_indexed_products");
-  // A dim photo is searched by its brightened copy; a screenshot by the photo it shows, so the app screen around it does not pull
-  // other products closer. The chooser sees that view beside the image as it came.
-  const brightened = await visual.brightenDimPhoto(image);
-  const postPhoto = await visual.cropPostPhoto(brightened ?? image);
-  const detail: ChooserDetail | null = postPhoto ? { kind: "post_photo", image: postPhoto } : brightened ? { kind: "brightened", image: brightened } : null;
-  const vector = await visual.embedImage(detail?.image ?? image);
+  const calls: ModelCallSummary[] = [];
+  const reading = (location: ProductLocation, candidates: readonly ScreenshotCandidate[] = [], choice: ScreenshotChoice | null = null): ScreenshotReading =>
+    ({ location, candidates, choice, calls: [...calls], durationMs: Math.round(performance.now() - started) });
+
+  const located = await visual.locateProduct({ image: input.image, caption: input.caption, vocabulary: input.vocabulary.entries }, signal);
+  if (!located.success) {
+    if (located.error.call) calls.push(located.error.call);
+    if (located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE") return err({ code: located.error.code, message: located.error.message });
+    log.warn({ event: "product_locator_invalid_answer", errorCode: located.error.code }, "product_locator_invalid_answer");
+    return notFound("invalid_answer");
+  }
+  calls.push(located.data.call);
+  const { location } = located.data;
+  if (location.kind === "not_product") return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls) });
+  if (location.kind !== "located") return notFound("several_products", { reading: reading(location) });
+
+  const cropped = await visual.cropImage(input.image, location.box);
+  if (!cropped.success) return notFound("invalid_answer", { reading: reading(location) });
+  const brightened = await visual.brightenDimPhoto(cropped.data);
+  const [vector, mentions] = await Promise.all([
+    visual.embedImage(brightened ?? cropped.data),
+    visual.findMentionCandidates([{ words: input.caption ?? "", tagIds: location.tags }]),
+  ]);
   if (!vector.success) return vector;
-  const nearest = await visual.findNearestProductImages(vector.data, visual.model, visual.candidates);
+  if (!mentions.success) return mentions;
+  const nearest = await visual.findNearestProductImages(vector.data, visual.model, visual.imageCandidates);
   if (!nearest.success) return nearest;
-  const read = await Promise.all(nearest.data.map(async (candidate) => ({ candidate, image: await visual.readImage(candidate.imageId) })));
-  const failed = read.find(({ image }) => !image.success && image.error.code !== "IMAGE_NOT_FOUND");
-  if (failed && !failed.image.success) return err({ code: failed.image.error.code as "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE", message: failed.image.error.message });
-  // An image deleted after indexing only drops that candidate.
-  const available = read.flatMap(({ candidate, image }) => image.success ? [{ candidate, image: image.data }] : []);
-  if (!available.length) return notFound("no_indexed_products");
-  const choice = await visual.chooseProduct({ query: image, ...(detail && { detail }), candidates: available.map(({ candidate, image }) => ({ productId: candidate.productId, image })) }, signal);
-  if (!choice.success) return choice;
-  const match = acceptVisualMatch(choice.data, available.map(({ candidate }) => candidate), visual.minConfidence);
-  const chosenId = choice.data.kind === "product" ? choice.data.productId : null;
-  const chosen = available.find(({ candidate }) => candidate.productId === chosenId);
-  const distances: VisualDistances = { topDistance: Math.min(...available.map(({ candidate }) => candidate.distance)),
-    ...(chosen && { chosenDistance: chosen.candidate.distance, chosenPhotoPosition: chosen.candidate.position }) };
-  // A photo that is not a product is no purchase intent, whatever the match said: a selfie in a knitted sweater can still resemble one.
-  if (!showsProduct(choice.data)) return ok({ kind: "not_product", ...distances, ...choice.data.usage && { usage: choice.data.usage } });
-  if (match.kind === "rejected") return notFound(match.reason, distances, choice.data.usage);
-  return ok({ kind: "found", method: "visual", productId: match.productId, confidence: match.confidence, candidates: available.length, ...distances, ...choice.data.usage && { usage: choice.data.usage } });
+  const tagsName = mentions.data.mentions[0]?.reasons ?? [];
+  const photos = await visual.findFirstPhotos([...new Set([...input.recentProductIds, ...tagsName.map(({ productId }) => productId)])]);
+  if (!photos.success) return photos;
+  // A recent product that is no longer offered has no first photo and drops out here.
+  const candidates = assembleScreenshotCandidates({ recent: input.recentProductIds.filter((id) => photos.data.has(id)), image: nearest.data, tagsName, limit: visual.finalCandidates });
+  const photoOf = (productId: ProductId) => nearest.data.find((candidate) => candidate.productId === productId)?.imageId ?? photos.data.get(productId);
+  const read = await Promise.all(candidates.map(async (candidate) => {
+    const imageId = photoOf(candidate.productId);
+    return { candidate, image: imageId ? await visual.readImage(imageId) : null };
+  }));
+  const failed = read.find(({ image }) => image && !image.success && image.error.code !== "IMAGE_NOT_FOUND");
+  if (failed?.image && !failed.image.success) return err({ code: failed.image.error.code as "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE", message: failed.image.error.message });
+  // A photo deleted after indexing, or a product without one, only drops that candidate.
+  const available = read.flatMap(({ candidate, image }) => image?.success ? [{ candidate, image: image.data }] : []);
+  if (!available.length) return notFound("no_indexed_products", { reading: reading(location) });
+  const shown = available.map(({ candidate }) => candidate);
+
+  const chosen = await visual.chooseProduct({ crop: cropped.data, brightened, whole: input.image, caption: input.caption,
+    candidates: available.map(({ candidate, image }) => ({ productId: candidate.productId, image })) }, signal);
+  let choice: ScreenshotChoice;
+  if (chosen.success) { calls.push(chosen.data.call); choice = chosen.data.choice; }
+  else {
+    if (chosen.error.call) calls.push(chosen.error.call);
+    if (chosen.error.code === "PRODUCT_MATCHER_UNAVAILABLE") return err({ code: chosen.error.code, message: chosen.error.message });
+    log.warn({ event: "product_chooser_invalid_answer", errorCode: chosen.error.code }, "product_chooser_invalid_answer");
+    choice = { kind: "none" };
+  }
+  const finalReading = reading(location, shown, choice);
+  const accepted = acceptScreenshotChoice(choice, shown.map(({ productId }) => productId), visual.minConfidence);
+  const distances = distancesOf(nearest.data, choice.kind === "product" ? choice.productId : null);
+  const usage = usageOf(calls);
+  if (accepted.kind === "between") return ok({ kind: "between", productIds: accepted.productIds, reading: finalReading });
+  if (accepted.kind === "rejected") return notFound(accepted.reason, { reading: finalReading, ...distances, ...usage });
+  return ok({ kind: "found", method: "visual", productId: accepted.productId, confidence: accepted.confidence, candidates: shown.length, reading: finalReading, ...distances, ...usage });
+}
+
+const usageOf = (calls: readonly ModelCallSummary[]) => { const usage = sumUsage(calls); return usage ? { usage } : {}; };
+
+/** The farthest cosine distance: the crop had no image candidate (a product reached the choice by its tags, name or recent photo only). */
+const NO_IMAGE_CANDIDATE_DISTANCE = 2;
+
+/** The distances the logs compare hits and misses by: the crop's closest image candidate and the chosen product's photo. */
+function distancesOf(nearest: readonly VisualCandidate[], chosenId: ProductId | null): VisualDistances {
+  const chosen = nearest.find(({ productId }) => productId === chosenId);
+  return { topDistance: nearest.length ? Math.min(...nearest.map(({ distance }) => distance)) : NO_IMAGE_CANDIDATE_DISTANCE, ...(chosen && { chosenDistance: chosen.distance, chosenPhotoPosition: chosen.position }) };
 }

@@ -36,23 +36,6 @@ export type MatchConfidence = number & { readonly __brand: "MatchConfidence" };
 export type VisualCandidate = Readonly<{ productId: ProductId; imageId: ImageId; position: number; distance: number }>;
 /** What the chooser's model call used, for the trace and the cost; absent when the provider reports none. */
 export type ChooserUsage = Readonly<{ inputTokens: number; outputTokens: number }>;
-/** `showsProduct` is the probability that the first image shows a product offered for sale (not a payment screenshot, selfie, map or document). */
-export type VisualChoice =
-  | Readonly<{ kind: "product"; productId: ProductId; confidence: MatchConfidence; showsProduct: number; usage?: ChooserUsage }>
-  | Readonly<{ kind: "none"; confidence: MatchConfidence; showsProduct: number; usage?: ChooserUsage }>;
-
-export const minShowsProduct = 0.5;
-
-export const showsProduct = (choice: VisualChoice) => choice.showsProduct >= minShowsProduct;
-
 export function parseMatchConfidence(value: number): MatchConfidence | null {
   return Number.isFinite(value) && value >= 0 && value <= 1 ? value as MatchConfidence : null;
-}
-
-// Rejects a choice outside the candidates (the adapter already maps labels; this is the invariant).
-export function acceptVisualMatch(choice: VisualChoice, candidates: readonly VisualCandidate[], minConfidence: MatchConfidence):
-  Readonly<{ kind: "accepted"; productId: ProductId; confidence: MatchConfidence }> | Readonly<{ kind: "rejected"; reason: "no_visual_match" | "low_confidence" }> {
-  if (choice.kind === "none" || !candidates.some(({ productId }) => productId === choice.productId)) return { kind: "rejected", reason: "no_visual_match" };
-  if (choice.confidence < minConfidence) return { kind: "rejected", reason: "low_confidence" };
-  return { kind: "accepted", productId: choice.productId, confidence: choice.confidence };
 }

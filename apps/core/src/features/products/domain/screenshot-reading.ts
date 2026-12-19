@@ -86,7 +86,7 @@ export function assembleScreenshotCandidates({ recent, image, tagsName, limit }:
   return order.map((productId): ScreenshotCandidate => {
     const fromImage = image.find((candidate) => candidate.productId === productId);
     const fromTags = tagsName.find((candidate) => candidate.productId === productId);
-    return { productId, sources: sources.get(productId) as ScreenshotCandidate["sources"], imageDistance: fromImage?.distance ?? null,
+    return { productId, sources: sources.get(productId) as unknown as ScreenshotCandidate["sources"], imageDistance: fromImage?.distance ?? null,
       nameScore: fromTags?.nameScore ?? null, tagMatches: fromTags?.tagIds.length ?? 0 };
   });
 }

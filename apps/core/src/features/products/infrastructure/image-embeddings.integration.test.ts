@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { findPhotoIndexState, findNearestProductImages, hasIndexedProducts, listProductsMissingEmbedding, saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
+import { findFirstPhotos, findPhotoIndexState, findNearestProductImages, hasIndexedProducts, listProductsMissingEmbedding, saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
 import type { EmbeddingModel, EmbeddingVector } from "@core/src/features/products/domain/image-identification";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -304,6 +304,32 @@ test("nearest images and indexed products exclude hidden products and show them 
       await prisma.product.update({ where: { id: hiddenId }, data: { hidden: false } });
       const shown = await findNearestProductImages(vector(1, 0, 0), searchModel, 5);
       expect(shown.success && shown.data.map(({ productId }) => productId)).toEqual([hiddenId, visibleId]);
+    });
+  } finally {
+    await withTenantIsolation(company, async () => {
+      await deleteSeededProducts();
+      await prisma.image.deleteMany();
+      await prisma.warehouse.deleteMany();
+      await prisma.company.delete({ where: { id: company } });
+    });
+  }
+});
+
+test("first photos come only from offered products and are the first by position", async () => {
+  const company = randomUUID();
+  await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
+  try {
+    const [first, second, hiddenImage, inactiveImage] = await Promise.all([image(company), image(company), image(company), image(company)]);
+    const [offered, hidden, inactive, withoutPhoto] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()] as ProductId[];
+    await withTenantIsolation(company, async () => {
+      await seedProduct({ id: offered, name: "Polo", qrCode: offered, photoIds: [first, second] });
+      await seedProduct({ id: hidden, name: "Casaca", qrCode: hidden, photoIds: [hiddenImage], hidden: true });
+      await seedProduct({ id: inactive, name: "Gorro", qrCode: inactive, photoIds: [inactiveImage], status: "inactive" });
+      await seedProduct({ id: withoutPhoto, name: "Medias", qrCode: withoutPhoto });
+    });
+    await withTenantIsolation(company, async () => {
+      expect(await findFirstPhotos([])).toEqual({ success: true, data: new Map() });
+      expect(await findFirstPhotos([offered, hidden, inactive, withoutPhoto])).toEqual({ success: true, data: new Map([[offered, first]]) });
     });
   } finally {
     await withTenantIsolation(company, async () => {
