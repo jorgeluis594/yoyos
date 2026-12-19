@@ -5,6 +5,7 @@ import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@c
 import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const companyId = randomUUID();
 
@@ -35,7 +36,7 @@ test("edits a variant's price, SKU, stock and status in one transaction", async 
     const productId = seeded.productId as ProductId;
     const result = await withinTransaction(() => productAssistantVariant.edit({
       ref: { productId, combination: "negro / m" }, changes: { priceCents: 2590, sku: null, stock: 5, purchasePriceCents: 1000, active: false },
-    }));
+    }, testSellerId));
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.before).toMatchObject({ sku: "ED-MN", status: "active", salePrice: { amount: 20 }, stock: { quantity: 2 } });
@@ -45,7 +46,7 @@ test("edits a variant's price, SKU, stock and status in one transaction", async 
     expect(stored).toMatchObject({ sku: null, status: "inactive", stocks: [{ quantity: 5n }] });
     expect(Number(stored?.salePrice)).toBe(25.9);
 
-    const bySku = await withinTransaction(() => productAssistantVariant.edit({ ref: { sku: " ed-ma " }, changes: { stock: 9 } }));
+    const bySku = await withinTransaction(() => productAssistantVariant.edit({ ref: { sku: " ed-ma " }, changes: { stock: 9 } }, testSellerId));
     expect(bySku).toMatchObject({ success: true, data: { before: { id: seeded.variantIds[1], stock: { quantity: 1 } }, after: { stock: { quantity: 9 } } } });
   });
 });
@@ -54,7 +55,7 @@ test("rolls back every write of the call when a later action fails", async () =>
   await withTenantIsolation(companyId, async () => {
     const seeded = await polo("RB");
     const outcome = await withinTransaction(async () => {
-      const edited = await productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Azul" }, changes: { stock: 7, active: false } });
+      const edited = await productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Azul" }, changes: { stock: 7, active: false } }, testSellerId);
       expect(edited.success).toBe(true);
       return err({ code: "AUDIT_FAILED", message: "audit failed" });
     });
@@ -87,7 +88,7 @@ test("a variant edit with price, stock and status runs at most 40 statements und
   await withTenantIsolation(companyId, async () => {
     const seeded = await polo("ST");
     const statements = await countStatements(async () => {
-      const result = await withinTransaction(() => productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Negro" }, changes: { priceCents: 3000, stock: 8, active: false } }));
+      const result = await withinTransaction(() => productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Negro" }, changes: { priceCents: 3000, stock: 8, active: false } }, testSellerId));
       expect(result.success).toBe(true);
     });
     expect(statements.length).toBeLessThanOrEqual(40);

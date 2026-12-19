@@ -5,6 +5,7 @@ import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/
 import { productCategories } from "@core/src/features/products/product-categories";
 import { insertCategories } from "@core/src/features/products/infrastructure/category-repository";
 import { normalizeCategoryName, type CategoryId, type CategoryName } from "@core/src/features/products/domain/category";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -25,7 +26,7 @@ afterAll(async () => {
 });
 
 const created = async (name: string) => {
-  const result = await productCategories.create({ name });
+  const result = await productCategories.create({ name }, testSellerId);
   if (!result.success) throw new Error(`create failed: ${result.error.code}`);
   return result.data.category;
 };
@@ -34,7 +35,7 @@ const wipe = () => prisma.productCategory.deleteMany();
 test("two simultaneous creates of «Polos» and «polos» end with one category returned to both", async () => {
   await inCompany(companyA, async () => {
     await wipe();
-    const [first, second] = await Promise.all([productCategories.create({ name: "Polos" }), productCategories.create({ name: "polos" })]);
+    const [first, second] = await Promise.all([productCategories.create({ name: "Polos" }, testSellerId), productCategories.create({ name: "polos" }, testSellerId)]);
     expect(first.success && second.success).toBe(true);
     if (!first.success || !second.success) return;
     expect(first.data.category.id).toBe(second.data.category.id);
@@ -70,11 +71,11 @@ test("deleting «Liquidación» with 8 products reports 8 removed assignments an
     for (let index = 0; index < 8; index += 1) products.push(await seedProduct({ variants: [{ stock: 1 }] }));
     await prisma.productCategoryAssignment.createMany({ data: products.flatMap((product) => [
       { productId: product.productId, categoryId: liquidacion.id, position: 0 }, { productId: product.productId, categoryId: polos.id, position: 1 }]) });
-    expect(await productCategories.delete({ categoryId: liquidacion.id })).toEqual({ success: true, data: { existed: true, removedAssignments: 8 } });
+    expect(await productCategories.delete({ categoryId: liquidacion.id }, testSellerId)).toEqual({ success: true, data: { existed: true, removedAssignments: 8 } });
     expect(await prisma.productCategory.count({ where: { id: liquidacion.id } })).toBe(0);
     expect(await prisma.productCategoryAssignment.count({ where: { categoryId: polos.id } })).toBe(8);
     expect(await prisma.product.count({ where: { id: { in: products.map((product) => product.productId) } } })).toBe(8);
-    expect(await productCategories.delete({ categoryId: liquidacion.id })).toEqual({ success: true, data: { existed: false, removedAssignments: 0 } });
+    expect(await productCategories.delete({ categoryId: liquidacion.id }, testSellerId)).toEqual({ success: true, data: { existed: false, removedAssignments: 0 } });
   });
 });
 
@@ -83,7 +84,7 @@ test("renaming to another category's name answers that category's stored name an
     await wipe();
     const polos = await created("Polos");
     const casacas = await created("Casacas");
-    const result = await productCategories.rename({ categoryId: casacas.id, name: "pólos" });
+    const result = await productCategories.rename({ categoryId: casacas.id, name: "pólos" }, testSellerId);
     expect(result).toMatchObject({ success: false, error: { code: "CATEGORY_NAME_TAKEN", name: "Polos" } });
     const rows = await prisma.productCategory.findMany({ orderBy: { name: "asc" } });
     expect(rows.map((row) => [row.id, row.name])).toEqual([[casacas.id, "Casacas"], [polos.id, "Polos"]]);
@@ -96,12 +97,12 @@ test("renaming keeps the category id and its assignments, and a case change of i
     const category = await created("polos");
     const { productId } = await seedProduct({ variants: [{ stock: 1 }] });
     await prisma.productCategoryAssignment.create({ data: { productId, categoryId: category.id, position: 0 } });
-    expect(await productCategories.rename({ categoryId: category.id, name: "Polos" })).toEqual({ success: true, data: { id: category.id, name: "Polos" } });
-    expect(await productCategories.rename({ categoryId: category.id, name: "Remeras" })).toMatchObject({ success: true });
+    expect(await productCategories.rename({ categoryId: category.id, name: "Polos" }, testSellerId)).toEqual({ success: true, data: { id: category.id, name: "Polos" } });
+    expect(await productCategories.rename({ categoryId: category.id, name: "Remeras" }, testSellerId)).toMatchObject({ success: true });
     const row = await prisma.productCategory.findUniqueOrThrow({ where: { companyId_id: { companyId: companyA, id: category.id } } });
     expect([row.name, row.normalizedName]).toEqual(["Remeras", "remeras"]);
     expect(await prisma.productCategoryAssignment.count({ where: { categoryId: category.id, productId } })).toBe(1);
-    expect(await productCategories.rename({ categoryId: randomUUID(), name: "Nada" })).toMatchObject({ success: false, error: { code: "CATEGORY_NOT_FOUND" } });
+    expect(await productCategories.rename({ categoryId: randomUUID(), name: "Nada" }, testSellerId)).toMatchObject({ success: false, error: { code: "CATEGORY_NOT_FOUND" } });
   });
 });
 
@@ -109,8 +110,8 @@ test("the 101st create is rejected at the company limit", async () => {
   await inCompany(companyB, async () => {
     await wipe();
     await prisma.productCategory.createMany({ data: Array.from({ length: 100 }, (_, index) => ({ id: randomUUID(), name: `Cat ${index}`, normalizedName: `cat ${index}` })) });
-    expect(await productCategories.create({ name: "Una más" })).toMatchObject({ success: false, error: { code: "CATEGORY_LIMIT_REACHED", maximum: 100 } });
-    expect(await productCategories.create({ name: "CAT 7" })).toMatchObject({ success: true, data: { kind: "existing" } });
+    expect(await productCategories.create({ name: "Una más" }, testSellerId)).toMatchObject({ success: false, error: { code: "CATEGORY_LIMIT_REACHED", maximum: 100 } });
+    expect(await productCategories.create({ name: "CAT 7" }, testSellerId)).toMatchObject({ success: true, data: { kind: "existing" } });
     await wipe();
   });
 });
@@ -122,8 +123,8 @@ test("one company's categories never appear in another company's list and its id
     await created("Mía");
     const listed = await productCategories.list();
     expect(listed.success && listed.data.map((row) => row.name)).toEqual(["Mía"]);
-    expect(await productCategories.rename({ categoryId: foreign.id, name: "Robada" })).toMatchObject({ success: false, error: { code: "CATEGORY_NOT_FOUND" } });
-    expect(await productCategories.delete({ categoryId: foreign.id })).toEqual({ success: true, data: { existed: false, removedAssignments: 0 } });
+    expect(await productCategories.rename({ categoryId: foreign.id, name: "Robada" }, testSellerId)).toMatchObject({ success: false, error: { code: "CATEGORY_NOT_FOUND" } });
+    expect(await productCategories.delete({ categoryId: foreign.id }, testSellerId)).toEqual({ success: true, data: { existed: false, removedAssignments: 0 } });
   });
   await inCompany(companyB, async () => { expect(await prisma.productCategory.count({ where: { id: foreign.id } })).toBe(1); await wipe(); });
 });
@@ -146,12 +147,12 @@ test("a name of 27 code points and 43 UTF-16 units is created, renamed and liste
     await wipe();
     const name = `Accesorios ${"🎀".repeat(16)}`;
     expect([[...name].length, name.length]).toEqual([27, 43]);
-    const result = await productCategories.create({ name });
+    const result = await productCategories.create({ name }, testSellerId);
     expect(result).toMatchObject({ success: true, data: { kind: "created", category: { name } } });
     const other = `Accesorios ${"🎁".repeat(16)}`;
     const id = result.success ? result.data.category.id : "";
-    expect(await productCategories.rename({ categoryId: id, name: other })).toMatchObject({ success: true, data: { name: other } });
-    await productCategories.create({ name: name });
+    expect(await productCategories.rename({ categoryId: id, name: other }, testSellerId)).toMatchObject({ success: true, data: { name: other } });
+    await productCategories.create({ name: name }, testSellerId);
     const listed = await productCategories.list();
     expect(listed.success && listed.data.map((row) => row.name).sort()).toEqual([name, other].sort());
   });

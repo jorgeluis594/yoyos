@@ -9,6 +9,7 @@ import { findForeignOptionIds, findSkuOwners, insertProduct, productRepository }
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { Product, ProductId } from "@core/src/features/products/domain/product";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -63,7 +64,7 @@ function grid(shape: readonly number[], sku: string): CreateInput {
 test("creates a product with options, values, links and stock in one transaction", async () => {
   await withTenantIsolation(companyA, async () => {
     const input = grid([3, 2], "TX");
-    const created = await productEditing.create(input);
+    const created = await productEditing.create(input, testSellerId);
     expect(created.success).toBe(true);
     if (!created.success) return;
     const loaded = await productRepository.get(created.data);
@@ -87,14 +88,14 @@ test("creates variants with chosen photos among the new product's photos", async
     for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
     const input = grid([2], "FP");
     const chosen = { ...input, photoIds: images as never, variants: input.variants.map((variant, index) => index === 0 ? { ...variant, photoId: images[2] } : variant) as unknown as CreateInput["variants"] };
-    const created = await productEditing.create(chosen);
+    const created = await productEditing.create(chosen, testSellerId);
     expect(created.success).toBe(true);
     if (!created.success) return;
     const loaded = await productRepository.get(created.data);
     if (!loaded.success || !loaded.data) throw new Error("Product was not loaded");
     expect(loaded.data.variants.map((variant) => variant.photoId)).toEqual([images[2], null]);
     const second = grid([2], "FQ");
-    const outside = await productEditing.create({ ...second, photoIds: [images[0]] as never, variants: second.variants.map((variant, index) => index === 1 ? { ...variant, photoId: images[2] } : variant) as unknown as CreateInput["variants"] });
+    const outside = await productEditing.create({ ...second, photoIds: [images[0]] as never, variants: second.variants.map((variant, index) => index === 1 ? { ...variant, photoId: images[2] } : variant) as unknown as CreateInput["variants"] }, testSellerId);
     expect(outside).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "newVariant", index: 1, field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
   });
 });
@@ -102,10 +103,10 @@ test("creates variants with chosen photos among the new product's photos", async
 test("a failing insert leaves no option, value, link or stock behind", async () => {
   await withTenantIsolation(companyA, async () => {
     const input = grid([2, 2], "ROLL");
-    const first = await productEditing.create(input);
+    const first = await productEditing.create(input, testSellerId);
     expect(first.success).toBe(true);
     const before = await Promise.all([prisma.productOption.count(), prisma.productOptionValue.count(), prisma.productVariantOptionValue.count(), prisma.warehouseStock.count()]);
-    const again = await productEditing.create({ ...grid([2, 2], "ROLL"), variants: input.variants });
+    const again = await productEditing.create({ ...grid([2, 2], "ROLL"), variants: input.variants }, testSellerId);
     expect(again.success).toBe(false);
     expect(await Promise.all([prisma.productOption.count(), prisma.productOptionValue.count(), prisma.productVariantOptionValue.count(), prisma.warehouseStock.count()])).toEqual(before);
   });
@@ -114,10 +115,10 @@ test("a failing insert leaves no option, value, link or stock behind", async () 
 test("an option id used by another product is a 422 ID_CONFLICT issue and a primary-key race answers 409 ID_CONFLICT", async () => {
   const input = grid([2], "IDS");
   await withTenantIsolation(companyA, async () => {
-    expect((await productEditing.create(input)).success).toBe(true);
+    expect((await productEditing.create(input, testSellerId)).success).toBe(true);
     const clash = grid([2], "IDS2");
     const reused = { ...clash, options: [{ ...clash.options[0], id: input.options[0].id, values: [{ ...clash.options[0].values[0], id: input.options[0].values[0].id }, clash.options[0].values[1]] }] };
-    const rejected = await productEditing.create({ ...reused, variants: clash.variants.map((variant, index) => ({ ...variant, values: [reused.options[0].values[index].id] })) as unknown as CreateInput["variants"] });
+    const rejected = await productEditing.create({ ...reused, variants: clash.variants.map((variant, index) => ({ ...variant, values: [reused.options[0].values[index].id] })) as unknown as CreateInput["variants"] }, testSellerId);
     expect(rejected).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
       { scope: "option", optionIndex: 0, field: "id", reason: "ID_CONFLICT" },
       { scope: "value", optionIndex: 0, valueIndex: 0, field: "id", reason: "ID_CONFLICT" },
@@ -126,7 +127,7 @@ test("an option id used by another product is a 422 ID_CONFLICT issue and a prim
   // Another company cannot see these ids, so the domain check passes and the primary key answers.
   await withTenantIsolation(companyB, async () => {
     const stolen = grid([1], "IDS3");
-    const race = await productEditing.create({ ...stolen, options: [{ ...stolen.options[0], id: input.options[0].id }] });
+    const race = await productEditing.create({ ...stolen, options: [{ ...stolen.options[0], id: input.options[0].id }] }, testSellerId);
     expect(race).toMatchObject({ success: false, error: { code: "ID_CONFLICT" } });
     const seeded = await seedProduct({ variants: [{ attributes: { Color: "Rojo" } }] });
     const product = await productRepository.get(seeded.productId as ProductId);
@@ -154,8 +155,8 @@ test("findSkuOwners matches SKUs ignoring case and surrounding spaces", async ()
 
 test("create issues the same statement count for two and for one hundred variants, under the ceiling and the timeout", async () => {
   await withTenantIsolation(companyA, async () => {
-    const small = await countedStatements(() => productEditing.create(grid([2, 1, 1], "SM")));
-    const large = await countedStatements(() => productEditing.create(grid([5, 5, 4], "LG")));
+    const small = await countedStatements(() => productEditing.create(grid([2, 1, 1], "SM"), testSellerId));
+    const large = await countedStatements(() => productEditing.create(grid([5, 5, 4], "LG"), testSellerId));
     expect(small.result.success && large.result.success).toBe(true);
     expect(large.statements.length).toBe(small.statements.length);
     expect(small.statements.length).toBeLessThanOrEqual(10);
@@ -219,8 +220,8 @@ const withTiers = (input: CreateInput): CreateInput => ({ ...input, variants: in
 
 test("create with tiers keeps the same statement count for two and one hundred variants", async () => {
   await withTenantIsolation(companyA, async () => {
-    const small = await countedStatements(() => productEditing.create(withTiers(grid([2, 1, 1], "TSM"))));
-    const large = await countedStatements(() => productEditing.create(withTiers(grid([5, 5, 4], "TLG"))));
+    const small = await countedStatements(() => productEditing.create(withTiers(grid([2, 1, 1], "TSM")), testSellerId));
+    const large = await countedStatements(() => productEditing.create(withTiers(grid([5, 5, 4], "TLG")), testSellerId));
     expect(small.result.success && large.result.success, JSON.stringify([small.result, large.result])).toBe(true);
     expect(large.statements.length, large.statements.join("\n---\n")).toBe(small.statements.length);
     expect(small.statements.length).toBeLessThanOrEqual(11);
@@ -235,7 +236,7 @@ test("create refuses a tier not below the sale price and stores neither product 
   await withTenantIsolation(companyA, async () => {
     const input = grid([2], "TREF");
     const bad = { ...input, variants: input.variants.map((variant) => ({ ...variant, volumePrices: [{ minQuantity: 10, unitPrice: 10 }] })) as unknown as CreateInput["variants"] };
-    const result = await productEditing.create(bad);
+    const result = await productEditing.create(bad, testSellerId);
     expect(result).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
       expect.objectContaining({ scope: "newVariant", index: 0, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" }),
       expect.objectContaining({ scope: "newVariant", index: 1, field: "volumePrices", tierIndex: 0, reason: "NOT_BELOW_SALE_PRICE" })] } });

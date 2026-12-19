@@ -5,6 +5,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { productEditing } from "@core/src/features/products/product-editing";
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 test("seller toggles delivery methods and the pickup point without a save button and they persist after reload", async ({ page, request }) => {
   const email = `delivery-settings-${crypto.randomUUID()}@example.test`;
@@ -226,7 +227,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
       await browserExpect(page.getByLabel("Nombre de la zona", { exact: true })).toHaveCount(0);
     }
     const variantId = await withTenantIsolation(companyId, async () => {
-      const created = await productEditing.create({ name: "Coverage product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] });
+      const created = await productEditing.create({ name: "Coverage product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, testSellerId);
       if (!created.success) throw new Error(created.error.message);
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } })).id;
     });
@@ -404,7 +405,7 @@ test("seller creates Zona sur with Arequipa and Cusco complete and a Cayma buyer
     await page.getByRole("button", { name: "Cancelar edición", exact: true }).click();
 
     const variantId = await withTenantIsolation(companyId, async () => {
-      const created = await productEditing.create({ name: "Sur product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] });
+      const created = await productEditing.create({ name: "Sur product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, testSellerId);
       if (!created.success) throw new Error(created.error.message);
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } })).id;
     });

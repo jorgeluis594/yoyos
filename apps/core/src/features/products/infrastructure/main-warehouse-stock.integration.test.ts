@@ -11,6 +11,7 @@ import { listCompaniesWithOverdueStockDeductions } from "@core/src/features/orde
 import { cleanupCompanies, newCompany, newOrder } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CompanyId } from "@shared/identity";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const companies: string[] = [];
 async function store() {
@@ -39,7 +40,7 @@ const secondWarehouse = async (variantId: string, quantity: number) => {
 test("creating a product writes its variants' initial stock in the main warehouse", async () => {
   const companyId = await store();
   await withTenantIsolation(companyId, async () => {
-    const created = await productEditing.create(newProduct(5));
+    const created = await productEditing.create(newProduct(5), testSellerId);
     expect(created.success).toBe(true);
     const rows = await prisma.warehouseStock.findMany({ include: { warehouse: true } });
     expect(rows.map((row) => [row.quantity, row.warehouse.isMain])).toEqual([[5n, true]]);
@@ -52,7 +53,7 @@ test("creating a product fails with INVALID_STORED_DATA and logs main_warehouse_
   try {
     await withTenantIsolation(companyId, async () => {
       await prisma.warehouse.deleteMany();
-      const created = await productEditing.create(newProduct(5));
+      const created = await productEditing.create(newProduct(5), testSellerId);
       expect(created).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
       expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "create_product" }), "main_warehouse_missing");
       expect(await prisma.product.count()).toBe(0);

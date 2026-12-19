@@ -10,6 +10,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict, chooseDistrictInProvince } from "@core/tests/e2e/district-combobox";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { addPayment, addToOrder, editDelivery, goToSales, orderLabels, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 test("seller completes a wallet sale and sees backend totals and stock", async ({ page, request }) => {
   // The browser's own leave warning on reload and close is accepted: this test reloads and navigates with a sale started.
@@ -191,7 +192,7 @@ test("pending order remains active when paid before delivery", async ({ page }) 
     companyId = await prepareVerifiedCompany(page, { email, name: "Pending Seller", companyName: "Pending company", country: "PE" });
     const tenantId = companyId;
     const product = await withTenantIsolation(tenantId, () => productEditing.create({ name: "Producto pendiente", currency: "PEN",
-      options: [], variants: [{ values: [], sku: "PENDING", salePrice: 10, initialStock: 2 }] }));
+      options: [], variants: [{ values: [], sku: "PENDING", salePrice: 10, initialStock: 2 }] }, testSellerId));
     expect(product.success).toBe(true);
     if (!product.success) return;
     const variantId = await withTenantIsolation(tenantId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
@@ -242,7 +243,7 @@ test("new order saves partial payments, paid pending delivery and configured del
   try {
     const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Complete orders", country: "PE" });
     const product = await withTenantIsolation(companyId, () => productEditing.create({ name: "Agenda", currency: "PEN",
-      options: [], variants: [{ values: [], sku: "AGENDA", salePrice: 10, initialStock: 5 }] }));
+      options: [], variants: [{ values: [], sku: "AGENDA", salePrice: 10, initialStock: 5 }] }, testSellerId));
     expect(product.success).toBe(true);
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, home: { enabled: true },
       store: { enabled: false, pickupPoint: null }, agency: { enabled: false } } })).ok()).toBe(true);

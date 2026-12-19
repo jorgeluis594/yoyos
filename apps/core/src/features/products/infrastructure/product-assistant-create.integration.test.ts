@@ -6,6 +6,7 @@ import { productAssistantCreate } from "@core/src/features/products/product-assi
 import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ImageId } from "@core/src/features/products/domain/product";
 import type { AssistantCreateInput } from "@core/src/features/products/application/create-for-assistant";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const companyId = randomUUID();
 const categoryId = randomUUID();
@@ -41,7 +42,7 @@ const blusa = (): AssistantCreateInput => ({
 
 test("creates a product with variants, categories and photos inside the caller's transaction", async () => {
   await withTenantIsolation(companyId, async () => {
-    const result = await withinTransaction(() => productAssistantCreate.create(blusa()));
+    const result = await withinTransaction(() => productAssistantCreate.create(blusa(), testSellerId));
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.categories).toEqual(["Blusas"]);
@@ -58,7 +59,7 @@ test("rolls back the product when the caller's transaction fails after the creat
     const before = await prisma.product.count();
     const input = { ...blusa(), name: "Blusa fallida", variants: blusa().variants.map((variant, index) => ({ ...variant, sku: `RB-${index}` })) };
     const outcome = await withinTransaction(async () => {
-      const created = await productAssistantCreate.create(input);
+      const created = await productAssistantCreate.create(input, testSellerId);
       expect(created.success).toBe(true);
       return err({ code: "AUDIT_FAILED", message: "audit failed" });
     });

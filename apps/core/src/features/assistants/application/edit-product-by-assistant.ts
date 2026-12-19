@@ -63,7 +63,7 @@ export type EditProductDependencies = PhotoLinkPorts & Readonly<{
   /** Product rules that need no write and no photo. */
   precheckEdit: (request: EditProductPrecheckRequest) => Promise<Result<readonly WriteIssue[], ProductNotFound | WriteFailure>>;
   /** The product's own edit; runs inside the caller's transaction. */
-  editProduct: (request: EditProductRequest) => Promise<Result<EditedProduct, ProductNotFound | ProductIssues | (WriteFailure & Readonly<{ errorCode?: string }>)>>;
+  editProduct: (request: EditProductRequest, userId: AssistantAccess["userId"]) => Promise<Result<EditedProduct, ProductNotFound | ProductIssues | (WriteFailure & Readonly<{ errorCode?: string }>)>>;
   readStorefront: () => Promise<Result<StorefrontForWrite, WriteFailure>>;
   clock: () => Date;
   newId: () => string;
@@ -170,7 +170,7 @@ export async function editProductByAssistant(input: EditProductInput, access: As
 
   let editFailureCause: string | null = null;
   const applied = await deps.transaction(access.companyId as CompanyId, async (): Promise<Result<Readonly<{ edited: EditedProduct; auditId: string | null; changedFields: readonly string[] }>, ProductNotFound | ProductIssues | WriteFailure>> => {
-    const edited = await deps.editProduct(request);
+    const edited = await deps.editProduct(request, access.userId);
     if (!edited.success) {
       if (edited.error.code !== "PRODUCT_NOT_FOUND" && edited.error.code !== "INVALID_INPUT") {
         editFailureCause = "errorCode" in edited.error && edited.error.errorCode ? edited.error.errorCode : edited.error.code;

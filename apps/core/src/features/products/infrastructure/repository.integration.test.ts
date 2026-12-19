@@ -5,7 +5,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import type { CreateInput } from "@core/src/features/products/application/create";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { ok } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import { seedProduct, deleteSeededProducts, seedMainWarehouse, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
@@ -35,7 +35,7 @@ test("product persistence is atomic, isolated, and constrained", async () => {
   const { productCreateDependencies, productGetDependencies } = await import("@core/src/features/products/product-editing");
   await expect(productRepository.get(randomUUID() as ProductId)).resolves.toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
   const newDeps = (companyId: string) => ({ ...productCreateDependencies(companyId), findImages: async (ids: readonly ImageId[]) => ok(new Set((await prisma.image.findMany({ where: { id: { in: [...ids] } }, select: { id: true } })).map((row) => row.id as ImageId))), newId: randomUUID, clock: () => new Date("2026-09-24T00:00:00.000Z"), publishProductPhotosAdded: async () => ok(undefined) });
-  const create = (companyId: string, input: CreateInput, overrides: Partial<ReturnType<typeof newDeps>> = {}) => createProduct(input, { companyId: companyId as CompanyId }, { ...newDeps(companyId), ...overrides });
+  const create = (companyId: string, input: CreateInput, overrides: Partial<ReturnType<typeof newDeps>> = {}) => createProduct(input, { companyId: companyId as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, { ...newDeps(companyId), ...overrides });
   const detail = (id: ProductId, resolveImages: typeof productGetDependencies.resolveImages = async () => ok({ images: [], failures: [] })) => getProduct(id, { ...productGetDependencies, resolveImages });
   const base = (sku?: string): CreateInput => ({ name: "Camisa", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 19.99, purchasePrice: 0, ...(sku === undefined ? {} : { sku }), initialStock: 4 }] });
   try {

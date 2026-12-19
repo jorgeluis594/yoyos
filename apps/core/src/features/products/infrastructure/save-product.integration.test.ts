@@ -13,7 +13,8 @@ import { replaceVolumePrices } from "@core/src/features/products/infrastructure/
 import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 import type { ImageId, OptionId, OptionValueId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -121,7 +122,7 @@ test("save issues the same statement count for two and for one hundred variants,
       const seeded = await seedGrid(shape, true);
       const product = await load(seeded.productId);
       expect(product.variants).toHaveLength(shape[0] * shape[1]);
-      const { result, statements, elapsedMs } = await countedStatements(() => productEditing.save(heavySave(product)));
+      const { result, statements, elapsedMs } = await countedStatements(() => productEditing.save(heavySave(product), testSellerId));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
       expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(41); // 37 + the main warehouse lookup + the volume prices of the load and of the reload + the product categories of the reload
@@ -143,7 +144,7 @@ test("adding a value keeps the seller's order of the values even when a variant 
     const form = formOf(product);
     const xl = { id: randomUUID(), name: "XL" };
     const saved = await productEditing.save({ ...form, options: [{ ...form.options[0], values: [...form.options[0].values, xl] }],
-      newVariants: [{ values: [xl.id], sku: null, salePrice: 55, purchasePrice: null, initialStock: 0 }] });
+      newVariants: [{ values: [xl.id], sku: null, salePrice: 55, purchasePrice: null, initialStock: 0 }] }, testSellerId);
     if (!saved.success) throw new Error(JSON.stringify(saved.error));
     const after = await load(seeded.productId);
     expect(after.options[0].values.map((value) => value.name)).toEqual(["S", "L", "XL"]);
@@ -156,7 +157,7 @@ test("swapping SKUs between two variants in one save succeeds", async () => {
     const seeded = await seedProduct({ name: "Canje", options: [{ name: "Talla", values: ["S", "M"] }], variants: [{ attributes: { Talla: "S" }, sku: "AAA" }, { attributes: { Talla: "M" }, sku: "BBB" }] });
     const product = await load(seeded.productId);
     const form = formOf(product);
-    const saved = await productEditing.save({ ...form, variants: [{ ...form.variants[0], sku: "BBB" }, { ...form.variants[1], sku: "AAA" }] });
+    const saved = await productEditing.save({ ...form, variants: [{ ...form.variants[0], sku: "BBB" }, { ...form.variants[1], sku: "AAA" }] }, testSellerId);
     expect(saved.success).toBe(true);
     expect((await load(seeded.productId)).variants.map((variant) => variant.sku)).toEqual(["BBB", "AAA"]);
     expect((await load(seeded.productId)).structureVersion).toBe(1);
@@ -170,7 +171,7 @@ test("adding an option rekeys every saved variant without a duplicate-key error"
     const form = formOf(product);
     const manga = { id: randomUUID(), name: "Manga", values: [{ id: randomUUID(), name: "Corta" }], valueForExistingVariants: "" };
     manga.valueForExistingVariants = manga.values[0].id;
-    const saved = await productEditing.save({ ...form, options: [...form.options, manga] });
+    const saved = await productEditing.save({ ...form, options: [...form.options, manga] }, testSellerId);
     if (!saved.success) throw new Error(JSON.stringify(saved.error));
     const after = await load(seeded.productId);
     expect(after.structureVersion).toBe(2);
@@ -193,7 +194,7 @@ test("a rekeying save and a two-item order on the same product both finish witho
   const first = seeded.variantIds[0];
   const last = seeded.variantIds.at(-1)!;
   const outcomes = await Promise.all(Array.from({ length: 6 }, (_, round) => round % 2 === 0
-    ? asCompany(companyA, () => productEditing.save(addManga())).then((result) => (result.success ? "saved" : result.error.code))
+    ? asCompany(companyA, () => productEditing.save(addManga(), testSellerId)).then((result) => (result.success ? "saved" : result.error.code))
     : asCompany(companyA, () => withinTransaction(async () => { await orderWith([last, first]); return ok(null); })).then(() => "ordered")));
   expect(outcomes.filter((outcome) => outcome === "ordered")).toHaveLength(3);
   // Only one save can win the structure version; the others are stale. None may fail with a lock conflict.
@@ -210,7 +211,7 @@ test("rolls back a save when a deleted variant gained an order", async () => {
     const stale = { ...productSaveDependencies(companyA, seeded.productId), findOrderedVariantIds: async () => ok(new Set<VariantId>()) };
     await orderWith([seeded.variantIds[1]]);
     const result = await saveProduct({ ...form, name: "No debe guardarse", options: [{ ...form.options[0], values: [form.options[0].values[0]] }],
-      variants: form.variants.slice(0, 1), deletedVariantIds: [seeded.variantIds[1] as VariantId] }, { companyId: companyA as CompanyId }, stale);
+      variants: form.variants.slice(0, 1), deletedVariantIds: [seeded.variantIds[1] as VariantId] }, { companyId: companyA as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, stale);
     expect(result).toMatchObject({ success: false, error: { code: "VARIANT_HAS_ORDERS" } });
     const after = await load(seeded.productId);
     expect(after).toMatchObject({ name: "Con pedido", structureVersion: 1 });
@@ -222,7 +223,7 @@ test("rolls back a save when a deleted variant gained an order", async () => {
 test("another company cannot save a product it does not own", async () => {
   const seeded = await asCompany(companyA, () => seedProduct({ name: "Mío", options: [{ name: "Talla", values: ["S"] }], variants: [{ attributes: { Talla: "S" } }] }));
   const product = await asCompany(companyA, () => load(seeded.productId));
-  const result = await asCompany(companyB, () => productEditing.save({ ...formOf(product), name: "Robado" }));
+  const result = await asCompany(companyB, () => productEditing.save({ ...formOf(product), name: "Robado" }, testSellerId));
   expect(result).toMatchObject({ success: false, error: { code: "PRODUCT_NOT_FOUND" } });
   expect((await asCompany(companyA, () => load(seeded.productId))).name).toBe("Mío");
 });
@@ -281,7 +282,7 @@ test("a lock timeout is logged once as lock_conflict and answers PERSISTENCE_UNA
   }));
   try {
     await ready;
-    const result = await asCompany(companyA, () => productEditing.save({ ...formOf(product), name: "Nunca" }));
+    const result = await asCompany(companyA, () => productEditing.save({ ...formOf(product), name: "Nunca" }, testSellerId));
     expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     const failures = errorLog.mock.calls.map(([entry]) => entry as Record<string, unknown>).filter((entry) => entry.event === "product_save_failed");
     expect(failures).toHaveLength(1);
@@ -309,7 +310,7 @@ test("a lock timeout in a variant action is logged once as lock_conflict with th
   }));
   try {
     await ready;
-    const result = await asCompany(companyA, () => productVariantActions.changeStatus({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, status: "inactive" }));
+    const result = await asCompany(companyA, () => productVariantActions.changeStatus({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, status: "inactive" }, testSellerId));
     expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     const failures = errorLog.mock.calls.map(([entry]) => entry as Record<string, unknown>).filter((entry) => entry.event === "product_variant_action_failed");
     expect(failures).toHaveLength(1);
@@ -331,7 +332,7 @@ test("a save that sets 12 photos uses the same number of statements as one that 
       const product = await load(seeded.productId);
       // The images module needs storage to resolve URLs; the reload only has to read the aggregate.
       const deps = { ...productSaveDependencies(companyA, seeded.productId), reload: async () => ok({ product: await load(seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
-      const { result, statements } = await countedStatements(() => saveProduct({ ...formOf(product), photoIds: images as never }, { companyId: companyA as CompanyId }, deps));
+      const { result, statements } = await countedStatements(() => saveProduct({ ...formOf(product), photoIds: images as never }, { companyId: companyA as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, deps));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
       expect((await load(seeded.productId)).photoIds).toEqual(images);
@@ -347,7 +348,7 @@ test("a lock timeout during the photo lookup is reported once by the save transa
   const timeout = new Prisma.PrismaClientKnownRequestError("canceling statement due to lock timeout 55P03", { code: "P2010", clientVersion: "7.10.0" });
   try {
     const deps = { ...productSaveDependencies(companyA, seeded.productId), findImages: async () => { throw timeout; } };
-    const result = await asCompany(companyA, () => saveProduct({ ...formOf(product), photoIds: [randomUUID() as never] }, { companyId: companyA as CompanyId }, deps));
+    const result = await asCompany(companyA, () => saveProduct({ ...formOf(product), photoIds: [randomUUID() as never] }, { companyId: companyA as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, deps));
     expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     const failures = errorLog.mock.calls.map(([entry]) => entry as Record<string, unknown>).filter((entry) => entry.event === "product_save_failed");
     expect(failures).toHaveLength(1);
@@ -363,7 +364,7 @@ test("a product save changing stock on 100 variants issues one ProductStock UPDA
     const seeded = await seedGrid([10, 10]);
     const product = await load(seeded.productId);
     const form = formOf(product);
-    const { result, statements } = await countedStatements(() => productEditing.save({ ...form, variants: form.variants.map((variant) => ({ ...variant, stock: 7 })) }));
+    const { result, statements } = await countedStatements(() => productEditing.save({ ...form, variants: form.variants.map((variant) => ({ ...variant, stock: 7 })) }, testSellerId));
     if (!result.success) throw new Error(JSON.stringify(result.error));
     expect(statements.filter((text) => /UPDATE "WarehouseStock"/.test(text)), statements.join("\n")).toHaveLength(1);
     expect((await load(seeded.productId)).variants.every((variant) => variant.stock.quantity === 7)).toBe(true);
@@ -382,13 +383,13 @@ test("PUT replaces the tiers of the sent variants and keeps the omitted ones", a
       { attributes: { Talla: "L" }, salePrice: 10 }] });
     const [s, m, l] = seeded.variantIds;
     const form = formOf(await load(seeded.productId));
-    const result = await productEditing.save(withTiers(form, { [s]: [{ minQuantity: 10, unitPrice: 7 }, { minQuantity: 20, unitPrice: 6 }], [l]: [{ minQuantity: 3, unitPrice: 9 }] }));
+    const result = await productEditing.save(withTiers(form, { [s]: [{ minQuantity: 10, unitPrice: 7 }, { minQuantity: 20, unitPrice: 6 }], [l]: [{ minQuantity: 3, unitPrice: 9 }] }), testSellerId);
     if (!result.success) throw new Error(JSON.stringify(result.error));
     const after = await load(seeded.productId);
     expect(tierRows(after, s)).toEqual([[10, 7], [20, 6]]);
     expect(tierRows(after, m)).toEqual([[5, 9]]);
     expect(tierRows(after, l)).toEqual([[3, 9]]);
-    expect(await productEditing.save(withTiers(formOf(after), { [m]: [] }))).toMatchObject({ success: true });
+    expect(await productEditing.save(withTiers(formOf(after), { [m]: [] }), testSellerId)).toMatchObject({ success: true });
     expect(tierRows(await load(seeded.productId), m)).toEqual([]);
   });
 });
@@ -398,7 +399,7 @@ test("PUT retried with the same tiers leaves exactly those tiers", async () => {
     const seeded = await seedProduct({ name: "Polo", variants: [{ salePrice: 10 }] });
     const wanted = { [seeded.variantIds[0]]: [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }] };
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const result = await productEditing.save(withTiers(formOf(await load(seeded.productId)), wanted));
+      const result = await productEditing.save(withTiers(formOf(await load(seeded.productId)), wanted), testSellerId);
       expect(result.success).toBe(true);
     }
     expect(tierRows(await load(seeded.productId), seeded.variantIds[0])).toEqual([[10, 8], [50, 6]]);
@@ -412,7 +413,7 @@ test("PUT with tiers on new variants stores them", async () => {
     const form = formOf(await load(seeded.productId));
     const xl = { id: randomUUID(), name: "XL" };
     const saved = await productEditing.save({ ...form, options: [{ ...form.options[0], values: [...form.options[0].values, xl] }],
-      newVariants: [{ values: [xl.id], sku: null, salePrice: 55, purchasePrice: null, initialStock: 0, volumePrices: [{ minQuantity: 10, unitPrice: 50 }] }] });
+      newVariants: [{ values: [xl.id], sku: null, salePrice: 55, purchasePrice: null, initialStock: 0, volumePrices: [{ minQuantity: 10, unitPrice: 50 }] }] }, testSellerId);
     if (!saved.success) throw new Error(JSON.stringify(saved.error));
     const after = await load(seeded.productId);
     expect(after.variants.map((variant) => variant.volumePrices.length)).toEqual([0, 1]);
@@ -426,13 +427,13 @@ test("PUT that bulk-sets 7.00 on a variant with a tier at 8.00 is refused whole,
       { attributes: { Talla: "S" }, salePrice: 10, volumePrices: [{ minQuantity: 10, unitPrice: 8 }] }, { attributes: { Talla: "M" }, salePrice: 10 }] });
     const [s, m] = seeded.variantIds;
     const form = formOf(await load(seeded.productId));
-    const refused = await productEditing.save({ ...withTiers(form, {}, { [s]: 7, [m]: 7 }), name: "Otro nombre" });
+    const refused = await productEditing.save({ ...withTiers(form, {}, { [s]: 7, [m]: 7 }), name: "Otro nombre" }, testSellerId);
     expect(refused).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [
       expect.objectContaining({ scope: "variant", variantId: s, field: "salePrice", reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", minimum: 8, minQuantity: 10 })] } });
     const unchanged = await load(seeded.productId);
     expect(unchanged.name).toBe("Polo");
     expect(unchanged.variants.map((variant) => variant.salePrice.amount)).toEqual([10, 10]);
-    expect(await productEditing.save(withTiers(form, {}, { [s]: 10, [m]: 7 }))).toMatchObject({ success: true });
+    expect(await productEditing.save(withTiers(form, {}, { [s]: 10, [m]: 7 }), testSellerId)).toMatchObject({ success: true });
     expect((await load(seeded.productId)).variants.map((variant) => variant.salePrice.amount)).toEqual([10, 7]);
   });
 });
@@ -444,7 +445,7 @@ test("PUT replacing the tiers of 100 variants writes them in one statement and k
       const seeded = await seedGrid(shape);
       const product = await load(seeded.productId);
       const wanted = Object.fromEntries(product.variants.map((variant) => [variant.id, [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }]]));
-      const { result, statements } = await countedStatements(() => productEditing.save(withTiers(formOf(product), wanted)));
+      const { result, statements } = await countedStatements(() => productEditing.save(withTiers(formOf(product), wanted), testSellerId));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
       expect(statements.filter((text) => /^\s*(WITH sent|DELETE FROM "ProductVariantVolumePrice")/.test(text)), statements.join("\n---\n")).toHaveLength(1);
@@ -487,7 +488,7 @@ async function choices(fixture: PhotoProduct) {
 async function savePhotos(fixture: PhotoProduct, edit: (form: SaveProductInput, product: Product) => SaveProductInput) {
   const product = await load(fixture.seeded.productId);
   const deps = { ...productSaveDependencies(companyA, fixture.seeded.productId), reload: async () => ok({ product: await load(fixture.seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
-  return saveProduct(edit(formOf(product), product), { companyId: companyA as CompanyId }, deps);
+  return saveProduct(edit(formOf(product), product), { companyId: companyA as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, deps);
 }
 const withChoice = (form: SaveProductInput, id: string, photoId: string | null): SaveProductInput =>
   ({ ...form, variants: form.variants.map((variant) => variant.id === id ? { ...variant, photoId: photoId as ImageId | null } : variant) });
@@ -533,7 +534,7 @@ test("a save that changes a variant's price and photo writes both in one stateme
     const deps = { ...productSaveDependencies(companyA, fixture.seeded.productId), reload: async () => ok({ product: await load(fixture.seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
     const form = withChoice(formOf(product), fixture.idOf("Azul / M"), fixture.images[2]);
     const priced = { ...form, variants: form.variants.map((variant) => variant.id === fixture.idOf("Azul / M") ? { ...variant, salePrice: 25 } : variant) };
-    const { result, statements } = await countedStatements(() => saveProduct(priced, { companyId: companyA as CompanyId }, deps));
+    const { result, statements } = await countedStatements(() => saveProduct(priced, { companyId: companyA as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, deps));
     expect(result.success).toBe(true);
     expect(statements.filter((text) => /UPDATE "ProductVariant" p SET/.test(text))).toHaveLength(1);
     const stored = (await load(fixture.seeded.productId)).variants.find((variant) => variant.id === fixture.idOf("Azul / M"));
@@ -559,7 +560,7 @@ test("rejects a chosen photo removed by an earlier save and writes nothing", asy
     expect((await savePhotos(fixture, (form) => ({ ...form, photoIds: [fixture.images[0], fixture.images[1]] as never }))).success).toBe(true);
     const deps = productSaveDependencies(companyA, fixture.seeded.productId);
     const form = withChoice(formOf(stale), fixture.idOf("Rojo / S"), fixture.images[2]);
-    const rejected = await saveProduct({ ...form, structureVersion: (await load(fixture.seeded.productId)).structureVersion }, { companyId: companyA as CompanyId }, deps);
+    const rejected = await saveProduct({ ...form, structureVersion: (await load(fixture.seeded.productId)).structureVersion }, { companyId: companyA as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, deps);
     expect(rejected).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [{ scope: "variant", variantId: fixture.idOf("Rojo / S"), field: "photoId", reason: "PHOTO_NOT_FOUND" }] } });
     expect(await choices(fixture)).toEqual({ "Rojo / S": null, "Rojo / M": null, "Azul / S": null, "Azul / M": null });
   });

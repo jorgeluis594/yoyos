@@ -7,6 +7,7 @@ import { editProductForAssistant } from "@core/src/features/products/application
 import { productAssistantEdit, productAssistantEditDependencies } from "@core/src/features/products/product-assistant-edit";
 import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const company = randomUUID();
 const other = randomUUID();
@@ -73,7 +74,7 @@ test("edits name, price and photos through saveProduct without touching a stock 
   const seeded = await polo();
   const productId = seeded.productId as ProductId;
   await asCompany(async () => {
-    const base = productAssistantEditDependencies(productId);
+    const base = productAssistantEditDependencies(productId, testSellerId);
     // A sale lands after the edit locked the product and read its stock: the save must not write the stock it read.
     const deps = { ...base, lockProduct: async (id: ProductId) => {
       const locked = await base.lockProduct(id);
@@ -104,7 +105,7 @@ test("an assistant edit that removes a chosen photo clears the choice of its var
   }));
   const productId = seeded.productId as ProductId;
   await asCompany(async () => {
-    const edited = await withinTransaction(() => editProductForAssistant({ productId, patch: { photos: { mode: "replace", entries: [{ kind: "existing", imageId: images[1]! }, { kind: "existing", imageId: images[2]! }] } } }, productAssistantEditDependencies(productId)));
+    const edited = await withinTransaction(() => editProductForAssistant({ productId, patch: { photos: { mode: "replace", entries: [{ kind: "existing", imageId: images[1]! }, { kind: "existing", imageId: images[2]! }] } } }, productAssistantEditDependencies(productId, testSellerId)));
     expect(edited.success).toBe(true);
     const stored = await prisma.productVariant.findMany({ where: { productId }, select: { id: true, photoId: true } });
     expect(Object.fromEntries(stored.map((row) => [row.id, row.photoId]))).toEqual({ [seeded.variantIds[0]!]: null, [seeded.variantIds[1]!]: images[2], [seeded.variantIds[2]!]: null });
@@ -117,7 +118,7 @@ test("rolls back the edit when the caller's transaction fails after it", async (
   const productId = seeded.productId as ProductId;
   await asCompany(async () => {
     const outcome = await withinTransaction(async () => {
-      const edited = await productAssistantEdit.edit({ productId, patch: { name: "Nunca", categoryNames: ["faldas"] } });
+      const edited = await productAssistantEdit.edit({ productId, patch: { name: "Nunca", categoryNames: ["faldas"] } }, testSellerId);
       expect(edited.success).toBe(true);
       return err({ code: "AUDIT_FAILED", message: "audit failed" });
     });
@@ -132,11 +133,11 @@ test("an edit with name, price and photos runs at most 32 statements under the p
   const seeded = await polo();
   const productId = seeded.productId as ProductId;
   const measured = await asCompany(() => countedStatements(() => withinTransaction(() => productAssistantEdit.edit({
-    productId, patch: { name: "Polo medido", priceCents: 6990, photos: { mode: "append", entries: [{ kind: "new", imageId: images[3]! }] } } }))));
+    productId, patch: { name: "Polo medido", priceCents: 6990, photos: { mode: "append", entries: [{ kind: "new", imageId: images[3]! }] } } }, testSellerId))));
   expect(measured.result.success).toBe(true);
   expect(measured.statements.length, measured.statements.join("\n")).toBeLessThanOrEqual(32);
   const withCategories = await asCompany(() => countedStatements(() => withinTransaction(() => productAssistantEdit.edit({
-    productId, patch: { name: "Polo con categorías", priceCents: 7990, categoryNames: ["faldas", "blusas"] } }))));
+    productId, patch: { name: "Polo con categorías", priceCents: 7990, categoryNames: ["faldas", "blusas"] } }, testSellerId))));
   expect(withCategories.result.success).toBe(true);
   expect(withCategories.statements.length, withCategories.statements.join("\n")).toBeLessThanOrEqual(34);
 });
@@ -158,7 +159,7 @@ test("refuses a price below a stored volume price naming the variant and writes 
     { attributes: { Color: "Rojo" }, salePrice: 50, volumePrices: [{ minQuantity: 6, unitPrice: 45 }] }, { attributes: { Color: "Azul" }, salePrice: 50 }] }));
   const productId = seeded.productId as ProductId;
   await asCompany(async () => {
-    const edited = await withinTransaction(() => productAssistantEdit.edit({ productId, patch: { priceCents: 4000 } }));
+    const edited = await withinTransaction(() => productAssistantEdit.edit({ productId, patch: { priceCents: 4000 } }, testSellerId));
     expect(edited).toMatchObject({ success: false, error: { code: "ASSISTANT_INVALID", issues: [{ reason: "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE", variantIndex: expect.any(Number) }] } });
     if (!edited.success && edited.error.code === "ASSISTANT_INVALID") expect(edited.error.issues[0]!.variantValues).toEqual(["Rojo"]);
     const prechecked = await productAssistantEdit.precheck({ productId, patch: { priceCents: 4000 } });

@@ -6,6 +6,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { productCategories } from "@core/src/features/products/product-categories";
 import type { CategoryDraft, CategoryName } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -44,7 +45,7 @@ test("creating a product with two new categories creates them and assigns them i
   await inCompany(companyA, async () => {
     await wipe();
     const input = newProduct(named("Polos", "Liquidación"));
-    const created = await productEditing.create(input);
+    const created = await productEditing.create(input, testSellerId);
     expect(created.success).toBe(true);
     expect(await namesOf(input.id)).toEqual(["Polos", "Liquidación"]);
     const detail = await productEditing.get(input.id);
@@ -56,13 +57,13 @@ test("a save without categories keeps the stored categories and does not change 
   await inCompany(companyA, async () => {
     await wipe();
     const input = newProduct(named("Polos"));
-    await productEditing.create(input);
+    await productEditing.create(input, testSellerId);
     const base = await form(input.id);
-    const saved = await productEditing.save({ ...base, name: "Polo nuevo" });
+    const saved = await productEditing.save({ ...base, name: "Polo nuevo" }, testSellerId);
     expect(saved.success).toBe(true);
     expect(await namesOf(input.id)).toEqual(["Polos"]);
     const before = await prisma.product.findUniqueOrThrow({ where: { companyId_id: { companyId: companyA, id: input.id } } });
-    const noChange = await productEditing.save({ ...await form(input.id), categories: named("polos", "Casacas") });
+    const noChange = await productEditing.save({ ...await form(input.id), categories: named("polos", "Casacas") }, testSellerId);
     expect(noChange.success).toBe(true);
     const after = await prisma.product.findUniqueOrThrow({ where: { companyId_id: { companyId: companyA, id: input.id } } });
     expect(after.structureVersion).toBe(before.structureVersion);
@@ -75,10 +76,10 @@ test("a save that only changes categories never answers PRODUCT_CHANGED to anoth
   await inCompany(companyA, async () => {
     await wipe();
     const input = newProduct();
-    await productEditing.create(input);
+    await productEditing.create(input, testSellerId);
     const stale = await form(input.id);
-    expect((await productEditing.save({ ...stale, categories: named("Polos") })).success).toBe(true);
-    expect((await productEditing.save({ ...stale, name: "Otro" })).success).toBe(true);
+    expect((await productEditing.save({ ...stale, categories: named("Polos") }, testSellerId)).success).toBe(true);
+    expect((await productEditing.save({ ...stale, name: "Otro" }, testSellerId)).success).toBe(true);
     expect(await namesOf(input.id)).toEqual(["Polos"]);
   });
 });
@@ -87,8 +88,8 @@ test("a rejected save creates no category", async () => {
   await inCompany(companyA, async () => {
     await wipe();
     const input = newProduct();
-    await productEditing.create(input);
-    const rejected = await productEditing.save({ ...await form(input.id), name: " ", categories: named("Fantasma") });
+    await productEditing.create(input, testSellerId);
+    const rejected = await productEditing.save({ ...await form(input.id), name: " ", categories: named("Fantasma") }, testSellerId);
     expect(rejected).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR" } });
     expect(await prisma.productCategory.count()).toBe(0);
   });
@@ -98,16 +99,16 @@ test("a save above ten categories, or one whose entries are all new names at the
   await inCompany(companyA, async () => {
     await wipe();
     const input = newProduct();
-    await productEditing.create(input);
+    await productEditing.create(input, testSellerId);
     const base = await form(input.id);
-    const many = await productEditing.save({ ...base, categories: named(...Array.from({ length: 11 }, (_, n) => `C${n}`)) });
+    const many = await productEditing.save({ ...base, categories: named(...Array.from({ length: 11 }, (_, n) => `C${n}`)) }, testSellerId);
     expect(many).toMatchObject({ success: false, error: { code: "VALIDATION_ERROR", issues: [expect.objectContaining({ field: "categories", reason: "TOO_MANY_CATEGORIES", maximum: 10 })] } });
     await prisma.productCategory.createMany({ data: Array.from({ length: 100 }, (_, n) => ({ id: randomUUID(), name: `L${n}`, normalizedName: `l${n}` })) });
-    const full = await productEditing.save({ ...base, categories: named("Una más") });
+    const full = await productEditing.save({ ...base, categories: named("Una más") }, testSellerId);
     expect(full).toMatchObject({ success: false, error: { issues: [expect.objectContaining({ reason: "CATEGORY_LIMIT_REACHED", maximum: 100 })] } });
     expect(await prisma.productCategory.count()).toBe(100);
     expect(await namesOf(input.id)).toEqual([]);
-    const reuse = await productEditing.save({ ...base, categories: named("l5") });
+    const reuse = await productEditing.save({ ...base, categories: named("l5") }, testSellerId);
     expect(reuse.success).toBe(true);
     expect(await namesOf(input.id)).toEqual(["L5"]);
   });
@@ -117,11 +118,11 @@ test("two saves creating the same new name in two products end with one category
   await inCompany(companyA, async () => {
     await wipe();
     const [first, second] = [newProduct(), newProduct()];
-    await productEditing.create(first);
-    await productEditing.create(second);
+    await productEditing.create(first, testSellerId);
+    await productEditing.create(second, testSellerId);
     const [a, b] = await Promise.all([
-      withTenantIsolation(companyA, async () => productEditing.save({ ...await form(first.id), categories: named("Polos") })),
-      withTenantIsolation(companyA, async () => productEditing.save({ ...await form(second.id), categories: named("polos") })),
+      withTenantIsolation(companyA, async () => productEditing.save({ ...await form(first.id), categories: named("Polos") }, testSellerId)),
+      withTenantIsolation(companyA, async () => productEditing.save({ ...await form(second.id), categories: named("polos") }, testSellerId)),
     ]);
     expect(a.success && b.success).toBe(true);
     expect(await prisma.productCategory.count()).toBe(1);
@@ -132,15 +133,15 @@ test("two saves creating the same new name in two products end with one category
 
 test("a draft id of another company is skipped and its category is never read", async () => {
   const foreign = await inCompany(companyB, async () => {
-    const result = await productCategories.create({ name: "Ajena" });
+    const result = await productCategories.create({ name: "Ajena" }, testSellerId);
     if (!result.success) throw new Error("setup failed");
     return result.data.category;
   });
   await inCompany(companyA, async () => {
     await wipe();
     const input = newProduct();
-    await productEditing.create(input);
-    const saved = await productEditing.save({ ...await form(input.id), categories: [{ kind: "existing", id: foreign.id }] });
+    await productEditing.create(input, testSellerId);
+    const saved = await productEditing.save({ ...await form(input.id), categories: [{ kind: "existing", id: foreign.id }] }, testSellerId);
     expect(saved.success).toBe(true);
     expect(await namesOf(input.id)).toEqual([]);
   });

@@ -1,6 +1,7 @@
 import { browserExpect, expect, prepareVerifiedCompany, brandHostHeaders, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { testSellerId } from "@core/tests/support/test-seller";
 
 test("a report whose checkout name matches the sender of a read Yape of the order total is confirmed automatically", async ({ page, request }) => {
   const email = `wallet-auto-${crypto.randomUUID()}@example.test`;
@@ -8,7 +9,7 @@ test("a report whose checkout name matches the sender of a read Yape of the orde
   const brand = brandHostHeaders(subdomainOf(tenantId));
   await withTenantIsolation(tenantId, async () => { await prisma.company.update({ where: { id: tenantId }, data: { catalogSubdomain: subdomainOf(tenantId) } }); });
   const product = await withTenantIsolation(tenantId, () => productEditing.create({ name: "Cuaderno", currency: "PEN",
-    options: [], variants: [{ values: [], sku: `WAL-${crypto.randomUUID()}`, salePrice: 25, initialStock: 2 }] }));
+    options: [], variants: [{ values: [], sku: `WAL-${crypto.randomUUID()}`, salePrice: 25, initialStock: 2 }] }, testSellerId));
   expect(product.success).toBe(true);
   if (!product.success) return;
   const variantId = await withTenantIsolation(tenantId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);

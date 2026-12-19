@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { Result } from "@shared/result";
 import type { ImageLookupError } from "@core/src/shared/images/application/images";
 import { saveProduct, type SaveProductDependencies, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import type { ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductPhotos, VariantId } from "@core/src/features/products/domain/product";
 
-const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId };
+const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId };
 const productId = "00000000-0000-4000-8000-0000000000a1" as ProductId;
 const talla = { id: "o-talla" as OptionId, name: "Talla" as OptionText, values: [{ id: "v-m" as OptionValueId, name: "M" as OptionText }, { id: "v-l" as OptionValueId, name: "L" as OptionText }] as Product["options"][number]["values"] };
 
