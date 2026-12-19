@@ -9,9 +9,6 @@ import expo.modules.whatsapp.go.bridge.ProtocolStorage
 import expo.modules.whatsapp.go.bridge.ProtocolSession
 import expo.modules.whatsapp.go.bridge.ConnectionEvents
 import expo.modules.whatsapp.go.bridge.ConnectionSession
-import expo.modules.whatsapp.go.bridge.DeliveryEvents
-import expo.modules.whatsapp.go.bridge.DeliverySession
-import expo.modules.whatsapp.go.bridge.DeliveryStorage
 import expo.modules.whatsapp.go.bridge.ImageOperation
 import expo.modules.whatsapp.go.bridge.ImageSession
 import android.net.Uri
@@ -23,18 +20,36 @@ import android.content.Intent
 import android.os.Build
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+
+/**
+ * The module's own serial queues; no function of the module runs on Expo's shared AsyncFunctionQueue.
+ * Inbox functions have a queue apart from the connection ones, because `connect` and `logout` can wait
+ * (15 s for a remote unlink) and the drain must not stall behind them. Image functions keep ImageOperations.
+ */
+internal object WhatsAppDispatchers {
+  val control: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "whatsapp-control").apply { isDaemon = true } }.asCoroutineDispatcher()
+  val inbox: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "whatsapp-inbox").apply { isDaemon = true } }.asCoroutineDispatcher()
+}
+
+/** The storage callbacks Go uses, over the native writer. */
+internal fun protocolStorage(writer: NativeStateStore) = object : ProtocolStorage {
+  override fun readState(request: String): String = writer.readProtocolState(request)
+  override fun applyChanges(request: String): String = writer.applyProtocolChanges(request)
+  override fun readHistoryCaptures(request: String): String = writer.readHistoryCaptures(request)
+  override fun beginFreshSession(request: String): String = writer.beginFreshProtocolSession(request)
+}
 
 internal fun openProtocolSession(
   writer: NativeStateStore, generationId: String, accountId: String,
   readRecoveryBytes: Long, newRecoveryBytes: Long,
 ): ProtocolSession {
   writer.registerGeneration(generationId, accountId)
-  val result = Bridge.openProtocolStore(object : ProtocolStorage {
-    override fun readState(request: String): String = writer.readProtocolState(request)
-    override fun applyChanges(request: String): String = writer.applyProtocolChanges(request)
-    override fun beginFreshSession(request: String): String = writer.beginFreshProtocolSession(request)
-  }, generationId, accountId, readRecoveryBytes, newRecoveryBytes)
+  val result = Bridge.openProtocolStore(protocolStorage(writer), generationId, accountId, readRecoveryBytes, newRecoveryBytes)
   if (result?.session == null) {
     writer.retireGeneration()
     throw StateFailure(result?.code ?: "STORAGE_FAILED")
@@ -62,43 +77,16 @@ internal class PublicConnectionEvents(private val forward: (String, Map<String, 
   fun retire(): Boolean = synchronized(this) { active = false; revoked }
 }
 
-private fun jsonValue(value: Any?): Any? = when (value) {
-  is JSONObject -> value.keys().asSequence().filter { !value.isNull(it) }.associateWith { jsonValue(value.get(it)) }
-  is JSONArray -> (0 until value.length()).map { jsonValue(value.get(it)) }
-  JSONObject.NULL -> null
-  else -> value
-}
-
-/**
- * Receives Go deliveries on the coordinator's thread. Throwing tells Go the callback failed, which keeps
- * the pending entry and stops reception; a destroyed JavaScript runtime is such a failure.
- */
-private class PublicDeliveryEvents(private val forward: () -> ((String, Map<String, Any?>) -> Unit)?) : DeliveryEvents {
-  override fun onDelivery(value: String) {
-    val emit = forward() ?: throw IllegalStateException("JavaScript runtime unavailable")
-    val envelope = JSONObject(value)
-    if (envelope.getInt("contractVersion") != 1 || envelope.getString("event") != "messageReceived") throw IllegalArgumentException("invalid delivery")
-    val payload = envelope.getJSONObject("payload")
-    emit("messageReceived", mapOf(
-      "deliveryId" to payload.getString("deliveryId"),
-      "message" to jsonValue(payload.getJSONObject("message")),
-      "consumer" to envelope.getString("consumer"),
-    ))
-  }
-}
-
 internal object ConnectionRuntime {
   val lock = Any()
-  var writer: NativeStateStore? = null
-  var session: ConnectionSession? = null
+  @Volatile var writer: NativeStateStore? = null
+  @Volatile var session: ConnectionSession? = null
   var eventSink: PublicConnectionEvents? = null
   var prepared = false
   var revoked = false
   @Volatile var emit: ((String, Map<String, Any?>) -> Unit)? = null
-  var delivery: DeliverySession? = null
-  var deliveryBudget = 0L
-  var deliveryReadBound = 0L
-  var consumerToken: String? = null
+  /** Coalesces `inboxChanged`: one emission waits at most until the next `readInbox`. */
+  val inboxSignalled = AtomicBoolean(false)
   var images: ImageSession? = null
   var imageBudget = 0L
   /** A limit change admitted to Go's image queue; `initialize` takes it under the same lock hold and awaits it after releasing the lock. */
@@ -126,36 +114,27 @@ internal object ConnectionRuntime {
     return null
   }
 
-  /** Recovery and confirmation need only the container, so this is open even when the session is invalid. */
-  fun ensureDelivery(store: NativeStateStore, recoveryBytes: Long): String? {
-    val readBound = store.recoveryReadBound()
-    if (delivery != null && deliveryBudget == recoveryBytes && deliveryReadBound == readBound) return null
-    delivery?.close()
-    delivery = null
-    val result = Bridge.openDelivery(object : DeliveryStorage {
-      override fun readPending(request: String): String = store.readPending(request)
-      override fun retirePending(request: String): String = store.retirePending(request)
-    }, PublicDeliveryEvents { emit }, readBound, recoveryBytes)
-    val opened = result?.session ?: return bridgeCode(result?.code ?: "")
-    delivery = opened
-    deliveryBudget = recoveryBytes
-    deliveryReadBound = readBound
-    consumerToken?.let { opened.setConsumer(it) }
-    opened.start()
-    return null
+  /** The native writer, created once; its commits wake the drain with a payload-free event. */
+  fun writerFor(context: Context): NativeStateStore = writer ?: NativeStateStore(context).also { store ->
+    store.inboxListener = { signalInbox() }
+    writer = store
+  }
+
+  private fun signalInbox() {
+    val send = emit ?: return
+    if (inboxSignalled.compareAndSet(false, true)) send("inboxChanged", emptyMap())
   }
 
   fun runtimeDestroyed() {
     emit = null
-    consumerToken?.let { delivery?.removeConsumer(it) }
-    consumerToken = null
+    inboxSignalled.set(false)
   }
 
   /** forLogout opens the stored session without network even after disconnect or revocation. */
   fun openConnection(context: Context, snapshot: JSONObject, forLogout: Boolean = false): String? {
     if (revoked && !forLogout) return "SESSION_EXPIRED"
     appContext = context.applicationContext
-    val store = writer ?: NativeStateStore(context).also { writer = it }
+    val store = writerFor(context)
     if (snapshot.optJSONObject("session") != null && !store.canRestoreSession()) { stopAndRetire(); return "SESSION_STATE_INVALID" }
     if (session != null) return null
     val account = snapshot.optJSONObject("session")?.getString("accountId") ?: ""
@@ -169,11 +148,7 @@ internal object ConnectionRuntime {
         emit?.invoke(event, fields)
         observeConnectionEvent(sink, event, fields)
       }
-      val result = Bridge.openConnectionWithDelivery(object : ProtocolStorage {
-        override fun readState(request: String): String = store.readProtocolState(request)
-        override fun applyChanges(request: String): String = store.applyProtocolChanges(request)
-        override fun beginFreshSession(request: String): String = store.beginFreshProtocolSession(request)
-      }, sink, delivery, generation, account, store.recoveryReadBound(), recovery)
+      val result = Bridge.openConnection(protocolStorage(store), sink, generation, account, store.recoveryReadBound(), recovery)
       if (result?.session == null) {
         sink.retire()
         store.retireGeneration()
@@ -317,7 +292,7 @@ internal object ConnectionRuntime {
   fun restoreFromService(context: Context): Boolean = synchronized(lock) {
     try {
       appContext = context.applicationContext
-      val store = writer ?: NativeStateStore(context).also { writer = it }
+      val store = writerFor(context)
       if (intentRetirementPending && withdrawIntent() != null) return false
       val snapshot = store.open()
       val account = snapshot.optJSONObject("session")?.getString("accountId")
@@ -330,10 +305,9 @@ internal object ConnectionRuntime {
       // An already open session (initialize() got there first) is adopted, never duplicated, but it was
       // opened without a connection request: connect() below is idempotent (Controller.Connect keeps one
       // request), so recreation always ends with reception running or with the service stopped.
-      if (ensureDelivery(store, options.getLong("maxRecoveryBufferBytes")) != null ||
-        ensureImages(store, options.getLong("maxImageStorageBytes")) != null ||
+      if (ensureImages(store, options.getLong("maxImageStorageBytes")) != null ||
         openConnection(context, snapshot) != null) { stopAndRetire(); return false }
-      // No consumer is attached here: pending messages stay paused until JavaScript sets one.
+      // No consumer is attached here: entries wait in the inbox until JavaScript drains it.
       val code = session?.connect() ?: "NOT_INITIALIZED"
       if (code.isNotEmpty()) { stopAndRetire(); return false }
       true
@@ -374,10 +348,10 @@ private fun success(data: Any? = null): Map<String, Any?> = mapOf("success" to t
 class WhatsAppModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("WhatsApp")
-    Events("qr", "connectionChanged", "messageReceived", "error")
+    Events("qr", "connectionChanged", "inboxChanged", "error")
     ConnectionRuntime.emit = { event, payload -> this@WhatsAppModule.sendEvent(event, payload) }
 
-    AsyncFunction("initialize") { options: Map<String, Any?> ->
+    AsyncFunction("initialize") Coroutine { options: Map<String, Any?> -> withContext(WhatsAppDispatchers.control) {
       var limit: ConnectionRuntime.PendingImageLimit? = null
       var mutated = false
       val initialized = synchronized(ConnectionRuntime.lock) {
@@ -387,7 +361,7 @@ class WhatsAppModule : Module() {
         val result = run {
         try {
           val context = appContext.reactContext ?: return@run failure("MODULE_UNAVAILABLE")
-          val writer = ConnectionRuntime.writer ?: NativeStateStore(context).also { ConnectionRuntime.writer = it }
+          val writer = ConnectionRuntime.writerFor(context)
           var snapshot = writer.open()
           if (options.keys.any { it !in setOf("maxRecoveryBufferBytes", "maxImageStorageBytes") }) return@run failure("INVALID_INPUT")
           val saved = snapshot.getJSONObject("options")
@@ -411,7 +385,6 @@ class WhatsAppModule : Module() {
             snapshot = writer.open()
           }
           ConnectionRuntime.prepared = true
-          ConnectionRuntime.ensureDelivery(writer, recovery)?.let { return@run failure(it) }
           ConnectionRuntime.ensureImages(writer, image)?.let { return@run failure(it) }
           if (ConnectionRuntime.revoked) return@run success(mapOf("state" to "sessionExpired"))
           ConnectionRuntime.openConnection(context, snapshot)?.let { return@run failure(it) }
@@ -441,9 +414,9 @@ class WhatsAppModule : Module() {
         mutated && ((initialized["error"] as? Map<*, *>)?.get("code") == "INVALID_INPUT") -> failure("NATIVE_CALL_FAILED")
         else -> initialized
       }
-    }
+    } }
 
-    AsyncFunction("connect") {
+    AsyncFunction("connect") Coroutine { -> withContext(WhatsAppDispatchers.control) {
       synchronized(ConnectionRuntime.lock) {
         if (!ConnectionRuntime.prepared) return@synchronized failure("NOT_INITIALIZED")
         try {
@@ -461,9 +434,9 @@ class WhatsAppModule : Module() {
           if (code.isEmpty()) success() else { ConnectionRuntime.retireIntent(); failure(code) }
         } catch (error: Exception) { ConnectionRuntime.stopAndRetire(); failure(publicError(error)) }
       }
-    }
+    } }
 
-    AsyncFunction("disconnect") {
+    AsyncFunction("disconnect") Coroutine { -> withContext(WhatsAppDispatchers.control) {
       synchronized(ConnectionRuntime.lock) {
         if (!ConnectionRuntime.prepared) failure("NOT_INITIALIZED") else {
           // The durable withdrawal comes before success; if saving fails, execution still stops and the
@@ -471,9 +444,9 @@ class WhatsAppModule : Module() {
           try { ConnectionRuntime.stopAndRetire()?.let { failure(it) } ?: success() } catch (error: Exception) { failure(publicError(error)) }
         }
       }
-    }
+    } }
 
-    AsyncFunction("logout") {
+    AsyncFunction("logout") Coroutine { -> withContext(WhatsAppDispatchers.control) {
       synchronized(ConnectionRuntime.lock) {
         if (!ConnectionRuntime.prepared) failure("NOT_INITIALIZED") else {
           try {
@@ -507,41 +480,40 @@ class WhatsAppModule : Module() {
           } catch (error: Exception) { failure(publicError(error)) }
         }
       }
-    }
+    } }
 
     OnDestroy { synchronized(ConnectionRuntime.lock) { ConnectionRuntime.runtimeDestroyed() } }
 
-    AsyncFunction("confirmMessageStored") { id: String ->
-      // The durable write runs on this background thread and outside the runtime lock.
-      val delivery = synchronized(ConnectionRuntime.lock) { ConnectionRuntime.delivery }
-      if (delivery == null) failure("NOT_INITIALIZED") else {
-        try {
-          val code = delivery.confirm(id)
-          if (code.isEmpty()) success() else failure(bridgeCode(code))
-        } catch (_: Exception) { failure("NATIVE_CALL_FAILED") }
-      }
-    }
-    AsyncFunction("setMessageConsumer") { token: String ->
-      val delivery = synchronized(ConnectionRuntime.lock) {
-        ConnectionRuntime.consumerToken = token
-        ConnectionRuntime.delivery
-      }
-      if (delivery == null) failure("NOT_INITIALIZED") else {
-        val code = delivery.setConsumer(token)
-        if (code.isEmpty()) success() else failure(bridgeCode(code))
-      }
-    }
-    AsyncFunction("removeMessageConsumer") { token: String ->
-      val delivery = synchronized(ConnectionRuntime.lock) {
-        if (ConnectionRuntime.consumerToken == token) ConnectionRuntime.consumerToken = null
-        ConnectionRuntime.delivery
-      }
-      delivery?.removeConsumer(token)
-      success()
-    }
+    // The inbox functions never take the runtime lock: a `logout` waiting for the remote unlink must not stall the drain.
+    AsyncFunction("readInbox") Coroutine { limit: Int -> withContext(WhatsAppDispatchers.inbox) {
+      val writer = ConnectionRuntime.writer
+      if (writer == null) failure("NOT_INITIALIZED") else try {
+        // Cleared before reading: an entry committed after this read signals again.
+        ConnectionRuntime.inboxSignalled.set(false)
+        success(mapOf("entries" to writer.readInbox(limit).map { (sequence, payload) -> mapOf("sequence" to sequence, "payload" to payload) }))
+      } catch (error: Exception) { failure(publicError(error)) }
+    } }
+
+    AsyncFunction("deleteInboxEntries") Coroutine { sequences: List<Long> -> withContext(WhatsAppDispatchers.inbox) {
+      val writer = ConnectionRuntime.writer
+      if (writer == null) failure("NOT_INITIALIZED") else try {
+        val inboxBytes = writer.deleteInboxEntries(sequences)
+        // Wakes a reception paused for capacity; Go only records the number, it never blocks here.
+        runCatching { ConnectionRuntime.session?.inboxBytesChanged(inboxBytes) }
+        success()
+      } catch (error: Exception) { failure(publicError(error)) }
+    } }
+
+    AsyncFunction("completeMessages") Coroutine { request: String -> withContext(WhatsAppDispatchers.inbox) {
+      try {
+        val response = Bridge.completeMessages(request)
+        if (response.isEmpty()) failure("INVALID_INPUT") else success(response)
+      } catch (_: Exception) { failure("NATIVE_CALL_FAILED") }
+    } }
+
     // Image calls can block for a whole download (60 s) and may wait in Go's own queue. Expo's default
     // AsyncFunction queue is one thread shared by every function and module, so the long wait runs
-    // elsewhere (ImageOperations): confirmMessageStored, disconnect and logout never wait behind a
+    // elsewhere (ImageOperations): readInbox, disconnect and logout never wait behind a
     // download, and a disconnect cancels the transfer immediately. Admission order, which Go fixes in
     // beginDownload/beginDelete, follows call order because one dedicated thread admits. Go returns
     // the published file path, never its bytes.
@@ -574,7 +546,7 @@ class WhatsAppModule : Module() {
       }
     }
 
-    AsyncFunction("probe") { value: String, failCallback: Boolean ->
+    AsyncFunction("probe") Coroutine { value: String, failCallback: Boolean -> withContext(WhatsAppDispatchers.control) {
       try {
         val result = Bridge.probe(object : Storage {
           override fun commit(value: String): String {
@@ -590,6 +562,6 @@ class WhatsAppModule : Module() {
       } catch (_: Exception) {
         mapOf("status" to "error", "code" to "NATIVE_CALL_FAILED")
       }
-    }
+    } }
   }
 }

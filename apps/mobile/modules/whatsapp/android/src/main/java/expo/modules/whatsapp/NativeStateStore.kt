@@ -26,6 +26,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
 
 internal class StateFailure(val code: String) : Exception(code)
 
@@ -42,8 +43,14 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
   // All mutable writer state is guarded by GLOBAL_LOCK. Do not add instance-monitor
   // synchronization: callers such as applyProtocolChanges take GLOBAL_LOCK first.
   private var current: JSONObject? = null
-  private var database: StateDatabase? = null
-  private var storeId = ""
+  // The database handle and the data key are replaced under DB_SWAP, which inbox operations hold while they use
+  // them; inbox operations never take GLOBAL_LOCK once the store is open, so a long session commit cannot stall them.
+  private val dbSwap = Any()
+  @Volatile private var database: StateDatabase? = null
+  @Volatile private var dataKey: SecretKey? = null
+  @Volatile private var storeId = ""
+  /** Called after a commit that inserted inbox rows. Runs under GLOBAL_LOCK: it must only signal. */
+  @Volatile var inboxListener: (() -> Unit)? = null
   private var recoveryId = ""
   private var revision = BigInteger.ZERO
   @Volatile private var readBudget = DEFAULT_BUFFER
@@ -76,7 +83,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       if (uncertain) { current = null; uncertain = false }
       if (observedPublication == publication) current?.let { return it }
       current = null
-      database?.close(); database = null
+      closeDatabase()
       val hasDirectory = existsChecked(directory)
       if (!hasDirectory && !directory.mkdirs()) throw StateFailure("STORAGE_FAILED")
       val record = readRecord()
@@ -112,6 +119,11 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       readBudget = record.getLong("readBudget")
       if (!keys.containsAlias(marker(storeId, recoveryId))) throw StateFailure("SESSION_STATE_INVALID")
       if (existsChecked(published)) {
+        when (try { StateDatabase.format(published) } catch (e: Exception) { throw StateFailure("SESSION_STATE_INVALID") }) {
+          StoreFormat.CURRENT -> Unit
+          StoreFormat.UNKNOWN -> throw StateFailure("SESSION_STATE_INVALID")
+          StoreFormat.LEGACY -> { discardLegacyStore(record); return snapshot() }
+        }
         val state = readSnapshot(readBudget)
         if (record.getString("status") == "creating") {
           ensureNamedKey(readyPrefix + storeId)
@@ -168,15 +180,9 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
         writeRecord(record.put("readBudget", nextBound))
         readBudget = nextBound
       }
-      val oldPending = entries(before.getJSONArray("pending"))
-      val newPending = entries(next.getJSONArray("pending"))
       val sessionChanged = next.opt("session")?.toString() != before.opt("session")?.toString()
-      // A changed entry is rewritten as delete plus insert, so its ordering columns follow its content.
-      val kept = newPending.filter { (id, item) -> oldPending[id]?.toString() == item.toString() }.keys
       // The cache gets its own copy: the caller may keep and mutate the objects it built.
-      persist(JSONObject(next.toString()), nextRevision, sessionChanged,
-        deletes = oldPending.keys.filter { it !in kept },
-        inserts = newPending.filterKeys { it !in kept }.values.map { seal(it) })
+      persist(JSONObject(next.toString()), nextRevision, sessionChanged)
       return JSONObject(next.toString())
     } catch (e: Exception) {
       current = null
@@ -352,18 +358,18 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     } finally { GLOBAL_LOCK.unlock() }
   }
 
-  fun readProtocolState(request: String): String = protocolResponse {
+  fun readProtocolState(request: String): String = protocolResponse(2) {
     if (request.toByteArray(Charsets.UTF_8).size > 128) throw StateFailure("INVALID_REQUEST")
     val input = parseProtocolRequest(request)
     exact(input, "contractVersion")
-    if (input.get("contractVersion") !is Number || input.get("contractVersion").toString() != "1") throw StateFailure("INVALID_REQUEST")
+    if (input.get("contractVersion") !is Number || input.get("contractVersion").toString() != "2") throw StateFailure("INVALID_REQUEST")
     GLOBAL_LOCK.lock()
     try {
       val snapshot = snapshot()
       val session = snapshot.optJSONObject("session")
       val data = JSONObject().put("revision", revision.toString())
         .put("sessionRevision", session?.getString("sessionRevision") ?: "0")
-        .put("pending", snapshot.getJSONArray("pending"))
+        .put("inboxBytes", db().inboxBytes())
       if (session == null) data.put("session", JSONObject.NULL) else {
         if (!sessionUsable) throw StateFailure("STATE_INVALID")
         val plain = decryptProtocol(session)
@@ -375,75 +381,77 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     } finally { GLOBAL_LOCK.unlock() }
   }
 
-  /** Pending entries need neither a generation nor a usable session: recovery works with any account. */
-  fun readPending(request: String): String = protocolResponse {
+  /** Go's history reader: the captures of its own decrypted notifications, oldest first. Needs no generation. */
+  fun readHistoryCaptures(request: String): String = protocolResponse(2) {
     if (request.toByteArray(Charsets.UTF_8).size > 128) throw StateFailure("INVALID_REQUEST")
     val input = parseProtocolRequest(request)
-    exact(input, "contractVersion")
-    if (input.get("contractVersion") !is Number || input.get("contractVersion").toString() != "1") throw StateFailure("INVALID_REQUEST")
-    GLOBAL_LOCK.lock()
-    try {
-      JSONObject().put("revision", revision.toString()).put("pending", snapshot().getJSONArray("pending"))
-    } finally { GLOBAL_LOCK.unlock() }
-  }
-
-  /** Removes the whole entry durably; a valid identifier with no entry succeeds without publishing. */
-  fun retirePending(request: String): String = protocolResponse {
-    if (request.toByteArray(Charsets.UTF_8).size > 256) throw StateFailure("INVALID_REQUEST")
-    val input = parseProtocolRequest(request)
-    exact(input, "contractVersion", "deliveryId")
-    if (input.get("contractVersion") !is Number || input.get("contractVersion").toString() != "1" ||
-      input.get("deliveryId") !is String || !DELIVERY.matches(input.getString("deliveryId"))) throw StateFailure("INVALID_REQUEST")
-    val id = input.getString("deliveryId")
-    GLOBAL_LOCK.lock()
-    try {
-      val state = snapshot()
-      val existing = state.getJSONArray("pending")
-      val index = (0 until existing.length()).firstOrNull { existing.getJSONObject(it).getString("deliveryId") == id }
-      if (index != null) {
-        if (revision == MAX_REVISION) throw StateFailure("STATE_INVALID")
-        // Deletes one row; the session and every other entry stay untouched on disk.
-        val next = JSONObject().put("session", state.get("session")).put("pending", JSONArray().also { kept ->
-          for (i in 0 until existing.length()) if (i != index) kept.put(existing.get(i))
-        }).put("sessionKeysToDelete", state.get("sessionKeysToDelete")).put("options", state.get("options"))
-          .put("androidService", state.get("androidService"))
-        persist(next, revision + BigInteger.ONE, sessionChanged = false, deletes = listOf(id))
+    exact(input, "contractVersion", "limit")
+    val limit = input.opt("limit")
+    if (input.get("contractVersion") !is Number || input.get("contractVersion").toString() != "2" ||
+      limit !is Int || limit !in 1..CAPTURE_LIMIT) throw StateFailure("INVALID_REQUEST")
+    val bound = readBudget + 1024
+    val captures = withInbox { db, key, store ->
+      db.readCaptures(limit, bound).map { row ->
+        val payload = openRow(key, captureAad(store, row.captureId), row.row)
+        JSONObject().put("captureId", row.captureId).put("accountId", row.accountId).put("payload", String(payload, Charsets.UTF_8))
       }
-      JSONObject().put("revision", revision.toString()).put("removed", index != null)
-    } finally { GLOBAL_LOCK.unlock() }
+    }
+    JSONObject().put("captures", JSONArray(captures))
   }
 
-  fun applyProtocolChanges(request: String): String = protocolResponse {
-    if (request.toByteArray(Charsets.UTF_8).size > SESSION_LIMIT.toLong() + readBudget + 12340L) throw StateFailure("INVALID_REQUEST")
+  /** The oldest [limit] inbox entries in sequence order. Opens only the rows it returns. */
+  fun readInbox(limit: Int): List<Pair<Long, String>> {
+    if (limit !in 1..INBOX_BATCH_LIMIT) throw StateFailure("INVALID_REQUEST")
+    return withInbox { db, key, store ->
+      db.readInbox(limit).map { row -> row.sequence to String(openRow(key, inboxAad(store, row.sequence), row.row), Charsets.UTF_8) }
+    }
+  }
+
+  /** Deletes the entries in one transaction (absent ones succeed) and returns the inbox size afterwards. */
+  fun deleteInboxEntries(sequences: List<Long>): Long {
+    if (sequences.size !in 1..INBOX_BATCH_LIMIT || sequences.any { it < 1 } || sequences.toSet().size != sequences.size) throw StateFailure("INVALID_REQUEST")
+    return withInbox { db, _, _ ->
+      try { db.deleteInbox(sequences) } catch (e: StateFailure) { throw e } catch (e: Exception) { throw StateFailure("STORAGE_FAILED") }
+    }
+  }
+
+  fun applyProtocolChanges(request: String): String = protocolResponse(2) {
+    if (request.toByteArray(Charsets.UTF_8).size > requestLimit()) throw StateFailure("INVALID_REQUEST")
     val input = parseProtocolRequest(request)
-    exact(input, "contractVersion", "generationId", "accountId", "expectedSessionRevision", "protocolChanges", "pendingInserts", "pendingIdentityUpdates")
-    if (input.get("contractVersion") !is Number || input.get("contractVersion").toString() != "1" || input.get("generationId") !is String ||
+    exact(input, "contractVersion", "generationId", "accountId", "expectedSessionRevision", "protocolChanges", "inboxInserts", "captureInserts", "captureDeletes")
+    if (input.get("contractVersion") !is Number || input.get("contractVersion").toString() != "2" || input.get("generationId") !is String ||
       input.get("accountId") !is String || input.get("expectedSessionRevision") !is String) throw StateFailure("INVALID_REQUEST")
     val generation = input.getString("generationId")
     val account = input.getString("accountId")
     val expected = parseRevision(input.getString("expectedSessionRevision"))
     val changes = input.getJSONArray("protocolChanges")
-    val inserts = input.getJSONArray("pendingInserts")
-    val updates = input.getJSONArray("pendingIdentityUpdates")
-    if (changes.length() == 0 && inserts.length() == 0 && updates.length() == 0) throw StateFailure("INVALID_REQUEST")
+    val inserts = input.getJSONArray("inboxInserts")
+    val captures = input.getJSONArray("captureInserts")
+    val deletes = input.getJSONArray("captureDeletes")
+    if (changes.length() == 0 && inserts.length() == 0 && captures.length() == 0 && deletes.length() == 0) throw StateFailure("INVALID_REQUEST")
     for (i in 0 until changes.length()) {
       val change = changes.getJSONObject(i)
       validateProtocolChange(change)
       if (!Bridge.validateProtocolChange(change.getString("operation"), change.getString("recordType"), change.getString("recordKey"), change.optString("valueBase64"))) throw StateFailure("INVALID_REQUEST")
     }
-    for (i in 0 until inserts.length()) {
-      val item = inserts.getJSONObject(i)
-      exact(item, "deliveryId", "accountId", "source", "identityState", "recovery", *(if (item.has("message")) arrayOf("message") else emptyArray()))
-      if (item.getString("accountId") != account || !DELIVERY.matches(item.getString("deliveryId"))) throw StateFailure("INVALID_REQUEST")
+    // The payloads are opaque: native checks only their shape, never their content.
+    val payloads = (0 until inserts.length()).map {
+      val item = inserts.getJSONObject(it)
+      exact(item, "payload")
+      item.getString("payload").also { payload -> if (payload.isEmpty()) throw StateFailure("INVALID_REQUEST") }.toByteArray(Charsets.UTF_8)
     }
-    for (i in 0 until updates.length()) {
-      val item = updates.getJSONObject(i)
-      exact(item, "deliveryId", "identityState", "message")
-      if (!DELIVERY.matches(item.getString("deliveryId")) || item.getString("identityState") != "resolved") throw StateFailure("INVALID_REQUEST")
+    val seenCaptures = mutableSetOf<String>()
+    val insertions = (0 until captures.length()).map {
+      val item = captures.getJSONObject(it)
+      exact(item, "captureId", "accountId", "payload")
+      val id = item.getString("captureId")
+      if (!CAPTURE.matches(id) || item.getString("accountId") != account || item.getString("payload").isEmpty() || !seenCaptures.add(id)) throw StateFailure("INVALID_REQUEST")
+      CaptureInsertion(id, account, item.getString("payload").toByteArray(Charsets.UTF_8))
     }
+    val removed = (0 until deletes.length()).map { deletes.getString(it).also { id -> if (!CAPTURE.matches(id)) throw StateFailure("INVALID_REQUEST") } }
     GLOBAL_LOCK.lock()
     try {
-      if (request.toByteArray(Charsets.UTF_8).size > SESSION_LIMIT.toLong() + readBudget + 12340L) throw StateFailure("INVALID_REQUEST")
+      if (request.toByteArray(Charsets.UTF_8).size > requestLimit()) throw StateFailure("INVALID_REQUEST")
       if (registeredGeneration != generation || registeredAccount != account) throw StateFailure("STALE_GENERATION")
       val snapshot = snapshot()
       val session = snapshot.optJSONObject("session") ?: throw StateFailure("STALE_GENERATION")
@@ -474,53 +482,25 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       val protocol = JSONObject().put("protocolSchemaVersion", 1).put("records", merged)
       val plain = protocol.toString().toByteArray(Charsets.UTF_8)
       if (plain.size > SESSION_LIMIT) throw StateFailure("SESSION_STORAGE_LIMIT_REACHED")
-      val existing = snapshot.getJSONArray("pending")
-      val pending = JSONArray(existing.toString())
-      val ids = (0 until pending.length()).map { pending.getJSONObject(it).getString("deliveryId") }.toMutableSet()
-      for (i in 0 until inserts.length()) {
-        val item = JSONObject(inserts.getJSONObject(i).toString())
-        if (!ids.add(item.getString("deliveryId"))) throw StateFailure("INVALID_REQUEST")
-        item.put("createdRevision", (revision + BigInteger.ONE).toString()).put("createdOrdinal", i)
-        pending.put(item)
-      }
-      val resolved = mutableListOf<JSONObject>()
-      for (i in 0 until updates.length()) {
-        val update = updates.getJSONObject(i)
-        val id = update.getString("deliveryId")
-        var found = false
-        for (j in 0 until existing.length()) {
-          val item = pending.getJSONObject(j)
-          if (item.getString("deliveryId") == id && item.getString("identityState") == "pendingLid") {
-            item.put("identityState", "resolved").put("message", update.getJSONObject("message"))
-            resolved.add(item)
-            found = true
-          }
-        }
-        if (!found) throw StateFailure("INVALID_REQUEST")
-      }
-      // Same rule as Go (protocolstore.Decide): only insertions are admitted against the budget. A
-      // publication that inserts nothing (identity resolution, protocol-only) must still go through when
-      // a reduced budget is already exceeded, or the excess could never drain; it stays bounded by the
-      // reliable read bound, which every snapshot must fit anyway.
-      val budget = snapshot.getJSONObject("options").getLong("maxRecoveryBufferBytes")
-      val maxPending = if (inserts.length() > 0) budget else maxOf(budget, readBudget)
-      if (pending.toString().toByteArray(Charsets.UTF_8).size > maxPending) throw StateFailure("BUFFER_FULL")
       if (revision == MAX_REVISION) throw StateFailure("STATE_INVALID")
       val nextRevision = revision + BigInteger.ONE
-      val added = (existing.length() until pending.length()).map { pending.getJSONObject(it) }
-      for (item in added + resolved) validatePendingEntry(item, nextRevision, maxOf(budget, readBudget))
       val nextSession = if (changes.length() == 0) session else {
         val id = session.getString("sessionKeyId")
         val (nonce, ciphertext) = encrypt(id, plain, sessionAad(storeId, account, id, nextRevision.toString()))
         JSONObject().put("accountId", account).put("sessionKeyId", id).put("sessionRevision", nextRevision.toString())
           .put("nonceBase64", b64(nonce)).put("ciphertextBase64", b64(ciphertext))
       }
-      val next = JSONObject().put("session", nextSession).put("pending", pending).put("sessionKeysToDelete", snapshot.get("sessionKeysToDelete"))
+      val next = JSONObject().put("session", nextSession).put("sessionKeysToDelete", snapshot.get("sessionKeysToDelete"))
         .put("options", snapshot.get("options")).put("androidService", snapshot.get("androidService"))
-      persist(next, nextRevision, sessionChanged = changes.length() > 0, inserts = added.map { seal(it) }, updates = resolved.map { seal(it) })
-      JSONObject().put("revision", revision.toString()).put("sessionRevision", nextSession.getString("sessionRevision"))
+      val inboxBytes = persist(next, nextRevision, sessionChanged = changes.length() > 0,
+        captureDeletes = removed, inboxInserts = payloads, captureInserts = insertions)
+      if (payloads.isNotEmpty()) runCatching { inboxListener?.invoke() }
+      JSONObject().put("revision", revision.toString()).put("sessionRevision", nextSession.getString("sessionRevision")).put("inboxBytes", inboxBytes)
     } finally { GLOBAL_LOCK.unlock() }
   }
+
+  // Same bound as Go's payloadLimit: a session plus two inbox budgets (JSON escaping can enlarge a payload) and binding metadata.
+  private fun requestLimit(): Long = SESSION_LIMIT.toLong() + 2 * readBudget + 12340L
 
   private fun decryptProtocol(session: JSONObject): JSONObject {
     val id = session.getString("sessionKeyId")
@@ -536,10 +516,10 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     parseObject(request.toByteArray(Charsets.UTF_8))
   } catch (_: Exception) { throw StateFailure("INVALID_REQUEST") }
 
-  private fun protocolResponse(action: () -> JSONObject): String = try {
-    JSONObject().put("contractVersion", 1).put("success", true).put("data", action()).toString()
+  private fun protocolResponse(version: Int = 1, action: () -> JSONObject): String = try {
+    JSONObject().put("contractVersion", version).put("success", true).put("data", action()).toString()
   } catch (e: StateFailure) {
-    JSONObject().put("contractVersion", 1).put("success", false)
+    JSONObject().put("contractVersion", version).put("success", false)
       .put("error", JSONObject().put("code", when (e.code) {
         "SESSION_STORAGE_LIMIT_REACHED" -> "SESSION_FULL"
         "SESSION_STATE_INVALID" -> "STATE_INVALID"
@@ -550,7 +530,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
         else -> "STORAGE_FAILED"
       }).put("message", e.code)).toString()
   } catch (_: Exception) {
-    JSONObject().put("contractVersion", 1).put("success", false)
+    JSONObject().put("contractVersion", version).put("success", false)
       .put("error", JSONObject().put("code", "STORAGE_FAILED").put("message", "native writer failed")).toString()
   }
 
@@ -731,7 +711,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     return state
   }
 
-  private fun emptyState() = JSONObject().put("session", JSONObject.NULL).put("pending", JSONArray())
+  private fun emptyState() = JSONObject().put("session", JSONObject.NULL)
     .put("sessionKeysToDelete", JSONArray())
     .put("options", JSONObject().put("maxRecoveryBufferBytes", DEFAULT_BUFFER).put("maxImageStorageBytes", 50L * 1024 * 1024))
     .put("androidService", JSONObject.NULL)
@@ -752,7 +732,10 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     try {
       removeTemp(temporary)
       removeTemp(File(temporary.path + "-journal"))
-      StateDatabase.create(temporary, storeId, control(state))
+      val raw = ByteArray(32).also { SecureRandom().nextBytes(it) }
+      val wrapped = wrapDataKey(raw)
+      StateDatabase.create(temporary, storeId, control(state), wrapped)
+      dataKey = SecretKeySpec(raw, "AES")
       Os.rename(temporary.path, published.path)
       removeTemp(File(temporary.path + "-journal")) // the creation transaction's empty journal
       syncDirectory()
@@ -765,16 +748,22 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     }
   }
 
-  /** Publishes [next] at [nextRevision] in one transaction; the cache follows only a committed write. */
+  /** Publishes [next] at [nextRevision] in one transaction; the cache follows only a committed write. Returns `inbox_bytes`. */
   private fun persist(
     next: JSONObject, nextRevision: BigInteger, sessionChanged: Boolean,
-    deletes: List<String> = emptyList(), inserts: List<SealedPending> = emptyList(), updates: List<SealedPending> = emptyList(),
-  ) {
+    captureDeletes: List<String> = emptyList(), inboxInserts: List<ByteArray> = emptyList(), captureInserts: List<CaptureInsertion> = emptyList(),
+  ): Long {
     val session = next.opt("session").takeIf { it != JSONObject.NULL }?.toString()?.toByteArray(Charsets.UTF_8)
-    val change = StateChange(nextRevision.toString(), control(next), sessionChanged, session, deletes, inserts, updates)
+    val change = StateChange(nextRevision.toString(), control(next), sessionChanged, session, captureDeletes, inboxInserts, captureInserts)
+    val key = dataKey ?: throw StateFailure("SESSION_STATE_INVALID")
+    val store = storeId
+    val sealer = object : RowSealer {
+      override fun inbox(sequence: Long, payload: ByteArray) = sealRow(key, inboxAad(store, sequence), payload)
+      override fun capture(captureId: String, payload: ByteArray) = sealRow(key, captureAad(store, captureId), payload)
+    }
     try {
       uncertain = true
-      db().write(change) { fault?.invoke("beforeCommit") }
+      val inboxBytes = db().write(change, sealer) { fault?.invoke("beforeCommit") }
       publication++
       fault?.invoke("afterCommit")
       revision = nextRevision
@@ -782,6 +771,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
       observedPublication = publication
       fault?.invoke("response")
       uncertain = false
+      return inboxBytes
     } catch (e: Exception) {
       current = null
       throw if (e is StateFailure && e.code == "INVALID_REQUEST") e else StateFailure("STORAGE_FAILED")
@@ -789,57 +779,85 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
   }
 
   private fun db(): StateDatabase = database ?: try {
-    StateDatabase(published).also { database = it }
+    StateDatabase(published).also { synchronized(dbSwap) { database = it } }
   } catch (e: Exception) { throw StateFailure("SESSION_STATE_INVALID") }
 
-  /** Everything except the session and the pending entries: the small control part of the state. */
+  private fun closeDatabase() = synchronized(dbSwap) { database?.close(); database = null }
+
+  /**
+   * Runs an inbox operation on the open database with the data key. It does not take GLOBAL_LOCK once the store
+   * is open, so a session commit in progress does not delay it; SQLite serializes the actual statements.
+   */
+  private fun <T> withInbox(action: (StateDatabase, SecretKey, String) -> T): T {
+    if (database == null || dataKey == null) open()
+    synchronized(dbSwap) {
+      val handle = database ?: throw StateFailure("STORAGE_FAILED")
+      val key = dataKey ?: throw StateFailure("SESSION_STATE_INVALID")
+      return try {
+        action(handle, key, storeId)
+      } catch (e: StateFailure) { throw e }
+      catch (e: android.database.sqlite.SQLiteException) { throw StateFailure("STORAGE_FAILED") }
+    }
+  }
+
+  /** Everything except the session: the small control part of the state. */
   private fun control(state: JSONObject): ByteArray = JSONObject().put("sessionKeysToDelete", state.get("sessionKeysToDelete"))
     .put("options", state.get("options")).put("androidService", state.get("androidService")).toString().toByteArray(Charsets.UTF_8)
 
-  private fun entries(pending: JSONArray): Map<String, JSONObject> =
-    (0 until pending.length()).map { pending.getJSONObject(it) }.associateBy { it.getString("deliveryId") }
+  private fun dataKeyAad() = "wa-datakey:v1\u0000$storeId".toByteArray(Charsets.UTF_8)
 
-  private fun pendingAad(id: String, createdRevision: String, ordinal: Long) =
-    JSONArray().put("yoyos-whatsapp-pending").put(1).put(storeId).put(id).put(createdRevision).put(ordinal).toString().toByteArray(Charsets.UTF_8)
-
-  private fun seal(entry: JSONObject): SealedPending {
-    val id = entry.getString("deliveryId")
-    val created = entry.getString("createdRevision")
-    val ordinal = entry.getLong("createdOrdinal")
-    val (nonce, ciphertext) = encrypt(recoveryId, entry.toString().toByteArray(Charsets.UTF_8), pendingAad(id, created, ordinal))
-    return SealedPending(id, created, ordinal, nonce, ciphertext)
+  private fun wrapDataKey(raw: ByteArray): ByteArray {
+    val (nonce, ciphertext) = encrypt(recoveryId, raw, dataKeyAad())
+    return nonce + ciphertext
   }
 
-  private fun unseal(sealed: SealedPending): JSONObject {
-    if (sealed.nonce.size != 12 || sealed.ciphertext.size < 16) throw StateFailure("SESSION_STATE_INVALID")
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(Cipher.DECRYPT_MODE, getKey(recoveryId), GCMParameterSpec(128, sealed.nonce))
-    cipher.updateAAD(pendingAad(sealed.deliveryId, sealed.createdRevision, sealed.createdOrdinal))
-    val entry = parseObject(cipher.doFinal(sealed.ciphertext))
-    if (entry.opt("deliveryId") != sealed.deliveryId || entry.opt("createdRevision") != sealed.createdRevision ||
-      entry.opt("createdOrdinal")?.toString() != sealed.createdOrdinal.toString()) throw StateFailure("SESSION_STATE_INVALID")
-    return entry
+  private fun unwrapDataKey(wrapped: ByteArray): SecretKey {
+    if (wrapped.size != 12 + 32 + 16) throw StateFailure("SESSION_STATE_INVALID")
+    try {
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(Cipher.DECRYPT_MODE, getKey(recoveryId), GCMParameterSpec(128, wrapped.copyOfRange(0, 12)))
+      cipher.updateAAD(dataKeyAad())
+      return SecretKeySpec(cipher.doFinal(wrapped, 12, wrapped.size - 12), "AES")
+    } catch (e: StateFailure) { throw e } catch (e: Exception) { throw StateFailure("SESSION_STATE_INVALID") }
   }
 
-  /** Loads and validates the whole published state once; afterwards it is served from the cache. */
+  /**
+   * The first format had no data key and no inbox. There are no users on it: its session, keys and rows are discarded
+   * and the seller links again by QR. The creation record is rewritten as `creating` first, so a crash at any later point
+   * resumes through the ordinary creation path; only the recovery key and the store id are kept.
+   */
+  private fun discardLegacyStore(record: JSONObject) {
+    writeRecord(record.put("status", "creating").put("provisionalSessionKeyId", JSONObject.NULL))
+    val names = keys.aliases()
+    val doomed = mutableListOf<String>()
+    while (names.hasMoreElements()) names.nextElement().let { if (it.startsWith("$keySpace.key.") && it != alias(recoveryId)) doomed.add(it) }
+    doomed.forEach { keys.deleteEntry(it) }
+    closeDatabase()
+    dataKey = null
+    current = null
+    removeTemp(File(published.path + "-journal"))
+    removeTemp(published)
+    syncDirectory()
+    publication++
+  }
+
+  /** Loads and validates the published state once (meta and session only); afterwards it is served from the cache. */
   private fun readSnapshot(bound: Long): JSONObject {
-    val stored = try { db().read(SESSION_LIMIT.toLong() * 2, bound + 1024) } catch (e: StateFailure) { throw e } catch (e: Exception) { throw StateFailure("SESSION_STATE_INVALID") }
+    val stored = try { db().read(SESSION_LIMIT.toLong() * 2) } catch (e: StateFailure) { throw e } catch (e: Exception) { throw StateFailure("SESSION_STATE_INVALID") }
     if (stored.storeId != storeId) throw StateFailure("SESSION_STATE_INVALID")
-    getKey(recoveryId) // an established store without its recovery key is invalid even with no pending entry
+    getKey(recoveryId) // an established store without its recovery key is invalid even with no inbox entry
+    if (dataKey == null) dataKey = unwrapDataKey(stored.wrappedDataKey)
     val nextRevision = parseRevision(stored.revision)
     val state = parseObject(stored.control)
     exact(state, "sessionKeysToDelete", "options", "androidService")
     state.put("session", stored.session?.let { parseObject(it) } ?: JSONObject.NULL)
-    val pending = stored.pending.map { unseal(it) }
-      .sortedWith(compareBy<JSONObject>({ BigInteger(it.getString("createdRevision")) }, { it.getLong("createdOrdinal") }))
-    state.put("pending", JSONArray().also { array -> pending.forEach { array.put(it) } })
     validateState(state, nextRevision, bound, true)
     revision = nextRevision
     return state
   }
 
   private fun validateState(state: JSONObject, atRevision: BigInteger, bound: Long, allowSessionFailure: Boolean = false) {
-    exact(state, "session", "pending", "sessionKeysToDelete", "options", "androidService")
+    exact(state, "session", "sessionKeysToDelete", "options", "androidService")
     val options = state.getJSONObject("options")
     exact(options, "maxRecoveryBufferBytes", "maxImageStorageBytes")
     for (key in listOf("maxRecoveryBufferBytes", "maxImageStorageBytes")) {
@@ -892,92 +910,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     val retired = state.getJSONArray("sessionKeysToDelete")
     if (retired.length() == 1 && retired.get(0) !is String) throw StateFailure("SESSION_STATE_INVALID")
     if (retired.length() > 1 || (retired.length() == 1 && (!ID.matches(retired.getString(0)) || retired.getString(0) == recoveryId || retired.getString(0) == session?.optString("sessionKeyId")))) throw StateFailure("SESSION_STATE_INVALID")
-    val pending = state.getJSONArray("pending")
-    if (pending.toString().toByteArray(Charsets.UTF_8).size > bound) throw StateFailure("SESSION_STATE_INVALID")
-    val used = mutableSetOf<String>()
-    val deliveryIds = mutableSetOf<String>()
-    for (index in 0 until pending.length()) {
-      val item = pending.getJSONObject(index)
-      validatePendingEntry(item, atRevision, bound)
-      if (!used.add(item.getString("createdRevision") + ":" + item.getLong("createdOrdinal")) || !deliveryIds.add(item.getString("deliveryId"))) throw StateFailure("SESSION_STATE_INVALID")
-    }
-    val control = state.toString().toByteArray(Charsets.UTF_8).size - (session?.toString()?.toByteArray(Charsets.UTF_8)?.size ?: 4) - pending.toString().toByteArray(Charsets.UTF_8).size
-    if (control > 4096) throw StateFailure("SESSION_STATE_INVALID")
-  }
-
-  private fun validatePendingEntry(item: JSONObject, atRevision: BigInteger, bound: Long) {
-    exact(item, "deliveryId", "accountId", "createdRevision", "createdOrdinal", "source", "identityState", "recovery", *(if (item.has("message")) arrayOf("message") else emptyArray()))
-    strings(item, "deliveryId", "accountId", "createdRevision", "source", "identityState")
-    if (!DELIVERY.matches(item.getString("deliveryId")) || !ACCOUNT.matches(item.getString("accountId"))) throw StateFailure("SESSION_STATE_INVALID")
-    if (item.get("createdRevision") !is String) throw StateFailure("SESSION_STATE_INVALID")
-    val created = parseRevision(item.getString("createdRevision"))
-    val rawOrdinal = item.get("createdOrdinal")
-    if (rawOrdinal !is Number || !Regex("0|[1-9][0-9]*").matches(rawOrdinal.toString())) throw StateFailure("SESSION_STATE_INVALID")
-    val ordinal = rawOrdinal.toString().toLongOrNull() ?: throw StateFailure("SESSION_STATE_INVALID")
-    if (created > atRevision || ordinal !in 0L..4294967295L) throw StateFailure("SESSION_STATE_INVALID")
-    if (item.getString("source") !in listOf("live", "history") || item.getString("identityState") !in listOf("pendingLid", "resolved")) throw StateFailure("SESSION_STATE_INVALID")
-    if ((item.getString("identityState") == "resolved") != item.has("message")) throw StateFailure("SESSION_STATE_INVALID")
-    if (item.has("message")) validateMessage(item.get("message") as? JSONObject ?: throw StateFailure("SESSION_STATE_INVALID"), item.getString("accountId"))
-    val recovery = item.getJSONObject("recovery")
-    exact(recovery, "messageInfoJson", "items")
-    strings(recovery, "messageInfoJson")
-    parseObject(recovery.getString("messageInfoJson").toByteArray(Charsets.UTF_8))
-    val children = recovery.getJSONArray("items")
-    for (i in 0 until children.length()) {
-      val child = children.getJSONObject(i)
-      exact(child, "format", "plaintextBase64", *(if (child.has("ciphertextHashBase64")) arrayOf("ciphertextHashBase64") else emptyArray()))
-      strings(child, "format", "plaintextBase64")
-      if (child.has("ciphertextHashBase64")) strings(child, "ciphertextHashBase64")
-      val format = child.getString("format")
-      if (format !in listOf("v2", "v3", "history")) throw StateFailure("SESSION_STATE_INVALID")
-      if ((item.getString("source") == "history") != (format == "history")) throw StateFailure("SESSION_STATE_INVALID")
-      decode(child.getString("plaintextBase64"), minOf(bound, Int.MAX_VALUE.toLong()).toInt())
-      if (format == "history" && child.has("ciphertextHashBase64")) throw StateFailure("SESSION_STATE_INVALID")
-      if (format != "history" && (!child.has("ciphertextHashBase64") || decode(child.getString("ciphertextHashBase64"), 32).size != 32)) throw StateFailure("SESSION_STATE_INVALID")
-    }
-  }
-
-  private fun validateMessage(message: JSONObject, account: String) {
-    // `timestamp` is optional: Go omits it when WhatsApp's own time was missing or invalid (unknown date, IT-MSG-07).
-    val fields = mutableListOf("id", "accountId", "whatsappMessageId", "chatId", "direction")
-    if (message.has("timestamp")) fields.add("timestamp")
-    if (message.has("text")) fields.add("text")
-    if (message.has("image")) fields.add("image")
-    exact(message, *fields.toTypedArray())
-    strings(message, "id", "accountId", "whatsappMessageId", "chatId", "direction")
-    val chat = message.getString("chatId")
-    val whatsappId = message.getString("whatsappMessageId")
-    if (message.getString("accountId") != account || !ACCOUNT.matches(chat) || whatsappId.isEmpty() || message.getString("direction") !in listOf("incoming", "outgoing")) throw StateFailure("SESSION_STATE_INVALID")
-    if (message.has("timestamp")) {
-      val timestamp = message.get("timestamp")
-      // A real date is a positive safe integer; 0 is never an "unknown" marker (it would read as 1970).
-      if (timestamp !is Number || !Regex("[1-9][0-9]*").matches(timestamp.toString()) || timestamp.toString().toLongOrNull()?.let { it <= 9007199254740991L } != true) throw StateFailure("SESSION_STATE_INVALID")
-    }
-    if (message.has("text") && message.get("text") !is String) throw StateFailure("SESSION_STATE_INVALID")
-    val id = message.getString("id")
-    val prefix = "wa-message:v1:"
-    if (!id.startsWith(prefix)) throw StateFailure("SESSION_STATE_INVALID")
-    val encoded = id.removePrefix(prefix)
-    if (encoded.length > 8192 || !Regex("[A-Za-z0-9_-]+").matches(encoded)) throw StateFailure("SESSION_STATE_INVALID")
-    val tupleBytes = Base64.decode(encoded, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-    if (Base64.encodeToString(tupleBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING) != encoded) throw StateFailure("SESSION_STATE_INVALID")
-    val tupleText = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(tupleBytes)).toString()
-    StrictJson.check(tupleText)
-    val tuple = JSONArray(tupleText)
-    if (tuple.length() != 3 || (0..2).any { tuple.get(it) !is String } || tuple.getString(0) != account || tuple.getString(1) != chat || tuple.getString(2) != whatsappId) throw StateFailure("SESSION_STATE_INVALID")
-    if (message.has("image")) {
-      val image = message.get("image") as? JSONObject ?: throw StateFailure("SESSION_STATE_INVALID")
-      exact(image, *(listOfNotNull("reference", if (image.has("mimeType")) "mimeType" else null, if (image.has("size")) "size" else null).toTypedArray()))
-      val reference = image.getJSONObject("reference")
-      exact(reference, "messageId", "downloadReference")
-      strings(reference, "messageId", "downloadReference")
-      if (reference.getString("messageId") != id || reference.getString("downloadReference").isEmpty()) throw StateFailure("SESSION_STATE_INVALID")
-      if (image.has("mimeType") && image.get("mimeType") !is String) throw StateFailure("SESSION_STATE_INVALID")
-      if (image.has("size")) {
-        val size = image.get("size")
-        if (size !is Number || !Regex("0|[1-9][0-9]*").matches(size.toString()) || size.toString().toLongOrNull()?.let { it <= 9007199254740991L } != true) throw StateFailure("SESSION_STATE_INVALID")
-      }
-    }
+    if (control(state).size > 4096) throw StateFailure("SESSION_STATE_INVALID")
   }
 
   private fun readRecord(): JSONObject? {
@@ -1077,7 +1010,31 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
     private val MAX_REVISION = BigInteger.ONE.shiftLeft(64) - BigInteger.ONE
     private val ID = Regex("[0-9a-f]{32}")
     private val ACCOUNT = Regex("[0-9]+@lid")
-    private val DELIVERY = Regex("wa-delivery:v1:[0-9a-f]{32}")
+    private val CAPTURE = Regex("wa-capture:v1:[0-9a-f]{32}")
+    private const val CAPTURE_LIMIT = 16
+    private const val INBOX_BATCH_LIMIT = 100
+    private fun inboxAad(store: String, sequence: Long) = "wa-inbox:v1\u0000$store\u0000$sequence".toByteArray(Charsets.UTF_8)
+    private fun captureAad(store: String, captureId: String) = "wa-capture:v1\u0000$store\u0000$captureId".toByteArray(Charsets.UTF_8)
+
+    /** Software AES-GCM with the data key: no Keystore call per row. */
+    private fun sealRow(key: SecretKey, aad: ByteArray, payload: ByteArray): SealedRow {
+      val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, nonce))
+      cipher.updateAAD(aad)
+      return SealedRow(nonce, cipher.doFinal(payload))
+    }
+
+    /** A row that fails authentication fails the whole read: native never skips a row it cannot open. */
+    private fun openRow(key: SecretKey, aad: ByteArray, row: SealedRow): ByteArray {
+      if (row.nonce.size != 12 || row.ciphertext.size < 16) throw StateFailure("SESSION_STATE_INVALID")
+      try {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, row.nonce))
+        cipher.updateAAD(aad)
+        return cipher.doFinal(row.ciphertext)
+      } catch (e: Exception) { throw StateFailure("SESSION_STATE_INVALID") }
+    }
     private fun newId(): String = ByteArray(16).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
     private fun parseRevision(value: String): BigInteger {
       if (!Regex("0|[1-9][0-9]*").matches(value) || value.length > 20) throw StateFailure("SESSION_STATE_INVALID")

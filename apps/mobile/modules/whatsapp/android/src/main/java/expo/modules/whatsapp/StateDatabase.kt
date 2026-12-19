@@ -6,21 +6,29 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 
-/** A pending entry as stored: ordering columns in clear, the whole entry sealed under K_recovery. */
-internal class SealedPending(
-  val deliveryId: String,
-  val createdRevision: String,
-  val createdOrdinal: Long,
-  val nonce: ByteArray,
-  val ciphertext: ByteArray,
-)
+internal enum class StoreFormat { CURRENT, LEGACY, UNKNOWN }
+
+/** A sealed row: nonce and ciphertext (with its tag) under the data key; the table's order column stays in clear. */
+internal class SealedRow(val nonce: ByteArray, val ciphertext: ByteArray)
+
+internal class InboxRow(val sequence: Long, val row: SealedRow)
+
+internal class CaptureRow(val captureId: String, val accountId: String, val row: SealedRow)
+
+internal class CaptureInsertion(val captureId: String, val accountId: String, val payload: ByteArray)
+
+/** What the database needs to seal rows inside the inserting transaction (their AAD holds the assigned sequence). */
+internal interface RowSealer {
+  fun inbox(sequence: Long, payload: ByteArray): SealedRow
+  fun capture(captureId: String, payload: ByteArray): SealedRow
+}
 
 internal class StoredState(
   val storeId: String,
   val revision: String,
   val control: ByteArray,
   val session: ByteArray?,
-  val pending: List<SealedPending>,
+  val wrappedDataKey: ByteArray,
 )
 
 /** One publication: everything in it commits in a single SQLite transaction or not at all. */
@@ -29,37 +37,38 @@ internal class StateChange(
   val control: ByteArray,
   val sessionChanged: Boolean,
   val session: ByteArray?,
-  val deletes: List<String> = emptyList(),
-  val inserts: List<SealedPending> = emptyList(),
-  val updates: List<SealedPending> = emptyList(),
+  val captureDeletes: List<String> = emptyList(),
+  val inboxInserts: List<ByteArray> = emptyList(),
+  val captureInserts: List<CaptureInsertion> = emptyList(),
 )
 
 /**
- * SQLite rows of the native state. Rollback journal with synchronous=FULL: a returned commit is durable.
- * Retiring one pending entry deletes one row instead of rewriting the whole state.
+ * SQLite rows of the native state (schema v2). Rollback journal with synchronous=FULL: a returned commit is durable.
+ * The inbox is a dumb indexed table: reads and deletes touch only the rows they name, never the whole table.
  */
 internal class StateDatabase(file: File) : Closeable {
   private val db = open(file, SQLiteDatabase.OPEN_READWRITE)
 
-  fun read(sessionLimit: Long, entryLimit: Long): StoredState {
-    val (storeId, revision) = db.rawQuery("SELECT store_id, revision FROM meta WHERE id = 1", null).use {
+  /** Reads `meta` and `session` only: no inbox or capture row is touched at open. */
+  fun read(sessionLimit: Long): StoredState {
+    val row = db.rawQuery("SELECT store_id, revision FROM meta WHERE id = 1", null).use {
       if (!it.moveToFirst()) throw StateFailure("SESSION_STATE_INVALID")
       it.getString(0) to it.getString(1)
     }
     val control = large("meta", "control", "id = 1", emptyArray(), 4096) ?: throw StateFailure("SESSION_STATE_INVALID")
+    val wrapped = large("meta", "data_key", "id = 1", emptyArray(), 256) ?: throw StateFailure("SESSION_STATE_INVALID")
     val session = large("session", "value", "id = 1", emptyArray(), sessionLimit)
-    val keys = db.rawQuery("SELECT delivery_id, created_revision, created_ordinal, nonce FROM pending", null).use { cursor ->
-      generateSequence { if (cursor.moveToNext()) cursor else null }
-        .map { Triple(it.getString(0), it.getString(1) to it.getLong(2), it.getBlob(3)) }.toList()
-    }
-    val pending = keys.map { (id, order, nonce) ->
-      val ciphertext = large("pending", "ciphertext", "delivery_id = ?", arrayOf(id), entryLimit) ?: throw StateFailure("SESSION_STATE_INVALID")
-      SealedPending(id, order.first, order.second, nonce, ciphertext)
-    }
-    return StoredState(storeId, revision, control, session, pending)
+    return StoredState(row.first, row.second, control, session, wrapped)
   }
 
-  fun write(change: StateChange, beforeCommit: () -> Unit) {
+  fun inboxBytes(): Long = db.rawQuery("SELECT inbox_bytes FROM meta WHERE id = 1", null).use {
+    if (!it.moveToFirst()) throw StateFailure("SESSION_STATE_INVALID")
+    it.getLong(0)
+  }
+
+  /** Returns `inbox_bytes` after the commit. */
+  fun write(change: StateChange, sealer: RowSealer, beforeCommit: () -> Unit): Long {
+    var bytes = 0L
     db.beginTransaction()
     try {
       db.execSQL("UPDATE meta SET revision = ?, control = ? WHERE id = 1", arrayOf(change.revision, change.control))
@@ -67,19 +76,68 @@ internal class StateDatabase(file: File) : Closeable {
         db.execSQL("DELETE FROM session")
         change.session?.let { db.execSQL("INSERT INTO session (id, value) VALUES (1, ?)", arrayOf(it)) }
       }
-      for (id in change.deletes) db.execSQL("DELETE FROM pending WHERE delivery_id = ?", arrayOf(id))
-      for (entry in change.inserts) db.execSQL(
-        "INSERT INTO pending (delivery_id, created_revision, created_ordinal, nonce, ciphertext) VALUES (?, ?, ?, ?, ?)",
-        arrayOf(entry.deliveryId, entry.createdRevision, entry.createdOrdinal, entry.nonce, entry.ciphertext),
-      )
-      for (entry in change.updates) {
-        val statement = db.compileStatement("UPDATE pending SET nonce = ?, ciphertext = ? WHERE delivery_id = ?")
-        statement.bindBlob(1, entry.nonce); statement.bindBlob(2, entry.ciphertext); statement.bindString(3, entry.deliveryId)
-        if (statement.executeUpdateDelete() != 1) throw StateFailure("INVALID_REQUEST")
+      for (id in change.captureDeletes) db.execSQL("DELETE FROM history_capture WHERE capture_id = ?", arrayOf(id))
+      if (change.inboxInserts.isNotEmpty() || change.captureInserts.isNotEmpty()) {
+        var next = db.rawQuery("SELECT next_sequence FROM meta WHERE id = 1", null).use { it.moveToFirst(); it.getLong(0) }
+        var added = 0L
+        for (payload in change.inboxInserts) {
+          val sealed = sealer.inbox(next, payload)
+          val size = payload.size + SEAL_OVERHEAD
+          db.execSQL("INSERT INTO inbox (sequence, size, nonce, ciphertext) VALUES (?, ?, ?, ?)", arrayOf(next, size, sealed.nonce, sealed.ciphertext))
+          added += size
+          next++
+        }
+        for (capture in change.captureInserts) {
+          val sealed = sealer.capture(capture.captureId, capture.payload)
+          db.execSQL(
+            "INSERT INTO history_capture (capture_id, sequence, account_id, nonce, ciphertext) VALUES (?, ?, ?, ?, ?)",
+            arrayOf(capture.captureId, next, capture.accountId, sealed.nonce, sealed.ciphertext),
+          )
+          next++
+        }
+        db.execSQL("UPDATE meta SET next_sequence = ?, inbox_bytes = inbox_bytes + ? WHERE id = 1", arrayOf(next, added))
       }
       beforeCommit()
+      bytes = inboxBytes()
       db.setTransactionSuccessful()
     } finally { db.endTransaction() }
+    return bytes
+  }
+
+  /** The oldest [limit] rows by sequence, ciphertext included: the caller opens them. */
+  fun readInbox(limit: Int): List<InboxRow> =
+    db.rawQuery("SELECT sequence, nonce, ciphertext FROM inbox ORDER BY sequence LIMIT ?", arrayOf(limit.toString())).use { cursor ->
+      val rows = ArrayList<InboxRow>(limit)
+      while (cursor.moveToNext()) rows.add(InboxRow(cursor.getLong(0), SealedRow(cursor.getBlob(1), cursor.getBlob(2))))
+      rows
+    }
+
+  /** Deletes the rows in one transaction and subtracts their sizes; absent sequences are ignored. Returns `inbox_bytes`. */
+  fun deleteInbox(sequences: List<Long>): Long {
+    val marks = sequences.joinToString(",") { "?" }
+    val args = sequences.map { it.toString() }.toTypedArray()
+    var bytes = 0L
+    db.beginTransaction()
+    try {
+      val freed = db.rawQuery("SELECT COALESCE(SUM(size), 0) FROM inbox WHERE sequence IN ($marks)", args).use { it.moveToFirst(); it.getLong(0) }
+      db.execSQL("DELETE FROM inbox WHERE sequence IN ($marks)", sequences.toTypedArray())
+      if (freed > 0) db.execSQL("UPDATE meta SET inbox_bytes = inbox_bytes - ? WHERE id = 1", arrayOf(freed))
+      bytes = inboxBytes()
+      db.setTransactionSuccessful()
+    } finally { db.endTransaction() }
+    return bytes
+  }
+
+  fun readCaptures(limit: Int, rowLimit: Long): List<CaptureRow> {
+    val heads = db.rawQuery("SELECT capture_id, account_id, nonce FROM history_capture ORDER BY sequence LIMIT ?", arrayOf(limit.toString())).use { cursor ->
+      val list = ArrayList<Triple<String, String, ByteArray>>()
+      while (cursor.moveToNext()) list.add(Triple(cursor.getString(0), cursor.getString(1), cursor.getBlob(2)))
+      list
+    }
+    return heads.map { (id, account, nonce) ->
+      val ciphertext = large("history_capture", "ciphertext", "capture_id = ?", arrayOf(id), rowLimit) ?: throw StateFailure("SESSION_STATE_INVALID")
+      CaptureRow(id, account, SealedRow(nonce, ciphertext))
+    }
   }
 
   override fun close() = db.close()
@@ -105,14 +163,20 @@ internal class StateDatabase(file: File) : Closeable {
   }
 
   companion object {
+    const val VERSION = 2
+    /** AES-GCM nonce (12) plus tag (16): `size` of a row is its payload bytes plus this, like Go's `EntrySize`. */
+    const val SEAL_OVERHEAD = 28
     private const val CHUNK = 512 * 1024
     // The default handler deletes a corrupt database; a corrupt store must fail, never become empty.
     private val KEEP_CORRUPT = DatabaseErrorHandler { }
     private val SCHEMA = listOf(
-      "CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), store_id TEXT NOT NULL, revision TEXT NOT NULL, control BLOB NOT NULL)",
+      "CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), store_id TEXT NOT NULL, revision TEXT NOT NULL, control BLOB NOT NULL, " +
+        "inbox_bytes INTEGER NOT NULL DEFAULT 0, next_sequence INTEGER NOT NULL DEFAULT 1, data_key BLOB)",
       "CREATE TABLE session (id INTEGER PRIMARY KEY CHECK (id = 1), value BLOB NOT NULL)",
-      "CREATE TABLE pending (delivery_id TEXT PRIMARY KEY, created_revision TEXT NOT NULL, created_ordinal INTEGER NOT NULL, " +
-        "nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, UNIQUE (created_revision, created_ordinal))",
+      "CREATE TABLE inbox (sequence INTEGER PRIMARY KEY, size INTEGER NOT NULL CHECK (size > 0), nonce BLOB NOT NULL, ciphertext BLOB NOT NULL)",
+      "CREATE TABLE history_capture (capture_id TEXT PRIMARY KEY, sequence INTEGER NOT NULL UNIQUE, account_id TEXT NOT NULL, " +
+        "nonce BLOB NOT NULL, ciphertext BLOB NOT NULL)",
+      "PRAGMA user_version = $VERSION",
     )
 
     private fun open(file: File, flags: Int): SQLiteDatabase =
@@ -125,13 +189,34 @@ internal class StateDatabase(file: File) : Closeable {
         rawQuery("PRAGMA secure_delete = ON", null).use { it.moveToFirst() }
       }
 
+    /**
+     * The format of the store at [file]. LEGACY is the first format (no user_version, a `pending` table): it is
+     * discarded and the seller links again by QR. Anything else that is not the current version is UNKNOWN and
+     * never discarded. An unreadable file throws.
+     */
+    fun format(file: File): StoreFormat {
+      val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY, KEEP_CORRUPT)
+      return db.use { database ->
+        val version = database.rawQuery("PRAGMA user_version", null).use { it.moveToFirst(); it.getInt(0) }
+        val legacy = database.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pending'", null).use { it.moveToFirst() }
+        when {
+          version == VERSION -> StoreFormat.CURRENT
+          version == 0 && legacy -> StoreFormat.LEGACY
+          else -> StoreFormat.UNKNOWN
+        }
+      }
+    }
+
     /** Creates a complete database at [file] (a temporary path the caller renames into place). */
-    fun create(file: File, storeId: String, control: ByteArray) {
+    fun create(file: File, storeId: String, control: ByteArray, wrappedDataKey: ByteArray) {
       open(file, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY).use { db ->
         db.beginTransaction()
         try {
           SCHEMA.forEach(db::execSQL)
-          db.execSQL("INSERT INTO meta (id, store_id, revision, control) VALUES (1, ?, '0', ?)", arrayOf(storeId, control))
+          db.execSQL(
+            "INSERT INTO meta (id, store_id, revision, control, data_key) VALUES (1, ?, '0', ?, ?)",
+            arrayOf(storeId, control, wrappedDataKey),
+          )
           db.setTransactionSuccessful()
         } finally { db.endTransaction() }
       }
