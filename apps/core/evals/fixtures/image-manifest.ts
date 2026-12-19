@@ -25,7 +25,10 @@ export const manifestEntry = z.strictObject({
   color: z.string().nullable(),
   /** What the photo shows: «worn», «repost-screenshot», «second-color-worn», «payment»… Reported as `kind:<scenario>`. */
   scenario: z.string().min(1),
-  expected: z.enum(["match", "no_match", "not_product", "label"]),
+  /** `hand_off`: the photo shows several products and says nothing of which: the cascade answers «several products» or a doubt between them. */
+  expected: z.enum(["match", "no_match", "not_product", "label", "hand_off"]),
+  /** The text the customer sent with the photo, when it had one. */
+  caption: z.string().optional(),
   generator: z.string().min(1),
   prompt: z.string().nullable(),
   derivedFrom: z.string().nullable(),

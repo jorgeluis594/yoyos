@@ -154,7 +154,7 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
     /** The production gate of the visual search. */
     gates: { visual: visualSetup.visual.minConfidence },
     embedder: visualSetup.embedder as ImageEmbedder,
-    identifyImage: (image: ImageBytes) => inTenant(companyOf("eval"), () => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, imageIdentification)),
+    identifyImage: (image: ImageBytes, caption: string | null = null) => inTenant(companyOf("eval"), () => identifyProductsInImage({ image, caption, recentProductIds: [], vocabulary: emptyTagVocabulary }, imageIdentification)),
     /** Applies one message through apply-chat-message, seeding the open order first; `photos` says how the photo is identified. */
     applyMessage: (input: MessageInput, photos: "fixed" | "real", scope: CatalogScope = "eval") => applyMessage(input, photos, wiring, companyOf(scope)),
     /** The legacy single-call reader on one text message, read-only (EVAL_READER=legacy): its answer and the time it took. */
