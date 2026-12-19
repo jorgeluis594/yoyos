@@ -102,7 +102,7 @@ Native implements the callback interfaces:
 - Wires the collaborators: builds a `receive.Receiver` per connection attempt (`newTransport`) and connects its capacity hook to `pauseUntilRoom`, which pauses the controller, waits on the store's `AwaitCapacity` and resumes.
 - Translates internal codes to the 19 public error codes (`publicCode`). For example, `protocolstore.UncertainCommit`, `StaleGeneration` and `SessionRevisionMismatch` all become `SESSION_STORAGE_FAILED`.
 - Rebuilds the store from the last confirmed revision after a `RECOVERY_BUFFER_FULL` pause (the store is latched after a capacity stop).
-- Offers pure functions native may call with no session open: `ValidateProtocolChange`; `CompleteMessages` (drafts plus a chat LID into public messages, `null` for a malformed draft); `MappingsFromSession` (a session's PN→LID records into `identityMappings` payloads of at most 500 pairs). A malformed request returns an empty string.
+- Offers pure functions native may call with no session open: `ValidateProtocolChange`; `CompleteMessages` (drafts plus a chat LID into public messages, `null` for a malformed draft). A malformed request returns an empty string.
 
 ### `internal/connection` — connection lifecycle
 

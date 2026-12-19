@@ -2,13 +2,10 @@ package bridge
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"io"
-	"sort"
 
 	"yoyos-whatsapp/internal/normalization"
-	"yoyos-whatsapp/internal/protocolstate"
 	"yoyos-whatsapp/internal/protocolstore"
 )
 
@@ -67,62 +64,4 @@ func CompleteMessages(request string) string {
 		return ""
 	}
 	return string(raw)
-}
-
-type sessionMappingsRequest struct {
-	ContractVersion int                    `json:"contractVersion"`
-	AccountID       string                 `json:"accountId"`
-	Records         []protocolstate.Record `json:"records"`
-}
-type sessionMappingsResponse struct {
-	ContractVersion int      `json:"contractVersion"`
-	Payloads        []string `json:"payloads"`
-}
-
-// MappingsFromSession reads the PN-to-LID records of a session and returns them as identityMappings
-// payloads of at most 500 pairs, in key order.
-func MappingsFromSession(request string) string {
-	var in sessionMappingsRequest
-	if !strictJSON(request, &in, true) || in.ContractVersion != pureContractVersion || !normalization.ValidLID(in.AccountID) {
-		return ""
-	}
-	var pairs []protocolstore.MappingPair
-	sort.Slice(in.Records, func(i, j int) bool { return in.Records[i].RecordKey < in.Records[j].RecordKey })
-	for _, record := range in.Records {
-		if record.RecordType != "lid-mapping" {
-			continue
-		}
-		parts, err := protocolstate.DecodeKey("lid-mapping", record.RecordKey)
-		raw, decodeErr := base64.StdEncoding.DecodeString(record.ValueBase64)
-		if err != nil || decodeErr != nil || len(parts) != 1 {
-			continue
-		}
-		value, err := protocolstate.DecodeValue("lid-mapping", raw)
-		if err != nil {
-			continue
-		}
-		pairs = append(pairs, protocolstore.MappingPair{PhoneID: parts[0], LID: value.(*protocolstate.LIDMapping).LID})
-	}
-	payloads, err := protocolstore.MappingPayloads(in.AccountID, validPairs(pairs))
-	if err != nil {
-		return ""
-	}
-	if payloads == nil {
-		payloads = []string{}
-	}
-	raw, err := json.Marshal(sessionMappingsResponse{pureContractVersion, payloads})
-	if err != nil {
-		return ""
-	}
-	return string(raw)
-}
-
-func validPairs(pairs []protocolstore.MappingPair) []protocolstore.MappingPair {
-	out := pairs[:0]
-	for _, pair := range pairs {
-		if protocolstore.ValidPair(pair.PhoneID, pair.LID) {
-			out = append(out, pair)
-		}
-	}
-	return out
 }
