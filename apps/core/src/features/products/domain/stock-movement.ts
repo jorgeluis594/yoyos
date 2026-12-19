@@ -23,10 +23,19 @@ export type StockMovementCause =
 
 /** One signed change of one variant's main-warehouse stock. */
 export type StockMove = Readonly<{ variantId: VariantId; quantity: NonZeroInteger; cause: StockMovementCause }>;
+/** The seller's count replace: «set the stock to N». The engine records the difference from the locked stock; an equal count records nothing. */
+export type StockCountSet = Readonly<{ variantId: VariantId; setTo: NonNegativeInteger; cause: Extract<StockMovementCause, { kind: "count_edit" }> }>;
+/** The stock row of a new variant with its first count; above zero it records «Stock inicial», 0 creates the row and records nothing. */
+export type NewStockRow = Readonly<{ variantId: VariantId; initial: NonNegativeInteger; cause: Extract<StockMovementCause, { kind: "initial_stock" }> }>;
+/** What a caller asks the stock engine for; every change of a variant's stock is one of these. */
+export type StockEngineMove = StockMove | StockCountSet | NewStockRow;
 export type StockMovement = StockMove & Readonly<{ id: StockMovementId; resultingStock: NonNegativeInteger; createdAt: Date }>;
 export type StockMovesOutcome =
   | Readonly<{ kind: "applied"; movements: readonly StockMovement[] }>
-  | Readonly<{ kind: "short"; variantIds: readonly VariantId[] }>;
+  /** A variant without a stock row (or, for a new row, with one already), or one that would go below zero; `stock` is the locked stock of those variants (absent: no row). */
+  | Readonly<{ kind: "short"; variantIds: readonly VariantId[]; stock: LockedQuantities }>
+  /** The total stock of a product would leave the safe integer range (only checked when the caller asks for product totals). */
+  | Readonly<{ kind: "over_product_total"; variantIds: readonly VariantId[] }>;
 
 /** A signed whole number other than 0, within the safe integer range. */
 export function parseNonZeroInteger(value: unknown): Result<NonZeroInteger, { reason: "INVALID_QUANTITY"; message: string }> {
@@ -48,60 +57,63 @@ export function causeColumns(cause: StockMovementCause): Readonly<{ kind: StockM
 
 /** The stock of each variant as read under its row lock; a variant without a stock row is an absent key. */
 export type LockedQuantities = ReadonlyMap<VariantId, NonNegativeInteger>;
+/** The product of each locked variant and that product's main-warehouse total, read under the same lock. */
+export type ProductTotals = ReadonlyMap<VariantId, Readonly<{ productId: string; total: NonNegativeInteger }>>;
 /** A new count of one variant's stock row. */
 export type StockRowCount = Readonly<{ variantId: VariantId; quantity: NonNegativeInteger }>;
 /** A movement to record, with the stock its variant holds right after it. */
 export type PlannedMovement = Readonly<{ move: StockMove; resultingStock: NonNegativeInteger }>;
-/** What a stock write stores: the new counts (variantId order) and their movements (request order). */
-export type StockChange = Readonly<{ counts: readonly StockRowCount[]; movements: readonly PlannedMovement[] }>;
-export type PlannedStockMoves = Readonly<{ kind: "planned"; change: StockChange }> | Readonly<{ kind: "short"; variantIds: readonly VariantId[] }>;
+/** What a stock write stores: the rows to create and the new counts of existing rows (variantId order), and their movements (request order). */
+export type StockChange = Readonly<{ newRows: readonly StockRowCount[]; counts: readonly StockRowCount[]; movements: readonly PlannedMovement[] }>;
+export type PlannedStockMoves = Readonly<{ kind: "planned"; change: StockChange }> | Exclude<StockMovesOutcome, { kind: "applied" }>;
 
 const byVariantId = (a: Readonly<{ variantId: VariantId }>, b: Readonly<{ variantId: VariantId }>) => a.variantId < b.variantId ? -1 : a.variantId > b.variantId ? 1 : 0;
+const counted = (entries: Iterable<[VariantId, number]>) => [...entries].map(([variantId, quantity]): StockRowCount => ({ variantId, quantity: quantity as NonNegativeInteger })).sort(byVariantId);
+
+/** The signed quantity a move applies to `before`: its own, the difference to the count it sets, or the first count of a new row. */
+function signedQuantity(move: StockEngineMove, before: number): number {
+  if ("setTo" in move) return move.setTo - before;
+  if ("initial" in move) return move.initial;
+  return move.quantity;
+}
+
+/** The variants (request order) whose product total would pass the safe integer range after the planned counts. */
+function overflowingVariants(moves: readonly StockEngineMove[], current: LockedQuantities, running: ReadonlyMap<VariantId, number>, totals: ProductTotals): VariantId[] {
+  const added = new Map<string, number>();
+  for (const [variantId, after] of running) {
+    const product = totals.get(variantId);
+    if (product) added.set(product.productId, (added.get(product.productId) ?? 0) + after - (current.get(variantId) ?? 0));
+  }
+  const overflowing = new Set([...added].filter(([productId, sum]) => [...totals.values()].find((entry) => entry.productId === productId)!.total + sum > Number.MAX_SAFE_INTEGER).map(([productId]) => productId));
+  return [...new Set(moves.map((move) => move.variantId))].filter((variantId) => overflowing.has(totals.get(variantId)?.productId ?? ""));
+}
 
 /**
- * Plans every move or none against the locked stock. A variant is short when it has no stock row or its stock would go below zero
- * at any move; then nothing is planned. The moves of one variant apply in request order, and each movement carries the stock it leaves.
+ * Plans every move or none against the locked stock. A variant is short when it has no stock row (or, for a new row, already has one) or its stock
+ * would go below zero at any move; then nothing is planned. The moves of one variant apply in request order, each movement carries the stock it leaves,
+ * and a move that changes nothing (a count equal to the stock, a new row at 0) records nothing. With `totals`, a product whose total would pass the safe
+ * integer range refuses the whole plan.
  */
-export function planStockMoves(moves: readonly StockMove[], current: LockedQuantities): PlannedStockMoves {
+export function planStockMoves(moves: readonly StockEngineMove[], current: LockedQuantities, totals?: ProductTotals): PlannedStockMoves {
   const running = new Map<VariantId, number>();
+  const created = new Map<VariantId, number>();
   const short = new Set<VariantId>();
   const movements: PlannedMovement[] = [];
   for (const move of moves) {
-    const before = running.get(move.variantId) ?? current.get(move.variantId);
-    if (before === undefined) { short.add(move.variantId); continue; }
-    const after = before + move.quantity;
-    running.set(move.variantId, after);
+    const before = running.get(move.variantId) ?? created.get(move.variantId) ?? current.get(move.variantId);
+    const isNew = "initial" in move;
+    if (isNew ? before !== undefined : before === undefined) { short.add(move.variantId); continue; }
+    const quantity = signedQuantity(move, before ?? 0);
+    const after = (before ?? 0) + quantity;
+    if (quantity !== 0 || isNew) (isNew || created.has(move.variantId) ? created : running).set(move.variantId, after);
     if (after < 0) short.add(move.variantId);
-    movements.push({ move, resultingStock: after as NonNegativeInteger });
+    if (quantity !== 0) movements.push({ move: { variantId: move.variantId, quantity: quantity as NonZeroInteger, cause: move.cause }, resultingStock: after as NonNegativeInteger });
   }
-  if (short.size > 0) return { kind: "short", variantIds: [...short].sort() };
-  const counts = [...running].map(([variantId, quantity]): StockRowCount => ({ variantId, quantity: quantity as NonNegativeInteger })).sort(byVariantId);
-  return { kind: "planned", change: { counts, movements } };
-}
-
-/**
- * Replaces counts: each count that differs from the locked stock becomes a `count_edit` movement of `new − current`; equal counts record and write nothing.
- * `found` is how many counts have a stock row; the counts without one are left out.
- */
-export function planCountEdits(counts: readonly Readonly<{ variantId: VariantId; stock: number }>[], current: LockedQuantities, actor: UserId): Readonly<{ found: number; change: StockChange }> {
-  const found = counts.filter((count) => current.has(count.variantId));
-  const changed = found.filter((count) => count.stock !== current.get(count.variantId));
-  return {
-    found: found.length,
-    change: {
-      counts: changed.map((count): StockRowCount => ({ variantId: count.variantId, quantity: count.stock as NonNegativeInteger })).sort(byVariantId),
-      movements: changed.map((count): PlannedMovement => ({
-        move: { variantId: count.variantId, quantity: (count.stock - current.get(count.variantId)!) as NonZeroInteger, cause: { kind: "count_edit", userId: actor } },
-        resultingStock: count.stock as NonNegativeInteger,
-      })),
-    },
-  };
-}
-
-/** The `initial_stock` movements of new stock rows: one per row above zero, none for a row created with 0. */
-export function initialStockMovements(rows: readonly Readonly<{ variantId: VariantId; quantity: number }>[], actor: UserId | null): readonly PlannedMovement[] {
-  return rows.filter((row) => row.quantity > 0).map((row) => ({
-    move: { variantId: row.variantId, quantity: row.quantity as NonZeroInteger, cause: { kind: "initial_stock", userId: actor } },
-    resultingStock: row.quantity as NonNegativeInteger,
-  }));
+  if (short.size > 0) {
+    const variantIds = [...short].sort();
+    return { kind: "short", variantIds, stock: new Map(variantIds.flatMap((id) => current.has(id) ? [[id, current.get(id)!] as const] : [])) };
+  }
+  const overflowing = totals ? overflowingVariants(moves, current, running, totals) : [];
+  if (overflowing.length > 0) return { kind: "over_product_total", variantIds: overflowing };
+  return { kind: "planned", change: { newRows: counted(created), counts: counted(running), movements } };
 }

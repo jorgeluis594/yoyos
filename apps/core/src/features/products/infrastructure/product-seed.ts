@@ -7,10 +7,9 @@ import type { OptionId, OptionValueId } from "@core/src/features/products/domain
 import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
-import { insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
-import { applyStockMovements } from "@core/src/features/products/stock-writer";
+import { applyStockMovements, insertStockRows } from "@core/src/features/products/stock-writer";
 import { resetCompanyStock } from "@core/tests/support/admin-sql";
-import { findMainWarehouseId, insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
 export type SeedOption = Readonly<{ name: string; values: readonly string[] }>;
@@ -68,10 +67,8 @@ function orFail(result: { success: boolean }): void {
 /** Test helper: sets a variant's quantity in the current company's main warehouse (creating the warehouse and the row when missing). Call it inside withTenantIsolation. */
 export async function setTestStock(variantId: string, quantity: number): Promise<void> {
   await seedMainWarehouse();
-  const warehouseId = await findMainWarehouseId("write_stock");
-  if (!warehouseId) throw new Error("The main warehouse is missing");
-  const current = await prisma.warehouseStock.findUnique({ where: { warehouseId_variantId: { warehouseId, variantId } } });
-  if (!current) { orFail(await insertStockRows([{ variantId: variantId as VariantId, quantity }], null)); return; }
+  const current = await prisma.warehouseStock.findFirst({ where: { variantId, warehouse: { isMain: true } } });
+  if (!current) { orFail(await withinTransaction(() => insertStockRows([{ variantId: variantId as VariantId, quantity }], null))); return; }
   const difference = quantity - Number(current.quantity);
   // A seed has no acting seller: the difference is recorded as initial stock, the one cause that needs no user.
   if (difference !== 0) orFail(await withinTransaction(async () => applyStockMovements([{ variantId: variantId as VariantId, quantity: difference as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }])));

@@ -7,7 +7,7 @@ import { findOrderReferences, publishStockEvent } from "@core/src/features/order
 import { findUserNames } from "@core/src/features/users/composition";
 import type { OrderId } from "@core/src/features/orders";
 import { applyStockMovements } from "@core/src/features/products/stock-writer";
-import { insertAdjustment, lockAdjustedStock } from "@core/src/features/products/infrastructure/stock-adjustment-repository";
+import { insertAdjustment } from "@core/src/features/products/infrastructure/stock-adjustment-repository";
 import { readMovementPage } from "@core/src/features/products/infrastructure/stock-movement-read";
 import { searchVariantsWithStock } from "@core/src/features/products/infrastructure/stock-variant-search";
 import { recordStockAdjustment, type RecordStage, type RecordStockAdjustmentError, type RecordStockAdjustmentInput } from "@core/src/features/products/application/record-stock-adjustment";
@@ -26,6 +26,9 @@ const unavailable = (stage: RecordStage): RecordStockAdjustmentError => ({ code:
 const asRecordError = (failure: Readonly<{ code: string; errorCode?: string; message: string }>, stage: RecordStage): RecordStockAdjustmentError =>
   failure.errorCode === "INVALID_STORED_DATA" || failure.code === "INVALID_STORED_DATA" ? { code: "INVALID_STORED_DATA", message: failure.message, stage } : unavailable(stage);
 
+/** A failure of the engine's lock (or its main-warehouse lookup) keeps the `lock_stock` stage it had before the engine took the lock over. */
+const engineStage = (failure: object): RecordStage => "stage" in failure && (failure.stage === "lock_stock" || failure.stage === "main_warehouse") ? "lock_stock" : "apply_movements";
+
 function logFailure(input: RecordStockAdjustmentInput, userId: UserId, stage: string, errorCode: string, started: number, cause?: unknown) {
   log.error({ event: "stock_adjustment_failed", companyId: getCompanyId(), userId, adjustmentId: input.id, stage, errorCode,
     durationMs: Math.round(performance.now() - started), ...cause === undefined ? {} : { err: cause } }, "stock_adjustment_failed");
@@ -39,10 +42,10 @@ export async function recordConfiguredStockAdjustment(input: RecordStockAdjustme
     result = await recordStockAdjustment(input, access, {
       transaction: (_companyId, work) => withinTransaction(work, adjustmentTransaction),
       insertAdjustment,
-      lockAdjustedStock,
+      // One engine call locks, plans and writes; it also reads each product's total so an addition keeps it in the safe range.
       applyStockMovements: async (moves) => {
-        const applied = await applyStockMovements(moves);
-        return applied.success ? applied : err(asRecordError(applied.error, "apply_movements"));
+        const applied = await applyStockMovements(moves, { productTotals: true });
+        return applied.success ? applied : err(asRecordError(applied.error, engineStage(applied.error)));
       },
       publishStockIncreased: async (event) => {
         const published = await publishStockEvent("product_stock_increased", event);
@@ -65,8 +68,8 @@ export async function recordConfiguredStockAdjustment(input: RecordStockAdjustme
     if (serving && (serving.failed || serving.budgetExhausted)) log.warn({ event: "stock_adjustment_serving_incomplete", companyId: access.companyId, adjustmentId: input.id,
       stage: serving.failed?.stage, errorCode: serving.failed?.errorCode, candidates: serving.candidates, budgetExhausted: serving.budgetExhausted }, "stock_adjustment_serving_incomplete");
   } else if (result.error.code === "PERSISTENCE_UNAVAILABLE" || result.error.code === "INVALID_STORED_DATA") {
-    // The repositories already logged the statements that failed; the stages the use case reports without a log of their own are logged here.
-    if (result.error.stage === "apply_movements" || result.error.stage === "serve_waiting")
+    // The adjustment repository already logged its insert; the stages the use case reports without a log of their own are logged here.
+    if (result.error.stage === "lock_stock" || result.error.stage === "apply_movements" || result.error.stage === "serve_waiting")
       logFailure(input, access.userId, result.error.stage, result.error.code, started);
   }
   return result;

@@ -5,7 +5,7 @@ import { combinationKey } from "@core/src/features/products/domain/product-struc
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
 import { seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
+import { insertStockRows } from "@core/src/features/products/stock-writer";
 
 /** Performance seed of the assistant product search (technical design, section 7.3). Call inside withTenantIsolation. */
 export type SearchStoreShape = Readonly<{

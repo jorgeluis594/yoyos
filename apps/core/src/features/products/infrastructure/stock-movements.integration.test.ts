@@ -5,9 +5,8 @@ import type { CompanyId, UserId } from "@shared/identity";
 import { getCompanyId, prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { adminSql } from "@core/tests/support/admin-sql";
 import { createTestCompany, deleteSeededProducts, seedProduct as seedProductWithMovements } from "@core/src/features/products/infrastructure/product-seed";
-import { deleteEmptyStockRows, insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
-import { applyStockMovements, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
+import { applyStockMovements, deleteEmptyStockRows, insertStockRows, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import type { OrderId } from "@core/src/features/orders";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { NonZeroInteger, StockAdjustmentId, StockMove } from "@core/src/features/products/domain/stock-movement";
@@ -135,7 +134,7 @@ test("another company's variant is neither moved nor listed", async () => {
   const b = await store();
   const variantId = await withTenantIsolation(a.companyId, async () => (await seedProduct({ variants: [{ stock: 5 }] })).variantIds[0] as string);
   await withTenantIsolation(b.companyId, async () => {
-    expect(await apply([sale(variantId, -1)])).toEqual({ success: true, data: { kind: "short", variantIds: [variantId] } });
+    expect(await apply([sale(variantId, -1)])).toEqual({ success: true, data: { kind: "short", variantIds: [variantId], stock: new Map() } });
     expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId: variantId as VariantId, stock: 9 }] }, b, setVariantStockDependencies)))
       .toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     expect(await movements()).toEqual([]);

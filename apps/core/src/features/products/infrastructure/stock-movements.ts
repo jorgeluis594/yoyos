@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { UserId } from "@shared/identity";
 import { z } from "zod";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -10,20 +9,20 @@ import { persistenceFailureResult, transactionFailureStage } from "@core/src/sha
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { NonNegativeInteger } from "@core/src/features/orders/domain/stock-deduction";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
-import type { LockedStock, StockWriterDependencies } from "@core/src/features/products/application/apply-stock-movements";
+import type { LockedStock, StockLockOptions, StockWriterDependencies } from "@core/src/features/products/application/apply-stock-movements";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
-import { causeColumns, initialStockMovements, type PlannedMovement, type StockChange, type StockMovement, type StockMovementId } from "@core/src/features/products/domain/stock-movement";
-import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { causeColumns, type PlannedMovement, type StockChange, type StockMovement, type StockMovementId } from "@core/src/features/products/domain/stock-movement";
 
 /**
- * The only code that writes `WarehouseStock` or `StockMovement` (a static test enforces it). It decides nothing: it locks and reads the rows, and stores
- * the counts and movements the application planned under that lock (`application/apply-stock-movements.ts`, `application/set-variant-stock.ts`).
+ * The stock engine's infrastructure, and the only code that writes `WarehouseStock` or `StockMovement` (a static test enforces it, and that only the
+ * engine's wiring in `products/stock-writer.ts` imports this module). It decides nothing: it looks up the main warehouse, locks and reads the rows,
+ * and stores the rows, counts and movements the engine planned under that lock (`application/apply-stock-movements.ts`).
  * Callers run it inside their transaction, so a count and its movements commit together.
  */
 
-type WriteStage = "lock_rows" | "write_rows" | "insert_rows" | "delete_rows";
-type WarehouseStage = Parameters<typeof findMainWarehouseId>[0];
+type WriteStage = "lock_rows" | "write_rows" | "delete_rows";
+type WarehouseStage = "lock_stock" | "write_stock" | "apply_stock_moves" | "delete_stock";
 const mainWarehouseMissing: ContainedFailure = { code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "main_warehouse", message: "The company has no main warehouse" };
 
 function logFailure(kind: string, stage: WriteStage, errorCode: string, lineCount: number, started: number, cause?: unknown) {
@@ -37,30 +36,58 @@ function productFailure(cause: unknown, kind: string, stage: WriteStage, lineCou
   return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to write stock" });
 }
 
-const lockedRowSchema = z.strictObject({ warehouseId: z.uuid(), variantId: z.uuid().nullable(), quantity: z.bigint().nullable() });
+/** The main warehouse id of the current company, or null (logged as `main_warehouse_missing` with the operation that needed it). Plain indexed read, no lock. */
+export async function findMainWarehouseId(stage: WarehouseStage): Promise<WarehouseId | null> {
+  const companyId = getCompanyId();
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`SELECT id FROM "Warehouse" WHERE "companyId" = ${companyId}::uuid AND "isMain"`);
+  if (rows.length === 0) {
+    log.error({ event: "main_warehouse_missing", companyId, stage }, "main_warehouse_missing");
+    return null;
+  }
+  return rows[0]!.id as WarehouseId;
+}
+
+const lockedRowSchema = z.strictObject({ warehouseId: z.uuid(), variantId: z.uuid().nullable(), quantity: z.bigint().nullable(), productId: z.uuid().nullable(), productTotal: z.bigint().nullable() });
 const writtenRowSchema = z.strictObject({ id: z.uuid(), createdAt: z.date() });
 const storable = (value: bigint) => value >= 0n && value <= BigInt(Number.MAX_SAFE_INTEGER);
 
-type LockRead = Readonly<{ kind: "locked"; stock: LockedStock }> | Readonly<{ kind: "no_main_warehouse" }> | Readonly<{ kind: "invalid_quantity" }>;
+type LockedRow = Readonly<{ variantId: VariantId; quantity: bigint; productId: string | null; productTotal: bigint | null }>;
+type LockRead = Readonly<{ kind: "locked"; warehouseId: WarehouseId; rows: readonly LockedRow[] }> | Readonly<{ kind: "no_main_warehouse" }>;
+
+/** With product totals, each locked row also reads its product and that product's main-warehouse total (read, not locked). */
+const productTotalColumns = (companyId: string) => Prisma.sql`pv."productId", (SELECT COALESCE(sum(t.quantity), 0)::bigint FROM "WarehouseStock" t
+    JOIN "ProductVariant" tv ON tv."companyId" = t."companyId" AND tv.id = t."variantId" WHERE t."warehouseId" = main.id AND tv."productId" = pv."productId") AS "productTotal"
+  FROM main LEFT JOIN locked ON true LEFT JOIN "ProductVariant" pv ON pv."companyId" = ${companyId}::uuid AND pv.id = locked."variantId"`;
 
 /**
- * Main-warehouse stock of these variants, `FOR UPDATE` in variantId order, in one statement with the main warehouse lookup; a variant without a row is absent.
+ * The one stock lock: main-warehouse stock of these variants, `FOR UPDATE` in variantId order, in one statement with the main warehouse lookup;
+ * a variant without a row (or, with `skip_locked`, one another transaction holds) is absent. Raw quantities: the caller validates them.
  * A missing main warehouse is logged as `main_warehouse_missing` with the operation that needed it. Database errors are thrown.
  */
-async function lockRows(variantIds: readonly VariantId[], stage: WarehouseStage): Promise<LockRead> {
+async function lockRows(variantIds: readonly VariantId[], options: StockLockOptions, stage: WarehouseStage): Promise<LockRead> {
   const companyId = getCompanyId();
   const raw = await prisma.$queryRaw<unknown[]>(Prisma.sql`WITH main AS (SELECT id FROM "Warehouse" WHERE "companyId" = ${companyId}::uuid AND "isMain"),
     locked AS MATERIALIZED (SELECT s."variantId", s.quantity FROM "WarehouseStock" s JOIN main ON main.id = s."warehouseId"
-      WHERE s."variantId" = ANY(${[...variantIds]}::uuid[]) ORDER BY s."variantId" FOR UPDATE OF s)
-    SELECT main.id AS "warehouseId", locked."variantId", locked.quantity FROM main LEFT JOIN locked ON true`);
+      WHERE s."variantId" = ANY(${[...variantIds]}::uuid[]) ORDER BY s."variantId" FOR UPDATE OF s${Prisma.raw(options.mode === "skip_locked" ? " SKIP LOCKED" : "")})
+    SELECT main.id AS "warehouseId", locked."variantId", locked.quantity, ${options.productTotals ? productTotalColumns(companyId)
+      : Prisma.sql`NULL::uuid AS "productId", NULL::bigint AS "productTotal" FROM main LEFT JOIN locked ON true`}`);
   const rows = z.array(lockedRowSchema).parse(raw);
   if (rows.length === 0) {
     log.error({ event: "main_warehouse_missing", companyId, stage }, "main_warehouse_missing");
     return { kind: "no_main_warehouse" };
   }
-  const stocked = rows.filter((row): row is typeof row & { variantId: string; quantity: bigint } => row.variantId !== null && row.quantity !== null);
-  if (stocked.some((row) => !storable(row.quantity))) return { kind: "invalid_quantity" };
-  return { kind: "locked", stock: { warehouseId: rows[0]!.warehouseId as WarehouseId, quantities: new Map(stocked.map((row) => [row.variantId as VariantId, Number(row.quantity) as NonNegativeInteger])) } };
+  const locked = rows.flatMap((row): LockedRow[] => row.variantId !== null && row.quantity !== null
+    ? [{ variantId: row.variantId as VariantId, quantity: row.quantity, productId: row.productId, productTotal: row.productTotal }] : []);
+  return { kind: "locked", warehouseId: rows[0]!.warehouseId as WarehouseId, rows: locked };
+}
+
+/** The engine's view of the locked rows, or null when a stored quantity or product total is out of the safe integer range. */
+function lockedStock(read: Extract<LockRead, { kind: "locked" }>, options: StockLockOptions): LockedStock | null {
+  if (read.rows.some((row) => !storable(row.quantity) || (options.productTotals && (row.productTotal === null || !storable(row.productTotal))))) return null;
+  const quantities = new Map(read.rows.map((row) => [row.variantId, Number(row.quantity) as NonNegativeInteger]));
+  if (!options.productTotals) return { warehouseId: read.warehouseId, quantities };
+  const productTotals = new Map(read.rows.map((row) => [row.variantId, { productId: row.productId!, total: Number(row.productTotal) as NonNegativeInteger }]));
+  return { warehouseId: read.warehouseId, quantities, productTotals };
 }
 
 const movementColumns = Prisma.sql`"StockMovement" (id, "warehouseId", "variantId", kind, quantity, "resultingStock", "orderId", "adjustmentId", "userId")`;
@@ -82,7 +109,10 @@ async function insertMovements(warehouseId: WarehouseId, movements: readonly Pla
   return movements.map(({ move, resultingStock }, index) => ({ ...move, resultingStock, id: ids[index]!, createdAt: createdAt.get(ids[index]!)! }));
 }
 
-/** One UPDATE for the new counts, then one INSERT for the movements. Null when a row to update is gone (it cannot be under the lock). */
+/**
+ * One UPDATE for the new counts, then one INSERT for the new rows and the movements (the rows in a `WITH` of the movement insert when both are there).
+ * Null when a row to update is gone (it cannot be under the lock).
+ */
 async function writeRows(warehouseId: WarehouseId, change: StockChange): Promise<StockMovement[] | null> {
   if (change.counts.length > 0) {
     const counts = Prisma.join(change.counts.map((count) => Prisma.sql`(${count.variantId}::uuid, ${BigInt(count.quantity)}::bigint)`));
@@ -90,84 +120,93 @@ async function writeRows(warehouseId: WarehouseId, change: StockChange): Promise
       WHERE s."warehouseId" = ${warehouseId}::uuid AND s."variantId" = c.v`);
     if (updated !== change.counts.length) return null;
   }
-  return change.movements.length === 0 ? [] : insertMovements(warehouseId, change.movements);
+  const newRows = change.newRows.length === 0 ? undefined : Prisma.sql`INSERT INTO "WarehouseStock" ("warehouseId", "variantId", quantity)
+    VALUES ${Prisma.join(change.newRows.map((row) => Prisma.sql`(${warehouseId}::uuid, ${row.variantId}::uuid, ${BigInt(row.quantity)}::bigint)`))}`;
+  if (change.movements.length > 0) return insertMovements(warehouseId, change.movements, newRows);
+  if (newRows) await prisma.$executeRaw(newRows);
+  return [];
 }
+
+const changeKind = (change: StockChange) => change.movements[0]?.move.cause.kind ?? (change.newRows.length > 0 ? "initial_stock" : "none");
+const changeSize = (change: StockChange) => Math.max(change.movements.length, change.counts.length + change.newRows.length);
 
 /**
  * The stock writer for movement callers (orders, adjustments, seeds): contained failures and transaction-ending errors come back as results.
  * Requires the caller's active transaction; a missing main warehouse is a contained `INVALID_STORED_DATA`.
  */
 export const movementStockWriter: StockWriterDependencies<TransactionEndingError | ContainedFailure> = {
-  lockStock: async (variantIds) => {
+  lockStock: async (variantIds, options) => {
     requireActiveTransaction(getCompanyId());
     const started = performance.now();
     try {
-      const read = await lockRows(variantIds, "apply_stock_moves");
+      const read = await lockRows(variantIds, options, "apply_stock_moves");
       if (read.kind === "no_main_warehouse") return err(mainWarehouseMissing);
-      if (read.kind === "invalid_quantity") {
-        logFailure("lock", "lock_rows", "INVALID_STORED_DATA", variantIds.length, started);
-        return err({ code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "lock_stock", message: "A stored stock quantity is invalid" });
-      }
-      return ok(read.stock);
+      const stock = lockedStock(read, options);
+      if (stock) return ok(stock);
+      logFailure("lock", "lock_rows", "INVALID_STORED_DATA", variantIds.length, started);
+      return err({ code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "lock_stock", message: "A stored stock quantity is invalid" });
     } catch (cause) {
       const failure = persistenceFailureResult(cause, "Unable to lock stock");
       logFailure("lock", "lock_rows", failure.code === "CONTAINED_FAILURE" ? failure.errorCode : "TRANSACTION_ENDING", variantIds.length, started, cause);
-      return err(failure);
+      return err(failure.code === "CONTAINED_FAILURE" ? { ...failure, stage: "lock_stock" } : failure);
     }
   },
   writeStock: async (warehouseId, change) => {
     const started = performance.now();
-    const kind = change.movements[0]?.move.cause.kind ?? "none";
+    const kind = changeKind(change);
     try {
       const written = await writeRows(warehouseId, change);
       if (written) return ok(written);
-      logFailure(kind, "write_rows", "UNEXPECTED_ROW_COUNT", change.movements.length, started);
+      logFailure(kind, "write_rows", "UNEXPECTED_ROW_COUNT", changeSize(change), started);
       return err({ code: "CONTAINED_FAILURE", errorCode: "UNEXPECTED_ROW_COUNT", stage: "write_stock", message: "A stock row changed under its lock" });
     } catch (cause) {
       const failure = persistenceFailureResult(cause, "Unable to move stock");
-      logFailure(kind, "write_rows", failure.code === "CONTAINED_FAILURE" ? failure.errorCode : "TRANSACTION_ENDING", change.movements.length, started, cause);
+      logFailure(kind, "write_rows", failure.code === "CONTAINED_FAILURE" ? failure.errorCode : "TRANSACTION_ENDING", changeSize(change), started, cause);
       return err(failure);
     }
   },
 };
 
-/** The stock writer for the seller's count edits inside product writes; requires the caller's active transaction. Timeouts and lock conflicts are rethrown, anything else is `PERSISTENCE_UNAVAILABLE`. */
-export const countEditStockWriter: StockWriterDependencies<ProductReadError> = {
-  lockStock: async (variantIds) => {
+/**
+ * The stock writer for product writes (count edits, new variants' rows, seeds); requires the caller's active transaction.
+ * Timeouts and lock conflicts are rethrown, anything else is `PERSISTENCE_UNAVAILABLE`; a missing main warehouse or an invalid stored quantity is `INVALID_STORED_DATA`.
+ */
+export const productStockWriter: StockWriterDependencies<ProductReadError> = {
+  lockStock: async (variantIds, options) => {
     requireActiveTransaction(getCompanyId());
     const started = performance.now();
     try {
-      const read = await lockRows(variantIds, "write_stock");
-      if (read.kind === "locked") return ok(read.stock);
-      if (read.kind === "invalid_quantity") logFailure("count_edit", "lock_rows", "INVALID_STORED_DATA", variantIds.length, started);
+      const read = await lockRows(variantIds, options, "write_stock");
+      if (read.kind === "no_main_warehouse") return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to write stock" });
+      const stock = lockedStock(read, options);
+      if (stock) return ok(stock);
+      logFailure("product_stock", "lock_rows", "INVALID_STORED_DATA", variantIds.length, started);
       return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to write stock" });
-    } catch (cause) { return productFailure(cause, "count_edit", "lock_rows", variantIds.length, started); }
+    } catch (cause) { return productFailure(cause, "product_stock", "lock_rows", variantIds.length, started); }
   },
   writeStock: async (warehouseId, change) => {
     const started = performance.now();
+    const kind = changeKind(change);
     try {
       const written = await writeRows(warehouseId, change);
       if (written) return ok(written);
-      logFailure("count_edit", "write_rows", "UNEXPECTED_ROW_COUNT", change.counts.length, started);
+      logFailure(kind, "write_rows", "UNEXPECTED_ROW_COUNT", changeSize(change), started);
       return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to write stock" });
-    } catch (cause) { return productFailure(cause, "count_edit", "write_rows", change.counts.length, started); }
+    } catch (cause) { return productFailure(cause, kind, "write_rows", changeSize(change), started); }
   },
 };
 
-/** Creates the main-warehouse rows of new variants and records `initial_stock` for each one above zero, in one statement. */
-export async function insertStockRows(rows: readonly Readonly<{ variantId: VariantId; quantity: number }>[], actor: UserId | null): Promise<Result<void, ProductReadError>> {
-  if (rows.length === 0) return ok(undefined);
-  const started = performance.now();
+/**
+ * The engine's lock for the order flows that read the stock before deciding (fulfilment, due deductions, the recovery job with `skip_locked`):
+ * the same statement as the engine's, with the raw quantities for the caller to validate. Requires the caller's active transaction.
+ */
+export async function lockStockQuantities(variantIds: readonly VariantId[], mode: StockLockOptions["mode"]): Promise<Result<ReadonlyMap<VariantId, unknown>, TransactionEndingError | ContainedFailure>> {
+  requireActiveTransaction(getCompanyId());
   try {
-    const warehouseId = await findMainWarehouseId("write_stock");
-    if (!warehouseId) return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to write stock" });
-    const values = Prisma.join(rows.map((row) => Prisma.sql`(${warehouseId}::uuid, ${row.variantId}::uuid, ${BigInt(row.quantity)}::bigint)`));
-    const insertRows = Prisma.sql`INSERT INTO "WarehouseStock" ("warehouseId", "variantId", quantity) VALUES ${values}`;
-    const movements = initialStockMovements(rows, actor);
-    if (movements.length === 0) await prisma.$executeRaw(insertRows);
-    else await insertMovements(warehouseId, movements, insertRows);
-    return ok(undefined);
-  } catch (cause) { return productFailure(cause, "initial_stock", "insert_rows", rows.length, started); }
+    const read = await lockRows(variantIds, { mode }, "lock_stock");
+    if (read.kind === "no_main_warehouse") return err(mainWarehouseMissing);
+    return ok(new Map(read.rows.map((row) => [row.variantId, row.quantity])));
+  } catch (cause) { return err(persistenceFailureResult(cause, "Unable to lock stock")); }
 }
 
 /** Deletes the stock rows of these variants that hold no units, under the row lock; returns how many went. The caller answers `VARIANT_HAS_STOCK` when it is fewer than asked. */

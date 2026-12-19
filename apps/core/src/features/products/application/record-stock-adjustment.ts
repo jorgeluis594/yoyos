@@ -5,7 +5,7 @@ import type { ServeOutcome } from "@core/src/features/orders/application/deduct-
 import type { ProductStockIncreased } from "@core/src/features/products/application/events";
 import type { ProductAccess } from "@core/src/features/products/application/repository";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { planAdjustmentMovements, type AdjustedStock, type AdjustmentLine, type AdjustmentNote, type StockAdjustment, type StockAdjustmentId } from "@core/src/features/products/domain/stock-adjustment";
+import { adjustmentMoves, adjustmentRefusal, type AdjustmentLine, type AdjustmentNote, type StockAdjustment, type StockAdjustmentId } from "@core/src/features/products/domain/stock-adjustment";
 import type { StockMove, StockMovement, StockMovesOutcome } from "@core/src/features/products/domain/stock-movement";
 
 export type RecordStockAdjustmentInput = Readonly<{
@@ -28,8 +28,7 @@ export type RecordStockAdjustmentDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, RecordStockAdjustmentError>>) => Promise<Result<T, RecordStockAdjustmentError>>;
   /** ON CONFLICT DO NOTHING; ok(false) when the id already exists. */
   insertAdjustment: (adjustment: StockAdjustment) => Promise<Result<boolean, RecordStockAdjustmentError>>;
-  /** Locks the main-warehouse rows in variantId order (wait mode) and returns each variant's stock and its product's total. An absent variant is an absent key. */
-  lockAdjustedStock: (variantIds: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, AdjustedStock>, RecordStockAdjustmentError>>;
+  /** The stock engine, keeping each product's total in the safe range; a lock failure comes back with stage `lock_stock`. */
   applyStockMovements: (moves: readonly StockMove[]) => Promise<Result<StockMovesOutcome, RecordStockAdjustmentError>>;
   /** In-transaction publish; only a transaction-ending failure comes back as an error. */
   publishStockIncreased: (event: ProductStockIncreased) => Promise<Result<ServeOutcome | null, RecordStockAdjustmentError>>;
@@ -39,21 +38,16 @@ export type RecordStockAdjustmentDependencies = Readonly<{
 const staged = <E extends RecordStockAdjustmentError>(error: E, stage: RecordStage): E =>
   error.code === "PERSISTENCE_UNAVAILABLE" || error.code === "INVALID_STORED_DATA" ? { ...error, stage: error.stage ?? stage } : error;
 
-/** Records one seller's adjustment, all or nothing: the adjustment row decides idempotency, the stock is planned under its lock, and the waiting orders it covers are served in the same transaction. */
+/** Records one seller's adjustment, all or nothing: the adjustment row decides idempotency, the stock engine applies every line or none under its lock, and the waiting orders it covers are served in the same transaction. */
 export async function recordStockAdjustment(input: RecordStockAdjustmentInput, access: ProductAccess, deps: RecordStockAdjustmentDependencies): Promise<Result<RecordedAdjustment, RecordStockAdjustmentError>> {
   return deps.transaction(access.companyId, async () => {
     const adjustment: StockAdjustment = { id: input.id, note: input.note, userId: access.userId, createdAt: deps.clock() };
     const inserted = await deps.insertAdjustment(adjustment);
     if (!inserted.success) return err(staged(inserted.error, "insert_adjustment"));
     if (!inserted.data) return err({ code: "ADJUSTMENT_ALREADY_RECORDED", message: "This adjustment was already recorded" });
-    const variantIds = input.lines.map((line) => line.variantId).sort();
-    const locked = await deps.lockAdjustedStock(variantIds);
-    if (!locked.success) return err(staged(locked.error, "lock_stock"));
-    const plan = planAdjustmentMovements(input.lines, locked.data, adjustment);
-    if (!plan.success) return plan;
-    const applied = await deps.applyStockMovements(plan.data);
+    const applied = await deps.applyStockMovements(adjustmentMoves(input.lines, adjustment));
     if (!applied.success) return err(staged(applied.error, "apply_movements"));
-    if (applied.data.kind === "short") return err({ code: "INVALID_STORED_DATA", message: "Stock changed under its lock", stage: "apply_movements" });
+    if (applied.data.kind !== "applied") return err(adjustmentRefusal(input.lines, applied.data));
     const [first, ...rest] = input.lines.filter((line) => line.quantity > 0).map((line) => line.variantId);
     let serving: ServeOutcome | null = null;
     if (first) {
