@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { Taxonomy, TaxonomyAttribute, TaxonomyId, TaxonomyNode } from "@core/src/features/products/domain/product-tags";
@@ -45,8 +46,16 @@ export function parseTaxonomy(content: unknown): Taxonomy {
   return { version: parsed.version, nodes, attributes, valueAttribute };
 }
 
-/** The file the build script writes; reading it (as the label PDF reads its fonts) keeps its 6 MB out of the type checker. */
-const taxonomyPath = () => fileURLToPath(new URL("./taxonomy-es.2026-11.json", import.meta.url));
+const taxonomyFile = "taxonomy-es.2026-11.json";
+
+/**
+ * The file the build script writes, read from disk (as the label PDF reads its fonts) to keep its 6 MB out of the type checker. Next to this module
+ * when it runs from source (the worker and the scripts); from the app folder when a bundle runs, where this module's own URL is the bundle's.
+ */
+function taxonomyPath(): string {
+  const beside = fileURLToPath(new URL(`./${taxonomyFile}`, import.meta.url));
+  return existsSync(beside) ? beside : join(process.cwd(), "src/features/products/infrastructure/product-tagging", taxonomyFile);
+}
 
 let loaded: Taxonomy | null = null;
 
