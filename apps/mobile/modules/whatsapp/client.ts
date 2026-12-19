@@ -58,7 +58,8 @@ export function parseCompletedMessages(json: string, count: number): (ReceivedMe
 const eventSchemas = {
   qr: z.object({ value: z.string().min(1), expiresAt: z.number().int().positive() }).strict(),
   connectionChanged: z.object({ state: states }).strict(),
-  inboxChanged: z.object({}).strict(),
+  // Native may announce with an empty map or with no body at all; both mean "no payload".
+  inboxChanged: z.object({}).strict().nullish().transform((): Record<string, never> => ({})),
   error: z.object({ code: codeSchema, message: z.string() }).strict(),
 };
 const optionsSchema = z.object({ maxImageStorageBytes: z.number().int().positive().safe().optional(), maxRecoveryBufferBytes: z.number().int().positive().safe().optional() }).strict();

@@ -317,8 +317,12 @@ test("inboxChanged is forwarded without payload and replayed to no one", async (
   native.handlers.get("inboxChanged")?.({});
   expect(listener).toHaveBeenCalledTimes(1);
   expect(listener).toHaveBeenCalledWith({});
+  native.handlers.get("inboxChanged")?.(null);
+  native.handlers.get("inboxChanged")?.(undefined);
+  expect(listener).toHaveBeenCalledTimes(3);
+  expect(listener).toHaveBeenLastCalledWith({});
   native.handlers.get("inboxChanged")?.({ deliveryId: "x" });
-  expect(listener).toHaveBeenCalledTimes(1);
+  expect(listener).toHaveBeenCalledTimes(3);
   expect(errors).toHaveBeenCalledWith({ code: "INVALID_NATIVE_RESPONSE", message: "Invalid WhatsApp native response" });
 });
 

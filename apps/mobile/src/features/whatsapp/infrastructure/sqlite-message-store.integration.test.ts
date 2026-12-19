@@ -398,3 +398,17 @@ test("saveResolved stores each message once and deletes its pending row", async 
   expect(await database.getAllAsync("SELECT id FROM whatsapp_messages", [])).toHaveLength(1);
   database.close();
 });
+
+test("the link claim goes to the first account with a new message when the claimant's messages are all duplicates", async () => {
+  const { database, store, links, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1), { kind: "orphan" }, now); // account 1@lid already stored (an orphan)
+  const claimant = { ...placement, claim: true } as Placement;
+  const other = { ...text(2), accountId: "9@lid" as never };
+  const placements = new Map<never, Placement>([["1@lid" as never, claimant], ["9@lid" as never, { kind: "orphan" }]]);
+  expect(await store.saveInboxBatch({ messages: [text(1), other], unresolved: [], mappings: [] }, placements, now))
+    .toEqual({ success: true, data: { stored: 1, duplicates: 1, pendingSync: 1 } });
+  expect(await links.active()).toMatchObject({ data: { accountId: "9@lid" } });
+  expect(await rowOf(database, other.id)).toMatchObject({ sync_state: "pending" });
+  database.close();
+});

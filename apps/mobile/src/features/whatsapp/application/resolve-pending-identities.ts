@@ -37,7 +37,6 @@ export function resolvePendingIdentities(deps: ResolveIdentitiesDependencies): (
   return async (lookups) => {
     let resolved = 0;
     let dropped = 0;
-    let pendingSync = 0;
     for (;;) {
       const page = await deps.store.nextResolvable(lookups, RESOLVE_PAGE_SIZE);
       if (!page.success) return page;
@@ -62,10 +61,10 @@ export function resolvePendingIdentities(deps: ResolveIdentitiesDependencies): (
       if (!saved.success) return saved;
       resolved += stored.length;
       dropped += rejected.length;
-      pendingSync += saved.data.pendingSync;
+      // Right after each commit: a later failing page must not leave these messages waiting for another wake.
+      if (saved.data.pendingSync > 0) deps.wakeSync();
       if (page.data.length < RESOLVE_PAGE_SIZE) break;
     }
-    if (pendingSync > 0) deps.wakeSync();
     const left = await remaining();
     return left.success ? ok({ resolved, dropped, remaining: left.data }) : err(left.error);
   };

@@ -16,7 +16,8 @@ export type DrainInboxOutcome = Readonly<{
   /** The result of the identity resolution this drain triggered, or null when it brought nothing to resolve. */
   resolution: ResolveIdentitiesOutcome | null;
 }>;
-export type DrainInboxError = (StoreError | WhatsAppError | ResolveIdentitiesError) & Readonly<{ stage: DrainStage }>;
+/** `more` is true when the batch was full: a failure after the delete (stage `resolve`) must not stall the rest of the inbox. */
+export type DrainInboxError = (StoreError | WhatsAppError | ResolveIdentitiesError) & Readonly<{ stage: DrainStage; more?: boolean }>;
 
 export type DrainInboxDependencies = Readonly<{
   inbox: Pick<WhatsAppGateway, "readInbox" | "deleteInboxEntries">;
@@ -76,17 +77,18 @@ export async function drainInbox(deps: DrainInboxDependencies): Promise<Result<D
   const placements = placementsByAccount(links.data, batch.messages.map((message) => message.accountId));
   const saved = await deps.store.saveInboxBatch(batch, placements, deps.now());
   if (!saved.success) return failed("store", saved.error);
+  // Right after the commit: a failed delete or resolution must not leave these messages waiting for another wake.
+  if (saved.data.pendingSync > 0) deps.wakeSync();
 
   const deleted = await deps.inbox.deleteInboxEntries(entries.map((entry) => entry.sequence));
   if (!deleted.success) return failed("delete", deleted.error);
 
-  if (saved.data.pendingSync > 0) deps.wakeSync();
   let resolution: ResolveIdentitiesOutcome | null = null;
   const lookups = lookupsOf(batch);
   if (lookups.length > 0) {
     const resolved = await deps.resolveIdentities(lookups);
     // The batch is already safe in the local database; the error is reported after the delete.
-    if (!resolved.success) return failed("resolve", resolved.error);
+    if (!resolved.success) return err({ ...resolved.error, stage: "resolve", more: entries.length === INBOX_BATCH_SIZE });
     resolution = resolved.data;
   }
   return ok({

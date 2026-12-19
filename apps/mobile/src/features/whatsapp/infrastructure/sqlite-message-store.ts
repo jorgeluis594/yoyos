@@ -97,6 +97,19 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
 
 const placeholders = (rows: number, columns: number) => Array.from({ length: rows }, () => `(${Array(columns).fill("?").join(", ")})`).join(", ");
 
+/**
+ * `placementsByAccount` gives the claim to the first account of the batch before duplicates are known. When that
+ * account has no new message, the claim goes to the first account that has one and would otherwise be orphaned.
+ */
+function withClaimForFreshAccount(
+  freshAccounts: readonly WhatsAppAccountId[], placements: ReadonlyMap<WhatsAppAccountId, Placement>,
+): ReadonlyMap<WhatsAppAccountId, Placement> {
+  const claimant = [...placements].find(([, placement]) => placement.kind === "linked" && placement.claim);
+  if (!claimant || freshAccounts.includes(claimant[0])) return placements;
+  const heir = freshAccounts.find((accountId) => (placements.get(accountId) ?? { kind: "orphan" }).kind === "orphan");
+  return heir === undefined ? placements : new Map(placements).set(heir, claimant[1]);
+}
+
 /** Applies the claim of each account once; an account whose claim changes nothing is orphaned for the whole batch. */
 async function effectivePlacements(
   tx: SqlTransaction, accounts: readonly WhatsAppAccountId[], placements: ReadonlyMap<WhatsAppAccountId, Placement>,
@@ -134,7 +147,8 @@ async function insertNewMessages(
   }
   const duplicates = messages.length - fresh.length;
   if (fresh.length === 0) return { stored: 0, duplicates, pendingSync: 0 };
-  const effective = await effectivePlacements(tx, [...new Set(fresh.map((message) => message.accountId))], placements);
+  const freshAccounts = [...new Set(fresh.map((message) => message.accountId))];
+  const effective = await effectivePlacements(tx, freshAccounts, withClaimForFreshAccount(freshAccounts, placements));
   const top = await tx.first<{ last: number }>("SELECT COALESCE(MAX(arrival_seq), 0) AS last FROM whatsapp_messages");
   if (!top) throw new Error("Arrival sequence unavailable");
   let seq = top.last;

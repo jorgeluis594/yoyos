@@ -43,7 +43,7 @@ test("drainInbox stores a batch of 100 in one transaction, then deletes exactly 
   saveInboxBatch.mockImplementationOnce(async () => { calls.push("save"); return ok({ stored: 100, duplicates: 0, pendingSync: 100 }); });
   const result = await drainInbox(deps);
   expect(result).toMatchObject({ success: true, data: { read: 100, stored: 100, more: true } });
-  expect(calls).toEqual(["read", "save", "delete", "wake"]);
+  expect(calls).toEqual(["read", "save", "wake", "delete"]);
   expect((saveInboxBatch.mock.calls[0]?.[0] as { messages: unknown[] }).messages).toHaveLength(100);
   expect(deps.inbox.deleteInboxEntries).toHaveBeenCalledWith(entries.map((entry) => entry.sequence));
 });
@@ -53,6 +53,23 @@ test("drainInbox does not delete the batch when the local transaction fails", as
   saveInboxBatch.mockImplementationOnce(async () => { calls.push("save"); return err({ code: "LOCAL_STORAGE_FAILED" as const, message: "Local storage failed" }) as never; });
   expect(await drainInbox(deps)).toEqual(err({ code: "LOCAL_STORAGE_FAILED", message: "Local storage failed", stage: "store" }));
   expect(calls).toEqual(["read", "save"]);
+});
+
+test("sync is woken right after the commit even when the delete fails", async () => {
+  const { deps, saveInboxBatch } = setup([message(1)]);
+  saveInboxBatch.mockResolvedValueOnce(ok({ stored: 1, duplicates: 0, pendingSync: 1 }));
+  deps.inbox.deleteInboxEntries.mockResolvedValueOnce(err({ code: "NATIVE_CALL_FAILED" as const, message: "x" }) as never);
+  expect(await drainInbox(deps)).toMatchObject({ success: false, error: { stage: "delete" } });
+  expect(deps.wakeSync).toHaveBeenCalledTimes(1);
+});
+
+test("a resolution failure after a full batch keeps more so the next batch is not stalled", async () => {
+  const full = setup([...Array.from({ length: 99 }, (_, i) => message(i + 1)), mappings(100)]);
+  full.deps.resolveIdentities.mockResolvedValueOnce(err({ code: "NATIVE_CALL_FAILED" as const, message: "x" }) as never);
+  expect(await drainInbox(full.deps)).toMatchObject({ success: false, error: { stage: "resolve", more: true } });
+  const short = setup([mappings(1)]);
+  short.deps.resolveIdentities.mockResolvedValueOnce(err({ code: "NATIVE_CALL_FAILED" as const, message: "x" }) as never);
+  expect(await drainInbox(short.deps)).toMatchObject({ success: false, error: { stage: "resolve", more: false } });
 });
 
 test("a failed read or delete reports its stage", async () => {

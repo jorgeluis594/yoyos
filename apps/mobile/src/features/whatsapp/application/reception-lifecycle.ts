@@ -92,8 +92,10 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
       const begun = deps.now().getTime();
       const result = await deps.drain();
       if (!isStale()) {
-        if (!result.success) reportFailure(result.error.stage, result.error);
-        else {
+        if (!result.success) {
+          reportFailure(result.error.stage, result.error);
+          more = result.error.more === true;
+        } else {
           const { resolution, ...counts } = result.data;
           debug("inbox_batch_stored", { ...counts, durationMs: deps.now().getTime() - begun });
           if (resolution) {

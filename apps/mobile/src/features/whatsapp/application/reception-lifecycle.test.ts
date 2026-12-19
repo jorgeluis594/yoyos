@@ -44,7 +44,8 @@ function setup(options: { active?: WhatsAppLink | null; session?: Session | null
 test("listens to the inbox before initialize and connect", async () => {
   const { lifecycle, calls } = setup();
   expect(await lifecycle.start()).toMatchObject({ success: true });
-  expect(calls.indexOf("listen:messageReceived")).toBeLessThan(calls.indexOf("initialize"));
+  expect(calls).toContain("listen:inboxChanged");
+  expect(calls.indexOf("listen:inboxChanged")).toBeLessThan(calls.indexOf("initialize"));
   expect(calls.indexOf("initialize")).toBeLessThan(calls.indexOf("connect"));
 });
 
@@ -339,4 +340,21 @@ test("a native IDENTITY_UNAVAILABLE error is not a notice: the notice is derived
   await lifecycle.start();
   emit("error", { code: "IDENTITY_UNAVAILABLE", message: "m" });
   expect(lifecycle.status().notice).toBeNull();
+});
+
+test("a resolve-stage failure after a full batch still schedules the next drain", async () => {
+  const { lifecycle, drain, timers, settle } = setup();
+  drain.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x", stage: "resolve" as const, more: true }) as never);
+  await lifecycle.start();
+  await settle();
+  expect(lifecycle.status().lastError).toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
+  expect(timers).toHaveLength(1);
+});
+
+test("a store-stage failure does not schedule another drain", async () => {
+  const { lifecycle, drain, timers, settle } = setup();
+  drain.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x", stage: "store" as const }) as never);
+  await lifecycle.start();
+  await settle();
+  expect(timers).toHaveLength(0);
 });

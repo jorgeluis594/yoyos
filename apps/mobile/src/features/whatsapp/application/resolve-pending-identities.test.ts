@@ -61,7 +61,7 @@ test("keeps reading pages while a full page comes back", async () => {
   const result = await resolvePendingIdentities(deps)(null);
   expect(result).toMatchObject({ success: true, data: { resolved: 101 } });
   expect(saveResolved).toHaveBeenCalledTimes(2);
-  expect(deps.wakeSync).toHaveBeenCalledTimes(1);
+  expect(deps.wakeSync).toHaveBeenCalledTimes(2); // once per committed page
 });
 
 test("remaining is 0 without an active link or while it has no account, and never counts an ended link", async () => {
@@ -80,4 +80,14 @@ test("errors of Go or the store stop the resolution and keep the pending rows", 
   const storeFails = setup([[item(1)]]);
   storeFails.saveResolved.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x" }) as never);
   expect(await resolvePendingIdentities(storeFails.deps)(null)).toMatchObject({ success: false, error: { code: "LOCAL_STORAGE_FAILED" } });
+});
+
+test("sync is woken after each committed page, even when a later page fails", async () => {
+  const full = Array.from({ length: 100 }, (_, i) => item(i + 1));
+  const { deps, saveResolved } = setup([full, [item(101)]]);
+  deps.whatsapp.completeMessages.mockImplementation(async (items: readonly unknown[]) => ok(items.map((_, i) => received(i + 1))) as never);
+  saveResolved.mockResolvedValueOnce(ok({ stored: 100, duplicates: 0, pendingSync: 100 }));
+  saveResolved.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x" }) as never);
+  expect(await resolvePendingIdentities(deps)(null)).toMatchObject({ success: false });
+  expect(deps.wakeSync).toHaveBeenCalledTimes(1);
 });
