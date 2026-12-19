@@ -1183,7 +1183,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   findChatMemory,
   saveChatPendings,
   readImage: (imageId) => readImageBytes(imageId),
-  identifyProductsInImage: (image, signal) => products.identifyProductsInImage(image, signal),
+  identifyProductsInImage: (image, signal) => products.identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: products.emptyTagVocabulary }, signal),
   loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),

@@ -31,7 +31,7 @@ function fakes(over: { intent?: IntentReading; confirms?: boolean; extraction?: 
     confirms: { intent: false, extraction: over.confirms ?? true, resolution: false },
   };
   const deps: RunReadingDependencies = { stages, candidatesPerMention: 5, withAbort,
-    findMentionCandidates: async (mentions) => { log.searches += 1; return ok({ mentions: mentions.map(() => ({ productIds: [productId], unavailableProductIds: [], matchCount: 1, wordsSearched: 2 })), durationMs: 5, timedOut: false }); },
+    findMentionCandidates: async (mentions) => { log.searches += 1; return ok({ mentions: mentions.map(() => ({ productIds: [productId], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 5, timedOut: false }); },
     findProductsForReading: async () => ok([product]) };
   return { deps, log };
 }

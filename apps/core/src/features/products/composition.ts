@@ -20,8 +20,8 @@ import { createOpenAiImageEmbedder } from "@core/src/features/products/infrastru
 import { createLocalImageEmbedder, DEFAULT_LOCAL_IMAGE_MODEL } from "@core/src/features/products/infrastructure/product-matching/local-image-embedder";
 import type { ListImageDependencies, ListImageFailure } from "@core/src/features/products/application/list";
 import { z } from "zod";
-import { identifyProductsInImage, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
-import type { ImageBytes, MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import { identifyProductsInImage, type IdentifyInput, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
+import type { MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
 import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantPricing } from "@core/src/features/products/infrastructure/order-stock";
 import { findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
@@ -38,7 +38,11 @@ import { catalogSearchReadiness } from "@core/src/features/products/application/
 import { productPresence } from "@core/src/features/products/infrastructure/catalog-search-readiness";
 import { findProductsForReading } from "@core/src/features/products/application/find-products-for-reading";
 import { findMessageCandidates } from "@core/src/features/products/application/find-message-candidates";
-import { findMentionCandidates } from "@core/src/features/products/application/find-mention-candidates";
+import { findMentionCandidates, type MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
+import { findTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
+import { readOfferedTagCounts } from "@core/src/features/products/infrastructure/tag-vocabulary";
+import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
+import { emptyTagVocabulary, tagLabel, type TaxonomyId } from "@core/src/features/products/domain/product-tags";
 import { readProductRowsForReading } from "@core/src/features/products/infrastructure/reading-products";
 import { searchMentionsByCoverage, searchProductsByCoverage } from "@core/src/features/products/infrastructure/text-candidates";
 import { defaultMentionPairBudget, defaultTextMatchLimits } from "@core/src/features/products/domain/message-words";
@@ -144,6 +148,11 @@ const candidateEnvSchema = z.object({
   TEXT_MATCH_PAIR_BUDGET: z.coerce.number().int().positive().default(defaultTextMatchLimits.pairBudget),
   TEXT_MATCH_MIN_WORDS: z.coerce.number().int().min(1).default(defaultTextMatchLimits.minWords),
   TEXT_MATCH_MAX_WORDS: z.coerce.number().int().min(1).default(defaultTextMatchLimits.maxWords),
+  // Each tag a mention has counts this many name-similarity points in a product's rank; a product with tag matches and no name match is a candidate.
+  TEXT_TAG_MATCH_WEIGHT: z.coerce.number().min(0).max(5).default(0.5),
+  // The store vocabulary the reader's extraction and locator see: at most this many tags (by product count), read within this budget; a timeout gives an empty vocabulary.
+  READER_TAG_VOCABULARY_MAX: z.coerce.number().int().min(1).max(2_000).default(300),
+  READER_TAG_VOCABULARY_TIMEOUT_MS: z.coerce.number().int().min(50).max(5_000).default(300),
 });
 
 /** Message candidate search limits from env; invalid values fail at startup, empty values count as unset. */
@@ -158,10 +167,18 @@ const messageCandidateLimits = createMessageCandidateLimits(process.env);
 /** The limits of the mention search: the text search's, with the reader's candidates per mention and its own pair budget. */
 export function createMentionSearchLimits(env: Env) {
   const config = candidateEnvSchema.parse(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "")));
-  return { ...createMessageCandidateLimits(env), candidates: config.READER_CANDIDATES_PER_MENTION, pairBudget: config.READER_MENTION_PAIR_BUDGET };
+  return { ...createMessageCandidateLimits(env), candidates: config.READER_CANDIDATES_PER_MENTION, pairBudget: config.READER_MENTION_PAIR_BUDGET, tagWeight: config.TEXT_TAG_MATCH_WEIGHT };
+}
+
+/** The vocabulary read's limits from env: how many tags and how long the read may take. */
+export function createTagVocabularyLimits(env: Env) {
+  const config = candidateEnvSchema.parse(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== "")));
+  return { limit: config.READER_TAG_VOCABULARY_MAX, timeoutMs: config.READER_TAG_VOCABULARY_TIMEOUT_MS };
 }
 
 const mentionSearchLimits = createMentionSearchLimits(process.env);
+const tagVocabularyLimits = createTagVocabularyLimits(process.env);
+
 
 const visualSearchSetup = createVisualSearch(process.env);
 export const imageEmbedder = visualSearchSetup.embedder;
@@ -234,6 +251,8 @@ export const createMainWarehouseHandler: EventHandler<AppEvents, "company_create
 };
 
 export const products = {
+  /** The vocabulary of a store with no tags, for callers that have none to read. */
+  emptyTagVocabulary,
   /** Runs `work` in one budgeted read snapshot that the assistant reads below join; `operation` names it in `product_search_failed`. */
   readForAssistant: <T, E extends AppError>(work: () => Promise<Result<T, E>>, operation: AssistantReadOperation): Promise<Result<T, E | AssistantReadError>> =>
     assistantSnapshot(operation)(work),
@@ -250,13 +269,16 @@ export const products = {
   describeVariantsForAssistant: (input: DescribeVariantsInput) => describeVariantsForAssistant(input, { readVariants: readDescribedVariants }),
   /** Products matching a text with stock today and created before a date, with their variants, and the counts that tell the empty answers apart; joins the open snapshot. */
   listStockedForAssistant: (input: ListStockedInput) => listStockedForAssistant(input, { readStocked: readStockedProducts }),
-  identifyProductsInImage: (image: ImageBytes, signal?: AbortSignal) => identifyProductsInImage(image, identificationDependencies, signal),
+  identifyProductsInImage: (input: IdentifyInput, signal?: AbortSignal) => identifyProductsInImage(input, identificationDependencies, signal),
   /** Active variants and attribute values of these products, for the chat reader. Absent products are deleted ones. */
-  findProductsForReading: (productIds: readonly ProductId[]) => findProductsForReading(productIds, { readRows: readProductRowsForReading }),
+  findProductsForReading: (productIds: readonly ProductId[]) => findProductsForReading(productIds, { readRows: readProductRowsForReading, labelOf: (id: TaxonomyId) => tagLabel(loadTaxonomy(), id) }),
   /** The products whose name matches the most words of a message; a timeout returns no ids with `timedOut`. */
   findMessageCandidates: (text: string) => findMessageCandidates(text, { searchByCoverage: (words) => searchProductsByCoverage(words, messageCandidateLimits) }),
   /** The candidates of every mention of a message, searched in one statement; a timeout returns every mention empty with `timedOut`. */
-  findMentionCandidates: (mentions: readonly string[]) => findMentionCandidates(mentions, { searchMentions: (texts) => searchMentionsByCoverage(texts, mentionSearchLimits) }),
+  findMentionCandidates: (mentions: readonly MentionQuery[]) => findMentionCandidates(mentions, { searchMentions: (queries) => searchMentionsByCoverage(queries, mentionSearchLimits) }),
+  /** The tags at least one offered product of the company has, capped by product count and a short budget; a timeout gives an empty vocabulary with `timedOut`. */
+  findTagVocabulary: () => findTagVocabulary({ companyId: getCompanyId() as CompanyId }, { taxonomy: loadTaxonomy(), limit: tagVocabularyLimits.limit,
+    readOfferedTagCounts: (limit) => readOfferedTagCounts(limit, tagVocabularyLimits.timeoutMs) }),
   catalogSearchReadiness: () => catalogSearchReadiness(readinessDependencies),
   /** Active variants of offered products (active and not hidden) with their stock: the buyer's cart and **Continuar**. */
   findOfferedVariants,

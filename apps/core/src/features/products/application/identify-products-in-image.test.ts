@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { identifyProductsInImage, type IdentifyProductsDependencies, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { CatalogItem, EmbeddingModel, EmbeddingVector, ImageBytes, MatchConfidence, VariantQrCode, VisualCandidate } from "@core/src/features/products/domain/image-identification";
+import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -31,7 +32,7 @@ function harness(options: Readonly<{ decoded?: readonly string[]; qrError?: "UNR
     findVariantsByCodes: async (codes) => called("findVariantsByCodes", ok((options.qrVariants ?? []).filter((variant) => codes.includes(variant.qrCode)))),
     visual: options.visual === null ? null : visual,
   };
-  return { calls, asked, run: (signal?: AbortSignal) => identifyProductsInImage(image, deps, signal) };
+  return { calls, asked, run: (signal?: AbortSignal) => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, deps, signal) };
 }
 
 const qrVariant = (n: number) => ({ ...item(n), productId: id(300 + n) as ProductId, qrCode: id(200 + n) as VariantQrCode });

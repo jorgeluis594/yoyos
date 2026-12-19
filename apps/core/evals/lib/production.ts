@@ -6,6 +6,7 @@ import { ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createVisualSearch, products, type ImageEmbedder } from "@core/src/features/products/composition";
+import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import { identifyProductsInImage, type IdentifyProductsDependencies, type ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
 import { catalogSearchReadiness } from "@core/src/features/products/application/catalog-search-readiness";
 import { productPresence } from "@core/src/features/products/infrastructure/catalog-search-readiness";
@@ -141,7 +142,7 @@ export function createProductionPath(env: Env, reader: "staged" | "legacy" = "st
     /** The production gate of the visual search. */
     gates: { visual: visualSetup.visual.minConfidence },
     embedder: visualSetup.embedder as ImageEmbedder,
-    identifyImage: (image: ImageBytes) => inTenant(companyOf("eval"), () => identifyProductsInImage(image, imageIdentification)),
+    identifyImage: (image: ImageBytes) => inTenant(companyOf("eval"), () => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, imageIdentification)),
     /** Applies one message through apply-chat-message, seeding the open order first; `photos` says how the photo is identified. */
     applyMessage: (input: MessageInput, photos: "fixed" | "real", scope: CatalogScope = "eval") => applyMessage(input, photos, wiring, companyOf(scope)),
     /** The legacy single-call reader on one text message, read-only (EVAL_READER=legacy): its answer and the time it took. */
@@ -379,7 +380,7 @@ async function messageChangedLines(messageId: string, company: EvalCompany): Pro
 
 /** How the photo of a case is identified: by hand in the interpretation pass, by the real cascade end to end. */
 async function photoIdentification(photo: NonNullable<MessageInput["photo"]>, wiring: Wiring, company: EvalCompany): Promise<ApplyChatMessageDependencies["identifyProductsInImage"]> {
-  if ("file" in photo) return (image, signal) => identifyProductsInImage(image, wiring.imageIdentification, signal);
+  if ("file" in photo) return (image, signal) => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, wiring.imageIdentification, signal);
   if (photo.shows === "not_product") return fixed({ kind: "not_product" });
   if ("label" in photo && photo.label) return fixed(await labelIdentification(photo.shows, photo.label, company));
   return fixed({ kind: "found", method: "visual", productId: productIdOf(photo.shows, company.scope) as ProductId, confidence: 0.95 as MatchConfidence, candidates: 1, topDistance: 0 });

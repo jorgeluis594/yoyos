@@ -23,7 +23,9 @@ import { createReadingContextLoader, orders, saveChatItemChanges } from "@core/s
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
+import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -96,7 +98,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findChatMemory,
     saveChatPendings,
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
-    identifyProductsInImage: (image) => identifyProductsInImage(image, { visual: null,
+    identifyProductsInImage: (image) => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
       findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
     loadReadingContext: createReadingContextLoader(clockNow),
@@ -374,7 +376,7 @@ const readyReader: Reader = (text) => ({ intent: requests("ready", text),
   extraction: [{ request: "R1" as RequestRef, kind: "ready", target: { kind: "none" }, values: [], quantity: null, price: null, changeVerb: null }] });
 const noIntent: Reader = () => ({ intent: { kind: "no_intent", reason: "other", language: "es", addresses: [] } });
 /** The search finds this product for every mention of the message. */
-const mentionsOf = (productId: string) => ({ findMentionCandidates: async (mentions: readonly string[]) => ok({ mentions: mentions.map(() => ({ productIds: [productId as ProductId], unavailableProductIds: [], matchCount: 1, wordsSearched: 1 })), durationMs: 0, timedOut: false }) });
+const mentionsOf = (productId: string) => ({ findMentionCandidates: async (mentions: readonly MentionQuery[]) => ok({ mentions: mentions.map(() => ({ productIds: [productId as ProductId], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 1 })), durationMs: 0, timedOut: false }) });
 
 type Catalog = Awaited<ReturnType<typeof seedCatalog>>;
 

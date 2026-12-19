@@ -147,6 +147,8 @@ model Company {
   orderReviews               OrderReview[]
   orderLinkActions           OrderLinkAction[]
   messageTraces              MessageTrace[]
+  productTaggings            ProductTagging[]
+  productTags                ProductTag[]
   messageMaskedTexts         MessageMaskedText[]
   messageTraceReads          MessageTraceRead[]
   orderBuyers OrderBuyer[]
@@ -481,11 +483,52 @@ model Product {
   categoryAssignments ProductCategoryAssignment[]
   socialPublicationProducts SocialPublicationProduct[]
   assistantCreateKeys AssistantCreateKey[]
+  tagging ProductTagging?
 
   @@unique([companyId, id])
   @@index([companyId])
   @@index([companyId, createdAt])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+enum ProductTaggingOutcome {
+  tagged
+  other
+}
+
+enum ProductTagKind {
+  category
+  value
+}
+
+/// What the model chose for a product from the taxonomy; the label of every id is read from the taxonomy file, never stored. The CHECK `categoryId` null iff `other` lives in the migration SQL.
+model ProductTagging {
+  companyId       String                @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company         Company               @relation(fields: [companyId], references: [id])
+  productId       String                @db.Uuid
+  product         Product               @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  taxonomyVersion String
+  outcome         ProductTaggingOutcome
+  categoryId      String?
+  /// sha256 of the name and the ordered photo ids the tags were computed from.
+  sourceHash      String
+  taggedAt        DateTime              @db.Timestamptz(3)
+  tags            ProductTag[]
+
+  @@id([companyId, productId])
+}
+
+/// One per category on the path of the chosen category (below its vertical) and per attribute value; an `other` tagging has none. Ids are validated in code against the loaded taxonomy.
+model ProductTag {
+  companyId  String         @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company    Company        @relation(fields: [companyId], references: [id])
+  productId  String         @db.Uuid
+  tagging    ProductTagging @relation(fields: [companyId, productId], references: [companyId, productId], onDelete: Cascade)
+  taxonomyId String
+  kind       ProductTagKind
+
+  @@id([companyId, productId, taxonomyId])
+  @@index([companyId, taxonomyId])
 }
 
 // Ordered photos of a product; position 0 is the primary. Positions are contiguous by construction of the write.

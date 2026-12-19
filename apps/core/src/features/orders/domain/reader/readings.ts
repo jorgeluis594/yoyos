@@ -4,6 +4,7 @@ import type { ChatPendingId } from "@core/src/features/orders/domain/chat-messag
 import type { LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
 import type { OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import type { TagVocabularyEntry } from "@core/src/features/products/domain/product-tags";
 
 import type { BuyerLanguage, ContextMessageRef, ItemRef, PendingRef, QuoteId, RequestRef } from "@core/src/features/orders/domain/reader/refs";
 
@@ -93,4 +94,6 @@ export type ReadingInput = Readonly<{
   photo: Readonly<{ productId: ProductId | null }> | null;
   /** The currency of the shop's prices (from the company's country); the extraction names it to the model so that a price in it counts as the order's. */
   currency?: Currency;
+  /** The tags of the store's offered products, absent when empty. The reader's tag stages use it; nothing reads it yet. */
+  tagVocabulary?: readonly TagVocabularyEntry[];
 }>;
