@@ -590,7 +590,7 @@ Protections and the risk each one closes:
 - An owner who refunds outside Yoyos without voiding the payment sees «Recibido» overstated; on cancelled orders the money line asks them to void it on the web, on active orders nothing warns.
 - «Recibido» differs from the wallet apps by date, and a month's figures are not final: they move while its orders are paid, voided or cancelled. While a period is open its received figure compares low against the previous period; the open-period line says so.
 - A store outside Peru sees an evening sale in its own country on the next Lima day when the two zones differ.
-- Sellers cannot add stock by hand ([Orders](orders.md)): a product restocked physically but still at 0 in Yoyos never appears in **Productos sin ventas**, because only products with stock today are checked.
+- The assistant cannot record stock adjustments or read stock movements; sellers record arrivals by hand in «Nuevo ajuste» ([Products · Stock movements and adjustments](products.md#stock-movements-and-adjustments)), and the assistant's own stock writes (`editar_variante`, product creation) are recorded there as movements. A product restocked physically but still at 0 in Yoyos never appears in **Productos sin ventas**, because only products with stock today are checked.
 - All limits are per process: more than one web instance multiplies them.
 - Past the dispatch-queue ceiling the tool answers the reading-failure text, which invites a retry that will fail the same way. No store is near the ceiling.
 - The token endpoint limit (300 per minute per IP) covers about 18 000 connections refreshing hourly from one shared agent egress IP.
