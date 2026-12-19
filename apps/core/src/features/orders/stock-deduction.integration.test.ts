@@ -14,6 +14,9 @@ import { serveWaitingOrders } from "@core/src/features/orders/application/deduct
 import { listOverdueOrderIds, listWaitingOrderIds } from "@core/src/features/orders/infrastructure/order-repository";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { resetCompanyStock } from "@core/tests/support/admin-sql";
+import { applyStockMovements } from "@core/src/features/products/infrastructure/stock-movements";
+import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
@@ -51,15 +54,24 @@ async function shop(stocks: (number | bigint)[]) {
   const deducted = (orderId: OrderId) => run(async () => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeducted);
   const restock = (index: number, quantity: number) => run(() => withinTransaction(async () => {
     // A restoration of a cancelled order is the only caller today; the event is published the same way a stock edit will.
-    await prisma.warehouseStock.updateMany({ where: { variantId: variants[index]! }, data: { quantity: { increment: BigInt(quantity) } } });
+    const moved = await applyStockMovements([{ variantId: variants[index]!, quantity: quantity as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }]);
+    if (!moved.success) throw new Error("Unable to restock");
     const published = await publishStockEvent("product_stock_increased", { companyId, variantIds: [variants[index]!] });
     return published.success ? { success: true as const, data: published.data } : published;
   }));
   const cancelAndRestore = async (orderId: OrderId) => {
     expect(await run(() => orders.cancel(orderId, context))).toMatchObject({ success: true });
-    expect(await restoreCancelledStock.handler({ orderId, companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+    expect(await restoreCancelledStock.handler({ orderId, companyId, userId: sellerId } as never, {} as never, {} as never)).toMatchObject({ success: true });
   };
-  return { companyId, context, variants, run, stock, create, pay, deducted, restock, cancelAndRestore };
+  const movements = (index = 0) => run(async () => (await prisma.stockMovement.findMany({ where: { variantId: variants[index]! }, orderBy: { position: "asc" } }))
+    .map((row) => ({ kind: row.kind, quantity: Number(row.quantity), resultingStock: Number(row.resultingStock), orderId: row.orderId, userId: row.userId })));
+  const edit = (orderId: OrderId, quantity: number) => run(async () => {
+    const found = await orders.getAggregate(orderId, context);
+    if (!found.success) throw new Error(found.error.message);
+    const edited = await orders.edit({ orderId, items: { base: orders.revisions(found.data).items, lines: [{ variantId: variants[0]!, quantity: quantity as never }] } } as never, context);
+    if (!edited.success) throw new Error(edited.error.message);
+  });
+  return { companyId, context, variants, run, stock, create, pay, deducted, restock, cancelAndRestore, movements, edit };
 }
 const waiting = (s: Shop, variant: number, available: number) => ({ kind: "waiting", shortItems: [{ variantId: s.variants[variant], available }] });
 
@@ -296,7 +308,8 @@ test("a stock row with an invalid quantity under a covering payment commits the 
 test("a deduction on a company without a main warehouse is a contained failure that leaves the order waiting", async () => {
   const s = await shop([5]);
   const id = await s.create([[0, 2]]);
-  await s.run(async () => { await prisma.warehouseStock.deleteMany(); await prisma.warehouse.deleteMany(); });
+  await resetCompanyStock(s.companyId);
+  await s.run(async () => { await prisma.warehouse.deleteMany(); });
   const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
   try {
     // The read path finds no stock rows, so the order shows as waiting with nothing available.
@@ -391,7 +404,7 @@ test("a failed increment rolls back the restoration and is retried", async () =>
   try {
     await admin.query(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."companyId" = '${s.companyId}'::uuid THEN RAISE EXCEPTION 'restore rejected by test'; END IF; RETURN NEW; END $$`);
     await admin.query(`CREATE TRIGGER ${name} BEFORE UPDATE ON "WarehouseStock" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
-    expect(await restoreCancelledStock.handler({ orderId: first, companyId: s.companyId } as never, {} as never, {} as never))
+    expect(await restoreCancelledStock.handler({ orderId: first, companyId: s.companyId, userId: s.context.userId } as never, {} as never, {} as never))
       .toMatchObject({ success: false, error: { retryable: true } });
     expect(await s.deducted(first)).toBe(true);
   } finally {
@@ -399,7 +412,7 @@ test("a failed increment rolls back the restoration and is retried", async () =>
     await admin.query(`DROP FUNCTION IF EXISTS public.${name}()`);
     await admin.end();
   }
-  expect(await restoreCancelledStock.handler({ orderId: first, companyId: s.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+  expect(await restoreCancelledStock.handler({ orderId: first, companyId: s.companyId, userId: s.context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
   expect(await s.stock()).toBe(2);
 });
 
@@ -613,4 +626,60 @@ test("two concurrent recovery runs over the same due order deduct it once", asyn
   expect(runs.every((run) => run.success)).toBe(true);
   expect(await s.deducted(id)).toBe(true);
   expect(await s.stock()).toBe(3);
+});
+
+test("each paid order records a sale movement of its own and a cancellation records the cancelling user", async () => {
+  const s = await shop([10]);
+  const [first, second, third] = [await s.create([[0, 2]]), await s.create([[0, 1]]), await s.create([[0, 3]])];
+  for (const [id, amount] of [[first, 20], [second, 10], [third, 30]] as const) await s.pay(id, amount);
+  expect(await s.movements()).toEqual([
+    { kind: "initial_stock", quantity: 10, resultingStock: 10, orderId: null, userId: null },
+    { kind: "sale", quantity: -2, resultingStock: 8, orderId: first, userId: null },
+    { kind: "sale", quantity: -1, resultingStock: 7, orderId: second, userId: null },
+    { kind: "sale", quantity: -3, resultingStock: 4, orderId: third, userId: null },
+  ]);
+  for (const id of [first, second, third]) await s.cancelAndRestore(id);
+  expect((await s.movements()).slice(4)).toEqual([
+    { kind: "cancellation", quantity: 2, resultingStock: 6, orderId: first, userId: s.context.userId },
+    { kind: "cancellation", quantity: 1, resultingStock: 7, orderId: second, userId: s.context.userId },
+    { kind: "cancellation", quantity: 3, resultingStock: 10, orderId: third, userId: s.context.userId },
+  ]);
+  expect(await s.stock()).toBe(10);
+});
+
+test("editing a deducted order records the difference as an order_edit of the editing user", async () => {
+  const s = await shop([10]);
+  const id = await s.create([[0, 3]]);
+  await s.pay(id, 30);
+  await s.edit(id, 1);
+  expect((await s.movements()).slice(2)).toEqual([{ kind: "order_edit", quantity: 2, resultingStock: 9, orderId: id, userId: s.context.userId }]);
+  await s.edit(id, 2);
+  expect((await s.movements()).slice(3)).toEqual([{ kind: "order_edit", quantity: -1, resultingStock: 8, orderId: id, userId: s.context.userId }]);
+});
+
+test("one restock that serves two waiting orders records a sale movement for each", async () => {
+  const s = await shop([0]);
+  const older = await s.create([[0, 2]], new Date("2026-01-01T10:00:00Z"));
+  const newer = await s.create([[0, 1]], new Date("2026-01-02T10:00:00Z"));
+  await s.pay(older, 20);
+  await s.pay(newer, 10);
+  expect(await s.restock(0, 3)).toMatchObject({ success: true });
+  expect(await s.movements()).toEqual([
+    { kind: "initial_stock", quantity: 3, resultingStock: 3, orderId: null, userId: null },
+    { kind: "sale", quantity: -2, resultingStock: 1, orderId: older, userId: null },
+    { kind: "sale", quantity: -1, resultingStock: 0, orderId: newer, userId: null },
+  ]);
+});
+
+test("the movements of a variant sum to its stock after a mixed scenario", async () => {
+  const s = await shop([6]);
+  const [a, b] = [await s.create([[0, 2]]), await s.create([[0, 3]])];
+  await s.pay(a, 20);
+  await s.pay(b, 30);
+  await s.edit(b, 1);
+  await s.restock(0, 4);
+  await s.cancelAndRestore(a);
+  const total = (await s.movements()).reduce((sum, movement) => sum + movement.quantity, 0);
+  expect(total).toBe(await s.stock());
+  expect(total).toBe(6 - 2 - 1 + 4 + 2 - 0);
 });

@@ -6,6 +6,7 @@ import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared
 import { deleteSeededProducts, seedProduct, setTestStock } from "@core/src/features/products/infrastructure/product-seed";
 import { deductStockBulk, findSellableVariantStock, findVariantStock, lockVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
 import { setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
+import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { listCompaniesWithOverdueStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { cleanupCompanies, newCompany, newOrder } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
@@ -45,6 +46,7 @@ test("creating a product writes its variants' initial stock in the main warehous
     expect(created.success).toBe(true);
     const rows = await prisma.warehouseStock.findMany({ include: { warehouse: true } });
     expect(rows.map((row) => [row.quantity, row.warehouse.isMain])).toEqual([[5n, true]]);
+    expect((await prisma.stockMovement.findMany()).map((row) => [row.kind, Number(row.quantity), Number(row.resultingStock), row.userId])).toEqual([["initial_stock", 5, 5, testSeller()]]);
   });
 });
 
@@ -68,12 +70,12 @@ test("a deduction on a company without a main warehouse is a contained failure",
   try {
     await withTenantIsolation(companyId, async () => {
       const seeded = await seedProduct({ variants: [{ stock: 3 }] });
-      await prisma.warehouseStock.deleteMany();
+      await resetCompanyStock(companyId);
       await prisma.warehouse.deleteMany();
       const variantId = seeded.variantIds[0] as VariantId;
       const outcome = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 1, orderId: randomUUID() as OrderId }])));
       expect(outcome).toMatchObject({ success: true, data: { success: false, error: { code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "main_warehouse" } } });
-      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "deduct_stock" }), "main_warehouse_missing");
+      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "apply_stock_moves" }), "main_warehouse_missing");
     });
   } finally { errorLog.mockRestore(); }
 });

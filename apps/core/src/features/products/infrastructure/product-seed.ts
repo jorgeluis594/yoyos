@@ -73,7 +73,7 @@ export async function setTestStock(variantId: string, quantity: number): Promise
   if (!current) { orFail(await insertStockRows([{ variantId: variantId as VariantId, quantity }], null)); return; }
   const difference = quantity - Number(current.quantity);
   // A seed has no acting seller: the difference is recorded as initial stock, the one cause that needs no user.
-  if (difference !== 0) orFail(await applyStockMovements([{ variantId: variantId as VariantId, quantity: difference as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }]));
+  if (difference !== 0) orFail(await withinTransaction(async () => applyStockMovements([{ variantId: variantId as VariantId, quantity: difference as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }])));
 }
 
 /** Test helper: creates the company and its main warehouse, as registration and the `create-main-warehouse` job do. Call it inside withTenantIsolation of that company. */

@@ -2,9 +2,9 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import type { UserId } from "@shared/identity";
-import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId, prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { adminSql } from "@core/tests/support/admin-sql";
-import { createTestCompany, deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { createTestCompany, deleteSeededProducts, seedProduct as seedProductWithMovements } from "@core/src/features/products/infrastructure/product-seed";
 import { applyStockMovements, deleteEmptyStockRows, insertStockRows, setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
 import type { OrderId } from "@core/src/features/orders";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -32,6 +32,13 @@ afterAll(async () => {
     await prisma.company.deleteMany({ where: { id } });
   });
 });
+
+/** These tests count the movements their own calls write, so the initial-stock movements of the seed are cleared. */
+async function seedProduct(...args: Parameters<typeof seedProductWithMovements>) {
+  const seeded = await seedProductWithMovements(...args);
+  await adminSql('DELETE FROM "StockMovement" WHERE "companyId" = $1::uuid', [getCompanyId()]);
+  return seeded;
+}
 
 const sale = (variantId: string, quantity: number): StockMove => ({ variantId: variantId as VariantId, quantity: quantity as NonZeroInteger, cause: { kind: "sale", orderId: randomUUID() as OrderId } });
 const apply = (moves: readonly StockMove[]) => withinTransaction(async () => applyStockMovements(moves));

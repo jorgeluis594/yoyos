@@ -226,7 +226,7 @@ test("a short increase is saved, stays pending, and a later cancellation returns
     expect(edited.order.stockDeducted).toBe(true);
     expect((await deducted(s, id)).map(([, quantity, units]) => [quantity, units]).sort()).toEqual([[1, 1], [3, 1]]);
     expect(unwrap(await s.run(() => orders.cancel(id, s.context)))).toMatchObject({ cancelled: true });
-    expect(await restoreCancelledStock.handler({ orderId: id, companyId: s.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+    expect(await restoreCancelledStock.handler({ orderId: id, companyId: s.companyId, userId: s.context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
     expect(await s.stock(s.deadpool)).toBe(1);
     expect(await s.stock(s.trajeS)).toBe(5);
   }, { traje: 5, deadpool: 1 });
