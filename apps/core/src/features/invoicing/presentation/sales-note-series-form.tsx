@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { useBlocker, useFetcher, useLocation } from "react-router";
+import { useFetcher, useLocation } from "react-router";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/app/components/ui/card";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import type { SaveAnswer } from "@core/src/features/invoicing/presentation/invoicing-settings-form";
@@ -20,7 +19,7 @@ const valuesOf = (stored: Stored): SalesNoteSeriesFormValues => ({ series: store
 const sameSeries = (stored: Stored, sent: SaveSalesNoteSeriesRequest) => stored.series === sent.series.trim().toUpperCase() && stored.nextNumber === Number(sent.nextNumber.trim());
 
 /** The «Nota de venta» card of Configuración → Facturación electrónica: its own form and its own Guardar, because it does not depend on the business data. */
-export function SalesNoteSeriesForm({ series: loaded }: Readonly<{ series: Stored }>) {
+export function SalesNoteSeriesForm({ series: loaded, onUnsavedChange }: Readonly<{ series: Stored; onUnsavedChange?: (unsaved: boolean) => void }>) {
   const { t } = useTranslation();
   const fetcher = useFetcher<SaveAnswer>();
   // The re-read of a save without answer asks this route alone, like the business form does.
@@ -42,7 +41,8 @@ export function SalesNoteSeriesForm({ series: loaded }: Readonly<{ series: Store
   const failed = (answer !== undefined && "error" in answer && answer.error === "save_failed") || (settled && !saved);
   const verifying = inDoubt && !settled;
   const busy = fetcher.state !== "idle" || verifying;
-  const blocker = useBlocker(isDirty && !busy);
+  const unsaved = isDirty && !busy;
+  useEffect(() => { onUnsavedChange?.(unsaved); return () => onUnsavedChange?.(false); }, [unsaved, onUnsavedChange]);
 
   // Each answer is acted on once, whatever re-renders follow it.
   const handled = useRef<unknown>(undefined);
@@ -94,14 +94,5 @@ export function SalesNoteSeriesForm({ series: loaded }: Readonly<{ series: Store
     {saved && <Alert variant="success" role="status" aria-live="polite"><AlertDescription>{t("invoicingSettings.salesNote.saved")}</AlertDescription></Alert>}
     {failed && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.salesNote.saveFailed")}</AlertDescription></Alert>}
     <Button type="submit" disabled={busy} className="self-start">{fetcher.state === "submitting" ? t("invoicingSettings.saving") : t("invoicingSettings.save")}</Button>
-    <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open && blocker.state === "blocked") blocker.reset(); }}>
-      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
-        <DialogHeader><DialogTitle>{t("invoicingSettings.leaveTitle")}</DialogTitle></DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{t("invoicingSettings.leaveConfirm")}</Button>
-          <Button onClick={() => blocker.state === "blocked" && blocker.reset()}>{t("invoicingSettings.leaveStay")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </form>;
 }

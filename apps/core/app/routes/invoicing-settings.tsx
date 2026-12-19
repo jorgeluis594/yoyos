@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { data, isRouteErrorResponse, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, isRouteErrorResponse, useBlocker, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
 import { Button } from "@core/app/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
@@ -95,9 +96,23 @@ export default function InvoicingSettings() {
   const [kept, setKept] = useState(loaded);
   if (loaded && loaded !== kept) setKept(loaded);
   const shown = loaded ?? kept;
+  // One guard for the page (a router supports one blocker): each card reports whether it holds typed data that is not saved.
+  const [profileUnsaved, setProfileUnsaved] = useState(false);
+  const [salesNoteUnsaved, setSalesNoteUnsaved] = useState(false);
+  const blocker = useBlocker(profileUnsaved || salesNoteUnsaved);
   return <PageContainer width="form" className="flex flex-col gap-6"><PageHeader><PageHeader.Heading>
     <PageHeader.Title>{t("invoicingSettings.title")}</PageHeader.Title><PageHeader.Description>{t("invoicingSettings.description")}</PageHeader.Description>
-  </PageHeader.Heading></PageHeader>{shown ? <><InvoicingSettingsForm profile={shown.profile} /><SalesNoteSeriesForm series={shown.salesNoteSeries} /></> : <LoadError />}</PageContainer>;
+  </PageHeader.Heading></PageHeader>{shown ? <><InvoicingSettingsForm profile={shown.profile} onUnsavedChange={setProfileUnsaved} /><SalesNoteSeriesForm series={shown.salesNoteSeries} onUnsavedChange={setSalesNoteUnsaved} /></> : <LoadError />}
+    <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open && blocker.state === "blocked") blocker.reset(); }}>
+      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+        <DialogHeader><DialogTitle>{t("invoicingSettings.leaveTitle")}</DialogTitle></DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{t("invoicingSettings.leaveConfirm")}</Button>
+          <Button onClick={() => blocker.state === "blocked" && blocker.reset()}>{t("invoicingSettings.leaveStay")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </PageContainer>;
 }
 
 export function ErrorBoundary() {
