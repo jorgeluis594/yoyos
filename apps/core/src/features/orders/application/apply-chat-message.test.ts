@@ -45,7 +45,7 @@ const variant = (n: number, name: string, attributes: Record<string, string>, am
 const poloM = variant(1, "Polo básico", { Talla: "M" });
 const poloL = variant(2, "Polo básico", { Talla: "L" });
 const cap = variant(3, "Gorra", {}, 25);
-const forReading = (productId: ProductId, name: string, variants: readonly CatalogItem[], sellable = true): ProductForReading => ({ productId, name, hidden: false, sellable,
+const forReading = (productId: ProductId, name: string, variants: readonly CatalogItem[], sellable = true): ProductForReading => ({ productId, name, hidden: false, sellable, tags: [],
   attributes: Object.entries(variants.reduce<Record<string, string[]>>((all, { variantAttributes }) => {
     for (const [attribute, value] of Object.entries(variantAttributes)) all[attribute] = [...new Set([...(all[attribute] ?? []), value])];
     return all;
@@ -158,7 +158,7 @@ function harness(options: Options = {}) {
     readImage: async () => called("readImage", ok({ bytes: new Uint8Array([1]), contentType: "image/jpeg" })),
     identifyProductsInImage: async () => called("identifyProductsInImage", ok(options.identification ?? visual(productCap))),
     loadReadingContext: async (loaded, loadedTarget, pendings) => called("loadReadingContext", ok(contextOf(loaded, loadedTarget, pendings))),
-    findMentionCandidates: async (mentions) => called("findMentionCandidates", ok({ mentions: mentions.map((words) => ({ productIds: [words.includes("gorra") ? productCap : productPolo], unavailableProductIds: [], matchCount: 1, wordsSearched: 2 })), durationMs: 4, timedOut: false })),
+    findMentionCandidates: async (mentions) => called("findMentionCandidates", ok({ mentions: mentions.map(({ words }) => ({ productIds: [words.includes("gorra") ? productCap : productPolo], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 4, timedOut: false })),
     findProductsForReading: async (ids) => called("findProductsForReading", ok(catalog.filter((product) => ids.includes(product.productId)))),
     catalogSearchReadiness: async () => called("catalogSearchReadiness", ok(options.readiness ?? "ready")),
     stages: options.noStages ? null : stagesOf(options.script ?? {}, stageLog, signals),

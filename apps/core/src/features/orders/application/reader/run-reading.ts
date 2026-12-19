@@ -1,7 +1,8 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
-import type { MentionCandidates } from "@core/src/features/products/application/find-mention-candidates";
+import type { MentionCandidates, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
+import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { ReadingContextData } from "@core/src/features/orders/application/reader/load-reading-context";
@@ -21,7 +22,7 @@ export type RunReadingError = (StageError | PersistenceError) & Readonly<{ recor
 export type RunReadingDependencies = Readonly<{
   stages: ReaderStages;
   /** One statement for every mention of the message; a timeout is a result, not an error. */
-  findMentionCandidates: (mentions: readonly string[]) => Promise<Result<MentionCandidates, PersistenceError>>;
+  findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
   findProductsForReading: (ids: readonly ProductId[]) => Promise<Result<readonly ProductForReading[], PersistenceError>>;
   candidatesPerMention: number;
   /** A signal that also aborts with `extra` and keeps the reading's budget and log ids (`withAbort`). */
@@ -135,7 +136,7 @@ type Searched = Readonly<{ mentions: readonly ProductMention[]; products: readon
 /** Searches the named mentions in one statement and loads the candidate products, then gives each mention the ids it may be resolved to. A values-only mention keeps the products its target fixed. */
 async function searchMentions(deps: RunReadingDependencies, mentions: readonly ProductMention[], input: ReadingInput, photoProductIds: readonly ProductId[]): Promise<Result<Searched, PersistenceError>> {
   const named = mentions.filter(({ valuesOnly, fixed }) => !valuesOnly && !fixed);
-  const found = named.length ? await deps.findMentionCandidates(named.map(({ words }) => words.text)) : null;
+  const found = named.length ? await deps.findMentionCandidates(named.map(({ words }) => ({ words: words.text, tagIds: [] }))) : null;
   if (found && !found.success) return found;
   const searched: MentionSearch[] = named.map(({ request }, index) => ({ request, productIds: found?.data.mentions[index]?.productIds ?? [], unavailableProductIds: found?.data.mentions[index]?.unavailableProductIds ?? [] }));
   const itemProductIds = input.items.flatMap(({ productId }) => (productId ? [productId] : []));
@@ -156,7 +157,7 @@ type Recorder = (stage: ReaderStage, result: Result<StageResult<unknown>, StageE
  * (a retry decided by the handler); the confirming chain never fails the message: it only leaves its actions without a second opinion.
  */
 export async function runReading(deps: RunReadingDependencies, context: ReadingContextData, photoProductIds: readonly ProductId[], signal: AbortSignal,
-  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>> }> = {}): Promise<Result<StartedReading, RunReadingError>> {
+  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>>; /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). No behavior reads it before the reader's tag stages. */ vocabulary?: TagVocabulary }> = {}): Promise<Result<StartedReading, RunReadingError>> {
   const { stages } = deps;
   const input: ReadingInput = { ...context.input, photo: context.input.current.kind === "image" ? { productId: photoProductIds[0] ?? null } : null };
   const records: StageRecord[] = [];

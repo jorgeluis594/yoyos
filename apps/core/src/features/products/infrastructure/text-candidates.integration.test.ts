@@ -7,6 +7,7 @@ import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
 import { coverageQuery, searchMentionsByCoverage, searchProductsByCoverage } from "@core/src/features/products/infrastructure/text-candidates";
+import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import { findMessageCandidates } from "@core/src/features/products/application/find-message-candidates";
 import { defaultTextMatchLimits, searchedWords } from "@core/src/features/products/domain/message-words";
 import { catalogNames, insertProductNames } from "@core/src/features/products/infrastructure/message-candidates-fixtures";
@@ -154,9 +155,9 @@ test("at most the configured sellable and not-sellable candidates leave the stat
   await dropCompany(company);
 });
 
-const mentionLimits = { ...limits, candidates: 5, pairBudget: defaultMentionPairBudget };
-const searchMentions = (companyId: string, mentions: readonly string[], overrides: Partial<typeof mentionLimits> = {}) => withTenantIsolation(companyId, async () => {
-  const result = await searchMentionsByCoverage(mentions, { ...mentionLimits, ...overrides });
+const mentionLimits = { ...limits, candidates: 5, pairBudget: defaultMentionPairBudget, tagWeight: 0.5 };
+const searchMentions = (companyId: string, mentions: readonly (string | MentionQuery)[], overrides: Partial<typeof mentionLimits> = {}) => withTenantIsolation(companyId, async () => {
+  const result = await searchMentionsByCoverage(mentions.map((mention) => typeof mention === "string" ? { words: mention, tagIds: [] } : mention), { ...mentionLimits, ...overrides });
   if (!result.success) throw new Error(result.error.message);
   return result.data;
 });

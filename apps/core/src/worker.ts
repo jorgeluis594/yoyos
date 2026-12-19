@@ -6,12 +6,15 @@ import { warnIfTaxSubmissionChecksUnconfigured } from "@core/src/features/invoic
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { warnIfSenderKeyMissing } from "@core/src/features/wallet-payments/infrastructure/sender-key";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import { catalogOrderTtlDays, deleteExpiredMessageTracesJob, orderedHandlerIds, registerScheduledJobs, scheduledJobs } from "@core/src/composition/scheduled-jobs";
 
 const retiredQueues = ["check-electronic-receipts", "send-electronic-receipt"] as const;
 const ttlDays = catalogOrderTtlDays();
 if (!ttlDays.success) throw new Error(ttlDays.error.message);
 warnIfSenderKeyMissing();
+// The reader and the tagging job read the taxonomy: a broken file stops the worker here, never a buyer's message. The web process never needs it.
+loadTaxonomy();
 const traceSettings = readMessageTraceSettings(process.env);
 const { provider } = workerEventBus();
 await provider.start();

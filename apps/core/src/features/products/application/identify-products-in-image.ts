@@ -2,6 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ImageReadError } from "@core/src/shared/images";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
+import type { ScreenshotReading } from "@core/src/features/products/domain/screenshot-reading";
+import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ReadQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import type { EmbedImage } from "@core/src/features/products/application/index-product-photos";
 import {
@@ -12,14 +14,26 @@ import {
 /** A sellable variant read from its QR code, with the product it belongs to. */
 export type IdentifiedItem = CatalogItem & Readonly<{ productId: ProductId }>;
 
+/** What the cascade is asked about one image. The caption, recent products and vocabulary are for the screenshot pipeline; until it replaces the visual step the cascade ignores them. */
+export type IdentifyInput = Readonly<{
+  image: ImageBytes;
+  caption: string | null;
+  /** Products another chat of the company added by photo in the last minutes; they never choose by themselves. */
+  recentProductIds: readonly ProductId[];
+  /** The store's tags, read once by orders and shared with the caption's reading. */
+  vocabulary: TagVocabulary;
+}>;
+
 // A visual hit names only the product: the variant is chosen later by the single variant authority (`resolveVariant`).
 export type ImageIdentification =
   | Readonly<{ kind: "found"; method: "qr"; items: readonly IdentifiedItem[]; unknownCodes: readonly VariantQrCode[] }>
   // `usage` is what the chooser's model call used; absent when the provider reports none. It is also reported on a miss or a non-product once the chooser ran.
-  | Readonly<{ kind: "found"; method: "visual"; productId: ProductId; confidence: MatchConfidence; candidates: number; usage?: ChooserUsage } & VisualDistances>
-  | Readonly<{ kind: "not_found"; reason: IdentificationMissReason; usage?: ChooserUsage } & Partial<VisualDistances>>
+  | Readonly<{ kind: "found"; method: "visual"; productId: ProductId; confidence: MatchConfidence; candidates: number; usage?: ChooserUsage; reading?: ScreenshotReading } & VisualDistances>
+  // The screenshot pipeline's doubt: two to four products the final choice could not tell apart.
+  | Readonly<{ kind: "between"; productIds: readonly [ProductId, ProductId, ...ProductId[]]; reading?: ScreenshotReading }>
+  | Readonly<{ kind: "not_found"; reason: IdentificationMissReason; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>
   // Non-product QR codes only, or a photo that does not show a product: no purchase intent.
-  | Readonly<{ kind: "not_product"; usage?: ChooserUsage } & Partial<VisualDistances>>;
+  | Readonly<{ kind: "not_product"; usage?: ChooserUsage; reading?: ScreenshotReading | null } & Partial<VisualDistances>>;
 
 // Cosine distances only for logs: measure hits vs non-product images before choosing a threshold.
 export type VisualDistances = Readonly<{ topDistance: number; chosenDistance?: number; chosenPhotoPosition?: number }>;
@@ -30,11 +44,13 @@ export type IdentificationMissReason =
   | "visual_search_disabled"
   | "no_indexed_products"
   | "no_visual_match"           // model answered none
-  | "low_confidence";
+  | "low_confidence"
+  | "several_products"          // the locator saw several products, or none standing out: hand off to the seller
+  | "invalid_answer";           // the locator's answer was invalid after its retry
 
 export type IdentifyProductsError = Readonly<{
   code: "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE" | "QR_READER_UNAVAILABLE"
-    | "EMBEDDER_UNAVAILABLE" | "INVALID_EMBEDDING" | "PRODUCT_MATCHER_UNAVAILABLE" | "INVALID_MATCHER_RESPONSE";
+    | "EMBEDDER_UNAVAILABLE" | "INVALID_EMBEDDING" | "PRODUCT_LOCATOR_UNAVAILABLE" | "PRODUCT_MATCHER_UNAVAILABLE" | "INVALID_MATCHER_RESPONSE";
   message: string;
 }>;
 
@@ -71,7 +87,8 @@ type Identified = Result<ImageIdentification, IdentifyProductsError>;
 const notFound = (reason: IdentificationMissReason, distances?: VisualDistances, usage?: ChooserUsage): Identified => ok({ kind: "not_found", reason, ...distances, ...usage && { usage } });
 
 /** Cascade: printed QR first; visual search only when the image carries no QR code at all. */
-export async function identifyProductsInImage(image: ImageBytes, deps: IdentifyProductsDependencies, signal?: AbortSignal): Promise<Identified> {
+export async function identifyProductsInImage(input: IdentifyInput, deps: IdentifyProductsDependencies, signal?: AbortSignal): Promise<Identified> {
+  const { image } = input;
   const decoded = await deps.readQrCodes(image);
   // Una imagen ilegible se omite: reintentar no cambia el resultado.
   if (!decoded.success) return decoded.error.code === "QR_READER_UNAVAILABLE" ? err({ code: decoded.error.code, message: decoded.error.message }) : notFound("unreadable_image");

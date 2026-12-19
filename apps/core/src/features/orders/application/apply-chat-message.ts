@@ -33,7 +33,7 @@ import { awaitShadow } from "@core/src/features/orders/application/reader/legacy
 import type { BuildMessageTrace, LegacyShadowReader } from "@core/src/features/orders/application/reader/trace-ports";
 import type { ShownProduct } from "@core/src/features/orders/application/reading-context";
 import type { ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
-import type { MentionCandidates } from "@core/src/features/products/application/find-mention-candidates";
+import type { MentionCandidates, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
@@ -131,7 +131,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   /** The reading input of section 5.1 step 2: three reads, outside the transaction. */
   loadReadingContext: (message: ReadingMessage, target: ChatOrderTarget, pendings: ChatPendings, photoMemory: LastIncomingPhoto | null) => Promise<Result<ReadingContextData, PersistenceError | InvalidStoredData>>;
   /** All the mentions of a message in one statement; a timeout is a result, not an error. */
-  findMentionCandidates: (mentions: readonly string[]) => Promise<Result<MentionCandidates, PersistenceError>>;
+  findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
   findProductsForReading: (productIds: readonly ProductId[]) => Promise<Result<readonly ProductForReading[], PersistenceError | InvalidStoredData>>;
   /** For the photo that matched nothing: silent while the catalog cannot recognize photos at all. */
   catalogSearchReadiness: () => Promise<Result<CatalogSearchReadiness, PersistenceError>>;
@@ -379,7 +379,8 @@ type IdentifiedProduct = ShownProduct;
 /** The products a photo shows, or why it shows none. A product shown by several QR labels counts once, with its first label. */
 function productsOf(identified: ImageIdentification): readonly IdentifiedProduct[] | "not_product" | "not_found" {
   if (identified.kind === "not_product") return "not_product";
-  if (identified.kind === "not_found") return "not_found";
+  // The cascade does not return `between` yet: the screenshot outcomes of the reader come with the photo path of orders.
+  if (identified.kind === "not_found" || identified.kind === "between") return "not_found";
   if (identified.method === "visual") {
     return [{ productId: identified.productId, preselectedVariantId: null, identification: { method: "visual", productId: identified.productId, confidence: identified.confidence } }];
   }
@@ -389,7 +390,7 @@ function productsOf(identified: ImageIdentification): readonly IdentifiedProduct
 }
 
 function photoTrace(identified: ImageIdentification, products: readonly IdentifiedProduct[] | "not_product" | "not_found", durationMs: number): TracePhoto {
-  const method = identified.kind === "found" || identified.kind === undefined ? identified.method : "none";
+  const method = identified.kind === "found" ? identified.method : "none";
   const only = Array.isArray(products) && products.length === 1 ? products[0]! : null;
   const result = products === "not_found" ? "not_found" : products === "not_product" ? "not_product" : Array.isArray(products) && products.length > 1 ? "several" : "matched";
   return { method: method === "qr" || method === "visual" ? method : "none", result, productId: only?.productId ?? null,

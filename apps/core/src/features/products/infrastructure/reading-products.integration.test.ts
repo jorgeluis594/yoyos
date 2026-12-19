@@ -8,7 +8,7 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
-const read = (ids: readonly ProductId[]) => findProductsForReading(ids, { readRows: readProductRowsForReading });
+const read = (ids: readonly ProductId[]) => findProductsForReading(ids, { readRows: readProductRowsForReading, labelOf: () => null });
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
