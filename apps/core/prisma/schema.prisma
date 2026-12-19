@@ -124,6 +124,7 @@ model Company {
   products Product[]
   productVariants ProductVariant[]
   productStocks ProductStock[]
+  warehouses Warehouse[]
   productOptions ProductOption[]
   productPhotos ProductPhoto[]
   productCategories ProductCategory[]
@@ -625,6 +626,17 @@ model ProductVariantOptionValue {
 
   @@id([companyId, variantId, optionId])
   @@index([companyId, optionId, valueId])
+}
+
+model Warehouse {
+  id        String   @id @db.Uuid
+  companyId String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id])
+  name      String   @db.VarChar(60)
+  isMain    Boolean
+  createdAt DateTime @default(now())
+
+  @@unique([companyId, id])
 }
 
 model ProductStock {

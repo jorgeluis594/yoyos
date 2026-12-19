@@ -4,6 +4,8 @@ import { ok } from "@shared/functional";
 import { prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
+import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
+import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
 export type SeedOption = Readonly<{ name: string; values: readonly string[] }>;
@@ -47,6 +49,12 @@ export type SeededProduct = Readonly<{
   optionIds: Readonly<Record<string, string>>;
   valueIds: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }>;
+
+/** Test helper: gives the current company its main warehouse, as the `create-main-warehouse` job does; running it twice changes nothing. Call it inside withTenantIsolation. */
+export async function seedMainWarehouse(): Promise<void> {
+  const inserted = await insertMainWarehouse({ id: newWarehouseId(), name: mainWarehouseName });
+  if (!inserted.success) throw new Error("Unable to seed the main warehouse");
+}
 
 function inferOptions(variants: readonly SeedVariant[]): SeedOption[] {
   const options = new Map<string, string[]>();
