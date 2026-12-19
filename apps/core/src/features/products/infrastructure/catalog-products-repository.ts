@@ -10,6 +10,7 @@ import type { StoredCatalogCard, StoredCatalogProduct } from "@core/src/features
 import { categoryLimits, type CategoryId } from "@core/src/features/products/domain/category";
 import { volumePriceRowSchema } from "@core/src/features/products/infrastructure/volume-price-row";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /** Counts code points like the domain parser and the database check, not UTF-16 units: a name with an emoji must still read. */
 const categoryNameSchema = z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength);
@@ -37,7 +38,7 @@ const offeredSql = (currency: string) => Prisma.sql`p.status = 'active' AND NOT 
   AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active')`;
 const offered = { status: "active", hidden: false, variants: { some: { status: "active" } } } as const;
 const include = {
-  variants: { where: { status: "active" }, include: { stock: true, volumePrices: { orderBy: { minQuantity: "asc" } } }, orderBy: { id: "asc" } },
+  variants: { where: { status: "active" }, include: { stocks: { where: { warehouse: { isMain: true } } }, volumePrices: { orderBy: { minQuantity: "asc" } } }, orderBy: { id: "asc" } },
   photos: { orderBy: { position: "asc" }, select: { imageId: true } },
 } as const;
 type Row = Prisma.ProductGetPayload<{ include: typeof include }>;
@@ -45,7 +46,7 @@ type Option = Prisma.ProductOptionGetPayload<{ include: { values: true } }>;
 
 function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], categories: unknown): StoredCatalogProduct | null {
   const parsed = storedSchema.safeParse({ ...row, categories, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
-    salePrice: variant.salePrice.toNumber(), stock: variant.stock && variant.stock.quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stock.quantity) : null,
+    salePrice: variant.salePrice.toNumber(), stock: variant.stocks[0] && variant.stocks[0].quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stocks[0].quantity) : null,
     photoId: variant.photoId, volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) });
   return parsed.success ? parsed.data : null;
 }
@@ -77,7 +78,7 @@ export const catalogProductRepository: CatalogProductRepository = {
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${limit + 1} OFFSET ${offset}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
         CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(s.quantity > 0) AS "inStock"
-          FROM "ProductVariant" v LEFT JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
+          FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY p."createdAt" DESC, p.id ASC`);
     } catch (cause) {
@@ -104,8 +105,8 @@ export const catalogProductRepository: CatalogProductRepository = {
           WHERE ca."companyId" = ${companyId}::uuid AND ca."categoryId" = s."categoryId" AND ${offeredSql(currency)}
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${perCategory}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
-        CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(st.quantity > 0) AS "inStock"
-          FROM "ProductVariant" v LEFT JOIN "ProductStock" st ON st."companyId" = v."companyId" AND st."variantId" = v.id
+        CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(s.quantity > 0) AS "inStock"
+          FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY s.ord, p."createdAt" DESC, p.id ASC`);
     } catch (cause) {

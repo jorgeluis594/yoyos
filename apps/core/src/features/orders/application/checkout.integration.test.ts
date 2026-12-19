@@ -7,7 +7,7 @@ import { orders } from "@core/src/features/orders/composition";
 import { findOrderForUpdate } from "@core/src/features/orders/infrastructure/order-repository";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { CustomerDocument, DocumentNumber } from "@core/src/features/customers/domain/customer";
@@ -22,7 +22,7 @@ async function company(name: string) {
   const variantId = randomUUID();
   const contactId = randomUUID();
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name, country: "PE", catalogSubdomain: `t3-${companyId.slice(0, 8)}` } });
+    await createTestCompany({ data: { id: companyId, name, country: "PE", catalogSubdomain: `t3-${companyId.slice(0, 8)}` } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     await seedProduct({ id: productId, name: "Polo", qrCode: productId, variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 0.1, qrCode: variantId, stock: 3n }] });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: `${contactId}@lid`, whatsappLid: `${contactId}-2@lid` } });
@@ -54,6 +54,7 @@ async function company(name: string) {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: sellerId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   }

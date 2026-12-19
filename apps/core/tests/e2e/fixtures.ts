@@ -21,6 +21,17 @@ export async function publishCatalog(companyId: string, subdomain = subdomainOf(
   return storeUrl(subdomain);
 }
 
+/** The `create-main-warehouse` job runs in the E2E worker some moments after registration: waits (about 100 ms apart, up to 10 s, initial values) until the company has its main warehouse. */
+export async function waitForMainWarehouse(companyId: string) {
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    const found = await withTenantIsolation(companyId, async () => await prisma.warehouse.findFirst({ where: { companyId, isMain: true }, select: { id: true } }));
+    if (found) return found.id;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Main warehouse of company ${companyId} was not created within 10 s`);
+}
+
 export async function prepareVerifiedCompany(page: Page, input: { email: string; name: string; companyName: string; country: "PE" | "US" }) {
   const password = "test-password-123";
   const signup = await page.request.post("/api/auth/sign-up/email", { data: { name: input.name, email: input.email, password } });
@@ -31,6 +42,7 @@ export async function prepareVerifiedCompany(page: Page, input: { email: string;
   const company = await page.request.post("/api/company", { data: { name: input.companyName, country: input.country } });
   const result = await company.json();
   if (!company.ok() || typeof result.companyId !== "string") throw new Error(`Company setup failed: ${company.status()}`);
+  await waitForMainWarehouse(result.companyId);
   return result.companyId as string;
 }
 

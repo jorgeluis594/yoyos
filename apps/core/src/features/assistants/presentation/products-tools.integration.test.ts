@@ -9,7 +9,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createAssistantMcpRoutes } from "@core/src/composition/assistant-server";
 import { toolModules } from "@core/src/composition/assistant-tools";
-import { deleteSeededProducts, seedProduct, type SeedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, type SeedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const suffix = randomUUID();
 const clientId = `products-client-${suffix}`;
@@ -61,7 +61,7 @@ async function call(store: Store, name: string, args: unknown = {}): Promise<Too
 
 async function createStore(store: Store, name: string, catalog: { published: boolean; linked: boolean }) {
   await withTenantIsolation(store.companyId, async () => {
-    await prisma.company.create({ data: { id: store.companyId, name, country: "PE", catalogPublished: catalog.published, catalogSubdomain: catalog.linked ? store.subdomain : null } });
+    await createTestCompany({ data: { id: store.companyId, name, country: "PE", catalogPublished: catalog.published, catalogSubdomain: catalog.linked ? store.subdomain : null } });
     await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId } });
     await prisma.assistantConnection.create({ data: {
       id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai",
@@ -121,7 +121,7 @@ afterAll(async () => {
       await prisma.assistantConnection.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { id: store.userId } });
-    await withTenantIsolation(store.companyId, async () => await prisma.company.deleteMany({ where: { id: store.companyId } }));
+    await withTenantIsolation(store.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: store.companyId } }); });
   }
   await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))));
   await systemPrisma.$disconnect();
@@ -225,7 +225,7 @@ describe("product tools through the MCP server", () => {
     const snapshot = (store: Store) => withTenantIsolation(store.companyId, async () => ({
       products: await prisma.product.findMany({ orderBy: { id: "asc" } }),
       variants: await prisma.productVariant.findMany({ orderBy: { id: "asc" } }),
-      stock: await prisma.productStock.findMany({ orderBy: { variantId: "asc" } }),
+      stock: await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } }),
     }));
     const stores = [rosa, luis];
     const before = await Promise.all(stores.map(snapshot));

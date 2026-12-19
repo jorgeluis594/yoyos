@@ -8,8 +8,8 @@ const offlineNotice = "No se pudo guardar. Revisa tu conexión e inténtalo otra
 async function cleanUp(email: string, companyId: string | undefined) {
   if (!companyId) return;
   await withTenantIsolation(companyId, async () => {
-    await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
-    await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+    await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+    await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
 }
 

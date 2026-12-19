@@ -4,7 +4,7 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import { listProducts as listWith, type ListInput } from "@core/src/features/products/application/list";
 import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const listProducts = (input: ListInput) => listWith(input, { repository: productRepository });
 
@@ -19,7 +19,7 @@ test("catalog searches distinct products and summarizes all variants within the 
     return id;
   };
   try {
-    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
     const ids = await withTenantIsolation(companyA, async () => [
       await add("Camisa", [{ sku: "MATCH-M", price: 20, stock: 2 }, { sku: "MATCH-L", price: 25, stock: 3 }, { sku: "OTHER", price: 30, stock: 4 }]),
       await add("Match equal", [{ price: 10, stock: 1 }, { price: 10, stock: 2 }]),
@@ -53,6 +53,7 @@ test("catalog searches distinct products and summarizes all variants within the 
   } finally {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id } });
     });
   }
@@ -68,7 +69,7 @@ test("catalog filters by total stock, sorts by name and keeps image references",
     return id;
   };
   try {
-    await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+    await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
     const imageId = randomUUID();
     const ids = await withTenantIsolation(company, async () => {
       await prisma.image.create({ data: { id: imageId, storageKey: `test/${imageId}.webp` } });
@@ -91,6 +92,7 @@ test("catalog filters by total stock, sorts by name and keeps image references",
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({ where: { companyId: company } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id: company } });
     });
   }
@@ -105,7 +107,7 @@ test("catalog sorts names case- and accent-insensitively for Spanish speakers wi
     return id;
   };
   try {
-    await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+    await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
     await withTenantIsolation(company, async () => {
       for (const name of ["Zapato", "ñandú", "Bolso", "zapato", "Árbol", "nube", "anillo", "Bolso"]) await add(name);
       const names = (input: ListInput) => listProducts(input).then((result) => result.success ? result.data.items.map((item) => item.name) : result);
@@ -122,6 +124,7 @@ test("catalog sorts names case- and accent-insensitively for Spanish speakers wi
   } finally {
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id: company } });
     });
   }
@@ -133,7 +136,7 @@ test("the category filter keeps search, total, names in assignment order and the
   const mine = randomUUID();
   const when = new Date("2026-01-01T00:00:00.000Z");
   try {
-    await withTenantIsolation(mine, async () => await prisma.company.create({ data: { id: mine, name: mine, country: "PE" } }));
+    await withTenantIsolation(mine, async () => await createTestCompany({ data: { id: mine, name: mine, country: "PE" } }));
     const casacas = newCategory("Casacas");
     const sale = newCategory("Liquidación");
     const ids = await withTenantIsolation(mine, async () => {
@@ -159,6 +162,7 @@ test("the category filter keeps search, total, names in assignment order and the
     await withTenantIsolation(mine, async () => {
       await deleteSeededProducts();
       await prisma.productCategory.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id: mine } });
     });
   }
@@ -167,7 +171,7 @@ test("the category filter keeps search, total, names in assignment order and the
 test("the list never returns a product of another company for a category id of that company", async () => {
   const [mine, other] = [randomUUID(), randomUUID()];
   try {
-    for (const id of [mine, other]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+    for (const id of [mine, other]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
     const foreign = newCategory("Ajena");
     const foreignProduct = await withTenantIsolation(other, async () => {
       await prisma.productCategory.create({ data: foreign });
@@ -187,6 +191,7 @@ test("the list never returns a product of another company for a category id of t
     for (const id of [mine, other]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
       await prisma.productCategory.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id } });
     });
   }

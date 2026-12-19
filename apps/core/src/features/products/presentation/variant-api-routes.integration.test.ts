@@ -8,7 +8,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { parseVariantAction } from "@core/src/features/products/presentation/variant-detail-model";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
-import { deleteSeededProducts, seedProduct, type SeededProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 const server = app.listen(0, "127.0.0.1");
@@ -49,7 +49,7 @@ async function seller() {
   const companyId = randomUUID();
   const email = `variants-api-${randomUUID()}@example.test`;
   const password = "test-password-123";
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "API Variants", country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: "API Variants", country: "PE" } }); });
   const headers = { origin, "content-type": "application/json" };
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
@@ -66,6 +66,7 @@ async function seller() {
       await prisma.order.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -183,7 +184,7 @@ test("DELETE variant removes it with its QR and drops a value left without varia
   expect(detail.product.options.map((option) => [option.name, option.values.map((value) => value.name)])).toEqual([["Talla", ["M"]], ["Color", ["Negro", "Azul"]]]);
   expect(detail.product.structureVersion).toBe(before.product.structureVersion + 1);
   expect(await withTenantIsolation(owner.companyId, async () => await prisma.productVariant.count({ where: { qrCode: qr } }))).toBe(0);
-  expect(await withTenantIsolation(owner.companyId, async () => await prisma.productStock.count({ where: { variantId: sNegro } }))).toBe(0);
+  expect(await withTenantIsolation(owner.companyId, async () => await prisma.warehouseStock.count({ where: { variantId: sNegro } }))).toBe(0);
   expect((await call(path(seeded.productId, sNegro), owner.cookie, "DELETE")).status).toBe(404);
 });
 
@@ -287,7 +288,7 @@ test("deleteVariant issues the same statement count on two and on one hundred va
   expect(many.statements.length).toBeLessThanOrEqual(25);
 });
 
-const stockOf = (owner: Seller, variantId: string) => withTenantIsolation(owner.companyId, async () => Number((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity));
+const stockOf = (owner: Seller, variantId: string) => withTenantIsolation(owner.companyId, async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity));
 
 test("PATCH with stock replaces the count and keeps the structure version", async () => {
   const owner = await seller();

@@ -60,12 +60,12 @@ test("buyer picks Rojo, sees its photo large and the cart line shows it", async 
         const id = user.companyId;
         await withTenantIsolation(id, async () => {
           await prisma.productPhoto.deleteMany({ where: { companyId: id } });
-          await prisma.productStock.deleteMany({ where: { companyId: id } });
+          await prisma.warehouseStock.deleteMany({ where: { companyId: id } });
           await prisma.productVariant.deleteMany({ where: { companyId: id } });
           await prisma.productOption.deleteMany({ where: { companyId: id } });
           await prisma.product.deleteMany({ where: { companyId: id } });
           await prisma.image.deleteMany({ where: { companyId: id } });
-          await prisma.company.delete({ where: { id } });
+          await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id } });
         });
       }
     }

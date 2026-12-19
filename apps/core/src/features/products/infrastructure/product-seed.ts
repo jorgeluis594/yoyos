@@ -4,6 +4,8 @@ import { ok } from "@shared/functional";
 import { prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
+import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
+import { findMainWarehouseId, insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
 export type SeedOption = Readonly<{ name: string; values: readonly string[] }>;
@@ -47,6 +49,28 @@ export type SeededProduct = Readonly<{
   optionIds: Readonly<Record<string, string>>;
   valueIds: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }>;
+
+/** Test helper: gives the current company its main warehouse, as the `create-main-warehouse` job does; running it twice changes nothing. Call it inside withTenantIsolation. */
+export async function seedMainWarehouse(): Promise<void> {
+  const inserted = await insertMainWarehouse({ id: newWarehouseId(), name: mainWarehouseName });
+  if (!inserted.success) throw new Error("Unable to seed the main warehouse");
+}
+
+/** Test helper: sets a variant's quantity in the current company's main warehouse (creating the warehouse and the row when missing). Call it inside withTenantIsolation. */
+export async function setTestStock(variantId: string, quantity: number): Promise<void> {
+  await seedMainWarehouse();
+  const warehouseId = await findMainWarehouseId("write_stock");
+  if (!warehouseId) throw new Error("The main warehouse is missing");
+  await prisma.warehouseStock.upsert({ where: { warehouseId_variantId: { warehouseId, variantId } },
+    create: { warehouseId, variantId, quantity: BigInt(quantity) }, update: { quantity: BigInt(quantity) } });
+}
+
+/** Test helper: creates the company and its main warehouse, as registration and the `create-main-warehouse` job do. Call it inside withTenantIsolation of that company. */
+export async function createTestCompany(args: Parameters<typeof prisma.company.create>[0]) {
+  const company = await prisma.company.create(args);
+  await seedMainWarehouse();
+  return company;
+}
 
 function inferOptions(variants: readonly SeedVariant[]): SeedOption[] {
   const options = new Map<string, string[]>();
@@ -102,7 +126,10 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
         photoId: variant.photoId ?? null, qrCode: variant.qrCode ?? randomUUID(), status: variant.status ?? "active" };
     });
     await prisma.productVariant.createMany({ data: rows });
-    await prisma.productStock.createMany({ data: variants.map((variant, index) => ({ variantId: variantIds[index], quantity: BigInt(variant.stock ?? 0) })) });
+    await seedMainWarehouse();
+    const warehouseId = await findMainWarehouseId("create_product");
+    if (!warehouseId) throw new Error("The main warehouse is missing");
+    await prisma.warehouseStock.createMany({ data: variants.map((variant, index) => ({ warehouseId, variantId: variantIds[index], quantity: BigInt(variant.stock ?? 0) })) });
     if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     const tiers = variants.flatMap((variant, index) => (variant.volumePrices ?? []).map((tier) => ({
       productId, variantId: variantIds[index], minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice) })));
@@ -115,7 +142,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
 
 /** Removes every product of the current tenant with its stock, options and values. Orders that reference variants must be removed first. */
 export async function deleteSeededProducts(): Promise<void> {
-  await prisma.productStock.deleteMany({});
+  await prisma.warehouseStock.deleteMany({});
   await prisma.productVariantVolumePrice.deleteMany({});
   await prisma.productVariant.deleteMany({});
   await prisma.productOption.deleteMany({});

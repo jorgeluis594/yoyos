@@ -30,7 +30,7 @@ import { applyChatMessage, sendChatMessageNotice } from "@core/src/composition/e
 import { createSendChatMessageNoticeHandler } from "@core/src/features/notifications/composition";
 import type { PushDevice } from "@core/src/features/notifications/domain/push-device";
 import { applyChatMessageHandler, orders } from "@core/src/features/orders/composition";
-import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 async function fixture() {
   const companyId = randomUUID();
@@ -40,7 +40,7 @@ async function fixture() {
   const productId = randomUUID();
   const variantId = randomUUID();
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Handler orders", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Handler orders", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     await seedProduct({ id: productId, name: "Shirt", qrCode: productId, variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 10, qrCode: variantId }] });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "222@lid" } });
@@ -68,9 +68,10 @@ async function fixture() {
   }
   return { companyId, chatId, sellerId, variantId, photo, otherChat, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      for (const table of ["chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "productStock", "productVariant", "productOption", "product", "image"] as const)
+      for (const table of ["chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

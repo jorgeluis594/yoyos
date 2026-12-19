@@ -8,7 +8,7 @@ import type { LinkImportOutcome } from "@core/src/features/assistants/applicatio
 import { editProductByAssistant, type EditProductInput } from "@core/src/features/assistants/application/edit-product-by-assistant";
 import { recordWrite } from "@core/src/composition/assistant-write-transaction";
 import { editProductDependencies } from "@core/src/composition/assistant-edit-product-capabilities";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const published = vi.hoisted(() => vi.fn(async () => ({ success: true as const, data: undefined })));
 vi.mock("@core/src/features/products/composition", async (importOriginal) => ({ ...(await importOriginal<typeof import("@core/src/features/products/composition")>()), publishProductPhotosAdded: published }));
@@ -41,7 +41,7 @@ const photoIds = (productId: string) => withTenantIsolation(companyId, async () 
 beforeAll(async () => {
   await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test` } });
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Tienda", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Tienda", country: "PE" } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId, returnKind: "this_device", scopes: ["products:write"], authorizedAt: new Date() } });
   });
 });
@@ -53,6 +53,7 @@ afterAll(async () => {
     await prisma.productPhoto.deleteMany({});
     await prisma.image.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.user.deleteMany({ where: { id: userId } });
@@ -115,7 +116,7 @@ test("records the previous price of each changed variant and the new price and k
     { field: "name", before: "Camisa", after: "Camisa lino" },
     { field: "sale_price", before: ["S: PEN 50.00", "M: PEN 55.00"], after: "PEN 64.90" },
   ]));
-  const stock = await withTenantIsolation(companyId, async () => await prisma.productStock.findMany({ where: { variant: { productId: seeded.productId } }, orderBy: { quantity: "asc" } }));
+  const stock = await withTenantIsolation(companyId, async () => await prisma.warehouseStock.findMany({ where: { variant: { productId: seeded.productId } }, orderBy: { quantity: "asc" } }));
   expect(stock.map((row) => Number(row.quantity))).toEqual([2, 4]);
 });
 
@@ -131,10 +132,10 @@ test("answers another store's product exactly as an unknown one", async () => {
   const other = randomUUID();
   const unknown = await edit(randomUUID(), { name: "x" });
   const foreign = await withTenantIsolation(other, async () => {
-    await prisma.company.create({ data: { id: other, name: "Otra", country: "PE" } });
+    await createTestCompany({ data: { id: other, name: "Otra", country: "PE" } });
     return editProductByAssistant({ productId: seeded.productId, name: "x" }, { ...access, companyId: other as CompanyId }, editProductDependencies(() => other, { importLinks }));
   });
-  await withTenantIsolation(other, async () => await prisma.company.deleteMany({ where: { id: other } }));
+  await withTenantIsolation(other, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: other } }); });
   expect(unknown).toEqual(foreign);
   expect(!unknown.success && unknown.error.code).toBe("PRODUCT_NOT_FOUND");
 });

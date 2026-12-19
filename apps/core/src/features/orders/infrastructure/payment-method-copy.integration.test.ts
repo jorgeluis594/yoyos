@@ -10,7 +10,7 @@ import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@co
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { findOrderAggregate, savePayment, updatePayment } from "@core/src/features/orders/infrastructure/order-repository";
 import { salesFiguresStatement } from "@core/src/features/orders/infrastructure/sales-summary-repository";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { removeStores, seedStore } from "@core/tests/support/sales-load-fixture";
 
 async function fixture() {
@@ -18,7 +18,7 @@ async function fixture() {
   const sellerId = randomUUID();
   const variantId = randomUUID();
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Copy test", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Copy test", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     await seedProduct({ id: randomUUID(), name: "Sample", qrCode: randomUUID(), variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 0.1, qrCode: variantId, stock: 3n }] });
   });
@@ -31,6 +31,7 @@ async function fixture() {
       await prisma.image.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: sellerId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

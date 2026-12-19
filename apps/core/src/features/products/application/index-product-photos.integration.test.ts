@@ -29,7 +29,7 @@ import { findNearestProductImages, listProductsMissingEmbedding } from "@core/sr
 import { productEditing, productSaveDependencies } from "@core/src/features/products/product-editing";
 import { saveProduct } from "@core/src/features/products/application/save-product";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
-import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 test("a product created with two photos is indexed by the worker for both photos and retried while the embedder is down", async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
@@ -64,7 +64,7 @@ test("a product created with two photos is indexed by the worker for both photos
     global.__yoyosEvents = { provider: producer, publishEvent: createPublishEvent(producer) };
     const [front, stand, back] = [randomUUID() as ImageId, randomUUID() as ImageId, randomUUID() as ImageId];
     await withTenantIsolation(companyId, async () => {
-      await prisma.company.create({ data: { id: companyId, name: "Indexing", country: "PE" } });
+      await createTestCompany({ data: { id: companyId, name: "Indexing", country: "PE" } });
       for (const id of [front, stand, back]) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
     });
     // The first photo's embedding fails while the embedder is down; the photo after it is still tried.
@@ -108,6 +108,7 @@ test("a product created with two photos is indexed by the worker for both photos
     await withTenantIsolation(companyId, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id: companyId } });
     });
   }

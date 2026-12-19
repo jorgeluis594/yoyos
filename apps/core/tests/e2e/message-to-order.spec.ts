@@ -59,14 +59,14 @@ afterEach(async () => {
       await prisma.orderBuyer.deleteMany({ where: { companyId } });
       await prisma.contact.deleteMany({ where: { companyId } });
       await prisma.customer.deleteMany({ where: { companyId } });
-      await prisma.productStock.deleteMany({ where: { companyId } });
+      await prisma.warehouseStock.deleteMany({ where: { companyId } });
       await prisma.productVariant.deleteMany({ where: { companyId } });
       await prisma.productOption.deleteMany({ where: { companyId } });
       await prisma.product.deleteMany({ where: { companyId } });
       await prisma.image.deleteMany({ where: { companyId } });
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (companyId) await withTenantIsolation(companyId, async () => await prisma.company.delete({ where: { id: companyId } }));
+    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
   }
 });
 

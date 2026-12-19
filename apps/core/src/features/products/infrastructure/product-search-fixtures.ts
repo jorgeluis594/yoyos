@@ -3,6 +3,8 @@ import { ok } from "@shared/functional";
 import { prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
+import { seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
+import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /** Performance seed of the assistant product search (technical design, section 7.3). Call inside withTenantIsolation. */
 export type SearchStoreShape = Readonly<{
@@ -66,11 +68,14 @@ const seedChunkTimeoutMs = 120_000;
 
 async function insertRows(rows: Rows) {
   const result = await withinTransaction(async () => {
+    await seedMainWarehouse();
+    const warehouseId = await findMainWarehouseId("create_product");
+    if (!warehouseId) throw new Error("The main warehouse is missing");
     await prisma.product.createMany({ data: rows.products as never });
     await prisma.productOption.createMany({ data: rows.options as never });
     await prisma.productOptionValue.createMany({ data: rows.values as never });
     await prisma.productVariant.createMany({ data: rows.variants as never });
-    await prisma.productStock.createMany({ data: rows.stocks as never });
+    await prisma.warehouseStock.createMany({ data: rows.stocks.map((stock) => ({ ...stock, warehouseId })) as never });
     await prisma.productVariantOptionValue.createMany({ data: rows.links as never });
     return ok(null);
   }, { timeout: seedChunkTimeoutMs });

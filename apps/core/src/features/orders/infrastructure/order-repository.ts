@@ -1110,11 +1110,13 @@ const undeductedDueAndFit = Prisma.sql`NOT o."stockDeducted" AND NOT o.cancelled
     OR EXISTS (SELECT 1 FROM "Payment" p WHERE p."companyId" = o."companyId" AND p."orderId" = o.id
        AND p.status = 'confirmed' AND p."deductStockIfPartial")
   )
-  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN "ProductStock" s ON s."variantId" = i."variantId"
+  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN ("WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId" AND w."isMain")
+         ON s."variantId" = i."variantId" AND s."companyId" = i."companyId"
        WHERE i."companyId" = o."companyId" AND i."orderId" = o.id AND coalesce(s.quantity, 0) < i.quantity)`;
 const pendingDueAndFit = Prisma.sql`o."stockDeducted" AND NOT o.cancelled AND o."deliveryStatus" = 'pending'
   AND EXISTS (SELECT 1 FROM "OrderItem" u WHERE u."companyId" = o."companyId" AND u."orderId" = o.id AND u."stockDeductedQuantity" < u.quantity)
-  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN "ProductStock" s ON s."variantId" = i."variantId"
+  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN ("WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId" AND w."isMain")
+         ON s."variantId" = i."variantId" AND s."companyId" = i."companyId"
        WHERE i."companyId" = o."companyId" AND i."orderId" = o.id AND i."stockDeductedQuantity" < i.quantity
          AND coalesce(s.quantity, 0) < i.quantity - i."stockDeductedQuantity")`;
 /** Oldest first; the branches are unioned instead of OR-ed so the first keeps its partial index. `filter` is a condition on `o`. */

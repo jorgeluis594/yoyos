@@ -70,11 +70,11 @@ test("mobile prepares only the core-generated variant QR and rejects foreign or 
       await systemPrisma.user.deleteMany({ where: { email } });
       if (!user?.companyId) continue;
       await withTenantIsolation(user.companyId, async () => {
-        await prisma.productStock.deleteMany({ where: { companyId: user.companyId! } });
+        await prisma.warehouseStock.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.productVariant.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.productOption.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.product.deleteMany({ where: { companyId: user.companyId! } });
-        await prisma.company.delete({ where: { id: user.companyId! } });
+        await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
       });
     }
   }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { productApiErrorSchema, productDetailResponseSchema } from "@shared/contracts/products";
+import { createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 // The images module reads R2_* at import time, so the URL base is set before the app is imported.
 process.env.R2_ENDPOINT ??= "http://127.0.0.1:9";
@@ -34,7 +35,7 @@ async function seller() {
   const companyId = randomUUID();
   const email = `product-photos-${randomUUID()}@example.test`;
   const password = "test-password-123";
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Photos", country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: "Photos", country: "PE" } }); });
   const headers = { origin, "content-type": "application/json" };
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
@@ -48,6 +49,7 @@ async function seller() {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: userId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

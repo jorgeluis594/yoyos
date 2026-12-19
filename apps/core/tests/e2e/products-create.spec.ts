@@ -158,12 +158,12 @@ test("create products from the private form, validate input, and reload detail",
       const user = await systemPrisma.user.findUnique({ where: { email: accountEmail }, select: { companyId: true } });
       await systemPrisma.user.deleteMany({ where: { email: accountEmail } });
       if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
-        await prisma.productStock.deleteMany({ where: { companyId: user.companyId! } });
+        await prisma.warehouseStock.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.productVariant.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.productOption.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.product.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.image.deleteMany({ where: { companyId: user.companyId! } });
-        await prisma.company.delete({ where: { id: user.companyId! } });
+        await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
       });
     }
   }

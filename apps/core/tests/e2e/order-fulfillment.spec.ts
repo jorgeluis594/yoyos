@@ -62,7 +62,7 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
         await page.reload();
       }
       const before = await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json();
-      const stockBefore = await withTenantIsolation(tenantId, async () => await prisma.productStock.findUniqueOrThrow({ where: { variantId } }));
+      const stockBefore = await withTenantIsolation(tenantId, async () => await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } }));
       if (mode === "shipment") {
         await page.getByRole("button", { name: "Marcar enviado", exact: true }).click();
         await browserExpect(page.getByRole("status").filter({ hasText: "Pedido marcado como enviado." })).toBeVisible();
@@ -97,7 +97,7 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
         expect(await blocked.json()).toMatchObject({ code: "INVALID_TRANSITION" });
       }
       expect(await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).toEqual(after);
-      const stockAfter = await withTenantIsolation(tenantId, async () => await prisma.productStock.findUniqueOrThrow({ where: { variantId } }));
+      const stockAfter = await withTenantIsolation(tenantId, async () => await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } }));
       expect(stockAfter.quantity).toBe(stockBefore.quantity);
       await page.setViewportSize({ width: 1280, height: 900 });
       await goToSales(page);
@@ -106,10 +106,10 @@ test("seller ships or delivers directly, refreshes details and list, and preserv
   } finally {
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -138,13 +138,13 @@ test("seller ships and delivers an order with a partial payment and it keeps a b
     await browserExpect(deliveryCard.getByRole("button")).toHaveCount(0);
     const after = await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json();
     expect(after).toMatchObject({ status: "active", paymentStatus: "pending", deliveryStatus: "delivered", stockDeducted: true, deliveredAt: expect.any(String), completedAt: null });
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(3n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(3n);
   } finally {
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -186,7 +186,7 @@ test("mobile fulfillment refreshes details and history through the real API", as
       await browserExpect(primary).toBeEnabled();
       const before = await (await page.request.get(`${coreOrigin}/api/orders/${orderId}/aggregate`)).json();
       expect(before.payments).toHaveLength(1);
-      const stockBefore = await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity);
+      const stockBefore = await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity);
       if (shipFirst) {
         await page.getByRole("button", { name: "Marcar como enviado", exact: true }).click();
         await browserExpect(page.getByText("Pedido marcado como enviado.", { exact: true })).toBeVisible();
@@ -208,7 +208,7 @@ test("mobile fulfillment refreshes details and history through the real API", as
       expect(after).toMatchObject({ status: "completed", deliveryStatus: "delivered", stockDeducted: true });
       await browserExpect(page.getByRole("button", { name: "Marcar como enviado", exact: true })).toHaveCount(0);
       await browserExpect(page.getByRole("button", { name: "Marcar como entregado", exact: true })).toHaveCount(0);
-      expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(stockBefore);
+      expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(stockBefore);
       if (shipFirst) await page.getByRole("button", { name: "Volver a pedidos", exact: true }).click();
       else await page.goto(`${mobile.origin}/orders`);
       const row = page.getByRole("button").filter({ hasText: `#${before.number} ·` });
@@ -218,9 +218,9 @@ test("mobile fulfillment refreshes details and history through the real API", as
     await mobile.close();
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 }, 180000);

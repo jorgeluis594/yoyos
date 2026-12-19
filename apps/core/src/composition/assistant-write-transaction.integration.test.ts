@@ -7,7 +7,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import type { AssistantConnectionId, OAuthClientId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { WriteAuditEntry } from "@core/src/features/assistants/domain/write-audit";
 import { assistantWriteTransaction, lockCreate, recordWrite } from "@core/src/composition/assistant-write-transaction";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const suffix = randomUUID();
 const userId = `write-tx-user-${suffix}` as UserId;
@@ -27,7 +27,7 @@ const auditCount = () => withTenantIsolation(companyId, async () => await prisma
 beforeAll(async () => {
   await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test` } });
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Tienda", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Tienda", country: "PE" } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId: `tx-${suffix}`, returnKind: "this_device", scopes: ["orders:read"], authorizedAt: at } });
     await seedProduct({ id: productId, name: "Polo", variants: [{ salePrice: 10 }] });
   });
@@ -37,6 +37,7 @@ afterAll(async () => {
   await withTenantIsolation(companyId, async () => {
     await deleteSeededProducts();
     await prisma.assistantConnection.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.user.deleteMany({ where: { id: userId } });

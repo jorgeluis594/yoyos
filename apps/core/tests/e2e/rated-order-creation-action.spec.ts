@@ -40,7 +40,7 @@ test("web creation rejects a stale rate atomically and retries the same order wi
     await withTenantIsolation(tenantId, async () => {
       expect(await prisma.order.count()).toBe(0);
       expect(await prisma.payment.count()).toBe(0);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity).toBe(3n);
     });
     const fresh = await page.request.post("/api/quotations", { data: { destination: { country: "PE", districtCode: "040110" } } });
     const freshRate = (await fresh.json()).rates[0];
@@ -55,15 +55,15 @@ test("web creation rejects a stale rate atomically and retries the same order wi
     await withTenantIsolation(tenantId, async () => {
       expect(await prisma.order.count()).toBe(1);
       expect(await prisma.payment.count()).toBe(1);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity).toBe(2n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity).toBe(2n);
     });
   } finally {
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

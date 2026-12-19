@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { readPhotoSources } from "@core/src/features/products/infrastructure/photo-sources";
 
 const company = randomUUID();
@@ -10,14 +10,15 @@ afterAll(async () => {
   for (const id of [company, other]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
   await systemPrisma.$disconnect();
 });
 
 test("readPhotoSources returns each photo with its storage key and source link in one statement", async () => {
-  await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: "Tienda", country: "PE" } }));
-  await withTenantIsolation(other, async () => await prisma.company.create({ data: { id: other, name: "Otra", country: "PE" } }));
+  await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: "Tienda", country: "PE" } }));
+  await withTenantIsolation(other, async () => await createTestCompany({ data: { id: other, name: "Otra", country: "PE" } }));
   const imported = randomUUID();
   const uploaded = randomUUID();
   const first = randomUUID();

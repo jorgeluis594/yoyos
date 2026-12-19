@@ -45,6 +45,8 @@ export function attachLinkQrSocket(server: Server, hub: LinkQrHub) {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
   server.on("upgrade", (request, socket, head) => {
     if (new URL(request.url ?? "/", "http://local").pathname !== linkQrSocketPath) return;
+    // Node stops handling errors of an upgraded socket: a browser that resets it while the session is being resolved would otherwise crash the process.
+    socket.on("error", (cause) => log.warn({ event: "link_qr_socket_reset", err: cause }, "link_qr_socket_reset"));
     if (!isSameOrigin(request)) return reject(socket, 403, "Forbidden");
     void companyOf(request).then((companyId) => {
       if (companyId === null) return reject(socket, 401, "Unauthorized");

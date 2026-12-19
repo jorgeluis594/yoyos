@@ -17,7 +17,7 @@ async function fixture(page: Page) {
     return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
   });
   return { companyId, variantId,
-    stock: () => withTenantIsolation(companyId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity),
+    stock: () => withTenantIsolation(companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity),
     async create(paid = 0) {
       const id = crypto.randomUUID();
       expect((await page.request.post("/api/orders/pending", { data: { id, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
@@ -31,8 +31,8 @@ async function fixture(page: Page) {
       finally { await pool.end(); }
       await withTenantIsolation(companyId, async () => {
         await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-        await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
-        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+        await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
       });
     },
   };

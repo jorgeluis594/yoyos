@@ -1,6 +1,7 @@
 import { isCountry, type Country } from "@shared/country";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import type { CompanyId } from "@shared/identity";
 
 export type CreateCompanyInput = Readonly<{ userId: string; name: string; country: Country }>;
 export type CreateCompanyOutcome = Readonly<{ companyId: string; created: boolean }>;
@@ -21,9 +22,14 @@ export type CompanyRegistrationRepository = Readonly<{
   >>;
 }>;
 
+export type CreateCompanyDependencies = CompanyRegistrationRepository & Readonly<{
+  /** After commit; a failure is logged by composition and never fails the creation. */
+  publishCompanyCreated: (companyId: CompanyId) => Promise<Result<unknown, Readonly<{ code: string; message: string }>>>;
+}>;
+
 export async function createCompanyForUser(
   input: CreateCompanyInput,
-  repository: CompanyRegistrationRepository,
+  repository: CreateCompanyDependencies,
 ): Promise<Result<CreateCompanyOutcome, CreateCompanyError>> {
   const name = input.name.trim();
   if (name.length < 1 || name.length > 120 || !isCountry(input.country)) {
@@ -37,7 +43,10 @@ export async function createCompanyForUser(
 
   const created = await repository.createAndLink({ ...input, name });
   if (!created.success) return created;
-  if (created.data.status === "created") return ok({ companyId: created.data.companyId, created: true });
+  if (created.data.status === "created") {
+    await repository.publishCompanyCreated(created.data.companyId as CompanyId);
+    return ok({ companyId: created.data.companyId, created: true });
+  }
 
   const winner = await repository.findLink(input.userId);
   if (!winner.success) return winner;

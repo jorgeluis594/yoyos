@@ -66,8 +66,9 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
     SELECT v.id, ${c}::uuid, md5(${c} || 'p' || v.product)::uuid, lower(v.value_id::text), 'SKU-' || v.product || '-' || v.k, 10 + (v.idx % 40), md5(${c} || 'vq' || v.idx), 'active' FROM fixture_variants v`);
   await admin.query(`INSERT INTO "ProductVariantOptionValue" ("companyId", "productId", "variantId", "optionId", "valueId")
     SELECT ${c}::uuid, md5(${c} || 'p' || v.product)::uuid, v.id, md5(${c} || 'o' || v.product)::uuid, v.value_id FROM fixture_variants v`);
-  await admin.query(`INSERT INTO "ProductStock" ("variantId", "companyId", quantity)
-    SELECT v.id, ${c}::uuid, CASE WHEN v.product <= ${stale} THEN 1000 WHEN v.product = ${wideProduct} THEN 900 ELSE abs(hashint4(v.idx)::bigint) % 60 END FROM fixture_variants v`);
+  await admin.query(`INSERT INTO "Warehouse" (id, "companyId", name, "isMain") VALUES (md5(${c} || 'w')::uuid, ${c}::uuid, 'Principal', true)`);
+  await admin.query(`INSERT INTO "WarehouseStock" ("warehouseId", "variantId", "companyId", quantity)
+    SELECT md5(${c} || 'w')::uuid, v.id, ${c}::uuid, CASE WHEN v.product <= ${stale} THEN 1000 WHEN v.product = ${wideProduct} THEN 900 ELSE abs(hashint4(v.idx)::bigint) % 60 END FROM fixture_variants v`);
 
   if (orders > 0) {
     const pool = (await admin.query<{ count: number }>(`SELECT count(*)::int AS count FROM fixture_variants WHERE idx > ${staleVariants}`)).rows[0]!.count;
@@ -134,7 +135,7 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
 export async function removeStores(admin: pg.Client, companyIds: readonly string[]): Promise<void> {
   if (companyIds.length === 0) return;
   const ids = companyIds.map((id) => { if (!uuidPattern.test(id)) throw new Error("Invalid company id"); return `'${id}'`; }).join(", ");
-  for (const table of ["Payment", "OrderItem", "Order", "ProductVariantOptionValue", "ProductStock", "ProductVariant", "ProductOptionValue", "ProductOption", "Product", "user", "Company"]) {
+  for (const table of ["Payment", "OrderItem", "Order", "ProductVariantOptionValue", "WarehouseStock", "ProductVariant", "ProductOptionValue", "ProductOption", "Product", "Warehouse", "user", "Company"]) {
     await admin.query(`DELETE FROM "${table}" WHERE ${table === "Company" ? "id" : '"companyId"'} IN (${ids})`);
   }
 }
@@ -152,7 +153,7 @@ export type SalesLoadFixture = Readonly<{
   companyIds: readonly string[];
 }>;
 
-const vacuumTables = ["Company", "user", "Product", "ProductOption", "ProductOptionValue", "ProductVariant", "ProductVariantOptionValue", "ProductStock", "Order", "OrderItem", "Payment"];
+const vacuumTables = ["Company", "user", "Product", "ProductOption", "ProductOptionValue", "ProductVariant", "ProductVariantOptionValue", "WarehouseStock", "Order", "OrderItem", "Payment"];
 
 /**
  * The history fixture of the technical design: the store at the expected maximum volume over four years (and the stale shapes of the unsold page),
