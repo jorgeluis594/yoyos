@@ -1,3 +1,4 @@
+import { ViewMovementsLink } from "@core/src/features/products/presentation/stock-movements-link";
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -133,7 +134,7 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
       {field("salePrice", `${t("productEditor.salePrice")} (${currency}) *`,
         <VolumePricesField tiers={row.volumePrices} salePrice={salePrice} currency={currency} subtitle={label} review={mark && salePrice !== null ? tiersAtOrAbove(salePrice, row.volumePrices) : undefined} onChange={(volumePrices) => set({ volumePrices })} />)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
-      {field("stock", t("productEditor.stock"))}
+      {field("stock", t("productEditor.stock"), row.id !== null ? <ViewMovementsLink variantId={row.id} /> : undefined)}
       <PanelField id="panel-sku" label={t("productEditor.sku")} error={skuError}>
         <Input id="panel-sku" value={sku} maxLength={100} disabled={disabled} aria-invalid={Boolean(skuError) || undefined} aria-describedby={skuError ? "panel-sku-error" : undefined} onChange={(event) => { setSku(event.target.value); set({ sku: event.target.value.trim() === "" ? null : event.target.value }); }} />
       </PanelField>
