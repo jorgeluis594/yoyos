@@ -41,7 +41,7 @@ export function appendPage(loaded: readonly StockMovement[], next: readonly Stoc
   return [...loaded, ...next.filter((movement) => !seen.has(movement.id))];
 }
 
-export function variantChoices(products: StockVariantSearchResponse["products"]): readonly VariantChoice[] {
+export function variantChoices(products: readonly SearchedProduct[]): readonly VariantChoice[] {
   return products.flatMap((product) => product.variants.map((variant) => ({
     variantId: variant.id, productId: product.id, productName: product.name, optionValues: variant.optionValues, stock: variant.stock, status: variant.status, hidden: product.hidden,
   })));

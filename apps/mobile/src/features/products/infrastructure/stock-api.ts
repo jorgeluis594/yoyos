@@ -1,6 +1,6 @@
 import * as Network from "expo-network";
 import {
-  stockAdjustmentRequestSchema, stockAdjustmentResponseSchema, stockApiErrorSchema, stockMovementListResponseSchema, stockVariantSearchResponseSchema,
+  stockAdjustmentResponseSchema, stockApiErrorSchema, stockMovementListResponseSchema, stockVariantSearchResponseSchema,
   type StockAdjustmentRequest,
 } from "@shared/contracts/stock";
 import { err, ok } from "@shared/functional";
