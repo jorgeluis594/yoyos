@@ -29,13 +29,14 @@ type Options = Readonly<{ decoded?: readonly string[]; qrError?: "UNREADABLE_IMA
 function harness(options: Options = {}) {
   const calls: string[] = [];
   const asked: { products: ProductId[]; signal?: AbortSignal; embedded?: ImageBytes; crop?: ImageBytes; brightened?: ImageBytes | null; whole?: ImageBytes; caption?: string | null;
-    located?: unknown; mentioned?: unknown; photosOf?: readonly ProductId[]; read: ImageId[] } = { products: [], read: [] };
+    located?: unknown; cropped?: ImageBytes; mentioned?: unknown; photosOf?: readonly ProductId[]; read: ImageId[] } = { products: [], read: [] };
   const called = <T>(name: string, value: T): T => { calls.push(name); return value; };
   const visual: VisualSearch = {
     model: "openai/test" as EmbeddingModel, imageCandidates: 5, finalCandidates: 6, minConfidence: 0.8 as MatchConfidence,
     hasIndexedProducts: async () => called("hasIndexedProducts", ok(true)),
     locateProduct: async (input, signal) => { Object.assign(asked, { located: input, signal }); return called("locateProduct", ok({ location: located, call: call("locate", 800) })); },
-    cropImage: async () => called("cropImage", ok(cropBytes)),
+    cropPostPhoto: async () => null,
+    cropImage: async (source) => { asked.cropped = source; return called("cropImage", ok(cropBytes)); },
     brightenDimPhoto: async () => null,
     embedImage: async (embedded) => { asked.embedded = embedded; return called("embedImage", ok([0.1, 0.2] as unknown as EmbeddingVector)); },
     findNearestProductImages: async () => called("findNearestProductImages", ok([candidate(productP, 1), candidate(productQ, 2)])),
@@ -138,6 +139,15 @@ describe("identifyProductsInImage", () => {
     await h.run(signal);
     expect(h.asked.located).toMatchObject({ image, caption: "este", vocabulary: vocabulary.entries });
     expect(h.asked.signal).toBe(signal);
+  });
+
+  test("a post screenshot is cut to its photo before the locator looks at it, and the chooser still sees the whole image", async () => {
+    const band = { bytes: new Uint8Array([9]), contentType: "image/jpeg" };
+    const h = harness({ visual: { cropPostPhoto: async () => band } });
+    await h.run();
+    expect(h.asked.located).toMatchObject({ image: band });
+    expect(h.asked.cropped).toBe(band);
+    expect(h.asked.whole).toBe(image);
   });
 
   test("a screenshot pointing at several products ends as several products without a choice call", async () => {

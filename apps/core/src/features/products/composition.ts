@@ -26,6 +26,7 @@ import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantPricing 
 import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { brightenDimPhoto } from "@core/src/features/products/infrastructure/product-matching/dim-photo";
+import { cropPostPhoto } from "@core/src/features/products/infrastructure/product-matching/post-photo";
 import { cropImage } from "@core/src/features/products/infrastructure/product-matching/crop-image";
 import { createOpenAIProductLocator } from "@core/src/features/products/infrastructure/product-matching/openai-product-locator";
 import { createOpenAIProductChooser } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
@@ -145,7 +146,7 @@ export function createVisualSearch(env: Env): VisualSearchSetup {
   switch (config.PRODUCT_LOCATOR_PROVIDER) {
     case "openai": locateProduct = createOpenAIProductLocator({ client, model: config.PRODUCT_LOCATOR_MODEL, timeoutMs: config.PRODUCT_MATCH_TIMEOUT_MS, companyId: getCompanyId });
   }
-  return { embedder, visual: { model: embedder.model, embedImage: embedder.embedImage, brightenDimPhoto, cropImage, imageCandidates: config.PRODUCT_MATCH_CANDIDATES,
+  return { embedder, visual: { model: embedder.model, embedImage: embedder.embedImage, brightenDimPhoto, cropPostPhoto, cropImage, imageCandidates: config.PRODUCT_MATCH_CANDIDATES,
     finalCandidates: config.PRODUCT_MATCH_FINAL_CANDIDATES, minConfidence: config.PRODUCT_MATCH_MIN_CONFIDENCE as MatchConfidence, locateProduct, chooseProduct,
     hasIndexedProducts, findNearestProductImages, findFirstPhotos, findMentionCandidates: findMentions, readImage: (imageId) => readImageBytes(imageId, imageStorage, imageRepository) } };
 }

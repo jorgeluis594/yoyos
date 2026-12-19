@@ -38,6 +38,16 @@ describe("createOpenAIProductChooser", () => {
     return { choose: createOpenAIProductChooser({ client, model: "gpt-6-luna", timeoutMs: 50, companyId: () => "company" }), sentImages: () => sent.slice(-1), requests: () => requests };
   });
 
+  test("a doubt option taking probability does not lower the confidence of the chosen candidate", async () => {
+    const answer = { model: "gpt-6-luna", usage: { input_tokens: 10, output_tokens: 1 }, answers: [{ type: "choice", name: "product", choice: "A", confidence: 0.45,
+      probabilities: [{ value: "A", probability: 0.45 }, { value: "between", probability: 0.45 }, { value: "none", probability: 0.1 }] }, { type: "predicate", name: "could_be_A", probability: 0.9 }] };
+    const client = new OpenAI({ apiKey: "test-key", fetch: async () => json(answer) });
+    const choose = createOpenAIProductChooser({ client, model: "gpt-6-luna", timeoutMs: 50, companyId: () => "company" });
+    const image = { bytes: new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).jpeg().toBuffer()), contentType: "image/jpeg" };
+    const result = await choose({ whole: image, crop: image, brightened: null, caption: null, candidates: [{ productId: "product-a" as never, image }] });
+    expect(result).toMatchObject({ success: true, data: { choice: { kind: "product", confidence: expect.closeTo(0.818, 2) } } });
+  });
+
   test("reports the tokens the provider says the choice used, and their cost", async () => {
     const client = new OpenAI({ apiKey: "test-key", fetch: async (_url, init) => respond({ kind: "choice", choice: "A", confidence: 0.9 }, init?.signal, []) });
     const choose = createOpenAIProductChooser({ client, model: "gpt-6-luna", timeoutMs: 50, companyId: () => "company" });

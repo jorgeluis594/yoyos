@@ -84,6 +84,8 @@ export type VisualSearch = Readonly<{
   embedImage: EmbedImage;
   /** A dark or washed-out photo with its contrast stretched, or null for a clear one. */
   brightenDimPhoto: (image: ImageBytes) => Promise<ImageBytes | null>;
+  /** The photo band of a post or chat screenshot, or null for any other image; the locator then looks inside it, not at the app screen around it. */
+  cropPostPhoto: (image: ImageBytes) => Promise<ImageBytes | null>;
   cropImage: (image: ImageBytes, box: CropBox) => Promise<Result<ImageBytes, Readonly<{ code: "INVALID_BOX"; message: string }>>>;
   hasIndexedProducts: (model: EmbeddingModel) => Promise<Result<boolean, PersistenceError>>;
   findNearestProductImages: (vector: EmbeddingVector, model: EmbeddingModel, limit: number) =>
@@ -137,7 +139,9 @@ async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal
   const reading = (location: ProductLocation, candidates: readonly ScreenshotCandidate[] = [], choice: ScreenshotChoice | null = null): ScreenshotReading =>
     ({ location, candidates, choice, calls: [...calls], durationMs: Math.round(performance.now() - started) });
 
-  const located = await visual.locateProduct({ image: input.image, caption: input.caption, vocabulary: input.vocabulary.entries }, signal);
+  // A screenshot of a post or chat is cut to its photo first, so the app screen around it neither distracts the locator nor pulls other products into the search.
+  const working = await visual.cropPostPhoto(input.image) ?? input.image;
+  const located = await visual.locateProduct({ image: working, caption: input.caption, vocabulary: input.vocabulary.entries }, signal);
   if (!located.success) {
     if (located.error.call) calls.push(located.error.call);
     if (located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE") return err({ code: located.error.code, message: located.error.message });
@@ -149,7 +153,7 @@ async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal
   if (location.kind === "not_product") return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls) });
   if (location.kind !== "located") return notFound("several_products", { reading: reading(location) });
 
-  const cropped = await visual.cropImage(input.image, location.box);
+  const cropped = await visual.cropImage(working, location.box);
   if (!cropped.success) return notFound("invalid_answer", { reading: reading(location) });
   const brightened = await visual.brightenDimPhoto(cropped.data);
   const [vector, mentions] = await Promise.all([

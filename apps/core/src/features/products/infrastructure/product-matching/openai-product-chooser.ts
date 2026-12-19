@@ -19,6 +19,14 @@ function failureCode(cause: unknown): ChooserError["code"] {
     ? "PRODUCT_MATCHER_UNAVAILABLE" : "INVALID_MATCHER_RESPONSE";
 }
 
+/** The probability of the chosen label among the answers that are not a doubt: a model torn between «this one» and «between» is still sure the product is that one. */
+function confidenceOf(answer: Readonly<{ choice: string | boolean; confidence: number; probabilities: readonly Readonly<{ value: string | boolean; probability: number }>[] }>): number {
+  const chosen = answer.probabilities.find(({ value }) => value === answer.choice)?.probability;
+  const doubt = answer.probabilities.find(({ value }) => value === BETWEEN)?.probability ?? 0;
+  if (chosen === undefined || answer.choice === BETWEEN || doubt >= 1) return answer.confidence;
+  return Math.min(1, chosen / (1 - doubt));
+}
+
 const answerOf = (decision: OpenAI.Decision, labels: readonly string[]) => {
   const product = decision.answers?.find(({ name }) => name === "product");
   if (product?.type !== "choice") return null;
@@ -26,7 +34,7 @@ const answerOf = (decision: OpenAI.Decision, labels: readonly string[]) => {
     const answer = decision.answers.find(({ name }) => name === couldBeName(label));
     return answer?.type === "predicate" ? [[label, answer.probability]] : [];
   }));
-  return { choice: product.choice, confidence: product.confidence, couldBe };
+  return { choice: product.choice, confidence: confidenceOf(product), couldBe };
 };
 
 /** ChooseProduct over the OpenAI Decisions API: one choice question (a label, between or none) and, for each candidate, the probability that it could be the product. */
