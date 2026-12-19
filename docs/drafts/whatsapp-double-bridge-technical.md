@@ -2,6 +2,8 @@
 
 **Status:** design closed, pending implementation. Architecture gate approved it in round 2 after one blocker in round 1 (`IDENTITY_UNAVAILABLE` scope); its question was decided by the gate and the founder confirms it in the final pull request (see «Questions decided by the review gate»). Based on [whatsapp-double-bridge.md](whatsapp-double-bridge.md) (founder request, internal structural change, no product phase). Base: `whatsapp-double-bridge` at `e97b5637` (main at `c6615fa9` plus the request).
 
+> **Founder decisions after the gate (2026-12-19), override the sections below:** (1) No legacy migration: there are no users yet, so every legacy upgrade of `state.db` (UpgradeLegacyEntries, conversion of pending rows and v1 history captures, the background upgrade job, its tests) is removed. A store in the old format is discarded and the seller links again by QR. (2) iOS (T4) is deferred out of this branch.
+
 ## 1. Technical goal
 
 Reception keeps its guarantees (atomic session + content commit, at-least-once, idempotent by `message.id`) but the per-message cost stops depending on how many entries wait. Go only speaks WhatsApp: it decrypts, normalizes and hands each result to a native inbox in the same SQLite transaction as the Signal changes, then sends the ACK. Kotlin and Swift keep that inbox as a dumb, indexed, sealed table read and deleted in batches of 100. TypeScript drains it when JavaScript is alive, decides everything (pending LID resolution, placement under a link, sync to core) and deletes the batch only after its own commit.
