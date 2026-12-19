@@ -144,11 +144,11 @@ const sameReviewer = options.round >= 2 && (Boolean(role.gate) || options.role =
 const place = sameReviewer ? 'terminal' : role.place;
 const common = sameReviewer ? [] : role.common;
 if (place === 'terminal' && !options.terminal) fail(`${options.role} round ${options.round} needs --terminal <handle> of the worker that continues`);
-if (options.task) fields.task = options.task;
+if (Number.isInteger(options.task)) fields.task = options.task;
 
 let brief = role.brief;
 let worktreePath = root;
-if (role.place === 'task' || (place === 'terminal' && options.task)) worktreePath = taskWorktree(`${topic}-t${options.task}`);
+if (role.place === 'task' || (place === 'terminal' && Number.isInteger(options.task))) worktreePath = taskWorktree(`${topic}-t${options.task}`);
 
 if (role.gate) {
   const gate = GATES[role.gate];
@@ -179,8 +179,8 @@ const briefs = readBriefs();
 const blocks = [...common, brief].map((name) => fill(briefs[name] ?? fail(`worker-briefs.md has no brief named ${name}`), { ...fields, focus: role.gate ? briefs[`focus-${role.slug}`] : undefined }));
 const spec = blocks.join('\n');
 
-const label = [options.role, options.task ? `t${options.task}` : null, `r${options.round}`].filter(Boolean).join('-');
-const title = options.task ? `${options.role} T${options.task}${fields.title ? ` ${fields.title}` : ''}` : `${options.role} ${topic}`;
+const label = [options.role, Number.isInteger(options.task) ? `t${options.task}` : null, `r${options.round}`].filter(Boolean).join('-');
+const title = Number.isInteger(options.task) ? `${options.role} T${options.task}${fields.title ? ` ${fields.title}` : ''}` : `${options.role} ${topic}`;
 const args = ['orchestration', 'worker-start', '--task-title', options.round > 1 ? `${title} (round ${options.round})` : title, '--display-name', label];
 
 if (options.dryRun) {
@@ -194,7 +194,7 @@ const repoId = JSON.parse(run('orca', ['repo', 'list', '--json'])).result.repos
 const existing = `id:${repoId}::${worktreePath}`;
 if (place === 'terminal') args.push('--terminal', options.terminal, '--worktree', existing);
 else if (place === 'child') {
-  const name = options.task ? `${topic}-t${options.task}` : `${topic}-ci${options.round}`;
+  const name = Number.isInteger(options.task) ? `${topic}-t${options.task}` : `${topic}-ci${options.round}`;
   args.push('--worktree', 'new-child', '--name', name, '--base-branch', branch, '--agent', 'claude', '--model', role.model);
 } else if (role.compactWindow) {
   const created = JSON.parse(run('orca', ['terminal', 'create', '--worktree', existing, '--title', label, '--keep-open', '--json',
