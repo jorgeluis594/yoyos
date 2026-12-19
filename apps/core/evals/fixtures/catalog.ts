@@ -53,6 +53,7 @@ export const committedCatalog: EvalCatalog = evalCatalogSchema.parse({ products:
   { key: "polera-cuello-redondo", name: "Polera cuello redondo", photo: "catalog/polera-cuello-redondo.jpg", variants: sized(["M", "L"], ["Beige"], 75) },
   { key: "chompa-tejida", name: "Chompa tejida", photo: "catalog/chompa-tejida.jpg", variants: [{ attributes: { Talla: "Única" }, price: 95 }] },
   { key: "medias-pack", name: "Medias deportivas pack x3", variants: [{ attributes: {}, price: 15 }] },
+  { key: "modelo-015", name: "Modelo 015", variants: [{ attributes: { Color: "Rojo" }, price: 120 }] },
   { key: "correa-cuero", name: "Correa de cuero", photo: "catalog/correa-cuero.jpg", variants: [{ attributes: { Color: "Marrón" }, price: 39 }, { attributes: { Color: "Negro" }, price: 39 }] },
 ] });
 

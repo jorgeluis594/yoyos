@@ -136,3 +136,12 @@ describe("runs", () => {
     expect(compareMetric("silentWrongChanges", null, range(0, 1))).toBe("not measured");
   });
 });
+
+describe("mention candidate recall", () => {
+  test("is the share of cases naming a product whose resolution was offered that product, and is not measured without candidates", () => {
+    const run = metricsOfRun([record({ mentionCandidateFound: true }), record({ mentionCandidateFound: false }), record({ mentionCandidateFound: true }), record()]);
+
+    expect(run.mentionCandidateRecall).toBeCloseTo(2 / 3);
+    expect(metricsOfRun([record()]).mentionCandidateRecall).toBeNull();
+  });
+});

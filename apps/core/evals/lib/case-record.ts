@@ -16,6 +16,8 @@ export type StageFacts = Readonly<{
   /** Only where the case states fields: the resolution left some request between several products. The strict reading of the fields counts `fields && !fieldsBetween`. */
   fieldsBetween?: boolean;
   resolution: boolean | null;
+  /** Where the case names the expected product: it was among the candidates the resolution was offered (the mention search found it). Absent when no candidates were read. */
+  mentionCandidateFound?: boolean;
   decision: boolean | null;
   decisionExpected: DecisionKind;
   decisionActual: DecisionKind;

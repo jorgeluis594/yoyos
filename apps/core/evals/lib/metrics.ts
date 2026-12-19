@@ -3,7 +3,7 @@ import { percentile } from "@core/evals/lib/stats";
 
 /** The metrics of a run (one pass over the selected set) and their aggregation over `EVAL_REPEATS` runs. Pure: unit-tested in metrics.test.ts. */
 
-export const metricNames = ["intentAccuracy", "fieldsAccuracy", "resolutionAccuracy", "decisionAccuracy", "silentWrongChanges", "ignoredRequests", "urgentShare",
+export const metricNames = ["intentAccuracy", "fieldsAccuracy", "resolutionAccuracy", "mentionCandidateRecall", "decisionAccuracy", "silentWrongChanges", "ignoredRequests", "urgentShare",
   "falseUrgentShare", "urgentPrecision", "urgentRecall", "changedNotices", "costIntentUsd", "costExtractionUsd", "costResolutionUsd", "costPhotoUsd", "costPerMessageUsd", "p95DecisionMs"] as const;
 export type MetricName = (typeof metricNames)[number];
 export type RunMetrics = Readonly<Record<MetricName, number | null>>;
@@ -14,7 +14,7 @@ export type AggregatedMetrics = Readonly<Record<MetricName, MetricRange | null>>
 /** Metrics where a smaller number is better; the others are better when larger, except `changedNotices`, which is only reported. */
 const lowerIsBetter: ReadonlySet<MetricName> = new Set(["silentWrongChanges", "ignoredRequests", "urgentShare", "falseUrgentShare", "costIntentUsd", "costExtractionUsd", "costResolutionUsd",
   "costPhotoUsd", "costPerMessageUsd", "p95DecisionMs"]);
-const higherIsBetter: ReadonlySet<MetricName> = new Set(["intentAccuracy", "fieldsAccuracy", "resolutionAccuracy", "decisionAccuracy", "urgentPrecision", "urgentRecall"]);
+const higherIsBetter: ReadonlySet<MetricName> = new Set(["intentAccuracy", "fieldsAccuracy", "resolutionAccuracy", "mentionCandidateRecall", "decisionAccuracy", "urgentPrecision", "urgentRecall"]);
 
 /**
  * The founder's gate: a wrong change applied with no «Con duda» mark and no notice. With the message's change rows read, it is per changed line: a line the
@@ -59,6 +59,8 @@ export function metricsOfRun(records: readonly CaseRecord[]): RunMetrics {
     intentAccuracy: rate(stated(({ intent }) => intent)),
     fieldsAccuracy: rate(stated(({ fields }) => fields)),
     resolutionAccuracy: rate(stated(({ resolution }) => resolution)),
+    // Of the cases that name the expected product, how many had it among the candidates the resolution was offered: what the mention search (names and tags) finds.
+    mentionCandidateRecall: rate(withFacts.flatMap(({ mentionCandidateFound }) => mentionCandidateFound === undefined ? [] : [mentionCandidateFound])),
     decisionAccuracy: rate(stated(({ decision }) => decision)),
     // Records without facts (the legacy reader path) keep the flags their scoring already set.
     silentWrongChanges: messages.filter(silentWrongRecord).length,
