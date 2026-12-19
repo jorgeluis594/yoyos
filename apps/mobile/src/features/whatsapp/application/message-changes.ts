@@ -18,15 +18,21 @@ export function createMessageChanges(): MessageChanges {
 }
 
 /**
- * Notifies after the writes that change what a list shows: a new message and a sync outcome.
+ * Notifies after the writes that change what a list shows: a stored batch and a sync outcome.
  * markRetry only reschedules, so it does not change the list or the unsynced counter.
  */
 export function withChangeNotifications(store: MessageStore, changes: MessageChanges): MessageStore {
   return {
     ...store,
-    async saveOnce(message, placement, now) {
-      const result = await store.saveOnce(message, placement, now);
-      if (result.success && result.data.status === "stored") changes.notify();
+    // One notification per batch that stored at least one message: the screens refresh once per batch, not per message.
+    async saveInboxBatch(batch, placements, now) {
+      const result = await store.saveInboxBatch(batch, placements, now);
+      if (result.success && result.data.stored > 0) changes.notify();
+      return result;
+    },
+    async saveResolved(resolved, dropped, placements, now) {
+      const result = await store.saveResolved(resolved, dropped, placements, now);
+      if (result.success && result.data.stored > 0) changes.notify();
       return result;
     },
     async markSynced(id, coreMessageId, at) {

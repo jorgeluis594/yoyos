@@ -4,7 +4,8 @@ import type { MessageStore } from "@mobile/features/whatsapp/application/ports";
 
 function setup(overrides: Partial<MessageStore> = {}) {
   const raw = {
-    saveOnce: async () => ok({ status: "stored" as const, message: {} }),
+    saveInboxBatch: async () => ok({ stored: 1, duplicates: 0, pendingSync: 1 }),
+    saveResolved: async () => ok({ stored: 1, duplicates: 0, pendingSync: 1 }),
     markSynced: async () => ok(undefined),
     markRetry: async () => ok(undefined),
     markRejected: async () => ok(undefined),
@@ -17,20 +18,23 @@ function setup(overrides: Partial<MessageStore> = {}) {
   return { store: withChangeNotifications(raw, changes), listener, changes };
 }
 
-test("notifies after a stored message, a sync and a rejection", async () => {
+test("notifies once per stored batch, resolved message, sync and rejection", async () => {
   const { store, listener } = setup();
-  await store.saveOnce({} as never, {} as never, new Date());
+  await store.saveInboxBatch({} as never, new Map(), new Date());
+  await store.saveResolved([], [], new Map(), new Date());
   await store.markSynced("m" as never, "c" as never, new Date());
   await store.markRejected("m" as never, "X" as never, new Date());
-  expect(listener).toHaveBeenCalledTimes(3);
+  expect(listener).toHaveBeenCalledTimes(4);
 });
 
 test("does not notify for duplicates, retries or failed writes", async () => {
   const { store, listener } = setup({
-    saveOnce: async () => ok({ status: "duplicate" as const, message: {} as never }),
+    saveInboxBatch: async () => ok({ stored: 0, duplicates: 3, pendingSync: 0 }),
+    saveResolved: async () => ok({ stored: 0, duplicates: 0, pendingSync: 0 }),
     markSynced: async () => err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x" }),
   });
-  await store.saveOnce({} as never, {} as never, new Date());
+  await store.saveInboxBatch({} as never, new Map(), new Date());
+  await store.saveResolved([], [], new Map(), new Date());
   await store.markRetry("m" as never, 1, new Date());
   await store.markSynced("m" as never, "c" as never, new Date());
   expect(listener).not.toHaveBeenCalled();

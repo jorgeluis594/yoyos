@@ -1,8 +1,8 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import {
-  parseAccountId, parseChatId, parseImageReference, parseNativeMessageId, parseProtocolMessageId,
-  type IdError, type ImageDownloadReference, type NativeMessageId, type ProtocolMessageId, type WhatsAppAccountId, type WhatsAppChatId,
+  parseAccountId, parseChatId, parseImageReference, parseMessageDraft, parseNativeMessageId, parsePhoneId, parseProtocolMessageId,
+  type IdError, type ImageDownloadReference, type MessageDraft, type NativeMessageId, type PhoneId, type ProtocolMessageId, type WhatsAppAccountId, type WhatsAppChatId,
 } from "@mobile/features/whatsapp/domain/ids";
 
 /** Message as the native library reports it. Plain data owned by this feature; the native client's type is structurally compatible. */
@@ -74,4 +74,27 @@ export function fromReceivedMessage(message: ReceivedMessageData): Result<Inboun
     sentAt: message.timestamp === undefined ? null : new Date(message.timestamp),
     content: content.data,
   });
+}
+
+/** Unresolved message as the native library reports it: content waiting for a chat LID. */
+export type UnresolvedMessageData = Readonly<{ accountId: string; phoneId: string; whatsappMessageId: string; draft: string }>;
+
+/** Content with no chat LID yet: kept until a verified mapping of the same account and phone resolves it. */
+export type UnresolvedInboundMessage = Readonly<{
+  accountId: WhatsAppAccountId;
+  phoneId: PhoneId;
+  whatsappMessageId: ProtocolMessageId;
+  draft: MessageDraft;
+}>;
+
+export function fromUnresolvedMessage(message: UnresolvedMessageData): Result<UnresolvedInboundMessage, InboundMessageError> {
+  const accountId = parseAccountId(message.accountId);
+  if (!accountId.success) return err(idError(accountId.error));
+  const phoneId = parsePhoneId(message.phoneId);
+  if (!phoneId.success) return err(idError(phoneId.error));
+  const whatsappMessageId = parseProtocolMessageId(message.whatsappMessageId);
+  if (!whatsappMessageId.success) return err(idError(whatsappMessageId.error));
+  const draft = parseMessageDraft(message.draft);
+  if (!draft.success) return err(idError(draft.error));
+  return ok({ accountId: accountId.data, phoneId: phoneId.data, whatsappMessageId: whatsappMessageId.data, draft: draft.data });
 }
