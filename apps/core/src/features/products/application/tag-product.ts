@@ -6,7 +6,7 @@ import type { ImageBytes } from "@core/src/features/products/domain/image-identi
 import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
 import type { ProductTagging, Taxonomy, TaxonomyAttribute, TaxonomyId, TaxonomyOption } from "@core/src/features/products/domain/product-tags";
 import { categoryPathLabel } from "@core/src/features/products/domain/product-tags";
-import { buildProductTagging, optionsAt, parseAttributeChoice, parseNodeChoice, tagSourceHash, type NodeChoice, type TaggedValues } from "@core/src/features/products/domain/tagging-levels";
+import { attributesToAsk, buildProductTagging, optionsAt, parseAttributeChoice, parseNodeChoice, tagSourceHash, type NodeChoice, type TaggedValues } from "@core/src/features/products/domain/tagging-levels";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -41,6 +41,8 @@ export type TagProductDependencies = Readonly<{
   /** Compare-and-set on the source hash: `superseded` when the product changed while it was being tagged. */
   saveTagging: (productId: ProductId, tagging: ProductTagging) => Promise<Result<"saved" | "superseded" | "product_gone", PersistenceError | InvalidStoredData>>;
   maxOptions: number;
+  /** Attributes with more values than this are not asked (the provider caps the choices of one question). */
+  maxAttributeValues: number;
   photosPerProduct: number;
 }>;
 
@@ -86,7 +88,7 @@ async function chooseCategory(subject: TaggingSubject, deps: TagProductDependenc
 }
 
 async function chooseValues(subject: TaggingSubject, category: TaxonomyId, deps: TagProductDependencies, signal: AbortSignal, calls: ModelCallSummary[]): Promise<Result<TaggedValues, LevelFailure>> {
-  const attributes = (deps.taxonomy.nodes.get(category)?.attributes ?? []).flatMap((id) => deps.taxonomy.attributes.get(id) ?? []);
+  const attributes = attributesToAsk(deps.taxonomy, category, deps.maxAttributeValues);
   if (!attributes.length) return ok([]);
   const option = { id: category, label: categoryPathLabel(deps.taxonomy, category) ?? category };
   const answer = await deps.chooseAttributeValues(subject, option, attributes, signal);

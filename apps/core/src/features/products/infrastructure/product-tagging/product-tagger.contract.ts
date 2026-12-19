@@ -61,6 +61,18 @@ export function productTaggerContract(harness: TaggerHarness) {
     expect(adapter.requests()).toBe(1);
   });
 
+  test("returns TAGGER_UNAVAILABLE when the job's signal is aborted, so the queue retries it", async () => {
+    const aborted = new AbortController();
+    aborted.abort();
+    for (const reply of [{ kind: "timeout" }, answers({ category: ids.dresses })] as const) {
+      expect(await harness([reply]).chooseTaxonomyNode(await subject(), options, aborted.signal)).toMatchObject({ success: false, error: { code: "TAGGER_UNAVAILABLE" } });
+    }
+    const midway = new AbortController();
+    const pending = harness([{ kind: "timeout" }]).chooseTaxonomyNode(await subject(), options, midway.signal);
+    midway.abort();
+    expect(await pending).toMatchObject({ success: false, error: { code: "TAGGER_UNAVAILABLE" } });
+  });
+
   test("returns TAGGER_UNAVAILABLE on timeout, 429, 5xx and network errors", async () => {
     for (const reply of [{ kind: "timeout" }, { kind: "status", status: 429 }, { kind: "status", status: 500 }, { kind: "status", status: 503 }, { kind: "network" }] as const) {
       expect(await harness([reply]).chooseTaxonomyNode(await subject(), options, signal)).toMatchObject({ success: false, error: { code: "TAGGER_UNAVAILABLE" } });

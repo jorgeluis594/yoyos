@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildProductTagging, optionsAt, parseAttributeChoice, parseNodeChoice, tagSourceHash, taggingTagIds } from "@core/src/features/products/domain/tagging-levels";
+import { attributesToAsk, buildProductTagging, optionsAt, parseAttributeChoice, parseNodeChoice, tagSourceHash, taggingTagIds } from "@core/src/features/products/domain/tagging-levels";
 import { smallTaxonomy, taxonomyIds as ids } from "@core/src/features/products/infrastructure/product-tagging/taxonomy-fixtures";
 import type { ImageId } from "@core/src/features/products/domain/product";
 
@@ -30,6 +30,12 @@ describe("tagging levels", () => {
       { attributeId: ids.color, valueIds: [ids.red, "v99", ids.red] }, { attributeId: ids.length, valueIds: ["v3"] }, { attributeId: "a99", valueIds: ["v1"] },
     ])).toEqual([{ attributeId: ids.color, valueIds: [ids.red] }, { attributeId: ids.length, valueIds: ["v3"] }]);
     expect(parseAttributeChoice(smallTaxonomy, ids.sweaters, [{ attributeId: ids.length, valueIds: ["v3"] }, { attributeId: ids.color, valueIds: ["v3"] }])).toEqual([]);
+  });
+
+  test("asks only the attributes of the category with at most the allowed number of values", () => {
+    expect(attributesToAsk(smallTaxonomy, ids.dresses, 2).map(({ id }) => id)).toEqual([ids.color, ids.length]);
+    expect(attributesToAsk(smallTaxonomy, ids.dresses, 1)).toEqual([]);
+    expect(attributesToAsk(smallTaxonomy, ids.sweaters, 2).map(({ id }) => id)).toEqual([ids.color]);
   });
 
   test("builds an other tagging with no category or values", () => {

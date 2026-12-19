@@ -10,10 +10,13 @@ import { buildLevelPrompt, buildValuesPrompt, costOf, parseLevelAnswers, parseVa
 export type OpenAIProductTaggerConfig = Readonly<{ client: OpenAI; model: string; timeoutMs: number; companyId: () => string }>;
 export type OpenAIProductTagger = Readonly<{ chooseTaxonomyNode: ChooseTaxonomyNode; chooseAttributeValues: ChooseAttributeValues }>;
 
+/** The Decisions API rejects a choice question with more than 255 choices (a 400): confirmed live. Levels and attributes are sized to fit, «other» and «none» included. */
+export const OPENAI_MAX_CHOICES = 255;
 const attemptsAllowed = 2;
 
-// Timeout, network, 429 and 5xx are transient; any other failure means the request or the reply is wrong.
-function failureCode(cause: unknown): TaggerError["code"] {
+// An aborted signal (the job's deadline or a stopping worker), timeout, network, 429 and 5xx are transient; any other failure means the request or the reply is wrong.
+function failureCode(cause: unknown, signal: AbortSignal): TaggerError["code"] {
+  if (signal.aborted || cause instanceof OpenAI.APIUserAbortError) return "TAGGER_UNAVAILABLE";
   const status = cause instanceof OpenAI.APIError ? cause.status : undefined;
   return cause instanceof OpenAI.APIConnectionError || (status !== undefined && (status === 429 || status >= 500)) ? "TAGGER_UNAVAILABLE" : "INVALID_TAGGER_RESPONSE";
 }
@@ -32,7 +35,7 @@ async function ask<T>(config: OpenAIProductTaggerConfig, step: ModelCallSummary[
         questions: prompt.questions.map(({ name, instructions, choices }) => ({ type: "choice" as const, name, instructions, choices: [...choices] })) },
       { timeout: config.timeoutMs, maxRetries: 0, signal }); // the event bus owns retries
     } catch (cause) {
-      const code = failureCode(cause);
+      const code = failureCode(cause, signal);
       log.warn({ event: "product_tagger_request_failed", companyId: config.companyId(), step, model: config.model, errorCode: code, httpStatus: cause instanceof OpenAI.APIError ? cause.status : undefined, err: cause }, "product_tagger_request_failed");
       return err({ code, call: summary(attempt), message: "Product tagger request failed" });
     }

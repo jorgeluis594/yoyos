@@ -16,7 +16,7 @@ function setup(overrides: Partial<TagProductDependencies> = {}, source: TaggingS
   const saved: ProductTagging[] = [];
   const asked: string[][] = [];
   const deps: TagProductDependencies = {
-    taxonomy: smallTaxonomy, maxOptions: 1, photosPerProduct: 3,
+    taxonomy: smallTaxonomy, maxOptions: 1, maxAttributeValues: 254, photosPerProduct: 3,
     readTaggingSource: async () => ok(source),
     readImage: async () => ok({ bytes: new Uint8Array([1]), contentType: "image/png" }),
     chooseTaxonomyNode: async (_subject, options) => {
@@ -53,6 +53,17 @@ describe("tagProduct", () => {
     const result = await tagProduct({ productId }, deps, signal);
     expect(result).toMatchObject({ success: true, data: { kind: "tagged" } });
     expect(saved[0]).toMatchObject({ categoryId: ids.garments });
+  });
+
+  test("skips attributes with too many values and still saves the category without a values call", async () => {
+    const asked: string[][] = [];
+    const { deps, saved } = setup({ maxAttributeValues: 1, chooseAttributeValues: async (_s, _c, attributes) => { asked.push(attributes.map(({ id }) => id)); return ok({ values: [], call: call("tag_values") }); } });
+    expect(await tagProduct({ productId }, deps, signal)).toMatchObject({ success: true, data: { kind: "tagged" } });
+    expect(asked).toEqual([]);
+    expect(saved[0]).toMatchObject({ categoryId: ids.dresses, values: [] });
+    const partial = setup({ maxAttributeValues: 2, chooseAttributeValues: async (_s, _c, attributes) => { asked.push(attributes.map(({ id }) => id)); return ok({ values: [], call: call("tag_values") }); } });
+    await tagProduct({ productId }, partial.deps, signal);
+    expect(asked).toEqual([[ids.color, ids.length]]);
   });
 
   test("stores an other tagging without asking for attributes", async () => {

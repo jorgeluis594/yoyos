@@ -22,7 +22,7 @@ const companyA = randomUUID();
 const companyB = randomUUID();
 const inCompany = <T>(company: string, work: () => Promise<T>) => withTenantIsolation(company, work);
 const deps = (tagger: ReturnType<typeof createFakeProductTagger>): TagProductDependencies => ({
-  taxonomy, maxOptions: 300, photosPerProduct: 3, readTaggingSource, saveTagging, ...tagger,
+  taxonomy, maxOptions: 250, maxAttributeValues: 254, photosPerProduct: 3, readTaggingSource, saveTagging, ...tagger,
   readImage: async () => ok({ bytes: new Uint8Array([1]), contentType: "image/jpeg" }),
 });
 const tagsOf = async (productId: string) => (await prisma.productTag.findMany({ where: { productId }, select: { taxonomyId: true, kind: true } })).sort((a, b) => a.taxonomyId < b.taxonomyId ? -1 : 1);

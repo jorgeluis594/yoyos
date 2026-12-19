@@ -1,6 +1,9 @@
 import OpenAI from "openai";
 import { describe, expect, test } from "vitest";
-import { createOpenAIProductTagger } from "@core/src/features/products/infrastructure/product-tagging/openai-product-tagger";
+import { createOpenAIProductTagger, OPENAI_MAX_CHOICES } from "@core/src/features/products/infrastructure/product-tagging/openai-product-tagger";
+import { attributesToAsk, optionsAt } from "@core/src/features/products/domain/tagging-levels";
+import { buildLevelPrompt, buildValuesPrompt } from "@core/src/features/products/infrastructure/product-tagging/product-tagger";
+import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import { productTaggerContract, type ProviderReply } from "@core/src/features/products/infrastructure/product-tagging/product-tagger.contract";
 
 type DecisionBody = { input: { content: { type: string }[] }[]; questions: { name: string; choices: { value: string }[] }[] };
@@ -40,4 +43,23 @@ describe("createOpenAIProductTagger", () => {
     const result = await chooseTaxonomyNode({ name: "x", photos: [] }, [{ id: "aa" as never, label: "Ropa" }], new AbortController().signal);
     expect(result).toMatchObject({ success: true, data: { call: { usage: { inputTokens: 900, outputTokens: 2 }, costUsd: (900 * 0.1 + 2 * 0.5) / 1_000_000 } } });
   });
+
+  test("every level and attribute question of the real taxonomy stays within the provider's choice limit", async () => {
+    const taxonomy = loadTaxonomy();
+    const subject = { name: "x", photos: [] };
+    for (const node of [null, ...taxonomy.nodes.keys()]) {
+      const prompt = await buildLevelPrompt(subject, optionsAt(taxonomy, node, OPENAI_MAX_CHOICES - 5).options);
+      if (!prompt.success) throw new Error(`level ${node}: ${prompt.error.message}`);
+      expect(prompt.data.questions).toHaveLength(1);
+      expect(prompt.data.questions[0]!.choices.length).toBeLessThanOrEqual(OPENAI_MAX_CHOICES);
+    }
+    for (const [id, node] of taxonomy.nodes) {
+      const attributes = attributesToAsk(taxonomy, id, OPENAI_MAX_CHOICES - 1);
+      if (!attributes.length) continue;
+      const prompt = await buildValuesPrompt(subject, { id, label: node.label }, attributes);
+      if (!prompt.success) throw new Error(`values ${id}: ${prompt.error.message}`);
+      expect(prompt.data.questions.length).toBeLessThanOrEqual(200);
+      for (const question of prompt.data.questions) expect(question.choices.length).toBeLessThanOrEqual(OPENAI_MAX_CHOICES);
+    }
+  }, 60_000);
 });

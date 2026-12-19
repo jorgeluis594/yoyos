@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { ProductTagging, Taxonomy, TaxonomyId, TaxonomyOption } from "@core/src/features/products/domain/product-tags";
+import type { ProductTagging, Taxonomy, TaxonomyAttribute, TaxonomyId, TaxonomyOption } from "@core/src/features/products/domain/product-tags";
 import { categoryPathLabel } from "@core/src/features/products/domain/product-tags";
 import type { ImageId } from "@core/src/features/products/domain/product";
 
@@ -43,6 +43,11 @@ export function optionsAt(taxonomy: Taxonomy, node: TaxonomyId | null, maxOption
 export function parseNodeChoice(options: readonly TaxonomyOption[], raw: string): NodeChoice | null {
   if (raw === OTHER) return OTHER;
   return options.find(({ id }) => id === raw)?.id ?? null;
+}
+
+/** The attributes of a category the tagger can be asked about: those with at most `maxValues` values, so one question never exceeds the provider's choice limit. Longer lists are never asked. */
+export function attributesToAsk(taxonomy: Taxonomy, category: TaxonomyId, maxValues: number): readonly TaxonomyAttribute[] {
+  return (taxonomy.nodes.get(category)?.attributes ?? []).flatMap((id) => taxonomy.attributes.get(id) ?? []).filter(({ values }) => values.length <= maxValues);
 }
 
 /** Keeps the values the category's attributes offer and drops every unknown attribute, unknown value and empty attribute. */

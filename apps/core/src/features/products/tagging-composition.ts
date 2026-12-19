@@ -10,7 +10,7 @@ import type { ImageId } from "@core/src/features/products/domain/product";
 import { tagProduct, type TagProductDependencies, type TagProductError } from "@core/src/features/products/application/tag-product";
 import { readImageBytes } from "@core/src/shared/images";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
-import { createOpenAIProductTagger } from "@core/src/features/products/infrastructure/product-tagging/openai-product-tagger";
+import { createOpenAIProductTagger, OPENAI_MAX_CHOICES } from "@core/src/features/products/infrastructure/product-tagging/openai-product-tagger";
 import { readTaggingSource, saveTagging } from "@core/src/features/products/infrastructure/product-tagging/tagging-repository";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -21,12 +21,13 @@ const taggerEnvSchema = z.object({
   PRODUCT_TAGGER_MODEL: z.string().default("gpt-6-luna"),
   // Photos the tagger sees per product, and the most options one call offers (a node whose descendants fit is offered flattened).
   PRODUCT_TAGGER_PHOTOS: z.coerce.number().int().min(0).max(6).default(3),
-  PRODUCT_TAGGER_MAX_OPTIONS: z.coerce.number().int().min(10).max(2_000).default(300),
+  // A level holds these options, the node itself and «other», so it stays within the provider's choice limit.
+  PRODUCT_TAGGER_MAX_OPTIONS: z.coerce.number().int().min(10).max(OPENAI_MAX_CHOICES - 2).default(250),
   PRODUCT_TAGGER_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
   OPENAI_API_KEY: z.string().optional(),
 });
 
-export type ProductTagger = Pick<TagProductDependencies, "chooseTaxonomyNode" | "chooseAttributeValues" | "maxOptions" | "photosPerProduct">;
+export type ProductTagger = Pick<TagProductDependencies, "chooseTaxonomyNode" | "chooseAttributeValues" | "maxOptions" | "maxAttributeValues" | "photosPerProduct">;
 
 /** The tagger from env, or null without the provider key (tagging disabled, as visual search is). An unpriced model fails startup: its cost could not be reported. */
 export function createProductTagger(env: Env): ProductTagger | null {
@@ -40,7 +41,7 @@ export function createProductTagger(env: Env): ProductTagger | null {
   const adapter = config.PRODUCT_TAGGER_PROVIDER === "openai"
     ? createOpenAIProductTagger({ client, model: config.PRODUCT_TAGGER_MODEL, timeoutMs: config.PRODUCT_TAGGER_TIMEOUT_MS, companyId: getCompanyId })
     : null;
-  return adapter && { ...adapter, maxOptions: config.PRODUCT_TAGGER_MAX_OPTIONS, photosPerProduct: config.PRODUCT_TAGGER_PHOTOS };
+  return adapter && { ...adapter, maxOptions: config.PRODUCT_TAGGER_MAX_OPTIONS, maxAttributeValues: OPENAI_MAX_CHOICES - 1, photosPerProduct: config.PRODUCT_TAGGER_PHOTOS };
 }
 
 export const productTagger = createProductTagger(process.env);
