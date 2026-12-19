@@ -12,6 +12,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { ProductPhotosStrip } from "@mobile/features/products/presentation/product-photos-strip";
 import { messageTarget, type PhotoFieldController } from "@mobile/features/products/presentation/use-photo-field";
 import { ProductTopBar } from "@mobile/features/products/presentation/product-top-bar";
+import { StockMovementsLink } from "./stock-movements-link";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
 import type { Product } from "@mobile/features/products/domain/product";
 import type { CategoryChip } from "@shared/product-categories";
@@ -149,6 +150,7 @@ export function ProductForm({
             <QuantityStepper value={values.stock} onChange={(value) => setValue("stock", value)} disabled={disabled}
               accessibilityLabel={current ? t('stock') : t('optionalInitialStock')} decreaseLabel={t('decreaseStock')} increaseLabel={t('increaseStock')} />
             {errors.stock ? <FieldError>{errors.stock}</FieldError> : null}
+            {current?.variants[0] ? <StockMovementsLink variantId={current.variants[0].id} /> : null}
           </Field>
         </FieldGroup>}
       </View>

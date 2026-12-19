@@ -5,6 +5,7 @@ import { sendEmail } from "@core/src/shared/emails/composition";
 import { emailAddressSchema, accountVerificationUrlSchema, passwordResetUrlSchema } from "@core/src/features/users/application/account-links";
 import { createAccountEmails } from "@core/src/features/users/infrastructure/emails/account-emails";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { userRepository } from "@core/src/features/users/infrastructure/user-repository";
 
 const emails = createAccountEmails(sendEmail);
 
@@ -35,3 +36,5 @@ function sendReset(to: unknown, url: unknown): void {
 }
 
 export const accountEmails = { sendVerification, sendReset };
+
+export const findUserNames = userRepository.findUserNames;

@@ -1322,3 +1322,5 @@ export function reportConfiguredVerdictLabels(input: ReportVerdictLabelsInput) {
   const timeoutMs = readVerdictReportTimeoutMs(process.env);
   return reportVerdictLabels(input, { countVerdicts: (since, until) => countVerdicts(since, until, timeoutMs) });
 }
+
+export { findOrderReferences } from "@core/src/features/orders/infrastructure/order-references";
