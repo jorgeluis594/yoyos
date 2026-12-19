@@ -1,8 +1,12 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { MessageStore, Placement, StoreError } from "@mobile/features/whatsapp/application/ports";
+import { z } from "zod";
+import type {
+  IdentityLookup, InboxBatch, MessageStore, PendingIdentityKey, Placement, ResolvableIdentity, ResolvedIdentity, SaveBatchOutcome, StoreError,
+} from "@mobile/features/whatsapp/application/ports";
 import {
-  parseAccountId, parseChatId, parseCompanyId, parseCoreMessageId, parseImageReference, parseLinkId, parseNativeMessageId, parseProtocolMessageId,
+  parseAccountId, parseChatId, parseCompanyId, parseCoreMessageId, parseImageReference, parseLinkId, parseMessageDraft, parseNativeMessageId, parsePhoneId, parseProtocolMessageId,
+  type WhatsAppAccountId,
 } from "@mobile/features/whatsapp/domain/ids";
 import type { InboundContent, InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { ConversationSummary, StoredMessage, SyncState } from "@mobile/features/whatsapp/domain/stored-message";
@@ -77,43 +81,161 @@ async function guarded<T>(operation: () => Promise<T>): Promise<Result<T, StoreE
 
 const selectMessage = "SELECT * FROM whatsapp_messages";
 
-async function insertMessage(tx: SqlTransaction, message: InboundMessage, placement: Placement, now: Date): Promise<void> {
-  const seq = await tx.first<{ next: number }>("SELECT COALESCE(MAX(arrival_seq), 0) + 1 AS next FROM whatsapp_messages");
-  if (!seq) throw new Error("Arrival sequence unavailable");
-  const linked = placement.kind === "linked";
-  const state = linked ? "pending" : "orphaned";
-  const content = message.content;
-  await tx.run(
-    `INSERT INTO whatsapp_messages (id, link_id, company_id, account_id, chat_id, whatsapp_message_id, direction, sent_at, arrival_seq, stored_at,
-       content_type, text, image_mime_type, image_size, image_reference, sync_state, next_attempt_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    message.id, linked ? placement.link.id : null, linked ? placement.link.companyId : null, message.accountId, message.chatId,
-    message.whatsappMessageId, message.direction, message.sentAt?.getTime() ?? null, seq.next, now.getTime(),
-    content.type, content.type === "text" ? content.text : content.caption,
-    content.type === "image" ? content.mimeType : null, content.type === "image" ? content.size : null,
-    content.type === "image" ? content.reference : null, state, state === "pending" ? now.getTime() : null,
-  );
+// SQLite's default bound-parameter limit is 999; every chunk stays well below it.
+const messageColumns = 17;
+const messagesPerInsert = 50;
+const idsPerLookup = 500;
+const mappingsPerInsert = 300;
+const pendingPerInsert = 150;
+const lookupsPerQuery = 400;
+
+function chunks<T>(items: readonly T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let at = 0; at < items.length; at += size) out.push(items.slice(at, at + size));
+  return out;
+}
+
+const placeholders = (rows: number, columns: number) => Array.from({ length: rows }, () => `(${Array(columns).fill("?").join(", ")})`).join(", ");
+
+/** Applies the claim of each account once; an account whose claim changes nothing is orphaned for the whole batch. */
+async function effectivePlacements(
+  tx: SqlTransaction, accounts: readonly WhatsAppAccountId[], placements: ReadonlyMap<WhatsAppAccountId, Placement>,
+): Promise<Map<WhatsAppAccountId, Placement>> {
+  const effective = new Map<WhatsAppAccountId, Placement>();
+  for (const accountId of accounts) {
+    const placement = placements.get(accountId) ?? { kind: "orphan" as const };
+    if (placement.kind === "linked" && placement.claim) {
+      // Idempotent: a concurrent claim by the same account succeeds; another account already owns the link.
+      const claimed = await tx.run(
+        "UPDATE whatsapp_links SET account_id = ? WHERE id = ? AND (account_id IS NULL OR account_id = ?)",
+        accountId, placement.link.id, accountId,
+      );
+      effective.set(accountId, claimed === 1 ? placement : { kind: "orphan" });
+    } else effective.set(accountId, placement);
+  }
+  return effective;
+}
+
+/** Inserts the messages whose id is not stored yet, with a fixed number of statements per batch. */
+async function insertNewMessages(
+  tx: SqlTransaction, messages: readonly InboundMessage[], placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date,
+): Promise<SaveBatchOutcome> {
+  if (messages.length === 0) return { stored: 0, duplicates: 0, pendingSync: 0 };
+  const known = new Set<string>();
+  for (const ids of chunks(messages.map((message) => message.id), idsPerLookup)) {
+    const rows = await tx.all<{ id: string }>(`SELECT id FROM whatsapp_messages WHERE id IN (${placeholders(ids.length, 1).replace(/[()]/g, "")})`, ...ids);
+    for (const row of rows) known.add(row.id);
+  }
+  const fresh: InboundMessage[] = [];
+  for (const message of messages) {
+    if (known.has(message.id)) continue;
+    known.add(message.id); // the same id twice in one batch is stored once
+    fresh.push(message);
+  }
+  const duplicates = messages.length - fresh.length;
+  if (fresh.length === 0) return { stored: 0, duplicates, pendingSync: 0 };
+  const effective = await effectivePlacements(tx, [...new Set(fresh.map((message) => message.accountId))], placements);
+  const top = await tx.first<{ last: number }>("SELECT COALESCE(MAX(arrival_seq), 0) AS last FROM whatsapp_messages");
+  if (!top) throw new Error("Arrival sequence unavailable");
+  let seq = top.last;
+  let pendingSync = 0;
+  const values = fresh.map((message) => {
+    const placement = effective.get(message.accountId);
+    const linked = placement?.kind === "linked";
+    if (linked) pendingSync += 1;
+    const content = message.content;
+    seq += 1;
+    return [
+      message.id, linked ? placement.link.id : null, linked ? placement.link.companyId : null, message.accountId, message.chatId,
+      message.whatsappMessageId, message.direction, message.sentAt?.getTime() ?? null, seq, now.getTime(),
+      content.type, content.type === "text" ? content.text : content.caption,
+      content.type === "image" ? content.mimeType : null, content.type === "image" ? content.size : null,
+      content.type === "image" ? content.reference : null, linked ? "pending" : "orphaned", linked ? now.getTime() : null,
+    ];
+  });
+  for (const rows of chunks(values, messagesPerInsert)) {
+    await tx.run(
+      `INSERT INTO whatsapp_messages (id, link_id, company_id, account_id, chat_id, whatsapp_message_id, direction, sent_at, arrival_seq, stored_at,
+         content_type, text, image_mime_type, image_size, image_reference, sync_state, next_attempt_at)
+       VALUES ${placeholders(rows.length, messageColumns)}`,
+      ...rows.flat(),
+    );
+  }
+  return { stored: fresh.length, duplicates, pendingSync };
+}
+
+const pendingRow = z.object({
+  account_id: z.string(), phone_id: z.string(), whatsapp_message_id: z.string(), draft: z.string(), chat_id: z.string(),
+});
+
+function toResolvable(row: unknown): ResolvableIdentity {
+  const parsed = pendingRow.parse(row);
+  return {
+    key: {
+      accountId: unwrap(parseAccountId(parsed.account_id)), phoneId: unwrap(parsePhoneId(parsed.phone_id)),
+      whatsappMessageId: unwrap(parseProtocolMessageId(parsed.whatsapp_message_id)),
+    },
+    draft: unwrap(parseMessageDraft(parsed.draft)), chatId: unwrap(parseChatId(parsed.chat_id)),
+  };
+}
+
+const resolvableSelect = `SELECT p.account_id, p.phone_id, p.whatsapp_message_id, p.draft, m.chat_id
+  FROM whatsapp_pending_identities p
+  JOIN whatsapp_identity_mappings m ON m.account_id = p.account_id AND m.phone_id = p.phone_id`;
+
+async function deletePending(tx: SqlTransaction, keys: readonly PendingIdentityKey[]): Promise<void> {
+  for (const rows of chunks(keys, 300)) {
+    await tx.run(
+      `DELETE FROM whatsapp_pending_identities WHERE (account_id, phone_id, whatsapp_message_id) IN (VALUES ${placeholders(rows.length, 3)})`,
+      ...rows.flatMap((key) => [key.accountId, key.phoneId, key.whatsappMessageId]),
+    );
+  }
 }
 
 export function createSqliteMessageStore(sql: LocalSql): MessageStore {
   return {
-    saveOnce: (message, placement, now) => guarded(() => sql.transaction(async (tx) => {
-      const existing = await tx.first<MessageRow>(`${selectMessage} WHERE id = ?`, message.id);
-      if (existing) return { status: "duplicate" as const, message: toStored(existing) };
-      let effective = placement;
-      if (placement.kind === "linked" && placement.claim) {
-        // Idempotent: a concurrent claim by the same account succeeds; another account already owns the link.
-        const claimed = await tx.run(
-          "UPDATE whatsapp_links SET account_id = ? WHERE id = ? AND (account_id IS NULL OR account_id = ?)",
-          message.accountId, placement.link.id, message.accountId,
+    saveInboxBatch: (batch: InboxBatch, placements, now) => guarded(() => sql.transaction(async (tx) => {
+      for (const rows of chunks(batch.mappings, mappingsPerInsert)) {
+        await tx.run(
+          `INSERT INTO whatsapp_identity_mappings (account_id, phone_id, chat_id) VALUES ${placeholders(rows.length, 3)}
+           ON CONFLICT (account_id, phone_id) DO UPDATE SET chat_id = excluded.chat_id`,
+          ...rows.flatMap((mapping) => [mapping.accountId, mapping.phoneId, mapping.chatId]),
         );
-        if (claimed !== 1) effective = { kind: "orphan" };
       }
-      await insertMessage(tx, message, effective, now);
-      const row = await tx.first<MessageRow>(`${selectMessage} WHERE id = ?`, message.id);
-      if (!row) throw new Error("Inserted message not found");
-      return { status: "stored" as const, message: toStored(row) };
+      const outcome = await insertNewMessages(tx, batch.messages, placements, now);
+      for (const rows of chunks(batch.unresolved, pendingPerInsert)) {
+        await tx.run(
+          `INSERT OR IGNORE INTO whatsapp_pending_identities (account_id, phone_id, whatsapp_message_id, draft, received_at) VALUES ${placeholders(rows.length, 5)}`,
+          ...rows.flatMap((message) => [message.accountId, message.phoneId, message.whatsappMessageId, message.draft, now.getTime()]),
+        );
+      }
+      return outcome;
     })),
+
+    nextResolvable: (lookups: readonly IdentityLookup[] | null, limit) => guarded(async () => {
+      if (lookups === null) return (await sql.all(`${resolvableSelect} ORDER BY p.received_at, p.rowid LIMIT ?`, limit)).map(toResolvable);
+      const found: ResolvableIdentity[] = [];
+      for (const rows of chunks(lookups, lookupsPerQuery)) {
+        if (found.length >= limit) break;
+        const page = await sql.all(
+          `${resolvableSelect} WHERE (p.account_id, p.phone_id) IN (VALUES ${placeholders(rows.length, 2)}) ORDER BY p.received_at, p.rowid LIMIT ?`,
+          ...rows.flatMap((lookup) => [lookup.accountId, lookup.phoneId]), limit - found.length,
+        );
+        found.push(...page.map(toResolvable));
+      }
+      return found;
+    }),
+
+    saveResolved: (resolved: readonly ResolvedIdentity[], dropped, placements, now) => guarded(() => sql.transaction(async (tx) => {
+      const outcome = await insertNewMessages(tx, resolved.map((item) => item.message), placements, now);
+      await deletePending(tx, [...resolved.map((item) => item.key), ...dropped]);
+      return outcome;
+    })),
+
+    countPendingIdentities: (accountId) => guarded(async () => {
+      const row = await sql.first<{ total: number }>("SELECT COUNT(*) AS total FROM whatsapp_pending_identities WHERE account_id = ?", accountId);
+      return row?.total ?? 0;
+    }),
 
     nextPending: (companyId, now, limit) => guarded(async () => (await sql.all<MessageRow>(
       `${selectMessage} WHERE company_id = ? AND sync_state = 'pending' AND COALESCE(next_attempt_at, 0) <= ? ORDER BY arrival_seq LIMIT ?`,

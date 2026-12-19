@@ -42,7 +42,7 @@ export const parsePhoneId = (value: string, field = "phoneId") => parseBranded<P
 export const parseMessageDraft = (value: string, field = "draft") => parseBranded<MessageDraft>(messageDraftSchema, value, field);
 export function parseInboxSequence(value: number, field = "sequence"): Result<InboxSequence, IdError> {
   return inboxSequenceSchema.safeParse(value).success
-    ? ok(value as InboxSequence)
+    ? ok(value as unknown as InboxSequence)
     : err({ code: "INVALID_ID", message: `Invalid ${field}`, field });
 }
 export const parseImageReference = (value: string, field = "reference") => parseBranded<ImageDownloadReference>(imageReferenceSchema, value, field);
