@@ -35,7 +35,7 @@ test("tapping a WhatsApp sale opens the sheet with «Cliente» and Ver pedido", 
   expect(screen.getByText("Cliente")).toBeTruthy();
   expect(screen.getAllByText("18/12/2026 16:42")).toHaveLength(2);
   await fireEvent.press(screen.getByRole("button", { name: "Ver pedido #1001" }));
-  expect(mockPush).toHaveBeenCalledWith({ pathname: "/orders/[id]", params: { id: orderId } });
+  expect(mockPush).toHaveBeenCalledWith({ pathname: "/products/stock-movements/order/[id]", params: { id: orderId } });
 });
 
 test("a failed next page keeps the loaded rows and shows Reintentar at the foot", async () => {

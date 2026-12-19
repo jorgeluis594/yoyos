@@ -149,7 +149,7 @@ export default function StockMovementsScreen() {
     {sheet === "variant" ? <StockVariantFilterSheet onChoose={chooseVariant} onClose={() => setSheet(null)} /> : null}
     {sheet === "kind" ? <StockKindSheet value={filters.kind} onChoose={(kind) => { setSheet(null); setFilters((current) => ({ ...current, kind })); }} onClose={() => setSheet(null)} /> : null}
     {detail ? <StockMovementSheet movement={detail} onClose={() => setDetail(null)}
-      onViewOrder={(id) => { setDetail(null); router.push({ pathname: "/orders/[id]", params: { id } }); }} /> : null}
+      onViewOrder={(id) => { setDetail(null); router.push({ pathname: "/products/stock-movements/order/[id]", params: { id } }); }} /> : null}
   </SafeAreaView></ThemedView>;
 }
 
