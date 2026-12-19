@@ -197,6 +197,8 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     findChatPendingsForUpdate,
     findChatMemory,
     saveChatPendings,
+    findTagVocabulary: async () => ok(emptyTagVocabulary),
+    findRecentPhotoProducts: async () => ok([]),
     readImage: (imageId) => readRegisteredImage(imageId),
     identifyProductsInImage: identify,
     loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
@@ -380,7 +382,7 @@ async function messageChangedLines(messageId: string, company: EvalCompany): Pro
 
 /** How the photo of a case is identified: by hand in the interpretation pass, by the real cascade end to end. */
 async function photoIdentification(photo: NonNullable<MessageInput["photo"]>, wiring: Wiring, company: EvalCompany): Promise<ApplyChatMessageDependencies["identifyProductsInImage"]> {
-  if ("file" in photo) return (image, signal) => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, wiring.imageIdentification, signal);
+  if ("file" in photo) return (input, signal) => identifyProductsInImage(input, wiring.imageIdentification, signal);
   if (photo.shows === "not_product") return fixed({ kind: "not_product" });
   if ("label" in photo && photo.label) return fixed(await labelIdentification(photo.shows, photo.label, company));
   return fixed({ kind: "found", method: "visual", productId: productIdOf(photo.shows, company.scope) as ProductId, confidence: 0.95 as MatchConfidence, candidates: 1, topDistance: 0 });
