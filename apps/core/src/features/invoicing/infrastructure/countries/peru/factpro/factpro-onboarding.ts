@@ -112,7 +112,7 @@ export function createFactproOnboarding(config: FactproOnboardingConfig): Provid
     }
     if (establishmentId === null) return unavailable("series", listed);
     return simpleStep("series", token.data, "POST", `/series/${encodeURIComponent(String(establishmentId))}`, {
-      tipo_documento: series.receiptKind === "consumer" ? "BOLETA ELECTRÓNICA" : "FACTURA ELECTRÓNICA", numero: String(series.nextNumber),
+      tipo_documento: series.kind === "consumer" ? "BOLETA ELECTRÓNICA" : "FACTURA ELECTRÓNICA", numero: String(series.nextNumber),
     }, true);
   }
 

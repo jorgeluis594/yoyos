@@ -1,5 +1,5 @@
 import type { Currency, Money } from "@shared/money";
-import type { ReceiptBuyer, ReceiptDocument, ReceiptLine } from "@core/src/features/invoicing/domain/receipt";
+import type { TaxBuyer, TaxSnapshot, SaleDocumentLine } from "@core/src/features/invoicing/domain/sale-document";
 
 /** The body of `POST /api/v3/documentos`. No issuer, no totals, no `tipo_documento`, no `codigo_pais` (A11): Factpro takes the type from the series. */
 export type FactproDocumentBody = Readonly<{
@@ -18,7 +18,7 @@ const client = (type: string, number: string, name: string, address: string): Fa
 const personTypeCodes = { national_id: "2", foreign_id: "3", passport: "5" } as const;
 
 /** Factpro document types: 1 no document (A10), 2 DNI, 3 CE, 4 RUC, 5 passport. */
-function clientOf(buyer: ReceiptBuyer): FactproClient {
+function clientOf(buyer: TaxBuyer): FactproClient {
   switch (buyer.kind) {
     case "anonymous": return client("1", "00000000", "Clientes Varios", "-");
     case "person": return client(personTypeCodes[buyer.document.type], buyer.document.number, buyer.name, "-");
@@ -26,12 +26,12 @@ function clientOf(buyer: ReceiptBuyer): FactproClient {
   }
 }
 
-const itemOf = (line: ReceiptLine): FactproItem =>
+const itemOf = (line: SaleDocumentLine): FactproItem =>
   ({ unidad: line.unit === "product" ? "NIU" : "ZZ", codigo: line.code ?? "", descripcion: line.description, cantidad: line.quantity, precio: line.unitPrice.amount, incluye_tax: true, tipo_tax: "1", descuento: 0 });
 
 const amount = (money: Money): number => money.amount;
 
-export function factproBodyOf(document: ReceiptDocument): FactproDocumentBody {
+export function factproBodyOf(document: TaxSnapshot): FactproDocumentBody {
   return {
     serie: document.series, numero: document.number, tipo_operacion: "1", fecha_de_emision: document.issuedOn, moneda: document.currency,
     enviar_automaticamente_al_cliente: false, formato_pdf: "a4",

@@ -19,6 +19,10 @@ export const invoicingTextsEs = {
   notSaved_one: "No se guardó: revisa {{count}} campo marcado.", notSaved_other: "No se guardó: revisa {{count}} campos marcados.",
   loadError: "No pudimos cargar tus datos de facturación.", retry: "Reintentar",
   leaveTitle: "¿Descartar los cambios?", leaveConfirm: "Descartar cambios", leaveStay: "Seguir editando",
+  salesNote: { title: "Nota de venta", series: "Serie", nextNumber: "Próximo número", hint: "La serie y el número con los que Yoyos numera tus notas de venta.",
+    saved: "Serie de nota de venta guardada.", saveFailed: "No se guardó. Inténtalo de nuevo.", inDoubt: "No sabemos si se guardó la serie. Verificando…",
+    errors: { required: "Completa este campo.", series: "La serie tiene 4 letras o números y no empieza con B ni F.", nextNumber: "Escribe un número de 1 o más.",
+      notAboveLast: "Debe ser mayor que {{lastUsed}}, la última que emitiste con {{series}}." } },
   errors: {
     required: "Completa este campo.", districtCode: "Elige un distrito válido.", taxId: "El RUC tiene 11 dígitos y empieza con 1 o 2.",
     consumerSeries: "La serie de boletas empieza con B y tiene 4 caracteres, por ejemplo B001.",
@@ -49,6 +53,10 @@ export const invoicingTextsPt = {
   notSaved_one: "Não foi salvo: revise {{count}} campo marcado.", notSaved_other: "Não foi salvo: revise {{count}} campos marcados.",
   loadError: "Não foi possível carregar seus dados de faturamento.", retry: "Tentar novamente",
   leaveTitle: "Descartar as alterações?", leaveConfirm: "Descartar alterações", leaveStay: "Continuar editando",
+  salesNote: { title: "Nota de venda", series: "Série", nextNumber: "Próximo número", hint: "A série e o número com os quais o Yoyos numera suas notas de venda.",
+    saved: "Série da nota de venda salva.", saveFailed: "Não foi salva. Tente de novo.", inDoubt: "Não sabemos se a série foi salva. Verificando…",
+    errors: { required: "Preencha este campo.", series: "A série tem 4 letras ou números e não começa com B nem F.", nextNumber: "Escreva um número de 1 ou mais.",
+      notAboveLast: "Deve ser maior que {{lastUsed}}, a última que você emitiu com {{series}}." } },
   errors: {
     required: "Preencha este campo.", districtCode: "Escolha um distrito válido.", taxId: "O RUC tem 11 dígitos e começa com 1 ou 2.",
     consumerSeries: "A série de boletas começa com B e tem 4 caracteres, por exemplo B001.",
@@ -60,30 +68,29 @@ export const invoicingTextsPt = {
 } as const;
 
 /** The seller texts of the order's boleta or factura: the lock notes on the order's parts. `{{document}}` is «la boleta B001-124» or, when the card could not be read, «boleta o factura». */
-export const receiptLockTextsEs = {
-  named: "la {{type}} {{number}}", generic: "boleta o factura", type: { consumer: "boleta", business: "factura" },
+export const taxSubmissionLockTextsEs = {
+  named: "la {{type}} {{number}}", generic: "boleta o factura", type: { consumer: "boleta", business: "factura", sales_note: "nota de venta" },
   cancelIssued: "Este pedido tiene {{document}}. Cancelarlo no la anula. Escríbenos si necesitas anularla.",
-  cancelInDoubt: "Este pedido tiene {{document}} sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla.",
   saveConfirm: { title: "Este pedido ya tiene {{document}}", body: "Si guardas los cambios, {{document}} no cambia.", theType: "la {{type}}", theGeneric: "la boleta o factura",
     confirm: "Guardar de todos modos", back: "Volver" },
 } as const;
 
-export const receiptLockTextsPt = {
-  named: "a {{type}} {{number}}", generic: "boleta ou fatura", type: { consumer: "boleta", business: "fatura" },
+export const taxSubmissionLockTextsPt = {
+  named: "a {{type}} {{number}}", generic: "boleta ou fatura", type: { consumer: "boleta", business: "fatura", sales_note: "nota de venda" },
   cancelIssued: "Este pedido tem {{document}}. Cancelá-lo não a anula. Escreva-nos se precisar anulá-la.",
-  cancelInDoubt: "Este pedido tem {{document}} sem confirmação. Cancelá-lo não a anula. Se foi emitida, escreva-nos para anulá-la.",
   saveConfirm: { title: "Este pedido já tem {{document}}", body: "Se você salvar as alterações, {{document}} não muda.", theType: "a {{type}}", theGeneric: "a boleta ou fatura",
     confirm: "Salvar mesmo assim", back: "Voltar" },
 } as const;
 
 /** The seller texts of the order's «Boleta o factura» card and its issue dialog. `{{type}}` is «boleta» or «factura». */
-export const orderReceiptTextsEs = {
-  title: "Boleta o factura", type: { consumer: "boleta", business: "factura" }, typeTitle: { consumer: "Boleta", business: "Factura" },
+export const saleDocumentTextsEs = {
+  title: "Boleta o factura", type: { consumer: "boleta", business: "factura" }, typeTitle: { consumer: "Boleta", business: "Factura", sales_note: "Nota de venta" },
   noProfile: "Para emitir boletas y facturas, completa tus datos de facturación.", configure: "Configurar facturación",
-  none: "Este pedido no tiene boleta ni factura.", issue: "Emitir boleta o factura", issueAgain: "Emitir de nuevo",
+  none: "Este pedido no tiene boleta ni factura.", issue: "Emitir boleta o factura",
   confirm: { title: "¿Emitir de todos modos?", unpaid: "Los pagos confirmados ({{paid}}) no cubren el total del pedido ({{total}}). La boleta o factura se emite por el total.",
-    noDelivery: "El pedido no tiene entrega definida; el comprobante no incluirá entrega.", cancelled: "El pedido está cancelado; la boleta o factura se emitirá igual.", confirm: "Emitir de todos modos", back: "Volver" },
-  unsaved: "Tienes cambios sin guardar. Guarda o descarta los cambios primero.", nothingToInvoice: "Este pedido no tiene importe para emitir.",
+    unpaidSalesNote: "Los pagos confirmados ({{paid}}) no cubren el total del pedido ({{total}}). La nota de venta se emite por el total.",
+    noDelivery: "El pedido no tiene entrega definida; el comprobante no incluirá entrega.", confirm: "Emitir de todos modos", back: "Volver" },
+  unsaved: "Tienes cambios sin guardar. Guarda o descarta los cambios primero.", nothingToInvoice: "Este pedido no tiene importe para emitir.", orderCancelled: "El pedido está cancelado: no se puede emitir un comprobante.",
   status: { pending: "Pendiente", issued: "Emitida", rejected: "Rechazada", unconfirmed: "Sin confirmar" },
   heading: "{{type}} {{number}}", sending: "Enviando la {{type}}…", issuedOn: "Emitida el {{date}}",
   buyer: { anonymous: "Clientes Varios", person: "{{document}} {{number}} · {{name}}", business: "RUC {{taxId}} · {{legalName}}", national_id: "DNI", foreign_id: "CE", passport: "Pasaporte" },
@@ -92,18 +99,24 @@ export const orderReceiptTextsEs = {
   taxAuthority: { accepted: "SUNAT: aceptada", pending: "SUNAT: por confirmar. Puedes enviarla al comprador; te avisaremos aquí si SUNAT la rechaza.",
     stopped: "SUNAT: por confirmar. Escríbenos para revisarla.", voided: "SUNAT: anulada" },
   checking: "Comprobando…", checkFailed: "No pudimos comprobarlo. Inténtalo en unos minutos.",
-  rejection: { provider_rejected: "No se pudo emitir la {{type}}. Corrige los datos y emítela de nuevo.",
-    duplicate_number: "Ese número ya se usó. Sube el próximo número en Configurar facturación y emítela de nuevo.",
-    tax_authority_rejected: "SUNAT rechazó la {{type}} {{number}} después de emitida. No es válida: avísale al comprador y emite una nueva.",
-    not_registered: "No se registró esta {{type}}. Puedes emitirla de nuevo." },
-  detail: "Detalle del rechazo: {{message}}",
   loadError: "No pudimos cargar la boleta o factura.", retry: "Reintentar",
   header: { issue: "Emitir comprobante", print: "Imprimir comprobante", short: "Comprobante", noProfile: "Completa tus datos de facturación para emitir.",
-    checkSunat: "Comprobar en SUNAT", voidedNumber: "{{number}} · anulada en SUNAT" },
-  announce: { issued: "{{type}} emitida.", accepted: "SUNAT aceptó la {{type}} {{number}}.", rejected: "La {{type}} {{number}} fue rechazada.", live: "Este pedido ya tiene una boleta o factura." },
+    checkSunat: "Comprobar en SUNAT", checkNow: "Comprobar ahora", voidedNumber: "{{number}} · anulada en SUNAT",
+    sending: "{{number}} · enviando a SUNAT", unconfirmed: "{{number}} · sin confirmar", rejected: "{{number}} · rechazada",
+    salesNote: "Nota de venta {{number}}", printSalesNote: "Imprimir nota de venta" },
+  announce: { created: "{{type}} {{number}} lista. La estamos enviando a SUNAT.", issued: "{{type}} {{number}} emitida.", accepted: "SUNAT aceptó la {{type}} {{number}}.", live: "Este pedido ya tiene una boleta o factura.",
+    salesNoteCreated: "Nota de venta {{number}} lista.", hasSalesNote: "Este pedido ya tiene una nota de venta." },
+  salesNoteDialog: {
+    title: "Emitir nota de venta", description: "Revisa el detalle y el nombre del cliente antes de emitir.", close: "Cerrar", cancel: "Cancelar",
+    customer: "Cliente", customerHint: "Así aparecerá en la nota de venta.", detail: "Detalle", loading: "Cargando detalle…", loadFailed: "No pudimos cargar el detalle del comprobante.",
+    lineQuantity: "{{quantity}} × {{price}}", total: "Total", series: "Se emitirá con la serie {{series}}.", issueDate: "Fecha de emisión: {{date}}",
+    issue: "Emitir nota de venta", issuing: "Emitiendo…", tooLong: "Usa hasta 200 caracteres.",
+    orderChanged: "El pedido cambió mientras emitías. Revisa el detalle actualizado y emite de nuevo.", nothingToInvoice: "Este pedido no tiene importe para emitir.",
+    sendFailed: "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.", inDoubt: "No sabemos si se creó la nota de venta. Verificando…",
+  },
   dialog: {
-    title: "Emitir boleta o factura", description: "Revisa el detalle y los datos del comprador antes de emitir.", close: "Cerrar", cancel: "Cancelar",
-    tabs: "Tipo de comprobante", buyer: "Comprador", detail: "Detalle", loading: "Cargando detalle…", loadFailed: "No pudimos cargar el detalle del comprobante.",
+    title: { consumer: "Emitir boleta", business: "Emitir factura" }, description: "Revisa el detalle y los datos del comprador antes de emitir.", close: "Cerrar", cancel: "Cancelar",
+    detail: "Detalle", loading: "Cargando detalle…", loadFailed: "No pudimos cargar el detalle del comprobante.",
     issueConsumer: "Emitir boleta", issueBusiness: "Emitir factura", issuing: "Emitiendo…",
     documentType: "Tipo de documento", documentNumber: "Número de documento", name: "Nombre", consumerHint: "Déjalo vacío para emitirla a Clientes Varios.",
     requiredHint: "Para boletas de más de S/ 700.00 se necesita el documento y el nombre del comprador.",
@@ -119,16 +132,18 @@ export const orderReceiptTextsEs = {
     nothingToInvoice: "Este pedido no tiene importe para emitir.", profileIncomplete: "No se emitió: faltan tus datos de facturación.",
     tokenRefused: "La facturación electrónica no está disponible en este momento. Escríbenos para revisarlo.",
     sendFailed: "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.",
+    inDoubt: "No sabemos si se creó la {{type}}. Verificando…",
   },
 } as const;
 
-export const orderReceiptTextsPt = {
-  title: "Boleta ou fatura", type: { consumer: "boleta", business: "fatura" }, typeTitle: { consumer: "Boleta", business: "Fatura" },
+export const saleDocumentTextsPt = {
+  title: "Boleta ou fatura", type: { consumer: "boleta", business: "fatura" }, typeTitle: { consumer: "Boleta", business: "Fatura", sales_note: "Nota de venda" },
   noProfile: "Para emitir boletas e faturas, complete seus dados de faturamento.", configure: "Configurar faturamento",
-  none: "Este pedido não tem boleta nem fatura.", issue: "Emitir boleta ou fatura", issueAgain: "Emitir novamente",
+  none: "Este pedido não tem boleta nem fatura.", issue: "Emitir boleta ou fatura",
   confirm: { title: "Emitir mesmo assim?", unpaid: "Os pagamentos confirmados ({{paid}}) não cobrem o total do pedido ({{total}}). A boleta ou fatura é emitida pelo total.",
-    noDelivery: "O pedido não tem entrega definida; o comprovante não incluirá entrega.", cancelled: "O pedido está cancelado; a boleta ou fatura será emitida mesmo assim.", confirm: "Emitir mesmo assim", back: "Voltar" },
-  unsaved: "Você tem alterações não salvas. Salve ou descarte as alterações primeiro.", nothingToInvoice: "Este pedido não tem valor para emitir.",
+    unpaidSalesNote: "Os pagamentos confirmados ({{paid}}) não cobrem o total do pedido ({{total}}). A nota de venda é emitida pelo total.",
+    noDelivery: "O pedido não tem entrega definida; o comprovante não incluirá entrega.", confirm: "Emitir mesmo assim", back: "Voltar" },
+  unsaved: "Você tem alterações não salvas. Salve ou descarte as alterações primeiro.", nothingToInvoice: "Este pedido não tem valor para emitir.", orderCancelled: "O pedido está cancelado: não é possível emitir um comprovante.",
   status: { pending: "Pendente", issued: "Emitida", rejected: "Rejeitada", unconfirmed: "Sem confirmação" },
   heading: "{{type}} {{number}}", sending: "Enviando a {{type}}…", issuedOn: "Emitida em {{date}}",
   buyer: { anonymous: "Clientes Varios", person: "{{document}} {{number}} · {{name}}", business: "RUC {{taxId}} · {{legalName}}", national_id: "DNI", foreign_id: "CE", passport: "Passaporte" },
@@ -137,18 +152,24 @@ export const orderReceiptTextsPt = {
   taxAuthority: { accepted: "SUNAT: aceita", pending: "SUNAT: por confirmar. Você pode enviá-la ao comprador; avisaremos aqui se a SUNAT a rejeitar.",
     stopped: "SUNAT: por confirmar. Escreva-nos para revisarmos.", voided: "SUNAT: anulada" },
   checking: "Verificando…", checkFailed: "Não foi possível verificar. Tente em alguns minutos.",
-  rejection: { provider_rejected: "Não foi possível emitir a {{type}}. Corrija os dados e emita novamente.",
-    duplicate_number: "Esse número já foi usado. Aumente o próximo número em Configurar faturamento e emita novamente.",
-    tax_authority_rejected: "A SUNAT rejeitou a {{type}} {{number}} depois de emitida. Não é válida: avise o comprador e emita uma nova.",
-    not_registered: "Não foi registrada esta {{type}}. Você pode emiti-la novamente." },
-  detail: "Detalhe da rejeição: {{message}}",
   loadError: "Não foi possível carregar a boleta ou fatura.", retry: "Tentar novamente",
   header: { issue: "Emitir comprovante", print: "Imprimir comprovante", short: "Comprovante", noProfile: "Complete seus dados de faturamento para emitir.",
-    checkSunat: "Verificar na SUNAT", voidedNumber: "{{number}} · anulada na SUNAT" },
-  announce: { issued: "{{type}} emitida.", accepted: "A SUNAT aceitou a {{type}} {{number}}.", rejected: "A {{type}} {{number}} foi rejeitada.", live: "Este pedido já tem uma boleta ou fatura." },
+    checkSunat: "Verificar na SUNAT", checkNow: "Verificar agora", voidedNumber: "{{number}} · anulada na SUNAT",
+    sending: "{{number}} · enviando à SUNAT", unconfirmed: "{{number}} · sem confirmação", rejected: "{{number}} · rejeitada",
+    salesNote: "Nota de venda {{number}}", printSalesNote: "Imprimir nota de venda" },
+  announce: { created: "{{type}} {{number}} pronta. Estamos enviando à SUNAT.", issued: "{{type}} {{number}} emitida.", accepted: "A SUNAT aceitou a {{type}} {{number}}.", live: "Este pedido já tem uma boleta ou fatura.",
+    salesNoteCreated: "Nota de venda {{number}} pronta.", hasSalesNote: "Este pedido já tem uma nota de venda." },
+  salesNoteDialog: {
+    title: "Emitir nota de venda", description: "Revise o detalhe e o nome do cliente antes de emitir.", close: "Fechar", cancel: "Cancelar",
+    customer: "Cliente", customerHint: "Assim aparecerá na nota de venda.", detail: "Detalhe", loading: "Carregando detalhe…", loadFailed: "Não foi possível carregar o detalhe do comprovante.",
+    lineQuantity: "{{quantity}} × {{price}}", total: "Total", series: "Será emitida com a série {{series}}.", issueDate: "Data de emissão: {{date}}",
+    issue: "Emitir nota de venda", issuing: "Emitindo…", tooLong: "Use até 200 caracteres.",
+    orderChanged: "O pedido mudou enquanto você emitia. Revise o detalhe atualizado e emita de novo.", nothingToInvoice: "Este pedido não tem valor para emitir.",
+    sendFailed: "Não foi possível enviar. Verifique sua conexão e tente de novo.", inDoubt: "Não sabemos se a nota de venda foi criada. Verificando…",
+  },
   dialog: {
-    title: "Emitir boleta ou fatura", description: "Revise o detalhe e os dados do comprador antes de emitir.", close: "Fechar", cancel: "Cancelar",
-    tabs: "Tipo de comprovante", buyer: "Comprador", detail: "Detalhe", loading: "Carregando detalhe…", loadFailed: "Não foi possível carregar o detalhe do comprovante.",
+    title: { consumer: "Emitir boleta", business: "Emitir fatura" }, description: "Revise o detalhe e os dados do comprador antes de emitir.", close: "Fechar", cancel: "Cancelar",
+    detail: "Detalhe", loading: "Carregando detalhe…", loadFailed: "Não foi possível carregar o detalhe do comprovante.",
     issueConsumer: "Emitir boleta", issueBusiness: "Emitir fatura", issuing: "Emitindo…",
     documentType: "Tipo de documento", documentNumber: "Número do documento", name: "Nome", consumerHint: "Deixe vazio para emitir para Clientes Varios.",
     requiredHint: "Para boletas acima de S/ 700,00 são necessários o documento e o nome do comprador.",
@@ -164,5 +185,6 @@ export const orderReceiptTextsPt = {
     nothingToInvoice: "Este pedido não tem valor para emitir.", profileIncomplete: "Não foi emitida: faltam seus dados de faturamento.",
     tokenRefused: "O faturamento eletrônico não está disponível neste momento. Escreva-nos para revisarmos.",
     sendFailed: "Não foi possível enviar. Verifique sua conexão e tente de novo.",
+    inDoubt: "Não sabemos se a {{type}} foi criada. Verificando…",
   },
 } as const;

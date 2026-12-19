@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { classifyLookup, classifySend, parseFactproAnswer, sendNeedsProbe, type FactproTransport } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-response";
-import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
 
-const sent = { series: "B001" as Series, number: 124 as ReceiptNumber };
+const sent = { series: "B001" as Series, number: 124 as DocumentNumber };
 const success = (numero: string, extra: Record<string, unknown> = {}) => JSON.stringify({
   exito: true, mensaje: "OK", data: { numero, archivo: "20601234567-03-B001-124", letras: "OCHENTA Y NUEVE CON 00/100 SOLES", hash: "abc=", qr: "qr", tipo_estado: "01", descripcion_estado: "REGISTRADO", ...extra },
   archivos: { pdf: "https://f/p.pdf", xml: "https://f/x.xml", cdr: null }, eventos: [{ anything: 1 }] });
@@ -71,10 +71,10 @@ describe("factpro-response", () => {
   });
   test("reads a consulta answer for F001-2 as found with its tipo_estado", () => {
     const body = success("F001-2", { tipo_estado: "05", descripcion_estado: "ACEPTADO" });
-    expect(classifyLookup(http(200, body), { series: "F001" as Series, number: 2 as ReceiptNumber })).toMatchObject({ outcome: "found", tipoEstado: "05", description: "ACEPTADO" });
+    expect(classifyLookup(http(200, body), { series: "F001" as Series, number: 2 as DocumentNumber })).toMatchObject({ outcome: "found", tipoEstado: "05", description: "ACEPTADO" });
   });
   test("classifies a consulta answer for another document id as number_mismatch", () => {
-    expect(classifyLookup(http(200, success("F001-3")), { series: "F001" as Series, number: 2 as ReceiptNumber })).toEqual({ outcome: "unknown", stage: "number_mismatch" });
+    expect(classifyLookup(http(200, success("F001-3")), { series: "F001" as Series, number: 2 as DocumentNumber })).toEqual({ outcome: "unknown", stage: "number_mismatch" });
   });
   test("a lookup tells a missing document from an answer it cannot identify", () => {
     expect(classifyLookup(http(404, ""), sent)).toEqual({ outcome: "not_found" });

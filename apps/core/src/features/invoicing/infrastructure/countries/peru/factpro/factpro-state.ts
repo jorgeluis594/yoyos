@@ -1,5 +1,5 @@
 import type { TaxAuthorityState } from "@core/src/features/invoicing/application/provider-outcomes";
-import type { TaxAuthorityAnswer } from "@core/src/features/invoicing/domain/receipt";
+import type { TaxAuthorityAnswer } from "@core/src/features/invoicing/domain/tax-submission";
 
 /** The answer stored for a state code the table does not know: the document exists, so it stays pending (code 19, «sin respuesta») and the checks keep going. */
 export function pendingWithoutAnswer(description: string): TaxAuthorityAnswer {

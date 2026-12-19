@@ -30,7 +30,7 @@ function order(patch: Partial<OrderAggregateResponse> = {}): OrderAggregateRespo
     paymentStatus: "pending", paidAmount: pen(0), balanceDue: pen(178), overpaidAmount: pen(0), cancelled: false, delivery: null, deliveryStatus: "pending",
     stockDeducted: false, stockDue: null,
     items: [item("00000000-0000-4000-8000-000000000001", trajeM, "Traje de Príncipe Azul", "M", 89, 1), item("00000000-0000-4000-8000-000000000002", trajeL, "Traje de Príncipe Azul", "L", 89, 1)],
-    payments: [], itemsTotal: pen(178), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(178), receiptLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
+    payments: [], itemsTotal: pen(178), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(178), taxSubmissionLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
   };
 }
 const loaded = (patch: Partial<LoadedOrder> = {}): LoadedOrder => ({ order: order(), revisions, lineCatalog: { [trajeM]: { stock: 5 }, [trajeL]: { stock: 2 } }, ...patch });
@@ -93,15 +93,15 @@ describe("OrderProductsCard", () => {
   });
 
   test("keeps the products of an order with a live boleta editable and says nothing of it", async () => {
-    await mount(saved({ order: order({ receiptLock: { status: "issued" } }) }));
+    await mount(saved({ order: order({ taxSubmissionLock: { status: "issued" } }) }));
     expect(text()).not.toMatch(/boleta|factura/);
     expect(button("Agregar producto").disabled).toBe(false);
     expect(fields().every((field) => !field.disabled)).toBe(true);
     expect(button("Aumentar cantidad").disabled).toBe(false);
   });
 
-  test("a shipped order's note still locks the products when it has a receipt", async () => {
-    await mount(saved({ order: order({ receiptLock: { status: "issued" }, deliveryStatus: "shipped", stockDeducted: true, shippedAt: "2026-10-31T10:00:00.000Z" }) }));
+  test("a shipped order's note still locks the products when it has a sale document", async () => {
+    await mount(saved({ order: order({ taxSubmissionLock: { status: "issued" }, deliveryStatus: "shipped", stockDeducted: true, shippedAt: "2026-10-31T10:00:00.000Z" }) }));
     expect(text()).toContain("El pedido ya se envió; los productos ya no se pueden cambiar.");
     expect(button("Agregar producto").disabled).toBe(true);
   });

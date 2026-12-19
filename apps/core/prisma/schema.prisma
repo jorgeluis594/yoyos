@@ -167,8 +167,10 @@ model Company {
   quotations Quotation[]
   deliveryRates DeliveryRate[]
   fiscalProfile FiscalProfile?
-  electronicReceipts ElectronicReceipt[]
-  electronicReceiptXmls ElectronicReceiptXml[]
+  saleDocuments SaleDocument[]
+  documentSeries DocumentSeries[]
+  taxSubmissions TaxSubmission[]
+  taxSubmissionXmls TaxSubmissionXml[]
 }
 
 model DeliveryZone {
@@ -772,11 +774,11 @@ model Order {
   itemChanges           OrderItemChange[]
   reviews               OrderReview[]
   linkActions           OrderLinkAction[]
-  /// Owned by orders. { receiptId, status: "issued" | "in_doubt" } while a receipt is live, null otherwise.
-  receiptLock           Json?
+  /// Owned by orders. { saleDocumentId, status: "issued" | "in_doubt" } while a tax submission is live, null otherwise.
+  taxSubmissionLock           Json?
   /// The buyer's billing data, the prefill of the order's boleta or factura: { documentType, number, name, address }.
   billing               Json?
-  electronicReceipts    ElectronicReceipt[]
+  saleDocuments    SaleDocument[]
 
   @@unique([companyId, id])
   @@unique([companyId, number])
@@ -1302,48 +1304,66 @@ model FiscalProfile {
   establishmentCode String
   /// The company token the provider returned when the company was created, sealed with AES-256-GCM; never selected by the profile read. Null until the company exists there.
   providerToken Bytes?
-  /// Onboarding steps done at the provider (the company's data sent, its establishment created); the series' own step is on ReceiptSeries. A step is never repeated once true.
+  /// Onboarding steps done at the provider (the company's data sent, its establishment created); the series' own step is on DocumentSeries. A step is never repeated once true.
   providerDataSent Boolean @default(false)
   providerEstablishmentCreated Boolean @default(false)
   updatedAt DateTime @db.Timestamptz(3)
   /// The id of the user who saved it (a text id, like User.id).
   updatedBy String
-  series ReceiptSeries[]
 }
 
-model ReceiptSeries {
+/// One row per company and kind (`consumer`, `business`, `sales_note`): the series and the next number of every document. The tax kinds exist once the fiscal profile is saved; the sales note row is created lazily. CHECKs live in the migration SQL.
+model DocumentSeries {
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
-  receiptKind String
+  kind String
   series String
   nextNumber BigInt
-  /// The series exists at the provider; false again when the seller changes the series code.
-  providerCreated Boolean @default(false)
-  profile FiscalProfile @relation(fields: [companyId], references: [companyId], onDelete: Restrict, onUpdate: NoAction)
+  /// The series exists at the provider; false again when the seller changes the series code. Null exactly for a sales note, which never goes to the provider.
+  providerCreated Boolean?
+  company Company @relation(fields: [companyId], references: [id])
 
-  @@id([companyId, receiptKind])
+  @@id([companyId, kind])
 }
 
-/// The live-receipt unique index, the job index and every CHECK exist only in the migration SQL (add_electronic_invoicing): Prisma cannot declare them.
-model ElectronicReceipt {
+/// The partial unique index `SaleDocument_tax_order_key` (one own-PDF boleta or factura per order) and every CHECK exist only in the migration SQL
+/// (add_electronic_invoicing, receipt_own_pdf_and_delivery, split_tax_submission): Prisma cannot declare them.
+model SaleDocument {
   id String @id @db.Uuid
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company Company @relation(fields: [companyId], references: [id])
   orderId String @db.Uuid
   order Order @relation(fields: [companyId, orderId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
-  receiptKind String
+  kind String
   series String
   number BigInt
-  status String
   requestedAt DateTime @db.Timestamptz(3)
+  /// Null for a sales note, which has no tax split (`SaleDocument_amounts_check`).
+  taxableAmount Decimal? @db.Decimal(15, 2)
+  taxAmount Decimal? @db.Decimal(15, 2)
+  totalAmount Decimal @db.Decimal(15, 2)
+  currency String
+  document Json
+  /// "own" (drawn by Yoyos) or "provider" (documents issued before the own PDF: the provider's link).
+  pdfSource String
+  taxSubmission TaxSubmission?
+
+  @@unique([companyId, id])
+  @@unique([companyId, series, number])
+  @@index([companyId, orderId, requestedAt(sort: Desc)])
+}
+
+/// The delivery of a boleta or factura to the tax authority through the provider: states, sends, lookups, schedule and the tax authority's answer.
+/// The due-check partial index (`TaxSubmission_due_check_idx`), the CHECKs and the function `invoicing_companies_with_due_checks` exist only in the migration SQL.
+model TaxSubmission {
+  saleDocumentId String @id @db.Uuid
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  saleDocument SaleDocument @relation(fields: [companyId, saleDocumentId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  status String
   issuedAt DateTime? @db.Timestamptz(3)
   unconfirmedAt DateTime? @db.Timestamptz(3)
   rejectedAt DateTime? @db.Timestamptz(3)
-  taxableAmount Decimal @db.Decimal(15, 2)
-  taxAmount Decimal @db.Decimal(15, 2)
-  totalAmount Decimal @db.Decimal(15, 2)
-  currency String
   amountsCheck String?
-  document Json
   provider Json?
   taxAuthorityStatus String?
   taxAuthorityCode String?
@@ -1353,25 +1373,27 @@ model ElectronicReceipt {
   nextCheckAt DateTime? @db.Timestamptz(3)
   checkClaimedUntil DateTime? @db.Timestamptz(3)
   xmlStoredAt DateTime? @db.Timestamptz(3)
-  xml ElectronicReceiptXml?
+  /// When the document was last sent to the provider; null until the first send.
+  lastSentAt DateTime? @db.Timestamptz(3)
+  /// Set once when the 24-hour error log was written, so it is not repeated.
+  overdueLoggedAt DateTime? @db.Timestamptz(3)
+  xml TaxSubmissionXml?
 
-  @@unique([companyId, id])
-  @@unique([companyId, series, number])
-  @@index([companyId, orderId, requestedAt(sort: Desc)])
+  @@unique([companyId, saleDocumentId])
 }
 
 /// Inserted once and never updated or deleted: it is a fiscal record.
-model ElectronicReceiptXml {
+model TaxSubmissionXml {
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company Company @relation(fields: [companyId], references: [id])
-  receiptId String @db.Uuid
-  receipt ElectronicReceipt @relation(fields: [companyId, receiptId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  saleDocumentId String @db.Uuid
+  taxSubmission TaxSubmission @relation(fields: [companyId, saleDocumentId], references: [companyId, saleDocumentId], onDelete: Restrict, onUpdate: NoAction)
   content String
   sha256 String
   byteSize Int
   fetchedAt DateTime @db.Timestamptz(3)
 
-  @@id([companyId, receiptId])
+  @@id([companyId, saleDocumentId])
 }
 
 model SocialPublication {

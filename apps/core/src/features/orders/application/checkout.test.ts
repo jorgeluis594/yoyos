@@ -24,7 +24,7 @@ const base: CheckoutOrder = {
   items: [{ id: uuid(3) as OrderItemId, variantId: uuid(4) as VariantId, productName: "Product", variantAttributes: {}, sku: null,
     quantity: 2 as PositiveInteger, unitPrice: { amount: 50, currency: "PEN" }, subtotal: { amount: 100, currency: "PEN" }, stockDeductedQuantity: 0 }],
   delivery: null, deliveryCost: { amount: 20, currency: "PEN" }, itemsTotal: { amount: 100, currency: "PEN" }, total, cancelled: false,
-  checkoutEnabledAt: new Date("2020-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false, receiptLock: null,
+  checkoutEnabledAt: new Date("2020-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false, taxSubmissionLock: null,
 };
 
 /** Customers in memory behind the real settle rules; `calls` shows which capabilities ran and in which order. */
@@ -344,16 +344,16 @@ test("the buyer confirms a cheaper delivery with short stock", async () => {
   expect(f.deps.saveConfirmed).toHaveBeenCalled();
 });
 
-test("the buyer can replace the delivery of an order with a live receipt: the receipt does not freeze the order", async () => {
+test("the buyer can replace the delivery of an order with a live sale document: the sale document does not freeze the order", async () => {
   const f = deliveryFixture();
-  f.deps = { ...f.deps, findOrderForUpdate: async () => ok({ ...f.order, receiptLock: { receiptId: uuid(80), status: "issued" } } as typeof f.order) };
+  f.deps = { ...f.deps, findOrderForUpdate: async () => ok({ ...f.order, taxSubmissionLock: { saleDocumentId: uuid(80), status: "issued" } } as typeof f.order) };
   expect(await confirmCheckoutDelivery(f.input, access, now, f.deps)).toMatchObject({ success: true });
   expect(f.deps.saveDelivery).toHaveBeenCalledTimes(1);
   expect(f.deps.saveConfirmed).toHaveBeenCalled();
 });
 
-test("the public checkout shows nothing of a live receipt", async () => {
-  const result = await getOrderCheckout(access, fixture({ ...base, receiptLock: { receiptId: uuid(80), status: "in_doubt" } }).deps);
+test("the public checkout shows nothing of a live sale document", async () => {
+  const result = await getOrderCheckout(access, fixture({ ...base, taxSubmissionLock: { saleDocumentId: uuid(80), status: "in_doubt" } }).deps);
   expect(result).toMatchObject({ success: true });
   expect(JSON.stringify(result)).not.toMatch(/receipt|deliveryLocked/i);
 });

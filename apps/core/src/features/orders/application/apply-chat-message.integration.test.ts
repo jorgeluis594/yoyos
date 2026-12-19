@@ -888,14 +888,14 @@ test("a photo of a hidden product's QR label gives the hidden notice and adds no
   } finally { await f.cleanup(); }
 });
 
-test("a chat message changes the items of an order with a live receipt once its payment was voided: the receipt does not close the order", async () => {
+test("a chat message changes the items of an order with a live sale document once its payment was voided: the sale document does not close the order", async () => {
   const f = await fixture();
   try {
     setNow("2026-10-01T10:00:00Z");
     await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
     const [order] = await chatOrders(f);
     const paymentId = await addPayment(f, order!.id, "confirmed", "2026-10-01T10:10:00.000Z");
-    await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } }));
+    await inTenant(f, () => prisma.order.update({ where: { id: order!.id }, data: { taxSubmissionLock: { saleDocumentId: randomUUID(), status: "issued" } } }));
     await voidPayment(f, paymentId, "2026-10-01T10:30:00.000Z");
     setNow("2026-10-01T10:40:00Z");
     const done = await say(f, "uno más", unoMas);
@@ -903,7 +903,7 @@ test("a chat message changes the items of an order with a live receipt once its 
     const orders = await chatOrders(f);
     expect(orders).toHaveLength(1);
     expect(quantities(orders[0]!)).toEqual({ [f.variantIds[0]!]: 2 });
-    expect(orders[0]!.receiptLock).toMatchObject({ status: "issued" });
+    expect(orders[0]!.taxSubmissionLock).toMatchObject({ status: "issued" });
   } finally { await f.cleanup(); }
 });
 

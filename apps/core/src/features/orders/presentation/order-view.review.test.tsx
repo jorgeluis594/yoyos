@@ -274,9 +274,9 @@ describe("the review dialog", () => {
     expect(api.confirm).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ corrections: [] }));
   });
 
-  const lockedOrder = () => whatsappOrder({ paymentStatus: "paid", receiptLock: { status: "issued" } });
+  const lockedOrder = () => whatsappOrder({ paymentStatus: "paid", taxSubmissionLock: { status: "issued" } });
 
-  test("Deshacer on a message row of an order with a live receipt still acts: the receipt does not freeze the order", async () => {
+  test("Deshacer on a message row of an order with a live sale document still acts: the sale document does not freeze the order", async () => {
     const review = reviewJson({ messageRows: [
       { messageId: messageOne, at: "2026-10-30T20:42:00.000Z", changes: [doubtfulChange()], undo: { kind: "available" }, pendings: noPendings },
     ] });
@@ -287,7 +287,7 @@ describe("the review dialog", () => {
     expect(block.textContent).not.toMatch(/boleta|factura/);
   });
 
-  test("the review of an order with a live receipt stays editable and says nothing of the receipt", async () => {
+  test("the review of an order with a live sale document stays editable and says nothing of the sale document", async () => {
     const order = lockedOrder();
     const detail = reviewJson({ status: { ...reviewJson().status, openForMessages: true, entry: "detail" } });
     const api = fakeApi({ load: vi.fn(async () => ok({ review: detail, order })) });

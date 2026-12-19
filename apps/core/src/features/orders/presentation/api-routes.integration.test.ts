@@ -121,8 +121,8 @@ async function fixture(country: "PE" | "CL") {
   });
   const result = { companyId, userId, cookie, productId, variantId, contactId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      await prisma.electronicReceiptXml.deleteMany();
-      await prisma.electronicReceipt.deleteMany();
+      await prisma.taxSubmissionXml.deleteMany();
+      await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany();
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
@@ -861,30 +861,33 @@ test("aggregate reads preserve rated delivery snapshots without consulting curre
   await withTenantIsolation(seller.companyId, async () => expect(await prisma.companyDeliverySettings.count()).toBe(0));
 });
 
-test("the aggregate carries receiptLock while the receipt is live and null after a rejection", async () => {
+test("the aggregate carries taxSubmissionLock while the sale document is live and null after a rejection", async () => {
   const seller = await fixture("PE");
   const orderId = randomUUID();
-  const receiptId = randomUUID();
+  const saleDocumentId = randomUUID();
   expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
   const read = async () => await call(`/api/orders/${orderId}/aggregate`, seller.cookie);
-  const setLock = (receiptLock: Prisma.InputJsonValue | typeof Prisma.DbNull) =>
-    withTenantIsolation(seller.companyId, async () => await prisma.order.update({ where: { id: orderId }, data: { receiptLock } }));
-  expect(await (await read()).json()).toMatchObject({ receiptLock: null, billing: null });
-  await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, receiptKind: "consumer",
-    series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} } }));
-  await setLock({ receiptId, status: "issued" });
+  const setLock = (taxSubmissionLock: Prisma.InputJsonValue | typeof Prisma.DbNull) =>
+    withTenantIsolation(seller.companyId, async () => await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock } }));
+  expect(await (await read()).json()).toMatchObject({ taxSubmissionLock: null, billing: null });
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.saleDocument.create({ data: { id: saleDocumentId, orderId, kind: "consumer",
+      series: "B001", number: 1, requestedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } });
+    await prisma.taxSubmission.create({ data: { saleDocumentId, status: "issued", issuedAt: new Date() } });
+  });
+  await setLock({ saleDocumentId, status: "issued" });
   const issued = orderAggregateSchema.parse(await (await read()).json());
-  expect(issued.receiptLock).toEqual({ status: "issued" });
-  await setLock({ receiptId, status: "in_doubt" });
-  expect(orderAggregateSchema.parse(await (await read()).json()).receiptLock).toEqual({ status: "in_doubt" });
-  for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId, status: "issued", receiptKind: "consumer" }, "issued"]) {
+  expect(issued.taxSubmissionLock).toEqual({ status: "issued" });
+  await setLock({ saleDocumentId, status: "in_doubt" });
+  expect(orderAggregateSchema.parse(await (await read()).json()).taxSubmissionLock).toEqual({ status: "in_doubt" });
+  for (const invalid of [{ status: "x" }, { saleDocumentId, status: "x" }, { status: "issued" }, { saleDocumentId, status: "issued", kind: "consumer" }, "issued"]) {
     await setLock(invalid);
     expect((await read()).status).toBe(422);
   }
-  await withTenantIsolation(seller.companyId, async () => await prisma.electronicReceipt.update({ where: { id: receiptId },
+  await withTenantIsolation(seller.companyId, async () => await prisma.taxSubmission.update({ where: { saleDocumentId },
     data: { status: "rejected", rejectedAt: new Date(), rejectionReason: "provider_rejected", nextCheckAt: null } }));
   await setLock(Prisma.DbNull);
-  expect(await (await read()).json()).toMatchObject({ receiptLock: null, billing: null });
+  expect(await (await read()).json()).toMatchObject({ taxSubmissionLock: null, billing: null });
 });
 
 test("rated delivery HTTP assigns the selected option, reports price conflicts and isolates rate ownership", async () => {
@@ -1648,20 +1651,21 @@ test("a queued sale with the old deferral option is saved as a plain save", asyn
   expect(await created.json()).toMatchObject({ id, paymentStatus: "paid", stockDeducted: false, stockDue: { kind: "waiting", shortItems: [{ available: 3 }] } });
 });
 
-test("PUT delivery on an order with a live receipt replaces the delivery, an order issued without a delivery gets one, and the receipt stays", async () => {
+test("PUT delivery on an order with a live sale document replaces the delivery, an order issued without a delivery gets one, and the sale document stays", async () => {
   const seller = await fixture("PE");
   const store = { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } };
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 0, agency: { enabled: false }, home: { enabled: false }, store }, "PUT")).status).toBe(200);
   const recipient = (name: string) => ({ name, phone: "987", identity: { kind: "absent" } });
   const storeInput = (name: string) => ({ delivery: { method: "store", recipient: recipient(name) }, expectedPrice: { amount: 0, currency: "PEN" } });
   const issue = async (orderId: string) => {
-    const receiptId = randomUUID();
+    const saleDocumentId = randomUUID();
     await withTenantIsolation(seller.companyId, async () => {
-      await prisma.electronicReceipt.create({ data: { id: receiptId, orderId, receiptKind: "consumer", series: "B001", number: Math.floor(Math.random() * 1e6) + 1, status: "issued",
-        requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {} } });
-      await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "issued" } } });
+      await prisma.saleDocument.create({ data: { id: saleDocumentId, orderId, kind: "consumer", series: "B001", number: Math.floor(Math.random() * 1e6) + 1,
+        requestedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } });
+      await prisma.taxSubmission.create({ data: { saleDocumentId, status: "issued", issuedAt: new Date() } });
+      await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock: { saleDocumentId, status: "issued" } } });
     });
-    return receiptId;
+    return saleDocumentId;
   };
   const aggregate = async (orderId: string) => orderAggregateSchema.parse(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json());
 
@@ -1672,25 +1676,25 @@ test("PUT delivery on an order with a live receipt replaces the delivery, an ord
   expect((await aggregate(bare)).delivery).toBeNull();
   const assigned = await call(`/api/orders/${bare}/delivery`, seller.cookie, storeInput("Ana"), "PUT");
   expect(assigned.status).toBe(200);
-  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject({ delivery: { method: "store", recipient: { name: "Ana" } }, receiptLock: { status: "issued" } });
+  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject({ delivery: { method: "store", recipient: { name: "Ana" } }, taxSubmissionLock: { status: "issued" } });
 
   // Issued with a delivery: replacing it is allowed too.
   const withDelivery = randomUUID();
   expect((await call("/api/orders/pending", seller.cookie, { id: withDelivery, items: [{ variantId: seller.variantId, quantity: 2 }] })).status).toBe(201);
   expect((await call(`/api/orders/${withDelivery}/delivery`, seller.cookie, storeInput("Ana"), "PUT")).status).toBe(200);
-  const receiptId = await issue(withDelivery);
+  const saleDocumentId = await issue(withDelivery);
   const replaced = await call(`/api/orders/${withDelivery}/delivery`, seller.cookie, storeInput("Rosa"), "PUT");
   expect(replaced.status).toBe(200);
-  expect(orderAggregateSchema.parse(await replaced.json())).toMatchObject({ delivery: { recipient: { name: "Rosa" } }, receiptLock: { status: "issued" } });
-  for (const id of [bareReceipt, receiptId]) {
-    const row = await withTenantIsolation(seller.companyId, async () => prisma.electronicReceipt.findUniqueOrThrow({ where: { id } }));
+  expect(orderAggregateSchema.parse(await replaced.json())).toMatchObject({ delivery: { recipient: { name: "Rosa" } }, taxSubmissionLock: { status: "issued" } });
+  for (const id of [bareReceipt, saleDocumentId]) {
+    const row = await withTenantIsolation(seller.companyId, async () => prisma.taxSubmission.findUniqueOrThrow({ where: { saleDocumentId: id } }));
     expect(row.status).toBe("issued");
   }
 
   expect((await call(`/api/orders/${withDelivery}/cancel`, seller.cookie, undefined, "POST")).status).toBe(200);
   const cancelled = await withTenantIsolation(seller.companyId, async () => prisma.order.findUniqueOrThrow({ where: { id: withDelivery } }));
   expect(cancelled.cancelled).toBe(true);
-  expect(cancelled.receiptLock).toMatchObject({ status: "issued" });
+  expect(cancelled.taxSubmissionLock).toMatchObject({ status: "issued" });
 });
 
 test("a seller sale of 9, 10, 49, 50 and 200 units stores 10.00, 8.00, 8.00, 6.00 and 6.00", async () => {

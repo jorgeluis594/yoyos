@@ -1125,25 +1125,25 @@ test("a corrupt persisted delivery snapshot fails explicitly without inventing a
   } finally { failure.mockRestore(); await f.cleanup(); }
 });
 
-test("the aggregate maps a stored receiptLock and refuses an invalid one without leaking it", async () => {
+test("the aggregate maps a stored taxSubmissionLock and refuses an invalid one without leaking it", async () => {
   const f = await fixture();
   const failure = vi.spyOn(log, "error").mockImplementation(() => {});
   try {
     await withTenantIsolation(f.companyId, async () => {
       const orderId = randomUUID() as OrderId;
-      const receiptId = randomUUID();
+      const saleDocumentId = randomUUID();
       const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
       expect(await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context)).toMatchObject({ success: true });
-      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: null, billing: null } });
-      await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "in_doubt" } } });
-      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: { receiptId, status: "in_doubt" } } });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { taxSubmissionLock: null, billing: null } });
+      await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock: { saleDocumentId, status: "in_doubt" } } });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { taxSubmissionLock: { saleDocumentId, status: "in_doubt" } } });
       expect(failure).not.toHaveBeenCalled();
-      for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId: "not-a-uuid", status: "issued" }, { receiptId, status: "issued", extra: 1 }, [], "issued"]) {
+      for (const invalid of [{ status: "x" }, { saleDocumentId, status: "x" }, { status: "issued" }, { saleDocumentId: "not-a-uuid", status: "issued" }, { saleDocumentId, status: "issued", extra: 1 }, [], "issued"]) {
         failure.mockClear();
-        await prisma.order.update({ where: { id: orderId }, data: { receiptLock: invalid } });
+        await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock: invalid } });
         expect(await orderDetail(orderId, f)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
-        expect(failure.mock.calls[0][0]).toMatchObject({ event: "order_receipt_lock_stored_data_invalid", orderId, reason: "invalid_receipt_lock" });
-        expect(JSON.stringify(failure.mock.calls)).not.toContain(receiptId);
+        expect(failure.mock.calls[0][0]).toMatchObject({ event: "order_tax_submission_lock_stored_data_invalid", orderId, reason: "invalid_tax_submission_lock" });
+        expect(JSON.stringify(failure.mock.calls)).not.toContain(saleDocumentId);
       }
     });
   } finally { failure.mockRestore(); await f.cleanup(); }
@@ -1877,8 +1877,8 @@ test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
       const openFacts = await findOrderQuestionFacts([open.id]);
       expect(openFacts.success && openFacts.data.get(open.id)?.open).toBe(true);
-      // A live receipt does not close an order to chat messages.
-      await prisma.order.update({ where: { id: open.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } });
+      // A live sale document does not close an order to chat messages.
+      await prisma.order.update({ where: { id: open.id }, data: { taxSubmissionLock: { saleDocumentId: randomUUID(), status: "issued" } } });
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
       const receiptFacts = await findOrderQuestionFacts([open.id]);
       expect(receiptFacts.success && receiptFacts.data.get(open.id)?.open).toBe(true);
@@ -1897,19 +1897,19 @@ test("locking the order for a scheduled check skips a row another transaction ho
     await holder.query("BEGIN");
     await holder.query("SELECT id FROM \"Order\" WHERE id = $1 FOR UPDATE", [order.id]);
     await withTenantIsolation(f.companyId, async () => {
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok("skipped"));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: true }))).toEqual(ok("skipped"));
     });
     await holder.query("ROLLBACK");
     await withTenantIsolation(f.companyId, async () => {
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok(null));
-      const lock = { receiptId: randomUUID(), status: "in_doubt" as const };
-      expect(await withinTransaction(() => orders.setReceiptLock(order.id, lock))).toEqual(ok(null));
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(lock));
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(randomUUID() as OrderId, { skipLocked: true }))).toEqual(ok(null));
-      const forReceipt = await orders.findOrderForReceipt(order.id);
-      expect(forReceipt).toMatchObject({ success: true, data: { id: order.id, receiptLock: lock } });
-      expect(await withinTransaction(() => orders.setReceiptLock(order.id, null))).toEqual(ok(null));
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: true }))).toEqual(ok(null));
+      const lock = { saleDocumentId: randomUUID(), status: "in_doubt" as const };
+      expect(await withinTransaction(() => orders.setTaxSubmissionLock(order.id, lock))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: false }))).toEqual(ok(lock));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(randomUUID() as OrderId, { skipLocked: true }))).toEqual(ok(null));
+      const forSaleDocument = await orders.findOrderForSaleDocument(order.id);
+      expect(forSaleDocument).toMatchObject({ success: true, data: { id: order.id, taxSubmissionLock: lock } });
+      expect(await withinTransaction(() => orders.setTaxSubmissionLock(order.id, null))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: false }))).toEqual(ok(null));
     });
   } finally { await holder.end().catch(() => undefined); await chatCleanup(f); await f.cleanup(); }
 });

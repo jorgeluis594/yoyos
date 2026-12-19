@@ -1,7 +1,7 @@
 import type { Result } from "@shared/result";
 import { taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-state";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
-import type { ReceiptDocument } from "@core/src/features/invoicing/domain/receipt";
+import type { TaxSnapshot } from "@core/src/features/invoicing/domain/sale-document";
 import type { InvoicingLog, SendOutcome } from "@core/src/features/invoicing/application/provider-outcomes";
 import { authRefused, bearer, createProviderFiles } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-files";
 import { factproBodyOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-payload";
@@ -55,10 +55,10 @@ export function createFactproGateway(config: FactproGatewayConfig) {
   }
 
   /** `POST /documentos`: every answer is an outcome. The payload and the answer's body are never logged. */
-  async function send(companyId: string, document: ReceiptDocument, signal: AbortSignal): Promise<SendOutcome> {
+  async function send(companyId: string, document: TaxSnapshot, signal: AbortSignal): Promise<SendOutcome> {
     const token = await config.openToken(companyId);
     if (!token.success) {
-      config.log.error({ event: "invoicing_token_unreadable", companyId, receiptId: null, errorCode: token.error.code }, "invoicing_token_unreadable");
+      config.log.error({ event: "invoicing_token_unreadable", companyId, saleDocumentId: null, errorCode: token.error.code }, "invoicing_token_unreadable");
       return { outcome: "not_reached", stage: "unreadable_token" };
     }
     const startedAt = clock();
@@ -72,7 +72,7 @@ export function createFactproGateway(config: FactproGatewayConfig) {
         const state = taxAuthorityStateOf(classified.tipoEstado, classified.description);
         if (state.kind === "rejected") return { outcome: "rejected", reason: "tax_authority_rejected", providerMessage: state.description || null, provider: classified.provider, providerStatusCode };
         if (state.kind === "unknown") {
-          config.log.warn({ event: "electronic_receipt_tax_authority_unknown_state", companyId, receiptId: null, taxAuthorityCode: state.code }, "electronic_receipt_tax_authority_unknown_state");
+          config.log.warn({ event: "tax_submission_tax_authority_unknown_state", companyId, saleDocumentId: null, taxAuthorityCode: state.code }, "tax_submission_tax_authority_unknown_state");
           return { outcome: "issued", provider: classified.provider, taxAuthority: state.fallback, providerDurationMs };
         }
         return { outcome: "issued", provider: classified.provider, taxAuthority: state.answer, providerDurationMs };
@@ -81,7 +81,7 @@ export function createFactproGateway(config: FactproGatewayConfig) {
       case "token_refused": return { outcome: "token_refused", probe: transport.kind === "http" && authRefused(transport.status) ? "status_code" : "account_check" };
       case "not_reached": return { outcome: "not_reached", stage: "connection" };
       case "unknown":
-        if (classified.stage === "number_mismatch") config.log.error({ event: "electronic_receipt_number_mismatch", companyId, receiptId: null, series: document.series, number: document.number }, "electronic_receipt_number_mismatch");
+        if (classified.stage === "number_mismatch") config.log.error({ event: "tax_submission_number_mismatch", companyId, saleDocumentId: null, series: document.series, number: document.number }, "tax_submission_number_mismatch");
         return { outcome: "unknown", stage: classified.stage, providerStatusCode };
     }
   }

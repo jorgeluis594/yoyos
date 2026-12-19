@@ -300,7 +300,7 @@ it("redacts documents, tax identifiers, billing, invoice and search text at any 
   for (const secret of ["45678912", "20123456789", "Empresa SAC", "Av. Lima 1", "AB1234", "977", "\"4567\""]) expect(line).not.toContain(secret);
   expect(line).toContain("\"orderNumber\":1001");
   const receipt: string[] = [];
-  pino({ redact: { paths: redactedLogPaths, censor: "[Redacted]" } }, { write: (text: string) => { receipt.push(text); } }).warn({ event: "electronic_receipt_unconfirmed", series: "F001", number: 123 }, "event");
+  pino({ redact: { paths: redactedLogPaths, censor: "[Redacted]" } }, { write: (text: string) => { receipt.push(text); } }).warn({ event: "tax_submission_unconfirmed", series: "F001", number: 123 }, "event");
   expect(receipt.join("")).toContain("\"number\":123");
   expect(line).toContain("\"customerId\":\"c1\"");
 });

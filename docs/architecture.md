@@ -126,13 +126,13 @@ Screens, hooks, and handlers must invoke application operations for business beh
 
 ### Country Modules
 
-Domain and application are country-agnostic. They own the general concept (a tax, a tax identifier, a receipt kind, a currency that comes from the company or configuration) and declare, as plain types, the interface for what varies by country: validating a tax identifier, computing the tax of a line, the receipt kinds and their rules, legal limits, geography levels. No country name, country literal, legal term of one country or branch on the country appears in `domain/`, `application/`, contracts, tables or columns.
+Domain and application are country-agnostic. They own the general concept (a tax, a tax identifier, a document kind, a currency that comes from the company or configuration) and declare, as plain types, the interface for what varies by country: validating a tax identifier, computing the tax of a line, the document kinds and their rules, legal limits, geography levels. No country name, country literal, legal term of one country or branch on the country appears in `domain/`, `application/`, contracts, tables or columns.
 
 Each country's data and rules implement those interfaces in the feature's infrastructure, grouped by country. The providers that serve only that country sit under it:
 
 ```text
 features/invoicing/infrastructure/
-├── receipt-repository.ts            # Country-independent adapters stay at this level
+├── sale-document-repository.ts      # Country-independent adapters stay at this level
 └── countries/
     └── peru/
         ├── tax.ts                   # Implements the domain's tax interface
