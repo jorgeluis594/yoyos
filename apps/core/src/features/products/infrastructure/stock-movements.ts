@@ -131,9 +131,10 @@ export const movementStockWriter: StockWriterDependencies<TransactionEndingError
   },
 };
 
-/** The stock writer for the seller's count edits inside product writes: timeouts and lock conflicts are rethrown, anything else is `PERSISTENCE_UNAVAILABLE`. */
+/** The stock writer for the seller's count edits inside product writes; requires the caller's active transaction. Timeouts and lock conflicts are rethrown, anything else is `PERSISTENCE_UNAVAILABLE`. */
 export const countEditStockWriter: StockWriterDependencies<ProductReadError> = {
   lockStock: async (variantIds) => {
+    requireActiveTransaction(getCompanyId());
     const started = performance.now();
     try {
       const read = await lockRows(variantIds, "write_stock");

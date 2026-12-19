@@ -101,6 +101,8 @@ test("a count edit records the difference against the stock at save time and not
     expect(await withinTransaction(async () => setVariantStock({ counts: [{ variantId, stock: 12 }] }, { companyId, userId }, setVariantStockDependencies))).toEqual({ success: true, data: undefined });
     expect(await movements(variantId)).toHaveLength(1);
     expect(await stockOf(variantId)).toBe(12);
+    await expect(setVariantStock({ counts: [{ variantId, stock: 3 }] }, { companyId, userId }, setVariantStockDependencies)).rejects.toThrow(/active transaction/);
+    expect(await stockOf(variantId)).toBe(12);
   });
 });
 

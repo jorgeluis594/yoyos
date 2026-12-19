@@ -721,7 +721,7 @@ test("after sales, cancellations, edits, count edits and adjustments every varia
   await s.edit(b, 1);
   await s.restock(0, 4);
   await s.cancelAndRestore(a);
-  await s.run(() => setVariantStock({ counts: [{ variantId: s.variants[1]!, stock: 9 }] }, { companyId: s.context.companyId, userId: s.context.userId }, setVariantStockDependencies));
+  await s.run(() => withinTransaction(async () => setVariantStock({ counts: [{ variantId: s.variants[1]!, stock: 9 }] }, { companyId: s.context.companyId, userId: s.context.userId }, setVariantStockDependencies)));
   await s.run(async () => {
     const adjustmentId = randomUUID() as StockAdjustmentId;
     await prisma.stockAdjustment.create({ data: { id: adjustmentId, userId: s.context.userId, note: null, createdAt: new Date() } });
