@@ -121,7 +121,7 @@ test("seller toggles delivery methods and the pickup point without a save button
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -174,7 +174,7 @@ test("seller keeps the pickup text and zone draft when reloading after a conflic
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -325,7 +325,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
     if (agencyId) await deleteAgencies([agencyId]);
   }
@@ -347,7 +347,7 @@ test("seller saves delivery settings behind an HTTPS-terminating proxy", async (
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -430,7 +430,7 @@ test("seller creates Zona sur with Arequipa and Cusco complete and a Cayma buyer
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryZoneProvince.deleteMany(); await prisma.deliveryZoneDepartment.deleteMany();
       await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

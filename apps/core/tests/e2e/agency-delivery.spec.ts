@@ -138,7 +138,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
     await deleteAgencies(agencyIds);
   }

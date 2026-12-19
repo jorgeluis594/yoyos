@@ -66,7 +66,7 @@ afterEach(async () => {
       await prisma.image.deleteMany({ where: { companyId } });
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (companyId) await withTenantIsolation(companyId, async () => await prisma.company.delete({ where: { id: companyId } }));
+    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
   }
 });
 
