@@ -11,10 +11,10 @@ Where each part is documented:
 ## Flow
 
 ```text
-WhatsApp ⇄ whatsmeow (Go) ⇄ Kotlin/Swift (state.db, Android foreground service) ⇄ client.ts (Zod, Result)
-                                   │ messageReceived { deliveryId, message }
+WhatsApp ⇄ whatsmeow (Go) ⇄ Kotlin/Swift (state.db with a sealed inbox, Android foreground service) ⇄ client.ts (Zod, Result)
+                                   │ inboxChanged (no payload); readInbox(100) / deleteInboxEntries(sequences)
                                    ▼
-apps/mobile/src/features/whatsapp: store once in SQLite → confirmMessageStored(deliveryId) → wake sync
+apps/mobile/src/features/whatsapp: drainInbox → one SQLite transaction per batch → delete exactly that batch → wake sync
                                    ▼
 sync worker: upload image (POST /api/images) → POST /api/messages → mark synced
                                    ▼
@@ -29,8 +29,9 @@ core (features/chats): Contact → Chat → ChatMessage, then dispatch message_c
 | The library is receive-only: no sending, no groups, no audio, video, documents or stickers. | The product needs to read sales conversations, not to write them. |
 | Linking is by QR only. One active WhatsApp account and one native client per installation. | Keeps one session and one durable queue per phone; changing account is `logout()` then a new QR. |
 | Reception does not require the app to be visible ("Live mode" with the screen on was rejected). Android keeps the client in a `remoteMessaging` foreground service. iOS does not receive while suspended. | Sellers keep using their phone; iOS offers no equivalent without a server receiver, which is excluded by the first decision. |
-| Delivery to the app is at-least-once and confirmed: a message is acknowledged to WhatsApp only after the app committed it locally and called `confirmMessageStored`. The app deduplicates by `message.id`. | A crash at any point never loses a message; duplicates are cheap to drop. |
-| Local custody and core sync are independent states. `confirmMessageStored` never waits for the network. | If confirmation depended on core, the native recovery buffer would fill (`RECOVERY_BUFFER_FULL`) whenever the phone is offline. |
+| Reception is at-least-once and idempotent: WhatsApp is acknowledged once the decrypted entry is durable in the native inbox, without waiting for JavaScript. The app drains the inbox in batches of 100, stores each batch in one local transaction and only then deletes exactly those entries. It deduplicates by `message.id`. | A crash at any point never loses a message; duplicates are cheap to drop; the cost per message does not grow with the number of waiting entries. |
+| Local custody and core sync are independent states. Deleting inbox entries never waits for the network. | If deletion depended on core, the native inbox would fill (`RECOVERY_BUFFER_FULL`) whenever the phone is offline. |
+| A message whose chat LID is not known yet is acknowledged, kept in the inbox and then in the local database (`whatsapp_pending_identities`), and completed by Go (`completeMessages`) when a verified PN→LID mapping of the same account is known. The mappings are kept per account (`whatsapp_identity_mappings`). Pending identities never expire. | Go keeps building message IDs and image references, so there is one encoder; TypeScript decides when and with which LID. |
 | The initial sync delivers everything WhatsApp offers, with no age filter. History and live messages share the same identity and path. | Old conversations may contain open sales. |
 | The canonical identity is the LID. Phone numbers and usernames never identify a chat or a contact. | WhatsApp addresses users by LID; a phone number is not always available and must not be invented. |
 | Messages are registered in core through `POST /api/messages`, a Yoyos API route named after the concept, not after the channel. | The message is created through the Yoyos API, not through a channel webhook. |
@@ -48,17 +49,19 @@ core (features/chats): Contact → Chat → ChatMessage, then dispatch message_c
 
 An empty text without an image is never delivered.
 
-**Unknown dates.** When WhatsApp's own timestamp is missing or invalid (zero, negative, beyond year 9999), the message has an unknown date: it is stored, delivered, confirmed and registered without `timestamp`. It is never replaced by `0` or by the reception time. Messages are ordered by arrival, not by date, and the app shows "Fecha desconocida".
+**Unknown dates.** When WhatsApp's own timestamp is missing or invalid (zero, negative, beyond year 9999), the message has an unknown date: it is stored, drained and registered without `timestamp`. It is never replaced by `0` or by the reception time. Messages are ordered by arrival, not by date, and the app shows "Fecha desconocida".
 
 ## Identities
 
 | Field | Rule |
 | --- | --- |
 | `accountId` | LID of the linked account (`<digits>@lid`), without device component. Kept with every pending message even after logout or an account change. |
-| `chatId` | LID of the other party of the individual chat. A message whose chat LID is not yet known is kept and delivered once WhatsApp provides a verified PN→LID mapping (`IDENTITY_UNAVAILABLE` meanwhile). |
+| `chatId` | LID of the other party of the individual chat. A message whose chat LID is not yet known is kept as a pending identity and stored once WhatsApp provides a verified PN→LID mapping (`IDENTITY_UNAVAILABLE` meanwhile, counting only the pending identities of the account of the active link). |
 | `whatsappMessageId` | Protocol message ID, unchanged. |
 | `message.id` | `wa-message:v1:` + Base64url of `[accountId, chatId, whatsappMessageId]`. Deterministic; the deduplication key on the phone. |
-| `deliveryId` | `wa-delivery:v1:` + 32 random hex characters. Identifies one pending delivery to confirm, never the message. |
+| `sequence` | Position of an entry in the native inbox. Identifies the entry to delete, never the message. |
+| `phoneId` | `<digits>@s.whatsapp.net`. Lookup key of a pending identity only: never shown, never synced, never identifies a chat. |
+| `draft` | `wa-draft:v1:…`, opaque Go content of a message waiting for its chat LID; TypeScript never reads inside it. |
 
 The image reference (`wa-image:v1:…`) contains the media decryption key. It is sensitive: it stays in the phone's encrypted database, is never logged and is never sent to core.
 
@@ -70,19 +73,24 @@ The feature receives the native client as a `WhatsAppGateway` port and never imp
 
 - Each link belongs to one Yoyos company and to the user who linked it (`whatsapp_links`). At most one link is active per installation. The account is assigned to the link with its first message, because the library exposes `accountId` only inside messages.
 - WhatsApp connects only if the active link belongs to the company of the current Yoyos session. Reason: core assigns the company from the session, so the phone must never send company A's messages with company B's session.
-- A message is placed under the link already assigned to its account (even an ended one), otherwise under the active link without account. A message of an account with no link is stored and confirmed as `orphaned` and never sent.
+- A message is placed under the link already assigned to its account (even an ended one), otherwise under the active link without account. A message of an account with no link is stored as `orphaned` and never sent.
 - Signing out of Yoyos stops sync and reception and calls `disconnect()`, never `logout()`, and deletes nothing local. Signing in with another company does not connect and only offers unlinking.
 - Unlinking calls `logout()` and ends the link. Pending messages of that link keep syncing while the session belongs to the same company. `REMOTE_LOGOUT_UNCONFIRMED` still ends the link and warns that the phone may still list the device.
 
 ### Receiving a message
 
-1. Map the native message to the domain. A message with neither text nor image is confirmed without storing it, so it cannot block the native queue.
-2. Store it once by `message.id` (a repeated delivery is a duplicate), claiming the link in the same transaction.
-3. If storing fails, do not confirm: the library redelivers it.
-4. Confirm the delivery, for new messages and for duplicates. If confirmation fails, the redelivery arrives as a duplicate and is confirmed then.
-5. Wake the sync worker.
+`drainInbox` runs one at a time: when the app starts and on every `inboxChanged` (a change during a run schedules one more run; a full batch schedules the next one through `schedule(0)` so the JavaScript thread yields).
 
-This path makes no network call and never logs text, image references or full LIDs.
+1. Read the next 100 inbox entries (`readInbox(100)`).
+2. Map each entry to the domain: a message, an unresolved message (no chat LID yet) or a list of verified PN→LID mappings. An entry that can never be valid (unreadable, empty message, invalid id) is counted and deleted with its batch, because it would block the inbox forever.
+3. Place the messages under links: one placement per account of the batch, and only the account that takes the active link claims it, once per batch.
+4. Store the whole batch in **one** local transaction: upsert the mappings, insert the messages not stored yet (duplicates are dropped by `message.id`) and keep the unresolved messages.
+5. Only then delete exactly the entries read (`deleteInboxEntries`). If the transaction fails nothing is deleted and the next drain finds the same entries; if the delete fails the next drain stores them as duplicates.
+6. Wake the sync worker right after the commit of step 4 (before the delete of step 5, so a failed delete or a failed later step never leaves committed messages waiting for another wake; the resolution wakes it again after each page it commits), and resolve the pending identities of the (account, phone) pairs the batch brought. At reception start every pending identity is checked once, which covers a crash between steps.
+
+The `IDENTITY_UNAVAILABLE` notice is derived here, never reported by the library: it shows while the account of the active link has pending identities and clears when it has none (none while there is no active link or it has no account yet). Unlinking and linking recount through `stop()` and `start()`.
+
+This path makes no network call and never logs text, drafts, image references, phone IDs, sequences or full LIDs; the debug events carry counts and durations only.
 
 ### Syncing with core
 
@@ -95,7 +103,7 @@ Each stored message has a sync state: `pending`, `synced`, `rejected` or `orphan
 
 ### Local database
 
-`yoyos-whatsapp.db` is SQLCipher-encrypted; its key is in `expo-secure-store`. The schema and migrations are in [`local-database.ts`](../apps/mobile/src/features/whatsapp/infrastructure/local-database.ts). Conversations are derived from messages; there is no local chat table because core owns `Contact` and `Chat`. The web build has no WhatsApp feature.
+`yoyos-whatsapp.db` is SQLCipher-encrypted; its key is in `expo-secure-store`. The schema and migrations are in [`local-database.ts`](../apps/mobile/src/features/whatsapp/infrastructure/local-database.ts). Schema v5 adds `whatsapp_pending_identities` (messages waiting for their chat LID, by account, phone and protocol message ID) and `whatsapp_identity_mappings` (verified PN→LID pairs per account; a newer mapping replaces the old one). Both survive logout and account change. A batch is written with a fixed number of statements, not one set per message. Conversations are derived from messages; there is no local chat table because core owns `Contact` and `Chat`. The web build has no WhatsApp feature.
 
 ### Screens
 

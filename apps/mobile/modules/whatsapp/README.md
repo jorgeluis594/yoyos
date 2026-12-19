@@ -1,6 +1,6 @@
 # WhatsApp native module
 
-This local Expo module links Go/whatsmeow into Android and iOS and gives Yoyos a durable, confirmable stream of WhatsApp text and image messages received on the phone. Credentials, decryption and reception stay on the phone; the module sends nothing to the Yoyos backend and exposes no way to send a WhatsApp message.
+This local Expo module links Go/whatsmeow into Android and iOS and gives Yoyos a durable inbox of WhatsApp text and image messages received on the phone. Credentials, decryption and reception stay on the phone; the module sends nothing to the Yoyos backend and exposes no way to send a WhatsApp message.
 
 Product rules and the end-to-end flow are in [`docs/whatsapp.md`](../../../../docs/whatsapp.md). The Go library's internal architecture is in [`docs/whatsapp-go-library-architecture.md`](../../../../docs/whatsapp-go-library-architecture.md).
 
@@ -12,16 +12,17 @@ Product rules and the end-to-end flow are in [`docs/whatsapp.md`](../../../../do
 | --- | --- |
 | `initialize(options?)` | Opens the encrypted container and the stored session without connecting; applies `options` (see Configuration); publishes the current `connectionChanged`. Idempotent for equal options; different options while a connection is requested → `INVALID_INPUT`. |
 | `connect()` | Requests a connection. Without a stored session it starts QR linking (`qr` events); with one it reconnects. One request, one client, no duplicate sockets. |
-| `disconnect()` | Ends the request; session and pending entries are kept. |
-| `logout()` | Asks WhatsApp to unlink this device, then retires the local credentials. `REMOTE_LOGOUT_UNCONFIRMED` means the local session was retired but the server did not confirm. Pending entries keep their account and stay confirmable. |
-| `addListener("messageReceived", fn)` | Becomes the single consumer (a newer subscription replaces the older one). Each event is `{ deliveryId, message }`. |
-| `confirmMessageStored(deliveryId)` | Call after the app committed the message in its own durable store. Durably retires the pending entry (idempotent; an absent id succeeds). It is not an upload to core and deletes no image. |
+| `disconnect()` | Ends the request; session and inbox entries are kept. |
+| `logout()` | Asks WhatsApp to unlink this device, then retires the local credentials. `REMOTE_LOGOUT_UNCONFIRMED` means the local session was retired but the server did not confirm. Entries waiting in the inbox keep their account and stay readable and deletable. |
+| `readInbox(limit)` | The oldest entries of the native inbox, `1 ≤ limit ≤ 100` (otherwise `INVALID_INPUT` without a native call). Each is `{ sequence, kind: "message" \| "unresolvedMessage" \| "identityMappings" }` or `{ sequence, kind: "unreadable" }` when its payload fails the `contractVersion: 2` schema. Reading deletes nothing. |
+| `deleteInboxEntries(sequences)` | Call after the app committed the entries in its own durable store: 1..100 sequences, idempotent (an absent sequence succeeds). It is not an upload to core and deletes no image. |
+| `completeMessages(items)` | Asks Go to build the message (ID and image reference) of each `{ draft, chatId }` of an `unresolvedMessage`: one `ReceivedMessage` or `null` (draft rejected) per item, in order. 1..100 items. |
 | `downloadImage(reference)` / `deleteDownloadedImage(messageId)` | Download, verify and keep a private image file (`file://` URI, MIME and size); reuse without network; delete. Independent of the connection and of the recovery budget. |
-| `addListener("qr" \| "connectionChanged" \| "error", fn)` | `qr`: `{ value, expiresAt }` for the current link attempt; `connectionChanged`: `disconnected, connecting, awaitingQr, connected, reconnecting, sessionExpired`; `error`: `{ code, message }` for faults that happen outside a call. A new listener receives the current state/QR once. |
+| `addListener("qr" \| "connectionChanged" \| "inboxChanged" \| "error", fn)` | `inboxChanged`: no payload, coalesced, announces new inbox entries; `qr`: `{ value, expiresAt }` for the current link attempt; `connectionChanged`: `disconnected, connecting, awaitingQr, connected, reconnecting, sessionExpired`; `error`: `{ code, message }` for faults that happen outside a call. A new listener receives the current state/QR once. |
 
 The API deliberately has **no** send, list, queue or upload operation (`wa14.contract.test.ts` pins the exact method set and the native methods the client may reach). The consumer owns persistence and any upload to core.
 
-Error codes (identical in `types.ts`, `client.ts` and the Go bridge): `MODULE_UNAVAILABLE`, `NOT_INITIALIZED`, `INVALID_INPUT`, `INVALID_NATIVE_RESPONSE`, `NATIVE_CALL_FAILED`, `CONNECTION_FAILED`, `SESSION_EXPIRED`, `SESSION_STORAGE_FAILED`, `SESSION_STORAGE_LIMIT_REACHED`, `SESSION_STATE_INVALID`, `IDENTITY_UNAVAILABLE`, `ACCOUNT_NOT_CONNECTED`, `RECOVERY_BUFFER_FULL`, `HISTORY_LIMIT_REACHED`, `STORAGE_LIMIT_REACHED`, `IMAGE_UNAVAILABLE`, `IMAGE_DOWNLOAD_FAILED`, `IMAGE_DELETE_FAILED`, `REMOTE_LOGOUT_UNCONFIRMED`. `RECOVERY_BUFFER_FULL`, `HISTORY_LIMIT_REACHED` and `IDENTITY_UNAVAILABLE` can also arrive as informational `error` events without ending the connection.
+Error codes (identical in `types.ts`, `client.ts` and the Go bridge): `MODULE_UNAVAILABLE`, `NOT_INITIALIZED`, `INVALID_INPUT`, `INVALID_NATIVE_RESPONSE`, `NATIVE_CALL_FAILED`, `CONNECTION_FAILED`, `SESSION_EXPIRED`, `SESSION_STORAGE_FAILED`, `SESSION_STORAGE_LIMIT_REACHED`, `SESSION_STATE_INVALID`, `IDENTITY_UNAVAILABLE`, `ACCOUNT_NOT_CONNECTED`, `RECOVERY_BUFFER_FULL`, `HISTORY_LIMIT_REACHED`, `STORAGE_LIMIT_REACHED`, `IMAGE_UNAVAILABLE`, `IMAGE_DOWNLOAD_FAILED`, `IMAGE_DELETE_FAILED`, `REMOTE_LOGOUT_UNCONFIRMED`. `RECOVERY_BUFFER_FULL` and `HISTORY_LIMIT_REACHED` can also arrive as informational `error` events without ending the connection. `IDENTITY_UNAVAILABLE` is derived by the app from its pending identities.
 
 `ReceivedMessage.timestamp` is optional (Unix milliseconds). When WhatsApp's own time is missing, zero, negative, beyond year 9999 or not a safe JSON integer, the key is omitted: the date is unknown. It is never `0` and never the reception time.
 
