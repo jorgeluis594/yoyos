@@ -13,8 +13,9 @@ import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalPro
 import { findProviderSetup, recordSetupStep } from "@core/src/features/invoicing/infrastructure/provider-setup-repository";
 import { createFactproOnboarding } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-onboarding";
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/invoicing-country-rules";
-import type { DrawSaleDocumentPdf } from "@core/src/features/invoicing/application/download-sale-document-file";
+import type { DrawSaleDocumentPdf, DrawSalesNotePdf } from "@core/src/features/invoicing/application/download-sale-document-file";
 import { drawSaleDocumentPdf as drawPeruSaleDocumentPdf } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/draw-sale-document-pdf";
+import { drawSalesNotePdf as drawPeruSalesNotePdf } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/draw-sales-note-pdf";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { openToken, sealToken, type PlainToken } from "@core/src/shared/infrastructure/token-seal";
@@ -27,6 +28,9 @@ export function invoicingCountryOf(country: string, enabled: boolean = invoicing
 
 /** The printed document of the company's country: the same country switch as the rules, so a country never has rules without its PDF. */
 export const saleDocumentPdfDrawerOf = (country: string, enabled: boolean = invoicingEnabled): DrawSaleDocumentPdf | null => enabled && country === "PE" ? drawPeruSaleDocumentPdf : null;
+
+/** The printed nota de venta of the company's country, selected by the same switch. */
+export const salesNotePdfDrawerOf = (country: string, enabled: boolean = invoicingEnabled): DrawSalesNotePdf | null => enabled && country === "PE" ? drawPeruSalesNotePdf : null;
 
 /** The company's profile, validated with the rules of the company's country (the use cases pass the ones `invoicingCountryOf` selected). */
 export const findCompanyFiscalProfile = (companyId: string, rules: InvoicingCountryRules) => findFiscalProfile(companyId, rules.parseFiscalProfile);

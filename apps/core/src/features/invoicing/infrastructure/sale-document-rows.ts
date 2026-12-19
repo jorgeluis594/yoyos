@@ -4,6 +4,7 @@ import { err, ok } from "@shared/functional";
 import { currencies, type Currency, type Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { buyerDocumentTypes, taxDocumentKinds, type EstablishmentCode, type TaxBuyer, type TaxSnapshot, type DocumentNumber, type TaxTotals, type Series, type TaxId } from "@core/src/features/invoicing/domain/sale-document";
+import type { SalesNoteSnapshot } from "@core/src/features/invoicing/domain/sales-note";
 import type { InvalidStoredData } from "@core/src/features/invoicing/application/seller-access";
 
 const moneySchema = z.strictObject({ amount: z.number(), currency: z.enum(currencies) });
@@ -47,4 +48,24 @@ export function documentFromJson(value: unknown): Result<TaxSnapshot, InvalidSto
 export function buyerFromJson(value: unknown): Result<TaxBuyer, InvalidStoredData> {
   const parsed = buyerSchema.safeParse(value);
   return parsed.success ? ok(parsed.data as TaxBuyer) : invalid("Invalid stored sale document buyer");
+}
+
+const salesNoteLineSchema = z.strictObject({ description: z.string(), quantity: z.number(), unitPrice: moneySchema, total: moneySchema });
+/** Strict schema of `SaleDocument.document` for a nota de venta, on write and on read. */
+export const salesNoteDocumentSchema = z.strictObject({
+  series: z.string(), number: z.number().int(), issuedOn: z.string(),
+  issuer: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("fiscal"), name: z.string(), taxId: z.string(), address: z.string() }),
+    z.strictObject({ kind: z.literal("company"), name: z.string() }),
+  ]),
+  customerName: z.string().nullable(), lines: z.array(salesNoteLineSchema), total: moneySchema, currency: z.enum(currencies),
+});
+export const salesNoteDocumentJson = (snapshot: SalesNoteSnapshot): Prisma.InputJsonValue => salesNoteDocumentSchema.parse(snapshot);
+
+export function salesNoteSnapshotFromJson(value: unknown): Result<SalesNoteSnapshot, InvalidStoredData> {
+  const parsed = salesNoteDocumentSchema.safeParse(value);
+  if (!parsed.success) return invalid("Invalid stored sales note document");
+  const document = parsed.data;
+  return ok({ ...document, series: document.series as Series, number: document.number as DocumentNumber,
+    issuer: document.issuer.kind === "fiscal" ? { ...document.issuer, taxId: document.issuer.taxId as TaxId } : document.issuer });
 }

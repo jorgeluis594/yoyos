@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { drawSaleDocumentPdf } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/draw-sale-document-pdf";
-import { saleDocumentPdfContent } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-content";
+import { drawSalesNotePdf } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/draw-sales-note-pdf";
+import type { DocumentNumber, Series, TaxId } from "@core/src/features/invoicing/domain/sale-document";
+import type { SalesNoteSnapshot } from "@core/src/features/invoicing/domain/sales-note";
+import { salesNotePdfContent, saleDocumentPdfContent } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-content";
 import { sampleDocument, sampleLine } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-fixtures";
 
 afterEach(() => vi.useRealTimers());
@@ -69,5 +72,39 @@ describe("the Peru submission PDF", () => {
   test("continues the lines on a second page beyond one page of lines", async () => {
     const lines = Array.from({ length: 30 }, (_, index) => sampleLine(`Producto ${index + 1}`, 10));
     expect(pages(await draw(sampleDocument({ lines })))).toBe(2);
+  });
+});
+
+describe("the Peru nota de venta PDF", () => {
+  const note = (overrides: Partial<SalesNoteSnapshot> = {}): SalesNoteSnapshot => ({ series: "NV01" as Series, number: 15 as DocumentNumber, issuedOn: "2026-12-18",
+    issuer: { kind: "fiscal", name: "Kira Store", taxId: "20601234567" as TaxId, address: "Av. Larco 123, Miraflores" }, customerName: "Carla Ríos",
+    lines: [{ description: "Traje de Príncipe Azul · Talla M", quantity: 1, unitPrice: { amount: 89, currency: "PEN" }, total: { amount: 89, currency: "PEN" } }],
+    total: { amount: 89, currency: "PEN" }, currency: "PEN", ...overrides });
+  test("draws a sales note PDF with the number, the customer, the total in words and the footer, and no tax breakdown or QR", async () => {
+    const content = salesNotePdfContent(note());
+    expect(content.header).toEqual({ tradeName: null, legalName: "Kira Store", taxIdLine: "RUC 20601234567", address: "Av. Larco 123, Miraflores", title: "NOTA DE VENTA", documentId: "NV01-15" });
+    expect(content.meta).toEqual(["Fecha de emisión: 18/12/2026", "Cliente: Carla Ríos", "Moneda: Soles"]);
+    expect(content.columns).toEqual({ quantity: "Cant.", unit: null, description: "Descripción", unitPrice: "P. unit.", amount: "Importe" });
+    expect(content.rows).toEqual([{ quantity: "1", unit: null, description: "Traje de Príncipe Azul · Talla M", unitPrice: "89.00", amount: "89.00" }]);
+    expect(content.totals).toEqual([{ label: "Total", value: "S/ 89.00", strong: true }]);
+    expect(content.inWords).toBe("Son: ochenta y nueve con 00/100 soles");
+    expect(content.footer).toBe("Este documento no es un comprobante de pago.");
+    expect(content.stamp).toBeNull();
+    const drawn = await drawSalesNotePdf({ note: note() });
+    if (!drawn.success) throw new Error(drawn.error.message);
+    expect(pages(drawn.data)).toBe(1);
+    expect(Buffer.from(drawn.data).subarray(0, 5).toString()).toBe("%PDF-");
+  });
+  test("draws Público general when the sales note has no customer, and the company name alone without a fiscal profile", async () => {
+    const content = salesNotePdfContent(note({ customerName: null, issuer: { kind: "company", name: "Kira Mayorista" } }));
+    expect(content.meta[1]).toBe("Cliente: Público general");
+    expect(content.header).toMatchObject({ legalName: "Kira Mayorista", taxIdLine: null, address: null });
+    const drawn = await drawSalesNotePdf({ note: note({ customerName: null, issuer: { kind: "company", name: "Kira Mayorista" } }) });
+    expect(drawn.success).toBe(true);
+  });
+  test("prints the same bytes every time from the frozen copy", async () => {
+    const first = await drawSalesNotePdf({ note: note() });
+    const second = await drawSalesNotePdf({ note: note() });
+    expect(first.success && second.success && Buffer.compare(Buffer.from(first.data), Buffer.from(second.data))).toBe(0);
   });
 });

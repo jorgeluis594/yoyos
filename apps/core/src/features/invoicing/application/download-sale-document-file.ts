@@ -7,6 +7,7 @@ import type { FileUnavailable, InvoicingLog, ReadableFile } from "@core/src/feat
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
 
 export type { FileUnavailable, ReadableFile };
+import type { SalesNote, SalesNoteSnapshot } from "@core/src/features/invoicing/domain/sales-note";
 import type { TaxSubmissionWithDocument } from "@core/src/features/invoicing/application/sale-document-store";
 import { invoicingUnavailable, type InvalidStoredData, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import type { XmlTrigger, XmlUnavailable } from "@core/src/features/invoicing/application/store-tax-submission-xml";
@@ -22,8 +23,14 @@ export type DownloadSaleDocumentFileError = InvoicingUnavailable | PersistenceUn
 export type DrawSaleDocumentPdf = (input: Readonly<{ document: TaxSnapshot; totals: TaxTotals; stamp: Readonly<{ hash: string }> | null }>)
   => Promise<Result<Uint8Array, Readonly<{ code: "PDF_RENDER_FAILED"; message: string }>>>;
 
+/** Draws Yoyos's own PDF of a stored nota de venta, in the company's country: never a tax breakdown, QR or hash. */
+export type DrawSalesNotePdf = (input: Readonly<{ note: SalesNoteSnapshot }>) => Promise<Result<Uint8Array, Readonly<{ code: "PDF_RENDER_FAILED"; message: string }>>>;
+
 export type DownloadSaleDocumentFileDeps = Readonly<{
   countryOf: (country: string) => unknown;
+  /** The nota de venta of the order with this id, or `null` when the id is another kind of document, of another order or of another company. */
+  findSalesNote: (saleDocumentId: SaleDocumentId, orderId: OrderId) => Promise<Result<SalesNote | null, PersistenceUnavailable | InvalidStoredData>>;
+  drawSalesNotePdf: DrawSalesNotePdf;
   findTaxSubmission: (saleDocumentId: SaleDocumentId) => Promise<Result<TaxSubmissionWithDocument | null, PersistenceUnavailable | InvalidStoredData>>;
   findTaxSubmissionXml: (saleDocumentId: SaleDocumentId) => Promise<Result<string | null, PersistenceUnavailable>>;
   storeTaxSubmissionXml: (submission: IssuedTaxSubmission, trigger: XmlTrigger, signal: AbortSignal) => Promise<Result<IssuedTaxSubmission, XmlUnavailable>>;
@@ -42,6 +49,8 @@ export async function downloadSaleDocumentFile(input: DownloadSaleDocumentFileIn
   if (!deps.countryOf(access.country)) return err(invoicingUnavailable());
   const found = await deps.findTaxSubmission(input.saleDocumentId);
   if (!found.success) return found;
+  // Only a nota de venta has no submission, and it has no XML: the PDF is its only file.
+  if (!found.data && input.file === "pdf") return downloadSalesNotePdf(input, access, deps);
   // A submission of another order or company is "not found", never a hint that it exists.
   if (!found.data || found.data.submission.document.orderId !== input.orderId) return err({ code: "SALE_DOCUMENT_NOT_FOUND", message: "TaxSubmission not found" });
   const { submission, document } = found.data;
@@ -67,7 +76,7 @@ export async function downloadSaleDocumentFile(input: DownloadSaleDocumentFileIn
     const stamp = submission.status === "issued" || (submission.status === "rejected" && submission.provider) ? { hash: submission.provider!.hash } : null;
     const drawn = await deps.drawSaleDocumentPdf({ document, totals: submission.document.totals, stamp });
     if (!drawn.success) {
-      deps.log.error({ event: "sale_document_pdf_failed", companyId: access.companyId, saleDocumentId: submission.saleDocumentId, errorCode: drawn.error.code, reason: drawn.error.message }, "sale_document_pdf_failed");
+      deps.log.error({ event: "sale_document_pdf_failed", companyId: access.companyId, saleDocumentId: submission.saleDocumentId, kind: submission.document.kind, errorCode: drawn.error.code, reason: drawn.error.message }, "sale_document_pdf_failed");
       return drawn;
     }
     return ok({ kind: "pdf", filename, body: drawn.data, contentType: "application/pdf" });
@@ -78,4 +87,18 @@ export async function downloadSaleDocumentFile(input: DownloadSaleDocumentFileIn
   const file = await deps.fetchProviderFile(access.companyId, link, { firstByteMs: deps.limits.pdfFirstByteTimeoutMs, idleMs: deps.limits.pdfIdleTimeoutMs });
   if (!file.success) return failed(file.error);
   return ok({ kind: "pdf", filename, body: file.data.body, contentType: file.data.contentType ?? "application/pdf" });
+}
+
+/** The PDF of a nota de venta, drawn from its frozen copy on every download. Works on a cancelled order. */
+async function downloadSalesNotePdf(input: DownloadSaleDocumentFileInput, access: SellerAccess, deps: DownloadSaleDocumentFileDeps): Promise<Result<DownloadedFile, DownloadSaleDocumentFileError>> {
+  const found = await deps.findSalesNote(input.saleDocumentId, input.orderId);
+  if (!found.success) return found;
+  if (!found.data) return err({ code: "SALE_DOCUMENT_NOT_FOUND", message: "Sale document not found" });
+  const { snapshot } = found.data;
+  const drawn = await deps.drawSalesNotePdf({ note: snapshot });
+  if (!drawn.success) {
+    deps.log.error({ event: "sale_document_pdf_failed", companyId: access.companyId, saleDocumentId: found.data.id, kind: "sales_note", errorCode: drawn.error.code, reason: drawn.error.message }, "sale_document_pdf_failed");
+    return drawn;
+  }
+  return ok({ kind: "pdf", filename: `${snapshot.series}-${snapshot.number}.pdf`, body: drawn.data, contentType: "application/pdf" });
 }

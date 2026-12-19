@@ -5,6 +5,7 @@ import { access, createWorld, provider, saleDocumentId, registered } from "@core
 import { issueSaleDocument } from "@core/src/features/invoicing/application/issue-sale-document";
 import { digestOf } from "@core/src/features/invoicing/application/sale-document-test-support";
 import type { OrderId } from "@core/src/features/orders/domain/order";
+import type { SalesNote, SalesNoteSnapshot } from "@core/src/features/invoicing/domain/sales-note";
 
 async function issued(pdfSource: "own" | "provider" = "provider", status: "queued" | "issued" = "issued") {
   const world = createWorld();
@@ -19,6 +20,8 @@ async function issued(pdfSource: "own" | "provider" = "provider", status: "queue
   const deps: DownloadSaleDocumentFileDeps = {
     countryOf: (country) => country === "PE" ? {} : null,
     findTaxSubmission: world.deps.findTaxSubmission,
+    findSalesNote: async () => ok(null),
+    drawSalesNotePdf: async () => ok(new TextEncoder().encode("%PDF-note")),
     findTaxSubmissionXml: async (id) => ok(xmlCopies.get(id) ?? null),
     storeTaxSubmissionXml: async (submission) => { calls.push("fetch-xml"); if (xmlMode === "fail") return err({ code: "XML_FETCH_FAILED", message: "down" }); xmlCopies.set(submission.saleDocumentId, "<Invoice/>"); return ok(submission); },
     fetchProviderFile: async (_company, link, options) => { calls.push(`pdf:${link}:${options.firstByteMs}`); return ok({ body: new Response("%PDF").body!, contentType: null }); },
@@ -86,5 +89,35 @@ describe("downloadSaleDocumentFile", () => {
     const { deps } = await issued();
     expect(await downloadSaleDocumentFile({ ...input("pdf"), orderId: "order-2" as OrderId }, access, deps)).toMatchObject({ success: false, error: { code: "SALE_DOCUMENT_NOT_FOUND" } });
     expect(await downloadSaleDocumentFile(input("pdf", saleDocumentId("9")), access, deps)).toMatchObject({ success: false, error: { code: "SALE_DOCUMENT_NOT_FOUND" } });
+  });
+});
+
+describe("downloadSaleDocumentFile of a sales note", () => {
+  const snapshot = { series: "NV01", number: 15, issuedOn: "2026-12-18", issuer: { kind: "company", name: "Kira" }, customerName: null, lines: [], total: { amount: 89, currency: "PEN" }, currency: "PEN" } as unknown as SalesNote["snapshot"];
+  const note = { id: saleDocumentId("5"), companyId: "company-1", orderId: "order-1", kind: "sales_note", series: "NV01", number: 15, requestedAt: new Date(), pdfSource: "own", total: { amount: 89, currency: "PEN" }, snapshot } as unknown as SalesNote;
+  async function setup(found: SalesNote | null = note) {
+    const { deps } = await issued();
+    const drawn: SalesNoteSnapshot[] = [];
+    const logs: unknown[] = [];
+    const wired: DownloadSaleDocumentFileDeps = { ...deps, findTaxSubmission: async () => ok(null), findSalesNote: async (id, orderId) => ok(found && found.id === id && found.orderId === orderId ? found : null),
+      drawSalesNotePdf: async ({ note: drawing }) => { drawn.push(drawing); return ok(new TextEncoder().encode("%PDF-note")); }, log: { ...deps.log, error: (fields) => { logs.push(fields); } } };
+    return { deps: wired, drawn, logs };
+  }
+  test("draws the PDF from the frozen copy with the series and number as filename", async () => {
+    const { deps, drawn } = await setup();
+    expect(await downloadSaleDocumentFile(input("pdf", note.id), access, deps)).toMatchObject({ success: true, data: { kind: "pdf", filename: "NV01-15.pdf", contentType: "application/pdf" } });
+    expect(drawn).toEqual([snapshot]);
+  });
+  test("answers not found for the XML of a sales note, for another order's note and for an unknown id", async () => {
+    const { deps } = await setup();
+    expect(await downloadSaleDocumentFile(input("xml", note.id), access, deps)).toMatchObject({ success: false, error: { code: "SALE_DOCUMENT_NOT_FOUND" } });
+    expect(await downloadSaleDocumentFile({ ...input("pdf", note.id), orderId: "order-2" as OrderId }, access, deps)).toMatchObject({ success: false, error: { code: "SALE_DOCUMENT_NOT_FOUND" } });
+    expect(await downloadSaleDocumentFile(input("pdf", saleDocumentId("9")), access, deps)).toMatchObject({ success: false, error: { code: "SALE_DOCUMENT_NOT_FOUND" } });
+  });
+  test("a drawing failure logs sale_document_pdf_failed and answers PDF_RENDER_FAILED", async () => {
+    const { deps, logs } = await setup();
+    const failing = { ...deps, drawSalesNotePdf: async () => err({ code: "PDF_RENDER_FAILED" as const, message: "font" }) };
+    expect(await downloadSaleDocumentFile(input("pdf", note.id), access, failing)).toMatchObject({ success: false, error: { code: "PDF_RENDER_FAILED" } });
+    expect(logs).toEqual([expect.objectContaining({ event: "sale_document_pdf_failed", kind: "sales_note", saleDocumentId: note.id })]);
   });
 });

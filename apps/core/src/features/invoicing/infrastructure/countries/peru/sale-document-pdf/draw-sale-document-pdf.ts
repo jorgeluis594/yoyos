@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import PDFDocument from "pdfkit";
 import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
 import type { DrawSaleDocumentPdf } from "@core/src/features/invoicing/application/download-sale-document-file";
 import { saleDocumentPdfContent, type SaleDocumentPdfContent } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-content";
 import { taxAuthorityQrPng } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/tax-authority-qr";
@@ -19,8 +20,12 @@ const contentWidth = pageWidth - 2 * margin;
 const bottom = pageHeight - margin - 20;
 /** The totals, the amount in words, the QR zone and the footer. The QR zone is always reserved so a reprint with the stamp keeps the same pages. */
 const totalsHeight = 188;
-const columns = { quantity: { x: margin, width: 40 }, unit: { x: margin + 40, width: 55 }, description: { x: margin + 95, width: 235 },
+const withUnit = { quantity: { x: margin, width: 40 }, unit: { x: margin + 40, width: 55 }, description: { x: margin + 95, width: 235 },
   unitPrice: { x: margin + 330, width: 90 }, amount: { x: margin + 420, width: contentWidth - 420 } };
+/** A nota de venta has no unit column: its description takes the room. */
+const withoutUnit = { ...withUnit, unit: { x: margin + 40, width: 0 }, description: { x: margin + 40, width: 290 } };
+type Columns = typeof withUnit;
+const columnsOf = (content: SaleDocumentPdfContent): Columns => content.columns.unit === null ? withoutUnit : withUnit;
 
 function drawHeader(pdf: PDFKit.PDFDocument, { header }: SaleDocumentPdfContent): number {
   const boxWidth = 190;
@@ -29,12 +34,14 @@ function drawHeader(pdf: PDFKit.PDFDocument, { header }: SaleDocumentPdfContent)
   let y = margin;
   if (header.tradeName) { pdf.text(header.tradeName, margin, y, { width: textWidth }); y = pdf.y; }
   pdf.font(header.tradeName ? "regular" : "bold").fontSize(header.tradeName ? 9 : 13).text(header.legalName, margin, y + 2, { width: textWidth });
-  pdf.font("regular").fontSize(9).text(header.taxIdLine, margin, pdf.y + 2, { width: textWidth }).text(header.address, margin, pdf.y + 2, { width: textWidth });
+  pdf.font("regular").fontSize(9);
+  if (header.taxIdLine) pdf.text(header.taxIdLine, margin, pdf.y + 2, { width: textWidth });
+  if (header.address) pdf.text(header.address, margin, pdf.y + 2, { width: textWidth });
   const textBottom = pdf.y;
   const boxX = pageWidth - margin - boxWidth;
   pdf.rect(boxX, margin, boxWidth, 78).lineWidth(1).stroke("#000000");
-  pdf.font("regular").fontSize(10).text(header.taxIdLine, boxX, margin + 10, { width: boxWidth, align: "center" });
-  pdf.font("bold").fontSize(10).text(header.title, boxX + 6, margin + 28, { width: boxWidth - 12, align: "center" });
+  if (header.taxIdLine) pdf.font("regular").fontSize(10).text(header.taxIdLine, boxX, margin + 10, { width: boxWidth, align: "center" });
+  pdf.font("bold").fontSize(10).text(header.title, boxX + 6, margin + (header.taxIdLine ? 28 : 20), { width: boxWidth - 12, align: "center" });
   pdf.font("bold").fontSize(12).text(header.documentId, boxX, margin + 58, { width: boxWidth, align: "center" });
   return Math.max(textBottom, margin + 78) + 14;
 }
@@ -49,11 +56,11 @@ function drawMeta(pdf: PDFKit.PDFDocument, { meta }: SaleDocumentPdfContent, top
   return y + 8;
 }
 
-function drawTableHead(pdf: PDFKit.PDFDocument, labels: SaleDocumentPdfContent["columns"], y: number): number {
+function drawTableHead(pdf: PDFKit.PDFDocument, labels: SaleDocumentPdfContent["columns"], columns: Columns, y: number): number {
   pdf.rect(margin, y, contentWidth, 18).fill("#eeeeee");
   pdf.fillColor("#000000").font("bold").fontSize(8.5);
   pdf.text(labels.quantity, columns.quantity.x + 4, y + 5, { width: columns.quantity.width - 4 });
-  pdf.text(labels.unit, columns.unit.x, y + 5, { width: columns.unit.width });
+  if (labels.unit !== null) pdf.text(labels.unit, columns.unit.x, y + 5, { width: columns.unit.width });
   pdf.text(labels.description, columns.description.x, y + 5, { width: columns.description.width });
   pdf.text(labels.unitPrice, columns.unitPrice.x, y + 5, { width: columns.unitPrice.width, align: "right" });
   pdf.text(labels.amount, columns.amount.x, y + 5, { width: columns.amount.width - 4, align: "right" });
@@ -62,22 +69,22 @@ function drawTableHead(pdf: PDFKit.PDFDocument, labels: SaleDocumentPdfContent["
 
 type Row = SaleDocumentPdfContent["rows"][number];
 
-function lineHeight(pdf: PDFKit.PDFDocument, row: Row): number {
+function lineHeight(pdf: PDFKit.PDFDocument, row: Row, columns: Columns): number {
   pdf.font("regular").fontSize(8.5);
   return Math.max(14, pdf.heightOfString(row.description, { width: columns.description.width }) + 4);
 }
 
-function drawLine(pdf: PDFKit.PDFDocument, row: Row, y: number, height: number): void {
+function drawLine(pdf: PDFKit.PDFDocument, row: Row, columns: Columns, y: number, height: number): void {
   pdf.font("regular").fontSize(8.5).fillColor("#000000");
   pdf.text(row.quantity, columns.quantity.x + 4, y, { width: columns.quantity.width - 4 });
-  pdf.text(row.unit, columns.unit.x, y, { width: columns.unit.width });
+  if (row.unit !== null) pdf.text(row.unit, columns.unit.x, y, { width: columns.unit.width });
   pdf.text(row.description, columns.description.x, y, { width: columns.description.width });
   pdf.text(row.unitPrice, columns.unitPrice.x, y, { width: columns.unitPrice.width, align: "right" });
   pdf.text(row.amount, columns.amount.x, y, { width: columns.amount.width - 4, align: "right" });
   pdf.moveTo(margin, y + height - 2).lineTo(margin + contentWidth, y + height - 2).lineWidth(0.3).stroke("#cccccc");
 }
 
-async function drawTotals(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfContent, top: number): Promise<void> {
+async function drawTotals(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfContent, columns: Columns, top: number): Promise<void> {
   const labelX = margin + 300;
   let y = top;
   for (const { label, value, strong } of content.totals) {
@@ -98,25 +105,25 @@ async function drawTotals(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfConte
 
 async function render(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfContent): Promise<void> {
   pdf.addPage();
+  const columns = columnsOf(content);
   let y = drawMeta(pdf, content, drawHeader(pdf, content));
-  y = drawTableHead(pdf, content.columns, y);
+  y = drawTableHead(pdf, content.columns, columns, y);
   for (const row of content.rows) {
-    const height = lineHeight(pdf, row);
-    if (y + height > bottom) { pdf.addPage(); y = drawTableHead(pdf, content.columns, margin); }
-    drawLine(pdf, row, y, height);
+    const height = lineHeight(pdf, row, columns);
+    if (y + height > bottom) { pdf.addPage(); y = drawTableHead(pdf, content.columns, columns, margin); }
+    drawLine(pdf, row, columns, y, height);
     y += height;
   }
   if (y + totalsHeight > bottom) { pdf.addPage(); y = margin; }
-  await drawTotals(pdf, content, y + 8);
+  await drawTotals(pdf, content, columns, y + 8);
 }
 
-/** The Peru printed document: A4, the lines continue on more pages when they do not fit, the totals follow the last line. QR and hash only with the provider's stamp. */
-export const drawSaleDocumentPdf: DrawSaleDocumentPdf = async (input) => {
+/** The A4 document of a country's content. The dates come from the stored document, never the clock, so the same document always draws the same bytes. */
+export async function drawPdfContent(title: string, issuedOn: string, content: SaleDocumentPdfContent): Promise<Result<Uint8Array, Readonly<{ code: "PDF_RENDER_FAILED"; message: string }>>> {
   try {
     const { regular, bold } = loadFonts();
-    // The dates come from the stored document, never the clock, so the same document always draws the same bytes.
-    const issueDate = new Date(`${input.document.issuedOn}T00:00:00Z`);
-    const pdf = new PDFDocument({ autoFirstPage: false, size: "A4", margin, compress: true, info: { Title: `${input.document.series}-${input.document.number}`, CreationDate: issueDate, ModDate: issueDate } });
+    const issueDate = new Date(`${issuedOn}T00:00:00Z`);
+    const pdf = new PDFDocument({ autoFirstPage: false, size: "A4", margin, compress: true, info: { Title: title, CreationDate: issueDate, ModDate: issueDate } });
     pdf.registerFont("regular", regular);
     pdf.registerFont("bold", bold);
     const chunks: Buffer[] = [];
@@ -125,10 +132,13 @@ export const drawSaleDocumentPdf: DrawSaleDocumentPdf = async (input) => {
       pdf.on("end", () => resolve(Buffer.concat(chunks)));
       pdf.on("error", reject);
     });
-    await render(pdf, saleDocumentPdfContent(input));
+    await render(pdf, content);
     pdf.end();
     return ok(new Uint8Array(await finished));
   } catch (cause) {
-    return err({ code: "PDF_RENDER_FAILED", message: cause instanceof Error ? cause.message : "The submission PDF could not be drawn" });
+    return err({ code: "PDF_RENDER_FAILED", message: cause instanceof Error ? cause.message : "The document PDF could not be drawn" });
   }
-};
+}
+
+/** The Peru printed document: A4, the lines continue on more pages when they do not fit, the totals follow the last line. QR and hash only with the provider's stamp. */
+export const drawSaleDocumentPdf: DrawSaleDocumentPdf = (input) => drawPdfContent(`${input.document.series}-${input.document.number}`, input.document.issuedOn, saleDocumentPdfContent(input));
