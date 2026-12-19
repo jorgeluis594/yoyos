@@ -665,7 +665,7 @@ export function deleteConfiguredExpiredScreenshotCases(input: Omit<DeleteExpired
         return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to delete screenshot cases" });
       }
     } };
-  return deleteExpiredScreenshotCases({ cutoff: input.cutoff, batchSize: input.batchSize ?? readScreenshotCaseSettings(process.env).deleteBatch }, dependencies);
+  return deleteExpiredScreenshotCases({ cutoff: input.cutoff, batchSize: input.batchSize ?? screenshotCaseSettings.deleteBatch }, dependencies);
 }
 
 /** The cases CLI: counts for one company or for all, through the definer aggregate, with the verdict report's statement timeout read at call time. */
@@ -1171,6 +1171,8 @@ export const orders = {
 // The products composition imports the event handlers that import this module, so `products` is only read when a message is applied.
 const readChatMessage = createChatReaderFromEnv(process.env);
 const readingBudgets = readReadingBudgets(process.env);
+/** Read once at module load, so an invalid retention or batch fails the worker and the web at startup, like the reading limits. */
+const screenshotCaseSettings = readScreenshotCaseSettings(process.env);
 const readingLimits = (() => {
   const limits = readReadingLimits(process.env);
   if (!limits.success) throw new Error(limits.error.message);
@@ -1218,7 +1220,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   findTagVocabulary: () => products.findTagVocabulary(),
   findRecentPhotoProducts,
   recordCaseResolution: recordResolvedProduct,
-  saveScreenshotCase: (input: SaveScreenshotCaseInput) => saveScreenshotCase(input, { taxonomyVersion: () => products.taxonomyVersion(), retentionDays: readScreenshotCaseSettings(process.env).retentionDays, insertScreenshotCase }),
+  saveScreenshotCase: (input: SaveScreenshotCaseInput) => saveScreenshotCase(input, { taxonomyVersion: () => products.taxonomyVersion(), retentionDays: screenshotCaseSettings.retentionDays, insertScreenshotCase }),
   loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),

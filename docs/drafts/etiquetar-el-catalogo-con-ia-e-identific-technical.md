@@ -49,7 +49,7 @@ message_created ─▶ apply-chat-message (orders)
 | Doubt pending | A `between` creates a «Por resolver» pending on the 2 to 4 products (subject `product`, problem `not_clear`, quantity 1) through the existing pending transitions. Its caption is not read (decided by the review gate, §17). |
 | Hand-off | `several` and `nothing_stands_out` give `not_identified` (photo) with `photoMiss: "several_products"` and the suggested question `photo_which_product`. |
 | Screenshot case | Lives in `orders` (table `ScreenshotCase`, PK company and message). It is written after commit next to the trace, best effort. It references the message's image and caption instead of copying them, stores the crop as its box, and keeps candidates with their sources and scores, the model's choice as it came (including a product under 0.8 and the ids of a `between`), the confidence, the pending it created, cost and time. `expiresAt` is 90 days after the message. |
-| Case labels | Derived, not stored, for kept and corrected: the verdict of the case message's `added` change row. `kept`, `quantity_changed` and `not_reviewed` (order completed) count as kept; `removed` and `undone` count as corrected; no verdict means no label. Two stored facts complete them. `resolvedProductId` is written in the reader transaction that completes the case's pending. `correctedProductId` is written by `writeItemsEdit` when an edit or review adds exactly one new product to an order with a corrected case that has no right product yet. The existing verdict rules (the first verdict stays, `undone` replaces the others while the order is open) give «a later label replaces an earlier one». |
+| Case labels | Derived, not stored, for kept and corrected: the verdict of the case message's `added` change row. `kept`, `quantity_changed` and `not_reviewed` (order completed) count as kept; `removed` and `undone` count as corrected; no verdict means no label. Two stored facts complete them. `resolvedProductId` is written in the reader transaction that completes the case's pending. `correctedProductId` is written by `writeItemsEdit` when an order edit adds exactly one new product (the review only changes quantities of existing lines, so it never adds one) to an order with a corrected case that has no right product yet. The existing verdict rules (the first verdict stays, `undone` replaces the others while the order is open) give «a later label replaces an earlier one». |
 | Case access | `trace:read` prints the message's case with its trace, under the same token and the same `MessageTraceRead` audit row. `cases:report --since --until [--company <uuid>]` prints counts only, through a `SECURITY DEFINER` aggregate, with the trace readers' token. |
 | Retention | `delete-expired-screenshot-cases`, hourly, same pattern as traces (`SCREENSHOT_CASE_RETENTION_DAYS` 90, `SCREENSHOT_CASE_DELETE_BATCH` 500). |
 | Costs | Each tagging, locate and choose call reports usage and cost through `src/shared/infrastructure/model-prices.ts`. An unpriced model fails startup. Photo cost goes into `TracePhoto.usage` and `costUsd` (today `null`). |
@@ -562,7 +562,7 @@ Orders:
 - `test("a case keeps the model's product and confidence when the pick was under the threshold")`
 - `test("undoing the message of a screenshot pick labels its case corrected in the report")`
 - `test("an edit that removes the screenshot item and adds one other product records it as the right product")`
-- `test("a review that adds one product after an undo fills the right product of the corrected case")`
+- `test("an edit that adds one product after an undo fills the right product of the corrected case")`
 - `test("completing a screenshot doubt pending by a later message records the resolved product")`
 - `test("expired screenshot cases are deleted per company in batches")`
 - `test("the case report counts only, per company or for all companies")`
@@ -772,7 +772,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 
 **Out of scope:** threshold tuning; any HTTP route.
 **Acceptance criteria:**
-1. A screenshot adds «Modelo 015». The seller undoes the message, then adds «Modelo 022» in the review. The case reads corrected with right product «Modelo 022», and `cases:report` counts one corrected sure pick.
+1. A screenshot adds «Modelo 015». The seller undoes the message, then adds «Modelo 022» with an edit of the order. The case reads corrected with right product «Modelo 022», and `cases:report` counts one corrected sure pick.
 2. A doubt case whose pending a later «el 015» completes counts as resolved with «Modelo 015».
 3. A pick at 0.75 is stored with its product and confidence and counted in the 0.75–0.8 band. A pick at 0.3 is counted in the «under 0.5» band.
 4. A case 91 days old is deleted by the job; one 89 days old stays.
@@ -832,7 +832,7 @@ Decided unless objected:
   - It references the message's image and caption, and stores the crop as a box.
   - It keeps the model's choice as it came, including picks under 0.8.
   - Kept and corrected labels are derived from the existing verdicts. Only the resolved and right products are stored.
-  - The right product of a corrected case is the single new product of the next edit or review of that order.
+  - The right product of a corrected case is the single new product of the next edit of that order.
   - A doubt settled by hand in the review stays unlabelled.
 - `cases:report` uses the trace readers' token. The case is printed by `trace:read`.
 - `tag-product` queue: concurrency 2, 5 retries from 30 s.

@@ -4,7 +4,6 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChangeVerdict } from "@core/src/features/orders/domain/message-changes";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import type { ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
 import type { MatchConfidence } from "@core/src/features/products/domain/image-identification";
 import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
 import type { ProductId } from "@core/src/features/products/domain/product";
@@ -61,8 +60,16 @@ export const screenshotCaseJson = {
   calls: z.array(callSchema), candidates: z.array(candidateSchema), choice: choiceSchema, box: boxSchema,
 } as const;
 
+/** What the case reads of a photo identification: the structural subset of the products cascade's result, so the domain depends on no application type. */
+export type CaseIdentification =
+  | Readonly<{ kind: "found"; method: "qr"; items: readonly unknown[]; unknownCodes: readonly unknown[] }>
+  | Readonly<{ kind: "found"; method: "visual"; productId: ProductId; confidence: MatchConfidence }>
+  | Readonly<{ kind: "between"; productIds: readonly ProductId[] }>
+  | Readonly<{ kind: "not_found"; reason: string }>
+  | Readonly<{ kind: "not_product" }>;
+
 /** The case decision of an identification result; null for a QR hit, which is no screenshot. */
-export function caseDecisionOf(identification: ImageIdentification): ScreenshotCaseDecision | null {
+export function caseDecisionOf(identification: CaseIdentification): ScreenshotCaseDecision | null {
   switch (identification.kind) {
     case "found": return identification.method === "visual" ? "chosen" : null;
     case "between": return "between";
@@ -78,7 +85,7 @@ const dayMs = 24 * 60 * 60 * 1000;
 
 export type BuildScreenshotCaseInput = Readonly<{
   messageId: ChatMessageId; chatId: ChatId; orderId: OrderId | null; pendingId: ChatPendingId | null; messageAt: Date;
-  reading: ScreenshotReading; identification: ImageIdentification; taxonomyVersion: string; retentionDays: number;
+  reading: ScreenshotReading; identification: CaseIdentification; taxonomyVersion: string; retentionDays: number;
 }>;
 
 /** The case of a screenshot read, or null when its result is no screenshot case (a QR hit). */
