@@ -34,7 +34,6 @@ import type { BuildMessageTrace, LegacyShadowReader } from "@core/src/features/o
 import type { ShownProduct } from "@core/src/features/orders/application/reading-context";
 import type { IdentifyInput, ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
 import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
-import { emptyTagVocabulary } from "@core/src/features/products/domain/product-tags";
 import type { ScreenshotReading } from "@core/src/features/products/domain/screenshot-reading";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
 import { maxPendingCandidates } from "@core/src/features/orders/domain/chat-pendings";
@@ -60,10 +59,10 @@ export type AppliedChatMessage = Readonly<{ orderId: OrderId | null; createdOrde
   /** Lines this message stored at a tier price: a unit price different from the sale price of a variant that has tiers. */
   repricedLines: number }>;
 
-/** What one reading did, for the handler's log (section 13). Never text. */
 /** The screenshot reading with what the message did with it: the pending the doubt created and the order the photo added a product to. */
 export type PhotoCase = Readonly<{ reading: ScreenshotReading; identification: ImageIdentification; pendingId: ChatPendingId | null; orderId: OrderId | null }>;
 
+/** What one reading did, for the handler's log (section 13). Never text. */
 export type ReadingTrace = Readonly<{
   answer: "actions" | "no_intent" | "doubt" | "fixed";
   actionKinds: readonly string[];
@@ -428,12 +427,14 @@ function photoTrace(identified: ImageIdentification, products: readonly Identifi
     confidence: only?.identification.confidence ?? null, ...photoCost(identified), durationMs };
 }
 
+const noVocabulary: TagVocabulary = { entries: [], timedOut: false };
+
 /** The store's tags for the cascade and the caption's reading; a failed read leaves them empty, like a timeout. */
 async function readVocabulary(message: ChatSourceMessage, deps: ApplyChatMessageDependencies): Promise<TagVocabulary> {
   const read = await deps.findTagVocabulary();
   if (read.success) return read.data;
   log.warn({ event: "reader_tag_vocabulary_unavailable", companyId: message.companyId, messageId: message.id, errorCode: read.error.code }, "reader_tag_vocabulary_unavailable");
-  return emptyTagVocabulary;
+  return noVocabulary;
 }
 
 /** Products other chats added by photo lately; a failed read only costs the recent-photo signal. */

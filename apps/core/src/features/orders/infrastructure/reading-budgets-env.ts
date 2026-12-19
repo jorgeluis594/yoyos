@@ -28,7 +28,7 @@ export function readReadingBudgets(env: Env): ReadingBudgets {
 
 const limitsSchema = z.object({
   READER_CANDIDATES_PER_MENTION: z.coerce.number().int().min(1).default(5),
-  READER_RECENT_PHOTO_MINUTES: z.coerce.number().positive().default(10),
+  READER_RECENT_PHOTO_MINUTES: z.coerce.number().positive().default(15),
 });
 
 /** What the staged reading adds to the message limits (section 5.1): the reading budget, candidates per mention, trace retention and the shadow wait. */
