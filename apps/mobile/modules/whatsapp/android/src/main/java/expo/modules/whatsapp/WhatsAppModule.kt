@@ -87,7 +87,9 @@ internal object ConnectionRuntime {
   @Volatile var emit: ((String, Map<String, Any?>) -> Unit)? = null
   /** Coalesces `inboxChanged`: one emission waits at most until the next `readInbox`. */
   val inboxSignalled = AtomicBoolean(false)
-  var images: ImageSession? = null
+  // Set once by ensureImages and never cleared. Image calls read it without the runtime lock: they start on Expo's shared
+  // queue, which must not wait behind a `connect` or `logout` holding that lock.
+  @Volatile var images: ImageSession? = null
   var imageBudget = 0L
   /** A limit change admitted to Go's image queue; `initialize` takes it under the same lock hold and awaits it after releasing the lock. */
   class PendingImageLimit(val operation: ImageOperation, val bytes: Long)
@@ -518,7 +520,7 @@ class WhatsAppModule : Module() {
     // beginDownload/beginDelete, follows call order because one dedicated thread admits. Go returns
     // the published file path, never its bytes.
     AsyncFunction("downloadImage") Coroutine { reference: Map<String, Any?> ->
-      val images = synchronized(ConnectionRuntime.lock) { ConnectionRuntime.images }
+      val images = ConnectionRuntime.images
       val messageId = reference["messageId"] as? String
       val downloadReference = reference["downloadReference"] as? String
       when {
@@ -537,7 +539,7 @@ class WhatsAppModule : Module() {
       }
     }
     AsyncFunction("deleteDownloadedImage") Coroutine { messageId: String ->
-      val images = synchronized(ConnectionRuntime.lock) { ConnectionRuntime.images }
+      val images = ConnectionRuntime.images
       if (images == null) failure("NOT_INITIALIZED") else ImageOperations.run({ images.beginDelete(messageId) }) { operation ->
         try {
           val code = operation.outcome().code

@@ -214,6 +214,10 @@ describe("the module's own queues", () => {
     expect(module).toMatch(/val inbox: CoroutineDispatcher/);
     for (const name of ["readInbox", "deleteInboxEntries", "completeMessages"]) expect(body(definition, `AsyncFunction("${name}")`).slice(0, 900)).not.toContain("ConnectionRuntime.lock");
   });
+  test("image calls read the image session without the runtime lock, so a logout cannot block Expo's shared queue", () => {
+    expect(module).toMatch(/@Volatile var images: ImageSession\?/);
+    for (const name of ["downloadImage", "deleteDownloadedImage"]) expect(body(definition, `AsyncFunction("${name}")`)).not.toContain("ConnectionRuntime.lock");
+  });
   test("messageReceived and the consumer functions are gone; inboxChanged is the only message event", () => {
     expect(module).toContain('Events("qr", "connectionChanged", "inboxChanged", "error")');
     expect(module).not.toMatch(/confirmMessageStored|setMessageConsumer|removeMessageConsumer|messageReceived|PublicDeliveryEvents|openDelivery/);
