@@ -23,7 +23,7 @@ async function ask<T>(config: OpenAIProductTaggerConfig, step: ModelCallSummary[
   parse: (answers: ReadonlyMap<string, string>) => T | null): Promise<Result<Readonly<{ value: T; call: ModelCallSummary }>, TaggerError>> {
   const content = prompt.parts.map((part): DecisionInputPart => part.kind === "text" ? { type: "input_text", text: part.text } : { type: "input_image", image_url: toDataUrl(part.image) });
   const started = performance.now();
-  let usage: { inputTokens: number; outputTokens: number } | null = null;
+  let usage = null as { inputTokens: number; outputTokens: number } | null; // assigned in the loop below
   const summary = (attempts: number): ModelCallSummary => ({ step, model: config.model, usage, costUsd: costOf(config.model, usage), durationMs: Math.round(performance.now() - started), attempts });
   for (let attempt = 1; attempt <= attemptsAllowed; attempt++) {
     let decision: OpenAI.Decision;
@@ -37,7 +37,7 @@ async function ask<T>(config: OpenAIProductTaggerConfig, step: ModelCallSummary[
       return err({ code, call: summary(attempt), message: "Product tagger request failed" });
     }
     if (decision.usage) usage = { inputTokens: (usage?.inputTokens ?? 0) + decision.usage.input_tokens, outputTokens: (usage?.outputTokens ?? 0) + decision.usage.output_tokens };
-    const answers = new Map(decision.answers?.flatMap((answer) => answer.type === "choice" && answer.name ? [[answer.name, answer.choice] as const] : []));
+    const answers = new Map(decision.answers?.flatMap((answer) => answer.type === "choice" && answer.name && typeof answer.choice === "string" ? [[answer.name, answer.choice] as const] : []));
     const value = parse(answers);
     if (value !== null) return ok({ value, call: summary(attempt) });
     log.warn({ event: "product_tagger_invalid_answer", companyId: config.companyId(), step, attempt }, "product_tagger_invalid_answer");
