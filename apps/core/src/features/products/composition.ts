@@ -6,6 +6,7 @@ import type { EventHandler } from "@core/src/shared/events/application/contracts
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import { getImages, readImageBytes } from "@core/src/shared/images/application/images";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
@@ -102,12 +103,15 @@ type Env = Readonly<Record<string, string | undefined>>;
 export type ImageEmbedder = Readonly<{ model: EmbeddingModel; embedImage: EmbedImage }>;
 export type VisualSearchSetup = Readonly<{ embedder: ImageEmbedder | null; visual: VisualSearch | null }>;
 
+/** A model with no price in model-prices.ts would report its cost as unknown, so it fails at startup. */
+const pricedModel = z.string().refine((model) => priceOf(model) !== null, "The model has no price in model-prices.ts");
+
 // Unknown provider names or invalid tuning values fail at startup; empty values count as unset.
 const visualEnvSchema = z.object({
   PRODUCT_MATCHER_PROVIDER: z.enum(["openai"]).default("openai"),
-  PRODUCT_MATCHER_MODEL: z.string().default("gpt-6-luna"),
+  PRODUCT_MATCHER_MODEL: pricedModel.default("gpt-6-luna"),
   PRODUCT_LOCATOR_PROVIDER: z.enum(["openai"]).default("openai"),
-  PRODUCT_LOCATOR_MODEL: z.string().default("gpt-6-luna"),
+  PRODUCT_LOCATOR_MODEL: pricedModel.default("gpt-6-luna"),
   IMAGE_EMBEDDER_PROVIDER: z.enum(["local", "openai"]).default("local"),
   // The model that produces the embedding; unset means the provider's default (local: onnx-community/siglip2-base-patch16-224-ONNX, openai: text-embedding-3-small).
   IMAGE_EMBEDDER_MODEL: z.string().optional(),

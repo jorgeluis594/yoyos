@@ -43,6 +43,12 @@ describe("createVisualSearch", () => {
       .embedder?.model).toBe("openai/gpt-6+text-embedding-3-large");
   });
 
+  test("fails at startup when the locator or matcher model has no price in model-prices.ts", () => {
+    expect(() => createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_LOCATOR_MODEL: "gpt-unpriced" })).toThrow();
+    expect(() => createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_MATCHER_MODEL: "gpt-unpriced" })).toThrow();
+    expect(createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_LOCATOR_MODEL: "gpt-6-luna" }).visual).not.toBeNull();
+  });
+
   test("reads the screenshot step's tuning from env", () => {
     const setup = createVisualSearch({ OPENAI_API_KEY: "key", PRODUCT_MATCH_CANDIDATES: "4", PRODUCT_MATCH_FINAL_CANDIDATES: "8" });
     expect(setup.visual).toMatchObject({ imageCandidates: 4, finalCandidates: 8 });
