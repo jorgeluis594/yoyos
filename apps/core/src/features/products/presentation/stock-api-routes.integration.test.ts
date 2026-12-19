@@ -103,7 +103,7 @@ test("an adjustment of −5 on stock 3 and +2 answers 422 with the short line an
   expect(response.status).toBe(422);
   expect(stockApiErrorSchema.parse(await response.json())).toMatchObject({ code: "INSUFFICIENT_STOCK", lines: [{ variantId: m, available: 3 }] });
   expect([await stockOf(s, m), await stockOf(s, l)]).toEqual([3, 9]);
-  expect((await history(s)).total).toBe(0);
+  expect((await history(s, "?kind=adjustment")).total).toBe(0);
   expect(await s.run(async () => await prisma.stockAdjustment.count())).toBe(0);
 });
 
@@ -126,6 +126,24 @@ test("an adjustment of +5 deducts the waiting order in the same transaction and 
   expect((await history(s, `?variantId=${m}&kind=adjustment`)).items).toMatchObject([{ kind: "adjustment", quantity: 5, resultingStock: 5 }]);
 });
 
+test("the sale of an order served by an adjustment is listed above the adjustment", async () => {
+  const s = await seller();
+  const [m] = await polo(s, [0, 0]);
+  const orderId = randomUUID() as OrderId;
+  await s.run(async () => {
+    const created = await orders.create({ id: orderId, items: [{ variantId: m, quantity: 2 as PositiveInteger }] }, { companyId: s.companyId, userId: s.userId });
+    if (!created.success) throw new Error(created.error.message);
+    const paid = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 20, currency: "PEN" },
+      choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, { companyId: s.companyId, userId: s.userId });
+    expect(paid).toMatchObject({ success: true, data: { order: { stockDeducted: false } } });
+  });
+  expect((await call("/api/stock/adjustments", s.cookie, "POST", adjustment([[m, 5]]))).status).toBe(201);
+  const page = await history(s, `?variantId=${m}`);
+  expect(page.items.slice(0, 2).map((item) => [item.kind, item.quantity, item.resultingStock, item.order?.id ?? null, item.actor.kind])).toEqual([
+    ["sale", -2, 3, orderId, "user"], ["adjustment", 5, 5, null, "user"]]);
+  expect(page.items[0]!.saleOrigin).toBe("manual");
+});
+
 test("resending the same adjustment id answers 409 and stock changes once", async () => {
   const s = await seller();
   const [m, l] = await polo(s, [1, 1]);
@@ -135,7 +153,7 @@ test("resending the same adjustment id answers 409 and stock changes once", asyn
   expect(again.status).toBe(409);
   expect(stockApiErrorSchema.parse(await again.json()).code).toBe("ADJUSTMENT_ALREADY_RECORDED");
   expect([await stockOf(s, m), await stockOf(s, l)]).toEqual([5, 0]);
-  expect((await history(s)).total).toBe(2);
+  expect((await history(s, "?kind=adjustment")).total).toBe(2);
 });
 
 test("two concurrent sends of the same adjustment change stock once", async () => {
@@ -145,7 +163,7 @@ test("two concurrent sends of the same adjustment change stock once", async () =
   const statuses = (await Promise.all([call("/api/stock/adjustments", s.cookie, "POST", body), call("/api/stock/adjustments", s.cookie, "POST", body)])).map((response) => response.status).sort();
   expect(statuses).toEqual([201, 409]);
   expect(await stockOf(s, m)).toBe(5);
-  expect((await history(s)).total).toBe(1);
+  expect((await history(s, "?kind=adjustment")).total).toBe(1);
 });
 
 test("a transaction-ending failure while serving answers 503 and saves neither the adjustment nor its stock", async () => {
