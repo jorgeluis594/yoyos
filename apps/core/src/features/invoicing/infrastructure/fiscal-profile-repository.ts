@@ -13,15 +13,15 @@ const persistenceFailure = (event: string, companyId: string, cause: unknown): R
   return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to use the fiscal profile" });
 };
 
-/** The profile with its series, checked by the country's `parseFiscalProfile`. The sealed token column is never selected. */
+/** The profile with its two tax series (never the sales note series), checked by the country's `parseFiscalProfile`. The sealed token column is never selected. */
 export async function findFiscalProfile(companyId: string, parseFiscalProfile: (input: unknown) => Result<ValidFiscalProfile, InvalidFiscalProfile>): Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>> {
   try {
     const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: {
       taxId: true, legalName: true, tradeName: true, address: true, districtCode: true, establishmentCode: true,
-      series: { select: { kind: true, series: true, nextNumber: true } },
     } });
     if (!row) return ok(null);
-    const seriesOf = (kind: string) => row.series.find((entry) => entry.kind === kind);
+    const taxSeries = await prisma.documentSeries.findMany({ where: { companyId, kind: { in: [...taxDocumentKinds] } }, select: { kind: true, series: true, nextNumber: true, providerCreated: true } });
+    const seriesOf = (kind: string) => taxSeries.find((entry) => entry.kind === kind);
     const consumer = seriesOf("consumer");
     const business = seriesOf("business");
     const parsed = consumer && business ? parseFiscalProfile({
@@ -33,7 +33,8 @@ export async function findFiscalProfile(companyId: string, parseFiscalProfile: (
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored fiscal profile" });
     }
     // The sealed token is never read here: only whether the company exists at the provider, and every step is done.
-    const connected = (await prisma.fiscalProfile.count({ where: { companyId, providerToken: { not: null }, providerDataSent: true, providerEstablishmentCreated: true, series: { every: { providerCreated: true } } } })) === 1;
+    const seriesCreated = taxSeries.length === taxDocumentKinds.length && taxSeries.every((entry) => entry.providerCreated === true);
+    const connected = seriesCreated && (await prisma.fiscalProfile.count({ where: { companyId, providerToken: { not: null }, providerDataSent: true, providerEstablishmentCreated: true } })) === 1;
     return ok({ ...parsed.data, connected });
   } catch (cause) {
     return persistenceFailure("find", companyId, cause);
@@ -50,20 +51,20 @@ export async function findIssuerTaxId(companyId: string): Promise<Result<string 
   }
 }
 
-/** Requires an active transaction. Locks the profile row and both series rows, so a save waits for an issue that is taking a number. */
+/** Requires an active transaction. Locks the profile row and its two tax series rows (never the sales note one), so a save waits for an issue that is taking a number. */
 export async function lockFiscalProfile(companyId: string): Promise<Result<null, PersistenceUnavailable>> {
   try {
     requireActiveTransaction(companyId);
     const profiles = await prisma.$queryRaw<{ companyId: string }[]>(Prisma.sql`SELECT "companyId" FROM "FiscalProfile" WHERE "companyId" = ${companyId}::uuid FOR UPDATE`);
     if (profiles.length === 0) return ok(null);
-    await prisma.$queryRaw(Prisma.sql`SELECT "kind" FROM "DocumentSeries" WHERE "companyId" = ${companyId}::uuid ORDER BY "kind" FOR UPDATE`);
+    await prisma.$queryRaw(Prisma.sql`SELECT "kind" FROM "DocumentSeries" WHERE "companyId" = ${companyId}::uuid AND "kind" IN ('consumer', 'business') ORDER BY "kind" FOR UPDATE`);
     return ok(null);
   } catch (cause) {
     return persistenceFailure("lock", companyId, cause);
   }
 }
 
-/** The highest number of any attempt with the series, scanning the unique (companyId, series, number) backwards. */
+/** The highest number of any attempt with the series (a tax series is never shared with a sales note), scanning the unique (companyId, series, number) backwards. */
 export async function findLastUsedNumber(series: Series): Promise<Result<number | null, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
@@ -88,7 +89,8 @@ export async function saveFiscalProfile(profile: ValidFiscalProfile, savedBy: Re
     for (const kind of taxDocumentKinds) {
       const row = { series: series[kind].series, nextNumber: BigInt(series[kind].nextNumber) };
       await prisma.documentSeries.updateMany({ where: { companyId, kind, NOT: { series: row.series } }, data: { providerCreated: false } });
-      await prisma.documentSeries.upsert({ where: { companyId_kind: { companyId, kind } }, create: { companyId, kind, ...row }, update: row });
+      // A new tax series row starts not created at the provider: the column is null only for a sales note.
+      await prisma.documentSeries.upsert({ where: { companyId_kind: { companyId, kind } }, create: { companyId, kind, ...row, providerCreated: false }, update: row });
     }
     return ok(null);
   } catch (cause) {

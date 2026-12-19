@@ -169,7 +169,7 @@ test("the fiscal profile and its series keep general bounds, not a country's for
     [{ districtCode: "" }, "FiscalProfile_districtCode_check"], [{ establishmentCode: "" }, "FiscalProfile_establishmentCode_check"],
     [{ establishmentCode: "x".repeat(11) }, "FiscalProfile_establishmentCode_check"]] as const)
     expect(await failure(asTenant(companyA, (query) => query(insertProfile(overrides))))).toMatchObject({ code: "23514", constraint });
-  const series = (kind: string, value: string, next: number) => ({ text: `INSERT INTO "DocumentSeries" ("kind", series, "nextNumber") VALUES ($1, $2, $3)`, values: [kind, value, next] });
+  const series = (kind: string, value: string, next: number) => ({ text: `INSERT INTO "DocumentSeries" ("kind", series, "nextNumber", "providerCreated") VALUES ($1, $2, $3, false)`, values: [kind, value, next] });
   await asTenant(companyA, async (query) => {
     // A tax id, district and establishment code of another country's shape are accepted: their formats are the country module's.
     await query("SAVEPOINT foreign_profile");
@@ -187,8 +187,54 @@ test("the fiscal profile and its series keep general bounds, not a country's for
       await query("ROLLBACK TO series");
     }
   });
-  // A series needs its company's profile.
-  expect(await failure(asTenant(companyB, (query) => query(series("consumer", "B001", 1))))).toMatchObject({ code: "23503" });
+  // A series needs its company, not its fiscal profile: a company without one numbers its sales notes.
+  await asTenant(companyB, async (query) => {
+    await query({ text: `INSERT INTO "DocumentSeries" ("kind", series, "nextNumber") VALUES ('sales_note', 'NV01', 1)` });
+    expect((await query(`SELECT count(*)::int AS profiles FROM "FiscalProfile"`)).rows).toEqual([{ profiles: 0 }]);
+  });
+  expect(await failure(asTenant(randomUUID(), (query) => query(series("consumer", "B001", 1))))).toMatchObject({ code: "23503", constraint: "DocumentSeries_companyId_fkey" });
+});
+
+/** While the delivery columns and the boleta indexes still live on this table, a sales note row is stored as a settled provider-PDF attempt so those indexes do not apply to it. */
+const salesNote = (id: string, orderId: string, overrides: Record<string, unknown> = {}) =>
+  submission(id, orderId, { kind: "sales_note", series: "NV01", number: 1, taxableAmount: null, taxAmount: null, status: "rejected", rejectedAt: new Date(), rejectionReason: "provider_rejected", pdfSource: "provider", ...overrides });
+
+test("the database refuses a sales note with tax amounts and a boleta without them", async () => {
+  await asTenant(companyA, async (query) => {
+    await query(salesNote(randomUUID(), orderA));
+    await query("SAVEPOINT amounts");
+    for (const overrides of [{ taxableAmount: 8.47, taxAmount: 1.53 }, { taxableAmount: 10, taxAmount: null }, { taxableAmount: null, taxAmount: 0 }]) {
+      expect(await failure(query(salesNote(randomUUID(), orderA, { number: 2, ...overrides })))).toMatchObject({ code: "23514", constraint: "SaleDocument_amounts_check" });
+      await query("ROLLBACK TO amounts");
+    }
+    for (const kind of ["consumer", "business"]) {
+      expect(await failure(query(submission(randomUUID(), orderA, { kind, number: 3, taxableAmount: null, taxAmount: null })))).toMatchObject({ code: "23514", constraint: "SaleDocument_amounts_check" });
+      await query("ROLLBACK TO amounts");
+    }
+  });
+});
+
+test("the database refuses a second sales note for the same order and accepts a boleta next to it", async () => {
+  await asTenant(companyA, async (query) => {
+    await query(salesNote(randomUUID(), orderA));
+    await query("SAVEPOINT second");
+    expect(await failure(query(salesNote(randomUUID(), orderA, { number: 2 })))).toMatchObject({ code: "23505", constraint: "SaleDocument_sales_note_order_key" });
+    await query("ROLLBACK TO second");
+    await query(submission(randomUUID(), orderA, { pdfSource: "own" }));
+  });
+});
+
+test("the database refuses a sales note series with providerCreated and a tax series without it", async () => {
+  const insert = (kind: string, series: string, providerCreated: boolean | null) => ({ text: `INSERT INTO "DocumentSeries" ("kind", series, "nextNumber", "providerCreated") VALUES ($1, $2, 1, $3)`, values: [kind, series, providerCreated] });
+  await asTenant(companyB, async (query) => {
+    for (const [kind, series, created] of [["sales_note", "NV01", false], ["sales_note", "NV01", true], ["consumer", "B001", null], ["business", "F001", null]] as const) {
+      await query("SAVEPOINT created");
+      expect(await failure(query(insert(kind, series, created)))).toMatchObject({ code: "23514", constraint: "DocumentSeries_provider_created_check" });
+      await query("ROLLBACK TO created");
+    }
+    await query(insert("sales_note", "NV01", null));
+    await query(insert("consumer", "B001", false));
+  });
 });
 
 test("the due-checks function lists each company with a due, unclaimed submission and nothing else", async () => {
