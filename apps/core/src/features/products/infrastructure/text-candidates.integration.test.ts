@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { Client } from "pg";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
 import { coverageQuery, searchMentionsByCoverage, searchProductsByCoverage } from "@core/src/features/products/infrastructure/text-candidates";
 import { findMessageCandidates } from "@core/src/features/products/application/find-message-candidates";
@@ -35,13 +35,14 @@ async function product(companyId: string, name: string, variants: readonly { pri
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });
@@ -49,9 +50,9 @@ afterAll(async () => {
 test("search readiness reports no searchable photos until an active product image is embedded", async () => {
   const deps = (visualModel: EmbeddingModel | null) => ({ visualModel, productPresence, hasIndexedProducts });
   const empty = randomUUID();
-  await withTenantIsolation(empty, async () => await prisma.company.create({ data: { id: empty, name: empty, country: "PE" } }));
+  await withTenantIsolation(empty, async () => await createTestCompany({ data: { id: empty, name: empty, country: "PE" } }));
   expect(await withTenantIsolation(empty, () => catalogSearchReadiness(deps(model)))).toEqual({ success: true, data: "no_active_products" });
-  await withTenantIsolation(empty, async () => await prisma.company.delete({ where: { id: empty } }));
+  await withTenantIsolation(empty, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: empty } }); });
 
   const imageId = randomUUID();
   await withTenantIsolation(companyB, async () => await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } }));
@@ -73,12 +74,13 @@ const namesOf = async (companyId: string, ids: readonly string[]) => (await with
 
 async function freshCompany() {
   const id = randomUUID();
-  await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
   return id;
 }
 async function dropCompany(id: string) {
   await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 }

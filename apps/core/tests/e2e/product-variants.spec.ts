@@ -10,7 +10,7 @@ async function cleanUp(email: string, companyId: string | undefined) {
   if (!companyId) return;
   await withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-    await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+    await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
 }
@@ -114,9 +114,9 @@ test("adds XL to a saved product and shows the two new variants in the saved lis
     await browserExpect(rowLabels(page)).toHaveCount(8);
     await browserExpect(page.getByText("Nueva", { exact: true })).toHaveCount(0);
     await browserExpect(rowLabels(page).nth(7)).toContainText("XL / Azul");
-    const variants = await withTenantIsolation(tenantId, async () => await prisma.productVariant.findMany({ include: { stock: true } }));
+    const variants = await withTenantIsolation(tenantId, async () => await prisma.productVariant.findMany({ include: { stocks: true } }));
     expect(variants).toHaveLength(8);
-    expect(variants.filter((variant) => variant.stock?.quantity === 4n)).toHaveLength(6);
+    expect(variants.filter((variant) => variant.stocks[0]?.quantity === 4n)).toHaveLength(6);
   } finally {
     await cleanUp(email, companyId);
   }

@@ -7,7 +7,7 @@ import { app } from "@core/src/app";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { orders, matchReceivedWalletPaymentHandler, matchReportedPaymentHandler } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { ImageId } from "@core/src/features/orders/domain/payment";
@@ -28,7 +28,7 @@ async function createSeller(unitPrice = 25) {
   const companyId = randomUUID();
   const variantId = randomUUID();
   const email = `wallet-match-${randomUUID()}@example.test`;
-  await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: "Wallet match", country: "PE" } }));
+  await withTenantIsolation(companyId, async () => await createTestCompany({ data: { id: companyId, name: "Wallet match", country: "PE" } }));
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: jsonHeaders, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
@@ -49,6 +49,7 @@ async function createSeller(unitPrice = 25) {
       await prisma.image.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

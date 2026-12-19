@@ -159,7 +159,7 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany();
+      await prisma.warehouseStock.deleteMany();
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();

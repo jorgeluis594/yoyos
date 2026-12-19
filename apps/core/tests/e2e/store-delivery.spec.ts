@@ -80,7 +80,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await browserExpect(orderTotal(page)).toHaveText(formatCurrency(20, "PEN", "es"));
     const replaced = await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json();
     expect(replaced).toMatchObject({ delivery: { pickupPoint: { address: "Av. Original 123" }, recipient: { name: "Ana María" }, recordedBy: { kind: "seller", userId: editor.id } }, deliveryCost: { amount: 0 }, deliveryCharge: { amount: 0 }, stockDeducted: true, paidAmount: { amount: 20 } });
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(1n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(1n);
     // Nothing differs from the saved order any more: there is nothing to save or discard.
     await browserExpect(page.getByRole("button", { name: "Guardar cambios" })).toHaveCount(0);
     await mkdir("../../.impeccable/review", { recursive: true });
@@ -139,7 +139,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await page.goto("about:blank");
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();

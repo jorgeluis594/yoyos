@@ -165,7 +165,7 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     expect((await withTenantIsolation(tenantId, async () => await prisma.payment.findUniqueOrThrow({ where: { id: payment.id } }))).status).toBe("confirmed");
     await page.goto(checkoutAddress);
     await browserExpect(page.getByRole("heading", { name: "Pedido pagado" })).toBeVisible();
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(1n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(1n);
     await page.goto(`/es-PE/orders/${orderId}`);
     await browserExpect(page.getByRole("button", { name: "Registrar pago" })).toHaveCount(0);
     await page.getByRole("button", { name: /^Más acciones del pago del/ }).click();
@@ -183,14 +183,14 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     await browserExpect(page.getByText("Pago registrado.", { exact: true })).toBeVisible();
     await page.goto(checkoutAddress);
     await browserExpect(page.getByRole("heading", { name: "Pedido pagado" })).toBeVisible();
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(1n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(1n);
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany();
+      await prisma.warehouseStock.deleteMany();
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
@@ -326,14 +326,14 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
     await browserExpect(page.getByRole("listitem").filter({ hasText: "Pago rechazado" })).toHaveCount(3);
     await browserExpect(page.getByText("Pago por revisar")).toHaveCount(0);
     expect(await withTenantIsolation(tenantId, async () => await prisma.payment.count({ where: { orderId, status: "rejected" } }))).toBe(3);
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(2n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(2n);
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany();
+      await prisma.warehouseStock.deleteMany();
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
@@ -422,7 +422,7 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany();
+      await prisma.warehouseStock.deleteMany();
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();

@@ -57,7 +57,7 @@ test("migration keeps products created by today's forms as products without opti
     migrate(migrations.slice(optionsMigration));
 
     const stored = (await db.query(`SELECT v.id, v."qrCode", v."combinationKey", v.sku, s.quantity::int AS stock, p."structureVersion" FROM "ProductVariant" v
-      JOIN "ProductStock" s ON s."variantId" = v.id JOIN "Product" p ON p.id = v."productId" WHERE v."productId" = $1`, [productId])).rows;
+      JOIN "WarehouseStock" s ON s."variantId" = v.id JOIN "Warehouse" w ON w.id = s."warehouseId" AND w."isMain" JOIN "Product" p ON p.id = v."productId" WHERE v."productId" = $1`, [productId])).rows;
     expect(stored).toEqual([{ id: variant.id, qrCode: variant.qrCode, combinationKey: "", sku: "SKU-0", stock: 7, structureVersion: 0 }]);
     const item = (await db.query(`SELECT "variantAttributes"::text AS attributes FROM "OrderItem"`)).rows[0];
     // jsonb sorted the keys before the cast; the json column keeps that order from now on.

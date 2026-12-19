@@ -5,7 +5,7 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import { orders } from "@core/src/features/orders";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { seedCashMethod, seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
 
 // The integration project has no image storage: URLs are faked so that a verified wallet's QR resolves, as it does in production.
@@ -24,6 +24,7 @@ afterAll(async () => {
     await deleteSeededProducts();
     await prisma.companyPaymentMethod.deleteMany();
     await prisma.image.deleteMany();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
 });
@@ -34,7 +35,7 @@ async function company(seed: () => Promise<void>) {
   const orderId = randomUUID();
   companies.push(companyId);
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Offered", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Offered", country: "PE" } });
     await seed();
     const productId = randomUUID();
     const variantId = randomUUID();

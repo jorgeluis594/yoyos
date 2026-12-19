@@ -4,7 +4,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { orderAggregateSchema, orderPaymentMethodsResponseSchema } from "@shared/contracts/orders";
 import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -22,7 +22,7 @@ const call = (path: string, cookie: string, input?: unknown, method?: string) =>
 async function createSeller() {
   const companyId = randomUUID();
   const email = `payment-methods-${randomUUID()}@example.test`;
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Payment methods", country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: "Payment methods", country: "PE" } }); });
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
@@ -34,7 +34,7 @@ async function createSeller() {
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany();
-      await deleteSeededProducts(); await systemPrisma.user.delete({ where: { id: userId } }); await prisma.company.delete({ where: { id: companyId } });
+      await deleteSeededProducts(); await systemPrisma.user.delete({ where: { id: userId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   });
   return { companyId, cookie, variantId };

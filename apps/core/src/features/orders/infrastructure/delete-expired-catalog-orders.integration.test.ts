@@ -6,7 +6,7 @@ import { deleteCompanyCatalogOrderBatch, deleteConfiguredExpiredCatalogOrders } 
 import { log } from "@core/src/shared/infrastructure/logger";
 import { listCompaniesWithExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 // Rows live in 2001 so the sweep cannot touch data of tests running in parallel.
 const now = new Date("2001-01-10T09:00:00.000Z");
@@ -21,7 +21,7 @@ async function company() {
   const variantId = randomUUID();
   let number = 1000n;
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Cleanup test", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Cleanup test", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     const productId = randomUUID();
     await seedProduct({ id: productId, name: "Polo", qrCode: productId, createdAt: now, updatedAt: now, variants: [{ id: variantId, salePrice: 10, qrCode: variantId }] });
@@ -32,6 +32,7 @@ async function company() {
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: sellerId } });
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   }));
   const order = (values: Readonly<{ createdAt: Date; fromCatalog?: boolean; confirmed?: boolean }>) => withTenantIsolation(companyId, async () => {

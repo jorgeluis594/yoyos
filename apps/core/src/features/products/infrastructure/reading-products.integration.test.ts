@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { readProductRowsForReading } from "@core/src/features/products/infrastructure/reading-products";
 import { findProductsForReading } from "@core/src/features/products/application/find-products-for-reading";
 import type { ProductId } from "@core/src/features/products/domain/product";
@@ -12,12 +12,13 @@ const read = (ids: readonly ProductId[]) => findProductsForReading(ids, { readRo
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });
@@ -62,7 +63,7 @@ test("reports a product with no active variant as not sellable and leaves out a 
   const archived = await withTenantIsolation(companyA, () => seedProduct({ name: "Gorra vieja", variants: [{ status: "inactive" }] })).then(({ productId }) => productId as ProductId);
   const deleted = await withTenantIsolation(companyA, () => seedProduct({ name: "Gorra borrada" })).then(({ productId }) => productId as ProductId);
   await withTenantIsolation(companyA, async () => {
-    await prisma.productStock.deleteMany({ where: { variant: { productId: deleted } } });
+    await prisma.warehouseStock.deleteMany({ where: { variant: { productId: deleted } } });
     await prisma.productVariant.deleteMany({ where: { productId: deleted } });
     await prisma.product.delete({ where: { id: deleted } });
   });

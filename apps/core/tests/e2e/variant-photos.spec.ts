@@ -20,7 +20,7 @@ async function cleanup(email: string) {
   await systemPrisma.user.deleteMany({ where: { email } });
   if (!user?.companyId) return;
   await withTenantIsolation(user.companyId, async () => {
-    for (const model of [prisma.productPhoto, prisma.productStock, prisma.productVariant, prisma.productOption, prisma.product, prisma.image] as const) await (model as unknown as { deleteMany: (args: object) => Promise<unknown> }).deleteMany({ where: { companyId: user.companyId! } });
+    for (const model of [prisma.productPhoto, prisma.warehouseStock, prisma.productVariant, prisma.productOption, prisma.product, prisma.image] as const) await (model as unknown as { deleteMany: (args: object) => Promise<unknown> }).deleteMany({ where: { companyId: user.companyId! } });
     await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
   });
 }

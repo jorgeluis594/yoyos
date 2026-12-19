@@ -22,7 +22,7 @@ import { products } from "@core/src/features/products/composition";
 import { createReadingContextLoader, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -47,7 +47,7 @@ async function fixture() {
   const productId = randomUUID();
   const variantIds = [randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Message orders", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Message orders", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     await seedProduct({ id: productId, name: "Shirt", qrCode: productId, variants: variantIds.map((variantId, index) => ({
       id: variantId, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${variantId}`, salePrice: index ? 20 : 10, qrCode: variantId })) });
@@ -56,9 +56,10 @@ async function fixture() {
   });
   return { companyId, sellerId, contactId, chatId, productId, variantIds, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "productStock", "productVariant", "productOption", "product", "image"] as const)
+      for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -329,7 +330,7 @@ test("a variant deleted between the scan and the item insert fails as a retryabl
   const f = await fixture();
   try {
     const result = await apply(f, await message(f, { codes: [f.variantIds[1]!] }), { saveNewOrder: async (order, source) => {
-      await prisma.productStock.deleteMany({ where: { variantId: f.variantIds[1]! } });
+      await prisma.warehouseStock.deleteMany({ where: { variantId: f.variantIds[1]! } });
       await prisma.productVariant.delete({ where: { id: f.variantIds[1]! } });
       return savePendingOrder(order, source);
     } });

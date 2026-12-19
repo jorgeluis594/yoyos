@@ -61,7 +61,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     });
     await goToSales(page);
     await browserExpect(page.getByRole("heading", { name: /Ventas/ }).locator('[data-slot="page-header-count"]')).toHaveText("1");
-    const stock = await withTenantIsolation(tenantId, async () => await prisma.productStock.findFirstOrThrow());
+    const stock = await withTenantIsolation(tenantId, async () => await prisma.warehouseStock.findFirstOrThrow());
     expect(stock.quantity).toBe(1n);
 
     await page.getByRole("link", { name: "Nueva venta" }).click();
@@ -98,7 +98,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     expect(await tampered.text()).toContain("Revisa los datos de la venta.");
     expect(await withTenantIsolation(tenantId, async () => await prisma.order.count())).toBe(2);
 
-    await withTenantIsolation(tenantId, async () => await prisma.productStock.update({ where: { variantId: stock.variantId }, data: { quantity: 1n } }));
+    await withTenantIsolation(tenantId, async () => await prisma.warehouseStock.updateMany({ where: { variantId: stock.variantId }, data: { quantity: 1n } }));
     await page.goto("/es-PE/orders/new");
     await addToOrder(page, "Cuaderno POS", "M");
     await addPayment(page, "Yape");
@@ -111,12 +111,12 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     const triggerName = `reject_browser_sale_${crypto.randomUUID().replaceAll("-", "")}`;
     try {
       await admin.$executeRawUnsafe(`CREATE FUNCTION public.${triggerName}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."companyId" = '${tenantId}'::uuid THEN RAISE EXCEPTION 'test stock outage'; END IF; RETURN NEW; END $$`);
-      await admin.$executeRawUnsafe(`CREATE TRIGGER ${triggerName} BEFORE UPDATE ON "ProductStock" FOR EACH ROW EXECUTE FUNCTION public.${triggerName}()`);
+      await admin.$executeRawUnsafe(`CREATE TRIGGER ${triggerName} BEFORE UPDATE ON "WarehouseStock" FOR EACH ROW EXECUTE FUNCTION public.${triggerName}()`);
       await page.getByRole("button", { name: "Guardar venta" }).click();
       await browserExpect(page.getByRole("alert")).toContainText("No se pudo completar la venta");
       expect(await withTenantIsolation(tenantId, async () => await prisma.order.count())).toBe(2);
     } finally {
-      await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${triggerName} ON "ProductStock"`);
+      await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${triggerName} ON "WarehouseStock"`);
       await admin.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${triggerName}()`);
       await admin.$disconnect();
     }
@@ -130,7 +130,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     expect(await withTenantIsolation(tenantId, async () => await prisma.order.count())).toBe(3);
 
     await withTenantIsolation(tenantId, async () => {
-      await prisma.productStock.update({ where: { variantId: stock.variantId }, data: { quantity: 25n } });
+      await prisma.warehouseStock.updateMany({ where: { variantId: stock.variantId }, data: { quantity: 25n } });
       const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
       for (let index = 0; index < 21; index++) {
         expect(await orders.registerImmediateSale({ id: crypto.randomUUID() as OrderId, 
@@ -173,7 +173,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
         await prisma.orderItem.deleteMany();
         await prisma.order.deleteMany();
         await prisma.contact.deleteMany();
-        await prisma.productStock.deleteMany();
+        await prisma.warehouseStock.deleteMany();
         await prisma.productVariant.deleteMany();
         await prisma.productOption.deleteMany();
         await prisma.product.deleteMany();
@@ -212,14 +212,14 @@ test("pending order remains active when paid before delivery", async ({ page }) 
     await browserExpect(orderLabels(page)).toHaveAccessibleName(`Estado del pedido: Por cobrar ${formatCurrency(10, "PEN", "es")}, Por entregar`);
     await browserExpect(page.getByText("Se puede enviar cuando haya un pago confirmado.")).toBeVisible();
     await browserExpect(page.locator("#order-payments").getByText(`Falta ${formatCurrency(10, "PEN", "es")}`)).toBeVisible();
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(2n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(2n);
     const paymentId = crypto.randomUUID();
     const paid = await page.request.post(`/api/orders/${orderId}/payments`, { data: { paymentId,
       amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } });
     expect(paid.status()).toBe(200);
     await page.reload();
     await browserExpect(orderLabels(page)).toHaveAccessibleName("Estado del pedido: Pagado, Por entregar");
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(1n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(1n);
     expect(await withTenantIsolation(tenantId, async () => await prisma.payment.count({ where: { orderId } }))).toBe(1);
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
@@ -227,7 +227,7 @@ test("pending order remains active when paid before delivery", async ({ page }) 
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany();
+      await prisma.warehouseStock.deleteMany();
       await prisma.productVariant.deleteMany();
       await prisma.productOption.deleteMany();
       await prisma.product.deleteMany();
@@ -249,7 +249,7 @@ test("new order saves partial payments, paid pending delivery and configured del
     expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 1,
       zones: [{ kind: "new", name: "Creation zone", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 3, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] } })).ok()).toBe(true);
     for (const scenario of ["partial", "paid", "delivery", "no-stock"] as const) {
-      if (scenario === "no-stock") await withTenantIsolation(companyId, async () => await prisma.productStock.updateMany({ data: { quantity: 0n } }));
+      if (scenario === "no-stock") await withTenantIsolation(companyId, async () => await prisma.warehouseStock.updateMany({ data: { quantity: 0n } }));
       await page.goto("/es-PE/orders/new");
       await addToOrder(page, "Agenda");
       const total = (amount: number) => browserExpect(orderTotal(page)).toHaveText(formatCurrency(amount, "PEN", "es"));
@@ -323,13 +323,13 @@ test("new order saves partial payments, paid pending delivery and configured del
       if (scenario === "delivery") expect(order).toMatchObject({ total: { amount: 14 }, deliveryCharge: { amount: 4 },
         payments: expect.arrayContaining([expect.objectContaining({ amount: { amount: 10, currency: "PEN" } }), expect.objectContaining({ amount: { amount: 4, currency: "PEN" } })]),
         delivery: { recipient: { name: "Ana", phone: "+51999001" }, destination: { address: "Av. Lima 123", district: "MIRAFLORES", districtCode: "040110", instructions: "Puerta 2" } } });
-      if (scenario === "no-stock") expect(await withTenantIsolation(companyId, async () => await prisma.productStock.findFirst())).toMatchObject({ quantity: 0n });
+      if (scenario === "no-stock") expect(await withTenantIsolation(companyId, async () => await prisma.warehouseStock.findFirst())).toMatchObject({ quantity: 0n });
     }
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();

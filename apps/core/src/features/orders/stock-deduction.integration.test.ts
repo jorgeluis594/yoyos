@@ -37,7 +37,7 @@ async function shop(stocks: (number | bigint)[]) {
   });
   const context = { companyId, userId: sellerId };
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, work);
-  const stock = (index = 0) => run(async () => Number((await prisma.productStock.findUniqueOrThrow({ where: { variantId: variants[index]! } })).quantity));
+  const stock = (index = 0) => run(async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: variants[index]! } })).quantity));
   const create = (lines: [number, number][], createdAt?: Date) => run(async () => {
     const id = randomUUID() as OrderId;
     const [first, ...rest] = lines.map(([variant, quantity]) => ({ variantId: variants[variant]!, quantity: quantity as PositiveInteger }));
@@ -51,7 +51,7 @@ async function shop(stocks: (number | bigint)[]) {
   const deducted = (orderId: OrderId) => run(async () => (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeducted);
   const restock = (index: number, quantity: number) => run(() => withinTransaction(async () => {
     // A restoration of a cancelled order is the only caller today; the event is published the same way a stock edit will.
-    await prisma.productStock.update({ where: { variantId: variants[index]! }, data: { quantity: { increment: BigInt(quantity) } } });
+    await prisma.warehouseStock.updateMany({ where: { variantId: variants[index]! }, data: { quantity: { increment: BigInt(quantity) } } });
     const published = await publishStockEvent("product_stock_increased", { companyId, variantIds: [variants[index]!] });
     return published.success ? { success: true as const, data: published.data } : published;
   }));
@@ -250,7 +250,7 @@ test("shipping a partially paid order with short stock still answers INSUFFICIEN
   await s.pay(id, 10, true);
   expect(await s.run(() => orders.ship(id, s.context))).toMatchObject({ success: false, error: { code: "INSUFFICIENT_STOCK", variantId: s.variants[0] } });
   expect(await s.stock()).toBe(3);
-  await s.run(async () => await prisma.productStock.update({ where: { variantId: s.variants[0]! }, data: { quantity: 4n } }));
+  await s.run(async () => await prisma.warehouseStock.updateMany({ where: { variantId: s.variants[0]! }, data: { quantity: 4n } }));
   expect(await s.run(() => orders.ship(id, s.context))).toMatchObject({ success: true, data: { deliveryStatus: "shipped", stockDeducted: true } });
   expect(await s.stock()).toBe(0);
 });
@@ -293,6 +293,20 @@ test("a stock row with an invalid quantity under a covering payment commits the 
   expect(await s.run(async () => await prisma.payment.count({ where: { orderId: id } }))).toBe(1);
 });
 
+test("a deduction on a company without a main warehouse is a contained failure that leaves the order waiting", async () => {
+  const s = await shop([5]);
+  const id = await s.create([[0, 2]]);
+  await s.run(async () => { await prisma.warehouseStock.deleteMany(); await prisma.warehouse.deleteMany(); });
+  const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  try {
+    // The read path finds no stock rows, so the order shows as waiting with nothing available.
+    expect(await s.pay(id, 20)).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: waiting(s, 0, 0) } });
+    expect(await s.run(async () => await prisma.payment.count({ where: { orderId: id } }))).toBe(1);
+    expect(await s.deducted(id)).toBe(false);
+    expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId: s.companyId, stage: "lock_stock" }), "main_warehouse_missing");
+  } finally { errorLog.mockRestore(); }
+});
+
 test("a statement timeout while deducting is contained, the payment commits and the order shows as being deducted", async () => {
   const s = await shop([5]);
   const id = await s.create([[0, 2]]);
@@ -304,13 +318,13 @@ test("a statement timeout while deducting is contained, the payment commits and 
   const name = `slow_stock_${randomUUID().replaceAll("-", "")}`;
   try {
     await admin.query(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."companyId" = '${s.companyId}'::uuid THEN PERFORM pg_sleep(1.5); END IF; RETURN NEW; END $$`);
-    await admin.query(`CREATE TRIGGER ${name} BEFORE UPDATE ON "ProductStock" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
+    await admin.query(`CREATE TRIGGER ${name} BEFORE UPDATE ON "WarehouseStock" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
     // The listener's savepoint limit is 1000 ms, so the 1.5 s write is cut as a contained statement timeout.
     expect(await s.pay(id, 20)).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "deducting" } } });
     expect(await s.run(async () => await prisma.payment.count({ where: { orderId: id } }))).toBe(1);
     expect(await s.stock()).toBe(5);
   } finally {
-    await admin.query(`DROP TRIGGER IF EXISTS ${name} ON "ProductStock"`);
+    await admin.query(`DROP TRIGGER IF EXISTS ${name} ON "WarehouseStock"`);
     await admin.query(`DROP FUNCTION IF EXISTS public.${name}()`);
     await admin.end();
   }
@@ -351,7 +365,7 @@ test("a waiting-orders query that exceeds the serving budget still commits the r
     listWaitingOrderIds: async (...args) => { await prisma.$queryRaw`SELECT pg_sleep(1.5)`; return listWaitingOrderIds(...args); } }) });
   const started = Date.now();
   const outcome = await s.run(() => withinTransaction(async () => {
-    await prisma.productStock.update({ where: { variantId: s.variants[0]! }, data: { quantity: { increment: 3n } } });
+    await prisma.warehouseStock.updateMany({ where: { variantId: s.variants[0]! }, data: { quantity: { increment: 3n } } });
     return slow("product_stock_increased", { companyId: s.companyId, variantIds: [s.variants[0]!] });
   }, { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 }));
   expect(outcome).toMatchObject({ success: true, data: { budgetExhausted: true, deducted: 0, candidates: 0 } });
@@ -376,12 +390,12 @@ test("a failed increment rolls back the restoration and is retried", async () =>
   const name = `reject_restore_${randomUUID().replaceAll("-", "")}`;
   try {
     await admin.query(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."companyId" = '${s.companyId}'::uuid THEN RAISE EXCEPTION 'restore rejected by test'; END IF; RETURN NEW; END $$`);
-    await admin.query(`CREATE TRIGGER ${name} BEFORE UPDATE ON "ProductStock" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
+    await admin.query(`CREATE TRIGGER ${name} BEFORE UPDATE ON "WarehouseStock" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
     expect(await restoreCancelledStock.handler({ orderId: first, companyId: s.companyId } as never, {} as never, {} as never))
       .toMatchObject({ success: false, error: { retryable: true } });
     expect(await s.deducted(first)).toBe(true);
   } finally {
-    await admin.query(`DROP TRIGGER IF EXISTS ${name} ON "ProductStock"`);
+    await admin.query(`DROP TRIGGER IF EXISTS ${name} ON "WarehouseStock"`);
     await admin.query(`DROP FUNCTION IF EXISTS public.${name}()`);
     await admin.end();
   }
@@ -488,7 +502,7 @@ test("a serving timeout keeps the candidates it had already listed in the outcom
       } }) };
     const publish = createStockPublisher(slowRegistry);
     const outcome = await s.run(() => withinTransaction(async () => {
-      await prisma.productStock.update({ where: { variantId: s.variants[0]! }, data: { quantity: { increment: 3n } } });
+      await prisma.warehouseStock.updateMany({ where: { variantId: s.variants[0]! }, data: { quantity: { increment: 3n } } });
       return publish("product_stock_increased", { companyId: s.companyId, variantIds: [s.variants[0]!] });
     }, { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 }));
     // The partial progress (one candidate listed before the timeout) survives in the outcome.

@@ -122,7 +122,7 @@ test("edit products from the private form, preserve unchanged data, and enforce 
       const user = await systemPrisma.user.findUnique({ where: { email: accountEmail }, select: { companyId: true } });
       await systemPrisma.user.deleteMany({ where: { email: accountEmail } });
       if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
-        await prisma.productStock.deleteMany({ where: { companyId: user.companyId! } });
+        await prisma.warehouseStock.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.productVariant.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.productOption.deleteMany({ where: { companyId: user.companyId! } });
         await prisma.product.deleteMany({ where: { companyId: user.companyId! } });

@@ -6,7 +6,7 @@ import type { AssistantConnectionId, OAuthClientId } from "@core/src/features/as
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import { createEditVariantTool } from "@core/src/features/assistants/presentation/tools/edit-variant-tool";
 import { editVariantToolDependencies } from "@core/src/composition/assistant-edit-variant-capabilities";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const suffix = randomUUID();
 const userId = `edit-variant-user-${suffix}` as UserId;
@@ -25,7 +25,7 @@ beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
   await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test` } });
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Tienda", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Tienda", country: "PE" } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId: access.oauthClientId, returnKind: "this_device", scopes: ["products:read", "products:write"], authorizedAt } });
   });
 });
@@ -37,6 +37,7 @@ afterAll(async () => {
     await deleteSeededProducts();
     await prisma.assistantWriteAudit.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.user.deleteMany({ where: { id: userId } });
@@ -57,7 +58,7 @@ test("editar_variante stock goes through setVariantStock and records the audit",
   vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: unknown, ...args: unknown[]) {
     const first = args[0];
     const sql = typeof first === "string" ? first : (first as { text?: string } | undefined)?.text ?? "";
-    if (/UPDATE "ProductStock"/i.test(sql)) writes.push(sql);
+    if (/UPDATE "WarehouseStock"/i.test(sql)) writes.push(sql);
     return (original as (...rest: unknown[]) => unknown).apply(this, args);
   } as never);
 
@@ -65,7 +66,7 @@ test("editar_variante stock goes through setVariantStock and records the audit",
   vi.restoreAllMocks();
   expect(result).toMatchObject({ success: true, data: { empty: false, output: { resumen: ["Blusa lino Rojo / M: stock 2 → 5."] } } });
   expect(writes).toHaveLength(1);
-  const stored = await withTenantIsolation(companyId, async () => await prisma.productStock.findUnique({ where: { variantId: seeded.variantIds[0]! } }));
+  const stored = await withTenantIsolation(companyId, async () => await prisma.warehouseStock.findFirst({ where: { variantId: seeded.variantIds[0]! } }));
   expect(stored?.quantity).toBe(5n);
   const rows = await audits();
   expect(rows).toHaveLength(1);

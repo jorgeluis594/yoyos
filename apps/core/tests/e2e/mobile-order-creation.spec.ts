@@ -61,12 +61,12 @@ test("mobile creation screen integrates with real order API, database and persis
       expect(rated).toHaveLength(6);
       expect(rated.map(order => String(order.deliveryCharge)).sort()).toEqual(["0", "10", "12", "12", "12", "8"]);
       expect(await prisma.payment.count()).toBe(4);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity).toBe(2n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity).toBe(2n);
     });
   } finally {
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();

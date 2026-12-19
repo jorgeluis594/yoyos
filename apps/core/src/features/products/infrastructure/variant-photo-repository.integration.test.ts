@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { findVariantImages } from "@core/src/features/products/infrastructure/variant-photo-repository";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const when = new Date("2026-01-01T00:00:00.000Z");
 
@@ -23,7 +23,7 @@ async function addImage() {
 test("returns the product image of each variant", async () => {
   const company = randomUUID();
   try {
-    await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+    await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
     const { withPhoto, withoutPhoto, imageId } = await withTenantIsolation(company, async () => {
       const imageId = await addImage();
       return { imageId, withPhoto: await addProduct("Polo básico", imageId),
@@ -39,6 +39,7 @@ test("returns the product image of each variant", async () => {
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -47,7 +48,7 @@ test("returns the product image of each variant", async () => {
 test("returns the new image after the product image is replaced", async () => {
   const company = randomUUID();
   try {
-    await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+    await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
     const { variant, productId, replacement } = await withTenantIsolation(company, async () => {
       const variant = await addProduct("Polo básico", await addImage());
       const { productId } = await prisma.productVariant.findUniqueOrThrow({ where: { id: variant }, select: { productId: true } });
@@ -59,6 +60,7 @@ test("returns the new image after the product image is replaced", async () => {
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -67,7 +69,7 @@ test("returns the new image after the product image is replaced", async () => {
 test("does not return variants of another company", async () => {
   const [mine, other] = [randomUUID(), randomUUID()];
   try {
-    for (const id of [mine, other]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+    for (const id of [mine, other]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
     const foreign = await withTenantIsolation(other, async () => addProduct("Foreign", await addImage()));
     const result = await withTenantIsolation(mine, () => findVariantImages([foreign]));
     expect(result).toEqual({ success: true, data: [] });
@@ -75,6 +77,7 @@ test("does not return variants of another company", async () => {
     for (const id of [mine, other]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id } });
     });
   }
@@ -83,7 +86,7 @@ test("does not return variants of another company", async () => {
 test("returns the variant's chosen photo, else the product primary, whatever the status", async () => {
   const company = randomUUID();
   try {
-    await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+    await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
     const { chosen, inactiveChosen, plain, first, second } = await withTenantIsolation(company, async () => {
       const [first, second] = [await addImage(), await addImage()];
       const seeded = await seedProduct({ photoIds: [first, second], variants: [{ attributes: { Color: "Rojo" }, photoId: second }, { attributes: { Color: "Negro" }, photoId: second, status: "inactive" }, { attributes: { Color: "Azul" } }] });
@@ -98,6 +101,7 @@ test("returns the variant's chosen photo, else the product primary, whatever the
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }

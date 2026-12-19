@@ -10,7 +10,7 @@ import { productEditing, productSaveDependencies, productTransaction } from "@co
 import { saveProduct, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { applyStructureChange, productRepository } from "@core/src/features/products/infrastructure/repository";
 import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
-import { deleteSeededProducts, seedProduct, type SeededProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 import type { ImageId, OptionId, OptionValueId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CompanyId } from "@shared/identity";
@@ -41,7 +41,7 @@ async function countedStatements<T>(work: () => Promise<T>): Promise<{ result: T
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
@@ -50,6 +50,7 @@ afterAll(async () => {
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await prisma.image.deleteMany();
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
   (pg.Client.prototype as unknown as { query: unknown }).query = originalQuery;
@@ -123,7 +124,7 @@ test("save issues the same statement count for two and for one hundred variants,
       const { result, statements, elapsedMs } = await countedStatements(() => productEditing.save(heavySave(product)));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
-      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(40); // 37 + the volume prices of the load and of the reload + the product categories of the reload
+      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(41); // 37 + the main warehouse lookup + the volume prices of the load and of the reload + the product categories of the reload
       expect(elapsedMs).toBeLessThan(10_000);
       const saved = await load(seeded.productId);
       expect(saved).toMatchObject({ name: "Polo renombrado", structureVersion: 2 });
@@ -364,7 +365,7 @@ test("a product save changing stock on 100 variants issues one ProductStock UPDA
     const form = formOf(product);
     const { result, statements } = await countedStatements(() => productEditing.save({ ...form, variants: form.variants.map((variant) => ({ ...variant, stock: 7 })) }));
     if (!result.success) throw new Error(JSON.stringify(result.error));
-    expect(statements.filter((text) => /UPDATE "ProductStock"/.test(text)), statements.join("\n")).toHaveLength(1);
+    expect(statements.filter((text) => /UPDATE "WarehouseStock"/.test(text)), statements.join("\n")).toHaveLength(1);
     expect((await load(seeded.productId)).variants.every((variant) => variant.stock.quantity === 7)).toBe(true);
   });
 });

@@ -88,7 +88,7 @@ test.runIf(process.env.NATIVE_ANDROID_TEST === "1")("Android cancels real orders
   });
   await new Promise<void>(resolve => proxy.listen(4182, "127.0.0.1", resolve));
   const { provider } = createEventBusRuntime(true);
-  const stock = () => withTenantIsolation(companyId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity);
+  const stock = () => withTenantIsolation(companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity);
   const detail = async (id: string) => (await page.request.get(`/api/orders/${id}/aggregate`)).json();
   const create = async (paid: number) => {
     const id = crypto.randomUUID();
@@ -220,7 +220,7 @@ test.runIf(process.env.NATIVE_ANDROID_TEST === "1")("Android cancels real orders
     try { await pool.query("DELETE FROM pgboss.job WHERE data->'payload'->>'companyId' = $1", [companyId]); } finally { await pool.end(); }
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }

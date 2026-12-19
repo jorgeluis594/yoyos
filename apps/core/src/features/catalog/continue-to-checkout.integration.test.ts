@@ -23,7 +23,7 @@ import type { CartQuantity } from "@core/src/features/orders/domain/catalog-orde
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { findOrderAggregate } from "@core/src/features/orders/infrastructure/order-repository";
 
 // The read of the sellable variants is real; the hook lets a test change the store right after it, like a concurrent seller would.
@@ -82,7 +82,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
   const productId = randomUUID();
   const [black, beige] = [randomUUID(), randomUUID()] as VariantId[];
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Moda Lucía", country: "PE", catalogPublished: published, catalogSubdomain: subdomainOf(companyId) } });
+    await createTestCompany({ data: { id: companyId, name: "Moda Lucía", country: "PE", catalogPublished: published, catalogSubdomain: subdomainOf(companyId) } });
     await seedProduct({ id: productId, name: "Polo básico", qrCode: productId, variants: ([[black, "Negro", 3n], [beige, "Beige", 1n]] as const).map(([variantId, color, stock]) => ({
       id: variantId, attributes: { Talla: "M", Color: color }, sku: `SKU-${variantId}`, salePrice: 45, purchasePrice: 20, qrCode: variantId, stock, volumePrices: variantId === black ? volumePrices : undefined })) });
   });
@@ -93,6 +93,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await prisma.customer.deleteMany();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   }));
   return { companyId, productId, black, beige };
@@ -341,7 +342,7 @@ test("a variant deleted after the cart was checked marks the line unavailable an
   const { companyId, black, beige } = await store();
   const before = await nextNumber(companyId);
   afterSellableRead.run = () => withTenantIsolation(companyId, async () => {
-    await prisma.productStock.delete({ where: { variantId: beige } });
+    await prisma.warehouseStock.deleteMany({ where: { variantId: beige } });
     await prisma.productVariant.delete({ where: { id: beige } });
   });
   const orderId = randomUUID() as OrderId;
@@ -366,7 +367,7 @@ test("an unconfirmed catalog order with a variant deactivated later can be confi
   await withTenantIsolation(companyId, async () => {
     expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as never, amount: created.data.total, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, seller))
       .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
-    expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: black } })).quantity).toBe(1n);
+    expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: black } })).quantity).toBe(1n);
   });
 });
 
@@ -381,7 +382,7 @@ test("a catalog purchase of M / Negro reaches checkout, deducts stock when paid 
   if (!buyer.success) throw new Error(buyer.error.code);
   expect(await orders.confirmCheckout({ buyer: buyer.data, expectedTotal: created.data.total }, { companyId, orderId })).toMatchObject({ success: true });
   const seller = { companyId, userId: randomUUID() as UserId };
-  const stock = () => withTenantIsolation(companyId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId: black } })).quantity);
+  const stock = () => withTenantIsolation(companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: black } })).quantity);
   expect(await stock()).toBe(3n);
   await withTenantIsolation(companyId, async () => {
     expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as never, amount: created.data.total, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, seller))
@@ -417,7 +418,7 @@ test("Continuar with 12 units creates the order at 8.00 and 96.00", async () => 
     const variant = await prisma.productVariant.findUniqueOrThrow({ where: { id: black } });
     await prisma.productVariant.update({ where: { id: black }, data: { salePrice: 10 } });
     await prisma.productVariantVolumePrice.create({ data: { productId: variant.productId, variantId: black, minQuantity: 10, unitPrice: 8 } });
-    await prisma.productStock.update({ where: { variantId: black }, data: { quantity: 50n } });
+    await prisma.warehouseStock.updateMany({ where: { variantId: black }, data: { quantity: 50n } });
   });
   const orderId = randomUUID() as OrderId;
   const created = await catalogCart.continueToCheckout({ orderId, lines: [line(black, 12)] }, await storefrontOf(companyId));
