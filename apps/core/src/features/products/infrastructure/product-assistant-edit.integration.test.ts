@@ -5,7 +5,7 @@ import { err } from "@shared/functional";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { editProductForAssistant } from "@core/src/features/products/application/edit-product-for-assistant";
 import { productAssistantEdit, productAssistantEditDependencies } from "@core/src/features/products/product-assistant-edit";
-import { deleteSeededProducts, seedProduct, type SeededProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 
 const company = randomUUID();
@@ -34,7 +34,7 @@ async function countedStatements<T>(work: () => Promise<T>): Promise<{ result: T
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [company, other]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [company, other]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
   await withTenantIsolation(company, async () => {
     for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}`, ...id === images[1] ? { sourceUrl: "https://cdn.example.test/polo-2.jpg" } : {} } });
     await prisma.productCategory.create({ data: { id: categories.blusas, name: "Blusas", normalizedName: "blusas" } });
@@ -49,6 +49,7 @@ afterAll(async () => {
     await prisma.productCategory.deleteMany({});
     await prisma.productPhoto.deleteMany({});
     await prisma.image.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
   await systemPrisma.$disconnect();

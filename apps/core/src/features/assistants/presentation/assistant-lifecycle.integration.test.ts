@@ -6,7 +6,7 @@ import { app } from "@core/src/app";
 import { limaCalendarDay, nextCalendarDay } from "@shared/orders-date";
 import type { CompanyId, UserId } from "@shared/identity";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { assistantConnections, authorizationFor } from "@core/src/features/assistants/composition";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { SignedAuthorizationRequest } from "@core/src/features/assistants/application/authorize-assistant";
@@ -42,7 +42,7 @@ async function createOwner(name: string, companyId: CompanyId = randomUUID() as 
   const user = await systemPrisma.user.findUniqueOrThrow({ where: { email } });
   userIds.push(user.id);
   if (!companyIds.includes(companyId)) {
-    await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: `Tienda ${name}`, country: "PE" } }));
+    await withTenantIsolation(companyId, async () => await createTestCompany({ data: { id: companyId, name: `Tienda ${name}`, country: "PE" } }));
     companyIds.push(companyId);
   }
   await systemPrisma.user.update({ where: { id: user.id }, data: { emailVerified: true, companyId } });
@@ -174,7 +174,7 @@ afterAll(async () => {
   });
   await systemPrisma.oauthClient.deleteMany({ where: { clientId: { in: clientIds } } });
   await systemPrisma.user.deleteMany({ where: { id: { in: userIds } } });
-  for (const id of companyIds) await withTenantIsolation(id, async () => await prisma.company.deleteMany({ where: { id } }));
+  for (const id of companyIds) await withTenantIsolation(id, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id } }); });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();
 });

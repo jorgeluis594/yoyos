@@ -4,13 +4,13 @@ import { ok } from "@shared/functional";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { findOrderedVariantIds } from "@core/src/features/products/infrastructure/ordered-variants";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 async function fixture() {
   const companyId = randomUUID();
   const variantIds = [randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Ordered variants test", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Ordered variants test", country: "PE" } });
     await seedProduct({ id: randomUUID(), name: "Sample product", variants: variantIds.map((id, index) => ({
       id, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${id}`, salePrice: 0.1, stock: 3n })) });
   });
@@ -19,6 +19,7 @@ async function fixture() {
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
       await deleteSeededProducts();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

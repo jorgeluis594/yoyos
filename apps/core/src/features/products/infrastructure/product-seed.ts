@@ -140,7 +140,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
   return { productId, variantIds, optionIds, valueIds };
 }
 
-/** Removes every product of the current tenant with its stock and warehouses, options and values. Orders that reference variants must be removed first. */
+/** Removes every product of the current tenant with its stock, options and values. Orders that reference variants must be removed first. */
 export async function deleteSeededProducts(): Promise<void> {
   await prisma.warehouseStock.deleteMany({});
   await prisma.productVariantVolumePrice.deleteMany({});
@@ -148,5 +148,4 @@ export async function deleteSeededProducts(): Promise<void> {
   await prisma.productOption.deleteMany({});
   await prisma.productPhoto.deleteMany({});
   await prisma.product.deleteMany({});
-  await prisma.warehouse.deleteMany({});
 }

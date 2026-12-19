@@ -6,7 +6,7 @@ import type { AssistantConnectionId, OAuthClientId } from "@core/src/features/as
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import { createEditVariantTool } from "@core/src/features/assistants/presentation/tools/edit-variant-tool";
 import { editVariantToolDependencies } from "@core/src/composition/assistant-edit-variant-capabilities";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const suffix = randomUUID();
 const userId = `edit-variant-user-${suffix}` as UserId;
@@ -25,7 +25,7 @@ beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
   await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test` } });
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Tienda", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Tienda", country: "PE" } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId: access.oauthClientId, returnKind: "this_device", scopes: ["products:read", "products:write"], authorizedAt } });
   });
 });
@@ -37,6 +37,7 @@ afterAll(async () => {
     await deleteSeededProducts();
     await prisma.assistantWriteAudit.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.user.deleteMany({ where: { id: userId } });

@@ -8,7 +8,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { parseVariantAction } from "@core/src/features/products/presentation/variant-detail-model";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
-import { deleteSeededProducts, seedProduct, type SeededProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 const server = app.listen(0, "127.0.0.1");
@@ -49,7 +49,7 @@ async function seller() {
   const companyId = randomUUID();
   const email = `variants-api-${randomUUID()}@example.test`;
   const password = "test-password-123";
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "API Variants", country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: "API Variants", country: "PE" } }); });
   const headers = { origin, "content-type": "application/json" };
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
@@ -66,6 +66,7 @@ async function seller() {
       await prisma.order.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

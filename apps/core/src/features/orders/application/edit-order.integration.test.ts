@@ -13,7 +13,7 @@ import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } fro
 import { findSellableVariants, findVariantPricing, findVariantStock } from "@core/src/features/products";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { prisma, systemPrisma, withLockedForUpdate, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 
@@ -27,7 +27,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
   const companyId = randomUUID() as CompanyId;
   const sellerId = randomUUID() as UserId;
   const seeded = await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Edit order", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Edit order", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     const traje = await seedProduct({ name: "Traje", variants: [{ attributes: { Talla: "S" }, salePrice: 89, stock: stocks.traje }, { attributes: { Talla: "M" }, salePrice: 89, stock: stocks.traje }] });
     const deadpool = await seedProduct({ name: "Deadpool", variants: [{ attributes: { Talla: "M" }, salePrice: 120, stock: stocks.deadpool }] });
@@ -75,6 +75,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
     const { deleteSeededProducts } = await import("@core/src/features/products/infrastructure/product-seed");
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: sellerId } });
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
   return { companyId, sellerId, context, trajeS, trajeM, deadpool, run, create, pay, load, stock, edit, lines, cleanup };

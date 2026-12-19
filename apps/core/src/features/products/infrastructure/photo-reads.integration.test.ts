@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { assistantReadBudget, assistantSnapshot } from "@core/src/features/products/infrastructure/assistant-read";
 import { findSkuOwner } from "@core/src/features/products/infrastructure/product-search-repository";
 import { readAssistantProductCategories } from "@core/src/features/products/infrastructure/assistant-categories";
@@ -16,7 +16,7 @@ const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProd
 
 beforeAll(async () => {
   await withTenantIsolation(company, async () => {
-    await prisma.company.create({ data: { id: company, name: "Tienda", country: "PE" } });
+    await createTestCompany({ data: { id: company, name: "Tienda", country: "PE" } });
     await prisma.image.create({ data: { id: images[0]!, storageKey: `images/${images[0]}`, sourceUrl: "https://cdn.example.test/1.jpg" } });
     await prisma.image.create({ data: { id: images[1]!, storageKey: `images/${images[1]}` } });
     await prisma.image.create({ data: { id: images[2]!, storageKey: `images/${images[2]}` } });
@@ -28,6 +28,7 @@ afterAll(async () => {
   await withTenantIsolation(company, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: company } });
   });
   await systemPrisma.$disconnect();
