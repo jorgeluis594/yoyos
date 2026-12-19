@@ -115,6 +115,18 @@ test("leaving with rows asks «¿Descartar ajuste?»", async () => {
   expect(router.state.location.pathname).toBe(base);
 });
 
+test("leaving while the save is on its way warns «Puede que ya se haya guardado.» instead of losing the rows", async () => {
+  const router = await open([medium], () => pending().promise);
+  await type(input("Cantidad para M / Azul"), "4");
+  await click("Guardar ajuste");
+  await act(async () => { void router.navigate(base); });
+  expect(text()).toContain("¿Descartar ajuste?");
+  expect(text()).toContain("Puede que ya se haya guardado. Revisa «Movimientos de stock» antes de registrarlo otra vez.");
+  expect(text()).not.toContain("Se perderán");
+  await click("Descartar");
+  expect(router.state.location.pathname).toBe(base);
+});
+
 test("a lost response locks the form with the alert and Reintentar, which stays after the toast closes", async () => {
   await open([medium], async () => ({ kind: "in_doubt" }));
   await type(input("Cantidad para M / Azul"), "4");

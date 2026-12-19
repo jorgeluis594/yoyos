@@ -186,7 +186,7 @@ export function StockAdjustmentForm({ base, initialRows = [], send = sendAdjustm
       </Field>
     </div>
     {notice && <SuccessToast key={notice.id} tone="error" open={noticeOpen} onOpenChange={setNoticeOpen}>{notice.text}</SuccessToast>}
-    {blocker.state === "blocked" && <ConfirmDialog title={t("stock.discardTitle")} description={t(inDoubt ? "stock.discardDescriptionInDoubt" : "stock.discardDescription")}
+    {blocker.state === "blocked" && <ConfirmDialog title={t("stock.discardTitle")} description={t(locked ? "stock.discardDescriptionInDoubt" : "stock.discardDescription")}
       confirm={t("stock.discard")} cancel={t("stock.keepEditing")} onConfirm={() => blocker.proceed()} onCancel={() => blocker.reset()} />}
   </section>;
 }
