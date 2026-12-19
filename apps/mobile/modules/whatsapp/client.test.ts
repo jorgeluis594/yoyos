@@ -1,4 +1,6 @@
-import { createWhatsAppClient } from "@mobile/modules/whatsapp/client";
+import { createWhatsAppClient, parseCompletedMessages, parseInboxEntry } from "@mobile/modules/whatsapp/client";
+
+const draft = "wa-draft:v1:YWJj";
 
 function fakeNative() {
   const handlers = new Map<string, (value: unknown) => void>();
@@ -12,9 +14,9 @@ function fakeNative() {
     connect: jest.fn().mockResolvedValue({ success: true }),
     disconnect: jest.fn().mockResolvedValue({ success: true }),
     logout: jest.fn().mockResolvedValue({ success: true }),
-    confirmMessageStored: jest.fn().mockResolvedValue({ success: true }),
-    setMessageConsumer: jest.fn().mockResolvedValue({ success: true }),
-    removeMessageConsumer: jest.fn().mockResolvedValue({ success: true }),
+    readInbox: jest.fn().mockResolvedValue({ success: true, data: { entries: [] } }),
+    deleteInboxEntries: jest.fn().mockResolvedValue({ success: true }),
+    completeMessages: jest.fn().mockResolvedValue({ success: true, data: JSON.stringify({ contractVersion: 2, messages: [] }) }),
     downloadImage: jest.fn().mockResolvedValue({ success: false, error: { code: "IMAGE_UNAVAILABLE", message: "secret" } }),
     deleteDownloadedImage: jest.fn().mockResolvedValue({ success: true }),
   };
@@ -32,9 +34,8 @@ test("reports unavailable module without simulating capability", async () => {
 test("requires initialization for every available local operation", async () => {
   const native = fakeNative();
   const client = createWhatsAppClient(() => native);
-  const id = `wa-delivery:v1:${"a".repeat(32)}`;
   const reference = {messageId:"wa-message:v1:YWJj",downloadReference:"wa-image:v1:YWJj"};
-  for (const operation of [client.connect,client.disconnect,client.logout,()=>client.confirmMessageStored(id),()=>client.downloadImage(reference),()=>client.deleteDownloadedImage(reference.messageId)]) {
+  for (const operation of [client.connect,client.disconnect,client.logout,()=>client.readInbox(1),()=>client.deleteInboxEntries([1]),()=>client.completeMessages([{draft,chatId:"2@lid"}]),()=>client.downloadImage(reference),()=>client.deleteDownloadedImage(reference.messageId)]) {
     expect(await operation()).toMatchObject({success:false,error:{code:"NOT_INITIALIZED"}});
   }
   expect(native.connect).not.toHaveBeenCalled();
@@ -65,17 +66,17 @@ test("coalesces preparation, accepts connect before QR, and retries failed prepa
   expect(await client.connect()).toEqual({ success: true, data: undefined });
 });
 
-test("keeps local confirmation available for invalid session and validates inputs before mutation", async () => {
+test("keeps the inbox available for invalid session and validates inputs before mutation", async () => {
   const native = fakeNative();
   native.initialize.mockResolvedValueOnce({ success: false, error: { code: "SESSION_STATE_INVALID" } });
   const client = createWhatsAppClient(() => native);
   expect(await client.connect()).toMatchObject({ success: false, error: { code: "NOT_INITIALIZED" } });
   expect(await client.initialize()).toMatchObject({ success: false, error: { code: "SESSION_STATE_INVALID" } });
   expect(await client.connect()).toMatchObject({ success: false, error: { code: "SESSION_STATE_INVALID" } });
-  const id = `wa-delivery:v1:${"a".repeat(32)}`;
-  expect(await client.confirmMessageStored(id)).toEqual({ success: true, data: undefined });
-  expect(await client.confirmMessageStored("bad")).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
-  expect(native.confirmMessageStored).toHaveBeenCalledTimes(1);
+  expect(await client.readInbox(1)).toEqual({ success: true, data: [] });
+  expect(await client.deleteInboxEntries([1])).toEqual({ success: true, data: undefined });
+  expect(await client.deleteInboxEntries([0])).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(native.deleteInboxEntries).toHaveBeenCalledTimes(1);
 });
 
 test("validates native results and sanitizes diagnostics", async () => {
@@ -129,7 +130,7 @@ test("drops stale queued replay and rejects malformed events", async () => {
   expect(status).toHaveBeenCalledWith({ state: "connected" });
   const error = jest.fn();
   client.addListener("error", error);
-  native.handlers.get("messageReceived")?.({ deliveryId: "bad", message: {} });
+  native.handlers.get("inboxChanged")?.({ message: {} });
   expect(error).toHaveBeenCalledWith({ code: "INVALID_NATIVE_RESPONSE", message: "Invalid WhatsApp native response" });
 });
 
@@ -218,164 +219,125 @@ test("failed option update requires a fresh native initialization", async () => 
   expect(native.initialize).toHaveBeenCalledTimes(3);
 });
 
-const deliveryId = `wa-delivery:v1:${"a".repeat(32)}`;
-const received = (consumer?: string) => ({
-  deliveryId,
-  message: { id: "wa-message:v1:YWJj", accountId: "1@lid", whatsappMessageId: "m", chatId: "2@lid", direction: "incoming", timestamp: 1, text: "hola" },
-  ...(consumer ? { consumer } : {}),
-});
+const received = {
+  id: "wa-message:v1:YWJj", accountId: "1@lid", whatsappMessageId: "m", chatId: "2@lid", direction: "incoming", timestamp: 1, text: "hola",
+};
+const messagePayload = (message: unknown = received) => JSON.stringify({ contractVersion: 2, kind: "message", message });
+const unresolvedPayload = JSON.stringify({ contractVersion: 2, kind: "unresolvedMessage", message: { accountId: "1@lid", phoneId: "51999@s.whatsapp.net", whatsappMessageId: "m", draft } });
+const mappingsPayload = JSON.stringify({ contractVersion: 2, kind: "identityMappings", accountId: "1@lid", mappings: [{ phoneId: "51999@s.whatsapp.net", lid: "2@lid" }, { phoneId: "51888@s.whatsapp.net", lid: "3@lid" }] });
 const flush = async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); };
 
-// UT-SUB-01 / IT-SUB-01: registering before or after preparation activates local recovery once storage is ready.
-test("registers the consumer with native only once local storage is prepared", async () => {
-  const native = fakeNative();
-  const client = createWhatsAppClient(() => native);
-  client.addListener("messageReceived", jest.fn()); // before initialize()
-  await flush();
-  expect(native.setMessageConsumer).not.toHaveBeenCalled();
-  await client.initialize();
-  await flush();
-  expect(native.setMessageConsumer).toHaveBeenCalledTimes(1);
-  client.addListener("messageReceived", jest.fn()); // after
-  await flush();
-  expect(native.setMessageConsumer).toHaveBeenCalledTimes(2);
-  expect(native.connect).not.toHaveBeenCalled();
+test("the client exposes exactly the agreed methods: no send, no list, no upload", () => {
+  const client = createWhatsAppClient(() => fakeNative());
+  expect(Object.keys(client).sort()).toEqual(["addListener", "completeMessages", "connect", "deleteDownloadedImage", "deleteInboxEntries", "disconnect", "downloadImage", "initialize", "logout", "readInbox"]);
 });
 
-// UT-SUB-02 / UT-SUB-03 / IT-SUB-02 / IT-SUB-03: the newest subscription is the only consumer; stale remove() and emissions are ignored.
-test("replaces the consumer and ignores the replaced subscription's remove and queued emissions", async () => {
+test("readInbox maps each payload to its entry kind and an invalid payload to unreadable", async () => {
   const native = fakeNative();
+  native.readInbox.mockResolvedValueOnce({ success: true, data: { entries: [
+    { sequence: 1, payload: messagePayload() },
+    { sequence: 2, payload: unresolvedPayload },
+    { sequence: 3, payload: mappingsPayload },
+    { sequence: 4, payload: "not json" },
+    { sequence: 5, payload: JSON.stringify({ contractVersion: 1, kind: "message", message: received }) },
+    { sequence: 6, payload: messagePayload({ ...received, base64: "AAAA" }) },
+    { sequence: 7, payload: JSON.stringify({ contractVersion: 2, kind: "identityMappings", accountId: "1@lid", mappings: [] }) },
+    { sequence: 8, payload: JSON.stringify({ contractVersion: 2, kind: "other" }) },
+  ] } });
   const client = createWhatsAppClient(() => native);
   await client.initialize();
-  const first = jest.fn();
-  const second = jest.fn();
-  const oldSubscription = client.addListener("messageReceived", first);
-  await flush();
-  const oldToken = native.setMessageConsumer.mock.calls[0][0];
-  client.addListener("messageReceived", second);
-  await flush();
-  const newToken = native.setMessageConsumer.mock.calls[1][0];
-  expect(newToken).not.toBe(oldToken);
-  expect(native.removeMessageConsumer).not.toHaveBeenCalled(); // replacement is atomic: no remove-then-set window
-  oldSubscription.remove(); // stale: must not retire the current consumer
-  expect(native.removeMessageConsumer).not.toHaveBeenCalled();
-  native.handlers.get("messageReceived")?.(received(oldToken)); // queued for the replaced consumer
-  expect(first).not.toHaveBeenCalled();
-  expect(second).not.toHaveBeenCalled();
-  native.handlers.get("messageReceived")?.(received(newToken));
-  expect(second).toHaveBeenCalledTimes(1);
-  expect(second.mock.calls[0][0]).toEqual({ deliveryId, message: received().message }); // the routing token is not public
-  expect(first).not.toHaveBeenCalled();
+  const result = await client.readInbox(100);
+  expect(native.readInbox).toHaveBeenCalledWith(100);
+  expect(result).toEqual({ success: true, data: [
+    { sequence: 1, kind: "message", message: received },
+    { sequence: 2, kind: "unresolvedMessage", message: { accountId: "1@lid", phoneId: "51999@s.whatsapp.net", whatsappMessageId: "m", draft } },
+    { sequence: 3, kind: "identityMappings", accountId: "1@lid", mappings: [{ phoneId: "51999@s.whatsapp.net", lid: "2@lid" }, { phoneId: "51888@s.whatsapp.net", lid: "3@lid" }] },
+    { sequence: 4, kind: "unreadable" }, { sequence: 5, kind: "unreadable" }, { sequence: 6, kind: "unreadable" },
+    { sequence: 7, kind: "unreadable" }, { sequence: 8, kind: "unreadable" },
+  ] });
 });
 
-// UT-SUB-04 / IT-SUB-04: a confirmation by deliveryId is valid whichever consumer started it.
-test("accepts a late confirmation after the consumer was replaced", async () => {
+test("readInbox refuses a native answer that is not a list of sequenced payloads or exceeds the limit", async () => {
   const native = fakeNative();
   const client = createWhatsAppClient(() => native);
   await client.initialize();
-  client.addListener("messageReceived", jest.fn());
-  client.addListener("messageReceived", jest.fn()); // replacement
-  await flush();
-  expect(await client.confirmMessageStored(deliveryId)).toEqual({ success: true, data: undefined });
-  expect(native.confirmMessageStored).toHaveBeenCalledWith(deliveryId);
+  native.readInbox.mockResolvedValueOnce({ success: true, data: { entries: [{ sequence: 0, payload: "{}" }] } });
+  expect(await client.readInbox(5)).toMatchObject({ success: false, error: { code: "INVALID_NATIVE_RESPONSE" } });
+  native.readInbox.mockResolvedValueOnce({ success: true, data: { entries: [{ sequence: 1, payload: "{}" }, { sequence: 2, payload: "{}" }] } });
+  expect(await client.readInbox(1)).toMatchObject({ success: false, error: { code: "INVALID_NATIVE_RESPONSE" } });
+  native.readInbox.mockResolvedValueOnce({ success: false, error: { code: "SESSION_STATE_INVALID", message: "secret" } });
+  expect(await client.readInbox(1)).toMatchObject({ success: false, error: { code: "SESSION_STATE_INVALID", message: "WhatsApp session state is invalid" } });
 });
 
-// UT-SUB-07 / IT-SUB-07: subscribing recovers locally; it never connects nor clears an explicit stop.
-test("subscribing after disconnect or logout requests no network and keeps the stop", async () => {
+test("readInbox and deleteInboxEntries refuse limits outside 1..100 without calling native", async () => {
   const native = fakeNative();
   const client = createWhatsAppClient(() => native);
   await client.initialize();
-  await client.disconnect();
-  await client.logout();
-  native.connect.mockClear();
-  client.addListener("messageReceived", jest.fn());
-  await flush();
-  expect(native.setMessageConsumer).toHaveBeenCalledTimes(1);
-  expect(native.connect).not.toHaveBeenCalled();
-});
-
-// IT-INI-05: an invalid session leaves recovery and confirmation available.
-test("registers the consumer when initialization reports an invalid session", async () => {
-  const native = fakeNative();
-  native.initialize.mockResolvedValueOnce({ success: false, error: { code: "SESSION_STATE_INVALID" } });
-  const client = createWhatsAppClient(() => native);
-  client.addListener("messageReceived", jest.fn());
-  expect(await client.initialize()).toMatchObject({ success: false, error: { code: "SESSION_STATE_INVALID" } });
-  await flush();
-  expect(native.setMessageConsumer).toHaveBeenCalledTimes(1);
-  expect(await client.confirmMessageStored(deliveryId)).toEqual({ success: true, data: undefined });
-});
-
-// UT-SUB-08 / IT-SUB-08: a failed registration is reported once and is not retried by a timer.
-test("reports a failed consumer registration once without retrying", async () => {
-  jest.useFakeTimers();
-  try {
-    const native = fakeNative();
-    native.setMessageConsumer.mockResolvedValue({ success: false, error: { code: "NATIVE_CALL_FAILED", message: "secret" } });
-    const client = createWhatsAppClient(() => native);
-    const errors = jest.fn();
-    client.addListener("error", errors);
-    await client.initialize();
-    client.addListener("messageReceived", jest.fn());
-    await flush();
-    jest.advanceTimersByTime(60_000);
-    await flush();
-    expect(native.setMessageConsumer).toHaveBeenCalledTimes(1);
-    expect(errors).toHaveBeenCalledTimes(1);
-    expect(errors).toHaveBeenCalledWith({ code: "NATIVE_CALL_FAILED", message: "WhatsApp native call failed" });
-  } finally {
-    jest.useRealTimers();
+  for (const limit of [0, -1, 101, 1.5, Number.NaN]) expect(await client.readInbox(limit)).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  const many = Array.from({ length: 101 }, (_, i) => i + 1);
+  for (const sequences of [[], many, [0], [-1], [1.5], [Number.MAX_SAFE_INTEGER + 1]]) {
+    expect(await client.deleteInboxEntries(sequences)).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
   }
+  expect(native.readInbox).not.toHaveBeenCalled();
+  expect(native.deleteInboxEntries).not.toHaveBeenCalled();
+  expect(await client.deleteInboxEntries(many.slice(0, 100))).toEqual({ success: true, data: undefined });
+  expect(native.deleteInboxEntries).toHaveBeenCalledWith(many.slice(0, 100));
 });
 
-// IT-SUB-06: a recreated JavaScript runtime subscribes again without restarting native code.
-test("a new client over the same native module recovers by subscribing", async () => {
+test("completeMessages returns one message or null per item in order", async () => {
   const native = fakeNative();
-  const first = createWhatsAppClient(() => native);
-  await first.initialize();
-  first.addListener("messageReceived", jest.fn());
-  await flush();
-  const recreated = createWhatsAppClient(() => native); // destroyed and recreated runtime
-  await recreated.initialize();
-  const listener = jest.fn();
-  recreated.addListener("messageReceived", listener);
-  await flush();
-  expect(native.setMessageConsumer).toHaveBeenCalledTimes(2);
-  const [oldToken, newToken] = native.setMessageConsumer.mock.calls.map((call) => call[0]);
-  expect(newToken).not.toBe(oldToken); // the recreated runtime never reuses the lost runtime's identity
-  native.handlers.get("messageReceived")?.(received(newToken));
-  expect(listener).toHaveBeenCalledTimes(1);
-  expect(native.connect).not.toHaveBeenCalled();
+  native.completeMessages.mockResolvedValueOnce({ success: true, data: JSON.stringify({ contractVersion: 2, messages: [received, null] }) });
+  const client = createWhatsAppClient(() => native);
+  await client.initialize();
+  const result = await client.completeMessages([{ draft, chatId: "2@lid" }, { draft: "wa-draft:v1:Zm9v", chatId: "3@lid" }]);
+  expect(result).toEqual({ success: true, data: [received, null] });
+  expect(JSON.parse(native.completeMessages.mock.calls[0][0])).toEqual({ contractVersion: 2, items: [{ draft, chatId: "2@lid" }, { draft: "wa-draft:v1:Zm9v", chatId: "3@lid" }] });
 });
 
-// IT-API-08: events are validated JSON contracts and carry metadata only.
-test("rejects a delivery carrying image bytes", async () => {
+test("completeMessages refuses malformed items and answers of the wrong length", async () => {
   const native = fakeNative();
   const client = createWhatsAppClient(() => native);
   await client.initialize();
+  expect(await client.completeMessages([])).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(await client.completeMessages([{ draft: "bad", chatId: "2@lid" }])).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(await client.completeMessages([{ draft, chatId: "51999@s.whatsapp.net" }])).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(native.completeMessages).not.toHaveBeenCalled();
+  native.completeMessages.mockResolvedValueOnce({ success: true, data: JSON.stringify({ contractVersion: 2, messages: [] }) });
+  expect(await client.completeMessages([{ draft, chatId: "2@lid" }])).toMatchObject({ success: false, error: { code: "INVALID_NATIVE_RESPONSE" } });
+});
+
+test("inboxChanged is forwarded without payload and replayed to no one", async () => {
+  const native = fakeNative();
+  const client = createWhatsAppClient(() => native);
   const listener = jest.fn();
   const errors = jest.fn();
-  client.addListener("messageReceived", listener);
+  client.addListener("inboxChanged", listener);
   client.addListener("error", errors);
-  const message = { ...received().message, image: { reference: { messageId: "wa-message:v1:YWJj", downloadReference: "wa-image:v1:YWJj" }, base64: "AAAA" } };
-  native.handlers.get("messageReceived")?.({ deliveryId, message });
-  expect(listener).not.toHaveBeenCalled();
+  await client.initialize();
+  native.handlers.get("inboxChanged")?.({});
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(listener).toHaveBeenCalledWith({});
+  native.handlers.get("inboxChanged")?.({ deliveryId: "x" });
+  expect(listener).toHaveBeenCalledTimes(1);
   expect(errors).toHaveBeenCalledWith({ code: "INVALID_NATIVE_RESPONSE", message: "Invalid WhatsApp native response" });
 });
 
-// UT-SUB-03: removing the active subscription retires it in native and ignores later emissions.
-test("removing the active consumer unregisters it natively", async () => {
+test("the inbox is available after an invalid session and after logout", async () => {
   const native = fakeNative();
+  native.initialize.mockResolvedValueOnce({ success: false, error: { code: "SESSION_STATE_INVALID" } });
   const client = createWhatsAppClient(() => native);
   await client.initialize();
-  const listener = jest.fn();
-  const subscription = client.addListener("messageReceived", listener);
-  await flush();
-  const token = native.setMessageConsumer.mock.calls[0][0];
-  subscription.remove();
-  expect(native.removeMessageConsumer).toHaveBeenCalledWith(token);
-  native.handlers.get("messageReceived")?.(received(token));
-  expect(listener).not.toHaveBeenCalled();
+  expect(await client.readInbox(1)).toMatchObject({ success: true });
+  await client.logout();
+  expect(await client.readInbox(1)).toMatchObject({ success: true });
+});
+
+test("inbox payloads parse with the exported pure functions", () => {
+  expect(parseInboxEntry(9, messagePayload())).toEqual({ sequence: 9, kind: "message", message: received });
+  expect(parseInboxEntry(9, "{")).toEqual({ sequence: 9, kind: "unreadable" });
+  expect(parseCompletedMessages("not json", 1)).toBeNull();
+  expect(parseCompletedMessages(JSON.stringify({ contractVersion: 2, messages: [null] }), 2)).toBeNull();
+  expect(parseCompletedMessages(JSON.stringify({ contractVersion: 2, messages: [null] }), 1)).toEqual([null]);
 });
 
 // IT-OUT-05: simultaneous logouts share one native call and one result; a repeat is requested again and stays local.
@@ -512,12 +474,12 @@ describe("private image files", () => {
     expect(await client.deleteDownloadedImage(messageId)).toMatchObject({ success: false, error: { code: "INVALID_NATIVE_RESPONSE" } });
   });
 
-  test("IT-IMG-17: downloads neither wait for nor block confirmations", async () => {
+  test("IT-IMG-17: downloads neither wait for nor block the inbox", async () => {
     const { native, client } = await ready();
     let finish!: (value: unknown) => void;
     native.downloadImage.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     const pending = client.downloadImage(reference);
-    expect(await client.confirmMessageStored(`wa-delivery:v1:${"b".repeat(32)}`)).toMatchObject({ success: true });
+    expect(await client.readInbox(1)).toMatchObject({ success: true });
     expect(await client.logout()).toMatchObject({ success: true });
     finish({ success: true, data: image });
     expect(await pending).toMatchObject({ success: true });
@@ -542,37 +504,23 @@ describe("private image files", () => {
   });
 });
 
-// IT-MSG-07 (WA-14 review n2, decision 2026-10-10): an unknown date (absent or null) is valid and reaches the consumer
-// without a timestamp; a real date is kept; 0 and other non-dates are not an "unknown" marker and are rejected.
+// IT-MSG-07 (WA-14 review n2, decision 2026-10-10): an unknown date (absent or null) is valid and reaches the reader
+// without a timestamp; a real date is kept; 0 and other non-dates are not an "unknown" marker and make the entry unreadable.
 describe("IT-MSG-07 a message with an unknown date", () => {
-  const withTimestamp = (timestamp: unknown, consumerToken?: string) => {
-    const base = received(consumerToken);
-    const { timestamp: _dropped, ...rest } = base.message;
-    return { ...base, message: timestamp === "absent" ? rest : { ...rest, timestamp } };
-  };
-  async function deliverOne(payload: unknown) {
-    const native = fakeNative();
-    const client = createWhatsAppClient(() => native);
-    await client.initialize();
-    const listener = jest.fn();
-    client.addListener("messageReceived", listener);
-    await flush();
-    native.handlers.get("messageReceived")?.(payload);
-    return listener;
-  }
-  test.each([["absent", "absent"], ["null", null]])("a %s timestamp passes validation and reaches the consumer with no date", async (_name, value) => {
-    const listener = await deliverOne(withTimestamp(value));
-    expect(listener).toHaveBeenCalledTimes(1);
-    const delivered = listener.mock.calls[0][0].message;
-    expect(delivered.text).toBe("hola");
-    expect("timestamp" in delivered && delivered.timestamp !== undefined).toBe(false);
+  const { timestamp: _dropped, ...withoutTimestamp } = received;
+  const entryFor = (timestamp: unknown) => parseInboxEntry(1, messagePayload(timestamp === "absent" ? withoutTimestamp : { ...withoutTimestamp, timestamp }));
+  test.each([["absent", "absent"], ["null", null]])("a %s timestamp passes validation and reaches the reader with no date", (_name, value) => {
+    const entry = entryFor(value);
+    expect(entry.kind).toBe("message");
+    if (entry.kind !== "message") return;
+    expect(entry.message.text).toBe("hola");
+    expect(entry.message.timestamp).toBeUndefined();
   });
-  test("a real timestamp is delivered unchanged", async () => {
-    const listener = await deliverOne(withTimestamp(1_700_000_000_000));
-    expect(listener.mock.calls[0][0].message.timestamp).toBe(1_700_000_000_000);
+  test("a real timestamp is delivered unchanged", () => {
+    const entry = entryFor(1_700_000_000_000);
+    expect(entry.kind === "message" && entry.message.timestamp).toBe(1_700_000_000_000);
   });
-  test.each([0, -1, 1.5, "1700", Number.MAX_SAFE_INTEGER + 2])("%p is not a date and not an unknown marker: the delivery is refused", async (value) => {
-    const listener = await deliverOne(withTimestamp(value));
-    expect(listener).not.toHaveBeenCalled();
+  test.each([0, -1, 1.5, "1700", Number.MAX_SAFE_INTEGER + 2])("%p is not a date and not an unknown marker: the entry is unreadable", (value) => {
+    expect(entryFor(value).kind).toBe("unreadable");
   });
 });

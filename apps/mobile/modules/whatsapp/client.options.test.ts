@@ -7,9 +7,9 @@ function fakeNative() {
     connect: jest.fn().mockResolvedValue({ success: true }),
     disconnect: jest.fn().mockResolvedValue({ success: true }),
     logout: jest.fn().mockResolvedValue({ success: true }),
-    confirmMessageStored: jest.fn().mockResolvedValue({ success: true }),
-    setMessageConsumer: jest.fn().mockResolvedValue({ success: true }),
-    removeMessageConsumer: jest.fn().mockResolvedValue({ success: true }),
+    readInbox: jest.fn().mockResolvedValue({ success: true, data: { entries: [] } }),
+    deleteInboxEntries: jest.fn().mockResolvedValue({ success: true }),
+    completeMessages: jest.fn().mockResolvedValue({ success: true, data: "{}" }),
     downloadImage: jest.fn(),
     deleteDownloadedImage: jest.fn(),
   };

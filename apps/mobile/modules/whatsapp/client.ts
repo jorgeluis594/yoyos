@@ -2,7 +2,7 @@ import { requireOptionalNativeModule } from "expo";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { WhatsAppClient, WhatsAppError, WhatsAppErrorCode, WhatsAppEvents, WhatsAppOptions } from "@mobile/modules/whatsapp/types";
+import type { InboxEntry, ReceivedMessage, WhatsAppClient, WhatsAppError, WhatsAppErrorCode, WhatsAppEvents, WhatsAppOptions } from "@mobile/modules/whatsapp/types";
 
 const codes = ["MODULE_UNAVAILABLE", "NOT_INITIALIZED", "INVALID_INPUT", "INVALID_NATIVE_RESPONSE", "NATIVE_CALL_FAILED", "CONNECTION_FAILED", "SESSION_EXPIRED", "SESSION_STORAGE_FAILED", "SESSION_STORAGE_LIMIT_REACHED", "SESSION_STATE_INVALID", "IDENTITY_UNAVAILABLE", "ACCOUNT_NOT_CONNECTED", "RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "STORAGE_LIMIT_REACHED", "IMAGE_UNAVAILABLE", "IMAGE_DOWNLOAD_FAILED", "IMAGE_DELETE_FAILED", "REMOTE_LOGOUT_UNCONFIRMED"] as const;
 const codeSchema = z.enum(codes);
@@ -18,11 +18,47 @@ const message = z.object({
   direction: z.enum(["incoming", "outgoing"]), timestamp: unknownDate, text: z.string().optional(),
   image: z.object({ mimeType: z.string().min(1).optional(), size: z.number().int().nonnegative().optional(), reference: imageReference }).strict().optional(),
 }).strict();
+const lid = z.string().regex(/^[0-9]+@lid$/);
+const phone = z.string().regex(/^[0-9]+@s\.whatsapp\.net$/);
+// Opaque Go content: TypeScript never reads inside it (design §6).
+const draftSchema = z.string().max(64 * 1024).regex(/^wa-draft:v1:[A-Za-z0-9_-]+$/);
+const contractVersion = z.literal(2);
+const messagePayload = z.strictObject({ contractVersion, kind: z.literal("message"), message });
+const unresolvedPayload = z.strictObject({
+  contractVersion, kind: z.literal("unresolvedMessage"),
+  message: z.strictObject({ accountId: lid, phoneId: phone, whatsappMessageId: z.string().min(1), draft: draftSchema }),
+});
+const mappingsPayload = z.strictObject({
+  contractVersion, kind: z.literal("identityMappings"), accountId: lid,
+  mappings: z.array(z.strictObject({ phoneId: phone, lid })).min(1).max(500),
+});
+const inboxPayload = z.discriminatedUnion("kind", [messagePayload, unresolvedPayload, mappingsPayload]);
+const completedResponse = z.strictObject({ contractVersion, messages: z.array(message.nullable()) });
+const inboxResponse = z.strictObject({ entries: z.array(z.strictObject({ sequence: z.number().int().positive().safe(), payload: z.string() })) });
+const INBOX_LIMIT = 100;
+
+/** Maps one native inbox row to its entry. A payload that fails the contract is `unreadable`, never an exception. */
+export function parseInboxEntry(sequence: number, payload: string): InboxEntry {
+  let json: unknown;
+  try { json = JSON.parse(payload); } catch { return { sequence, kind: "unreadable" }; }
+  const parsed = inboxPayload.safeParse(json);
+  if (!parsed.success) return { sequence, kind: "unreadable" };
+  const { contractVersion: _version, ...entry } = parsed.data;
+  return { sequence, ...entry } as InboxEntry;
+}
+
+/** Go's answer to `completeMessages`: one message or null per requested item, in order; null when the answer is not valid. */
+export function parseCompletedMessages(json: string, count: number): (ReceivedMessage | null)[] | null {
+  let value: unknown;
+  try { value = JSON.parse(json); } catch { return null; }
+  const parsed = completedResponse.safeParse(value);
+  return parsed.success && parsed.data.messages.length === count ? (parsed.data.messages as (ReceivedMessage | null)[]) : null;
+}
+
 const eventSchemas = {
   qr: z.object({ value: z.string().min(1), expiresAt: z.number().int().positive() }).strict(),
   connectionChanged: z.object({ state: states }).strict(),
-  // `consumer` names the subscription a delivery was emitted to; a replaced one is dropped here too.
-  messageReceived: z.object({ deliveryId: z.string().regex(/^wa-delivery:v1:[0-9a-f]{32}$/), message, consumer: z.string().min(1).optional() }).strict(),
+  inboxChanged: z.object({}).strict(),
   error: z.object({ code: codeSchema, message: z.string() }).strict(),
 };
 const optionsSchema = z.object({ maxImageStorageBytes: z.number().int().positive().safe().optional(), maxRecoveryBufferBytes: z.number().int().positive().safe().optional() }).strict();
@@ -36,16 +72,14 @@ type NativeWhatsApp = {
   connect(): Promise<unknown>;
   disconnect(): Promise<unknown>;
   logout(): Promise<unknown>;
-  confirmMessageStored(id: string): Promise<unknown>;
-  setMessageConsumer(token: string): Promise<unknown>;
-  removeMessageConsumer(token: string): Promise<unknown>;
+  readInbox(limit: number): Promise<unknown>;
+  deleteInboxEntries(sequences: number[]): Promise<unknown>;
+  completeMessages(request: string): Promise<unknown>;
   downloadImage(reference: z.infer<typeof imageReference>): Promise<unknown>;
   deleteDownloadedImage(id: string): Promise<unknown>;
   addListener(event: keyof WhatsAppEvents, listener: (payload: unknown) => void): { remove(): void };
 };
 type ListenerEntry<E extends keyof WhatsAppEvents> = { listener: (payload: WhatsAppEvents[E]) => void };
-/** The single active messageReceived subscription; `token` is its identity toward native. */
-type Consumer = { token: string; listener: (payload: WhatsAppEvents["messageReceived"]) => void; registered: boolean };
 
 const diagnostics: Record<WhatsAppErrorCode, string> = {
   MODULE_UNAVAILABLE: "WhatsApp native module is unavailable", NOT_INITIALIZED: "WhatsApp is not initialized",
@@ -61,8 +95,6 @@ const diagnostics: Record<WhatsAppErrorCode, string> = {
 };
 const failureResult = (code: WhatsAppErrorCode): Result<never, WhatsAppError> => err({ code, message: diagnostics[code] });
 
-let clientCount = 0;
-
 export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null = () => requireOptionalNativeModule<NativeWhatsApp>("WhatsApp"), now: () => number = Date.now): WhatsAppClient {
   let native: NativeWhatsApp | null = null;
   let prepared = false;
@@ -73,16 +105,14 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
   let sessionInvalid = false;
   let state: WhatsAppEvents["connectionChanged"] | null = null;
   let qr: WhatsAppEvents["qr"] | null = null;
-  let consumer: Consumer | null = null;
-  const instance = ++clientCount; // tokens stay unique when a recreated runtime builds another client
-  let consumerCount = 0;
   const listeners = {
     qr: new Set<ListenerEntry<"qr">>(),
     connectionChanged: new Set<ListenerEntry<"connectionChanged">>(),
+    inboxChanged: new Set<ListenerEntry<"inboxChanged">>(),
     error: new Set<ListenerEntry<"error">>(),
   };
 
-  function emit<E extends Exclude<keyof WhatsAppEvents, "messageReceived">>(event: E, payload: WhatsAppEvents[E]) {
+  function emit<E extends keyof WhatsAppEvents>(event: E, payload: WhatsAppEvents[E]) {
     for (const entry of listeners[event] as Set<ListenerEntry<E>>) {
       try { entry.listener(payload); } catch { /* A consumer callback cannot break the native event stream. */ }
     }
@@ -90,8 +120,7 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
   function receive<E extends keyof WhatsAppEvents>(event: E, payload: unknown) {
     const parsed = eventSchemas[event].safeParse(payload);
     if (!parsed.success) { emit("error", { code: "INVALID_NATIVE_RESPONSE", message: diagnostics.INVALID_NATIVE_RESPONSE }); return; }
-    if (event === "messageReceived") { deliver(parsed.data as z.infer<typeof eventSchemas.messageReceived>); return; }
-    const value = parsed.data as WhatsAppEvents[Exclude<E, "messageReceived">];
+    const value = parsed.data as WhatsAppEvents[E];
     if (event === "connectionChanged") {
       state = value as WhatsAppEvents["connectionChanged"];
       if (state.state !== "awaitingQr") qr = null;
@@ -104,41 +133,20 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
     if (event === "error") {
       const error = value as WhatsAppError;
       emit("error", { code: error.code, message: diagnostics[error.code] });
-    } else emit(event as "qr" | "connectionChanged", value as never);
-  }
-  /** Hands a delivery to the current consumer only; emissions aimed at a replaced one are dropped. */
-  function deliver({ consumer: target, ...payload }: z.infer<typeof eventSchemas.messageReceived>) {
-    const current = consumer;
-    if (!current || (target !== undefined && target !== current.token)) return;
-    try { current.listener(payload as WhatsAppEvents["messageReceived"]); } catch { /* A consumer callback cannot break the native event stream. */ }
-  }
-  /** Registers the consumer with native once local recovery is possible; one attempt, no retry timer. */
-  async function registerConsumer(target: Consumer) {
-    if (!localReady || consumer !== target || target.registered) return;
-    target.registered = true;
-    const result = await call("setMessageConsumer", [target.token], empty);
-    if (!result.success && consumer === target) {
-      target.registered = false;
-      emit("error", { code: result.error.code, message: diagnostics[result.error.code] });
-    }
-  }
-  function removeConsumer(target: Consumer) {
-    if (consumer !== target) return; // a replaced subscription's remove() changes nothing
-    consumer = null;
-    if (target.registered) void call("removeMessageConsumer", [target.token], empty);
+    } else emit(event, value);
   }
   function module(): NativeWhatsApp | null {
     if (native) return native;
     try { native = resolveNative(); } catch { return null; }
     if (!native) return null;
     const subscriptions: Array<{ remove(): void }> = [];
-    for (const event of ["connectionChanged", "qr", "messageReceived", "error"] as const) {
+    for (const event of ["connectionChanged", "qr", "inboxChanged", "error"] as const) {
       try { subscriptions.push(native.addListener(event, (payload) => receive(event, payload))); }
       catch { for (const subscription of subscriptions) subscription.remove(); native = null; return null; }
     }
     return native;
   }
-  async function call<T>(method: keyof Pick<NativeWhatsApp, "initialize" | "connect" | "disconnect" | "logout" | "confirmMessageStored" | "setMessageConsumer" | "removeMessageConsumer" | "downloadImage" | "deleteDownloadedImage">, args: unknown[], parse: (data: unknown) => T | null): Promise<Result<T, WhatsAppError>> {
+  async function call<T>(method: keyof Pick<NativeWhatsApp, "initialize" | "connect" | "disconnect" | "logout" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage">, args: unknown[], parse: (data: unknown) => T | null): Promise<Result<T, WhatsAppError>> {
     const target = module();
     if (!target) return failureResult("MODULE_UNAVAILABLE");
     if (typeof target[method] !== "function") return failureResult("NATIVE_CALL_FAILED");
@@ -150,6 +158,11 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
       const data = parse(result.data.data);
       return data === null ? failureResult("INVALID_NATIVE_RESPONSE") : ok(data);
     } catch { return failureResult("NATIVE_CALL_FAILED"); }
+  }
+  /** The module must exist and local storage be prepared before any inbox operation. */
+  function localUnavailable(): Result<never, WhatsAppError> | null {
+    if (!module()) return failureResult("MODULE_UNAVAILABLE");
+    return localReady ? null : failureResult("NOT_INITIALIZED");
   }
   const empty = (data: unknown) => data === undefined || data === null ? undefined : null;
   async function initialize(options: WhatsAppOptions = {}): Promise<Result<void, WhatsAppError>> {
@@ -170,7 +183,6 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
         activeOptions = effective;
         receive("connectionChanged", { state: result.data.state });
         if (result.data.qr) receive("qr", result.data.qr);
-        if (consumer) { consumer.registered = false; void registerConsumer(consumer); }
         return ok(undefined);
       }
       // INVALID_INPUT from a prepared module is native refusing different options while reception is
@@ -183,8 +195,7 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
       if (result.error.code === "SESSION_STATE_INVALID") {
         localReady = true; prepared = false; sessionInvalid = true;
         receive("connectionChanged", { state: "disconnected" });
-        // Pending entries stay recoverable and confirmable while the session itself is invalid.
-        if (consumer) { consumer.registered = false; void registerConsumer(consumer); }
+        // The inbox stays readable and deletable while the session itself is invalid.
       }
       return result;
     })();
@@ -218,11 +229,32 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
   return {
     initialize,
     connect: () => operation("connect"), disconnect: () => operation("disconnect"), logout: () => operation("logout"),
-    confirmMessageStored: (id) => {
-      if (!/^wa-delivery:v1:[0-9a-f]{32}$/.test(id)) return Promise.resolve(failureResult("INVALID_INPUT"));
-      if (!module()) return Promise.resolve(failureResult("MODULE_UNAVAILABLE"));
-      if (!localReady) return Promise.resolve(failureResult("NOT_INITIALIZED"));
-      return call("confirmMessageStored", [id], empty);
+    readInbox: async (limit) => {
+      if (!Number.isInteger(limit) || limit < 1 || limit > INBOX_LIMIT) return failureResult("INVALID_INPUT");
+      const unavailable = localUnavailable();
+      if (unavailable) return unavailable;
+      return call("readInbox", [limit], (data) => {
+        const parsed = inboxResponse.safeParse(data);
+        if (!parsed.success || parsed.data.entries.length > limit) return null;
+        return parsed.data.entries.map((entry) => parseInboxEntry(entry.sequence, entry.payload));
+      });
+    },
+    deleteInboxEntries: async (sequences) => {
+      const valid = Array.isArray(sequences) && sequences.length >= 1 && sequences.length <= INBOX_LIMIT
+        && sequences.every((sequence) => Number.isSafeInteger(sequence) && sequence > 0);
+      if (!valid) return failureResult("INVALID_INPUT");
+      const unavailable = localUnavailable();
+      if (unavailable) return unavailable;
+      return call("deleteInboxEntries", [[...sequences]], empty);
+    },
+    completeMessages: async (items) => {
+      const valid = Array.isArray(items) && items.length >= 1 && items.length <= INBOX_LIMIT
+        && items.every((item) => draftSchema.safeParse(item?.draft).success && lid.safeParse(item?.chatId).success);
+      if (!valid) return failureResult("INVALID_INPUT");
+      const unavailable = localUnavailable();
+      if (unavailable) return unavailable;
+      const request = JSON.stringify({ contractVersion: 2, items: items.map(({ draft, chatId }) => ({ draft, chatId })) });
+      return call("completeMessages", [request], (data) => typeof data === "string" ? parseCompletedMessages(data, items.length) : null);
     },
     downloadImage: (reference) => {
       if (!imageReference.safeParse(reference).success) return Promise.resolve(failureResult("INVALID_INPUT"));
@@ -237,17 +269,7 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
       return call("deleteDownloadedImage", [id], empty);
     },
     addListener<E extends keyof WhatsAppEvents>(event: E, listener: (payload: WhatsAppEvents[E]) => void) {
-      if (event === "messageReceived") {
-        // The latest subscription becomes the only consumer and activates local recovery.
-        const entry: Consumer = { token: `consumer-${instance}-${++consumerCount}`, listener: listener as Consumer["listener"], registered: false };
-        // Registering the new token replaces the old one atomically in native; removing the old
-        // one first would leave a window with no consumer that stops reception.
-        consumer = entry;
-        module();
-        void registerConsumer(entry);
-        return { remove: () => removeConsumer(entry) };
-      }
-      const set = listeners[event as Exclude<E, "messageReceived">] as unknown as Set<ListenerEntry<E>>;
+      const set = listeners[event] as unknown as Set<ListenerEntry<E>>;
       const entry = { listener };
       set.add(entry);
       module();
