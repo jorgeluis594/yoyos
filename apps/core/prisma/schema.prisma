@@ -168,6 +168,7 @@ model Company {
   deliveryRates DeliveryRate[]
   fiscalProfile FiscalProfile?
   saleDocuments SaleDocument[]
+  taxSubmissions TaxSubmission[]
   taxSubmissionXmls TaxSubmissionXml[]
 }
 
@@ -1323,8 +1324,8 @@ model DocumentSeries {
   @@id([companyId, kind])
 }
 
-/// The partial unique indexes (`SaleDocument_live_order_key` over queued, issued and unconfirmed; `SaleDocument_own_order_key` over pdfSource = 'own'), the job index and every CHECK
-/// exist only in the migration SQL (add_electronic_invoicing, receipt_own_pdf_and_delivery): Prisma cannot declare them.
+/// The partial unique index `SaleDocument_tax_order_key` (one own-PDF boleta or factura per order) and every CHECK exist only in the migration SQL
+/// (add_electronic_invoicing, receipt_own_pdf_and_delivery, split_tax_submission): Prisma cannot declare them.
 model SaleDocument {
   id String @id @db.Uuid
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
@@ -1334,17 +1335,33 @@ model SaleDocument {
   kind String
   series String
   number BigInt
-  status String
   requestedAt DateTime @db.Timestamptz(3)
-  issuedAt DateTime? @db.Timestamptz(3)
-  unconfirmedAt DateTime? @db.Timestamptz(3)
-  rejectedAt DateTime? @db.Timestamptz(3)
   taxableAmount Decimal @db.Decimal(15, 2)
   taxAmount Decimal @db.Decimal(15, 2)
   totalAmount Decimal @db.Decimal(15, 2)
   currency String
-  amountsCheck String?
   document Json
+  /// "own" (drawn by Yoyos) or "provider" (documents issued before the own PDF: the provider's link).
+  pdfSource String
+  taxSubmission TaxSubmission?
+
+  @@unique([companyId, id])
+  @@unique([companyId, series, number])
+  @@index([companyId, orderId, requestedAt(sort: Desc)])
+}
+
+/// The delivery of a boleta or factura to the tax authority through the provider: states, sends, lookups, schedule and the tax authority's answer.
+/// The due-check partial index (`TaxSubmission_due_check_idx`), the CHECKs and the function `invoicing_companies_with_due_checks` exist only in the migration SQL.
+model TaxSubmission {
+  saleDocumentId String @id @db.Uuid
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  saleDocument SaleDocument @relation(fields: [companyId, saleDocumentId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  status String
+  issuedAt DateTime? @db.Timestamptz(3)
+  unconfirmedAt DateTime? @db.Timestamptz(3)
+  rejectedAt DateTime? @db.Timestamptz(3)
+  amountsCheck String?
   provider Json?
   taxAuthorityStatus String?
   taxAuthorityCode String?
@@ -1354,17 +1371,13 @@ model SaleDocument {
   nextCheckAt DateTime? @db.Timestamptz(3)
   checkClaimedUntil DateTime? @db.Timestamptz(3)
   xmlStoredAt DateTime? @db.Timestamptz(3)
-  /// "own" (drawn by Yoyos) or "provider" (documents issued before the own PDF: the provider's link).
-  pdfSource String
   /// When the document was last sent to the provider; null until the first send.
   lastSentAt DateTime? @db.Timestamptz(3)
   /// Set once when the 24-hour error log was written, so it is not repeated.
   overdueLoggedAt DateTime? @db.Timestamptz(3)
   xml TaxSubmissionXml?
 
-  @@unique([companyId, id])
-  @@unique([companyId, series, number])
-  @@index([companyId, orderId, requestedAt(sort: Desc)])
+  @@unique([companyId, saleDocumentId])
 }
 
 /// Inserted once and never updated or deleted: it is a fiscal record.
@@ -1372,7 +1385,7 @@ model TaxSubmissionXml {
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company Company @relation(fields: [companyId], references: [id])
   saleDocumentId String @db.Uuid
-  saleDocument SaleDocument @relation(fields: [companyId, saleDocumentId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  taxSubmission TaxSubmission @relation(fields: [companyId, saleDocumentId], references: [companyId, saleDocumentId], onDelete: Restrict, onUpdate: NoAction)
   content String
   sha256 String
   byteSize Int
