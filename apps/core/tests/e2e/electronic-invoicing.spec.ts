@@ -27,9 +27,9 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await page.getByLabel("Serie de boletas", { exact: true }).fill("B001");
   await page.getByLabel("Próximo número", { exact: true }).first().fill("124");
   await page.getByLabel("Serie de facturas", { exact: true }).fill("F001");
-  await page.getByLabel("Próximo número", { exact: true }).last().fill("1");
+  await page.getByLabel("Próximo número", { exact: true }).nth(1).fill("1");
   await screenshot(page, "settings-form-empty");
-  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await page.locator("form", { has: page.locator("[id='issuer.taxId']") }).getByRole("button", { name: "Guardar", exact: true }).click();
   // The first save sets the business up at the provider: there is no token to enter, and nothing on the page names the provider or shows a token.
   await browserExpect(page.getByText("Datos guardados.")).toBeVisible();
   await browserExpect(page.getByText("Listo para emitir boletas y facturas.")).toBeVisible();
@@ -128,8 +128,8 @@ test("a seller whose RUC already has electronic invoicing at the provider sees a
     await page.getByLabel("Serie de boletas", { exact: true }).fill("B001");
     await page.getByLabel("Próximo número", { exact: true }).first().fill("1");
     await page.getByLabel("Serie de facturas", { exact: true }).fill("F001");
-    await page.getByLabel("Próximo número", { exact: true }).last().fill("1");
-    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await page.getByLabel("Próximo número", { exact: true }).nth(1).fill("1");
+    await page.locator("form", { has: page.locator("[id='issuer.taxId']") }).getByRole("button", { name: "Guardar", exact: true }).click();
   };
   // The first business with that RUC is set up.
   await prepareVerifiedCompany(page, { email: `invoicing-${crypto.randomUUID()}@example.test`, name: "Seller", companyName: "Invoicing RUC owner", country: "PE" });

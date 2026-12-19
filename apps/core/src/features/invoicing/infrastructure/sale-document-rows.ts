@@ -28,7 +28,9 @@ export type SaleDocumentRow = Prisma.SaleDocumentGetPayload<Record<string, never
 
 const invalid = (message: string): Result<never, InvalidStoredData> => err({ code: "INVALID_STORED_DATA", message });
 const moneyOf = (value: Prisma.Decimal | number | string, currency: Currency): Money => ({ amount: Number(value), currency });
-export function totalsOf(row: Readonly<{ taxableAmount: unknown; taxAmount: unknown; totalAmount: unknown }>, currency: Currency): TaxTotals {
+/** The amounts of a tax document. `null` for a sales note's missing split, which a boleta or factura never has (`SaleDocument_amounts_check`): the caller reads it as invalid stored data. */
+export function totalsOf(row: Readonly<{ taxableAmount: unknown; taxAmount: unknown; totalAmount: unknown }>, currency: Currency): TaxTotals | null {
+  if (row.taxableAmount === null || row.taxAmount === null || row.totalAmount === null) return null;
   return { taxable: moneyOf(row.taxableAmount as number, currency), tax: moneyOf(row.taxAmount as number, currency), total: moneyOf(row.totalAmount as number, currency) };
 }
 

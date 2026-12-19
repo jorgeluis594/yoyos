@@ -47,9 +47,10 @@ export function taxSubmissionFromRow(row: TaxSubmissionColumns): Result<TaxSubmi
   const currency = isCurrency(row.currency) ? row.currency : null;
   const amountsCheck = row.amountsCheck === null ? null : checks.find((check) => check === row.amountsCheck) ?? "invalid";
   const pdfSource = pdfSources.find((candidate) => candidate === row.pdfSource);
-  if (!kind || !currency || amountsCheck === "invalid" || !pdfSource) return invalid("Invalid stored tax submission");
+  const totals = currency ? totalsOf(row, currency) : null;
+  if (!kind || !currency || !totals || amountsCheck === "invalid" || !pdfSource) return invalid("Invalid stored tax submission");
   const document: SubmittedDocument = { id: row.saleDocumentId as SaleDocumentId, orderId: row.orderId as OrderId, kind, series: row.series as Series, number: Number(row.number) as DocumentNumber,
-    requestedAt: row.requestedAt, totals: totalsOf(row, currency), pdfSource };
+    requestedAt: row.requestedAt, totals, pdfSource };
   const base = { saleDocumentId: row.saleDocumentId as SaleDocumentId, companyId: row.companyId as CompanyId, document, amountsCheck, nextCheckAt: row.nextCheckAt, lastSentAt: row.lastSentAt, overdueLoggedAt: row.overdueLoggedAt };
   switch (row.status) {
     case "queued": return ok({ ...base, status: "queued" });

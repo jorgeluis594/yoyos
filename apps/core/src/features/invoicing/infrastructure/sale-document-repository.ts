@@ -69,9 +69,13 @@ async function findTaxSubmission(saleDocumentId: SaleDocumentId): Promise<Result
     if (!row) return ok(null);
     const submission = taxSubmissionFromRow(row);
     const document = documentFromJson(row.document);
-    if (!submission.success || !document.success) {
+    if (!submission.success) {
       log.error({ event: "invalid_stored_tax_submission", companyId, saleDocumentId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_tax_submission");
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored tax submission" });
+    }
+    if (!document.success) {
+      log.error({ event: "invalid_stored_sale_document", companyId, saleDocumentId, kind: row.kind, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_sale_document");
+      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored sale document" });
     }
     return ok({ submission: submission.data, document: document.data });
   } catch (cause) {
@@ -121,14 +125,15 @@ async function findLatestSaleDocumentCard(orderId: OrderId): Promise<Result<Sale
     const kind = taxDocumentKinds.find((candidate) => candidate === row.kind);
     const currency = isCurrency(row.currency) ? row.currency : null;
     const status = ["queued", "unconfirmed", "issued", "rejected"].find((candidate) => candidate === row.status) as SaleDocumentCardRow["status"] | undefined;
+    const totals = currency ? totalsOf(row, currency) : null;
     const reason = row.rejectionReason === null ? null : rejectionReasons.find((candidate) => candidate === row.rejectionReason) ?? "invalid";
-    if (!buyer.success || !kind || !currency || !status || reason === "invalid") {
+    if (!buyer.success || !kind || !currency || !totals || !status || reason === "invalid") {
       log.error({ event: "invalid_stored_sale_document", companyId, saleDocumentId: row.id, kind: row.kind, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_sale_document");
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored sale document" });
     }
     return ok({
       id: row.id as SaleDocumentId, kind, series: row.series as Series, number: Number(row.number) as DocumentNumber, status, requestedAt: row.requestedAt, issuedAt: row.issuedAt,
-      totals: totalsOf(row, currency), taxAuthority: taxAuthorityOf(row.taxAuthorityStatus, row.taxAuthorityCode, row.taxAuthorityDescription), nextCheckAt: row.nextCheckAt,
+      totals, taxAuthority: taxAuthorityOf(row.taxAuthorityStatus, row.taxAuthorityCode, row.taxAuthorityDescription), nextCheckAt: row.nextCheckAt,
       rejection: reason === null ? null : { reason, providerMessage: row.providerMessage, afterIssue: row.issuedAt !== null }, buyer: buyer.data,
     });
   } catch (cause) {

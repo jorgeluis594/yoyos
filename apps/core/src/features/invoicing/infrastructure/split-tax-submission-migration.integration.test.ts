@@ -129,13 +129,12 @@ test("the split migration aborts when the migration role does not bypass row lev
 test("the split migration copies only boletas and facturas when sales notes already exist", async () => {
   const { db, url, company, ids, close } = await seededDatabase();
   try {
-    // A development database where the sales note migration ran first: the kind and amounts rules allow the sales note.
-    await db.query(`ALTER TABLE "SaleDocument" DROP CONSTRAINT "SaleDocument_kind_check", DROP CONSTRAINT "SaleDocument_amounts_check"`);
+    // The sales note migration ran before the split: a sales note has no tax amounts, and until the split drops the delivery columns it is stored as a settled attempt (T3's helpers did the same).
     const order = randomUUID();
     await db.query(`INSERT INTO "Order" (id, "companyId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, 3999, 'PEN', 89, 89, now(), true)`, [order, company]);
     const note = randomUUID();
-    await db.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", kind, series, number, status, "requestedAt", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
-      VALUES ($1, $2, $3, 'sales_note', 'NV01', 1, 'queued', now(), 0, 0, 89, 'PEN', '{}', 'own')`, [note, company, order]);
+    await db.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", kind, series, number, status, "requestedAt", "totalAmount", currency, document, "pdfSource")
+      VALUES ($1, $2, $3, 'sales_note', 'NV01', 1, 'rejected', now(), 89, 'PEN', '{}', 'provider')`, [note, company, order]);
     migrate(url, [migrations[target]!]);
     const copied = (await db.query(`SELECT "saleDocumentId" FROM "TaxSubmission"`)).rows.map((row) => row.saleDocumentId as string).sort();
     expect(copied).toEqual(Object.values(ids).sort());

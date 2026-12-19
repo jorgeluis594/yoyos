@@ -26,6 +26,7 @@ export const fakeRules: InvoicingCountryRules = {
   },
   buyerRequiredAbove: { amount: 700, currency: "PEN" },
   parseSeries: (_kind, value) => ok(value as Series),
+  salesNote: { defaultSeries: "NV01" as Series, parseSeries: (value) => value.startsWith("B") || value.startsWith("F") || value.length !== 4 ? err({ code: "INVALID_SERIES", message: "Invalid series" }) : ok(value as Series) },
   maxDocumentNumber: 99_999_999 as DocumentNumber,
   parseFiscalProfile: () => err({ code: "INVALID_FISCAL_PROFILE", message: "Invalid fiscal profile", issues: [] }),
   issueDateOf: (now) => now.toISOString().slice(0, 10),

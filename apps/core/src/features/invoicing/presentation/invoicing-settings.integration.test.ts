@@ -20,7 +20,7 @@ const companyB = randomUUID();
 const companyCo = randomUUID();
 const companyD = randomUUID();
 const issuer = { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" };
-const request = (overrides: Record<string, unknown> = {}) => ({ issuer, series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, ...overrides });
+const request = (overrides: Record<string, unknown> = {}) => ({ intent: "profile", issuer, series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, ...overrides });
 
 const contextOf = (company: string, country: string) => ({ get: () => ({ company: { id: company, country }, user: { id: "seller-1" } }) });
 const asSeller = <T>(company: string, country: string, run: (context: ReturnType<typeof contextOf>) => Promise<T>) => withTenantIsolation(company, () => run(contextOf(company, country)));
@@ -48,7 +48,7 @@ const secrets = (company: { token: string }) => [accountToken, company.token];
 const bodiesOf = (path: string, method = "POST") => fake.requests.filter((entry) => entry.path === path && entry.method === method).map((entry) => entry.body);
 
 test("a company that never saved reads no profile", async () => {
-  expect(await read(companyA)).toEqual({ profile: null });
+  expect(await read(companyA)).toEqual({ profile: null, salesNoteSeries: { series: "NV01", nextNumber: 1 } });
 });
 
 test("the first save creates the company, updates it, creates the establishment and both series at the provider, and reads back connected", async () => {

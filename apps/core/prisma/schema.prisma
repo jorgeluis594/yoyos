@@ -168,6 +168,7 @@ model Company {
   deliveryRates DeliveryRate[]
   fiscalProfile FiscalProfile?
   saleDocuments SaleDocument[]
+  documentSeries DocumentSeries[]
   taxSubmissions TaxSubmission[]
   taxSubmissionXmls TaxSubmissionXml[]
 }
@@ -1309,17 +1310,17 @@ model FiscalProfile {
   updatedAt DateTime @db.Timestamptz(3)
   /// The id of the user who saved it (a text id, like User.id).
   updatedBy String
-  series DocumentSeries[]
 }
 
+/// One row per company and kind (`consumer`, `business`, `sales_note`): the series and the next number of every document. The tax kinds exist once the fiscal profile is saved; the sales note row is created lazily. CHECKs live in the migration SQL.
 model DocumentSeries {
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   kind String
   series String
   nextNumber BigInt
-  /// The series exists at the provider; false again when the seller changes the series code.
-  providerCreated Boolean @default(false)
-  profile FiscalProfile @relation(fields: [companyId], references: [companyId], onDelete: Restrict, onUpdate: NoAction)
+  /// The series exists at the provider; false again when the seller changes the series code. Null exactly for a sales note, which never goes to the provider.
+  providerCreated Boolean?
+  company Company @relation(fields: [companyId], references: [id])
 
   @@id([companyId, kind])
 }
@@ -1336,8 +1337,9 @@ model SaleDocument {
   series String
   number BigInt
   requestedAt DateTime @db.Timestamptz(3)
-  taxableAmount Decimal @db.Decimal(15, 2)
-  taxAmount Decimal @db.Decimal(15, 2)
+  /// Null for a sales note, which has no tax split (`SaleDocument_amounts_check`).
+  taxableAmount Decimal? @db.Decimal(15, 2)
+  taxAmount Decimal? @db.Decimal(15, 2)
   totalAmount Decimal @db.Decimal(15, 2)
   currency String
   document Json

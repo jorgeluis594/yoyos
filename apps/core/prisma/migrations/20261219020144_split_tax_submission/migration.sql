@@ -17,6 +17,8 @@ $$;
 
 -- Both tables the migration changes are locked up front: an old worker's XML transaction writes both and would otherwise deadlock with the later DROP COLUMN.
 LOCK TABLE "SaleDocument", "TaxSubmissionXml" IN ACCESS EXCLUSIVE MODE;
+-- The new foreign key to "Company" takes a lock on it too: taken here, an old instance holding a Company row lock cannot deadlock with the migration.
+LOCK TABLE "Company" IN SHARE ROW EXCLUSIVE MODE;
 
 -- CreateTable, secured before any row exists
 CREATE TABLE "TaxSubmission" (
