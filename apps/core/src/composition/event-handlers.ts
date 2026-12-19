@@ -49,7 +49,7 @@ export function defineEventHandler<Events extends object, Name extends EventName
 /** The restoration also serves the waiting orders it covers, inside its own transaction; its limits keep that bounded (initial values, adjustable). */
 const restorationTransaction = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 } as const;
 
-/** Gives the cancelled order's units back in one statement; a missing stock row or a failed statement is retried like any other restoration failure. */
+/** Gives the cancelled order's units back in one stock write; a missing stock row or a failed statement is retried like any other restoration failure. */
 async function restoreCancelledLines(lines: Parameters<typeof restoreStockBulk>[0], userId: Parameters<typeof restoreStockBulk>[1]["userId"]) {
   const restored = await restoreStockBulk(lines, { kind: "cancellation", userId });
   if (restored.success && restored.data === lines.length) return ok(null);

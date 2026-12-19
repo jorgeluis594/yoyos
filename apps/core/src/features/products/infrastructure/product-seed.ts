@@ -7,7 +7,8 @@ import type { OptionId, OptionValueId } from "@core/src/features/products/domain
 import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
-import { applyStockMovements, insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
+import { insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
+import { applyStockMovements } from "@core/src/features/products/stock-writer";
 import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { findMainWarehouseId, insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 

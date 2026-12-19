@@ -83,7 +83,7 @@ async function countStatements(run: () => Promise<unknown>): Promise<string[]> {
 }
 
 // Ceiling of the design: 40. The measured number is pinned so later changes cannot grow it silently.
-const measured = 39; // 38 plus the main warehouse lookup of the stock write
+const measured = 40; // 38, plus the main warehouse lookup of the stock write, plus the count edit split into lock-and-read, update and insert
 
 test("a variant edit with price, stock and status runs at most 40 statements under the product lock", async () => {
   await withTenantIsolation(companyId, async () => {

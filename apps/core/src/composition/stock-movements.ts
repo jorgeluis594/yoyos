@@ -6,7 +6,7 @@ import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistenc
 import { findOrderReferences, publishStockEvent } from "@core/src/features/orders/composition";
 import { findUserNames } from "@core/src/features/users/composition";
 import type { OrderId } from "@core/src/features/orders";
-import { applyStockMovements } from "@core/src/features/products/infrastructure/stock-movements";
+import { applyStockMovements } from "@core/src/features/products/stock-writer";
 import { insertAdjustment, lockAdjustedStock } from "@core/src/features/products/infrastructure/stock-adjustment-repository";
 import { readMovementPage } from "@core/src/features/products/infrastructure/stock-movement-read";
 import { searchVariantsWithStock } from "@core/src/features/products/infrastructure/stock-variant-search";

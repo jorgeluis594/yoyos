@@ -12,7 +12,7 @@ type StockOrder = Readonly<{ cancelled: boolean; stockDeducted: boolean; items: 
 export type RestoreCancelledOrderStockDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, RestorationError>>) => Promise<Result<T, RestorationError>>;
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<StockOrder | null, RestorationError>>;
-  /** All the lines in one statement: each adds its units back and records a `cancellation` movement of the order for the cancelling user. */
+  /** All the lines in one guarded bulk change, inside this transaction: each adds its units back and records a `cancellation` movement of the order for the cancelling user. */
   restoreStock: (lines: readonly Readonly<{ variantId: VariantId; quantity: number; orderId: OrderId }>[], userId: UserId) => Promise<Result<null, RestorationError>>;
   /** Runs inside this transaction after the increments; only a transaction-ending failure comes back, everything else is contained and reported in the outcome. */
   publishStockIncreased: (event: ProductStockIncreased) => Promise<Result<unknown, TransactionEndingError>>;

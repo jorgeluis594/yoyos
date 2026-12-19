@@ -45,3 +45,63 @@ export function causeColumns(cause: StockMovementCause): Readonly<{ kind: StockM
     case "initial_stock": return { kind: cause.kind, orderId: null, adjustmentId: null, userId: cause.userId };
   }
 }
+
+/** The stock of each variant as read under its row lock; a variant without a stock row is an absent key. */
+export type LockedQuantities = ReadonlyMap<VariantId, NonNegativeInteger>;
+/** A new count of one variant's stock row. */
+export type StockRowCount = Readonly<{ variantId: VariantId; quantity: NonNegativeInteger }>;
+/** A movement to record, with the stock its variant holds right after it. */
+export type PlannedMovement = Readonly<{ move: StockMove; resultingStock: NonNegativeInteger }>;
+/** What a stock write stores: the new counts (variantId order) and their movements (request order). */
+export type StockChange = Readonly<{ counts: readonly StockRowCount[]; movements: readonly PlannedMovement[] }>;
+export type PlannedStockMoves = Readonly<{ kind: "planned"; change: StockChange }> | Readonly<{ kind: "short"; variantIds: readonly VariantId[] }>;
+
+const byVariantId = (a: Readonly<{ variantId: VariantId }>, b: Readonly<{ variantId: VariantId }>) => a.variantId < b.variantId ? -1 : a.variantId > b.variantId ? 1 : 0;
+
+/**
+ * Plans every move or none against the locked stock. A variant is short when it has no stock row or its stock would go below zero
+ * at any move; then nothing is planned. The moves of one variant apply in request order, and each movement carries the stock it leaves.
+ */
+export function planStockMoves(moves: readonly StockMove[], current: LockedQuantities): PlannedStockMoves {
+  const running = new Map<VariantId, number>();
+  const short = new Set<VariantId>();
+  const movements: PlannedMovement[] = [];
+  for (const move of moves) {
+    const before = running.get(move.variantId) ?? current.get(move.variantId);
+    if (before === undefined) { short.add(move.variantId); continue; }
+    const after = before + move.quantity;
+    running.set(move.variantId, after);
+    if (after < 0) short.add(move.variantId);
+    movements.push({ move, resultingStock: after as NonNegativeInteger });
+  }
+  if (short.size > 0) return { kind: "short", variantIds: [...short].sort() };
+  const counts = [...running].map(([variantId, quantity]): StockRowCount => ({ variantId, quantity: quantity as NonNegativeInteger })).sort(byVariantId);
+  return { kind: "planned", change: { counts, movements } };
+}
+
+/**
+ * Replaces counts: each count that differs from the locked stock becomes a `count_edit` movement of `new − current`; equal counts record and write nothing.
+ * `found` is how many counts have a stock row; the counts without one are left out.
+ */
+export function planCountEdits(counts: readonly Readonly<{ variantId: VariantId; stock: number }>[], current: LockedQuantities, actor: UserId): Readonly<{ found: number; change: StockChange }> {
+  const found = counts.filter((count) => current.has(count.variantId));
+  const changed = found.filter((count) => count.stock !== current.get(count.variantId));
+  return {
+    found: found.length,
+    change: {
+      counts: changed.map((count): StockRowCount => ({ variantId: count.variantId, quantity: count.stock as NonNegativeInteger })).sort(byVariantId),
+      movements: changed.map((count): PlannedMovement => ({
+        move: { variantId: count.variantId, quantity: (count.stock - current.get(count.variantId)!) as NonZeroInteger, cause: { kind: "count_edit", userId: actor } },
+        resultingStock: count.stock as NonNegativeInteger,
+      })),
+    },
+  };
+}
+
+/** The `initial_stock` movements of new stock rows: one per row above zero, none for a row created with 0. */
+export function initialStockMovements(rows: readonly Readonly<{ variantId: VariantId; quantity: number }>[], actor: UserId | null): readonly PlannedMovement[] {
+  return rows.filter((row) => row.quantity > 0).map((row) => ({
+    move: { variantId: row.variantId, quantity: row.quantity as NonZeroInteger, cause: { kind: "initial_stock", userId: actor } },
+    resultingStock: row.quantity as NonNegativeInteger,
+  }));
+}

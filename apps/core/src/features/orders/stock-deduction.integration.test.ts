@@ -15,7 +15,8 @@ import { listOverdueOrderIds, listWaitingOrderIds } from "@core/src/features/ord
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { resetCompanyStock } from "@core/tests/support/admin-sql";
-import { applyStockMovements, setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
+import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
+import { applyStockMovements, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import type { NonZeroInteger, StockAdjustmentId } from "@core/src/features/products/domain/stock-movement";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
@@ -720,7 +721,7 @@ test("after sales, cancellations, edits, count edits and adjustments every varia
   await s.edit(b, 1);
   await s.restock(0, 4);
   await s.cancelAndRestore(a);
-  await s.run(() => setStockCounts([{ variantId: s.variants[1]!, stock: 9 }], s.context.userId));
+  await s.run(() => withinTransaction(async () => setVariantStock({ counts: [{ variantId: s.variants[1]!, stock: 9 }] }, { companyId: s.context.companyId, userId: s.context.userId }, setVariantStockDependencies)));
   await s.run(async () => {
     const adjustmentId = randomUUID() as StockAdjustmentId;
     await prisma.stockAdjustment.create({ data: { id: adjustmentId, userId: s.context.userId, note: null, createdAt: new Date() } });

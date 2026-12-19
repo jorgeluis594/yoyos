@@ -9,7 +9,7 @@ import { findOrderedVariantIds } from "@core/src/features/products/infrastructur
 import { createProduct, type CreateDependencies, type CreateError, type CreateInput } from "@core/src/features/products/application/create";
 import { getProduct, type GetDependencies } from "@core/src/features/products/application/get";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
-import { setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import { saveProduct, type SaveProductDependencies, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { listProducts, type ListInput } from "@core/src/features/products/application/list";
 import { findImages, listImages, publishProductPhotosAdded } from "@core/src/features/products/composition";
@@ -86,7 +86,7 @@ export function productSaveDependencies(companyId: string, productId: string, st
   return {
     transaction: (id, work) => productTransaction(id, work, { productId }),
     lockProduct, hasOtherOfferedProduct, findOrderedVariantIds, findSkuOwners, findForeignOptionIds, findImages, applyStructureChange, findCategoriesForAssignment, insertCategories, replaceProductCategories,
-    setVariantStock: (input, access) => setVariantStock(input, access, { setStockCounts }),
+    setVariantStock: (input, access) => setVariantStock(input, access, setVariantStockDependencies),
     reload: (id) => getProduct(id, productGetDependencies),
     newId: randomUUID, clock: () => new Date(), publishProductPhotosAdded,
     observe: {

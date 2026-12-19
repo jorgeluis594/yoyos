@@ -7,7 +7,7 @@ import { findOrderedVariantIds } from "@core/src/features/products/infrastructur
 import { changeVariantStatus, type ChangeVariantStatusInput } from "@core/src/features/products/application/change-variant-status";
 import { deleteVariant, type DeleteVariantInput } from "@core/src/features/products/application/delete-variant";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
-import { setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import { updateVariant, type UpdateVariantInput } from "@core/src/features/products/application/update-variant";
 import type { VariantActionDependencies, VariantActionName } from "@core/src/features/products/application/variant-action";
 import { findSkuOwners, productRepository } from "@core/src/features/products/infrastructure/repository";
@@ -78,7 +78,7 @@ export const productVariantActions = {
     return updateVariant(input, access(userId), {
       ...base(ids, "update", started, (done, companyId, durationMs) => log.info({ event: "product_variant_updated", companyId, ...ids, fields: done.fields, durationMs }, "product_variant_updated")),
       findSkuOwners,
-      setVariantStock: (stock) => setVariantStock(stock, access(userId), { setStockCounts }),
+      setVariantStock: (stock) => setVariantStock(stock, access(userId), setVariantStockDependencies),
       updateVariantFields: (variantId, changes) => updateVariantFields(variantId, changes, context(ids, "update", started)),
       replaceVolumePrices: (replace) => replaceVariantVolumePrices(ids.productId, replace, context(ids, "update", started)),
     }).then(withDetail);
