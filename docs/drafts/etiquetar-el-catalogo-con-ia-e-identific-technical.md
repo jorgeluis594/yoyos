@@ -1,6 +1,6 @@
 # Catalog tags and screenshot identification: technical design
 
-**Status:** design closed, pending implementation. The only question was decided by the architecture review gate (section 17), to be confirmed by the founder in the pull request. Based on [etiquetar-el-catalogo-con-ia-e-identific.md](etiquetar-el-catalogo-con-ia-e-identific.md). Base: branch `etiquetar-el-catalogo-con-ia-e-identific` at `6a03b0c3`.
+**Status:** design closed, pending implementation. The design gate approved it in round 2. Its only question was decided by the architecture review gate (section 17) and is to be confirmed by the founder in the pull request. Based on [etiquetar-el-catalogo-con-ia-e-identific.md](etiquetar-el-catalogo-con-ia-e-identific.md). Base: branch `etiquetar-el-catalogo-con-ia-e-identific` at `6a03b0c3`.
 
 ## 1. Technical goal
 
@@ -170,7 +170,7 @@ export async function findTagVocabulary(access: Readonly<{ companyId: CompanyId 
 ### 5.4 Reader text path (changed, orders)
 
 - `runReading` loads `deps.findTagVocabulary()` in parallel with the intent stage when the message is a text or a readable caption, unless the caller already read it (`started.vocabulary`, which `applyPhoto` passes after reading it once for the cascade). The vocabulary goes into `ReadingInput.tagVocabulary` (absent when empty).
-- The reading trace records why each text candidate came. `StageInputSummary` gains `candidateReasons: readonly { productId; nameScore: number | null; tagIds: readonly string[] }[]`. It is filled on the resolution stage record from `MentionMatches.reasons`, and is empty on other stages and for candidates that came from the photo, the items or the pendings. The extraction's stored output keeps the tag ids of each request. Both live in `MessageTrace.stages` (JSON, strict schema in `orders/domain/reader/trace.ts`), so there is no migration, and `trace:read` prints them. Tag ids are stored, never labels or buyer words. Reason: a wrong text pick can be traced to a bad tag or a bad weight, and the 0.5 weight can be tuned.
+- The reading trace records why each text candidate came. `StageInputSummary` gains `candidateReasons: readonly { productId; nameScore: number | null; tagIds: readonly string[] }[]`. It is filled on the resolution stage record from `MentionMatches.reasons`, and is empty on other stages and for candidates that came from the photo, the items or the pendings. The extraction's stored output keeps the tag ids of each request. Both live in `MessageTrace.stages` (JSON, strict schema in `orders/domain/reader/trace.ts`), so there is no migration, and `trace:read` prints them. The schema defaults `candidateReasons` to `[]` (and the extraction tag ids to `[]`). Traces stored before T2 therefore still parse, instead of failing as `INVALID_STORED_DATA`. Tag ids are stored, never labels or buyer words. Reason: a wrong text pick can be traced to a bad tag or a bad weight, and the 0.5 weight can be tuned.
 - `ExtractedRequest` gains `tags: readonly TaxonomyId[]`. The extraction parser maps `T` refs to ids and drops unknown refs (counted in `reader_tags_dropped`).
 - `ProductMention` gains `tagIds`. `searchMentions` passes `{ words, tagIds }`. Values-only and fixed mentions are unchanged.
 - Resolution receives candidates with `tags`. Checks, certainty and decision are unchanged: a product found by tags is applied by the same signals as a name match.
@@ -213,6 +213,8 @@ Flow after the unchanged QR step and gates:
 6. `chooseProduct`, then `acceptScreenshotChoice` (pure, §6) gives `found`, `between` or `not_found(no_visual_match | low_confidence)`. `ScreenshotReading.choice` keeps the model's answer as it came: a product under 0.8 keeps its id and confidence, so the case and the report can show what a lower threshold would have applied.
 7. Every return after the locate call carries the `ScreenshotReading`.
 
+T3 keeps the fields the current `ImageIdentification` variants carry: on `found` visual, `candidates`, `usage`, `topDistance`, `chosenDistance` and `chosenPhotoPosition`; on `not_found` and `not_product`, the optional distances and `usage`. They are computed from the crop's image candidates and the summed calls. `reading` is added next to them. Orders code and test fixtures built on the current fields keep compiling and passing, so T3 and T4 do not conflict on them. T4 reads `reading` only for the new behavior (`between`, the hand-off, cost and `photoCase`).
+
 Post-photo cut, conditional removal: the locator's box replaces the band cut only if every fixture of the image eval with scenario `repost` (ten today, from `chompa-tejida-repost` to `polo-rayas-repost`) that matches its product at 0.8 or more on the base branch still does. If any of them regresses, T3 keeps `post-photo.ts`: the cascade cuts the band first and locates on the cut photo, and the draft records it.
 
 ```ts
@@ -248,7 +250,7 @@ Both run under the order lock already held. They touch no stock or totals.
 
 ### 5.9 `reportScreenshotCases` (new, orders) and `deleteExpiredScreenshotCases` (new, orders)
 
-- Report: input `{ since, until, companyId | null }` (until exclusive, at most 366 days). `screenshot_case_counts` returns rows `(decision, verdict, resolved: boolean, cases, costUsdSum, durationMsSum)`. `summarizeScreenshotCases` (pure) maps them to: screenshots read; sure picks with kept, corrected and unlabelled; doubts with resolved; hand-offs (none, several); not product; picks under the threshold (`none` cases whose model choice was a product), by confidence band of 0.05 from 0.5 to 0.8; mean cost and mean time. Errors: `INVALID_PERIOD`, `PERSISTENCE_UNAVAILABLE`, `REPORT_TIMEOUT`.
+- Report: input `{ since, until, companyId | null }` (until exclusive, at most 366 days). `screenshot_case_counts` returns rows `(decision, verdict, resolved: boolean, cases, costUsdSum, durationMsSum)`. `summarizeScreenshotCases` (pure) maps them to: screenshots read; sure picks with kept, corrected and unlabelled; doubts with resolved; hand-offs (none, several); not product; picks under the threshold (`none` cases whose model choice was a product), by confidence band of 0.05 from 0.5 to 0.8, plus one band «under 0.5» that holds every pick below 0.5. A model `between` or `none` is not a pick and goes in no band; mean cost and mean time. Errors: `INVALID_PERIOD`, `PERSISTENCE_UNAVAILABLE`, `REPORT_TIMEOUT`.
 - Retention: the same structure as `delete-expired-message-traces`, with `companies_with_expired_screenshot_cases(cutoff)`.
 
 ## 6. Domain and typing
@@ -531,6 +533,7 @@ Orders:
 - `test("the case decision of each identification result")`
 - `test("stores the name score and matched tags of each text candidate on the resolution stage record of the trace")`
 - `test("keeps the extraction tag ids of each request in the stored stage output")`
+- `test("parses a trace stored without candidate reasons or extraction tag ids as empty lists")`
 - `test("counts the picks under the threshold by confidence band")`
 - `test("reads the store vocabulary once for a captioned photo and shares it with the staged reading")`
 
@@ -681,7 +684,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 - The vocabulary loaded in `runReading`, unless `started.vocabulary` is given.
 - `extraction-v2` and `extraction_confirm-v2` with `tags` per request: parser, renderer and pinned model-text files.
 - `ProductMention.tagIds` passed to the search, and `resolution-v2` rendering candidate tags; v2 as the default versions.
-- The trace: `candidateReasons` on the resolution stage record from `MentionMatches.reasons`, and the extraction tag ids in the stored output.
+- The trace: `candidateReasons` on the resolution stage record from `MentionMatches.reasons`, and the extraction tag ids in the stored output. Both default to `[]` in the schema, so traces stored before this task still parse.
 - The eval fixture catalog's tags from a committed fixture file, the synonym cases, and the `mentionCandidateRecall` metric.
 
 **Out of scope:** photos (T3, T4); tagging (T1).
@@ -709,7 +712,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 - Env `PRODUCT_LOCATOR_PROVIDER`, `_MODEL`, `PRODUCT_MATCH_FINAL_CANDIDATES`.
 - Image eval fixtures with several products.
 
-**Out of scope:** what orders does with the result (T4); storing cases (T5).
+**Out of scope:** what orders does with the result (T4); storing cases (T5). T3 keeps every current field of `ImageIdentification` filled (§5.5), so the orders fixtures T4 changes do not conflict with it.
 **Acceptance criteria:**
 1. Five dresses, the seller holding a red one, caption «quiero el rojo» (fake locator and chooser): `found` with the red dress, and a reading whose candidates name their sources.
 2. A `between` answer on two similar red dresses gives `between` with both ids.
@@ -770,7 +773,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 **Acceptance criteria:**
 1. A screenshot adds «Modelo 015». The seller undoes the message, then adds «Modelo 022» in the review. The case reads corrected with right product «Modelo 022», and `cases:report` counts one corrected sure pick.
 2. A doubt case whose pending a later «el 015» completes counts as resolved with «Modelo 015».
-3. A pick at 0.75 is stored with its product and confidence and counted in the 0.75–0.8 band.
+3. A pick at 0.75 is stored with its product and confidence and counted in the 0.75–0.8 band. A pick at 0.3 is counted in the «under 0.5» band.
 4. A case 91 days old is deleted by the job; one 89 days old stays.
 5. `cases:report --company <uuid>` prints only counts for that company, and without `--company` for all. A wrong token prints nothing.
 6. A failing case insert leaves the message applied and logs `screenshot_case_save_failed`.
@@ -799,7 +802,7 @@ These are to be confirmed by the founder in the final pull request.
 
 | Question | Answer | Who decided | Reason | Discarded |
 | --- | --- | --- | --- | --- |
-| When a screenshot ends in a doubt between 2 to 4 products, is its caption («quiero el rojo en M x2») read for the variant and quantity of the pending? | No. The pending holds the products only, quantity 1. A later answer gives the variant as with any «Producto no claro». | Architecture gate reviewer (r1) | It reuses the existing product-doubt pending with no new reader path. It follows the conservative launch (founder decision 9) and the keep-scope-simple rule. The case report shows how often doubts carry a caption, which is the trigger to revisit. | Reading the caption against the candidates: about US$0.001 and 3 s more per doubtful screenshot, plus a new pending path in the reader. |
+| When a screenshot ends in a doubt between 2 to 4 products, is its caption («quiero el rojo en M x2») read for the variant and quantity of the pending? | No. The pending holds the products only, quantity 1. A later answer gives the variant as with any «Producto no claro». | Architecture gate reviewer (r1); confirmed when the gate approved the design in round 2 | It reuses the existing product-doubt pending with no new reader path. It follows the conservative launch (founder decision 9) and the keep-scope-simple rule. The case report shows how often doubts carry a caption, which is the trigger to revisit. | Reading the caption against the candidates: about US$0.001 and 3 s more per doubtful screenshot, plus a new pending path in the reader. |
 
 Decided unless objected:
 - Excluded taxonomy verticals: vehicles and parts, business and industrial, software, gift cards, bundles, religious and ceremonial, mature.
