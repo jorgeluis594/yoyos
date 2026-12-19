@@ -11,7 +11,7 @@ import { persistenceFailureResult, transactionEndingOrThrow } from "@core/src/sh
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { Result } from "@shared/result";
 import type { UserId } from "@shared/identity";
-import type { OrderId } from "@core/src/features/orders";
+import type { OrderId } from "@core/src/features/orders/domain/order";
 import { applyStockMovements } from "@core/src/features/products/infrastructure/stock-movements";
 import type { NonZeroInteger, StockMove } from "@core/src/features/products/domain/stock-movement";
 import { loadAttributesOfProducts, loadAttributesOfVariants, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
