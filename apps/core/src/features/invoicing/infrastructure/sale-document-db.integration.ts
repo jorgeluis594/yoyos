@@ -11,7 +11,7 @@ const companies: Company[] = [];
 
 const storePickup = { method: "store", recipient: { name: "Luis Soto", phone: "+51999111222", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },
   pickupPoint: { name: "Tienda principal", address: "Av. Lima 1", instructions: null } };
-export const contextOf = (company: Company) => ({ get: () => ({ company: { id: company.id, country: company.country }, user: { id: company.sellerId } }) });
+export const contextOf = (company: Company) => ({ get: () => ({ company: { id: company.id, name: "TaxSubmissions test", country: company.country }, user: { id: company.sellerId } }) });
 export const asSeller = <T>(company: Company, run: () => Promise<T>) => withTenantIsolation(company.id, run);
 
 /** A fiscal profile already set up at the provider, with the sentinel as its company token: what a company that completed the onboarding has. */

@@ -278,7 +278,7 @@ describe("IssueSaleDocumentDialog", () => {
     await mount(api);
     await click(issueButton());
     expect(text()).toContain("No sabemos si se creó la boleta. Verificando…");
-    await act(async () => { release(ok({ kind: "none", blocking: null } as never)); });
+    await act(async () => { release(ok({ kind: "open", profileComplete: true, salesNote: null, blocking: null } as never)); });
     expect(text()).not.toContain("Verificando…");
     expect(issueButton()).toBeDefined();
   });
