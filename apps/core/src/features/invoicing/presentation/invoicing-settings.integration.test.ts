@@ -37,7 +37,7 @@ beforeAll(async () => {
 // The tests build on each other: the provider keeps the companies the earlier saves created.
 beforeEach(() => { fake.requests.length = 0; fake.script.onboarding = () => null; fake.script.accountToken = accountToken; });
 afterAll(async () => {
-  await admin.query(`DELETE FROM "ReceiptSeries" WHERE "companyId" IN ($1, $2, $3, $4)`, [companyA, companyB, companyCo, companyD]);
+  await admin.query(`DELETE FROM "DocumentSeries" WHERE "companyId" IN ($1, $2, $3, $4)`, [companyA, companyB, companyCo, companyD]);
   await admin.query(`DELETE FROM "FiscalProfile" WHERE "companyId" IN ($1, $2, $3, $4)`, [companyA, companyB, companyCo, companyD]);
   await admin.query(`DELETE FROM "Company" WHERE id IN ($1, $2, $3, $4)`, [companyA, companyB, companyCo, companyD]);
   await admin.end();

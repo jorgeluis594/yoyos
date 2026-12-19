@@ -1,9 +1,9 @@
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
-import { documentIdOf, type ReceiptNumber, type Series } from "@core/src/features/invoicing/domain/receipt";
+import { documentIdOf, type DocumentNumber, type Series } from "@core/src/features/invoicing/domain/sale-document";
 
-/** The stored legal document: only `checkSignedXml` makes one, so a stored XML is always the receipt's own. */
+/** The stored legal document: only `checkSignedXml` makes one, so a stored XML is always the submission's own. */
 export type SignedXml = string & { readonly __brand: "SignedXml" };
 export type XmlInvalid = Readonly<{ code: "XML_INVALID"; message: string }>;
 
@@ -16,8 +16,8 @@ const invalid = (message: string): Result<never, XmlInvalid> => err({ code: "XML
 /** What the reader found in the body: the text, its size in bytes and the document id (`cbc:ID`). */
 export type SignedXmlFacts = Readonly<{ xml: string; byteSize: number; documentId: string }>;
 
-/** Proves the body is the XML of the receipt that asked for it: non-empty, within the limit and carrying `SERIE-NÚMERO`. */
-export function checkSignedXml(facts: SignedXmlFacts, expected: Readonly<{ series: Series; number: ReceiptNumber }>): Result<SignedXml, XmlInvalid> {
+/** Proves the body is the XML of the submission that asked for it: non-empty, within the limit and carrying `SERIE-NÚMERO`. */
+export function checkSignedXml(facts: SignedXmlFacts, expected: Readonly<{ series: Series; number: DocumentNumber }>): Result<SignedXml, XmlInvalid> {
   if (facts.byteSize < 1 || facts.xml.trim() === "") return invalid("The XML is empty");
   if (facts.byteSize > maxSignedXmlBytes) return invalid("The XML is larger than the limit");
   if (normalize(facts.documentId) !== normalize(documentIdOf(expected.series, expected.number))) return invalid("The XML is another document's");

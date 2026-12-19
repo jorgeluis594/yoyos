@@ -1,6 +1,7 @@
 import { z } from "zod";
-import type { ProviderRecord, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
-import { documentIdOf } from "@core/src/features/invoicing/domain/receipt";
+import type { ProviderRecord } from "@core/src/features/invoicing/domain/tax-submission";
+import type { DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
+import { documentIdOf } from "@core/src/features/invoicing/domain/sale-document";
 
 /** What came back from the network, before any interpretation. The gateway builds it and never throws. */
 export type FactproTransport =
@@ -69,14 +70,14 @@ export function parseFactproAnswer(body: string): ParsedAnswer {
 const normalizeId = (value: string) => value.trim().toUpperCase();
 
 /** A1: the full «SERIE-NÚMERO» id, trimmed and upper-cased; never the integer alone. */
-export function isExpectedDocument(numero: string, series: Series, number: ReceiptNumber): boolean {
+export function isExpectedDocument(numero: string, series: Series, number: DocumentNumber): boolean {
   return normalizeId(numero) === normalizeId(documentIdOf(series, number));
 }
 
 export const authRefused = (status: number) => status === 401 || status === 403;
 export const transient = (status: number) => status === 429 || status >= 500;
 
-type Expected = Readonly<{ series: Series; number: ReceiptNumber }>;
+type Expected = Readonly<{ series: Series; number: DocumentNumber }>;
 export const duplicatePattern = /duplicad|ya existe|already exist|duplicate/i;
 const missing = "(no\\s+(se\\s+)?(encontr|existe|hall|registrad)|not\\s+found)";
 /** A «not found» about the document itself: «El RUC del cliente no existe» or «Token not found» must not read as one. */

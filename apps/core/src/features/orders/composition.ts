@@ -38,7 +38,7 @@ import { editOrder, type CustomerEditEvent, type EditOrderDependencies, type Edi
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import { resolveShippingCost as resolveRatedShippingCost } from "@core/src/features/orders/application/resolve-delivery-selection";
-import { type OrderAggregate, type ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
+import { type OrderAggregate, type TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
 import { rejectPendingCatalogOrder } from "@core/src/features/orders/application/reject-pending-catalog-order";
 import { buildCheckoutUrl, type CheckoutUrlError } from "@core/src/features/orders/application/checkout-url";
 import { readCatalogSettings } from "@core/src/features/catalog/infrastructure/catalog-settings-repository";
@@ -73,7 +73,7 @@ import { readVerdictReportTimeoutMs } from "@core/src/features/orders/infrastruc
 import { deleteExpiredMessageTraces as deleteCompanyExpiredMessageTraces, findTraceQuotes, saveMessageTrace, listCompaniesWithExpiredMessageTraces, readAuditedMessageTraces, type TraceReadAudit } from "@core/src/features/orders/infrastructure/message-trace-repository";
 import { deleteExpiredCatalogOrders, type DeleteExpiredCatalogOrdersDependencies, type DeleteExpiredCatalogOrdersInput } from "@core/src/features/orders/application/delete-expired-catalog-orders";
 import type { AggregatePage } from "@core/src/features/orders/application/list-order-aggregates";
-import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForReceipt as findReceiptOrder, lockOrderReceiptLock as lockReceiptLock, setReceiptLock as saveReceiptLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
+import { allocateOrderNumber, findOrderNumbers, findChatOrderTargetForUpdate, findChatOrderTarget, findChatOrdersOpenedSince, saveItemChanges as saveOrderItemChanges, saveOrderCustomer, saveOrderBilling, recordProcessedMessage, savePendingOrder, saveDelivery, savePayment, updatePayment, saveCompletion, saveStockDeduction, saveFulfillment, saveDispatchSchedule, saveCancellation, findOrderAggregate as findAnyOrderAggregate, findOrderAggregates, countOrderAggregates as countOrderAggregateRows, findOrderAggregatesByIds, findOrderForUpdate as findAnyOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findOrderForSaleDocument as findSaleDocumentOrder, lockOrderTaxSubmissionLock as lockTaxSubmissionLock, setTaxSubmissionLock as saveTaxSubmissionLock, findOrders, orderExists, readCatalogOrderConfirmation as readConfirmation, listCompaniesWithExpiredCatalogOrders, deleteExpiredCatalogOrders as deleteCompanyExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { findSellableVariants, findSellableVariantStock, findProductIdsOfVariants, findProductNoticeNames, lockVariantStock, deductStockBulk, restoreStockBulk, findVariantStock, searchSaleCatalog, findVariantPricing } from "@core/src/features/products";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
 import { moveContactToCustomer } from "@core/src/features/contacts/composition";
@@ -917,9 +917,9 @@ async function lineCatalog(order: Pick<OrderAggregate, "id" | "items" | "cancell
 
 export const orders = {
   // Capabilities of invoicing (section 5.9): they run inside the company's tenant context and use its active transaction when there is one.
-  findOrderForReceipt: (orderId: OrderId) => findReceiptOrder(orderId, getCompanyId() as CompanyId),
-  lockOrderReceiptLock: (orderId: OrderId, options: Readonly<{ skipLocked: boolean }>) => lockReceiptLock(orderId, getCompanyId() as CompanyId, options),
-  setReceiptLock: (orderId: OrderId, lock: ReceiptLock | null) => saveReceiptLock(orderId, getCompanyId() as CompanyId, lock),
+  findOrderForSaleDocument: (orderId: OrderId) => findSaleDocumentOrder(orderId, getCompanyId() as CompanyId),
+  lockOrderTaxSubmissionLock: (orderId: OrderId, options: Readonly<{ skipLocked: boolean }>) => lockTaxSubmissionLock(orderId, getCompanyId() as CompanyId, options),
+  setTaxSubmissionLock: (orderId: OrderId, lock: TaxSubmissionLock | null) => saveTaxSubmissionLock(orderId, getCompanyId() as CompanyId, lock),
   // Notice capabilities for notifications. They run inside the company's tenant context.
   claimChatMessageNotice: (messageId: ChatMessageId) => claimNotice(messageId),
   describeChatMessageNotice: (claim: ClaimedNotice, locale: NoticeLocale) => describeNotice(claim, locale, {

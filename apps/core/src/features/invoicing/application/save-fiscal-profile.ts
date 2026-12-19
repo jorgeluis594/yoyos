@@ -2,8 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { FieldIssue, FiscalProfileView, InvalidFiscalProfile, ValidFiscalProfile, FiscalProfileInput, TokenSealUnavailable } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { checkNextNumber } from "@core/src/features/invoicing/domain/fiscal-profile";
-import { receiptKinds, type Series } from "@core/src/features/invoicing/domain/receipt";
-import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
+import { taxDocumentKinds, type Series } from "@core/src/features/invoicing/domain/sale-document";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/invoicing-country-rules";
 import { isSetupComplete, type ProviderOnboarding, type ProviderSetup, type SetupStep } from "@core/src/features/invoicing/application/provider-onboarding";
 import { invoicingUnavailable, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 
@@ -48,12 +48,12 @@ export async function saveFiscalProfile(access: SellerAccess, input: SaveFiscalP
     const locked = await deps.lockFiscalProfile(access.companyId);
     if (!locked.success) return locked;
     const refused: FieldIssue[] = [];
-    for (const receiptKind of receiptKinds) {
-      const { series, nextNumber } = valid.series[receiptKind];
+    for (const kind of taxDocumentKinds) {
+      const { series, nextNumber } = valid.series[kind];
       const lastUsed = await deps.findLastUsedNumber(series);
       if (!lastUsed.success) return lastUsed;
       const checked = checkNextNumber(nextNumber, lastUsed.data);
-      if (!checked.success) refused.push({ field: `series.${receiptKind}.nextNumber`, rule: "not_above_last_used", lastUsed: checked.error.lastUsed });
+      if (!checked.success) refused.push({ field: `series.${kind}.nextNumber`, rule: "not_above_last_used", lastUsed: checked.error.lastUsed });
     }
     if (refused.length > 0) return err({ code: "INVALID_FISCAL_PROFILE", message: "Invalid fiscal profile", issues: refused });
     return deps.saveFiscalProfile(valid, { userId: access.userId, at: deps.now() });
@@ -97,12 +97,12 @@ async function connect(access: SellerAccess, valid: ValidFiscalProfile, deps: Sa
     const recorded = await record({ kind: "establishment" });
     if (!recorded.success) return recorded;
   }
-  for (const receiptKind of receiptKinds) {
-    if (setup.seriesCreated[receiptKind]) continue;
-    const { series, nextNumber } = valid.series[receiptKind];
-    const created = await deps.onboarding.createSeries(token, issuer, { receiptKind, series, nextNumber });
+  for (const kind of taxDocumentKinds) {
+    if (setup.seriesCreated[kind]) continue;
+    const { series, nextNumber } = valid.series[kind];
+    const created = await deps.onboarding.createSeries(token, issuer, { kind, series, nextNumber });
     if (!created.success) return setupFailed(created.error.reason);
-    const recorded = await record({ kind: "series", receiptKind, series });
+    const recorded = await record({ kind: "series", documentKind: kind, series });
     if (!recorded.success) return recorded;
   }
   return ok(null);

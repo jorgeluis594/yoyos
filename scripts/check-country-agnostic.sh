@@ -10,7 +10,7 @@ cd "$(git rev-parse --show-toplevel)/apps/core/src/features"
 features=(invoicing)
 allowlist=(
   # The in-memory stand-in for the country rules: a company in "PE" selects it, the way composition does.
-  invoicing/application/receipt-test-support.ts
+  invoicing/application/sale-document-test-support.ts
 )
 # Case-insensitive: igv, dni or sunat in lowercase are as country-specific as their capitals.
 terms='\b(peru|perú|PEN|SUNAT|Factpro|IGV|RUC|DNI|boleta|factura|ubigeo|Lima)\b|["'"'"']PE["'"'"']'

@@ -2,12 +2,12 @@ import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { type FiscalProfileInput, type SealedToken, type ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
-import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
-import { fakeRules } from "@core/src/features/invoicing/application/receipt-test-support";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/invoicing-country-rules";
+import { fakeRules } from "@core/src/features/invoicing/application/sale-document-test-support";
 import { getFiscalProfile } from "@core/src/features/invoicing/application/get-fiscal-profile";
 import { saveFiscalProfile, type SaveFiscalProfileDeps, type SaveFiscalProfileInput } from "@core/src/features/invoicing/application/save-fiscal-profile";
 import type { OnboardingFailure, ProviderOnboarding, ProviderSetup, SetupStep } from "@core/src/features/invoicing/application/provider-onboarding";
-import type { ReceiptKind } from "@core/src/features/invoicing/domain/receipt";
+import type { TaxDocumentKind } from "@core/src/features/invoicing/domain/sale-document";
 
 /** A stand-in for a country's rules: it refuses a tax id shorter than 5 characters and otherwise only reshapes the typed texts. */
 const parseFiscalProfile: InvoicingCountryRules["parseFiscalProfile"] = (value) => {
@@ -38,7 +38,7 @@ function setup(initial: { saved?: ValidFiscalProfile; setup?: Partial<ProviderSe
     createCompany: async () => attempt("company", sealedOf("company-token")),
     updateCompany: async () => attempt("data", null),
     createEstablishment: async () => attempt("establishment", null),
-    createSeries: async (_token, _issuer, entry) => attempt(`series:${entry.receiptKind}:${entry.series}`, null),
+    createSeries: async (_token, _issuer, entry) => attempt(`series:${entry.kind}:${entry.series}`, null),
   };
   const deps: SaveFiscalProfileDeps = {
     countryOf: (country) => country === "PE" ? { parseFiscalProfile } : null,
@@ -47,7 +47,7 @@ function setup(initial: { saved?: ValidFiscalProfile; setup?: Partial<ProviderSe
     findLastUsedNumber: async (series) => ok(initial.lastUsed?.[series] ?? null),
     saveFiscalProfile: async (profile) => {
       const previous = store.profile;
-      for (const kind of ["consumer", "business"] as ReceiptKind[]) if (previous && previous.series[kind].series !== profile.series[kind].series) store.setup = { ...store.setup, seriesCreated: { ...store.setup.seriesCreated, [kind]: false } };
+      for (const kind of ["consumer", "business"] as TaxDocumentKind[]) if (previous && previous.series[kind].series !== profile.series[kind].series) store.setup = { ...store.setup, seriesCreated: { ...store.setup.seriesCreated, [kind]: false } };
       store.profile = profile; store.writes += 1;
       return ok(null);
     },
@@ -57,7 +57,7 @@ function setup(initial: { saved?: ValidFiscalProfile; setup?: Partial<ProviderSe
       if (step.kind === "company") store.setup = { ...store.setup, token: step.token };
       if (step.kind === "data") store.setup = { ...store.setup, dataSent: true };
       if (step.kind === "establishment") store.setup = { ...store.setup, establishmentCreated: true };
-      if (step.kind === "series") store.setup = { ...store.setup, seriesCreated: { ...store.setup.seriesCreated, [step.receiptKind]: true } };
+      if (step.kind === "series") store.setup = { ...store.setup, seriesCreated: { ...store.setup.seriesCreated, [step.documentKind]: true } };
       return ok(null);
     },
     onboarding,

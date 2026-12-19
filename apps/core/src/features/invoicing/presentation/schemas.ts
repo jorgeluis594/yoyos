@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { receiptKinds } from "@core/src/features/invoicing/domain/receipt";
+import { taxDocumentKinds } from "@core/src/features/invoicing/domain/sale-document";
 import type { FiscalProfileView } from "@core/src/features/invoicing/domain/fiscal-profile";
 
 const issuerRequest = z.strictObject({ taxId: z.string(), legalName: z.string(), tradeName: z.string(), address: z.string(), districtCode: z.string(), establishmentCode: z.string() });
@@ -42,22 +42,22 @@ export const toSaveRequest = (values: FiscalProfileFormValues): SaveFiscalProfil
 
 // ---- Issuing: the order card, its preview and the issue request. Invoicing contracts are web-only: mobile never reads them. ----
 
-const receiptKindSchema = z.enum(receiptKinds);
-export const previewRequestSchema = z.strictObject({ intent: z.literal("preview"), receiptKind: receiptKindSchema });
+const taxDocumentKindSchema = z.enum(taxDocumentKinds);
+export const previewRequestSchema = z.strictObject({ intent: z.literal("preview"), kind: taxDocumentKindSchema });
 /** The buyer is the form's typed texts; the country's rules parse them under the order lock. */
 export const issueRequestSchema = z.strictObject({
-  intent: z.literal("issue"), receiptId: z.uuid(), receiptKind: receiptKindSchema, buyer: z.record(z.string(), z.string()), expectedDigest: z.string().min(1).max(200),
+  intent: z.literal("issue"), saleDocumentId: z.uuid(), kind: taxDocumentKindSchema, buyer: z.record(z.string(), z.string()), expectedDigest: z.string().min(1).max(200),
 });
 export type IssueRequest = z.infer<typeof issueRequestSchema>;
-/** The body of the order's receipt action: the preview the seller sees, then the issue that carries its digest back. */
-/** Comprobar ahora: the receipt to check; the order comes from the path. */
-export const receiptCheckSchema = z.strictObject({ receiptId: z.uuid() });
-export const receiptActionSchema = z.discriminatedUnion("intent", [previewRequestSchema, issueRequestSchema]);
+/** The body of the order's tax document action: the preview the seller sees, then the issue that carries its digest back. */
+/** Comprobar ahora: the tax document to check; the order comes from the path. */
+export const saleDocumentCheckSchema = z.strictObject({ saleDocumentId: z.uuid() });
+export const saleDocumentActionSchema = z.discriminatedUnion("intent", [previewRequestSchema, issueRequestSchema]);
 
 const amount = z.number();
 const lineSchema = z.strictObject({ description: z.string(), unit: z.enum(["product", "service"]), quantity: z.number(), unitPrice: amount, total: amount, base: amount, tax: amount });
 const totalsSchema = z.strictObject({ taxable: amount, tax: amount, total: amount });
-export const receiptPreviewSchema = z.strictObject({
-  receiptKind: receiptKindSchema, series: z.string(), issueDate: z.string(), lines: z.array(lineSchema), totals: totalsSchema, buyerRequiredAbove: amount, digest: z.string(),
+export const saleDocumentPreviewSchema = z.strictObject({
+  kind: taxDocumentKindSchema, series: z.string(), issueDate: z.string(), lines: z.array(lineSchema), totals: totalsSchema, buyerRequiredAbove: amount, digest: z.string(),
 });
-export type ReceiptPreviewJson = z.infer<typeof receiptPreviewSchema>;
+export type SaleDocumentPreviewJson = z.infer<typeof saleDocumentPreviewSchema>;

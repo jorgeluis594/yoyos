@@ -60,14 +60,14 @@ export const invoicingTextsPt = {
 } as const;
 
 /** The seller texts of the order's boleta or factura: the lock notes on the order's parts. `{{document}}` is «la boleta B001-124» or, when the card could not be read, «boleta o factura». */
-export const receiptLockTextsEs = {
+export const taxSubmissionLockTextsEs = {
   named: "la {{type}} {{number}}", generic: "boleta o factura", type: { consumer: "boleta", business: "factura" },
   cancelIssued: "Este pedido tiene {{document}}. Cancelarlo no la anula. Escríbenos si necesitas anularla.",
   saveConfirm: { title: "Este pedido ya tiene {{document}}", body: "Si guardas los cambios, {{document}} no cambia.", theType: "la {{type}}", theGeneric: "la boleta o factura",
     confirm: "Guardar de todos modos", back: "Volver" },
 } as const;
 
-export const receiptLockTextsPt = {
+export const taxSubmissionLockTextsPt = {
   named: "a {{type}} {{number}}", generic: "boleta ou fatura", type: { consumer: "boleta", business: "fatura" },
   cancelIssued: "Este pedido tem {{document}}. Cancelá-lo não a anula. Escreva-nos se precisar anulá-la.",
   saveConfirm: { title: "Este pedido já tem {{document}}", body: "Se você salvar as alterações, {{document}} não muda.", theType: "a {{type}}", theGeneric: "a boleta ou fatura",
@@ -75,7 +75,7 @@ export const receiptLockTextsPt = {
 } as const;
 
 /** The seller texts of the order's «Boleta o factura» card and its issue dialog. `{{type}}` is «boleta» or «factura». */
-export const orderReceiptTextsEs = {
+export const saleDocumentTextsEs = {
   title: "Boleta o factura", type: { consumer: "boleta", business: "factura" }, typeTitle: { consumer: "Boleta", business: "Factura" },
   noProfile: "Para emitir boletas y facturas, completa tus datos de facturación.", configure: "Configurar facturación",
   none: "Este pedido no tiene boleta ni factura.", issue: "Emitir boleta o factura",
@@ -117,7 +117,7 @@ export const orderReceiptTextsEs = {
   },
 } as const;
 
-export const orderReceiptTextsPt = {
+export const saleDocumentTextsPt = {
   title: "Boleta ou fatura", type: { consumer: "boleta", business: "fatura" }, typeTitle: { consumer: "Boleta", business: "Fatura" },
   noProfile: "Para emitir boletas e faturas, complete seus dados de faturamento.", configure: "Configurar faturamento",
   none: "Este pedido não tem boleta nem fatura.", issue: "Emitir boleta ou fatura",

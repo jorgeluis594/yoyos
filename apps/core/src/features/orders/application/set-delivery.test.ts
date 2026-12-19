@@ -153,32 +153,32 @@ test("rejects a missing reviewed price before resolving or writing", async () =>
 async function frozenHome(): Promise<OrderAggregate> {
   const assigned = await setOrderDelivery(input, context, dependencies(order()).deps);
   if (!assigned.success) throw new Error("Expected assigned delivery");
-  return { ...assigned.data.order, payments: [payment(13)], receiptLock: { receiptId: id(40), status: "issued" } };
+  return { ...assigned.data.order, payments: [payment(13)], taxSubmissionLock: { saleDocumentId: id(40), status: "issued" } };
 }
 const recipientChange = (name: string) => parseRatedDeliverySelection({ ...home, recipient: { ...delivery.recipient, name } });
 
-test("an order with a live receipt replaces its delivery with a new quote and keeps its receipt lock", async () => {
+test("an order with a live sale document replaces its delivery with a new quote and keeps its tax submission lock", async () => {
   const withReceipt = await frozenHome();
   const moved = parseRatedDeliverySelection({ ...home, destination: { districtCode: "150101", address: "Street", instructions: null } });
   if (!moved.success) throw new Error("Invalid fixture");
   const f = dependencies(withReceipt, 5);
   const result = await setOrderDelivery({ ...input, delivery: moved.data, expectedPrice: money(5) }, context, f.deps);
-  expect(result).toMatchObject({ success: true, data: { order: { receiptLock: { status: "issued" } } } });
+  expect(result).toMatchObject({ success: true, data: { order: { taxSubmissionLock: { status: "issued" } } } });
   expect(f.resolveRatedDelivery).toHaveBeenCalledTimes(1);
   expect(f.saveDelivery).toHaveBeenCalledTimes(1);
 });
 
-test("an order issued without a delivery can get one: the receipt does not freeze it", async () => {
-  const issuedWithoutDelivery = { ...order(), payments: [payment(10)], receiptLock: { receiptId: id(40), status: "issued" as const } };
+test("an order issued without a delivery can get one: the sale document does not freeze it", async () => {
+  const issuedWithoutDelivery = { ...order(), payments: [payment(10)], taxSubmissionLock: { saleDocumentId: id(40), status: "issued" as const } };
   const f = dependencies(issuedWithoutDelivery);
   const result = await setOrderDelivery(input, context, f.deps);
-  expect(result).toMatchObject({ success: true, data: { order: { receiptLock: { status: "issued" } } } });
+  expect(result).toMatchObject({ success: true, data: { order: { taxSubmissionLock: { status: "issued" } } } });
   if (!result.success) throw new Error("Expected the delivery");
   expect(result.data.order.delivery).not.toBeNull();
   expect(f.saveDelivery).toHaveBeenCalledTimes(1);
 });
 
-test("a recipient change on an order with a receipt is quoted again like any other save", async () => {
+test("a recipient change on an order with a sale document is quoted again like any other save", async () => {
   const current = await frozenHome();
   const selection = recipientChange("Rosa");
   if (!selection.success) throw new Error("Invalid fixture");
@@ -187,7 +187,7 @@ test("a recipient change on an order with a receipt is quoted again like any oth
   expect(f.resolveRatedDelivery).toHaveBeenCalledTimes(1);
 });
 
-test("a cancelled order with a receipt answers ORDER_CANCELLED", async () => {
+test("a cancelled order with a sale document answers ORDER_CANCELLED", async () => {
   const frozen = await frozenHome();
   const f = dependencies({ ...frozen, cancelled: true, cancelledAt: stockTime });
   const moved = parseRatedDeliverySelection({ ...home, destination: { districtCode: "150101", address: "Street", instructions: null } });

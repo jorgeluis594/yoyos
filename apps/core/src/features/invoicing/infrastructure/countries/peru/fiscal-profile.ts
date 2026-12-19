@@ -2,23 +2,23 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { parsePeruDistrictCode } from "@shared/peru-geography";
-import { parseReceiptNumber, type DistrictCode, type EstablishmentCode, type ReceiptKind } from "@core/src/features/invoicing/domain/receipt";
+import { parseDocumentNumber, type DistrictCode, type EstablishmentCode, type TaxDocumentKind } from "@core/src/features/invoicing/domain/sale-document";
 import type { FieldRule, InvalidFiscalProfile, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
 import { isTaxId } from "@core/src/features/invoicing/infrastructure/countries/peru/buyer";
-import { maxReceiptNumber, parseSeries } from "@core/src/features/invoicing/infrastructure/countries/peru/series";
+import { maxDocumentNumber, parseSeries } from "@core/src/features/invoicing/infrastructure/countries/peru/series";
 
 /** `message` carries the rule: the form shows the text of its field and rule. */
 const required = { error: "required" } as const;
 const text = (max: number) => z.string(required).trim().min(1, "required").max(max, "format");
-const series = (kind: ReceiptKind) => z.string(required).trim().toUpperCase().min(1, "required").transform((value, ctx) => {
+const series = (kind: TaxDocumentKind) => z.string(required).trim().toUpperCase().min(1, "required").transform((value, ctx) => {
   const parsed = parseSeries(kind, value);
   if (parsed.success) return parsed.data;
   ctx.addIssue({ code: "custom", message: "format" });
   return z.NEVER;
 });
 const nextNumber = z.string(required).trim().min(1, "required").regex(/^[0-9]{1,8}$/, "format").transform((value, ctx) => {
-  const parsed = parseReceiptNumber(Number(value));
-  if (parsed.success && parsed.data <= maxReceiptNumber) return parsed.data;
+  const parsed = parseDocumentNumber(Number(value));
+  if (parsed.success && parsed.data <= maxDocumentNumber) return parsed.data;
   ctx.addIssue({ code: "custom", message: "format" });
   return z.NEVER;
 });

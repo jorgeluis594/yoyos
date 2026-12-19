@@ -1,10 +1,10 @@
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
-import type { BuyerDocumentType, ReceiptBuyer, ReceiptKind, TaxId } from "@core/src/features/invoicing/domain/receipt";
-import type { BuyerError, BuyerIssue } from "@core/src/features/invoicing/domain/receipt-rules";
+import type { BuyerDocumentType, TaxBuyer, TaxDocumentKind, TaxId } from "@core/src/features/invoicing/domain/sale-document";
+import type { BuyerError, BuyerIssue } from "@core/src/features/invoicing/domain/invoicing-country-rules";
 
-/** A boleta (consumer receipt) above this total requires the buyer's document and name. */
+/** A boleta (consumer submission) above this total requires the buyer's document and name. */
 export const buyerRequiredAbove: Money = { amount: 700, currency: "PEN" };
 
 const taxIdPattern = /^[12]\d{10}$/;
@@ -21,12 +21,12 @@ const text = (value: unknown): string => typeof value === "string" ? value.trim(
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
 
 /** Boleta (consumer) input: `{ documentType, documentNumber, name }`. Factura (business) input: `{ taxId, legalName, address }`. */
-export function parseReceiptBuyer(kind: ReceiptKind, total: Money, input: unknown): Result<ReceiptBuyer, BuyerError> {
+export function parseTaxBuyer(kind: TaxDocumentKind, total: Money, input: unknown): Result<TaxBuyer, BuyerError> {
   const fields = isRecord(input) ? input : {};
   return kind === "business" ? parseBusiness(fields) : parsePerson(total, fields);
 }
 
-function parseBusiness(fields: Record<string, unknown>): Result<ReceiptBuyer, BuyerError> {
+function parseBusiness(fields: Record<string, unknown>): Result<TaxBuyer, BuyerError> {
   const taxId = text(fields.taxId);
   const legalName = text(fields.legalName);
   const address = text(fields.address);
@@ -40,7 +40,7 @@ function parseBusiness(fields: Record<string, unknown>): Result<ReceiptBuyer, Bu
   return ok({ kind: "business", taxId, legalName, address: address || null });
 }
 
-function parsePerson(total: Money, fields: Record<string, unknown>): Result<ReceiptBuyer, BuyerError> {
+function parsePerson(total: Money, fields: Record<string, unknown>): Result<TaxBuyer, BuyerError> {
   const number = text(fields.documentNumber);
   const name = text(fields.name);
   if (!number && !name) {

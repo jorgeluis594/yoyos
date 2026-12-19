@@ -68,8 +68,8 @@ function CopyLink({ link, review }: Readonly<{ link: OrderLink; review: OrderLin
   </>;
 }
 
-/** What the route's receipt actions give the header (the invoicing feature builds it): the button, the items of **Más acciones**, the number, notices and overlays. */
-export type HeaderReceipt = Readonly<{
+/** What the route's sale document actions give the header (the invoicing feature builds it): the button, the items of **Más acciones**, the number, notices and overlays. */
+export type HeaderSaleDocument = Readonly<{
   button: ReactNode;
   menuItems: readonly ReactNode[];
   number: string | null;
@@ -79,31 +79,31 @@ export type HeaderReceipt = Readonly<{
 
 export type SavedHeaderProps = Readonly<{
   order: Order; format: PaymentFormat; headerRef: RefObject<HTMLDivElement | null>;
-  /** Unsaved edits of products or delivery: the save buttons replace the label and receipt buttons. */
+  /** Unsaved edits of products or delivery: the save buttons replace the label and sale document buttons. */
   unsaved: boolean; busy: boolean; saving: boolean;
   /** False while the sticky bar below `lg` offers **Guardar cambios**: it is shown once. */
   showSave?: boolean;
   link: OrderLink; linkReview: OrderLinkReview | null;
-  /** The receipt's button, items and number; `null` before it is known. */
-  receipt: HeaderReceipt | null;
+  /** The sale document's button, items and number; `null` before it is known. */
+  saleDocument: HeaderSaleDocument | null;
   onPrint: () => void; onDiscard: () => void; onSave: () => void; onCancel: () => void;
 }>;
 
-/** «Pedido #N»: its labels, one line with the customer, date, origin, receipt and **Copiar enlace**, and the actions. */
-export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, showSave = true, link, linkReview, receipt, onPrint, onDiscard, onSave, onCancel }: SavedHeaderProps) {
+/** «Pedido #N»: its labels, one line with the customer, date, origin, sale document and **Copiar enlace**, and the actions. */
+export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, showSave = true, link, linkReview, saleDocument, onPrint, onDiscard, onSave, onCancel }: SavedHeaderProps) {
   const { t, i18n } = useTranslation();
   const labels = savedOrderLabels(order, t, i18n.language);
   const customer = savedCustomerName(order, t);
   const facts = [customer, format.date(order.createdAt), t(`orderSaved.header.from.${order.source}`)];
   const parts: ReactNode[] = [...facts,
-    ...(receipt?.number ? [<span key="receipt" className="text-foreground" data-testid="header-receipt-number">{receipt.number}</span>] : []),
+    ...(saleDocument?.number ? [<span key="sale-document" className="text-foreground" data-testid="header-sale-document-number">{saleDocument.number}</span>] : []),
     ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />] : [])];
   const pending = unsaved && !order.cancelled;
   const canCancel = !order.cancelled && order.status === "active" && order.deliveryStatus === "pending";
   const menuItems = [
     ...(canCancel ? [<DropdownMenuItem key="cancel" variant="destructive" aria-disabled={pending || busy || undefined} aria-describedby={pending ? "order-cancel-blocked" : undefined}
       className="aria-disabled:opacity-50" onSelect={(event) => { if (pending || busy) event.preventDefault(); else onCancel(); }}>{t("orderCancellation.cancel")}</DropdownMenuItem>] : []),
-    ...(receipt?.menuItems ?? []),
+    ...(saleDocument?.menuItems ?? []),
   ];
   return <div ref={headerRef} className="flex flex-col gap-3">
     <PageHeader>
@@ -127,7 +127,7 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
         </> : <>
           <Button type="button" variant="outline" onClick={onPrint}>
             <Printer data-icon="inline-start" aria-hidden="true" /><span className="max-sm:hidden">{t("dispatchLabels.print")}</span><span className="sm:hidden">{t("orderSaved.header.printShort")}</span></Button>
-          {receipt?.button}
+          {saleDocument?.button}
         </>}
         {menuItems.length > 0 && <DropdownMenu>
           <DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon" aria-label={t("orderSaved.header.more")} className="max-sm:col-start-3"><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
@@ -136,7 +136,7 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
         {pending && canCancel && <span id="order-cancel-blocked" className="sr-only">{t("orderView.status.saveFirst")}</span>}
       </PageHeader.Actions>
     </PageHeader>
-    {receipt?.notices}
+    {saleDocument?.notices}
   </div>;
 }
 

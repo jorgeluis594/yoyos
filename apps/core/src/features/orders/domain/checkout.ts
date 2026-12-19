@@ -6,7 +6,7 @@ import { internationalPhonePattern } from "@shared/phone";
 import { billingDocumentNumberValid, maxBillingAddress, maxBillingName, type OrderBilling } from "@shared/orders-billing";
 import { customerDocumentTypes, normalizeDocumentNumber } from "@shared/customer-identity";
 import type { CustomerDocument, CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
-import type { DeliverySnapshot, ReceiptLock } from "@core/src/features/orders/domain/order-state-machine";
+import type { DeliverySnapshot, TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, ContactId, OrderId, OrderItem } from "@core/src/features/orders/domain/order";
 
 export type OrderNumber = number & { readonly __brand: "OrderNumber" };
@@ -49,7 +49,7 @@ export type CheckoutOrder = Readonly<{
   checkoutEnabledAt: Date | null;
   checkoutConfirmedAt: Date | null;
   fromCatalog: boolean;
-  receiptLock: ReceiptLock | null;
+  taxSubmissionLock: TaxSubmissionLock | null;
 }>;
 export type CheckoutState =
   | Readonly<{ kind: "not_enabled" }>

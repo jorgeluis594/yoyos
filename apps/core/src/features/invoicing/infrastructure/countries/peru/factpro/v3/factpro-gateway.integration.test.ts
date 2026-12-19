@@ -1,12 +1,12 @@
-import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
+import { buildSaleDocumentLines } from "@core/src/features/invoicing/domain/sale-document-lines";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createFactproGateway } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-gateway";
 import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
-import { money, provider, paidOrder } from "@core/src/features/invoicing/application/receipt-test-support";
+import { money, provider, paidOrder } from "@core/src/features/invoicing/application/sale-document-test-support";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
-import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { TaxSnapshot, DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
 
 let fake: FakeFactpro;
 const logs: Array<Record<string, unknown>> = [];
@@ -16,9 +16,9 @@ const gateway = (overrides: Partial<{ baseUrl: string; token: boolean }> = {}) =
   openToken: async () => overrides.token === false ? err({ code: "TOKEN_UNREADABLE", message: "x" }) : ok(tokenOf as ProviderToken),
   log: { info: (f) => logs.push(f), warn: (f) => logs.push(f), error: (f) => logs.push(f) },
 });
-const built = buildReceiptLines(paidOrder(), peruRules);
+const built = buildSaleDocumentLines(paidOrder(), peruRules);
 if (!built.success) throw new Error("fixture");
-const document = (number = 124): ReceiptDocument => ({ receiptKind: "consumer", series: "B001" as Series, number: number as ReceiptNumber, issuedOn: "2026-12-01",
+const document = (number = 124): TaxSnapshot => ({ kind: "consumer", series: "B001" as Series, number: number as DocumentNumber, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
 const signal = (ms = 5000) => AbortSignal.timeout(ms);
 
@@ -63,7 +63,7 @@ describe("Factpro gateway against the fake server", () => {
     expect(await gateway().send("c1", document(), signal())).toMatchObject({ outcome: "unknown", stage: "connection_cut" });
     fake.script.documentos = () => ({ kind: "success", numero: "B001-125" });
     expect(await gateway().send("c1", document(), signal())).toMatchObject({ outcome: "unknown", stage: "number_mismatch" });
-    expect(logs.some((entry) => entry.event === "electronic_receipt_number_mismatch")).toBe(true);
+    expect(logs.some((entry) => entry.event === "tax_submission_number_mismatch")).toBe(true);
   });
   test("a server that is not listening was not reached, and an unreadable token is not reached either", async () => {
     const closed = await startFakeFactpro(0, "v3");

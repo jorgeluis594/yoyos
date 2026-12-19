@@ -1,20 +1,20 @@
 import { describe, expect, test } from "vitest";
 import { factproV2BodyOf, limaTimeOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-payload";
-import type { EstablishmentCode, ReceiptBuyer, ReceiptDocument, ReceiptNumber, Series, TaxId } from "@core/src/features/invoicing/domain/receipt";
-import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
+import type { EstablishmentCode, TaxBuyer, TaxSnapshot, DocumentNumber, Series, TaxId } from "@core/src/features/invoicing/domain/sale-document";
+import { buildSaleDocumentLines } from "@core/src/features/invoicing/domain/sale-document-lines";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
-import type { OrderForReceipt } from "@core/src/features/orders/domain/order-state-machine";
+import type { OrderForSaleDocument } from "@core/src/features/orders/domain/order-state-machine";
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
-const order = { items: [{ productName: "Polo", variantAttributes: { Talla: "M" }, sku: "P-M", quantity: 3, unitPrice: money(29.9), subtotal: money(89.7) }], deliveryCharge: money(10), extraFeeCharge: money(0), total: money(99.7) } as unknown as OrderForReceipt;
-const built = buildReceiptLines(order, peruRules);
+const order = { items: [{ productName: "Polo", variantAttributes: { Talla: "M" }, sku: "P-M", quantity: 3, unitPrice: money(29.9), subtotal: money(89.7) }], deliveryCharge: money(10), extraFeeCharge: money(0), total: money(99.7) } as unknown as OrderForSaleDocument;
+const built = buildSaleDocumentLines(order, peruRules);
 if (!built.success) throw new Error("fixture");
 const now = new Date("2026-12-01T15:04:05Z"); // 10:04:05 in Lima (UTC-5)
-const documentFor = (buyer: ReceiptBuyer, extra: Partial<ReceiptDocument> = {}): ReceiptDocument => ({
-  receiptKind: "consumer", series: "B001" as Series, number: 124 as ReceiptNumber, issuedOn: "2026-12-01",
+const documentFor = (buyer: TaxBuyer, extra: Partial<TaxSnapshot> = {}): TaxSnapshot => ({
+  kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as TaxId, legalName: "Kira Store", tradeName: null, address: "Av. Larco 123", establishmentCode: "0001" as EstablishmentCode },
   buyer, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash", ...extra });
-const bodyOf = (buyer: ReceiptBuyer = { kind: "anonymous" }, extra: Partial<ReceiptDocument> = {}) => factproV2BodyOf(documentFor(buyer, extra), now);
+const bodyOf = (buyer: TaxBuyer = { kind: "anonymous" }, extra: Partial<TaxSnapshot> = {}) => factproV2BodyOf(documentFor(buyer, extra), now);
 
 describe("factproV2BodyOf", () => {
   test("a boleta is type 03 with a string number, operation 0101, the Lima date and time, and the establishment code", () => {
@@ -26,7 +26,7 @@ describe("factproV2BodyOf", () => {
     expect(Object.keys(bodyOf().totales).sort()).toEqual(["total_exportacion", "total_gravadas", "total_gratuitas", "total_inafectas", "total_exoneradas", "total_tax", "total_venta"].sort());
   });
   test("a factura is type 01", () => {
-    expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: null }, { receiptKind: "business", series: "F001" as Series }).tipo_documento).toBe("01");
+    expect(bodyOf({ kind: "business", taxId: "20601234567" as TaxId, legalName: "Bodega", address: null }, { kind: "business", series: "F001" as Series }).tipo_documento).toBe("01");
   });
   test("every line is gravada: tipo_tax 10, 18 %, base and IGV from the cents split, price with IGV, unit value without it", () => {
     expect(bodyOf().items).toEqual([

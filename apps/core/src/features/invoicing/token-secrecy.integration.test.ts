@@ -3,8 +3,8 @@ import { inspect } from "node:util";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/receipt-db.integration";
-import { settleAsIssued } from "@core/src/features/invoicing/infrastructure/receipt-settle.integration";
+import { asSeller, cleanupCompanies, contextOf, newCompany, newOrder, sentinel, type Company } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
+import { settleAsIssued } from "@core/src/features/invoicing/infrastructure/tax-submission-settle.integration";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
 
@@ -22,13 +22,13 @@ const logged: unknown[][] = [];
 const levels = ["trace", "debug", "info", "warn", "error", "fatal"] as const;
 const spyOnLogger = () => { for (const level of levels) vi.spyOn(log, level).mockImplementation(((...args: unknown[]) => { logged.push(args); }) as never); };
 spyOnLogger();
-const { action: receiptAction, loader: receiptLoader } = await import("@core/app/routes/order-receipt");
-const { action: checkAction } = await import("@core/app/routes/order-receipt-check");
-const { loader: fileLoader } = await import("@core/app/routes/order-receipt-file");
+const { action: saleDocumentAction, loader: saleDocumentLoader } = await import("@core/app/routes/order-sale-documents");
+const { action: checkAction } = await import("@core/app/routes/order-sale-documents-check");
+const { loader: fileLoader } = await import("@core/app/routes/order-sale-documents-file");
 const { action: settingsAction, loader: settingsLoader } = await import("@core/app/routes/invoicing-settings");
 const { orders } = await import("@core/src/features/orders/composition");
-const { createSendElectronicReceiptHandler } = await import("@core/src/features/invoicing/receipt-delivery-composition");
-const sendElectronicReceiptHandler = createSendElectronicReceiptHandler(orders);
+const { createSendTaxSubmissionHandler } = await import("@core/src/features/invoicing/tax-submission-composition");
+const sendTaxSubmissionHandler = createSendTaxSubmissionHandler(orders);
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Route tests require administrative test credentials");
@@ -50,22 +50,22 @@ async function capture(run: () => Promise<unknown>): Promise<Response | null> {
 }
 
 const json = (path: string, body: unknown) => new Request(`http://localhost${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-const post = (company: Company, orderId: string, body: unknown) => capture(() => asSeller(company, () => receiptAction({ context: contextOf(company), params: { orderId }, request: json(`/orders/${orderId}/receipt`, body) } as unknown as ActionFunctionArgs)));
-const card = (company: Company, orderId: string) => capture(() => asSeller(company, () => receiptLoader({ context: contextOf(company), params: { orderId }, request: new Request(`http://localhost/orders/${orderId}/receipt`) } as unknown as LoaderFunctionArgs)));
-const check = (company: Company, orderId: string, body: unknown) => capture(() => asSeller(company, () => checkAction({ context: contextOf(company), params: { orderId }, request: json(`/orders/${orderId}/receipt/check`, body) } as unknown as ActionFunctionArgs)));
-const download = (company: Company, orderId: string, receiptId: string, file: string) => capture(() => asSeller(company, () => fileLoader({ context: contextOf(company), params: { orderId, receiptId, file }, request: new Request("http://localhost/x") } as unknown as LoaderFunctionArgs)));
+const post = (company: Company, orderId: string, body: unknown) => capture(() => asSeller(company, () => saleDocumentAction({ context: contextOf(company), params: { orderId }, request: json(`/orders/${orderId}/sale-documents`, body) } as unknown as ActionFunctionArgs)));
+const card = (company: Company, orderId: string) => capture(() => asSeller(company, () => saleDocumentLoader({ context: contextOf(company), params: { orderId }, request: new Request(`http://localhost/orders/${orderId}/sale-documents`) } as unknown as LoaderFunctionArgs)));
+const check = (company: Company, orderId: string, body: unknown) => capture(() => asSeller(company, () => checkAction({ context: contextOf(company), params: { orderId }, request: json(`/orders/${orderId}/sale-documents/check`, body) } as unknown as ActionFunctionArgs)));
+const download = (company: Company, orderId: string, saleDocumentId: string, file: string) => capture(() => asSeller(company, () => fileLoader({ context: contextOf(company), params: { orderId, documentId: saleDocumentId, file }, request: new Request("http://localhost/x") } as unknown as LoaderFunctionArgs)));
 const saveProfile = (company: Company, body: unknown) => capture(() => asSeller(company, () => settingsAction({ context: contextOf(company), request: json("/settings/invoicing", body) } as unknown as ActionFunctionArgs)));
 const readProfile = (company: Company) => capture(() => asSeller(company, () => settingsLoader({ context: contextOf(company) } as unknown as LoaderFunctionArgs)));
 const profileBody = (taxId = "20601234567") => ({ issuer: { taxId, legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
   series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } } });
 
 async function issue(company: Company, orderId: string, overrides: Record<string, unknown> = {}) {
-  const receiptKind = (overrides.receiptKind as string | undefined) ?? "consumer";
-  const preview = await post(company, orderId, { intent: "preview", receiptKind });
+  const kind = (overrides.kind as string | undefined) ?? "consumer";
+  const preview = await post(company, orderId, { intent: "preview", kind });
   const { digest } = (await preview?.clone().json().catch(() => ({ digest: "x" })) ?? { digest: "x" }) as { digest: string };
-  const receiptId = randomUUID();
-  await post(company, orderId, { intent: "issue", receiptId, receiptKind: "consumer", buyer: {}, expectedDigest: digest, ...overrides });
-  return receiptId;
+  const saleDocumentId = randomUUID();
+  await post(company, orderId, { intent: "issue", saleDocumentId, kind: "consumer", buyer: {}, expectedDigest: digest, ...overrides });
+  return saleDocumentId;
 }
 
 /** The token as an observer could find it: clear, base64, hex, and the sealed bytes the database stores (clear, base64 and hex of them). */
@@ -79,13 +79,13 @@ async function onboardingSecretsOf(company: Company, companyToken: string): Prom
   return [accountSentinel, companyToken, ...[accountSentinel, companyToken].flatMap((value) => [Buffer.from(value).toString("base64"), Buffer.from(value).toString("hex")]), sealed.toString("base64"), sealed.toString("hex")];
 }
 /** Puts a stored document in the state a send that may have reached the provider leaves it: «sin confirmar», due now, and registered at the provider when `registered`. */
-async function makeUnconfirmed(receiptId: string, registered = false) {
-  await admin.query(`UPDATE "ElectronicReceipt" SET status = 'unconfirmed', "unconfirmedAt" = now(), "lastSentAt" = "requestedAt", "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [receiptId]);
+async function makeUnconfirmed(saleDocumentId: string, registered = false) {
+  await admin.query(`UPDATE "SaleDocument" SET status = 'unconfirmed', "unconfirmedAt" = now(), "lastSentAt" = "requestedAt", "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [saleDocumentId]);
   if (!registered) return;
-  const { series, number, totalAmount } = (await admin.query(`SELECT series, number, "totalAmount" FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows[0] as { series: string; number: string; totalAmount: string };
+  const { series, number, totalAmount } = (await admin.query(`SELECT series, number, "totalAmount" FROM "SaleDocument" WHERE id = $1`, [saleDocumentId])).rows[0] as { series: string; number: string; totalAmount: string };
   fake.documents.set(`${series}-${number}`, { serie: series, numero: String(number), items: [{ cantidad: 1, precio_unitario: Number(totalAmount) }], totales: { total_venta: Number(totalAmount) } });
 }
-const reject = (receiptId: string) => admin.query(`UPDATE "ElectronicReceipt" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [receiptId]);
+const reject = (saleDocumentId: string) => admin.query(`UPDATE "SaleDocument" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [saleDocumentId]);
 const everything = () => [...responses, ...logged.map((args) => inspect(args, { depth: 12, maxStringLength: null }))].join("\n");
 
 /** Raw object keys the gateway must never hand to the logger. */
@@ -152,12 +152,12 @@ test("no response or log line of the invoicing routes contains the provider toke
   fake.script.pdf = "missing";
   await download(company, paid, issued, "pdf");
   fake.script.pdf = "ok";
-  await check(company, paid, { receiptId: issued });
+  await check(company, paid, { saleDocumentId: issued });
 
   const rejectedOrder = await newOrder(company);
   const rejected = await issue(company, rejectedOrder);
   await reject(rejected);
-  await check(company, rejectedOrder, { receiptId: rejected });
+  await check(company, rejectedOrder, { saleDocumentId: rejected });
 
   const refusedOrder = await newOrder(company);
   fake.script.token = "another-token";
@@ -171,19 +171,19 @@ test("no response or log line of the invoicing routes contains the provider toke
   const lost = await issue(company, unknownOrder);
   await makeUnconfirmed(lost, true);
   fake.script.consulta = () => ({ kind: "status", status: 502 });
-  await check(company, unknownOrder, { receiptId: lost });
+  await check(company, unknownOrder, { saleDocumentId: lost });
   fake.script.consulta = () => null;
   await makeUnconfirmed(lost, true);
-  await check(company, unknownOrder, { receiptId: lost });
+  await check(company, unknownOrder, { saleDocumentId: lost });
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO POR SUNAT" });
-  await check(company, unknownOrder, { receiptId: lost });
+  await check(company, unknownOrder, { saleDocumentId: lost });
   fake.script.consulta = () => null;
 
   // Background sends: accepted, refused token, a provider rejection, a send nobody answers, and the same document sent again.
-  const background = async (script: () => void, receiptId: string) => {
+  const background = async (script: () => void, saleDocumentId: string) => {
     script();
-    await sendElectronicReceiptHandler({ companyId: company.id, receiptId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
-    seen(inspect((await admin.query(`SELECT status, "providerMessage" FROM "ElectronicReceipt" WHERE id = $1`, [receiptId])).rows, { depth: 4 }));
+    await sendTaxSubmissionHandler({ companyId: company.id, saleDocumentId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+    seen(inspect((await admin.query(`SELECT status, "providerMessage" FROM "SaleDocument" WHERE id = $1`, [saleDocumentId])).rows, { depth: 4 }));
   };
   await background(() => undefined, await issue(company, await newOrder(company)));
   const refusedSend = await issue(company, await newOrder(company));
@@ -194,9 +194,9 @@ test("no response or log line of the invoicing routes contains the provider toke
   fake.script.documentos = () => ({ kind: "success" });
   await background(() => undefined, refusedSend);
 
-  await issue(company, await newOrder(company), { receiptKind: "business", buyer: factura });
-  await issue(company, await newOrder(company), { receiptKind: "business", buyer: { taxId: "12" } });
-  await issue(company, await newOrder(company), { receiptKind: "consumer", buyer: { documentType: "national_id", documentNumber: "45678912", name: "Rosa Quispe" } });
+  await issue(company, await newOrder(company), { kind: "business", buyer: factura });
+  await issue(company, await newOrder(company), { kind: "business", buyer: { taxId: "12" } });
+  await issue(company, await newOrder(company), { kind: "consumer", buyer: { documentType: "national_id", documentNumber: "45678912", name: "Rosa Quispe" } });
   await issue(company, await newOrder(company, { paid: 10 }), { expectedDigest: "x" });
   await issue(company, await newOrder(company, { delivery: false }), { expectedDigest: "x" });
   await issue(company, await newOrder(company), { expectedDigest: "stale" });
@@ -205,11 +205,11 @@ test("no response or log line of the invoicing routes contains the provider toke
   // Error paths: another company, malformed ids and bodies.
   const other = await newCompany();
   await card(other, paid);
-  await check(other, paid, { receiptId: issued });
+  await check(other, paid, { saleDocumentId: issued });
   await download(other, paid, issued, "pdf");
   await post(company, paid, { intent: "nope" });
-  await post(company, "not-an-order", { intent: "preview", receiptKind: "consumer" });
-  await check(company, paid, { receiptId: "not-a-uuid" });
+  await post(company, "not-an-order", { intent: "preview", kind: "consumer" });
+  await check(company, paid, { saleDocumentId: "not-a-uuid" });
   await download(company, paid, "not-a-uuid", "pdf");
 
   // The routes did call the provider with the token, and the run produced responses and log lines to inspect.
@@ -237,13 +237,13 @@ test("the provider gateway never passes the payload or the response body to the 
   const lost = await issue(company, orders[3]!, { buyer });
   await makeUnconfirmed(lost, true);
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "99", descripcionEstado: marker, numero: "B001-9999" });
-  await check(company, orders[3]!, { receiptId: lost });
+  await check(company, orders[3]!, { saleDocumentId: lost });
   fake.script.consulta = () => ({ kind: "failure", mensaje: marker });
-  await check(company, orders[3]!, { receiptId: lost });
-  await check(company, orders[1]!, { receiptId: rejected });
+  await check(company, orders[3]!, { saleDocumentId: lost });
+  await check(company, orders[1]!, { saleDocumentId: rejected });
   fake.script.consulta = () => null;
   // Background sends with the buyer's data in the document: accepted, refused with the marker, no answer.
-  const sendInBackground = (receiptId: string) => sendElectronicReceiptHandler({ companyId: company.id, receiptId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
+  const sendInBackground = (saleDocumentId: string) => sendTaxSubmissionHandler({ companyId: company.id, saleDocumentId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
   await sendInBackground(await issue(company, await newOrder(company), { buyer }));
   fake.script.documentos = () => ({ kind: "failure", mensaje: marker });
   await sendInBackground(await issue(company, await newOrder(company), { buyer }));
@@ -253,7 +253,7 @@ test("the provider gateway never passes the payload or the response body to the 
   fake.script.xml = { kind: "xml", ruc: "20999999999" };
   const mismatched = await issue(company, await newOrder(company), { buyer });
   await settleAsIssued(admin, fake, mismatched);
-  const mismatchedOrder = (await admin.query(`SELECT "orderId" FROM "ElectronicReceipt" WHERE id = $1`, [mismatched])).rows[0].orderId as string;
+  const mismatchedOrder = (await admin.query(`SELECT "orderId" FROM "SaleDocument" WHERE id = $1`, [mismatched])).rows[0].orderId as string;
   await download(company, mismatchedOrder, mismatched, "xml");
 
   expect(logged.length).toBeGreaterThan(3);

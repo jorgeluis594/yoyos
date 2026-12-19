@@ -197,7 +197,7 @@ describe("OrderDeliveryCard", () => {
   });
 
   test("a live boleta freezes nothing of the delivery and says nothing of it", async () => {
-    await mount(savedState({ receiptLock: { status: "issued" } }));
+    await mount(savedState({ taxSubmissionLock: { status: "issued" } }));
     expect(document.body.textContent).not.toMatch(/boleta|factura/);
     expect(tab("Domicilio").disabled).toBe(false);
     expect(document.querySelector<HTMLButtonElement>("[data-testid=district]")!.disabled).toBe(false);

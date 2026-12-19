@@ -1,4 +1,4 @@
-import type { ProviderRecord, TaxAuthorityAnswer } from "@core/src/features/invoicing/domain/receipt";
+import type { ProviderRecord, TaxAuthorityAnswer } from "@core/src/features/invoicing/domain/tax-submission";
 
 export type UnknownStage = "deadline" | "connection_cut" | "http_status" | "unreadable_body" | "number_mismatch" | "token_unreadable";
 

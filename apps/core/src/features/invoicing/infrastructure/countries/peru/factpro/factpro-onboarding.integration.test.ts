@@ -16,7 +16,7 @@ const adapter = (overrides: Partial<{ accountToken: string | null; baseUrl: stri
   open: (value) => { const text = new TextDecoder().decode(value); return text.startsWith("sealed:") ? ok(text.slice(7) as ProviderToken) : err({ code: "TOKEN_UNREADABLE", message: "x" }); },
   log: { info: (f) => logs.push(f), warn: (f) => logs.push(f), error: (f) => logs.push(f) },
 });
-const series = (receiptKind: "consumer" | "business" = "consumer") => ({ receiptKind, series: (receiptKind === "consumer" ? "B001" : "F001") as never, nextNumber: 124 as never });
+const series = (kind: "consumer" | "business" = "consumer") => ({ kind, series: (kind === "consumer" ? "B001" : "F001") as never, nextNumber: 124 as never });
 
 beforeAll(async () => { fake = await startFakeFactpro(0, "v2"); });
 afterAll(async () => { await fake.close(); });

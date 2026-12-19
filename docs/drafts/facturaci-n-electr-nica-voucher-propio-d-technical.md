@@ -260,7 +260,8 @@ Three migrations, each generated with `pnpm exec prisma migrate dev --create-onl
 PostgreSQL rewrites references inside CHECKs, indexes, foreign keys and policies on a rename but keeps their names, and never rewrites a function body stored as text. Sweep of the three invoicing migrations: one SQL function, three policies, and the CHECKs, indexes and keys below; no view or trigger. Statement order: invoicing tables, the function, then `Order` last.
 
 1. **Tables and columns:** `ElectronicReceipt` → `SaleDocument`, `receiptKind` → `kind`; `ElectronicReceiptXml` → `TaxSubmissionXml`, `receiptId` → `saleDocumentId`; `ReceiptSeries` → `DocumentSeries`, `receiptKind` → `kind`.
-2. **Indexes and keys** to Prisma's default names for the new models (the final names are whatever `prisma migrate diff` expects):
+2. **Snapshot key:** the frozen `"SaleDocument".document` keeps `receiptKind` as a top-level key and its strict reader requires `kind`: `UPDATE "SaleDocument" SET document = (document - 'receiptKind') || jsonb_build_object('kind', document -> 'receiptKind') WHERE document ? 'receiptKind'` (the buyer's nested `kind` is untouched).
+3. **Indexes and keys** to Prisma's default names for the new models (the final names are whatever `prisma migrate diff` expects):
 
    | Today | After |
    | --- | --- |
@@ -270,10 +271,10 @@ PostgreSQL rewrites references inside CHECKs, indexes, foreign keys and policies
    | `ElectronicReceiptXml_pkey`, `_companyId_fkey`, `_companyId_receiptId_fkey` | `TaxSubmissionXml_pkey`, `_companyId_fkey`, `_companyId_saleDocumentId_fkey` |
    | `ReceiptSeries_pkey`, `_companyId_fkey` | `DocumentSeries_pkey`, `_companyId_fkey` |
 
-3. **CHECKs:** `ElectronicReceipt_receiptKind_check` → `SaleDocument_kind_check`; the other `ElectronicReceipt_*` CHECKs (`number`, `status`, `issuedAt`, `currency_supported`, `amounts`, `amountsCheck`, `taxAuthorityStatus`, `taxAuthorityCode`, `rejectionReason`, `providerMessage`, `xmlStoredAt`, `pdfSource`) → `SaleDocument_*`; `ElectronicReceiptXml_byteSize_check` → `TaxSubmissionXml_byteSize_check`; `ReceiptSeries_receiptKind_check` → `DocumentSeries_kind_check`, `ReceiptSeries_{series,nextNumber}_check` → `DocumentSeries_*`.
-4. **Policies:** `electronic_receipt_company_isolation` → `sale_document_company_isolation`; `electronic_receipt_xml_company_isolation` → `tax_submission_xml_company_isolation`; `receipt_series_company_isolation` → `document_series_company_isolation`. Grants follow the tables by OID.
-5. **Function** `public.invoicing_companies_with_due_checks(check_time timestamptz)`: `CREATE OR REPLACE` with the same name, signature, `RETURNS SETOF uuid`, `LANGUAGE sql STABLE SECURITY DEFINER`, `SET search_path = pg_catalog, pg_temp`, body over `public."SaleDocument"`; restate `REVOKE ALL … FROM PUBLIC` and `GRANT EXECUTE … TO core_app`.
-6. **Order** (last): `RENAME COLUMN "receiptLock" TO "taxSubmissionLock"`; rewrite the key `receiptId` → `saleDocumentId` only for orders that have a document (implementation note under T1).
+4. **CHECKs:** `ElectronicReceipt_receiptKind_check` → `SaleDocument_kind_check`; the other `ElectronicReceipt_*` CHECKs (`number`, `status`, `issuedAt`, `currency_supported`, `amounts`, `amountsCheck`, `taxAuthorityStatus`, `taxAuthorityCode`, `rejectionReason`, `providerMessage`, `xmlStoredAt`, `pdfSource`) → `SaleDocument_*`; `ElectronicReceiptXml_byteSize_check` → `TaxSubmissionXml_byteSize_check`; `ReceiptSeries_receiptKind_check` → `DocumentSeries_kind_check`, `ReceiptSeries_{series,nextNumber}_check` → `DocumentSeries_*`.
+5. **Policies:** `electronic_receipt_company_isolation` → `sale_document_company_isolation`; `electronic_receipt_xml_company_isolation` → `tax_submission_xml_company_isolation`; `receipt_series_company_isolation` → `document_series_company_isolation`. Grants follow the tables by OID.
+6. **Function** `public.invoicing_companies_with_due_checks(check_time timestamptz)`: `CREATE OR REPLACE` with the same name, signature, `RETURNS SETOF uuid`, `LANGUAGE sql STABLE SECURITY DEFINER`, `SET search_path = pg_catalog, pg_temp`, body over `public."SaleDocument"`; restate `REVOKE ALL … FROM PUBLIC` and `GRANT EXECUTE … TO core_app`.
+7. **Order** (last): `RENAME COLUMN "receiptLock" TO "taxSubmissionLock"`; rewrite the key `receiptId` → `saleDocumentId` only for orders that have a document (implementation note under T1).
 
 `prisma migrate diff` must be empty afterwards; because it sees neither functions nor policies, the T1 tests check them directly.
 

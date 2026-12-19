@@ -161,17 +161,17 @@ test("serializes the order source and defaults to manual", () => {
   expect(orderSchema.shape.source.safeParse("telegram").success).toBe(false);
 });
 
-test("the aggregate contract exposes the receipt lock status only and ORDER_HAS_RECEIPT is no longer an error code", () => {
+test("the aggregate contract exposes the tax submission lock status only and ORDER_HAS_TAX_DOCUMENT is no longer an error code", () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid fixture");
-  expect(toOrderAggregateJson(built.data, null).receiptLock).toBeNull();
-  const locked = toOrderAggregateJson({ ...built.data, receiptLock: { receiptId: id(9), status: "in_doubt" } }, null);
-  expect(locked.receiptLock).toEqual({ status: "in_doubt" });
+  expect(toOrderAggregateJson(built.data, null).taxSubmissionLock).toBeNull();
+  const locked = toOrderAggregateJson({ ...built.data, taxSubmissionLock: { saleDocumentId: id(9), status: "in_doubt" } }, null);
+  expect(locked.taxSubmissionLock).toEqual({ status: "in_doubt" });
   expect(JSON.stringify(locked)).not.toContain(id(9));
-  for (const invalid of [{ status: "x" }, { receiptId: id(9), status: "issued" }, undefined])
-    expect(orderAggregateSchema.safeParse({ ...locked, receiptLock: invalid }).success).toBe(false);
-  expect(orderApiErrorSchema.safeParse({ code: "ORDER_HAS_RECEIPT", error: "Locked" }).success).toBe(false);
+  for (const invalid of [{ status: "x" }, { saleDocumentId: id(9), status: "issued" }, undefined])
+    expect(orderAggregateSchema.safeParse({ ...locked, taxSubmissionLock: invalid }).success).toBe(false);
+  expect(orderApiErrorSchema.safeParse({ code: "ORDER_HAS_TAX_DOCUMENT", error: "Locked" }).success).toBe(false);
 });

@@ -328,7 +328,7 @@ describe("OrderView (saved order)", () => {
     expect(document.querySelector("button[aria-label='Más acciones']")).toBeNull();
   });
 
-  test("replaces Imprimir rótulo and the receipt button with Cambios sin guardar, Descartar and Guardar cambios while there are edits", async () => {
+  test("replaces Imprimir rótulo and the sale document button with Cambios sin guardar, Descartar and Guardar cambios while there are edits", async () => {
     const onSave = vi.fn();
     const onPrint = vi.fn();
     await mountSaved(savedState(), { onSave }, { onPrint });
@@ -540,9 +540,9 @@ describe("OrderView (saved order)", () => {
   });
 });
 
-describe("OrderView (save confirmation of an order with a receipt)", () => {
-  const issued = (patch: Parameters<typeof order1042>[0] = {}) => savedState({ order: order1042({ receiptLock: { status: "issued" }, ...patch }) });
-  const withReceiptLabel = { receiptLock: { status: "issued" as const, document: { type: "consumer" as const, number: "B001-124" } } };
+describe("OrderView (save confirmation of an order with a sale document)", () => {
+  const issued = (patch: Parameters<typeof order1042>[0] = {}) => savedState({ order: order1042({ taxSubmissionLock: { status: "issued" }, ...patch }) });
+  const withReceiptLabel = { taxSubmissionLock: { status: "issued" as const, document: { type: "consumer" as const, number: "B001-124" } } };
   const editedItems = (state: OrderViewState) => typeQuantity(state, deadpoolM, "2");
   const replacedDelivery = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, tab: "store" } } });
   const editedAddress = (state: OrderViewState): OrderViewState => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, fields: { ...state.draft.delivery.fields, address: "Av. Nueva 99" } } } });
@@ -562,7 +562,7 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
     expect(dialogText()).toBe("");
   });
 
-  test("keeps the receipt number on one line in the title", async () => {
+  test("keeps the sale document number on one line in the title", async () => {
     await mountSaved(editedItems(issued()), {}, withReceiptLabel);
     await click(button("Guardar cambios"));
     const number = document.body.querySelector("[role=dialog] [data-slot=dialog-title] .whitespace-nowrap");
@@ -578,7 +578,7 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
   });
 
   test("says «boleta o factura» when the document is not known, for example in doubt", async () => {
-    await mountSaved(editedItems(issued({ receiptLock: { status: "in_doubt" } })));
+    await mountSaved(editedItems(issued({ taxSubmissionLock: { status: "in_doubt" } })));
     await click(button("Guardar cambios"));
     expect(dialogText()).toContain("Este pedido ya tiene boleta o factura");
     expect(dialogText()).toContain("Si guardas los cambios, la boleta o factura no cambia.");
@@ -610,7 +610,7 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(save));
   });
 
-  test("does not ask when only the address or the recipient changes: the receipt carries neither", async () => {
+  test("does not ask when only the address or the recipient changes: the sale document carries neither", async () => {
     for (const edit of [editedAddress, editedRecipient]) {
       const onSave = vi.fn();
       await mountSaved(edit(issued()), { onSave }, withReceiptLabel);
@@ -633,7 +633,7 @@ describe("OrderView (save confirmation of an order with a receipt)", () => {
     expect(onSave).toHaveBeenCalledOnce();
   });
 
-  test("does not ask without a live receipt", async () => {
+  test("does not ask without a live sale document", async () => {
     const onSave = vi.fn();
     await mountSaved(editedItems(savedState()), { onSave });
     await click(button("Guardar cambios"));

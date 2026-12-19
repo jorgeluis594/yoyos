@@ -35,8 +35,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await admin.query(`DELETE FROM "ElectronicReceipt" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
-  await admin.query(`DELETE FROM "ReceiptSeries" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
+  await admin.query(`DELETE FROM "SaleDocument" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
+  await admin.query(`DELETE FROM "DocumentSeries" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "FiscalProfile" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "Order" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "Company" WHERE id IN ($1, $2)`, [companyA, companyB]);
@@ -57,8 +57,8 @@ test("saves the profile with no token and reports it as not connected, without e
   const read = await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile));
   expect(read).toEqual({ success: true, data: { ...profile(), connected: false } });
   expect(JSON.stringify(read).toLowerCase()).not.toContain("providertoken");
-  const rows = await admin.query(`SELECT "receiptKind", series, "nextNumber", "providerCreated" FROM "ReceiptSeries" WHERE "companyId" = $1 ORDER BY "receiptKind"`, [companyA]);
-  expect(rows.rows).toEqual([{ receiptKind: "business", series: "F001", nextNumber: "1", providerCreated: false }, { receiptKind: "consumer", series: "B001", nextNumber: "124", providerCreated: false }]);
+  const rows = await admin.query(`SELECT "kind", series, "nextNumber", "providerCreated" FROM "DocumentSeries" WHERE "companyId" = $1 ORDER BY "kind"`, [companyA]);
+  expect(rows.rows).toEqual([{ kind: "business", series: "F001", nextNumber: "1", providerCreated: false }, { kind: "consumer", series: "B001", nextNumber: "124", providerCreated: false }]);
   expect(await asCompany(companyA, () => findProviderSetup(companyA))).toEqual({ success: true, data: { token: null, dataSent: false, establishmentCreated: false, seriesCreated: { consumer: false, business: false } } });
 });
 
@@ -69,9 +69,9 @@ test("records each setup step, stores the company token sealed and reports conne
   expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ data: { connected: false } });
   await record(companyA, { kind: "data" });
   await record(companyA, { kind: "establishment" });
-  await record(companyA, { kind: "series", receiptKind: "consumer", series: "B001" as never });
+  await record(companyA, { kind: "series", documentKind: "consumer", series: "B001" as never });
   expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ data: { connected: false } });
-  await record(companyA, { kind: "series", receiptKind: "business", series: "F001" as never });
+  await record(companyA, { kind: "series", documentKind: "business", series: "F001" as never });
   const setup = await asCompany(companyA, () => findProviderSetup(companyA));
   expect(setup).toMatchObject({ success: true, data: { dataSent: true, establishmentCreated: true, seriesCreated: { consumer: true, business: true } } });
   expect(await asCompany(companyA, () => findFiscalProfile(companyA, parseFiscalProfile))).toMatchObject({ data: { connected: true } });
@@ -89,9 +89,9 @@ test("saving again leaves the token and the setup alone, while a changed series 
   await save(companyA, changed.data);
   expect(await asCompany(companyA, () => findProviderSetup(companyA))).toMatchObject({ data: { dataSent: true, seriesCreated: { consumer: false, business: true } } });
   // A step recorded for a code that was replaced meanwhile does not count for the new one.
-  await record(companyA, { kind: "series", receiptKind: "consumer", series: "B001" as never });
+  await record(companyA, { kind: "series", documentKind: "consumer", series: "B001" as never });
   expect(await asCompany(companyA, () => findProviderSetup(companyA))).toMatchObject({ data: { seriesCreated: { consumer: false } } });
-  await record(companyA, { kind: "series", receiptKind: "consumer", series: "B002" as never });
+  await record(companyA, { kind: "series", documentKind: "consumer", series: "B002" as never });
   expect(await asCompany(companyA, () => findProviderSetup(companyA))).toMatchObject({ data: { seriesCreated: { consumer: true } } });
 });
 
@@ -100,7 +100,7 @@ test("locks the profile row of a company that has one", async () => {
 });
 
 test("finds the highest number any attempt used with a series, in this company only", async () => {
-  const insert = `INSERT INTO "ElectronicReceipt" (id, "companyId", "orderId", "receiptKind", series, number, status, "requestedAt", "rejectedAt", "rejectionReason", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
+  const insert = `INSERT INTO "SaleDocument" (id, "companyId", "orderId", "kind", series, number, status, "requestedAt", "rejectedAt", "rejectionReason", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
     VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, now(), $6, $7, 8.47, 1.53, 10, 'PEN', '{}', 'provider')`;
   await admin.query(insert, [randomUUID(), companyA, orderA, 124, "rejected", new Date(), "provider_rejected"]);
   await admin.query(insert, [randomUUID(), companyA, orderA, 125, "unconfirmed", null, null]);
