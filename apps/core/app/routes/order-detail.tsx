@@ -24,8 +24,8 @@ import { orders } from "@core/src/features/orders/composition";
 import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { toSaleDocumentCardJson, type SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { useOrderSaleDocumentActions } from "@core/src/features/invoicing/presentation/order-sale-document-actions";
-import { webSaleDocumentApi } from "@core/src/features/invoicing/presentation/sale-document-client";
-import { taxSubmissionLockLabelOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
+import { webSaleDocumentApi, webSalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
+import { saveConfirmLabelOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
 import { taxSubmissionCancelParts } from "@core/src/features/orders/presentation/sale-document-text";
 import { sellerOf } from "@core/app/routes/invoicing-seller";
 import { orderForSaleDocumentOf } from "@core/src/features/orders/domain/order-state-machine";
@@ -140,7 +140,8 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     settingsPath: companyPath(pathname, access.company.country, "/settings/delivery"),
     paymentNames, paymentSettingsPath: companyPath(pathname, access.company.country, "/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
-    saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`, invoicingSettingsPath: companyPath(pathname, access.company.country, "/settings/invoicing") };
+    saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
+    salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: companyPath(pathname, access.company.country, "/settings/invoicing") };
 }
 
 /** The link is built here from the company's current subdomain, so the page needs no request of its own to show it. A cancelled order has none. */
@@ -384,10 +385,11 @@ export default function OrderDetail() {
 
 function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const { t, i18n } = useTranslation();
-  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentNames, paymentSettingsPath, link, saleDocumentsPath, invoicingSettingsPath } = loaded;
+  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentNames, paymentSettingsPath, link, saleDocumentsPath, salesNotePath, invoicingSettingsPath } = loaded;
   const paymentMethods = usePaymentMethods();
   const saleDocumentCard = loaded.saleDocumentCard as SaleDocumentCardJson | null;
   const saleDocumentApi = useMemo(() => webSaleDocumentApi(saleDocumentsPath), [saleDocumentsPath]);
+  const salesNoteApi = useMemo(() => webSalesNoteApi(salesNotePath), [salesNotePath]);
   const rawAction = useActionData<typeof clientAction>();
   const submit = useSubmit();
   const revalidator = useRevalidator();
@@ -526,8 +528,8 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   }
 
   // The cancel note and the save confirmation name the live document; an order whose card could not be read has the generic text.
-  const taxSubmissionLock = taxSubmissionLockLabelOf(order.taxSubmissionLock, saleDocumentCard);
-  const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, api: saleDocumentApi, orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
+  const taxSubmissionLock = saveConfirmLabelOf(order.taxSubmissionLock, saleDocumentCard);
+  const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, api: saleDocumentApi, salesNoteApi, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
     money: (amount) => formatCurrency(amount, "PEN", i18n.language), onChange: () => void revalidator.revalidate(),
     payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null, billing: order.billing ?? null });
 

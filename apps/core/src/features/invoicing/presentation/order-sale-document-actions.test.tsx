@@ -8,8 +8,9 @@ import { err, ok } from "@shared/functional";
 import resources from "@core/app/locales";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
 import { billingBuyerOf, useOrderSaleDocumentActions, type OrderSaleDocumentActionsProps } from "@core/src/features/invoicing/presentation/order-sale-document-actions";
-import type { SaleDocumentApi } from "@core/src/features/invoicing/presentation/sale-document-client";
+import type { SaleDocumentApi, SalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
 import type { SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
+import type { SalesNotePreviewJson } from "@core/src/features/invoicing/presentation/schemas";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -19,10 +20,14 @@ type Attempt = Extract<SaleDocumentCardJson, { kind: "tax_document" }>;
 const attempt = (taxDocument: Partial<Attempt["taxDocument"]> = {}, over: Partial<Omit<Attempt, "taxDocument">> = {}): Attempt => ({
   kind: "tax_document",
   taxDocument: { id: "00000000-0000-4000-8000-000000000124", kind: "consumer", series: "B001", number: 124, status: "issued", issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" },
-    totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, overdue: false, ...taxDocument }, ...over });
-const none = (blocking: Extract<SaleDocumentCardJson, { kind: "none" }>["blocking"] = null): SaleDocumentCardJson => ({ kind: "none", blocking });
+    totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: { kind: "accepted", description: null }, rejection: null, overdue: false, ...taxDocument }, salesNote: null, ...over });
+const none = (blocking: Extract<SaleDocumentCardJson, { kind: "open" }>["blocking"] = null): SaleDocumentCardJson => ({ kind: "open", profileComplete: true, salesNote: null, blocking });
 const rejectedWith = (reason: "tax_authority_rejected" | "provider_rejected" | "duplicate_number", providerMessage: string | null = null) =>
   attempt({ status: "rejected", issuedAt: null, taxAuthority: null, rejection: { reason, providerMessage, afterIssue: false } });
+
+const noteRow = { id: "00000000-0000-4000-8000-000000000a15", series: "NV01", number: 15 };
+const salesNotePreview = (over: Partial<SalesNotePreviewJson> = {}): SalesNotePreviewJson => ({ series: "NV01", issueDate: "2026-12-18", total: 89, digest: "digest-89",
+  lines: [{ description: "Traje", quantity: 1, unitPrice: 89, total: 89 }], ...over });
 
 function fakeApi(over: Partial<SaleDocumentApi> = {}): SaleDocumentApi {
   return {
@@ -51,7 +56,8 @@ function Harness(props: OrderSaleDocumentActionsProps) {
 let root: Root | undefined;
 afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.useRealTimers(); vi.restoreAllMocks(); });
 
-const base = { orderCancelled: false, settingsHref: "/es-PE/settings/invoicing", money: (amount: number) => `S/ ${amount.toFixed(2)}`,
+const fakeSalesNoteApi = (): SalesNoteApi => ({ preview: vi.fn(async () => ok(salesNotePreview())), issue: vi.fn(async () => ok(noteRow)) });
+const base = { salesNoteApi: fakeSalesNoteApi(), customerName: "Carla Ríos", orderCancelled: false, settingsHref: "/es-PE/settings/invoicing", money: (amount: number) => `S/ ${amount.toFixed(2)}`,
   payments: { confirmed: 89, total: 89 }, deliveryUndefined: false, billing: null };
 async function mount(props: Partial<OrderSaleDocumentActionsProps> & { card: SaleDocumentCardJson | null }) {
   const full = { ...base, api: fakeApi(), onChange: vi.fn(), ...props };
@@ -94,7 +100,7 @@ describe("useOrderSaleDocumentActions", () => {
   });
 
   test("without a complete profile Emitir comprobante says so and offers Configurar facturación", async () => {
-    await mount({ card: { kind: "no_profile" } });
+    await mount({ card: { kind: "open", profileComplete: false, salesNote: null, blocking: null } });
     await open("Emitir comprobante");
     expect(text()).toContain("Completa tus datos de facturación para emitir.");
     expect(item("Configurar facturación")?.getAttribute("href")).toBe("/es-PE/settings/invoicing");
@@ -172,7 +178,7 @@ describe("useOrderSaleDocumentActions", () => {
     for (const props of [{ card: none("cancelled") }, { card: none(), orderCancelled: true }]) {
       await mount(props);
       await open("Emitir comprobante");
-      expect(text()).toContain("El pedido está cancelado: no se puede emitir boleta ni factura.");
+      expect(text()).toContain("El pedido está cancelado: no se puede emitir un comprobante.");
       expect(item("Boleta")?.hasAttribute("data-disabled")).toBe(true);
       expect(item("Factura")?.hasAttribute("data-disabled")).toBe(true);
       act(() => root?.unmount()); document.body.innerHTML = "";
@@ -329,7 +335,7 @@ describe("useOrderSaleDocumentActions", () => {
     await click(button("Emitir boleta"));
     await settle();
     expect(dialog()).toBeNull();
-    expect(alerts()).toContain("El pedido está cancelado: no se puede emitir boleta ni factura.");
+    expect(alerts()).toContain("El pedido está cancelado: no se puede emitir un comprobante.");
   });
 
   describe("the refresh while a tax document waits for an answer", () => {
@@ -381,5 +387,142 @@ describe("useOrderSaleDocumentActions", () => {
       await act(async () => { vi.advanceTimersByTime(10000); });
       expect(polite()).toBe("SUNAT aceptó la boleta B001-124.");
     });
+  });
+});
+
+describe("useOrderSaleDocumentActions with a nota de venta", () => {
+  const withNote = (over: Partial<Extract<SaleDocumentCardJson, { kind: "open" }>> = {}): SaleDocumentCardJson => ({ kind: "open", profileComplete: true, salesNote: noteRow, blocking: null, ...over });
+  const issueNote = async () => { await open("Emitir comprobante"); await click(item("Nota de venta")); await settle(); };
+
+  test("offers Boleta, Factura and Nota de venta on an order without documents", async () => {
+    await mount({ card: none() });
+    await open("Emitir comprobante");
+    for (const name of ["Boleta", "Factura", "Nota de venta"]) expect(item(name)?.hasAttribute("data-disabled")).toBe(false);
+    expect(item("Imprimir nota de venta")).toBeUndefined();
+  });
+  test("disables Boleta, Factura and Nota de venta on a cancelled order without documents and says it is cancelled", async () => {
+    await mount({ card: none("cancelled") });
+    await open("Emitir comprobante");
+    expect(text()).toContain("El pedido está cancelado: no se puede emitir un comprobante.");
+    for (const name of ["Boleta", "Factura", "Nota de venta"]) expect(item(name)?.hasAttribute("data-disabled")).toBe(true);
+  });
+  test("shows Imprimir nota de venta as the button on a cancelled order with only a sales note", async () => {
+    const download = vi.fn(async () => ok(null));
+    await mount({ card: withNote({ blocking: "cancelled" }), orderCancelled: true, api: fakeApi({ download }) });
+    expect(number()).toBe("Nota de venta NV01-15");
+    await click(button("Imprimir nota de venta"));
+    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf", "NV01-15.pdf");
+  });
+  test("offers Nota de venta and the billing setup line when the fiscal profile is missing", async () => {
+    await mount({ card: { kind: "open", profileComplete: false, salesNote: null, blocking: null } });
+    await open("Emitir comprobante");
+    expect(text()).toContain("Completa tus datos de facturación para emitir.");
+    expect(item("Configurar facturación")).toBeDefined();
+    expect(item("Boleta")).toBeUndefined();
+    expect(item("Nota de venta")?.hasAttribute("data-disabled")).toBe(false);
+  });
+  test("offers Boleta, Factura and Imprimir nota de venta when the order has only a sales note", async () => {
+    await mount({ card: withNote() });
+    expect(number()).toBe("Nota de venta NV01-15");
+    await open("Emitir comprobante");
+    expect(item("Boleta")?.hasAttribute("data-disabled")).toBe(false);
+    expect(item("Factura")?.hasAttribute("data-disabled")).toBe(false);
+    expect(item("Imprimir nota de venta")).toBeDefined();
+    expect(item("Nota de venta")).toBeUndefined();
+  });
+  test("shows Imprimir comprobante and adds Imprimir nota de venta to Más acciones when the order has a boleta and a sales note", async () => {
+    const download = vi.fn(async () => ok(null));
+    await mount({ card: attempt({}, { salesNote: noteRow }), api: fakeApi({ download }) });
+    expect(button("Imprimir comprobante")).toBeDefined();
+    await open("Más acciones");
+    await click(item("Imprimir nota de venta"));
+    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf", "NV01-15.pdf");
+  });
+  test("shows the tax document first and the sales note after it in the info line", async () => {
+    await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }, { salesNote: noteRow }) });
+    expect(number().replaceAll("\u00a0", " ")).toBe("Boleta B001-124 · enviando a SUNAT · Nota de venta NV01-15");
+  });
+  test("asks ¿Emitir de todos modos? before a sales note on an unpaid order, saying it is issued for the total", async () => {
+    const { salesNoteApi } = await mount({ card: none(), payments: { confirmed: 10, total: 89 } });
+    await open("Emitir comprobante");
+    await click(item("Nota de venta"));
+    expect(dialog()?.textContent).toContain("¿Emitir de todos modos?");
+    expect(dialog()?.textContent).toContain("La nota de venta se emite por el total.");
+    expect(salesNoteApi.preview).not.toHaveBeenCalled();
+    await click(button("Emitir de todos modos"));
+    await settle();
+    expect(salesNoteApi.preview).toHaveBeenCalled();
+  });
+  test("issues a sales note, closes the dialog, downloads the PDF and announces it", async () => {
+    const download = vi.fn(async () => ok(null));
+    const { salesNoteApi, onChange } = await mount({ card: none(), api: fakeApi({ download }) });
+    await issueNote();
+    expect(dialog()?.textContent).toContain("Emitir nota de venta");
+    expect((document.getElementById("sales-note-customer") as HTMLInputElement).value).toBe("Carla Ríos");
+    expect(dialog()?.textContent).toContain("Se emitirá con la serie NV01.");
+    expect(dialog()?.textContent).not.toContain("IGV");
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(salesNoteApi.issue).toHaveBeenCalledWith({ documentId: expect.any(String), customerName: "Carla Ríos", expectedDigest: "digest-89" });
+    expect(dialog()).toBeNull();
+    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf", "NV01-15.pdf");
+    expect(polite()).toBe("Nota de venta NV01-15 lista.");
+    expect(number()).toBe("Nota de venta NV01-15");
+    expect(onChange).toHaveBeenCalled();
+  });
+  test("keeps the dialog open with the customer and a refreshed detail when the order changed", async () => {
+    const issue = vi.fn(async () => err({ code: "ORDER_CHANGED", message: "x", salesNotePreview: salesNotePreview({ total: 99, digest: "digest-99", lines: [{ description: "Traje", quantity: 1, unitPrice: 99, total: 99 }] }) }));
+    await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
+    await issueNote();
+    const input = document.getElementById("sales-note-customer") as HTMLInputElement;
+    expect(input.value).toBe("Carla Ríos");
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(dialog()?.textContent).toContain("El pedido cambió mientras emitías. Revisa el detalle actualizado y emite de nuevo.");
+    expect(dialog()?.textContent).toContain("S/ 99.00");
+    expect((document.getElementById("sales-note-customer") as HTMLInputElement).value).toBe("Carla Ríos");
+  });
+  test("reads the order again when the issue answer is lost and shows Imprimir nota de venta", async () => {
+    let attemptId = "";
+    const issue = vi.fn(async (request: { documentId: string }) => { attemptId = request.documentId; return err({ code: "no_answer", message: "No answer" }); });
+    const read = vi.fn(async () => ok<SaleDocumentCardJson>(withNote({ salesNote: { ...noteRow, id: attemptId } })));
+    await mount({ card: none(), api: fakeApi({ read }), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
+    await issueNote();
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(read).toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    expect(button("Emitir comprobante")).toBeDefined();
+    expect(number()).toBe("Nota de venta NV01-15");
+  });
+  test("keeps the dialog with the send failure when the lost answer left no sales note", async () => {
+    const issue = vi.fn(async () => err({ code: "no_answer", message: "No answer" }));
+    await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
+    await issueNote();
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(dialog()?.textContent).toContain("No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.");
+  });
+  test("closes with the order's reason when it already has a sales note, a boleta or is cancelled", async () => {
+    for (const [code, message] of [["ORDER_HAS_SALES_NOTE", "Este pedido ya tiene una nota de venta."], ["ORDER_HAS_TAX_DOCUMENT", "Este pedido ya tiene una boleta o factura."],
+      ["ORDER_CANCELLED", "El pedido está cancelado: no se puede emitir un comprobante."]] as const) {
+      const issue = vi.fn(async () => err({ code, message: "x" }));
+      await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
+      await issueNote();
+      await click(button("Emitir nota de venta"));
+      await settle();
+      expect(dialog()).toBeNull();
+      expect(alerts()).toContain(message);
+      act(() => root?.unmount()); document.body.innerHTML = "";
+    }
+  });
+  test("refuses a customer over 200 characters at the field", async () => {
+    const issue = vi.fn(async () => err({ code: "INVALID_CUSTOMER", message: "x" }));
+    await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
+    await issueNote();
+    expect((document.getElementById("sales-note-customer") as HTMLInputElement).maxLength).toBe(200);
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(dialog()?.textContent).toContain("Usa hasta 200 caracteres.");
   });
 });

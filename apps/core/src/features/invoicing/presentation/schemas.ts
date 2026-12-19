@@ -75,3 +75,21 @@ export const saleDocumentPreviewSchema = z.strictObject({
   kind: taxDocumentKindSchema, series: z.string(), issueDate: z.string(), lines: z.array(lineSchema), totals: totalsSchema, buyerRequiredAbove: amount, digest: z.string(),
 });
 export type SaleDocumentPreviewJson = z.infer<typeof saleDocumentPreviewSchema>;
+
+// ---- The nota de venta: its own route, its preview and its issue request. ----
+
+export const salesNoteRowSchema = z.strictObject({ id: z.uuid(), series: z.string(), number: z.number().int() });
+export type SalesNoteRowJson = z.infer<typeof salesNoteRowSchema>;
+/** `customerName` is bounded here only against oversized bodies; the 200-character rule is the domain's. */
+export const salesNoteActionSchema = z.discriminatedUnion("intent", [
+  z.strictObject({ intent: z.literal("preview") }),
+  z.strictObject({ intent: z.literal("issue"), documentId: z.uuid(), customerName: z.string().max(1000), expectedDigest: z.string().min(1).max(200) }),
+]);
+export type SalesNoteIssueRequest = Omit<Extract<z.infer<typeof salesNoteActionSchema>, { intent: "issue" }>, "intent">;
+export const salesNotePreviewSchema = z.strictObject({
+  series: z.string(), issueDate: z.string(), total: z.number(), digest: z.string(),
+  lines: z.array(z.strictObject({ description: z.string(), quantity: z.number().int(), unitPrice: z.number(), total: z.number() })),
+});
+export type SalesNotePreviewJson = z.infer<typeof salesNotePreviewSchema>;
+/** What issuing answers: the note's row, which the card then shows. */
+export const salesNoteIssuedSchema = z.strictObject({ salesNote: salesNoteRowSchema });

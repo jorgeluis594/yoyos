@@ -562,6 +562,18 @@ describe("OrderView (save confirmation of an order with a sale document)", () =>
     expect(dialogText()).toBe("");
   });
 
+  test("asks before saving product changes on an order with a sales note and names it, though the order has no lock", async () => {
+    const onSave = vi.fn();
+    const salesNoteLabel = { taxSubmissionLock: { status: "issued" as const, document: { type: "sales_note" as const, number: "NV01-15" } } };
+    await mountSaved(editedItems(savedState({ order: order1042() })), { onSave }, salesNoteLabel);
+    await click(button("Guardar cambios"));
+    expect(dialogText()).toContain("Este pedido ya tiene la nota de venta NV01-15");
+    expect(dialogText()).toContain("Si guardas los cambios, la nota de venta no cambia.");
+    expect(onSave).not.toHaveBeenCalled();
+    await click(button("Guardar de todos modos"));
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
   test("keeps the sale document number on one line in the title", async () => {
     await mountSaved(editedItems(issued()), {}, withReceiptLabel);
     await click(button("Guardar cambios"));

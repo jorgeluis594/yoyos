@@ -41,5 +41,8 @@ export async function action({ context, params, request }: ActionFunctionArgs) {
   const { saleDocumentId, kind, buyer, expectedDigest } = parsed.data;
   const issued = await saleDocuments.issueSaleDocument(access, { saleDocumentId: saleDocumentId as never, orderId: params.orderId, kind, buyer, expectedDigest });
   if (!issued.success) return refusal(issued.error);
-  return Response.json(toSaleDocumentCardJson({ kind: "tax_document", taxDocument: cardRowOf(issued.data), overdue: false }), { headers: noStore });
+  // The order's nota de venta shows after the new document: the card is read again, and a failed read still answers the document just stored.
+  const read = await saleDocuments.readSaleDocumentCard(access, params.orderId);
+  const salesNote = read.success && read.data.kind === "tax_document" ? read.data.salesNote : null;
+  return Response.json(toSaleDocumentCardJson({ kind: "tax_document", taxDocument: cardRowOf(issued.data), overdue: false, salesNote }), { headers: noStore });
 }

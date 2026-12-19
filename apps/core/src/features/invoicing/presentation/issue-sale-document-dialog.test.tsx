@@ -21,11 +21,11 @@ const preview = (over: Partial<SaleDocumentPreviewJson> = {}, total = 89): SaleD
   totals: { taxable: 75.42, tax: 13.58, total }, ...over,
 });
 const attempt = (id: string, status: "issued" | "rejected" = "issued"): SaleDocumentCardJson => ({ kind: "tax_document",
-  taxDocument: { id, kind: "consumer", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: null, rejection: null, overdue: false } });
+  taxDocument: { id, kind: "consumer", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: null, rejection: null, overdue: false }, salesNote: null });
 
 function fakeApi(over: Partial<SaleDocumentApi> = {}): SaleDocumentApi {
   return {
-    read: vi.fn(async () => ok<SaleDocumentCardJson>({ kind: "none", blocking: null })),
+    read: vi.fn(async () => ok<SaleDocumentCardJson>({ kind: "open", profileComplete: true, salesNote: null, blocking: null })),
     preview: vi.fn(async (kind) => ok(preview({ kind, series: kind === "consumer" ? "B001" : "F001" }))),
     issue: vi.fn(async (request) => ok(attempt(request.saleDocumentId))),
     check: vi.fn(async () => err({ code: "x", message: "x" })),
