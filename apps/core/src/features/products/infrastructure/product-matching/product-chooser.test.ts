@@ -1,61 +1,62 @@
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
-import { buildChooserPrompt, detailInstructions, parseChooserOutput, type ChooserInput } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
+import { brightenedInstructions, buildChooserPrompt, chooserInstructions, parseChooserAnswer, type ChooserInput } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 const png = async (width: number, height: number) => ({ bytes: new Uint8Array(await sharp({ create: { width, height, channels: 3, background: "#888" } }).png().toBuffer()), contentType: "image/png" });
 
-async function input(count = 3): Promise<ChooserInput> {
+async function input(count = 3, extra: Partial<ChooserInput> = {}): Promise<ChooserInput> {
   const image = await png(8, 8);
-  return { query: image, candidates: Array.from({ length: count }, (_, n) => ({ productId: `product-${n}` as ProductId, image })) };
+  return { whole: image, crop: image, brightened: null, caption: null, candidates: Array.from({ length: count }, (_, n) => ({ productId: `product-${n}` as ProductId, image })), ...extra };
 }
+
+const textsOf = (prompt: Awaited<ReturnType<typeof buildChooserPrompt>>) => prompt.success ? prompt.data.parts.flatMap((part) => part.kind === "text" ? [part.text] : ["<image>"]) : [];
 
 describe("product chooser", () => {
   test("labels candidates A, B, … in order and builds the prompt without product names", async () => {
     const prompt = await buildChooserPrompt(await input());
     expect(prompt.success && prompt.data.labels).toEqual(["A", "B", "C"]);
-    const texts = prompt.success ? prompt.data.parts.flatMap((part) => part.kind === "text" ? [part.text] : ["<image>"]) : [];
-    expect(texts).toEqual(["Customer image:", "<image>", "Candidate A:", "<image>", "Candidate B:", "<image>", "Candidate C:", "<image>"]);
+    expect(textsOf(prompt)).toEqual(["Customer image:", "<image>", "Located product:", "<image>", "Candidate A:", "<image>", "Candidate B:", "<image>", "Candidate C:", "<image>"]);
     expect(JSON.stringify(prompt)).not.toContain("product-");
   });
 
-  test("adds the photo cut out of a screenshot after the customer image, and says so", async () => {
-    const plain = await buildChooserPrompt(await input(1));
-    const prompt = await buildChooserPrompt({ ...await input(1), detail: { kind: "post_photo", image: await png(4, 4) } });
-    const texts = prompt.success ? prompt.data.parts.flatMap((part) => part.kind === "text" ? [part.text] : ["<image>"]) : [];
-    expect(texts).toEqual(["Customer image:", "<image>", "Photo inside the customer image:", "<image>", "Candidate A:", "<image>"]);
-    expect(prompt.success && prompt.data.labels).toEqual(["A"]);
-    expect(prompt.success && plain.success && prompt.data.instructions).toBe(`${plain.success && plain.data.instructions} ${detailInstructions.post_photo}`);
+  test("adds the caption after the whole image, and the brightened copy after the located product, and says so", async () => {
+    const prompt = await buildChooserPrompt(await input(1, { caption: "quiero el rojo", brightened: await png(4, 4) }));
+    expect(textsOf(prompt)).toEqual(["Customer image:", "<image>", "Customer caption: quiero el rojo", "Located product:", "<image>", "Brightened copy of the located product:", "<image>", "Candidate A:", "<image>"]);
+    expect(prompt.success && prompt.data.instructions).toBe(`${chooserInstructions} ${brightenedInstructions}`);
   });
 
-  test("adds the brightened copy of a dim photo after the customer image, and says so", async () => {
-    const plain = await buildChooserPrompt(await input(1));
-    const prompt = await buildChooserPrompt({ ...await input(1), detail: { kind: "brightened", image: await png(4, 4) } });
-    const texts = prompt.success ? prompt.data.parts.flatMap((part) => part.kind === "text" ? [part.text] : ["<image>"]) : [];
-    expect(texts).toEqual(["Customer image:", "<image>", "Brightened copy of the customer image:", "<image>", "Candidate A:", "<image>"]);
-    expect(prompt.success && plain.success && prompt.data.instructions).toBe(`${plain.success && plain.data.instructions} ${detailInstructions.brightened}`);
+  test("the chooser prompt pins its model text for version v2", async () => {
+    await expect(`${JSON.stringify({ version: "v2", instructions: chooserInstructions, brightened: brightenedInstructions }, null, 2)}\n`).toMatchFileSnapshot("product-chooser.v2.model-text.json");
   });
 
   test("maps the chosen label back to its product id", async () => {
-    expect(parseChooserOutput({ choice: "B", confidence: 0.85, showsProduct: 0.9 }, await input(), ["A", "B", "C"]))
-      .toEqual({ success: true, data: { kind: "product", productId: "product-1", confidence: 0.85, showsProduct: 0.9 } });
+    expect(parseChooserAnswer({ choice: "B", confidence: 0.85, couldBe: {} }, await input(), ["A", "B", "C"])).toEqual({ success: true, data: { kind: "product", productId: "product-1", confidence: 0.85 } });
   });
 
   test("maps none to a none choice", async () => {
-    expect(parseChooserOutput({ choice: "none", confidence: 0.4, showsProduct: 0.1 }, await input(), ["A", "B", "C"])).toEqual({ success: true, data: { kind: "none", confidence: 0.4, showsProduct: 0.1 } });
+    expect(parseChooserAnswer({ choice: "none", confidence: 0.4, couldBe: {} }, await input(), ["A", "B", "C"])).toEqual({ success: true, data: { kind: "none" } });
   });
 
-  test("rejects an unknown label, a confidence outside 0 to 1, a missing field or extra fields as INVALID_MATCHER_RESPONSE", async () => {
-    const outputs = [{ choice: "D", confidence: 0.9, showsProduct: 0.9 }, { choice: "A", confidence: 1.2, showsProduct: 0.9 }, { choice: "A", confidence: 0.9 }, { choice: "A", confidence: 0.9, showsProduct: 1.5 }, { choice: "A" }, { choice: "A", confidence: 0.9, showsProduct: 0.9, reason: "x" }, "A", null];
-    for (const output of outputs) {
-      expect(parseChooserOutput(output, await input(), ["A", "B", "C"])).toMatchObject({ success: false, error: { code: "INVALID_MATCHER_RESPONSE" } });
-    }
+  test("a doubt names the candidates that could be the product, and only two to four of them", async () => {
+    const labels = ["A", "B", "C", "D", "E"];
+    const five = await input(5);
+    const between = (couldBe: Record<string, number>) => parseChooserAnswer({ choice: "between", confidence: 0.5, couldBe }, five, labels);
+    expect(between({ A: 0.9, C: 0.5, D: 0.2 })).toEqual({ success: true, data: { kind: "between", productIds: ["product-0", "product-2"] } });
+    expect(between({ A: 0.9 })).toMatchObject({ success: false });
+    expect(between({ A: 1, B: 1, C: 1, D: 1, E: 1 })).toMatchObject({ success: false });
+  });
+
+  test("rejects an unknown label, a confidence outside 0 to 1, a missing field or extra fields as an invalid answer", async () => {
+    const outputs = [{ choice: "D", confidence: 0.9, couldBe: {} }, { choice: "A", confidence: 1.2, couldBe: {} }, { choice: "A", couldBe: {} }, { choice: "A", confidence: 0.9 },
+      { choice: "A", confidence: 0.9, couldBe: {}, reason: "x" }, { choice: "A", confidence: 0.9, couldBe: { A: 2 } }, "A", null];
+    for (const output of outputs) expect(parseChooserAnswer(output, await input(), ["A", "B", "C"])).toMatchObject({ success: false });
   });
 
   test("resizes images larger than 1024 px before sending", async () => {
-    const prompt = await buildChooserPrompt({ query: await png(3000, 1500), candidates: [{ productId: "p" as ProductId, image: await png(600, 400) }] });
+    const prompt = await buildChooserPrompt({ whole: await png(3000, 1500), crop: await png(600, 400), brightened: null, caption: null, candidates: [{ productId: "p" as ProductId, image: await png(600, 400) }] });
     const images = prompt.success ? prompt.data.parts.flatMap((part) => part.kind === "image" ? [part.image] : []) : [];
     const sizes = await Promise.all(images.map(async ({ bytes, contentType }) => ({ contentType, ...await sharp(bytes).metadata() })));
-    expect(sizes.map(({ width, height, contentType }) => [width, height, contentType])).toEqual([[1024, 512, "image/jpeg"], [600, 400, "image/jpeg"]]);
+    expect(sizes.map(({ width, height, contentType }) => [width, height, contentType])).toEqual([[1024, 512, "image/jpeg"], [600, 400, "image/jpeg"], [600, 400, "image/jpeg"]]);
   });
 });

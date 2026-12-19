@@ -115,6 +115,13 @@ import { readerStagesFromEnv } from "@core/src/features/orders/infrastructure/re
 import { readChatMessageLimits } from "@core/src/features/orders/infrastructure/chat-message-limits-env";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { findOutcome, insertFailedOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
+import { saveScreenshotCase, type SaveScreenshotCaseInput } from "@core/src/features/orders/application/save-screenshot-case";
+import { deleteExpiredScreenshotCases, type DeleteExpiredScreenshotCasesDependencies, type DeleteExpiredScreenshotCasesInput } from "@core/src/features/orders/application/delete-expired-screenshot-cases";
+import { reportScreenshotCases, type ReportScreenshotCasesInput } from "@core/src/features/orders/application/report-screenshot-cases";
+import { markCorrectedCases } from "@core/src/features/orders/application/mark-corrected-cases";
+import { countScreenshotCases, deleteExpiredScreenshotCases as deleteCompanyExpiredScreenshotCases, insertScreenshotCase, listCompaniesWithExpiredScreenshotCases, recordCorrectedProduct, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
+import { readScreenshotCaseSettings } from "@core/src/features/orders/infrastructure/screenshot-case-env";
+import { findRecentPhotoProducts } from "@core/src/features/orders/infrastructure/recent-photo-products";
 import { claimNotice, releaseNotice } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
 import type { ClaimedNotice } from "@core/src/features/orders/domain/seller-notice";
 import { describeChatMessageNotice as describeNotice, type NoticeLocale } from "@core/src/features/orders/application/describe-chat-message-notice";
@@ -647,6 +654,29 @@ export function deleteConfiguredExpiredMessageTraces(input: DeleteExpiredMessage
   return deleteExpiredMessageTraces(input, dependencies);
 }
 
+/** Worker sweep of the 90-day screenshot cases: each company's batch runs in its own transaction under RLS, like the traces. */
+export function deleteConfiguredExpiredScreenshotCases(input: Omit<DeleteExpiredScreenshotCasesInput, "batchSize"> & { batchSize?: number }) {
+  const dependencies: DeleteExpiredScreenshotCasesDependencies = { listCompaniesWithExpiredScreenshotCases,
+    deleteExpiredScreenshotCases: async (companyId, cutoff, limit) => {
+      try {
+        return await withTenantIsolation(companyId, () => withinTransaction(() => deleteCompanyExpiredScreenshotCases(companyId, cutoff, limit)));
+      } catch (cause) {
+        log.error({ event: "unable_to_delete_screenshot_cases", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "Unable to delete screenshot cases");
+        return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to delete screenshot cases" });
+      }
+    } };
+  return deleteExpiredScreenshotCases({ cutoff: input.cutoff, batchSize: input.batchSize ?? screenshotCaseSettings.deleteBatch }, dependencies);
+}
+
+/** The cases CLI: counts for one company or for all, through the definer aggregate, with the verdict report's statement timeout read at call time. */
+export function reportConfiguredScreenshotCases(input: ReportScreenshotCasesInput) {
+  const timeoutMs = readVerdictReportTimeoutMs(process.env);
+  return reportScreenshotCases(input, { countScreenshotCases: (since, until, companyId) => countScreenshotCases(since, until, companyId, timeoutMs) });
+}
+
+/** The right product of corrected cases: edit and review both write their lines through `writeItemsEdit`, which calls this under the order lock. */
+const markCorrectedCasesOfEdit = (before: OrderAggregate, addedVariantIds: readonly VariantId[]) => markCorrectedCases(before, addedVariantIds, { findProductIdsOfVariants, recordCorrectedProduct });
+
 /** The trace CLI: the audit row and the reads share one tenant transaction, so a failed audit reads nothing. */
 export function readMessageTraces(companyId: CompanyId, audit: TraceReadAudit) {
   return withTenantIsolation(companyId, () => withinTransaction(() => readAuditedMessageTraces(audit)));
@@ -799,6 +829,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     newItemId: () => randomUUID() as OrderItemId,
     setVerdictsForEdit,
     saveSellerActedAt,
+    markCorrectedCases: markCorrectedCasesOfEdit,
     clock: () => new Date(),
   });
   const durationMs = Math.round(performance.now() - started);
@@ -869,7 +900,7 @@ async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, acce
   const confirmed = await confirmOrderReview(input, access, {
     transaction: (companyId, work) => producerTransaction(companyId, work),
     findOrderForUpdate, findChatPendingsForUpdate, findLatestChatOrder, findReview, findChangesAfter, findChangesByIds, saveReview, markChangesReviewed, saveChatPendings, saveLinkAction,
-    findSellableVariants, findVariantPricing, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, clock: () => new Date(),
+    findSellableVariants, findVariantPricing, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
     publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
     publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, variantIds }),
     findVariantStock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
@@ -1140,6 +1171,8 @@ export const orders = {
 // The products composition imports the event handlers that import this module, so `products` is only read when a message is applied.
 const readChatMessage = createChatReaderFromEnv(process.env);
 const readingBudgets = readReadingBudgets(process.env);
+/** Read once at module load, so an invalid retention or batch fails the worker and the web at startup, like the reading limits. */
+const screenshotCaseSettings = readScreenshotCaseSettings(process.env);
 const readingLimits = (() => {
   const limits = readReadingLimits(process.env);
   if (!limits.success) throw new Error(limits.error.message);
@@ -1183,11 +1216,14 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   findChatMemory,
   saveChatPendings,
   readImage: (imageId) => readImageBytes(imageId),
-  identifyProductsInImage: (image, signal) => products.identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: products.emptyTagVocabulary }, signal),
+  identifyProductsInImage: (input, signal) => products.identifyProductsInImage(input, signal),
+  findTagVocabulary: () => products.findTagVocabulary(),
+  findRecentPhotoProducts,
+  recordCaseResolution: recordResolvedProduct,
+  saveScreenshotCase: (input: SaveScreenshotCaseInput) => saveScreenshotCase(input, { taxonomyVersion: () => products.taxonomyVersion(), retentionDays: screenshotCaseSettings.retentionDays, insertScreenshotCase }),
   loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),
-  findTagVocabulary: () => products.findTagVocabulary(),
   catalogSearchReadiness: () => products.catalogSearchReadiness(),
   get stages() { return createReaderStagePorts(); },
   readChatMessage,

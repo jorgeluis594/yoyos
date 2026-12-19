@@ -25,7 +25,6 @@ import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-e
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
-import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -96,8 +95,11 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findChatPendingsForUpdate,
     findChatMemory,
     saveChatPendings,
+    findRecentPhotoProducts: async () => ok([]),
+    recordCaseResolution: async () => ok(null),
+    saveScreenshotCase: async () => ok(null),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
-    identifyProductsInImage: (image) => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, { visual: null,
+    identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
       findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
     loadReadingContext: (loaded, target, pendings, photoMemory) => loadReadingContext(loaded, target, pendings, photoMemory),
@@ -131,7 +133,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveMessageTrace: async () => ok(null),
     shadowReader: null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, traceRetentionDays: 90, shadowWaitMs: 0 },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0 },
     ...over,
   };
 }

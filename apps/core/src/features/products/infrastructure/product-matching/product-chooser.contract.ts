@@ -4,45 +4,67 @@ import type { ChooseProduct } from "@core/src/features/products/application/iden
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
-/** What the provider's HTTP boundary answers; each adapter test translates it to its provider's wire format. */
+/** What the provider's HTTP boundary answers; each adapter test translates it to its provider's wire format. `couldBe` maps a candidate label to the probability that it could be the product. */
 export type ProviderReply =
-  | Readonly<{ kind: "choice"; choice: string; confidence: number; showsProduct: number }>
+  | Readonly<{ kind: "choice"; choice: string; confidence: number; couldBe?: Readonly<Record<string, number>> }>
   | Readonly<{ kind: "malformed" }>
   | Readonly<{ kind: "status"; status: number }>
   | Readonly<{ kind: "timeout" }>
   | Readonly<{ kind: "network" }>;
 
-export type ChooserHarness = (reply: ProviderReply) => Readonly<{ choose: ChooseProduct; sentImages: () => readonly number[] }>;
+/** The harness answers each request with the next reply of the list, and the last one for every request after. */
+export type ChooserHarness = (...replies: readonly [ProviderReply, ...ProviderReply[]]) => Readonly<{ choose: ChooseProduct; sentImages: () => readonly number[]; requests: () => number }>;
 
 const png = async (color: string): Promise<ImageBytes> =>
   ({ bytes: new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: color } }).png().toBuffer()), contentType: "image/png" });
 
-async function input() {
-  const [query, first, second] = await Promise.all(["#f00", "#0f0", "#00f"].map(png));
-  return { query: query!, candidates: [{ productId: "product-a" as ProductId, image: first! }, { productId: "product-b" as ProductId, image: second! }] };
+async function input(options: Readonly<{ brightened?: boolean; caption?: string | null }> = {}) {
+  const [whole, crop, first, second] = await Promise.all(["#f00", "#0f0", "#00f", "#ff0"].map(png));
+  return { whole: whole!, crop: crop!, brightened: options.brightened ? await png("#fff") : null, caption: options.caption ?? null,
+    candidates: [{ productId: "product-a" as ProductId, image: first! }, { productId: "product-b" as ProductId, image: second! }] };
 }
 
 /** Every ChooseProduct adapter runs this suite against its controlled HTTP boundary. */
 export function productChooserContract(harness: ChooserHarness) {
-  test("sends the query image and every candidate image once", async () => {
-    const adapter = harness({ kind: "choice", choice: "A", confidence: 0.9, showsProduct: 0.9 });
+  test("sends the whole image, the crop and every candidate image once", async () => {
+    const adapter = harness({ kind: "choice", choice: "A", confidence: 0.9 });
     await adapter.choose(await input());
-    expect(adapter.sentImages()).toEqual([3]);
+    expect(adapter.sentImages()).toEqual([4]);
+    const withCopy = harness({ kind: "choice", choice: "A", confidence: 0.9 });
+    await withCopy.choose(await input({ brightened: true }));
+    expect(withCopy.sentImages()).toEqual([5]);
   });
 
-  test("returns the candidate chosen in the provider's structured output", async () => {
-    expect(await harness({ kind: "choice", choice: "B", confidence: 0.91, showsProduct: 0.8 }).choose(await input()))
-      .toEqual({ success: true, data: expect.objectContaining({ kind: "product", productId: "product-b", confidence: 0.91, showsProduct: 0.8 }) });
+  test("returns the candidate chosen in the provider's structured output, with its call summary", async () => {
+    expect(await harness({ kind: "choice", choice: "B", confidence: 0.91 }).choose(await input()))
+      .toEqual({ success: true, data: { choice: { kind: "product", productId: "product-b", confidence: 0.91 }, call: expect.objectContaining({ step: "choose", attempts: 1 }) } });
   });
 
   test("returns none when the provider answers none", async () => {
-    expect(await harness({ kind: "choice", choice: "none", confidence: 0.7, showsProduct: 0.1 }).choose(await input())).toEqual({ success: true, data: expect.objectContaining({ kind: "none", confidence: 0.7, showsProduct: 0.1 }) });
+    expect(await harness({ kind: "choice", choice: "none", confidence: 0.7 }).choose(await input())).toMatchObject({ success: true, data: { choice: { kind: "none" } } });
   });
 
-  test("returns INVALID_MATCHER_RESPONSE when the provider output is not the expected JSON", async () => {
-    for (const reply of [{ kind: "malformed" }, { kind: "choice", choice: "Z", confidence: 0.9, showsProduct: 0.9 }, { kind: "status", status: 400 }] as const) {
-      expect(await harness(reply).choose(await input())).toMatchObject({ success: false, error: { code: "INVALID_MATCHER_RESPONSE" } });
+  test("returns a doubt between the candidates the provider says could be the product", async () => {
+    expect(await harness({ kind: "choice", choice: "between", confidence: 0.6, couldBe: { A: 0.9, B: 0.7 } }).choose(await input()))
+      .toMatchObject({ success: true, data: { choice: { kind: "between", productIds: ["product-a", "product-b"] } } });
+  });
+
+  test("asks once more when the answer is invalid and reports both attempts", async () => {
+    const adapter = harness({ kind: "malformed" }, { kind: "choice", choice: "A", confidence: 0.9 });
+    expect(await adapter.choose(await input())).toMatchObject({ success: true, data: { choice: { kind: "product", productId: "product-a" }, call: { attempts: 2 } } });
+    expect(adapter.requests()).toBe(2);
+  });
+
+  test("returns INVALID_MATCHER_RESPONSE when the provider output stays invalid after the retry", async () => {
+    for (const reply of [{ kind: "malformed" }, { kind: "choice", choice: "Z", confidence: 0.9 }, { kind: "choice", choice: "between", confidence: 0.9, couldBe: { A: 0.9 } }] as const) {
+      expect(await harness(reply).choose(await input())).toMatchObject({ success: false, error: { code: "INVALID_MATCHER_RESPONSE", call: { attempts: 2 } } });
     }
+  });
+
+  test("returns INVALID_MATCHER_RESPONSE without retrying when the provider rejects the request", async () => {
+    const adapter = harness({ kind: "status", status: 400 });
+    expect(await adapter.choose(await input())).toMatchObject({ success: false, error: { code: "INVALID_MATCHER_RESPONSE" } });
+    expect(adapter.requests()).toBe(1);
   });
 
   test("returns PRODUCT_MATCHER_UNAVAILABLE on timeout, 429, 5xx and network errors", async () => {

@@ -12,7 +12,7 @@ import { setVariantStock } from "@core/src/features/products/application/set-var
 import { writeStock } from "@core/src/features/products/infrastructure/stock-repository";
 import { saveProduct, type SaveProductDependencies, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { listProducts, type ListInput } from "@core/src/features/products/application/list";
-import { findImages, listImages, publishProductPhotosAdded } from "@core/src/features/products/composition";
+import { findImages, listImages, publishProductAppearanceChanged, publishProductPhotosAdded } from "@core/src/features/products/composition";
 import { readAssistantCategories } from "@core/src/features/products/infrastructure/assistant-categories";
 import type { StoreCategory } from "@core/src/features/products/application/store-categories";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
@@ -62,7 +62,7 @@ const rejections: readonly CreateError["code"][] = ["VALIDATION_ERROR", "PRODUCT
 export function productCreateDependencies(companyId: string, started = performance.now()): CreateDependencies {
   return {
     transaction: (id, work) => productTransaction(id, work),
-    productExists, findImages, findSkuOwners, findForeignOptionIds, insertProduct, publishProductPhotosAdded, findCategoriesForAssignment, insertCategories, insertProductCategories,
+    productExists, findImages, findSkuOwners, findForeignOptionIds, insertProduct, publishProductPhotosAdded, publishProductAppearanceChanged, findCategoriesForAssignment, insertCategories, insertProductCategories,
     newId: randomUUID, clock: () => new Date(),
     observe: {
       created: ({ productId, optionCount, variantCount, photoCount, hidden, volumePriceVariants, variantPhotoCount, categoryCount, createdCategories }) => afterTransactionCommit(() => log.info({ event: "product_created", companyId, productId, optionCount, variantCount, photoCount, variantPhotoCount, hidden, volumePriceVariants, categoryCount, createdCategories,
@@ -88,7 +88,7 @@ export function productSaveDependencies(companyId: string, productId: string, st
     lockProduct, hasOtherOfferedProduct, findOrderedVariantIds, findSkuOwners, findForeignOptionIds, findImages, applyStructureChange, findCategoriesForAssignment, insertCategories, replaceProductCategories,
     setVariantStock: (input) => setVariantStock(input, { companyId: companyId as CompanyId }, { writeStock }),
     reload: (id) => getProduct(id, productGetDependencies),
-    newId: randomUUID, clock: () => new Date(), publishProductPhotosAdded,
+    newId: randomUUID, clock: () => new Date(), publishProductPhotosAdded, publishProductAppearanceChanged,
     observe: {
       saved: (summary) => afterTransactionCommit(() => log.info({ event: "product_saved", companyId, ...summary, durationMs: Math.round(performance.now() - started) }, "product_saved")),
       rejected: ({ productId: id, error }) => {
@@ -126,5 +126,11 @@ export async function listStoreCategories(): Promise<Result<readonly StoreCatego
 /** The photo event of an assistant write goes out when the outer transaction commits, never inside it. */
 export function publishPhotosAfterCommit(id: ProductId) {
   afterTransactionCommit(() => void publishProductPhotosAdded(id));
+  return Promise.resolve(ok(undefined));
+}
+
+/** Same for the appearance event that tagging reacts to. */
+export function publishAppearanceAfterCommit(id: ProductId) {
+  afterTransactionCommit(() => void publishProductAppearanceChanged(id));
   return Promise.resolve(ok(undefined));
 }

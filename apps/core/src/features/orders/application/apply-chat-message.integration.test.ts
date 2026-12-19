@@ -19,17 +19,18 @@ import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/o
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
-import { createReadingContextLoader, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
+import { createReadingContextLoader, orders, reportConfiguredScreenshotCases, saveChatItemChanges } from "@core/src/features/orders/composition";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
-import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import { saveScreenshotCase } from "@core/src/features/orders/application/save-screenshot-case";
+import { insertScreenshotCase, recordResolvedProduct } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
@@ -99,8 +100,11 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findChatPendingsForUpdate,
     findChatMemory,
     saveChatPendings,
+    findRecentPhotoProducts: async () => ok([]),
+    recordCaseResolution: recordResolvedProduct,
+    saveScreenshotCase: (input) => saveScreenshotCase(input, { taxonomyVersion: () => "test-taxonomy", retentionDays: 90, insertScreenshotCase }),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
-    identifyProductsInImage: (image) => identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: emptyTagVocabulary }, { visual: null,
+    identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
       findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
     loadReadingContext: createReadingContextLoader(clockNow),
@@ -133,7 +137,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveMessageTrace: async () => ok(null),
     shadowReader: null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, traceRetentionDays: 90, shadowWaitMs: 0 },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0 },
     ...over,
   };
 }
@@ -1060,5 +1064,54 @@ test("«quiero la chompa» adds the only product its tags reach as a plain item,
     const resolution = traces[0]!.stages.find(({ call }) => call.stage === "resolution");
     expect(resolution?.input.candidateReasons).toEqual([{ productId: sweater.productId, nameScore: null, tagIds: ["aa-1-13-12"] }]);
     expect(traces[0]!.stages.find(({ call }) => call.stage === "extraction")?.output).toMatchObject({ requests: [{ tags: ["aa-1-13-12"] }] });
+  } finally { await f.cleanup(); }
+});
+
+test("completing a screenshot doubt pending by a later message records the resolved product on its case", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    const photoId = await message(f, { codes: [] });
+    const reading = { location: { kind: "located", box: { x: 0, y: 0, width: 1, height: 1 }, tags: [] }, candidates: [], choice: { kind: "between", productIds: [catalog.polo.productId, catalog.gorra.productId] }, calls: [], durationMs: 20 } as never;
+    const doubt = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "between", productIds: [catalog.polo.productId as ProductId, catalog.gorra.productId as ProductId], reading }) });
+    expect(doubt.success && doubt.data.kind === "applied" && doubt.data.photoCase?.pendingId).toBeTruthy();
+    const before = await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }));
+    expect(before).toMatchObject({ decision: "between", resolvedProductId: null, pendingId: expect.any(String) });
+    setNow("2026-10-01T10:05:00Z");
+    const answer = await say(f, "el polo negro M", () => ({ intent: requests("complete_pending", "el polo negro M"),
+      extraction: [{ request: "R1" as RequestRef, kind: "complete_pending", target: { kind: "pending", ref: "Q1" as never, named: quote("el polo") }, values: valuesOf({ Talla: "M", Color: "negro" }), quantity: null, price: null, changeVerb: null }],
+      resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: catalog.polo.productId as ProductId, values: [] }] }), mentionsOf(catalog.polo.productId));
+    expect(outcomeKindsOf(answer)).toContain("pending_completed");
+    expect(await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }))).toMatchObject({ resolvedProductId: catalog.polo.productId });
+  } finally { await f.cleanup(); }
+});
+
+test("an edit that adds one product after an undo fills the right product of the corrected case", async () => {
+  const f = await fixture();
+  try {
+    const modelo015 = await inTenant(f, () => seedProduct({ name: "Modelo 015", variants: [{ salePrice: 25 }] }));
+    const modelo022 = await inTenant(f, () => seedProduct({ name: "Modelo 022", variants: [{ salePrice: 30 }] }));
+    // The QR message opens the order, so it keeps a line after the screenshot's message is undone.
+    setNow("2026-10-01T10:00:00Z");
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    setNow("2026-10-01T10:05:00Z");
+    const photoId = await message(f, { codes: [] });
+    const reading = { location: { kind: "located", box: { x: 0, y: 0, width: 1, height: 1 }, tags: [] }, candidates: [], choice: { kind: "product", productId: modelo015.productId, confidence: 0.9 }, calls: [], durationMs: 20 } as never;
+    const picked = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "found", method: "visual", productId: modelo015.productId as ProductId, confidence: 0.9 as never, candidates: 1, topDistance: 0, reading }) });
+    if (!picked.success || picked.data.kind !== "applied") throw new Error("the screenshot was not applied");
+    const [order] = await chatOrders(f);
+    expect(await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }))).toMatchObject({ decision: "chosen", chosenProductId: modelo015.productId, orderId: order!.id, correctedProductId: null });
+
+    expect(await undo(f, order!.id, photoId)).toMatchObject({ success: true, data: { undone: true } });
+    const loaded = await inTenant(f, () => orders.getAggregate(order!.id as OrderId, access(f)));
+    if (!loaded.success) throw new Error(loaded.error.message);
+    const edited = await inTenant(f, () => orders.edit({ orderId: order!.id as OrderId, items: { base: orders.revisions(loaded.data).items,
+      lines: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as OrderLineQuantity }, { variantId: modelo022.variantIds[0] as VariantId, quantity: 1 as OrderLineQuantity }] } }, access(f)));
+    expect(edited.success).toBe(true);
+
+    expect(await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }))).toMatchObject({ correctedProductId: modelo022.productId });
+    const report = await reportConfiguredScreenshotCases({ since: new Date(Date.now() - 86_400_000), until: new Date(Date.now() + 86_400_000), companyId: f.companyId });
+    expect(report).toMatchObject({ success: true, data: { surePicks: { total: 1, kept: 0, corrected: 1, unlabelled: 0 } } });
   } finally { await f.cleanup(); }
 });

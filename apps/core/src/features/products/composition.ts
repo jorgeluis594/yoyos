@@ -6,6 +6,7 @@ import type { EventHandler } from "@core/src/shared/events/application/contracts
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import { getImages, readImageBytes } from "@core/src/shared/images/application/images";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
@@ -23,10 +24,12 @@ import { z } from "zod";
 import { identifyProductsInImage, type IdentifyInput, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
 import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantPricing } from "@core/src/features/products/infrastructure/order-stock";
-import { findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
+import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { brightenDimPhoto } from "@core/src/features/products/infrastructure/product-matching/dim-photo";
 import { cropPostPhoto } from "@core/src/features/products/infrastructure/product-matching/post-photo";
+import { cropImage } from "@core/src/features/products/infrastructure/product-matching/crop-image";
+import { createOpenAIProductLocator } from "@core/src/features/products/infrastructure/product-matching/openai-product-locator";
 import { createOpenAIProductChooser } from "@core/src/features/products/infrastructure/product-matching/openai-product-chooser";
 import { MAX_CANDIDATES } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
 import { findCatalogProduct, listCatalogCategories, listCatalogProducts, listNewestPerCategory, resolveImages } from "@core/src/features/products/application/catalog-products";
@@ -96,24 +99,42 @@ export async function publishProductPhotosAdded(productId: ProductId) {
   return published;
 }
 
+/** After the commit of a create or of a save that changed the name or the ordered photos; a failed publication is logged and recovered by `products:tag`. */
+export async function publishProductAppearanceChanged(productId: ProductId) {
+  const companyId = getCompanyId() as CompanyId;
+  const published = await applicationEventBus().publishEvent("product_appearance_changed", { companyId, productId });
+  if (!published.success) log.error({ event: "product_appearance_changed_publish_failed", companyId, productId, errorCode: published.error.code, err: published.error }, "product_appearance_changed_publish_failed");
+  return published;
+}
+
 type Env = Readonly<Record<string, string | undefined>>;
 export type ImageEmbedder = Readonly<{ model: EmbeddingModel; embedImage: EmbedImage }>;
 export type VisualSearchSetup = Readonly<{ embedder: ImageEmbedder | null; visual: VisualSearch | null }>;
 
+/** A model with no price in model-prices.ts would report its cost as unknown, so it fails at startup. */
+const pricedModel = z.string().refine((model) => priceOf(model) !== null, "The model has no price in model-prices.ts");
+
 // Unknown provider names or invalid tuning values fail at startup; empty values count as unset.
 const visualEnvSchema = z.object({
   PRODUCT_MATCHER_PROVIDER: z.enum(["openai"]).default("openai"),
-  PRODUCT_MATCHER_MODEL: z.string().default("gpt-6-luna"),
+  PRODUCT_MATCHER_MODEL: pricedModel.default("gpt-6-luna"),
+  PRODUCT_LOCATOR_PROVIDER: z.enum(["openai"]).default("openai"),
+  PRODUCT_LOCATOR_MODEL: pricedModel.default("gpt-6-luna"),
   IMAGE_EMBEDDER_PROVIDER: z.enum(["local", "openai"]).default("local"),
   // The model that produces the embedding; unset means the provider's default (local: onnx-community/siglip2-base-patch16-224-ONNX, openai: text-embedding-3-small).
   IMAGE_EMBEDDER_MODEL: z.string().optional(),
   // Vision model the openai embedder uses to describe the image before embedding the description.
   IMAGE_DESCRIBE_MODEL: z.string().default("gpt-6-luna"),
   OPENAI_API_KEY: z.string().optional(),
+  // The nearest products to the located crop, and the cap of the candidates the final choice sees (recent photos, image, tags and name together).
   PRODUCT_MATCH_CANDIDATES: z.coerce.number().int().min(1).max(MAX_CANDIDATES).default(5),
+  PRODUCT_MATCH_FINAL_CANDIDATES: z.coerce.number().int().min(1).max(MAX_CANDIDATES).default(6),
   PRODUCT_MATCH_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.8),
   PRODUCT_MATCH_TIMEOUT_MS: z.coerce.number().int().positive().default(20_000),
 });
+
+/** The candidates of every mention of a message, searched in one statement; the screenshot cascade searches its caption and located tags with it. */
+const findMentions = (mentions: readonly MentionQuery[]) => findMentionCandidates(mentions, { searchMentions: (queries) => searchMentionsByCoverage(queries, mentionSearchLimits) });
 
 /** Indexing embedder and visual step of the cascade from one env selection; both null (visual_search_disabled) without the provider key. */
 export function createVisualSearch(env: Env): VisualSearchSetup {
@@ -133,9 +154,13 @@ export function createVisualSearch(env: Env): VisualSearchSetup {
   switch (config.PRODUCT_MATCHER_PROVIDER) {
     case "openai": chooseProduct = createOpenAIProductChooser({ client, model: config.PRODUCT_MATCHER_MODEL, timeoutMs: config.PRODUCT_MATCH_TIMEOUT_MS, companyId: getCompanyId });
   }
-  return { embedder, visual: { model: embedder.model, embedImage: embedder.embedImage, brightenDimPhoto, cropPostPhoto, candidates: config.PRODUCT_MATCH_CANDIDATES,
-    minConfidence: config.PRODUCT_MATCH_MIN_CONFIDENCE as MatchConfidence, chooseProduct,
-    hasIndexedProducts, findNearestProductImages, readImage: (imageId) => readImageBytes(imageId, imageStorage, imageRepository) } };
+  let locateProduct: VisualSearch["locateProduct"];
+  switch (config.PRODUCT_LOCATOR_PROVIDER) {
+    case "openai": locateProduct = createOpenAIProductLocator({ client, model: config.PRODUCT_LOCATOR_MODEL, timeoutMs: config.PRODUCT_MATCH_TIMEOUT_MS, companyId: getCompanyId });
+  }
+  return { embedder, visual: { model: embedder.model, embedImage: embedder.embedImage, brightenDimPhoto, cropPostPhoto, cropImage, imageCandidates: config.PRODUCT_MATCH_CANDIDATES,
+    finalCandidates: config.PRODUCT_MATCH_FINAL_CANDIDATES, companyId: getCompanyId, minConfidence: config.PRODUCT_MATCH_MIN_CONFIDENCE as MatchConfidence, locateProduct, chooseProduct,
+    hasIndexedProducts, findNearestProductImages, findFirstPhotos, findMentionCandidates: findMentions, readImage: (imageId) => readImageBytes(imageId, imageStorage, imageRepository) } };
 }
 
 const candidateEnvSchema = z.object({
@@ -275,10 +300,12 @@ export const products = {
   /** The products whose name matches the most words of a message; a timeout returns no ids with `timedOut`. */
   findMessageCandidates: (text: string) => findMessageCandidates(text, { searchByCoverage: (words) => searchProductsByCoverage(words, messageCandidateLimits) }),
   /** The candidates of every mention of a message, searched in one statement; a timeout returns every mention empty with `timedOut`. */
-  findMentionCandidates: (mentions: readonly MentionQuery[]) => findMentionCandidates(mentions, { searchMentions: (queries) => searchMentionsByCoverage(queries, mentionSearchLimits) }),
+  findMentionCandidates: findMentions,
   /** The tags at least one offered product of the company has, capped by product count and a short budget; a timeout gives an empty vocabulary with `timedOut`. */
   findTagVocabulary: () => findTagVocabulary({ companyId: getCompanyId() as CompanyId }, { taxonomy: loadTaxonomy(), limit: tagVocabularyLimits.limit,
     readOfferedTagCounts: (limit) => readOfferedTagCounts(limit, tagVocabularyLimits.timeoutMs) }),
+  /** The version of the committed taxonomy, for what orders keeps next to a screenshot read. */
+  taxonomyVersion: () => loadTaxonomy().version,
   catalogSearchReadiness: () => catalogSearchReadiness(readinessDependencies),
   /** Active variants of offered products (active and not hidden) with their stock: the buyer's cart and **Continuar**. */
   findOfferedVariants,

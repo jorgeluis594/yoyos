@@ -10,6 +10,8 @@ import {
   traceDecisionsSchema, tracePhotoSchema, traceQuotesSchema, traceShadowSchema, traceStagesSchema,
   type MaskedText, type MessageTrace, type TraceQuote,
 } from "@core/src/features/orders/domain/reader/trace";
+import { findScreenshotCases } from "@core/src/features/orders/infrastructure/screenshot-case-repository";
+import type { StoredScreenshotCase } from "@core/src/features/orders/domain/screenshot-case";
 import type { DeletedBatch } from "@core/src/features/orders/application/delete-expired-message-traces";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -120,6 +122,8 @@ export type StoredMessageTraceRead = Readonly<{
   /** Masked texts that still exist, for the requested messages and for the context messages their traces reference. */
   texts: readonly MaskedText[];
   verdicts: readonly MessageChangeVerdict[];
+  /** The screenshot cases of the requested messages, under the same audit row. */
+  cases: readonly StoredScreenshotCase[];
 }>;
 
 export type TraceReadAudit = Readonly<{ readerName: string; osUser: string; messageIds: readonly ChatMessageId[] }>;
@@ -151,7 +155,9 @@ export async function readAuditedMessageTraces(audit: TraceReadAudit): Promise<R
     const texts = await prisma.messageMaskedText.findMany({ where: { companyId, messageId: { in: textIds } } });
     const changes = await prisma.orderItemChange.findMany({ where: { companyId, messageId: { in: [...audit.messageIds] } },
       select: { messageId: true, orderId: true, kind: true, decision: true, doubt: true, verdict: true, verdictAt: true }, orderBy: [{ orderId: "asc" }, { seq: "asc" }] });
-    return ok({ traces, texts: texts.map((row) => ({ messageId: row.messageId as ChatMessageId, text: row.text, expiresAt: row.expiresAt })),
+    const cases = await findScreenshotCases(audit.messageIds);
+    if (!cases.success) return cases;
+    return ok({ traces, cases: cases.data, texts: texts.map((row) => ({ messageId: row.messageId as ChatMessageId, text: row.text, expiresAt: row.expiresAt })),
       verdicts: changes.map((change) => ({ messageId: change.messageId as ChatMessageId, orderId: change.orderId, kind: change.kind, decision: change.decision,
         doubtKind: doubtKindOf(change.doubt), verdict: change.verdict, verdictAt: change.verdictAt })) });
   } catch (cause) {

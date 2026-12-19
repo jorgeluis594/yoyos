@@ -29,7 +29,7 @@ message_created ─▶ apply-chat-message (orders)
 | Subset | Every vertical except those no social seller sells: vehicles and parts, business and industrial, software, gift cards, bundles, religious and ceremonial, mature. The script lists the excluded verticals by id. |
 | Tag identity | A tag is a taxonomy id (`TaxonomyId`): a category id or an attribute value id. Labels are read from the taxonomy file and never stored in the database. |
 | What a product stores | A `ProductTagging` row: taxonomy version, outcome `tagged` or `other`, category id, source hash and time. Plus one `ProductTag` row per category on the path (the chosen category and its ancestors below the vertical) and per attribute value. «Otro» stores no `ProductTag` rows. |
-| Levels | The use case descends the taxonomy from the root. At each level it offers the children of the current node with their full path labels. When the descendants of a node fit in `PRODUCT_TAGGER_MAX_OPTIONS` (300, adjustable), it offers all of them flattened in one call. Then one call picks the values of the chosen category's attributes. Typical cost: 3 calls per product. «Otro» is offered at every category level. |
+| Levels | The use case descends the taxonomy from the root. At each level it offers the children of the current node with their full path labels. When the descendants of a node fit in `PRODUCT_TAGGER_MAX_OPTIONS` (250, adjustable, at most 253), it offers all of them flattened in one call. Then one call picks the values of the chosen category's attributes. Typical cost: 3 calls per product. The Decisions API accepts at most 255 choices per question (confirmed live), so a level holds its options plus the current node itself (offered first, so a product that fits a category but none of its subtypes is not «Otro») plus «Otro», and an attribute with more than 254 values is never asked. |
 | Tagger input | The product name and its first `PRODUCT_TAGGER_PHOTOS` (3, adjustable) current photos in position order, resized like the chooser's (1024 px). No description, variants or prices. |
 | When it runs | `createProduct`, `saveProduct` (and so the assistant edit, which calls it) publish `product_appearance_changed { companyId, productId }` after commit: on create always, on save when the name changed or the ordered photo list changed. Price, stock, variants, categories, hiding and status do not publish. |
 | Latest save wins | The job computes `sourceHash = sha256(name + "\n" + photo image ids in position order)` from the current product. It skips when the stored tagging has that hash and the current taxonomy version. It writes in a transaction that re-reads the product `FOR SHARE` and discards the result when the hash changed meanwhile. No version column is added to `Product`. |
@@ -49,7 +49,7 @@ message_created ─▶ apply-chat-message (orders)
 | Doubt pending | A `between` creates a «Por resolver» pending on the 2 to 4 products (subject `product`, problem `not_clear`, quantity 1) through the existing pending transitions. Its caption is not read (decided by the review gate, §17). |
 | Hand-off | `several` and `nothing_stands_out` give `not_identified` (photo) with `photoMiss: "several_products"` and the suggested question `photo_which_product`. |
 | Screenshot case | Lives in `orders` (table `ScreenshotCase`, PK company and message). It is written after commit next to the trace, best effort. It references the message's image and caption instead of copying them, stores the crop as its box, and keeps candidates with their sources and scores, the model's choice as it came (including a product under 0.8 and the ids of a `between`), the confidence, the pending it created, cost and time. `expiresAt` is 90 days after the message. |
-| Case labels | Derived, not stored, for kept and corrected: the verdict of the case message's `added` change row. `kept`, `quantity_changed` and `not_reviewed` (order completed) count as kept; `removed` and `undone` count as corrected; no verdict means no label. Two stored facts complete them. `resolvedProductId` is written in the reader transaction that completes the case's pending. `correctedProductId` is written by `writeItemsEdit` when an edit or review adds exactly one new product to an order with a corrected case that has no right product yet. The existing verdict rules (the first verdict stays, `undone` replaces the others while the order is open) give «a later label replaces an earlier one». |
+| Case labels | Derived, not stored, for kept and corrected: the verdict of the case message's `added` change row. `kept`, `quantity_changed` and `not_reviewed` (order completed) count as kept; `removed` and `undone` count as corrected; no verdict means no label. Two stored facts complete them. `resolvedProductId` is written in the reader transaction that completes the case's pending. `correctedProductId` is written by `writeItemsEdit` when an order edit adds exactly one new product (the review only changes quantities of existing lines, so it never adds one) to an order with a corrected case that has no right product yet. The existing verdict rules (the first verdict stays, `undone` replaces the others while the order is open) give «a later label replaces an earlier one». |
 | Case access | `trace:read` prints the message's case with its trace, under the same token and the same `MessageTraceRead` audit row. `cases:report --since --until [--company <uuid>]` prints counts only, through a `SECURITY DEFINER` aggregate, with the trace readers' token. |
 | Retention | `delete-expired-screenshot-cases`, hourly, same pattern as traces (`SCREENSHOT_CASE_RETENTION_DAYS` 90, `SCREENSHOT_CASE_DELETE_BATCH` 500). |
 | Costs | Each tagging, locate and choose call reports usage and cost through `src/shared/infrastructure/model-prices.ts`. An unpriced model fails startup. Photo cost goes into `TracePhoto.usage` and `costUsd` (today `null`). |
@@ -113,6 +113,8 @@ export type TagProductDependencies = Readonly<{
   chooseAttributeValues: ChooseAttributeValues;
   saveTagging: (tagging: ProductTagging) => Promise<Result<"saved" | "superseded" | "product_gone", PersistenceError>>; // compare-and-set on sourceHash
   maxOptions: number;
+  /** Attributes with more values than this are not asked (the provider caps the choices of one question). */
+  maxAttributeValues: number;
   photosPerProduct: number;
 }>;
 export async function tagProduct(input: TagProductInput, access: Readonly<{ companyId: CompanyId }>, deps: TagProductDependencies, signal: AbortSignal): Promise<Result<TagProductOutcome, TagProductError>>
@@ -562,7 +564,7 @@ Orders:
 - `test("a case keeps the model's product and confidence when the pick was under the threshold")`
 - `test("undoing the message of a screenshot pick labels its case corrected in the report")`
 - `test("an edit that removes the screenshot item and adds one other product records it as the right product")`
-- `test("a review that adds one product after an undo fills the right product of the corrected case")`
+- `test("an edit that adds one product after an undo fills the right product of the corrected case")`
 - `test("completing a screenshot doubt pending by a later message records the resolved product")`
 - `test("expired screenshot cases are deleted per company in batches")`
 - `test("the case report counts only, per company or for all companies")`
@@ -595,6 +597,7 @@ None: no screen changes.
 - Known limit: a screenshot of a hidden product without its QR can match a visible look-alike, as today.
 - Known limit: a caption on a screenshot that ends in a doubt is not read (decided by the review gate, §17). The report shows how often doubts carry a caption: that is the trigger to revisit.
 - Known limit: a screenshot doubt the seller settles in the review (acknowledging the point and adding the product by hand) is neither completed by the reader nor corrected, so its case stays without a label. The report's «doubts resolved» counts only doubts a later buyer message completed.
+- Known limit: 18 attributes of the taxonomy have more than 254 values (for example «Talla», «Tamaño del accesorio», «Tipo de montaje») and are never asked: the category is saved without them. A size is a variant in Yoyos and rarely shows in a photo.
 - Post-photo removal is conditional: if a `repost` eval fixture regresses, `post-photo.ts` stays and the band is cut before locating (§5.5).
 
 ## 16. Implementation plan
@@ -773,7 +776,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 
 **Out of scope:** threshold tuning; any HTTP route.
 **Acceptance criteria:**
-1. A screenshot adds «Modelo 015». The seller undoes the message, then adds «Modelo 022» in the review. The case reads corrected with right product «Modelo 022», and `cases:report` counts one corrected sure pick.
+1. A screenshot adds «Modelo 015». The seller undoes the message, then adds «Modelo 022» with an edit of the order. The case reads corrected with right product «Modelo 022», and `cases:report` counts one corrected sure pick.
 2. A doubt case whose pending a later «el 015» completes counts as resolved with «Modelo 015».
 3. A pick at 0.75 is stored with its product and confidence and counted in the 0.75–0.8 band. A pick at 0.3 is counted in the «under 0.5» band.
 4. A case 91 days old is deleted by the job; one 89 days old stays.
@@ -809,7 +812,7 @@ These are to be confirmed by the founder in the final pull request.
 Decided unless objected:
 - Excluded taxonomy verticals: vehicles and parts, business and industrial, software, gift cards, bundles, religious and ceremonial, mature.
 - Tagging levels:
-  - Levels descend until the options fit in 300.
+  - Levels descend until the options fit in 250 (T1 review finding: the provider's limit is 255 choices per question; the founder confirms the change from 300).
   - Up to 3 photos per product.
   - «Otro» is offered at every category level.
 - Category tags include the ancestors below the vertical, so «Vestidos» matches a product tagged «Vestidos de fiesta».
@@ -833,7 +836,7 @@ Decided unless objected:
   - It references the message's image and caption, and stores the crop as a box.
   - It keeps the model's choice as it came, including picks under 0.8.
   - Kept and corrected labels are derived from the existing verdicts. Only the resolved and right products are stored.
-  - The right product of a corrected case is the single new product of the next edit or review of that order.
+  - The right product of a corrected case is the single new product of the next edit of that order.
   - A doubt settled by hand in the review stays unlabelled.
 - `cases:report` uses the trace readers' token. The case is printed by `trace:read`.
 - `tag-product` queue: concurrency 2, 5 retries from 30 s.

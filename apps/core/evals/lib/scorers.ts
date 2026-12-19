@@ -150,7 +150,7 @@ export function repeatedNoticeProducts(steps: readonly StepNotice[]): readonly s
 
 /** A found photo lists its products and, for a QR label, the color of each variant read (null for a visual match). */
 export type ImageActual = Readonly<{ kind: "found"; products: readonly (ProductKey | null)[]; colors: readonly (string | null)[] } | { kind: "not_product" }
-  | { kind: "not_found"; reason: string } | { kind: "error"; code: string }>;
+  | { kind: "not_found"; reason: string } | { kind: "between" } | { kind: "error"; code: string }>;
 
 /** `identification` is the product; `color` is scored only when the expectation states it (a QR label of a known color). */
 export function scoreImage(actual: ImageActual, expectations: readonly ImageExpectation[]): Scored {
