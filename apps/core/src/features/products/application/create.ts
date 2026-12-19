@@ -53,6 +53,8 @@ export type CreateDependencies = AssignCategoriesDependencies & Readonly<{
   observe?: CreateObserver;
   /** Failures are logged by the adapter and recovered by products:index-images; the product stays saved. */
   publishProductPhotosAdded: (productId: ProductId) => Promise<Result<void, EventBusError>>;
+  /** Tagging reads the name and photos, so every created product publishes it; failures are logged by the adapter and recovered by products:tag. */
+  publishProductAppearanceChanged: (productId: ProductId) => Promise<Result<void, EventBusError>>;
 }>;
 
 const normalizeSku = (sku: string) => sku.trim().toLowerCase();
@@ -170,6 +172,7 @@ export async function createProduct(input: CreateInput, access: ProductAccess, d
     return created;
   }
   if (input.photoIds?.length) await deps.publishProductPhotosAdded(created.data);
+  await deps.publishProductAppearanceChanged(created.data);
   return created;
 }
 

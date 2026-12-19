@@ -96,6 +96,14 @@ export async function publishProductPhotosAdded(productId: ProductId) {
   return published;
 }
 
+/** After the commit of a create or of a save that changed the name or the ordered photos; a failed publication is logged and recovered by `products:tag`. */
+export async function publishProductAppearanceChanged(productId: ProductId) {
+  const companyId = getCompanyId() as CompanyId;
+  const published = await applicationEventBus().publishEvent("product_appearance_changed", { companyId, productId });
+  if (!published.success) log.error({ event: "product_appearance_changed_publish_failed", companyId, productId, errorCode: published.error.code, err: published.error }, "product_appearance_changed_publish_failed");
+  return published;
+}
+
 type Env = Readonly<Record<string, string | undefined>>;
 export type ImageEmbedder = Readonly<{ model: EmbeddingModel; embedImage: EmbedImage }>;
 export type VisualSearchSetup = Readonly<{ embedder: ImageEmbedder | null; visual: VisualSearch | null }>;
