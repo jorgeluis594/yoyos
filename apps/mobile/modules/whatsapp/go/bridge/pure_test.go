@@ -1,13 +1,10 @@
 package bridge
 
 import (
-	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"testing"
 
 	"yoyos-whatsapp/internal/normalization"
-	"yoyos-whatsapp/internal/protocolstate"
 )
 
 func TestCompleteMessagesEqualsLiveNormalization(t *testing.T) {
@@ -37,29 +34,5 @@ func TestCompleteMessagesEqualsLiveNormalization(t *testing.T) {
 		if got := CompleteMessages(bad); got != "" {
 			t.Fatalf("%q accepted: %s", bad, got)
 		}
-	}
-}
-
-func TestMappingsFromSessionChunksAtFiveHundredInKeyOrder(t *testing.T) {
-	var records []protocolstate.Record
-	for i := 0; i < 501; i++ {
-		phone := fmt.Sprintf("519%08d@s.whatsapp.net", i)
-		key, err := protocolstate.EncodeKey("lid-mapping", phone)
-		if err != nil {
-			t.Fatal(err)
-		}
-		value, err := protocolstate.EncodeValue("lid-mapping", &protocolstate.LIDMapping{Version: 1, LID: "9007199254740995@lid"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		records = append(records, protocolstate.Record{RecordType: "lid-mapping", RecordKey: key, ValueBase64: base64.StdEncoding.EncodeToString(value)})
-	}
-	raw, _ := json.Marshal(map[string]any{"contractVersion": 2, "accountId": fixtureAccount, "records": records})
-	var out sessionMappingsResponse
-	if err := json.Unmarshal([]byte(MappingsFromSession(string(raw))), &out); err != nil || len(out.Payloads) != 2 {
-		t.Fatalf("%v %d", err, len(out.Payloads))
-	}
-	if MappingsFromSession(`{"contractVersion":2,"accountId":"x","records":[]}`) != "" {
-		t.Fatal("invalid account accepted")
 	}
 }

@@ -431,14 +431,15 @@ describe("controlled journey with a durable, idempotent drain", () => {
   });
 });
 
-// IT-MSG-07 (decision 2026-10-10), read only: the Kotlin and Swift stores validate the delivered message with an
-// optional `timestamp` (absent = unknown date) and never accept 0 as a date. Neither was compiled or run here.
+// IT-MSG-07 (decision 2026-10-10): a message may have no `timestamp`, and 0 is never a date. The Kotlin store no longer
+// validates messages at all: the inbox payload is opaque to native, and `client.ts` (Zod) is the one place that checks it.
+// Neither native store was compiled or run here.
 describe("IT-MSG-07 the native stores accept a message with no timestamp", () => {
-  test("Kotlin lists the key only when present and requires a positive integer when it is", () => {
+  test("Kotlin does not parse inbox payloads, so a message with no timestamp is stored as any other", () => {
     const kotlin = read("android/src/main/java/expo/modules/whatsapp/NativeStateStore.kt");
-    expect(kotlin).toContain('mutableListOf("id", "accountId", "whatsappMessageId", "chatId", "direction")');
-    expect(kotlin).toContain('if (message.has("timestamp")) fields.add("timestamp")');
-    expect(kotlin).toContain('Regex("[1-9][0-9]*").matches(timestamp.toString())');
+    expect(kotlin).not.toContain("validateMessage");
+    expect(kotlin).not.toContain("validatePendingEntry");
+    expect(kotlin).toContain("// The payloads are opaque: native checks only their shape, never their content.");
   });
   test("Swift lists the key only when present and requires a positive integer when it is", () => {
     const swift = read("ios/Storage/NativeStateStore.swift");
