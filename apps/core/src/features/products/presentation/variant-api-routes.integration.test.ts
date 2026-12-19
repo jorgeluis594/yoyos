@@ -1,3 +1,4 @@
+import type { UserId } from "@shared/identity";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, expect, test, vi } from "vitest";
@@ -10,7 +11,6 @@ import { applicationEventBus } from "@core/src/composition/event-bus";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
 import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import { testSellerId } from "@core/tests/support/test-seller";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -60,7 +60,7 @@ async function seller() {
   expect(login.status).toBe(200);
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   if (!cookie) throw new Error("Variants test session missing");
-  const result = { companyId, cookie, async cleanup() {
+  const result = { companyId, userId, cookie, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
@@ -280,7 +280,7 @@ test("deleteVariant issues the same statement count on two and on one hundred va
   expect(large.variantIds).toHaveLength(100);
 
   const run = (seeded: SeededProduct) => withTenantIsolation(owner.companyId, () => countedStatements(() =>
-    productVariantActions.delete({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[seeded.variantIds.length - 1] as VariantId }, testSellerId)));
+    productVariantActions.delete({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[seeded.variantIds.length - 1] as VariantId }, owner.userId as UserId)));
   const few = await run(small);
   const many = await run(large);
   expect(few.result.success && many.result.success, JSON.stringify([few.result, many.result])).toBe(true);
@@ -394,7 +394,7 @@ test("PATCH with salePrice, sku, stock and volumePrices stays within the stateme
   for (const seeded of [small, large]) {
     const { result, statements } = await withTenantIsolation(owner.companyId, () => countedStatements(() =>
       productVariantActions.update({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, salePrice: 31, sku: `SKU-${randomUUID().slice(0, 8)}`, stock: 8,
-        volumePrices: [{ minQuantity: 10, unitPrice: 25 }, { minQuantity: 50, unitPrice: 20 }] }, testSellerId)));
+        volumePrices: [{ minQuantity: 10, unitPrice: 25 }, { minQuantity: 50, unitPrice: 20 }] }, owner.userId as UserId)));
     expect(result.success, JSON.stringify(result)).toBe(true);
     counts.push(statements.length);
     expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(25); // 20 before volume prices + 1 tier read in the load + 1 in the reload = 22; the tier write adds 1 (23 at most); the ceiling of the design (§5.3) is 24
