@@ -13,9 +13,10 @@ import (
 
 type reviewStorage struct{}
 
-func (reviewStorage) ReadState(string) (string, error)         { panic("unexpected storage") }
-func (reviewStorage) ApplyChanges(string) (string, error)      { panic("unexpected storage") }
-func (reviewStorage) BeginFreshSession(string) (string, error) { panic("unexpected storage") }
+func (reviewStorage) ReadState(string) (string, error)           { panic("unexpected storage") }
+func (reviewStorage) ApplyChanges(string) (string, error)        { panic("unexpected storage") }
+func (reviewStorage) ReadHistoryCaptures(string) (string, error) { panic("unexpected storage") }
+func (reviewStorage) BeginFreshSession(string) (string, error)   { panic("unexpected storage") }
 
 type reviewRoundTrip func(*http.Request) (*http.Response, error)
 

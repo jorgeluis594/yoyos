@@ -23,4 +23,4 @@ After linking WhatsApp, the history sync left about 6,800 entries (about 10 MB s
 - Cost per batch is the same with 100 or 10,000 entries waiting, shown by a test or benchmark with thousands of entries.
 - No message is lost: an inbox entry is deleted only after TypeScript stored it; redelivery is idempotent by `message.id`.
 - App start and the rest of the app are not blocked by WhatsApp work.
-- Existing linked sessions on devices keep working after the update (migration of `state.db`).
+- No migration of existing `state.db` data: there are no users of this yet (founder, 2026-12-19). An old-format store starts fresh and the seller links again by QR.

@@ -1,16 +1,17 @@
 package identity
 
 import (
-	"encoding/base64"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
-	"yoyos-whatsapp/internal/protocolstore"
 )
 
 func notificationMessage(t *testing.T) []byte {
@@ -57,7 +58,7 @@ func TestClassifyHistoryFormatMatchesLiveRules(t *testing.T) {
 		t.Fatalf("an unmapped phone chat is pending: %s %v", state, err)
 	}
 	state, message, err := Classify(live, "history", webMessage(t, "h1"), *device.ID, device.LID, map[types.JID]types.JID{phone: lid})
-	if err != nil || state != Resolved || !belongsTo(message, owner) {
+	if err != nil || state != Resolved || !strings.Contains(string(message), `"accountId":"`+owner+`"`) {
 		t.Fatalf("a verified mapping resolves it: %s %s %v", state, message, err)
 	}
 	if state, _, _ := Classify(live, "history", []byte("not a web message"), *device.ID, device.LID, nil); state != Excluded {
@@ -68,28 +69,23 @@ func TestClassifyHistoryFormatMatchesLiveRules(t *testing.T) {
 	}
 }
 
-// The resolver completes history entries from their durable web message, and never mistakes a capture for one.
-func TestResolveCompletesHistoryEntriesAndSkipsCaptures(t *testing.T) {
-	history := pendingRecord(t, owner)
-	history.Source = "history"
-	history.Recovery.MessageInfoJSON = `{"version":1,"accountId":"` + owner + `","id":"h1","chat":"34600@s.whatsapp.net","sender":"34600@s.whatsapp.net","timestampSeconds":1700000000}`
-	history.Recovery.Items = []protocolstore.RecoveryItem{{Format: "history", PlaintextBase64: base64.StdEncoding.EncodeToString(webMessage(t, "h1"))}}
+const owner = "123@lid"
 
-	capture := pendingRecord(t, owner)
-	capture.DeliveryID = "wa-delivery:v1:00000000000000000000000000000002"
-	capture.Source = "history"
-	capture.Recovery.MessageInfoJSON = `{"version":1,"accountId":"` + owner + `","id":"n1","chat":"123@lid","sender":"123@lid","isFromMe":true,"timestampSeconds":1700000000,"messageType":"history-notification"}`
-	capture.Recovery.Items = []protocolstore.RecoveryItem{{Format: "history", PlaintextBase64: base64.StdEncoding.EncodeToString(notificationMessage(t))}}
+var (
+	phone  = types.JID{User: "34600", Server: types.DefaultUserServer}
+	lid    = types.JID{User: "9001", Server: types.HiddenUserServer}
+	device = &store.Device{ID: &types.JID{User: "123", Device: 1, Server: types.DefaultUserServer}, LID: types.JID{User: "123", Device: 1, Server: types.HiddenUserServer}}
+)
 
-	unmapped := &fakeAccount{id: owner}
-	ledger := &fakeLedger{records: []protocolstore.PendingRecord{capture, history}}
-	out, err := Resolve(t.Context(), ledger, unmapped, device)
-	if err != nil || out != (Outcome{Unresolved: 1}) {
-		t.Fatalf("a capture is neither unresolved nor invalid: %+v %v", out, err)
+// An unmapped phone chat becomes the payload TypeScript stores: the account, the phone and an opaque draft.
+func TestClassifyUnresolvedCarriesPhoneAndDraft(t *testing.T) {
+	live := &types.MessageInfo{MessageSource: types.MessageSource{Chat: phone, Sender: phone}, ID: "h2", Timestamp: time.Unix(1700000000, 0)}
+	state, raw, err := Classify(live, "history", webMessage(t, "h2"), *device.ID, device.LID, nil)
+	if err != nil || state != PendingLID {
+		t.Fatal(state, err)
 	}
-	mapped := &fakeAccount{id: owner, mappings: map[types.JID]types.JID{phone: lid}}
-	out, err = Resolve(t.Context(), ledger, mapped, device)
-	if err != nil || out != (Outcome{Resolved: 1}) || len(mapped.publishes) != 1 || len(mapped.publishes[0]) != 1 || mapped.publishes[0][0].DeliveryID != history.DeliveryID {
-		t.Fatalf("only the historical message completes: %+v %v %v", out, err, mapped.publishes)
+	var message UnresolvedMessage
+	if err := json.Unmarshal(raw, &message); err != nil || message.AccountID != owner || message.PhoneID != "34600@s.whatsapp.net" || message.WhatsAppMessageID != "h2" || !strings.HasPrefix(message.Draft, "wa-draft:v1:") {
+		t.Fatalf("%s %v", raw, err)
 	}
 }

@@ -86,7 +86,7 @@ func TestFatalRecoveryAuxiliaryWritesJoinPendingTransaction(t *testing.T) {
 			info := &types.MessageInfo{MessageSource: types.MessageSource{Chat: types.NewJID("123", types.HiddenUserServer), Sender: types.NewJID("123", types.HiddenUserServer), IsFromMe: true}, ID: "recovery-aux", Timestamp: time.Unix(123, 0)}
 			node := &waBinary.Node{Content: []waBinary.Node{{Tag: "enc", Attrs: waBinary.Attrs{"v": "2", "type": "msg"}, Content: []byte{1}}}}
 			ctx, err = CaptureReceive(ctx, "123@lid", info, node, func(CapturedReceive, CapturedChild, []byte) (string, json.RawMessage, error) {
-				return "pendingLid", nil, nil
+				return "pendingLid", unresolvedJSON, nil
 			}, client)
 			if err != nil {
 				t.Fatal(err)
@@ -136,11 +136,11 @@ func TestFatalRecoveryAuxiliaryWritesJoinPendingTransaction(t *testing.T) {
 				t.Fatal(err)
 			}
 			if test.name != "commit" {
-				if version != 0 || contact.Found || chat.Pinned || len(salt) != 0 || len(native.pending) != 0 || restoredDevice.PushName != "Before" {
+				if version != 0 || contact.Found || chat.Pinned || len(salt) != 0 || len(native.inbox) != 0 || restoredDevice.PushName != "Before" {
 					t.Fatal("failed mutation published partial recovery")
 				}
-			} else if version != 2 || contact.FullName != "Recovered" || !chat.Pinned || len(salt) != 2 || len(native.pending) != 1 || restoredDevice.PushName != "After" || device.PushName != "After" {
-				t.Fatalf("recovery lost auxiliary state: version=%d contact=%+v chat=%+v salt=%v pending=%d", version, contact, chat, salt, len(native.pending))
+			} else if version != 2 || contact.FullName != "Recovered" || !chat.Pinned || len(salt) != 2 || len(native.inbox) != 1 || restoredDevice.PushName != "After" || device.PushName != "After" {
+				t.Fatalf("recovery lost auxiliary state: version=%d contact=%+v chat=%+v salt=%v pending=%d", version, contact, chat, salt, len(native.inbox))
 			}
 		})
 	}

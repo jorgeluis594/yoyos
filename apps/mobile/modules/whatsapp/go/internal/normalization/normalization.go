@@ -3,9 +3,7 @@
 package normalization
 
 import (
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,6 +56,8 @@ type UnresolvedIdentity struct {
 	AccountJID        string
 	ChatJID           string
 	WhatsAppMessageID string
+	// Draft is the opaque content a later Complete turns into the message once the chat LID is known.
+	Draft string
 }
 
 type imageDescriptor struct {
@@ -149,48 +149,137 @@ func Normalize(evt *events.Message, own, ownAlt types.JID, mappings VerifiedLIDs
 	if err != nil {
 		return Result{}, err
 	}
-	if chat == "" {
-		return Result{Unresolved: &UnresolvedIdentity{AccountJID: account, ChatJID: evt.Info.Chat.String(), WhatsAppMessageID: evt.Info.ID}}, nil
-	}
-	id, err := MessageID(account, chat, evt.Info.ID)
-	if err != nil {
-		return Result{}, err
-	}
 	direction := "incoming"
 	if evt.Info.IsFromMe {
 		direction = "outgoing"
 	}
-	out := &ReceivedMessage{ID: id, AccountID: account, ChatID: chat, WhatsAppMessageID: evt.Info.ID, Direction: direction}
+	draft := Draft{AccountID: account, WhatsAppMessageID: evt.Info.ID, Direction: direction}
 	if ValidTimestamp(ts) {
 		millis := ts.UnixMilli()
-		out.Timestamp = &millis
+		draft.Timestamp = &millis
 	}
 	if content != "" {
-		out.Text = &content
+		draft.Text = &content
 	}
 	if image != nil {
-		descriptor := imageDescriptor{AccountID: account, MessageID: id, MIMEType: image.GetMimetype(), DirectPath: image.GetDirectPath(), MediaKey: encodeBytes(image.GetMediaKey()), FileSHA256: encodeBytes(image.GetFileSHA256()), FileEncSHA256: encodeBytes(image.GetFileEncSHA256())}
+		draft.Image = &DraftImage{MIMEType: image.GetMimetype(), DirectPath: image.GetDirectPath(), MediaKey: encodeBytes(image.GetMediaKey()), FileSHA256: encodeBytes(image.GetFileSHA256()), FileEncSHA256: encodeBytes(image.GetFileEncSHA256())}
 		if image.FileLength != nil {
-			descriptor.FileLength = strconv.FormatUint(image.GetFileLength(), 10)
-		}
-		raw, err := json.Marshal(descriptor)
-		if err != nil {
-			return Result{}, err
-		}
-		ref := "wa-image:v1:" + base64.RawURLEncoding.EncodeToString(raw)
-		if len(ref) > 16*1024 {
-			return Result{}, errors.New("image descriptor exceeds 16 KiB")
-		}
-		if err := ValidateImageReference(ImageReference{MessageID: id, DownloadReference: ref}); err != nil {
-			return Result{}, fmt.Errorf("invalid image metadata: %w", err)
-		}
-		out.Image = &Image{MIMEType: image.GetMimetype(), Reference: ImageReference{MessageID: id, DownloadReference: ref}}
-		if image.FileLength != nil && image.GetFileLength() <= maxSafeJSONInteger {
-			size := image.GetFileLength()
-			out.Image.Size = &size
+			length := image.GetFileLength()
+			draft.Image.FileLength = &length
 		}
 	}
+	if chat == "" {
+		encoded, err := EncodeDraft(draft)
+		if err != nil {
+			return Result{}, fmt.Errorf("%w: draft: %v", ErrInvalidIdentity, err)
+		}
+		return Result{Unresolved: &UnresolvedIdentity{AccountJID: account, ChatJID: evt.Info.Chat.String(), WhatsAppMessageID: evt.Info.ID, Draft: encoded}}, nil
+	}
+	out, err := Complete(draft, chat)
+	if err != nil {
+		return Result{}, err
+	}
 	return Result{Message: out}, nil
+}
+
+// Draft is everything of a received message except the chat LID and what depends on it (the
+// message ID and the image reference, which embeds the ID). It is Go's private content: native
+// and TypeScript carry it opaque.
+type Draft struct {
+	AccountID         string      `json:"accountId"`
+	WhatsAppMessageID string      `json:"whatsappMessageId"`
+	Direction         string      `json:"direction"`
+	Timestamp         *int64      `json:"timestamp,omitempty"`
+	Text              *string     `json:"text,omitempty"`
+	Image             *DraftImage `json:"image,omitempty"`
+}
+type DraftImage struct {
+	MIMEType      string  `json:"mimeType,omitempty"`
+	DirectPath    string  `json:"directPath,omitempty"`
+	MediaKey      string  `json:"mediaKey,omitempty"`
+	FileSHA256    string  `json:"fileSha256,omitempty"`
+	FileEncSHA256 string  `json:"fileEncSha256,omitempty"`
+	FileLength    *uint64 `json:"fileLength,omitempty"`
+}
+
+const draftPrefix = "wa-draft:v1:"
+
+// MaxDraftBytes bounds an encoded draft.
+const MaxDraftBytes = 64 * 1024
+
+// EncodeDraft is deterministic: JSON from a struct, then unpadded base64url.
+func EncodeDraft(draft Draft) (string, error) {
+	raw, err := json.Marshal(draft)
+	if err != nil {
+		return "", err
+	}
+	encoded := draftPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	if len(encoded) > MaxDraftBytes {
+		return "", errors.New("draft exceeds 64 KiB")
+	}
+	return encoded, nil
+}
+
+// DecodeDraft reads a draft strictly; anything else is ErrInvalidIdentity.
+func DecodeDraft(encoded string) (Draft, error) {
+	var draft Draft
+	if !strings.HasPrefix(encoded, draftPrefix) || len(encoded) > MaxDraftBytes {
+		return draft, ErrInvalidIdentity
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimPrefix(encoded, draftPrefix))
+	if err != nil {
+		return draft, ErrInvalidIdentity
+	}
+	decoder := json.NewDecoder(strings.NewReader(string(raw)))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&draft) != nil {
+		return Draft{}, ErrInvalidIdentity
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		return Draft{}, ErrInvalidIdentity
+	}
+	if !validLID(draft.AccountID) || draft.WhatsAppMessageID == "" || !utf8.ValidString(draft.WhatsAppMessageID) || (draft.Direction != "incoming" && draft.Direction != "outgoing") {
+		return Draft{}, ErrInvalidIdentity
+	}
+	if draft.Text == nil && draft.Image == nil {
+		return Draft{}, ErrInvalidIdentity
+	}
+	return draft, nil
+}
+
+// Complete builds the public message of a draft and a chat LID. Live normalization uses it too, so
+// the message ID and the image reference have a single encoder.
+func Complete(draft Draft, chatID string) (*ReceivedMessage, error) {
+	id, err := MessageID(draft.AccountID, chatID, draft.WhatsAppMessageID)
+	if err != nil {
+		return nil, err
+	}
+	out := &ReceivedMessage{ID: id, AccountID: draft.AccountID, ChatID: chatID, WhatsAppMessageID: draft.WhatsAppMessageID, Direction: draft.Direction, Timestamp: draft.Timestamp, Text: draft.Text}
+	if draft.Image == nil {
+		return out, nil
+	}
+	image := draft.Image
+	descriptor := imageDescriptor{AccountID: draft.AccountID, MessageID: id, MIMEType: image.MIMEType, DirectPath: image.DirectPath, MediaKey: image.MediaKey, FileSHA256: image.FileSHA256, FileEncSHA256: image.FileEncSHA256}
+	if image.FileLength != nil {
+		descriptor.FileLength = strconv.FormatUint(*image.FileLength, 10)
+	}
+	raw, err := json.Marshal(descriptor)
+	if err != nil {
+		return nil, err
+	}
+	ref := "wa-image:v1:" + base64.RawURLEncoding.EncodeToString(raw)
+	if len(ref) > 16*1024 {
+		return nil, errors.New("image descriptor exceeds 16 KiB")
+	}
+	if err := ValidateImageReference(ImageReference{MessageID: id, DownloadReference: ref}); err != nil {
+		return nil, fmt.Errorf("invalid image metadata: %w", err)
+	}
+	out.Image = &Image{MIMEType: image.MIMEType, Reference: ImageReference{MessageID: id, DownloadReference: ref}}
+	if image.FileLength != nil && *image.FileLength <= maxSafeJSONInteger {
+		size := *image.FileLength
+		out.Image.Size = &size
+	}
+	return out, nil
 }
 
 // ParseWebMessage replaces an unwrapped edit protocol message with its content.
@@ -253,6 +342,10 @@ func MessageID(accountID, chatID, whatsappMessageID string) (string, error) {
 	}
 	return "wa-message:v1:" + base64.RawURLEncoding.EncodeToString(raw), nil
 }
+
+// ValidLID reports whether value is a canonical non-device LID.
+func ValidLID(value string) bool { return validLID(value) }
+
 func validLID(value string) bool {
 	if !utf8.ValidString(value) {
 		return false
@@ -265,32 +358,6 @@ func encodeBytes(value []byte) string {
 		return ""
 	}
 	return base64.StdEncoding.EncodeToString(value)
-}
-
-// NewDeliveryID checks every candidate against the caller's durable pending set.
-// The caller must serialize the check and insertion in the same admission transaction.
-func NewDeliveryID(random io.Reader, pending func(string) (bool, error)) (string, error) {
-	if random == nil {
-		random = rand.Reader
-	}
-	if pending == nil {
-		return "", errors.New("pending lookup required")
-	}
-	for range 16 {
-		var bytes [16]byte
-		if _, err := io.ReadFull(random, bytes[:]); err != nil {
-			return "", err
-		}
-		id := "wa-delivery:v1:" + hex.EncodeToString(bytes[:])
-		exists, err := pending(id)
-		if err != nil {
-			return "", err
-		}
-		if !exists {
-			return id, nil
-		}
-	}
-	return "", errors.New("delivery ID collisions exhausted")
 }
 
 // ValidateMessageID accepts only a canonical public message ID.
