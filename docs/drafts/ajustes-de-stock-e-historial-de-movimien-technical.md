@@ -496,9 +496,10 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 - `test("resending the same adjustment id answers 409 and stock changes once")`
 - `test("two concurrent sends of the same adjustment change stock once")`
 - `test("a transaction-ending failure while serving answers 503 and saves neither the adjustment nor its stock")`
-- `test("an adjustment of +5 serves the waiting order in the same transaction and lists its sale after the adjustment")`
+- `test("an adjustment of +5 deducts the waiting order in the same transaction and leaves stock 3 with the adjustment row")` (T3)
+- `test("the sale of an order served by an adjustment is listed above the adjustment")` (T4, added once T2 and T3 are both on the integration branch)
 - `test("a variant of another company answers 422 variant not found")`
-- `test("filtering by sale lists catalog, WhatsApp and manual sales and nothing else")`
+- `test("filtering by sale lists catalog, WhatsApp and manual sales and nothing else")` (sale movements seeded with the T1 writer)
 - `test("the history pages 20 movements newest first with the total")`
 - `test("the variant search includes inactive variants and hidden products with their stock")`
 
@@ -573,7 +574,7 @@ Never logged: the note, search text, product or user names, SKUs, stock counts o
 ```text
 Wave 1: T1
 Wave 2: T2, T3, T5   (in parallel, after T1)
-Wave 3: T4           (after T3)
+Wave 3: T4           (after T2 and T3)
 ```
 
 5 tasks, and why not fewer:
@@ -585,6 +586,7 @@ Wave 3: T4           (after T3)
   - T3, the core API, which only needs the tables, the writer and `ProductAccess.userId`.
   - T5, mobile, which only needs the contract and runs on a fake transport.
 - T2 and T3 both touch `products/application` and `products/infrastructure`, but each is about 1,000 lines and they gain from running in parallel.
+- T3 depends on T2 only in behavior: a sale written by serving waiting orders records its movement once T2 lands. T3 checks what it owns, and T4, which starts after both, checks the sale listed above the adjustment.
 - T3 plus the web pages would exceed 1,500 lines, and the web pages cannot start before T3's use cases exist.
 - Mobile is a different application.
 
@@ -632,6 +634,7 @@ Shared files touched by more than one task:
 - `applyStockMovements` and `deleteEmptyStockRows` take their row locks in `variantId` order inside the statement when the caller has not locked them already (cancellation restore, structure save): a `SELECT … ORDER BY "variantId" FOR UPDATE` step before the `UPDATE` or `DELETE`. A bare `UPDATE … FROM (VALUES …)` locks in join order and can deadlock (40P01) against an adjustment or a sale that locks the same variants in `variantId` order.
 - `insertStockRows` inserts the stock rows and their `initial_stock` movements in one statement for the whole product, not per variant. Movement `id` comes from `gen_random_uuid()` in SQL, and the statement `RETURNING`s only what the caller maps, with no re-read.
 - Push after each stable point: the migration with grants, the writer with its suite, the access plumbing.
+- A suite that needs empty `StockMovement` or `StockAdjustment` tables deletes them through `systemPrisma` in its own setup. The shared reset in `product-seed.ts` is T2's.
 
 **Review:** own. It touches stock, locks, a migration that loads data, RLS and role grants, and the new web–mobile contract.
 
@@ -705,16 +708,17 @@ Shared files touched by more than one task:
 **Acceptance criteria:**
 1. «M / Azul» 8 and «L / Azul» 3: `POST` +12 and +6 with a note answers `201`. Stock is 20 and 9, and `GET /api/stock/movements` shows two `adjustment` rows on top with the note and the user's name.
 2. «M / Azul» 3 and «L / Azul» 9: −5 and +2 answers `422 INSUFFICIENT_STOCK` with `available: 3` for «M / Azul». Neither stock changes.
-3. Order #1010 waits for 2 «M / Azul» at stock 0: +5 answers `201`, the order is deducted, and the history lists `sale −2 · 3 · #1010` above `adjustment +5 · 5`.
+3. Order #1010 waits for 2 «M / Azul» at stock 0: +5 answers `201`, the order is no longer waiting, stock is 3, and the history shows `adjustment +5 · 5`. The `sale` row of #1010 is not asserted here: on T3's branch the serving still deducts through the legacy path, which T2 rewires in parallel. Its position above the adjustment is checked by T4.
 4. The same body sent twice answers `201` and then `409 ADJUSTMENT_ALREADY_RECORDED`. Stock changes once, also when both sends are concurrent.
 5. A transaction-ending failure while serving answers `503` and saves nothing.
-6. `kind=sale` lists catalog, WhatsApp and manual sales with `actor` «Cliente», «Cliente» and the seller.
+6. `kind=sale` lists catalog, WhatsApp and manual sales with `actor` «Cliente», «Cliente» and the seller. The sale movements are seeded with T1's `applyStockMovements` (`sale` cause with the orders' ids), not through payment or shipping flows, which record no movement until T2 lands.
 7. A user of another company gets `422 VARIANT_NOT_FOUND` and an empty history for that variant.
 8. The search for «polo» returns inactive variants and hidden products with their stock.
 
 **Tests:** from §14:
 - Unit: `stock-adjustment`, `record-stock-adjustment`, `list-stock-movements`.
-- Integration: `stock-api-routes`.
+- Integration: `stock-api-routes`, every title marked T3 or unmarked.
+- Test data: sale, cancellation and order-edit movements for the read tests are written with T1's writer. A suite that needs empty `StockMovement` or `StockAdjustment` tables deletes them through `systemPrisma` in its own setup, without waiting for T2's reset.
 
 **Files:**
 - Creates `products/domain/stock-adjustment.ts`.
@@ -722,7 +726,7 @@ Shared files touched by more than one task:
 - Creates `products/infrastructure/{stock-adjustment-repository,stock-movement-read,stock-variant-search}.ts`.
 - Creates `products/presentation/stock-api-routes.ts` (+ integration test).
 - Creates `orders/infrastructure/order-references.ts` and `src/composition/stock-movements.ts`.
-- Modifies `orders/composition.ts` (one export), `users/infrastructure/user-repository.ts`, `users/composition.ts` and `src/app.ts`.
+- Modifies `orders/composition.ts` (one export, added at the end of the file so the merge with T2 stays trivial), `users/infrastructure/user-repository.ts`, `users/composition.ts` and `src/app.ts`.
 - Patterns to follow: `products/application/restore-cancelled-order-stock.ts` (in-transaction publish) and `products/presentation/variant-api-routes.ts`.
 
 **Implementation notes:**
@@ -762,8 +766,9 @@ Shared files touched by more than one task:
 4. A response of an earlier attempt that arrives late does not change the form.
 5. **Ver movimientos** of «M / Azul» opens the history filtered by it. **Nuevo ajuste** from there opens the form with «M / Azul» added.
 6. Reloading `?kind=sale` keeps the «Ventas» filter. **Quitar filtros** clears it.
+7. With T2 and T3 merged, order #1010 waits for 2 «M / Azul» at stock 0, and an adjustment of +5 lists `sale −2 · 3 · #1010` above `adjustment +5 · 5`.
 
-**Tests:** from §14: web unit and E2E.
+**Tests:** from §14: web unit and E2E, plus the integration title marked T4 in `stock-api-routes.integration.test.ts`.
 
 **Files:**
 - Creates `apps/core/app/routes/stock-movements.tsx` and `apps/core/app/routes/stock-adjustment-new.tsx`.
@@ -778,7 +783,7 @@ Shared files touched by more than one task:
 
 **Review:** own. It implements the client half of adjustment idempotency. A new id on retry or re-render, or a late response that updates the screen, adjusts stock twice or misreports it, and the server cannot detect either.
 
-**Depends on:** T3.
+**Depends on:** T3 for its use cases and routes; T2 for the sale movements that criterion 7 checks.
 
 ### T5. Mobile: history, adjustment and toast
 
