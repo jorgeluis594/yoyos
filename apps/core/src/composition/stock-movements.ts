@@ -1,4 +1,5 @@
 import { err } from "@shared/functional";
+import { stockMovementPageSize, stockVariantSearchLimits } from "@shared/contracts/stock";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, withinTransaction, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -78,6 +79,7 @@ const readFailure = (stage: "orders" | "users", failure: Readonly<{ code: string
 
 export function listConfiguredStockMovements(input: ListStockMovementsInput, access: ProductAccess) {
   return listStockMovements(input, access, {
+    pageSize: stockMovementPageSize,
     readMovementPage,
     findOrderReferences: async (orderIds: readonly OrderId[]) => {
       const found = await findOrderReferences(orderIds);
@@ -90,4 +92,4 @@ export function listConfiguredStockMovements(input: ListStockMovementsInput, acc
   });
 }
 
-export const searchConfiguredStockVariants = (input: Readonly<{ search: string }>, access: ProductAccess) => searchStockVariants(input, access, { searchVariantsWithStock });
+export const searchConfiguredStockVariants = (input: Readonly<{ search: string }>, access: ProductAccess) => searchStockVariants(input, access, { searchVariantsWithStock, productLimit: stockVariantSearchLimits.products });

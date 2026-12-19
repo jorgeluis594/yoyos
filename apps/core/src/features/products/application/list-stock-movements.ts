@@ -1,7 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
-import { stockMovementPageSize } from "@shared/contracts/stock";
 import type { OrderId } from "@core/src/features/orders";
 import type { ProductAccess } from "@core/src/features/products/application/repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -27,6 +26,8 @@ export type StockMovementView = Readonly<{
 export type StockMovementPage = Readonly<{ items: readonly StockMovementView[]; page: number; pageSize: number; total: number; variant: MovementVariant | null }>;
 
 export type ListStockMovementsDependencies = Readonly<{
+  /** Movements per page; the composition reads it from the shared contract. */
+  pageSize: number;
   /** One read snapshot: the page, the total of the filter, and the filtered variant (null without a filter or when it does not exist). */
   readMovementPage: (criteria: MovementCriteria, companyId: CompanyId) => Promise<Result<Readonly<{ rows: readonly StoredMovementRow[]; total: number; variant: MovementVariant | null }>, ListStockMovementsError>>;
   findOrderReferences: (orderIds: readonly OrderId[]) => Promise<Result<ReadonlyMap<OrderId, OrderReference>, ListStockMovementsError>>;
@@ -45,7 +46,7 @@ export function describeMovementActor(row: Pick<StoredMovementRow, "kind" | "use
 }
 
 export async function listStockMovements(input: ListStockMovementsInput, access: ProductAccess, deps: ListStockMovementsDependencies): Promise<Result<StockMovementPage, ListStockMovementsError>> {
-  const read = await deps.readMovementPage({ ...input, pageSize: stockMovementPageSize }, access.companyId);
+  const read = await deps.readMovementPage({ ...input, pageSize: deps.pageSize }, access.companyId);
   if (!read.success) return read;
   const orderIds = [...new Set(read.data.rows.flatMap((row) => row.orderId ? [row.orderId] : []))];
   const orders = orderIds.length > 0 ? await deps.findOrderReferences(orderIds) : ok<ReadonlyMap<OrderId, OrderReference>>(new Map());
@@ -66,5 +67,5 @@ export async function listStockMovements(input: ListStockMovementsInput, access:
   });
   if (items.some((item, index) => item.actor.kind === "none" && read.data.rows[index]!.kind !== "sale" && read.data.rows[index]!.userId))
     return err({ code: "INVALID_STORED_DATA", message: "A movement's user is missing" });
-  return ok({ items, page: input.page, pageSize: stockMovementPageSize, total: read.data.total, variant: read.data.variant });
+  return ok({ items, page: input.page, pageSize: deps.pageSize, total: read.data.total, variant: read.data.variant });
 }

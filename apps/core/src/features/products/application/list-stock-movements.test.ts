@@ -14,6 +14,7 @@ const row = (kind: StockMovementKind, extra: Partial<StoredMovementRow> = {}): S
 
 function run(rows: StoredMovementRow[], orders: Record<string, OrderReference> = {}, names: Record<string, string> = { u1: "Ana", seller: "Beto" }, overrides: Partial<ListStockMovementsDependencies> = {}) {
   return listStockMovements({ variantId: null, kind: null, page: 1 }, access, {
+    pageSize: 20,
     readMovementPage: async () => ok({ rows, total: rows.length, variant: null }),
     findOrderReferences: async (ids) => ok(new Map(ids.flatMap((id) => orders[id] ? [[id, orders[id]!] as const] : []))),
     findUserNames: async () => ok(new Map(Object.entries(names) as [UserId, string][])),
