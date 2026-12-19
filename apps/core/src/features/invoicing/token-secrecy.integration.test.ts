@@ -80,12 +80,12 @@ async function onboardingSecretsOf(company: Company, companyToken: string): Prom
 }
 /** Puts a stored document in the state a send that may have reached the provider leaves it: «sin confirmar», due now, and registered at the provider when `registered`. */
 async function makeUnconfirmed(saleDocumentId: string, registered = false) {
-  await admin.query(`UPDATE "SaleDocument" SET status = 'unconfirmed', "unconfirmedAt" = now(), "lastSentAt" = "requestedAt", "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [saleDocumentId]);
+  await admin.query(`UPDATE "TaxSubmission" s SET status = 'unconfirmed', "unconfirmedAt" = now(), "lastSentAt" = d."requestedAt", "nextCheckAt" = now() - interval '1 second' FROM "SaleDocument" d WHERE d.id = s."saleDocumentId" AND s."saleDocumentId" = $1`, [saleDocumentId]);
   if (!registered) return;
   const { series, number, totalAmount } = (await admin.query(`SELECT series, number, "totalAmount" FROM "SaleDocument" WHERE id = $1`, [saleDocumentId])).rows[0] as { series: string; number: string; totalAmount: string };
   fake.documents.set(`${series}-${number}`, { serie: series, numero: String(number), items: [{ cantidad: 1, precio_unitario: Number(totalAmount) }], totales: { total_venta: Number(totalAmount) } });
 }
-const reject = (saleDocumentId: string) => admin.query(`UPDATE "SaleDocument" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [saleDocumentId]);
+const reject = (saleDocumentId: string) => admin.query(`UPDATE "TaxSubmission" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE "saleDocumentId" = $1`, [saleDocumentId]);
 const everything = () => [...responses, ...logged.map((args) => inspect(args, { depth: 12, maxStringLength: null }))].join("\n");
 
 /** Raw object keys the gateway must never hand to the logger. */
@@ -183,7 +183,7 @@ test("no response or log line of the invoicing routes contains the provider toke
   const background = async (script: () => void, saleDocumentId: string) => {
     script();
     await sendTaxSubmissionHandler({ companyId: company.id, saleDocumentId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: new AbortController().signal, attempt: 1 });
-    seen(inspect((await admin.query(`SELECT status, "providerMessage" FROM "SaleDocument" WHERE id = $1`, [saleDocumentId])).rows, { depth: 4 }));
+    seen(inspect((await admin.query(`SELECT status, "providerMessage" FROM "TaxSubmission" WHERE "saleDocumentId" = $1`, [saleDocumentId])).rows, { depth: 4 }));
   };
   await background(() => undefined, await issue(company, await newOrder(company)));
   const refusedSend = await issue(company, await newOrder(company));

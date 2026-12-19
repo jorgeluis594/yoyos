@@ -132,7 +132,7 @@ export const createSendTaxSubmissionHandler = (orders: OrderLocks): EventHandler
         return err({ code: "SEND_GIVEN_UP", message: "The provider was not reached in any attempt", retryable: false });
       }
       // A send that could not start still holds the claim: release it so the retry can claim the row.
-      if (!sent.success) await releaseClaim(claimed.data.id);
+      if (!sent.success) await releaseClaim(claimed.data.saleDocumentId);
       return err({ code: sent.success ? "NOT_REACHED" : sent.error.code, message: "The provider was not reached", retryable: true });
     });
   };

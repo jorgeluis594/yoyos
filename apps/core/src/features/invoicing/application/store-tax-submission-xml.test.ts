@@ -9,8 +9,8 @@ import { money, provider, registered, sha256Hex } from "@core/src/features/invoi
 import { decodeSignedXml, type SignedXmlRead } from "@core/src/features/invoicing/domain/signed-xml";
 
 const issuedAt = new Date("2026-12-01T15:00:00Z");
-const submission: IssuedTaxSubmission = { id: "r1" as SaleDocumentId, companyId: "c1" as CompanyId, orderId: "o1" as OrderId, kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber,
-  requestedAt: issuedAt, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, amountsCheck: null, nextCheckAt: null, lastSentAt: issuedAt, overdueLoggedAt: null, pdfSource: "provider", status: "issued", issuedAt, provider, taxAuthority: registered, xmlStoredAt: null };
+const submission: IssuedTaxSubmission = { saleDocumentId: "r1" as SaleDocumentId, companyId: "c1" as CompanyId, document: { id: "r1" as SaleDocumentId, orderId: "o1" as OrderId, kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber,
+  requestedAt: issuedAt, totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, pdfSource: "provider" }, amountsCheck: null, nextCheckAt: null, lastSentAt: issuedAt, overdueLoggedAt: null, status: "issued", issuedAt, provider, taxAuthority: registered, xmlStoredAt: null };
 const ubl = (taxable: string, tax: string, payable: string, id = "B001-124", ruc = "20601234567") => `<?xml version="1.0"?><Invoice xmlns:cac="x" xmlns:cbc="y"><cbc:ID>${id}</cbc:ID>
 <cac:AccountingSupplierParty><cac:Party><cac:PartyIdentification><cbc:ID schemeID="6">${ruc}</cbc:ID></cac:PartyIdentification></cac:Party></cac:AccountingSupplierParty>
 <cac:TaxTotal><cbc:TaxAmount>${tax}</cbc:TaxAmount><cac:TaxSubtotal><cbc:TaxableAmount>${taxable}</cbc:TaxableAmount></cac:TaxSubtotal></cac:TaxTotal>
@@ -43,18 +43,18 @@ const run = (world: ReturnType<typeof setup>) => storeTaxSubmissionXml(submissio
 describe("storeTaxSubmissionXml", () => {
   test("stores the XML with matches when the signed amounts equal the stored ones", async () => {
     const world = setup(ubl("75.42", "13.58", "89.00"));
-    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "matches", xmlStoredAt: issuedAt, totals: { taxable: { amount: 75.42 } } } });
+    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "matches", xmlStoredAt: issuedAt, document: { totals: { taxable: { amount: 75.42 } } } } });
     expect(world.saved).toHaveLength(1);
     expect(world.saved[0]).toMatchObject({ byteSize: expect.any(Number), sha256: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
   test("takes the signed document's base and tax when they differ by a cent, and warns", async () => {
     const world = setup(ubl("75.43", "13.57", "89.00"));
-    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "tax_adjusted", totals: { taxable: { amount: 75.43 }, tax: { amount: 13.57 }, total: { amount: 89 } } } });
+    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "tax_adjusted", document: { totals: { taxable: { amount: 75.43 }, tax: { amount: 13.57 }, total: { amount: 89 } } } } });
     expect(world.logs.map((entry) => entry.event)).toContain("tax_submission_tax_differs");
   });
   test("keeps the stored amounts and logs an error when the payable differs from the total", async () => {
     const world = setup(ubl("75.42", "13.58", "90.00"));
-    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "total_differs", totals: { total: { amount: 89 } } } });
+    expect(await run(world)).toMatchObject({ success: true, data: { amountsCheck: "total_differs", document: { totals: { total: { amount: 89 } } } } });
     expect(world.logs).toContainEqual({ level: "error", event: "tax_submission_total_differs" });
   });
   test("an XML of another series and number is invalid and stores nothing", async () => {

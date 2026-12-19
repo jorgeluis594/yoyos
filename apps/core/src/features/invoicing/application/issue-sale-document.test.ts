@@ -14,8 +14,8 @@ describe("issueSaleDocument", () => {
   test("stores the document queued with its number and answers without calling the provider", async () => {
     const world = createWorld();
     const result = await issue(world);
-    expect(result).toMatchObject({ success: true, data: { submission: { status: "queued", series: "B001", number: 124, requestedAt: world.clock.now, nextCheckAt: world.clock.now, lastSentAt: null,
-      overdueLoggedAt: null, pdfSource: "own", totals: { taxable: { amount: 75.42 }, tax: { amount: 13.58 }, total: { amount: 89 } } } } });
+    expect(result).toMatchObject({ success: true, data: { submission: { status: "queued", nextCheckAt: world.clock.now, lastSentAt: null, overdueLoggedAt: null,
+      document: { series: "B001", number: 124, requestedAt: world.clock.now, pdfSource: "own", totals: { taxable: { amount: 75.42 }, tax: { amount: 13.58 }, total: { amount: 89 } } } } } });
     expect(stored(world)?.submission.status).toBe("queued");
     expect(world.state.order.taxSubmissionLock).toEqual({ saleDocumentId: saleDocumentId(), status: "in_doubt" });
     expect(world.state.next.consumer).toBe(125);
@@ -68,9 +68,9 @@ describe("issueSaleDocument", () => {
     const world = createWorld();
     await issue(world);
     const row = stored(world)!;
-    world.state.submissions.set(row.submission.id, { ...row, submission: { ...row.submission, status: "unconfirmed", unconfirmedAt: world.clock.now } as typeof row.submission });
+    world.state.submissions.set(row.submission.saleDocumentId, { ...row, submission: { ...row.submission, status: "unconfirmed", unconfirmedAt: world.clock.now } as typeof row.submission });
     const again = await issue(world);
-    expect(again).toMatchObject({ success: true, data: { submission: { status: "unconfirmed", number: 124 } } });
+    expect(again).toMatchObject({ success: true, data: { submission: { status: "unconfirmed", document: { number: 124 } } } });
     expect(world.state.next.consumer).toBe(125);
     expect(world.calls.filter((call) => call === "tx:issue")).toHaveLength(1);
   });
@@ -80,9 +80,9 @@ describe("issueSaleDocument", () => {
     const committed = stored(first)!;
     const world = createWorld();
     // The first request commits while this one waits for the order row: its submission is there once the lock is taken.
-    world.script.afterOrderLock = () => { world.script.afterOrderLock = null; world.state.submissions.set(committed.submission.id, committed); };
+    world.script.afterOrderLock = () => { world.script.afterOrderLock = null; world.state.submissions.set(committed.submission.saleDocumentId, committed); };
     const result = await issue(world);
-    expect(result).toMatchObject({ success: true, data: { submission: { status: "queued", number: 124 } } });
+    expect(result).toMatchObject({ success: true, data: { submission: { status: "queued", document: { number: 124 } } } });
     expect(world.state.next.consumer).toBe(124);
     expect(world.state.submissions.size).toBe(1);
   });
@@ -97,7 +97,7 @@ describe("issueSaleDocument", () => {
     const world = createWorld();
     await issue(world);
     const row = stored(world)!;
-    world.state.submissions.set(row.submission.id, { ...row, submission: { ...row.submission, status: "rejected", rejectedAt: world.clock.now, issuedAt: null, reason: "provider_rejected", providerMessage: null, provider: null } as typeof row.submission });
+    world.state.submissions.set(row.submission.saleDocumentId, { ...row, submission: { ...row.submission, status: "rejected", rejectedAt: world.clock.now, issuedAt: null, reason: "provider_rejected", providerMessage: null, provider: null } as typeof row.submission });
     world.state.order = { ...world.state.order, taxSubmissionLock: null };
     expect(code(await issue(world, { saleDocumentId: saleDocumentId("2") }))).toBe("ORDER_HAS_TAX_DOCUMENT");
     expect(world.state.next.consumer).toBe(125);
@@ -141,7 +141,7 @@ describe("issueSaleDocument", () => {
     const world = createWorld();
     await issue(world);
     world.state.profile = { ...profile, connected: false };
-    expect(await issue(world)).toMatchObject({ success: true, data: { submission: { status: "queued", number: 124 } } });
+    expect(await issue(world)).toMatchObject({ success: true, data: { submission: { status: "queued", document: { number: 124 } } } });
   });
   test("refuses an order the rules do not allow, and a boleta above S/ 700.00 without a buyer", async () => {
     const empty = createWorld({ order: paidOrder({ total: { amount: 0, currency: "PEN" } }) });

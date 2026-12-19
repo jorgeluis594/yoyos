@@ -45,7 +45,7 @@ export function blockingOf(order: OrderForSaleDocument): IssueBlock | null {
 }
 
 async function cardOf(order: OrderForSaleDocument | null, access: SellerAccess, rules: InvoicingCountryRules, deps: ReadOrderSaleDocumentsDeps, row: SaleDocumentCardRow | null): Promise<Result<OrderSaleDocumentCard, PersistenceUnavailable | InvalidStoredData>> {
-  if (row) return ok({ kind: "tax_document", taxDocument: row, overdue: isOverdue(row as unknown as TaxSubmission, deps.clock(), deps.overdueAfterMs) });
+  if (row) return ok({ kind: "tax_document", taxDocument: row, overdue: isOverdue({ status: row.status, nextCheckAt: row.nextCheckAt, document: { requestedAt: row.requestedAt } }, deps.clock(), deps.overdueAfterMs) });
   const profile = await deps.findFiscalProfile(access.companyId, rules);
   if (!profile.success) return profile;
   return ok(profile.data ? { kind: "none", blocking: order ? blockingOf(order) : null } : { kind: "no_profile" });

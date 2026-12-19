@@ -43,31 +43,31 @@ export async function downloadSaleDocumentFile(input: DownloadSaleDocumentFileIn
   const found = await deps.findTaxSubmission(input.saleDocumentId);
   if (!found.success) return found;
   // A submission of another order or company is "not found", never a hint that it exists.
-  if (!found.data || found.data.submission.orderId !== input.orderId) return err({ code: "SALE_DOCUMENT_NOT_FOUND", message: "TaxSubmission not found" });
+  if (!found.data || found.data.submission.document.orderId !== input.orderId) return err({ code: "SALE_DOCUMENT_NOT_FOUND", message: "TaxSubmission not found" });
   const { submission, document } = found.data;
-  const filename = `${submission.series}-${submission.number}.${input.file}`;
+  const filename = `${submission.document.series}-${submission.document.number}.${input.file}`;
   const failed = (error: FileUnavailable): Result<never, FileUnavailable> => {
-    deps.log.warn({ event: "tax_submission_file_failed", companyId: access.companyId, saleDocumentId: submission.id, file: input.file, providerStatusCode: error.providerStatusCode, stage: error.stage }, "tax_submission_file_failed");
+    deps.log.warn({ event: "tax_submission_file_failed", companyId: access.companyId, saleDocumentId: submission.saleDocumentId, file: input.file, providerStatusCode: error.providerStatusCode, stage: error.stage }, "tax_submission_file_failed");
     return err(error);
   };
 
   if (input.file === "xml") {
-    let xml = await deps.findTaxSubmissionXml(submission.id);
+    let xml = await deps.findTaxSubmissionXml(submission.saleDocumentId);
     if (!xml.success) return xml;
     if (xml.data === null && submission.status === "issued") {
       const stored = await deps.storeTaxSubmissionXml(submission, "download", deps.signalAfter(deps.limits.xmlFetchTimeoutMs));
-      if (stored.success) xml = await deps.findTaxSubmissionXml(submission.id);
+      if (stored.success) xml = await deps.findTaxSubmissionXml(submission.saleDocumentId);
       if (!xml.success) return xml;
     }
     return xml.data === null ? failed(unavailable("unreachable", "The XML is not available")) : ok({ kind: "xml", filename, body: xml.data });
   }
 
-  if (submission.pdfSource === "own") {
+  if (submission.document.pdfSource === "own") {
     // The stamp is the provider's hash once it answered: issued, or rejected after it was issued.
     const stamp = submission.status === "issued" || (submission.status === "rejected" && submission.provider) ? { hash: submission.provider!.hash } : null;
-    const drawn = await deps.drawSaleDocumentPdf({ document, totals: submission.totals, stamp });
+    const drawn = await deps.drawSaleDocumentPdf({ document, totals: submission.document.totals, stamp });
     if (!drawn.success) {
-      deps.log.error({ event: "sale_document_pdf_failed", companyId: access.companyId, saleDocumentId: submission.id, errorCode: drawn.error.code, reason: drawn.error.message }, "sale_document_pdf_failed");
+      deps.log.error({ event: "sale_document_pdf_failed", companyId: access.companyId, saleDocumentId: submission.saleDocumentId, errorCode: drawn.error.code, reason: drawn.error.message }, "sale_document_pdf_failed");
       return drawn;
     }
     return ok({ kind: "pdf", filename, body: drawn.data, contentType: "application/pdf" });

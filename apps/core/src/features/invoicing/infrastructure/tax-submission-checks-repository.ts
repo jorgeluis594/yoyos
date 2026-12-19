@@ -10,7 +10,7 @@ import type { SaleDocumentId } from "@core/src/features/invoicing/domain/sale-do
 import type { ClaimedTaxSubmission } from "@core/src/features/invoicing/application/check-tax-submission";
 import type { TaxSubmissionChange } from "@core/src/features/invoicing/application/sale-document-store";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
-import { outcomeColumns, taxSubmissionFromRow } from "@core/src/features/invoicing/infrastructure/sale-document-rows";
+import { joinedColumns, outcomeColumns, taxSubmissionFromRow } from "@core/src/features/invoicing/infrastructure/tax-submission-rows";
 
 const unavailable = (): PersistenceUnavailable => ({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to check electronic submissions" });
 
@@ -30,15 +30,14 @@ export async function listCompaniesWithDueChecks(now: Date): Promise<Result<read
   }
 }
 
-/** The submission's columns without `document`, which a check never needs, and without the lease. */
-const returned = Prisma.sql`id, "companyId", "orderId", "kind", series, number, status, "requestedAt", "issuedAt", "unconfirmedAt", "rejectedAt", "amountsCheck", "nextCheckAt",
-  "xmlStoredAt", "lastSentAt", "overdueLoggedAt", "pdfSource", provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "rejectionReason", "providerMessage", "taxableAmount", "taxAmount", "totalAmount", currency`;
+/** The submission's columns and the few columns of its document a send or a check reads, without `document` and without the lease. */
+const returned = joinedColumns;
 
 type ClaimedRow = Parameters<typeof taxSubmissionFromRow>[0];
 
 function claimedTaxSubmission(row: ClaimedRow): Result<ClaimedTaxSubmission, InvalidStoredData> {
   const submission = taxSubmissionFromRow(row);
-  if (!submission.success) log.error({ event: "invalid_stored_tax_submission", companyId: row.companyId, saleDocumentId: row.id, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_tax_submission");
+  if (!submission.success) log.error({ event: "invalid_stored_tax_submission", companyId: row.companyId, saleDocumentId: row.saleDocumentId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_tax_submission");
   return submission;
 }
 
@@ -48,9 +47,10 @@ function claimedTaxSubmission(row: ClaimedRow): Result<ClaimedTaxSubmission, Inv
  */
 export async function claimNextDueTaxSubmission(companyId: CompanyId, now: Date, leaseUntil: Date): Promise<Result<ClaimedTaxSubmission | null, PersistenceUnavailable | InvalidStoredData>> {
   try {
-    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "SaleDocument" SET "checkClaimedUntil" = ${leaseUntil}::timestamptz
-      WHERE "companyId" = ${companyId}::uuid AND id = (SELECT id FROM "SaleDocument" WHERE "companyId" = ${companyId}::uuid AND "nextCheckAt" IS NOT NULL AND "nextCheckAt" <= ${now}::timestamptz
-        AND ("checkClaimedUntil" IS NULL OR "checkClaimedUntil" <= ${now}::timestamptz) ORDER BY "nextCheckAt", id LIMIT 1 FOR UPDATE SKIP LOCKED)
+    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "TaxSubmission" s SET "checkClaimedUntil" = ${leaseUntil}::timestamptz FROM "SaleDocument" d
+      WHERE d."companyId" = s."companyId" AND d.id = s."saleDocumentId" AND s."companyId" = ${companyId}::uuid AND s."saleDocumentId" = (SELECT "saleDocumentId" FROM "TaxSubmission"
+        WHERE "companyId" = ${companyId}::uuid AND "nextCheckAt" IS NOT NULL AND "nextCheckAt" <= ${now}::timestamptz
+        AND ("checkClaimedUntil" IS NULL OR "checkClaimedUntil" <= ${now}::timestamptz) ORDER BY "nextCheckAt", "saleDocumentId" LIMIT 1 FOR UPDATE SKIP LOCKED)
       RETURNING ${returned}`);
     return rows[0] ? claimedTaxSubmission(rows[0]) : ok(null);
   } catch (cause) {
@@ -62,9 +62,9 @@ export async function claimNextDueTaxSubmission(companyId: CompanyId, now: Date,
 export async function claimQueuedTaxSubmission(saleDocumentId: SaleDocumentId, now: Date, leaseUntil: Date): Promise<Result<ClaimedTaxSubmission | null, PersistenceUnavailable | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "SaleDocument" SET "checkClaimedUntil" = ${leaseUntil}::timestamptz
-      WHERE "companyId" = ${companyId}::uuid AND id = ${saleDocumentId}::uuid AND status = 'queued'
-        AND ("checkClaimedUntil" IS NULL OR "checkClaimedUntil" <= ${now}::timestamptz) RETURNING ${returned}`);
+    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "TaxSubmission" s SET "checkClaimedUntil" = ${leaseUntil}::timestamptz FROM "SaleDocument" d
+      WHERE d."companyId" = s."companyId" AND d.id = s."saleDocumentId" AND s."companyId" = ${companyId}::uuid AND s."saleDocumentId" = ${saleDocumentId}::uuid AND s.status = 'queued'
+        AND (s."checkClaimedUntil" IS NULL OR s."checkClaimedUntil" <= ${now}::timestamptz) RETURNING ${returned}`);
     return rows[0] ? claimedTaxSubmission(rows[0]) : ok(null);
   } catch (cause) {
     return failure("claim_queued", companyId, cause);
@@ -78,7 +78,7 @@ export async function claimQueuedTaxSubmission(saleDocumentId: SaleDocumentId, n
 export async function markSending(sending: UnconfirmedTaxSubmission): Promise<Result<boolean, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    const updated = await prisma.saleDocument.updateMany({ where: { id: sending.id, companyId, status: "queued" },
+    const updated = await prisma.taxSubmission.updateMany({ where: { saleDocumentId: sending.saleDocumentId, companyId, status: "queued" },
       data: { status: "unconfirmed", lastSentAt: sending.lastSentAt, unconfirmedAt: sending.unconfirmedAt } });
     return ok(updated.count === 1);
   } catch (cause) {
@@ -90,9 +90,9 @@ export async function markSending(sending: UnconfirmedTaxSubmission): Promise<Re
 export async function claimTaxSubmission(saleDocumentId: SaleDocumentId, orderId: OrderId, now: Date, leaseUntil: Date): Promise<Result<ClaimedTaxSubmission | "claimed_elsewhere" | null, PersistenceUnavailable | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "SaleDocument" SET "checkClaimedUntil" = ${leaseUntil}::timestamptz
-      WHERE "companyId" = ${companyId}::uuid AND id = ${saleDocumentId}::uuid AND "orderId" = ${orderId}::uuid
-        AND ("checkClaimedUntil" IS NULL OR "checkClaimedUntil" <= ${now}::timestamptz) RETURNING ${returned}`);
+    const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`UPDATE "TaxSubmission" s SET "checkClaimedUntil" = ${leaseUntil}::timestamptz FROM "SaleDocument" d
+      WHERE d."companyId" = s."companyId" AND d.id = s."saleDocumentId" AND s."companyId" = ${companyId}::uuid AND s."saleDocumentId" = ${saleDocumentId}::uuid AND d."orderId" = ${orderId}::uuid
+        AND (s."checkClaimedUntil" IS NULL OR s."checkClaimedUntil" <= ${now}::timestamptz) RETURNING ${returned}`);
     if (rows[0]) return claimedTaxSubmission(rows[0]);
     const existing = await prisma.saleDocument.findFirst({ where: { id: saleDocumentId, companyId, orderId }, select: { id: true } });
     return ok(existing ? "claimed_elsewhere" : null);
@@ -102,7 +102,7 @@ export async function claimTaxSubmission(saleDocumentId: SaleDocumentId, orderId
 }
 
 /** The columns a check owns. The XML copy's (`xmlStoredAt`, `amountsCheck`, the reconciled amounts) belong to the write that inserts the copy: a check holds only a snapshot taken before its lookup. */
-const copyColumns = new Set(["xmlStoredAt", "amountsCheck", "taxableAmount", "taxAmount", "totalAmount", "checkClaimedUntil"]);
+const copyColumns = new Set(["xmlStoredAt", "amountsCheck", "checkClaimedUntil"]);
 function checkColumns(submission: TaxSubmission) {
   return Object.fromEntries(Object.entries(outcomeColumns(submission)).filter(([column]) => !copyColumns.has(column)));
 }
@@ -114,7 +114,7 @@ function checkColumns(submission: TaxSubmission) {
 export async function saveCheckResult(change: TaxSubmissionChange, options: Readonly<{ keepClaim: boolean }> = { keepClaim: false }): Promise<Result<boolean, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    const updated = await prisma.saleDocument.updateMany({ where: { id: change.submission.id, companyId, status: { in: [...change.expected] }, ...change.sentAt === undefined ? {} : { lastSentAt: change.sentAt } },
+    const updated = await prisma.taxSubmission.updateMany({ where: { saleDocumentId: change.submission.saleDocumentId, companyId, status: { in: [...change.expected] }, ...change.sentAt === undefined ? {} : { lastSentAt: change.sentAt } },
       data: { ...checkColumns(change.submission as TaxSubmission), ...options.keepClaim ? {} : { checkClaimedUntil: null } } });
     return ok(updated.count === 1);
   } catch (cause) {
@@ -126,7 +126,7 @@ export async function saveCheckResult(change: TaxSubmissionChange, options: Read
 export async function deferCheck(saleDocumentId: SaleDocumentId, nextCheckAt: Date | null): Promise<Result<null, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    await prisma.saleDocument.updateMany({ where: { id: saleDocumentId, companyId }, data: { nextCheckAt, checkClaimedUntil: null } });
+    await prisma.taxSubmission.updateMany({ where: { saleDocumentId, companyId }, data: { nextCheckAt, checkClaimedUntil: null } });
     return ok(null);
   } catch (cause) {
     return failure("defer_check", companyId, cause);
@@ -137,7 +137,7 @@ export async function deferCheck(saleDocumentId: SaleDocumentId, nextCheckAt: Da
 export async function releaseClaim(saleDocumentId: SaleDocumentId): Promise<Result<null, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    await prisma.saleDocument.updateMany({ where: { id: saleDocumentId, companyId }, data: { checkClaimedUntil: null } });
+    await prisma.taxSubmission.updateMany({ where: { saleDocumentId, companyId }, data: { checkClaimedUntil: null } });
     return ok(null);
   } catch (cause) {
     return failure("release_claim", companyId, cause);

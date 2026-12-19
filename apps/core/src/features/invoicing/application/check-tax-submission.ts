@@ -54,7 +54,7 @@ type Written = "saved" | "skipped" | "moved";
 
 const lockOf = (submission: TaxSubmission): TaxSubmissionLock | null => {
   const lock = lockFor(submission);
-  return lock ? { saleDocumentId: submission.id, status: lock.status } : null;
+  return lock ? { saleDocumentId: submission.saleDocumentId, status: lock.status } : null;
 };
 
 /** The XML step follows the lookup for an issued submission without its copy, unless the lookup was inconclusive on another number (A1). */
@@ -86,41 +86,41 @@ export async function checkTaxSubmission(input: CheckTaxSubmissionInput, signal:
   } else {
     submission = input.submission;
   }
-  const base = { companyId, orderId: submission.orderId, saleDocumentId: submission.id };
+  const base = { companyId, orderId: submission.document.orderId, saleDocumentId: submission.saleDocumentId };
 
   // Decide what is needed, without I/O.
   // A `queued` document is sent by the background send, never looked up: its check answers NOTHING_TO_CHECK and only moves the next due time.
   const needsLookup = submission.status === "unconfirmed" || (submission.status === "issued" && submission.taxAuthority.kind === "pending");
   const needsXml = submission.status === "issued" && submission.xmlStoredAt === null;
   if (!needsLookup && !needsXml) {
-    await deps.deferCheck(submission.id, nextCheckAt(submission, started, deps.cadence));
+    await deps.deferCheck(submission.saleDocumentId, nextCheckAt(submission, started, deps.cadence));
     return err({ code: "NOTHING_TO_CHECK", message: "The submission needs no check" });
   }
 
   let current = submission;
   let inconclusive: Extract<Next, { kind: "inconclusive" }> | null = null;
   if (needsLookup) {
-    const lookup = await deps.lookupTaxSubmission(companyId, { series: submission.series, number: submission.number }, AbortSignal.any([signal, deps.signalAfter(deps.limits.lookupTimeoutMs)]));
+    const lookup = await deps.lookupTaxSubmission(companyId, { series: submission.document.series, number: submission.document.number }, AbortSignal.any([signal, deps.signalAfter(deps.limits.lookupTimeoutMs)]));
     const next = decide(submission, lookup, deps, base);
     const after = next.kind === "transition" ? next.transition.submission : next.submission;
     const written = await write(submission, after, trigger, deps, base, runsXmlStep(after, next.kind === "inconclusive" ? next : null));
     if (!written.success) return written;
     if (written.data === "skipped") {
       const deferred = new Date(deps.clock().getTime() + deps.limits.lockedDeferMs);
-      await deps.deferCheck(submission.id, deferred);
-      deps.log.info({ event: "tax_submission_check_deferred", companyId, saleDocumentId: submission.id }, "tax_submission_check_deferred");
+      await deps.deferCheck(submission.saleDocumentId, deferred);
+      deps.log.info({ event: "tax_submission_check_deferred", companyId, saleDocumentId: submission.saleDocumentId }, "tax_submission_check_deferred");
       return ok({ submission, kind: "deferred" });
     }
     if (written.data === "moved") {
-      const stored = await deps.findTaxSubmission(submission.id);
+      const stored = await deps.findTaxSubmission(submission.saleDocumentId);
       if (!stored.success) return stored;
       return stored.data ? ok({ submission: stored.data.submission, kind: "unchanged" }) : err({ code: "SALE_DOCUMENT_NOT_FOUND", message: "TaxSubmission not found" });
     }
     if (next.kind === "inconclusive") {
       inconclusive = next;
       if (next.overdueNoted) {
-        deps.log.error({ event: "tax_submission_overdue", ...base, kind: submission.kind, series: submission.series, number: submission.number, status: submission.status, stage: "lookup",
-          reason: next.stage, ageMs: deps.clock().getTime() - submission.requestedAt.getTime() }, "tax_submission_overdue");
+        deps.log.error({ event: "tax_submission_overdue", ...base, kind: submission.document.kind, series: submission.document.series, number: submission.document.number, status: submission.status, stage: "lookup",
+          reason: next.stage, ageMs: deps.clock().getTime() - submission.document.requestedAt.getTime() }, "tax_submission_overdue");
       }
     }
     current = next.kind === "transition" ? next.transition.submission : next.submission;
@@ -138,7 +138,7 @@ export async function checkTaxSubmission(input: CheckTaxSubmissionInput, signal:
   if (inconclusive) {
     // Scheduled checks are routine until the last one; a manual check that fails is worth a look.
     const level = trigger === "scheduled" && current.nextCheckAt !== null ? "info" : "warn";
-    deps.log[level]({ event: "tax_submission_check_inconclusive", companyId, saleDocumentId: submission.id, trigger, stage: inconclusive.stage,
+    deps.log[level]({ event: "tax_submission_check_inconclusive", companyId, saleDocumentId: submission.saleDocumentId, trigger, stage: inconclusive.stage,
       providerStatusCode: inconclusive.providerStatusCode }, "tax_submission_check_inconclusive");
     return err({ code: "CHECK_INCONCLUSIVE", message: "The invoicing provider could not confirm the submission" });
   }
@@ -183,7 +183,7 @@ async function write(before: TaxSubmission, after: TaxSubmission, trigger: Check
   const needsOrder = changesLock(before, after);
   const written = await deps.transaction<Written>(base.companyId, trigger, async () => {
     if (needsOrder) {
-      const locked = await deps.lockOrderTaxSubmissionLock(before.orderId, { skipLocked: trigger === "scheduled" });
+      const locked = await deps.lockOrderTaxSubmissionLock(before.document.orderId, { skipLocked: trigger === "scheduled" });
       if (!locked.success) return locked as Result<never, PersistenceUnavailable>;
       if (locked.data === "skipped") return ok("skipped");
     }
@@ -191,7 +191,7 @@ async function write(before: TaxSubmission, after: TaxSubmission, trigger: Check
     if (!saved.success) return saved;
     if (!saved.data) return ok("moved");
     if (needsOrder) {
-      const set = await deps.setTaxSubmissionLock(before.orderId, lockOf(after));
+      const set = await deps.setTaxSubmissionLock(before.document.orderId, lockOf(after));
       if (!set.success) return set;
     }
     return ok("saved");
@@ -210,7 +210,7 @@ export type XmlStepDeps = Pick<CheckTaxSubmissionDeps, "storeTaxSubmissionXml" |
 export async function storeXml(submission: IssuedTaxSubmission, deps: XmlStepDeps, signal: AbortSignal, base: Readonly<{ companyId: string; orderId: OrderId; saleDocumentId: SaleDocumentId }>, trigger: XmlTrigger = "check"): Promise<TaxSubmission> {
   const stored = await deps.storeTaxSubmissionXml(submission, trigger, AbortSignal.any([signal, deps.signalAfter(deps.limits.xmlFetchTimeoutMs)]));
   if (stored.success) {
-    await deps.releaseClaim(submission.id);
+    await deps.releaseClaim(submission.saleDocumentId);
     return stored.data;
   }
   const rescheduled = rescheduleCheck(submission, deps.clock(), deps.cadence);
@@ -220,7 +220,7 @@ export async function storeXml(submission: IssuedTaxSubmission, deps: XmlStepDep
 }
 
 function logTransition(before: TaxSubmission, after: TaxSubmission, trigger: CheckTrigger, deps: CheckTaxSubmissionDeps, base: Readonly<{ companyId: string; orderId: OrderId; saleDocumentId: SaleDocumentId }>): void {
-  const identity = { ...base, kind: after.kind, series: after.series, number: after.number };
+  const identity = { ...base, kind: after.document.kind, series: after.document.series, number: after.document.number };
   if (after.status === "issued" && before.status !== "issued") {
     deps.log.info({ event: "tax_submission_issued", ...identity, trigger, taxAuthorityCode: after.taxAuthority.code, xmlStored: false, providerDurationMs: null, durationMs: null }, "tax_submission_issued");
   }

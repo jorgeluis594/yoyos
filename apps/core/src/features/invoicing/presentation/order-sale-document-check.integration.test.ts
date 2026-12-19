@@ -27,11 +27,11 @@ async function issue(company: Company, orderId: string, overrides: Record<string
   return { saleDocumentId, response, body: await response.json() as Body };
 }
 const checked = async (company: Company, orderId: string, saleDocumentId: string) => { const response = await check(company, orderId, { saleDocumentId }) as Response; return { status: response.status, body: await response.json() as Body }; };
-const row = async (saleDocumentId: string) => (await admin.query(`SELECT * FROM "SaleDocument" WHERE id = $1`, [saleDocumentId])).rows[0];
+const row = async (saleDocumentId: string) => (await admin.query(`SELECT d.id, d."orderId", d.kind, d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d."pdfSource", s.* FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."saleDocumentId" = d.id WHERE d.id = $1`, [saleDocumentId])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "taxSubmissionLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].taxSubmissionLock;
 /** A document whose send may have reached the provider, as a legacy `pending` one is after the migration: «sin confirmar» and due for a lookup. */
 async function makeUnconfirmed(saleDocumentId: string) {
-  await admin.query(`UPDATE "SaleDocument" SET status = 'unconfirmed', "unconfirmedAt" = now() - interval '10 minutes', "lastSentAt" = "requestedAt", "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [saleDocumentId]);
+  await admin.query(`UPDATE "TaxSubmission" s SET status = 'unconfirmed', "unconfirmedAt" = now() - interval '10 minutes', "lastSentAt" = d."requestedAt", "nextCheckAt" = now() - interval '1 second' FROM "SaleDocument" d WHERE d.id = s."saleDocumentId" AND s."saleDocumentId" = $1`, [saleDocumentId]);
 }
 /** The provider accepted the document but its answer never arrived: it exists in the fake, the row is still «sin confirmar». */
 const registerAtProvider = async (saleDocumentId: string) => {
@@ -119,7 +119,7 @@ test("a rejected tax document needs no check", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
   const rejected = await issue(company, orderId);
-  await admin.query(`UPDATE "SaleDocument" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [rejected.saleDocumentId]);
+  await admin.query(`UPDATE "TaxSubmission" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE "saleDocumentId" = $1`, [rejected.saleDocumentId]);
   const result = await checked(company, orderId, rejected.saleDocumentId);
   expect([result.status, result.body.error.code]).toEqual([409, "NOTHING_TO_CHECK"]);
   expect(fake.requests.filter((request) => request.path === "/api/v2/consulta")).toHaveLength(0);

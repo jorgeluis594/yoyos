@@ -11,7 +11,8 @@ import { taxDocumentKinds, type TaxSnapshot, type SaleDocumentId, type DocumentN
 import type { SaleDocumentCardRow } from "@core/src/features/invoicing/application/read-order-sale-documents";
 import type { TaxSubmissionChange, SaleDocumentCode, SaleDocumentStoreOps, TaxSubmissionWithDocument } from "@core/src/features/invoicing/application/sale-document-store";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
-import { buyerFromJson, documentFromJson, documentJson, outcomeColumns, taxSubmissionFromRow, rejectionReasons, taxAuthorityOf, totalsOf } from "@core/src/features/invoicing/infrastructure/sale-document-rows";
+import { buyerFromJson, documentFromJson, documentJson, totalsOf } from "@core/src/features/invoicing/infrastructure/sale-document-rows";
+import { joinedColumns, outcomeColumns, rejectionReasons, taxAuthorityOf, taxSubmissionFromRow, type TaxSubmissionColumns } from "@core/src/features/invoicing/infrastructure/tax-submission-rows";
 
 const unavailable = (): PersistenceUnavailable => ({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to use sale documents" });
 
@@ -28,41 +29,49 @@ function violatedConstraint(cause: unknown): string | null {
   try { meta = JSON.stringify((cause as { meta?: unknown }).meta ?? {}) + JSON.stringify(cause.cause ?? {}); } catch { /* the message is enough */ }
   const text = `${cause.message} ${meta}`;
   if (!/23505|P2002|unique/i.test(`${(cause as { code?: string }).code ?? ""} ${text}`)) return null;
-  return /SaleDocument_live_order_key|SaleDocument_own_order_key/.test(text) ? "live_order" : /SaleDocument_pkey/.test(text) ? "id"
+  return /SaleDocument_tax_order_key/.test(text) ? "live_order" : /SaleDocument_pkey/.test(text) ? "id"
     : /SaleDocument_companyId_series_number_key|series.*number/.test(text) ? "series_number" : "other";
 }
 
-/** Requires the issue transaction. A violation of the id maps to DOCUMENT_ID_CONFLICT, of the one-document-per-order indexes to ORDER_HAS_TAX_DOCUMENT, of series and number to an error log. */
+/** Requires the issue transaction. Stores the document and its queued submission, both or neither. A violation of the id maps to DOCUMENT_ID_CONFLICT, of the one-document-per-order index to ORDER_HAS_TAX_DOCUMENT, of series and number to an error log. */
 async function insertQueuedTaxSubmission(submission: QueuedTaxSubmission, document: TaxSnapshot): Promise<Result<null, PersistenceUnavailable | SaleDocumentCode>> {
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
+  const stored = submission.document;
   try {
-    await prisma.saleDocument.create({ data: { id: submission.id, companyId, orderId: submission.orderId, kind: submission.kind, series: submission.series, number: BigInt(submission.number),
-      status: "queued", pdfSource: submission.pdfSource, lastSentAt: submission.lastSentAt, requestedAt: submission.requestedAt, taxableAmount: submission.totals.taxable.amount, taxAmount: submission.totals.tax.amount, totalAmount: submission.totals.total.amount, currency: submission.totals.total.currency,
-      document: documentJson(document), nextCheckAt: submission.nextCheckAt } });
+    await prisma.saleDocument.create({ data: { id: stored.id, companyId, orderId: stored.orderId, kind: stored.kind, series: stored.series, number: BigInt(stored.number),
+      pdfSource: stored.pdfSource, requestedAt: stored.requestedAt, taxableAmount: stored.totals.taxable.amount, taxAmount: stored.totals.tax.amount, totalAmount: stored.totals.total.amount,
+      currency: stored.totals.total.currency, document: documentJson(document) } });
+    await prisma.taxSubmission.create({ data: { saleDocumentId: stored.id, companyId, status: "queued", lastSentAt: submission.lastSentAt, nextCheckAt: submission.nextCheckAt } });
     return ok(null);
   } catch (cause) {
     const constraint = violatedConstraint(cause);
     if (constraint === "id") return err({ code: "DOCUMENT_ID_CONFLICT", message: "The submission id is already used" });
     if (constraint === "live_order") return err({ code: "ORDER_HAS_TAX_DOCUMENT", message: "The order already has a submission" });
     if (constraint === "series_number") {
-      log.error({ event: "tax_submission_number_taken", companyId, series: submission.series, number: submission.number }, "tax_submission_number_taken");
+      log.error({ event: "tax_submission_number_taken", companyId, series: stored.series, number: stored.number }, "tax_submission_number_taken");
       return err(unavailable());
     }
     return failure("insert", companyId, cause);
   }
 }
 
+type FoundRow = TaxSubmissionColumns & Readonly<{ document: unknown }>;
+
+/** One statement: the submission by its primary key joined to its document by the document's primary key. */
 async function findTaxSubmission(saleDocumentId: SaleDocumentId): Promise<Result<TaxSubmissionWithDocument | null, PersistenceUnavailable | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const row = await prisma.saleDocument.findFirst({ where: { id: saleDocumentId, companyId } });
+    const rows = await prisma.$queryRaw<FoundRow[]>(Prisma.sql`SELECT ${joinedColumns}, d.document FROM "TaxSubmission" s
+      JOIN "SaleDocument" d ON d."companyId" = s."companyId" AND d.id = s."saleDocumentId"
+      WHERE s."companyId" = ${companyId}::uuid AND s."saleDocumentId" = ${saleDocumentId}::uuid`);
+    const row = rows[0];
     if (!row) return ok(null);
     const submission = taxSubmissionFromRow(row);
     const document = documentFromJson(row.document);
     if (!submission.success || !document.success) {
       log.error({ event: "invalid_stored_tax_submission", companyId, saleDocumentId, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_tax_submission");
-      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored sale document" });
+      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored tax submission" });
     }
     return ok({ submission: submission.data, document: document.data });
   } catch (cause) {
@@ -74,7 +83,7 @@ async function findTaxSubmission(saleDocumentId: SaleDocumentId): Promise<Result
 async function saveTaxSubmissionOutcome(change: TaxSubmissionChange): Promise<Result<boolean, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    const updated = await prisma.saleDocument.updateMany({ where: { id: change.submission.id, companyId, status: { in: [...change.expected] } }, data: outcomeColumns(change.submission) });
+    const updated = await prisma.taxSubmission.updateMany({ where: { saleDocumentId: change.submission.saleDocumentId, companyId, status: { in: [...change.expected] } }, data: outcomeColumns(change.submission) });
     return ok(updated.count === 1);
   } catch (cause) {
     return failure("save_outcome", companyId, cause);
@@ -93,17 +102,19 @@ async function findOrderTaxDocumentId(orderId: OrderId): Promise<Result<SaleDocu
 }
 
 type CardRecord = Readonly<{
-  id: string; kind: string; series: string; number: bigint; status: string; requestedAt: Date; issuedAt: Date | null; taxableAmount: Prisma.Decimal; taxAmount: Prisma.Decimal;
-  totalAmount: Prisma.Decimal; currency: string; taxAuthorityStatus: string | null; taxAuthorityCode: string | null; taxAuthorityDescription: string | null; nextCheckAt: Date | null; rejectionReason: string | null; providerMessage: string | null; buyer: unknown;
+  id: string; kind: string; series: string; number: bigint; requestedAt: Date; taxableAmount: Prisma.Decimal; taxAmount: Prisma.Decimal; totalAmount: Prisma.Decimal; currency: string;
+  status: string | null; issuedAt: Date | null; taxAuthorityStatus: string | null; taxAuthorityCode: string | null; taxAuthorityDescription: string | null; nextCheckAt: Date | null;
+  rejectionReason: string | null; providerMessage: string | null; buyer: unknown;
 }>;
 
-/** One indexed row of the latest document: the columns plus `document->'buyer'`, with no document, provider record or order. It filters `"companyId"` explicitly. */
+/** One indexed document row with its submission: the columns plus `document->'buyer'`, with no document, provider record or order. It filters `"companyId"` explicitly. */
 async function findLatestSaleDocumentCard(orderId: OrderId): Promise<Result<SaleDocumentCardRow | null, PersistenceUnavailable | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
-    const rows = await prisma.$queryRaw<CardRecord[]>(Prisma.sql`SELECT id, "kind", series, number, status, "requestedAt", "issuedAt", "taxableAmount", "taxAmount", "totalAmount", currency,
-      "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "rejectionReason", "providerMessage", document->'buyer' AS buyer
-      FROM "SaleDocument" WHERE "companyId" = ${companyId}::uuid AND "orderId" = ${orderId}::uuid ORDER BY "requestedAt" DESC LIMIT 1`);
+    const rows = await prisma.$queryRaw<CardRecord[]>(Prisma.sql`SELECT d.id, d."kind", d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d.currency,
+      s.status, s."issuedAt", s."taxAuthorityStatus", s."taxAuthorityCode", s."taxAuthorityDescription", s."nextCheckAt", s."rejectionReason", s."providerMessage", d.document->'buyer' AS buyer
+      FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."companyId" = d."companyId" AND s."saleDocumentId" = d.id
+      WHERE d."companyId" = ${companyId}::uuid AND d."orderId" = ${orderId}::uuid ORDER BY d."requestedAt" DESC LIMIT 1`);
     const row = rows[0];
     if (!row) return ok(null);
     const buyer = buyerFromJson(row.buyer);
@@ -112,7 +123,7 @@ async function findLatestSaleDocumentCard(orderId: OrderId): Promise<Result<Sale
     const status = ["queued", "unconfirmed", "issued", "rejected"].find((candidate) => candidate === row.status) as SaleDocumentCardRow["status"] | undefined;
     const reason = row.rejectionReason === null ? null : rejectionReasons.find((candidate) => candidate === row.rejectionReason) ?? "invalid";
     if (!buyer.success || !kind || !currency || !status || reason === "invalid") {
-      log.error({ event: "invalid_stored_tax_submission", companyId, saleDocumentId: row.id, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_tax_submission");
+      log.error({ event: "invalid_stored_sale_document", companyId, saleDocumentId: row.id, kind: row.kind, errorCode: "INVALID_STORED_DATA" }, "invalid_stored_sale_document");
       return err({ code: "INVALID_STORED_DATA", message: "Invalid stored sale document" });
     }
     return ok({

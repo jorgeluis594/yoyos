@@ -25,15 +25,17 @@ const provider: ProviderRecord = { filename: "f", hash: "h", qr: "q", amountInWo
 const document = (series: Series, number: DocumentNumber): TaxSnapshot => ({ kind: "consumer", series, number, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: [], totals, currency: "PEN", payment: "cash" });
 const queued = (company: Company, orderId: string, number: number, id: string = randomUUID()): QueuedTaxSubmission =>
-  startTaxSubmission({ id: id as SaleDocumentId, companyId: company.id as CompanyId, orderId: orderId as OrderId, kind: "consumer", series: "B001" as Series, number: number as DocumentNumber, totals }, new Date()).submission as QueuedTaxSubmission;
-const insert = (company: Company, submission: QueuedTaxSubmission) => asSeller(company, () => withinTransaction(() => saleDocumentRepository.insertQueuedTaxSubmission(submission, document(submission.series, submission.number))));
+  startTaxSubmission({ companyId: company.id as CompanyId, document: { id: id as SaleDocumentId, orderId: orderId as OrderId, kind: "consumer", series: "B001" as Series, number: number as DocumentNumber, totals } }, new Date()).submission as QueuedTaxSubmission;
+const insert = (company: Company, submission: QueuedTaxSubmission) => asSeller(company, () => withinTransaction(() => saleDocumentRepository.insertQueuedTaxSubmission(submission, document(submission.document.series, submission.document.number))));
 /** The queued submission after the provider answered a success. */
 function issuedOf(base: QueuedTaxSubmission): IssuedTaxSubmission {
   const moved = issue(base, { provider, taxAuthority: { kind: "pending", code: "01", description: "R" } }, new Date());
   if (!moved.success || moved.data.submission.status !== "issued") throw new Error("transition");
   return moved.data.submission;
 }
-const stored = async (id: string) => (await admin.query(`SELECT * FROM "SaleDocument" WHERE id = $1`, [id])).rows[0];
+/** The submission and its document as one row, whatever table a column lives in. */
+const stored = async (id: string) => (await admin.query(`SELECT s.*, d.kind, d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d."pdfSource"
+  FROM "TaxSubmission" s JOIN "SaleDocument" d ON d.id = s."saleDocumentId" WHERE s."saleDocumentId" = $1`, [id])).rows[0];
 
 test("a rejected submission still blocks a new one for the same order", async () => {
   const company = await newCompany();
@@ -54,9 +56,9 @@ test("stores a new document queued with its own PDF, no send yet and the frozen 
   const orderId = await newOrder(company);
   const submission = queued(company, orderId, 1);
   expect(await insert(company, submission)).toMatchObject({ success: true });
-  const row = await stored(submission.id);
-  expect([row.status, row.pdfSource, row.lastSentAt, row.overdueLoggedAt, new Date(row.nextCheckAt).getTime()]).toEqual(["queued", "own", null, null, submission.requestedAt.getTime()]);
-  expect(await asSeller(company, () => saleDocumentRepository.findTaxSubmission(submission.id))).toMatchObject({ success: true, data: { submission: { status: "queued", pdfSource: "own", lastSentAt: null },
+  const row = await stored(submission.saleDocumentId);
+  expect([row.status, row.pdfSource, row.lastSentAt, row.overdueLoggedAt, new Date(row.nextCheckAt).getTime()]).toEqual(["queued", "own", null, null, submission.document.requestedAt.getTime()]);
+  expect(await asSeller(company, () => saleDocumentRepository.findTaxSubmission(submission.saleDocumentId))).toMatchObject({ success: true, data: { submission: { status: "queued", document: { pdfSource: "own" }, lastSentAt: null },
     document: { issuer: { tradeName: null, address: "Av. Larco 123" } } } });
 });
 
@@ -66,7 +68,7 @@ test("finds the id of any submission of the order, whatever its status, and noth
   expect(await asSeller(mine, () => saleDocumentRepository.findOrderTaxDocumentId(orderId as OrderId))).toEqual({ success: true, data: null });
   const submission = queued(mine, orderId, 1);
   await insert(mine, submission);
-  expect(await asSeller(mine, () => saleDocumentRepository.findOrderTaxDocumentId(orderId as OrderId))).toEqual({ success: true, data: submission.id });
+  expect(await asSeller(mine, () => saleDocumentRepository.findOrderTaxDocumentId(orderId as OrderId))).toEqual({ success: true, data: submission.saleDocumentId });
   const another = await newOrder(mine);
   expect(await asSeller(mine, () => saleDocumentRepository.findOrderTaxDocumentId(another as OrderId))).toEqual({ success: true, data: null });
   expect(await asSeller(other, () => saleDocumentRepository.findOrderTaxDocumentId(orderId as OrderId))).toEqual({ success: true, data: null });
@@ -75,13 +77,28 @@ test("finds the id of any submission of the order, whatever its status, and noth
 test("legacy orders keep several attempts: only a document Yoyos prints is limited to one per order", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company);
-  const insertLegacy = (number: number, status: string) => admin.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", "kind", series, number, status, "requestedAt", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
-    VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, now(), 75.42, 13.58, 89, 'PEN', '{}', 'provider')`, [randomUUID(), company.id, orderId, number, status]);
-  await insertLegacy(1, "rejected");
-  await insertLegacy(2, "rejected");
-  await insertLegacy(3, "unconfirmed");
-  await expect(insertLegacy(4, "queued")).rejects.toThrow(/SaleDocument_live_order_key/);
-  expect((await admin.query(`SELECT count(*)::int AS n FROM "SaleDocument" WHERE "orderId" = $1`, [orderId])).rows[0].n).toBe(3);
+  const insertDocument = (number: number, pdfSource: string) => admin.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", "kind", series, number, "requestedAt", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
+    VALUES ($1, $2, $3, 'consumer', 'B001', $4, now(), 75.42, 13.58, 89, 'PEN', '{}', $5)`, [randomUUID(), company.id, orderId, number, pdfSource]);
+  await insertDocument(1, "provider");
+  await insertDocument(2, "provider");
+  await insertDocument(3, "provider");
+  await insertDocument(4, "own");
+  await expect(insertDocument(5, "own")).rejects.toThrow(/SaleDocument_tax_order_key/);
+  expect((await admin.query(`SELECT count(*)::int AS n FROM "SaleDocument" WHERE "orderId" = $1`, [orderId])).rows[0].n).toBe(4);
+});
+
+test("issuing stores the document and its queued submission, and neither when the submission cannot be inserted", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const submission = queued(company, orderId, 1);
+  // The document insert succeeds and the submission insert throws (an invalid send time): the transaction rolls back both.
+  const unreachable = { ...submission, lastSentAt: new Date("invalid") } as QueuedTaxSubmission;
+  await expect(insert(company, unreachable)).rejects.toThrow();
+  const count = async () => (await admin.query(`SELECT (SELECT count(*)::int FROM "SaleDocument" WHERE "orderId" = $1) AS documents,
+    (SELECT count(*)::int FROM "TaxSubmission" s JOIN "SaleDocument" d ON d.id = s."saleDocumentId" WHERE d."orderId" = $1) AS submissions`, [orderId])).rows[0];
+  expect(await count()).toEqual({ documents: 0, submissions: 0 });
+  expect(await insert(company, submission)).toMatchObject({ success: true });
+  expect(await count()).toEqual({ documents: 1, submissions: 1 });
 });
 
 test("the same series and number cannot be stored twice and maps to PERSISTENCE_UNAVAILABLE", async () => {
@@ -160,13 +177,13 @@ test("stores the XML once with xmlStoredAt and keeps the first copy on a repeat"
   const issued = issuedOf(base);
   await asSeller(company, () => saleDocumentRepository.saveTaxSubmissionOutcome({ submission: issued, expected: ["queued"] }));
   const withXml = (submission: IssuedTaxSubmission, xmlStoredAt: Date) => ({ ...submission, xmlStoredAt, amountsCheck: "matches" as const, nextCheckAt: null });
-  const save = (xml: string, submission: IssuedTaxSubmission) => asSeller(company, () => saveTaxSubmissionXml({ submission, xml, sha256: "a".repeat(64), byteSize: xml.length, fetchedAt: new Date() }));
+  const save = (xml: string, submission: IssuedTaxSubmission) => asSeller(company, () => saveTaxSubmissionXml({ submission, totals: submission.document.totals, xml, sha256: "a".repeat(64), byteSize: xml.length, fetchedAt: new Date() }));
   const at = new Date("2026-12-01T16:00:00Z");
   expect(await save("<first/>", withXml(issued, at))).toEqual({ success: true, data: null });
   expect(await save("<second/>", withXml(issued, new Date("2026-12-02T16:00:00Z")))).toEqual({ success: true, data: null });
-  expect(await asSeller(company, () => findTaxSubmissionXml(base.id))).toEqual({ success: true, data: "<first/>" });
-  expect(new Date((await stored(base.id)).xmlStoredAt).getTime()).toBe(at.getTime());
-  expect((await stored(base.id)).amountsCheck).toBe("matches");
+  expect(await asSeller(company, () => findTaxSubmissionXml(base.saleDocumentId))).toEqual({ success: true, data: "<first/>" });
+  expect(new Date((await stored(base.saleDocumentId)).xmlStoredAt).getTime()).toBe(at.getTime());
+  expect((await stored(base.saleDocumentId)).amountsCheck).toBe("matches");
 });
 
 test("storing an XML with another IGV split updates the stored base and IGV and marks it tax_adjusted", async () => {
@@ -176,9 +193,9 @@ test("storing an XML with another IGV split updates the stored base and IGV and 
   await insert(company, base);
   const issued = issuedOf(base);
   await asSeller(company, () => saleDocumentRepository.saveTaxSubmissionOutcome({ submission: issued, expected: ["queued"] }));
-  const adjusted: IssuedTaxSubmission = { ...issued, xmlStoredAt: new Date(), amountsCheck: "tax_adjusted", totals: { taxable: money(75.43), tax: money(13.57), total: money(89) } };
-  await asSeller(company, () => saveTaxSubmissionXml({ submission: adjusted, xml: "<x/>", sha256: "b".repeat(64), byteSize: 4, fetchedAt: new Date() }));
-  const row = await stored(base.id);
+  const adjusted: IssuedTaxSubmission = { ...issued, xmlStoredAt: new Date(), amountsCheck: "tax_adjusted" };
+  await asSeller(company, () => saveTaxSubmissionXml({ submission: adjusted, totals: { taxable: money(75.43), tax: money(13.57), total: money(89) }, xml: "<x/>", sha256: "b".repeat(64), byteSize: 4, fetchedAt: new Date() }));
+  const row = await stored(base.saleDocumentId);
   expect([row.amountsCheck, Number(row.taxableAmount), Number(row.taxAmount), Number(row.totalAmount)]).toEqual(["tax_adjusted", 75.43, 13.57, 89]);
 });
 
@@ -188,9 +205,9 @@ test("the XML table never lets another company read a copy", async () => {
   await insert(a, base);
   const issued = issuedOf(base);
   await asSeller(a, () => saleDocumentRepository.saveTaxSubmissionOutcome({ submission: issued, expected: ["queued"] }));
-  await asSeller(a, () => saveTaxSubmissionXml({ submission: { ...issued, xmlStoredAt: new Date(), amountsCheck: "matches" }, xml: "<a/>", sha256: "c".repeat(64), byteSize: 4, fetchedAt: new Date() }));
-  expect(await withTenantIsolation(b.id, () => findTaxSubmissionXml(base.id))).toEqual({ success: true, data: null });
-  expect(await withTenantIsolation(b.id, () => saleDocumentRepository.findTaxSubmission(base.id))).toEqual({ success: true, data: null });
+  await asSeller(a, () => saveTaxSubmissionXml({ submission: { ...issued, xmlStoredAt: new Date(), amountsCheck: "matches" }, totals: issued.document.totals, xml: "<a/>", sha256: "c".repeat(64), byteSize: 4, fetchedAt: new Date() }));
+  expect(await withTenantIsolation(b.id, () => findTaxSubmissionXml(base.saleDocumentId))).toEqual({ success: true, data: null });
+  expect(await withTenantIsolation(b.id, () => saleDocumentRepository.findTaxSubmission(base.saleDocumentId))).toEqual({ success: true, data: null });
   void prisma;
 });
 
@@ -202,32 +219,32 @@ async function issuedWithXmlSave() {
   const issued = issuedOf(base);
   await asSeller(company, () => saleDocumentRepository.saveTaxSubmissionOutcome({ submission: issued, expected: ["queued"] }));
   const nextCheckAt = new Date("2026-12-01T20:00:00Z");
-  const save = () => asSeller(company, () => saveTaxSubmissionXml({ submission: { ...issued, xmlStoredAt: new Date(), amountsCheck: "matches", nextCheckAt }, xml: "<x/>", sha256: "d".repeat(64), byteSize: 4, fetchedAt: new Date() }));
+  const save = () => asSeller(company, () => saveTaxSubmissionXml({ submission: { ...issued, xmlStoredAt: new Date(), amountsCheck: "matches", nextCheckAt }, totals: issued.document.totals, xml: "<x/>", sha256: "d".repeat(64), byteSize: 4, fetchedAt: new Date() }));
   return { company, base, nextCheckAt, save };
 }
 
 test("an XML stored on an unmoved submission writes its schedule", async () => {
   const { base, nextCheckAt, save } = await issuedWithXmlSave();
   await save();
-  expect(new Date((await stored(base.id)).nextCheckAt).getTime()).toBe(nextCheckAt.getTime());
+  expect(new Date((await stored(base.saleDocumentId)).nextCheckAt).getTime()).toBe(nextCheckAt.getTime());
 });
 
 test("an XML stored after a concurrent the tax authority rejection keeps the submission rejected with no next check", async () => {
   const { company, base, save } = await issuedWithXmlSave();
-  await admin.query(`UPDATE "SaleDocument" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'tax_authority_rejected', "nextCheckAt" = NULL WHERE id = $1`, [base.id]);
+  await admin.query(`UPDATE "TaxSubmission" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'tax_authority_rejected', "nextCheckAt" = NULL WHERE "saleDocumentId" = $1`, [base.saleDocumentId]);
   expect(await save()).toEqual({ success: true, data: null });
-  const row = await stored(base.id);
+  const row = await stored(base.saleDocumentId);
   expect([row.status, row.nextCheckAt, row.amountsCheck]).toEqual(["rejected", null, "matches"]);
   expect(row.xmlStoredAt).not.toBeNull();
-  expect(await asSeller(company, () => findTaxSubmissionXml(base.id))).toEqual({ success: true, data: "<x/>" });
+  expect(await asSeller(company, () => findTaxSubmissionXml(base.saleDocumentId))).toEqual({ success: true, data: "<x/>" });
 });
 
 test("an XML stored after a concurrent the tax authority acceptance keeps the check's nextCheckAt", async () => {
   const { base, save } = await issuedWithXmlSave();
   const checkNext = new Date("2026-12-05T10:00:00Z");
-  await admin.query(`UPDATE "SaleDocument" SET "taxAuthorityCode" = '05', "taxAuthorityDescription" = 'ACEPTADO', "nextCheckAt" = $2 WHERE id = $1`, [base.id, checkNext]);
+  await admin.query(`UPDATE "TaxSubmission" SET "taxAuthorityCode" = '05', "taxAuthorityDescription" = 'ACEPTADO', "nextCheckAt" = $2 WHERE "saleDocumentId" = $1`, [base.saleDocumentId, checkNext]);
   await save();
-  const row = await stored(base.id);
+  const row = await stored(base.saleDocumentId);
   expect(new Date(row.nextCheckAt).getTime()).toBe(checkNext.getTime());
   expect(row.xmlStoredAt).not.toBeNull();
 });

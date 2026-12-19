@@ -35,6 +35,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await admin.query(`DELETE FROM "TaxSubmission" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "SaleDocument" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "DocumentSeries" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "FiscalProfile" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
@@ -100,10 +101,10 @@ test("locks the profile row of a company that has one", async () => {
 });
 
 test("finds the highest number any attempt used with a series, in this company only", async () => {
-  const insert = `INSERT INTO "SaleDocument" (id, "companyId", "orderId", "kind", series, number, status, "requestedAt", "rejectedAt", "rejectionReason", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
-    VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, now(), $6, $7, 8.47, 1.53, 10, 'PEN', '{}', 'provider')`;
-  await admin.query(insert, [randomUUID(), companyA, orderA, 124, "rejected", new Date(), "provider_rejected"]);
-  await admin.query(insert, [randomUUID(), companyA, orderA, 125, "unconfirmed", null, null]);
+  const insert = `INSERT INTO "SaleDocument" (id, "companyId", "orderId", "kind", series, number, "requestedAt", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
+    VALUES ($1, $2, $3, 'consumer', 'B001', $4, now(), 8.47, 1.53, 10, 'PEN', '{}', 'provider')`;
+  await admin.query(insert, [randomUUID(), companyA, orderA, 124]);
+  await admin.query(insert, [randomUUID(), companyA, orderA, 125]);
   expect(await asCompany(companyA, () => findLastUsedNumber("B001" as never))).toEqual({ success: true, data: 125 });
   expect(await asCompany(companyA, () => findLastUsedNumber("B002" as never))).toEqual({ success: true, data: null });
   expect(await asCompany(companyB, () => findLastUsedNumber("B001" as never))).toEqual({ success: true, data: null });

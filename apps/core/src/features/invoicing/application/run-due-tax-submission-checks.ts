@@ -72,7 +72,7 @@ export async function runDueTaxSubmissionChecks(signal: AbortSignal, deps: RunDu
           counts.checked += 1;
           if (!republished.success) {
             counts.inconclusive += 1;
-            deps.log.warn({ event: "tax_submission_delivery_not_published", companyId, saleDocumentId: submission.id, errorCode: republished.error.code }, "tax_submission_delivery_not_published");
+            deps.log.warn({ event: "tax_submission_delivery_not_published", companyId, saleDocumentId: submission.saleDocumentId, errorCode: republished.error.code }, "tax_submission_delivery_not_published");
           }
         } else {
           record(await deps.checkClaimed(companyId, submission, checkSignal), counts);

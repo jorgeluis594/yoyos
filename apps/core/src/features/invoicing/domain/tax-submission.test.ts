@@ -13,7 +13,7 @@ const provider: ProviderRecord = { filename: "B001-124", hash: "h", qr: "q", amo
 const pendingAnswer: TaxAuthorityAnswer = { kind: "pending", code: "01", description: "REGISTRADO" };
 const accepted: TaxAuthorityAnswer = { kind: "accepted", code: "05", description: "ACEPTADO" };
 const queued = (): QueuedTaxSubmission => {
-  const started = startTaxSubmission({ id: "r1" as SaleDocumentId, companyId: "c" as CompanyId, orderId: "o" as OrderId, kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber, totals }, t0);
+  const started = startTaxSubmission({ companyId: "c" as CompanyId, document: { id: "r1" as SaleDocumentId, orderId: "o" as OrderId, kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber, totals } }, t0);
   return started.submission as QueuedTaxSubmission;
 };
 const ok = <T>(result: { success: boolean; data?: T }): T => { if (!result.success) throw new Error("expected success"); return result.data as T; };
@@ -23,8 +23,8 @@ const unconfirmed = (): UnconfirmedTaxSubmission => ({ ...queued(), status: "unc
 
 describe("submission state machine", () => {
   test("starts a new submission queued, due at once, without a send, printing its own PDF", () => {
-    const started = startTaxSubmission({ ...queued() }, t0);
-    expect(started.submission).toMatchObject({ status: "queued", requestedAt: t0, nextCheckAt: t0, lastSentAt: null, overdueLoggedAt: null, pdfSource: "own" });
+    const started = startTaxSubmission({ companyId: queued().companyId, document: queued().document }, t0);
+    expect(started.submission).toMatchObject({ status: "queued", document: { requestedAt: t0, pdfSource: "own" }, nextCheckAt: t0, lastSentAt: null, overdueLoggedAt: null });
     expect(started.lock).toEqual({ status: "in_doubt" });
   });
   test("a queued submission becomes issued or rejected with the matching order lock", () => {
@@ -104,8 +104,9 @@ describe("submission state machine", () => {
     expect(nextCheckAt(rec, at(72 * hour, issuedAt))).toBeNull();
   });
   test("storing the XML records the reconciled amounts and ends the checks once the tax authority is final", () => {
-    const stored = ok(recordXmlStored(ok(applyTaxAuthorityAnswer(issued(), accepted, at(10 * minute))).submission, { totals: { ...totals, tax: money(13.59), taxable: money(75.41) }, amountsCheck: "tax_adjusted" }, at(11 * minute))).submission as TaxSubmission;
-    expect(stored).toMatchObject({ xmlStoredAt: at(11 * minute), amountsCheck: "tax_adjusted", nextCheckAt: null, totals: { tax: money(13.59) } });
+    const stored = ok(recordXmlStored(ok(applyTaxAuthorityAnswer(issued(), accepted, at(10 * minute))).submission, { totals: { ...totals, tax: money(13.59), taxable: money(75.41) }, amountsCheck: "tax_adjusted" }, at(11 * minute)));
+    expect(stored.submission).toMatchObject({ xmlStoredAt: at(11 * minute), amountsCheck: "tax_adjusted", nextCheckAt: null });
+    expect(stored.totals).toMatchObject({ tax: money(13.59), taxable: money(75.41) });
   });
   describe("sending", () => {
     const sent = at(minute);

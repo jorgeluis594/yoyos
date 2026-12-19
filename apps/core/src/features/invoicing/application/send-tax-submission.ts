@@ -40,7 +40,7 @@ type Written = "saved" | "moved";
 
 const lockOf = (submission: TaxSubmission): TaxSubmissionLock | null => {
   const lock = lockFor(submission);
-  return lock ? { saleDocumentId: submission.id, status: lock.status } : null;
+  return lock ? { saleDocumentId: submission.saleDocumentId, status: lock.status } : null;
 };
 
 /**
@@ -50,8 +50,8 @@ const lockOf = (submission: TaxSubmission): TaxSubmissionLock | null => {
 export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: AbortSignal, deps: SendTaxSubmissionDeps): Promise<Result<CheckSummary, SendTaxSubmissionError>> {
   const { companyId, submission, trigger } = input;
   const previousSentAt = submission.lastSentAt;
-  const identity: Identity = { companyId, orderId: submission.orderId, saleDocumentId: submission.id, kind: submission.kind, series: submission.series, number: submission.number };
-  const loaded = await deps.findTaxSubmission(submission.id);
+  const identity: Identity = { companyId, orderId: submission.document.orderId, saleDocumentId: submission.saleDocumentId, kind: submission.document.kind, series: submission.document.series, number: submission.document.number };
+  const loaded = await deps.findTaxSubmission(submission.saleDocumentId);
   if (!loaded.success) return loaded;
   if (!loaded.data) return err({ code: "SALE_DOCUMENT_NOT_FOUND", message: "TaxSubmission not found" });
 
@@ -72,7 +72,7 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
   if (!moved.success) {
     // Impossible by construction (the row is the one `startSending` wrote); the row stays unconfirmed and a lookup decides.
     deps.log.error({ event: "tax_submission_result_not_saved", ...identity, outcome: "invalid_transition", errorCode: moved.error.code, stage: "persistence" }, "tax_submission_result_not_saved");
-    await deps.deferCheck(submission.id, new Date(decided.getTime() + deps.limits.lockedDeferMs));
+    await deps.deferCheck(submission.saleDocumentId, new Date(decided.getTime() + deps.limits.lockedDeferMs));
     return ok({ submission: sending, kind: "deferred" });
   }
   const overdue = noteOverdue(moved.data.submission, decided, deps.limits.overdueAfterMs);
@@ -81,14 +81,14 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
   const needsOrder = changesLock(sending, next);
   const written = await deps.transaction<Written>(companyId, async () => {
     if (needsOrder) {
-      const locked = await deps.lockOrderTaxSubmissionLock(submission.orderId, { skipLocked: false });
+      const locked = await deps.lockOrderTaxSubmissionLock(submission.document.orderId, { skipLocked: false });
       if (!locked.success) return locked as Result<never, PersistenceUnavailable>;
     }
     const saved = await deps.saveCheckResult({ submission: next, expected: ["unconfirmed"], sentAt: sending.lastSentAt }, { keepClaim: next.status === "issued" });
     if (!saved.success) return saved;
     if (!saved.data) return ok("moved");
     if (needsOrder) {
-      const set = await deps.setTaxSubmissionLock(submission.orderId, lockOf(next));
+      const set = await deps.setTaxSubmissionLock(submission.document.orderId, lockOf(next));
       if (!set.success) return set;
     }
     return ok("saved");
@@ -96,7 +96,7 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
   if (!written.success) {
     // The row is already unconfirmed, so the next pass looks it up and records the verdict. If even the deferral fails, the lease ends and it is looked up at its due time.
     deps.log.error({ event: "tax_submission_result_not_saved", ...identity, outcome: next.status, errorCode: written.error.code, stage: needsOrder ? "order_lock_timeout" : "persistence" }, "tax_submission_result_not_saved");
-    await deps.deferCheck(submission.id, new Date(deps.clock().getTime() + deps.limits.lockedDeferMs));
+    await deps.deferCheck(submission.saleDocumentId, new Date(deps.clock().getTime() + deps.limits.lockedDeferMs));
     return ok({ submission: sending, kind: "deferred" });
   }
   if (written.data === "moved") return ok({ submission: sending, kind: "unchanged" });
@@ -104,11 +104,11 @@ export async function sendTaxSubmission(input: SendTaxSubmissionInput, signal: A
   logOutcome(sending, next, outcome, previousSentAt, trigger, identity, providerDurationMs, deps);
   if (overdue.noted) {
     deps.log.error({ event: "tax_submission_overdue", ...identity, status: next.status, stage: "send", reason: lastStage(outcome, previousSentAt) ?? "no_verdict",
-      ageMs: decided.getTime() - submission.requestedAt.getTime() }, "tax_submission_overdue");
+      ageMs: decided.getTime() - submission.document.requestedAt.getTime() }, "tax_submission_overdue");
   }
   if (next.status !== "issued") return ok({ submission: next, kind: next.status === "rejected" ? "resolved" : "updated" });
 
-  const stored = await storeXml(next, deps, signal, { companyId, orderId: submission.orderId, saleDocumentId: submission.id }, "send");
+  const stored = await storeXml(next, deps, signal, { companyId, orderId: submission.document.orderId, saleDocumentId: submission.saleDocumentId }, "send");
   return ok({ submission: stored, kind: "resolved" });
 }
 
@@ -133,7 +133,7 @@ function logOutcome(sending: UnconfirmedTaxSubmission, next: TaxSubmission, outc
   const providerStatusCode = "providerStatusCode" in outcome ? outcome.providerStatusCode : null;
   if (next.status === "issued") {
     deps.log.info({ event: "tax_submission_issued", ...identity, trigger, result: "issued", taxAuthorityCode: next.taxAuthority.code, xmlStored: false, providerDurationMs,
-      ageMs: deps.clock().getTime() - sending.requestedAt.getTime() }, "tax_submission_issued");
+      ageMs: deps.clock().getTime() - sending.document.requestedAt.getTime() }, "tax_submission_issued");
   } else if (next.status === "rejected") {
     deps.log.warn({ event: "tax_submission_rejected", ...identity, trigger, stage: "send", result: "rejected", reason: next.reason, providerStatusCode }, "tax_submission_rejected");
   } else if (next.status === "queued") {

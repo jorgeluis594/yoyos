@@ -30,7 +30,7 @@ function world(script: Script) {
   const signals: AbortSignal[] = [];
   const logs: Array<{ level: string; event: unknown; fields: Record<string, unknown> }> = [];
   let listed: string[] = [];
-  const submissionOf = (companyId: string, index: number) => ({ id: `${companyId}-${index}` as SaleDocumentId, companyId, orderId: "o" as OrderId, series: "B001" as Series, number: index as DocumentNumber, status: script.queuedFirst && index === 0 ? "queued" : "unconfirmed" }) as unknown as ClaimedTaxSubmission;
+  const submissionOf = (companyId: string, index: number) => ({ saleDocumentId: `${companyId}-${index}` as SaleDocumentId, companyId, document: { orderId: "o" as OrderId, series: "B001" as Series, number: index as DocumentNumber }, status: script.queuedFirst && index === 0 ? "queued" : "unconfirmed" }) as unknown as ClaimedTaxSubmission;
   const deps: RunDueTaxSubmissionChecksDependencies = {
     listCompaniesWithDueChecks: async () => { listed = Object.keys(script.due).filter((id) => (due.get(id) ?? 0) > 0).sort(); return ok(listed as never); },
     claimNextDueTaxSubmission: async (companyId) => {
@@ -47,7 +47,7 @@ function world(script: Script) {
       return script.results ? script.results(companyId, checked.length - 1) : ok({ submission: submission as TaxSubmission, kind: "resolved" });
     },
     republishClaimed: async (_companyId, submission) => {
-      sent.push(submission.id); clock.ms += script.checkMs ?? 100;
+      sent.push(submission.saleDocumentId); clock.ms += script.checkMs ?? 100;
       return script.republishFails ? err({ code: "EVENT_BUS_UNAVAILABLE", message: "down" }) : ok(null);
     },
     passSequence: () => script.passSequence ?? 0,

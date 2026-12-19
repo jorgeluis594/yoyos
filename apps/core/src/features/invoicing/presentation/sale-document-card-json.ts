@@ -74,8 +74,8 @@ export const saleDocumentErrorStatus: Readonly<Record<string, number>> = {
 export function cardRowOf(stored: TaxSubmissionWithDocument): SaleDocumentCardRow {
   const { submission, document } = stored;
   return {
-    id: submission.id, kind: submission.kind, series: submission.series, number: submission.number, status: submission.status, requestedAt: submission.requestedAt,
-    issuedAt: submission.status === "issued" || submission.status === "rejected" ? submission.issuedAt : null, totals: submission.totals, taxAuthority: submission.status === "issued" ? submission.taxAuthority : null, nextCheckAt: submission.nextCheckAt,
+    id: submission.saleDocumentId, kind: submission.document.kind, series: submission.document.series, number: submission.document.number, status: submission.status, requestedAt: submission.document.requestedAt,
+    issuedAt: submission.status === "issued" || submission.status === "rejected" ? submission.issuedAt : null, totals: submission.document.totals, taxAuthority: submission.status === "issued" ? submission.taxAuthority : null, nextCheckAt: submission.nextCheckAt,
     rejection: submission.status === "rejected" ? { reason: submission.reason, providerMessage: submission.providerMessage, afterIssue: submission.issuedAt !== null } : null, buyer: document.buyer,
   };
 }

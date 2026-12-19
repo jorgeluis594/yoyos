@@ -18,8 +18,9 @@ export async function settleAsIssued(admin: pg.Client, fake: FakeProvider, saleD
   const origin = new URL(fake.url).origin;
   const provider = { filename: `20601234567-03-${id}`, hash: `hash-${id}`, qr: `qr-${id}`, amountInWords: null, files: { pdf: `${origin}/files/${id}.pdf`, xml: `${origin}/files/${id}.xml`, cdr: null } };
   const issuedAt = new Date(row.requestedAt.getTime() + 5_000);
-  await admin.query(`UPDATE "SaleDocument" SET status = 'issued', "issuedAt" = $2, "lastSentAt" = $3, provider = $4, "taxAuthorityStatus" = 'pending', "taxAuthorityCode" = '01',
-    "taxAuthorityDescription" = 'REGISTRADO', "nextCheckAt" = $5, "pdfSource" = $6, "checkClaimedUntil" = NULL WHERE id = $1`,
-  [saleDocumentId, issuedAt, row.requestedAt, provider, new Date(issuedAt.getTime() + 5 * 60_000), options.pdfSource ?? "provider"]);
+  await admin.query(`UPDATE "TaxSubmission" SET status = 'issued', "issuedAt" = $2, "lastSentAt" = $3, provider = $4, "taxAuthorityStatus" = 'pending', "taxAuthorityCode" = '01',
+    "taxAuthorityDescription" = 'REGISTRADO', "nextCheckAt" = $5, "checkClaimedUntil" = NULL WHERE "saleDocumentId" = $1`,
+  [saleDocumentId, issuedAt, row.requestedAt, provider, new Date(issuedAt.getTime() + 5 * 60_000)]);
+  await admin.query(`UPDATE "SaleDocument" SET "pdfSource" = $2 WHERE id = $1`, [saleDocumentId, options.pdfSource ?? "provider"]);
   await admin.query(`UPDATE "Order" SET "taxSubmissionLock" = $2 WHERE id = $1`, [row.orderId, { saleDocumentId, status: "issued" }]);
 }

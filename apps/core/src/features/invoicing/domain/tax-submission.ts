@@ -12,8 +12,10 @@ export type TaxAuthorityAnswer = Readonly<{ kind: "pending" | "accepted" | "void
 export type AmountsCheck = "matches" | "tax_adjusted" | "total_differs";
 export type RejectionReason = "provider_rejected" | "duplicate_number" | "tax_authority_rejected" | "not_registered";
 
-type TaxSubmissionBase = Readonly<{ id: SaleDocumentId; companyId: CompanyId; orderId: OrderId; kind: TaxDocumentKind; series: Series; number: DocumentNumber;
-  requestedAt: Date; totals: TaxTotals; amountsCheck: AmountsCheck | null; nextCheckAt: Date | null; lastSentAt: Date | null; overdueLoggedAt: Date | null; pdfSource: PdfSource }>;
+/** What a submission needs from its document: read with it in the same statement, never written by a transition. */
+export type SubmittedDocument = Readonly<{ id: SaleDocumentId; orderId: OrderId; kind: TaxDocumentKind; series: Series; number: DocumentNumber; requestedAt: Date; totals: TaxTotals; pdfSource: PdfSource }>;
+type TaxSubmissionBase = Readonly<{ saleDocumentId: SaleDocumentId; companyId: CompanyId; document: SubmittedDocument; amountsCheck: AmountsCheck | null;
+  nextCheckAt: Date | null; lastSentAt: Date | null; overdueLoggedAt: Date | null }>;
 /** Stored in Yoyos and not yet at the provider (or certainly not received by it). The row is the outbox of the background send. */
 export type QueuedTaxSubmission = TaxSubmissionBase & Readonly<{ status: "queued" }>;
 export type UnconfirmedTaxSubmission = TaxSubmissionBase & Readonly<{ status: "unconfirmed"; unconfirmedAt: Date }>;
@@ -52,15 +54,18 @@ export function lockFor(submission: TaxSubmission): OrderLockStatus | null {
   return { status: submission.status === "issued" ? "issued" : "in_doubt" };
 }
 
+/** What the overdue rules read: the card row has no more than this. */
+export type OverdueFacts = Readonly<{ status: TaxSubmission["status"]; nextCheckAt: Date | null; document: Readonly<{ requestedAt: Date }> }>;
+
 /** A `queued` submission without a next check: Yoyos tried every send it allows (the handler's last retry) and stopped. No other path leaves a queued row without a due time. */
-export function isSendGivenUp(submission: TaxSubmission): boolean {
+export function isSendGivenUp(submission: OverdueFacts): boolean {
   return submission.status === "queued" && submission.nextCheckAt === null;
 }
 
 /** True when the submission has no verdict yet and `now − requestedAt` reached the threshold, or Yoyos gave up sending it: the card warns the seller. */
-export function isOverdue(submission: TaxSubmission, now: Date, overdueAfterMs: number): boolean {
+export function isOverdue(submission: OverdueFacts, now: Date, overdueAfterMs: number): boolean {
   if (isSendGivenUp(submission)) return true;
-  return (submission.status === "queued" || submission.status === "unconfirmed") && now.getTime() - submission.requestedAt.getTime() >= overdueAfterMs;
+  return (submission.status === "queued" || submission.status === "unconfirmed") && now.getTime() - submission.document.requestedAt.getTime() >= overdueAfterMs;
 }
 
 /** True when moving from `before` to `after` changes the order lock, so the write needs the order row. */
@@ -87,7 +92,7 @@ export function nextCheckAt(submission: TaxSubmission, now: Date, cadence: Caden
     case "rejected": return null;
     // Every 5 minutes the first day, then hourly, with no end: the document is looked up (or sent) until there is a verdict.
     case "queued":
-    case "unconfirmed": return retryAt(submission.requestedAt, now, cadence.deliveryFastEveryMs, cadence.deliveryFastForMs, cadence.deliverySlowEveryMs);
+    case "unconfirmed": return retryAt(submission.document.requestedAt, now, cadence.deliveryFastEveryMs, cadence.deliveryFastForMs, cadence.deliverySlowEveryMs);
     case "issued": {
       const xml = submission.xmlStoredAt === null
         ? retryAt(submission.issuedAt, now, cadence.xmlFastEveryMs, cadence.xmlFastForMs, cadence.xmlSlowEveryMs, cadence.xmlUntilMs) : null;
@@ -99,11 +104,12 @@ export function nextCheckAt(submission: TaxSubmission, now: Date, cadence: Caden
   }
 }
 
-export type NewTaxSubmission = Readonly<Pick<TaxSubmissionBase, "id" | "companyId" | "orderId" | "kind" | "series" | "number" | "totals">>;
+export type NewTaxSubmission = Readonly<{ companyId: CompanyId; document: Omit<SubmittedDocument, "requestedAt" | "pdfSource"> }>;
 
 /** A new document is stored queued, due at once (the row is the outbox), never sent, and prints Yoyos's own PDF. */
 export function startTaxSubmission(input: NewTaxSubmission, requestedAt: Date): TaxSubmissionTransition {
-  const submission: QueuedTaxSubmission = { ...input, status: "queued", requestedAt, amountsCheck: null, nextCheckAt: requestedAt, lastSentAt: null, overdueLoggedAt: null, pdfSource: "own" };
+  const submission: QueuedTaxSubmission = { saleDocumentId: input.document.id, companyId: input.companyId, document: { ...input.document, requestedAt, pdfSource: "own" },
+    status: "queued", amountsCheck: null, nextCheckAt: requestedAt, lastSentAt: null, overdueLoggedAt: null };
   return { submission, lock: lockFor(submission) };
 }
 
@@ -117,8 +123,8 @@ function transition(submission: TaxSubmission): Result<TaxSubmissionTransition, 
 
 /** The fields every status shares, so a transition never carries the previous status's fields along. */
 function baseOf(submission: TaxSubmission): TaxSubmissionBase {
-  const { id, companyId, orderId, kind, series, number, requestedAt, totals, amountsCheck, lastSentAt, overdueLoggedAt, pdfSource } = submission;
-  return { id, companyId, orderId, kind, series, number, requestedAt, totals, amountsCheck, nextCheckAt: null, lastSentAt, overdueLoggedAt, pdfSource };
+  const { saleDocumentId, companyId, document, amountsCheck, lastSentAt, overdueLoggedAt } = submission;
+  return { saleDocumentId, companyId, document, amountsCheck, nextCheckAt: null, lastSentAt, overdueLoggedAt };
 }
 
 function withNextCheck<R extends TaxSubmission>(submission: R, now: Date, cadence: Cadence): R {
@@ -146,10 +152,14 @@ export function applyTaxAuthorityAnswer(submission: TaxSubmission, taxAuthority:
   return transition(withNextCheck({ ...submission, taxAuthority }, now, cadence));
 }
 
-/** The signed XML was stored: records the reconciled totals and the amounts check. */
-export function recordXmlStored(submission: TaxSubmission, input: Readonly<{ totals: TaxTotals; amountsCheck: AmountsCheck }>, now: Date, cadence: Cadence = defaultCadence): Result<TaxSubmissionTransition, TaxSubmissionTransitionError> {
+/** What the XML step writes: the submission's transition and the amounts the document takes from the signed XML (the repository writes both in one transaction). */
+export type XmlStoredTransition = TaxSubmissionTransition & Readonly<{ totals: TaxTotals }>;
+
+/** The signed XML was stored: records the amounts check and returns the reconciled totals the document takes. */
+export function recordXmlStored(submission: TaxSubmission, input: Readonly<{ totals: TaxTotals; amountsCheck: AmountsCheck }>, now: Date, cadence: Cadence = defaultCadence): Result<XmlStoredTransition, TaxSubmissionTransitionError> {
   if (submission.status !== "issued") return invalid(`A ${submission.status} submission has no XML`);
-  return transition(withNextCheck({ ...submission, xmlStoredAt: now, totals: input.totals, amountsCheck: input.amountsCheck }, now, cadence));
+  const next = withNextCheck({ ...submission, xmlStoredAt: now, amountsCheck: input.amountsCheck }, now, cadence);
+  return ok({ submission: next, lock: lockFor(next), totals: input.totals });
 }
 
 /** Schedules the next check after an inconclusive lookup, without changing the state. */

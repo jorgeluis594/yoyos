@@ -13,8 +13,9 @@ import { access, money, provider, registered } from "@core/src/features/invoicin
 const t0 = new Date("2026-12-01T15:00:00Z");
 const minute = 60_000;
 const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
-const base = { id: "00000000-0000-4000-8000-000000000001" as SaleDocumentId, companyId: "company-1" as never, orderId: "order-1" as OrderId, kind: "consumer" as const,
-  series: "B001" as Series, number: 125 as DocumentNumber, requestedAt: t0, totals, amountsCheck: null, nextCheckAt: null, lastSentAt: t0, overdueLoggedAt: null, pdfSource: "own" as const };
+const saleDocumentId = "00000000-0000-4000-8000-000000000001" as SaleDocumentId;
+const base = { saleDocumentId, companyId: "company-1" as never, amountsCheck: null, nextCheckAt: null, lastSentAt: t0, overdueLoggedAt: null,
+  document: { id: saleDocumentId, orderId: "order-1" as OrderId, kind: "consumer" as const, series: "B001" as Series, number: 125 as DocumentNumber, requestedAt: t0, totals, pdfSource: "own" as const } };
 const queued = (overrides: Partial<QueuedTaxSubmission> = {}): QueuedTaxSubmission => ({ ...(startTaxSubmission(base, t0).submission as QueuedTaxSubmission), ...overrides });
 const unconfirmedAt = (now: Date): UnconfirmedTaxSubmission => ({ ...queued(), status: "unconfirmed", lastSentAt: t0, unconfirmedAt: now, nextCheckAt: now });
 const issuedTaxSubmission = (overrides: Partial<IssuedTaxSubmission> = {}): IssuedTaxSubmission =>
@@ -24,7 +25,7 @@ const found = (kind: "pending" | "accepted" | "voided" | "rejected" | "unknown",
     : kind === "unknown" ? { kind, code: "77", fallback: { kind: "pending", code: "19", description } }
       : { kind: "answer", answer: { kind, code: "C", description } } });
 
-const lockOf = (submission: TaxSubmission): TaxSubmissionLock | null => { const lock = lockFor(submission); return lock ? { saleDocumentId: submission.id, status: lock.status } : null; };
+const lockOf = (submission: TaxSubmission): TaxSubmissionLock | null => { const lock = lockFor(submission); return lock ? { saleDocumentId: submission.saleDocumentId, status: lock.status } : null; };
 
 type Setup = Readonly<{ submission: TaxSubmission; now?: Date; lock?: TaxSubmissionLock | null; claimedElsewhere?: boolean; lookup?: LookupOutcome; xml?: "ok" | "fail"; seller?: "free" | "holds" }>;
 
@@ -40,7 +41,7 @@ function createWorld(setup: Setup) {
     transaction: async <T,>(_companyId: string, trigger: "manual" | "scheduled", work: () => Promise<Result<T, PersistenceUnavailable>>) => { calls.push(`tx:${trigger}`); return work(); },
     claimTaxSubmission: async (saleDocumentId, orderId, _now, leaseUntil) => {
       calls.push("claim");
-      if (saleDocumentId !== state.submission.id || orderId !== state.submission.orderId) return ok(null);
+      if (saleDocumentId !== state.submission.saleDocumentId || orderId !== state.submission.document.orderId) return ok(null);
       if (setup.claimedElsewhere) return ok("claimed_elsewhere" as const);
       state.claimed = true; void leaseUntil;
       return ok(state.submission);
@@ -75,7 +76,7 @@ function createWorld(setup: Setup) {
 }
 type World = ReturnType<typeof createWorld>;
 
-const manual = (world: World): CheckTaxSubmissionInput => ({ trigger: "manual", access, saleDocumentId: world.state.submission.id, orderId: world.state.submission.orderId });
+const manual = (world: World): CheckTaxSubmissionInput => ({ trigger: "manual", access, saleDocumentId: world.state.submission.saleDocumentId, orderId: world.state.submission.document.orderId });
 const scheduled = (submission: TaxSubmission): CheckTaxSubmissionInput => ({ trigger: "scheduled", companyId: "company-1", submission });
 const run = (world: World, input: CheckTaxSubmissionInput = manual(world)) => checkTaxSubmission(input, new AbortController().signal, world.deps);
 const code = (result: Result<unknown, { code: string; message: string }>) => result.success ? "ok" : result.error.code;
@@ -99,7 +100,7 @@ describe("checkTaxSubmission", () => {
     const world = createWorld({ submission: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: found("pending", "REGISTRADO") });
     const result = await run(world);
     expect(result).toMatchObject({ success: true, data: { kind: "resolved", submission: { status: "issued" } } });
-    expect(world.state.lock).toEqual({ saleDocumentId: base.id, status: "issued" });
+    expect(world.state.lock).toEqual({ saleDocumentId: base.saleDocumentId, status: "issued" });
     expect(world.calls).toEqual(expect.arrayContaining(["lockOrder:wait", "save:issued", "setLock:issued"]));
     expect(events(world)).toContain("tax_submission_issued");
   });
@@ -124,13 +125,13 @@ describe("checkTaxSubmission", () => {
     const world = createWorld({ submission: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 9 * minute) });
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
     expect(world.state.submission).toMatchObject({ status: "unconfirmed" });
-    expect(world.state.lock).toEqual({ saleDocumentId: base.id, status: "in_doubt" });
+    expect(world.state.lock).toEqual({ saleDocumentId: base.saleDocumentId, status: "in_doubt" });
   });
   test("requeues an unconfirmed submission on an identifiable not found 10 minutes after its last send", async () => {
     const world = createWorld({ submission: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "not_found" }, now: new Date(t0.getTime() + 11 * minute) });
-    expect(await run(world)).toMatchObject({ success: true, data: { kind: "resolved", submission: { status: "queued", series: "B001", number: 125, lastSentAt: t0, nextCheckAt: world.clock.now } } });
+    expect(await run(world)).toMatchObject({ success: true, data: { kind: "resolved", submission: { status: "queued", document: { series: "B001", number: 125 }, lastSentAt: t0, nextCheckAt: world.clock.now } } });
     // The order stays frozen: the document is still to be sent, and nothing was rejected.
-    expect(world.state.lock).toEqual({ saleDocumentId: base.id, status: "in_doubt" });
+    expect(world.state.lock).toEqual({ saleDocumentId: base.saleDocumentId, status: "in_doubt" });
     expect(world.calls).not.toContain("lockOrder:wait");
     expect(events(world)).toContain("tax_submission_requeued");
   });
@@ -164,7 +165,7 @@ describe("checkTaxSubmission", () => {
   test("an unreachable provider answers CHECK_INCONCLUSIVE and keeps the state", async () => {
     const world = createWorld({ submission: unconfirmedAt(new Date(t0.getTime() + 5 * minute)), lookup: { outcome: "unknown", stage: "deadline", providerStatusCode: null } });
     expect(code(await run(world))).toBe("CHECK_INCONCLUSIVE");
-    expect(world.state).toMatchObject({ submission: { status: "unconfirmed", nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) }, claimed: false, lock: { saleDocumentId: base.id, status: "in_doubt" } });
+    expect(world.state).toMatchObject({ submission: { status: "unconfirmed", nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) }, claimed: false, lock: { saleDocumentId: base.saleDocumentId, status: "in_doubt" } });
     expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "tax_submission_check_inconclusive", fields: expect.objectContaining({ trigger: "manual", stage: "deadline" }) }));
   });
   test("scheduled inconclusive checks log at info until the last one", async () => {

@@ -33,8 +33,8 @@ const run = async (only?: Company) => {
   const result = await runTaxSubmissionChecks(never, {
     // The test process has no event bus: the run's republication (what the bus does in production) runs the handler directly, as its first attempt.
     republishClaimed: async (companyId, submission) => {
-      await withTenantIsolation(companyId, () => deferCheck(submission.id, new Date(Date.now() + 300_000)));
-      await sendTaxSubmissionHandler({ companyId, saleDocumentId: submission.id } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: never, attempt: 1 });
+      await withTenantIsolation(companyId, () => deferCheck(submission.saleDocumentId, new Date(Date.now() + 300_000)));
+      await sendTaxSubmissionHandler({ companyId, saleDocumentId: submission.saleDocumentId } as never, { eventId: "e", occurredAt: new Date().toISOString() }, { signal: never, attempt: 1 });
       return { success: true as const, data: null };
     },
     listCompaniesWithDueChecks: async (now) => {
@@ -54,9 +54,9 @@ async function issue(company: Company, orderId: string): Promise<string> {
   expect((await response.json() as { taxDocument: { status: string } }).taxDocument.status).toBe("queued");
   return saleDocumentId;
 }
-const row = async (id: string) => (await admin.query(`SELECT * FROM "SaleDocument" WHERE id = $1`, [id])).rows[0];
+const row = async (id: string) => (await admin.query(`SELECT d.id, d."orderId", d.kind, d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d."pdfSource", s.* FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."saleDocumentId" = d.id WHERE d.id = $1`, [id])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "taxSubmissionLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].taxSubmissionLock;
-const due = (id: string) => admin.query(`UPDATE "SaleDocument" SET "nextCheckAt" = now() - interval '1 second', "checkClaimedUntil" = NULL WHERE id = $1`, [id]);
+const due = (id: string) => admin.query(`UPDATE "TaxSubmission" SET "nextCheckAt" = now() - interval '1 second', "checkClaimedUntil" = NULL WHERE "saleDocumentId" = $1`, [id]);
 const sends = () => fake.requests.filter((request) => request.path === "/api/v2/documentos");
 const lookups = () => fake.requests.filter((request) => request.path === "/api/v2/consulta");
 const numberOf = (request: { body: unknown }) => { const { serie, numero } = request.body as { serie: string; numero: number | string }; return `${serie}-${numero}`; };
@@ -150,13 +150,13 @@ test("an identifiable not found resends with the same number only 10 minutes aft
   await run();
   expect(await row(id)).toMatchObject({ status: "unconfirmed" });
   // 3 minutes after the last send: not found is not yet identifiable.
-  await admin.query(`UPDATE "SaleDocument" SET "lastSentAt" = now() - interval '3 minutes' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET "lastSentAt" = now() - interval '3 minutes' WHERE "saleDocumentId" = $1`, [id]);
   await due(id);
   await run();
   expect(await row(id)).toMatchObject({ status: "unconfirmed" });
   expect(sends()).toHaveLength(1);
   // 11 minutes after: the lookup requeues it (due at once), and the same run sends the same number again.
-  await admin.query(`UPDATE "SaleDocument" SET "lastSentAt" = now() - interval '11 minutes' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET "lastSentAt" = now() - interval '11 minutes' WHERE "saleDocumentId" = $1`, [id]);
   await due(id);
   fake.script.documentos = () => ({ kind: "success" });
   const requeued = vi.spyOn(log, "info");
@@ -171,7 +171,7 @@ test("number already used on a resend leaves it unconfirmed and the lookup issue
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
-  await admin.query(`UPDATE "SaleDocument" SET "lastSentAt" = now() - interval '11 minutes' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET "lastSentAt" = now() - interval '11 minutes' WHERE "saleDocumentId" = $1`, [id]);
   fake.script.documentos = (body) => { fake.documents.set(numberOf({ body }), body); return { kind: "failure", mensaje: "El documento ya existe" }; };
   await run();
   expect(await row(id)).toMatchObject({ status: "unconfirmed" });
@@ -223,7 +223,7 @@ test("a worker that dies after marking the send leaves the document unconfirmed 
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
   // What `markSending` leaves when the process dies before or after the HTTP call: unconfirmed, with its send time, and the provider may have the document.
-  await admin.query(`UPDATE "SaleDocument" SET status = 'unconfirmed', "unconfirmedAt" = now(), "lastSentAt" = now() - interval '1 minute', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET status = 'unconfirmed', "unconfirmedAt" = now(), "lastSentAt" = now() - interval '1 minute', "nextCheckAt" = now() - interval '1 second' WHERE "saleDocumentId" = $1`, [id]);
   const body = { serie: "B001", numero: "124", items: [{ cantidad: 1, precio_unitario: 89 }], totales: { total_venta: 89 } };
   fake.documents.set("B001-124", body);
   await run();

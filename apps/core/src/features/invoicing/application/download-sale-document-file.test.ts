@@ -12,7 +12,7 @@ async function issued(pdfSource: "own" | "provider" = "provider", status: "queue
   await issueSaleDocument({ saleDocumentId: saleDocumentId(), orderId: "order-1" as OrderId, kind: "consumer", buyer: {}, expectedDigest: digestOf(world.state.order) }, access, world.deps);
   // The legacy shape the file route serves: an issued submission with the provider's links.
   const row = world.state.submissions.get(saleDocumentId())!;
-  if (status === "issued") world.state.submissions.set(saleDocumentId(), { ...row, submission: { ...row.submission, status: "issued", issuedAt: world.clock.now, provider, taxAuthority: registered, xmlStoredAt: null, pdfSource } as typeof row.submission });
+  if (status === "issued") world.state.submissions.set(saleDocumentId(), { ...row, submission: { ...row.submission, document: { ...row.submission.document, pdfSource }, status: "issued", issuedAt: world.clock.now, provider, taxAuthority: registered, xmlStoredAt: null } as typeof row.submission });
   const drawn: Array<{ stamp: unknown; total: number }> = [];
   const xmlCopies = new Map<string, string>();
   const calls: string[] = [];
@@ -20,7 +20,7 @@ async function issued(pdfSource: "own" | "provider" = "provider", status: "queue
     countryOf: (country) => country === "PE" ? {} : null,
     findTaxSubmission: world.deps.findTaxSubmission,
     findTaxSubmissionXml: async (id) => ok(xmlCopies.get(id) ?? null),
-    storeTaxSubmissionXml: async (submission) => { calls.push("fetch-xml"); if (xmlMode === "fail") return err({ code: "XML_FETCH_FAILED", message: "down" }); xmlCopies.set(submission.id, "<Invoice/>"); return ok(submission); },
+    storeTaxSubmissionXml: async (submission) => { calls.push("fetch-xml"); if (xmlMode === "fail") return err({ code: "XML_FETCH_FAILED", message: "down" }); xmlCopies.set(submission.saleDocumentId, "<Invoice/>"); return ok(submission); },
     fetchProviderFile: async (_company, link, options) => { calls.push(`pdf:${link}:${options.firstByteMs}`); return ok({ body: new Response("%PDF").body!, contentType: null }); },
     drawSaleDocumentPdf: async ({ totals, stamp }) => { drawn.push({ stamp, total: totals.total.amount }); return ok(new TextEncoder().encode("%PDF-own")); },
     signalAfter: () => new AbortController().signal,

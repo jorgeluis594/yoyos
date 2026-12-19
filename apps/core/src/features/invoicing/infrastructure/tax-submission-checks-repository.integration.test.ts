@@ -32,13 +32,16 @@ async function seedTaxSubmission(company: Company, seed: Seed = {}): Promise<{ i
     buyer: { kind: "anonymous" }, lines: [], totals: { taxable: money(75.42), tax: money(13.58), total: money(89) }, currency: "PEN", payment: "cash" };
   const issued = seed.status === "issued";
   const provider = { filename: `f-${number}`, hash: "h", qr: "q", amountInWords: null, files: { pdf: null, xml: null, cdr: null } };
-  await admin.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", "kind", series, number, status, "requestedAt", "unconfirmedAt", "issuedAt", "taxableAmount", "taxAmount", "totalAmount", currency,
-    document, provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "checkClaimedUntil", "pdfSource") VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, $6, $7, $8, 75.42, 13.58, 89, 'PEN', $9, $10, $11, $12, $13, $14, $15, 'provider')`,
-  [id, company.id, orderId, number, issued ? "issued" : "unconfirmed", at(-30 * minute), issued ? null : at(-29 * minute), issued ? at(-20 * minute) : null, document, issued ? provider : null,
+  await admin.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", "kind", series, number, "requestedAt", "taxableAmount", "taxAmount", "totalAmount", currency, document, "pdfSource")
+    VALUES ($1, $2, $3, 'consumer', 'B001', $4, $5, 75.42, 13.58, 89, 'PEN', $6, 'provider')`, [id, company.id, orderId, number, at(-30 * minute), document]);
+  await admin.query(`INSERT INTO "TaxSubmission" ("saleDocumentId", "companyId", status, "unconfirmedAt", "issuedAt", provider, "taxAuthorityStatus", "taxAuthorityCode", "taxAuthorityDescription", "nextCheckAt", "checkClaimedUntil")
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+  [id, company.id, issued ? "issued" : "unconfirmed", issued ? null : at(-29 * minute), issued ? at(-20 * minute) : null, issued ? provider : null,
     issued ? "pending" : null, issued ? "C1" : null, issued ? "REGISTRADO" : null, seed.nextCheckAt === undefined ? at(-1000) : seed.nextCheckAt, seed.claimedUntil ?? null]);
   return { id, orderId };
 }
-const row = async (id: string) => (await admin.query(`SELECT * FROM "SaleDocument" WHERE id = $1`, [id])).rows[0];
+const row = async (id: string) => (await admin.query(`SELECT s.*, d."taxableAmount", d."taxAmount", d."totalAmount", d."requestedAt" FROM "TaxSubmission" s JOIN "SaleDocument" d ON d.id = s."saleDocumentId"
+  WHERE s."saleDocumentId" = $1`, [id])).rows[0];
 
 test("the due-checks function returns only company ids with due, unclaimed submissions", async () => {
   const due = await newCompany("PE", false);
@@ -63,10 +66,11 @@ test("a claimed submission is not claimed again until its lease ends", async () 
   const { id } = await seedTaxSubmission(company);
   const lease = at(2 * minute);
   const first = await asSeller(company, () => claimNextDueTaxSubmission(company.id as CompanyId, now, lease));
-  expect(first).toMatchObject({ success: true, data: { id, status: "unconfirmed", totals: { total: { amount: 89 } } } });
-  expect(first.success && first.data && "document" in first.data).toBe(false);
+  expect(first).toMatchObject({ success: true, data: { saleDocumentId: id, status: "unconfirmed", document: { totals: { total: { amount: 89 } } } } });
+  // The claim reads the document's few columns, never its frozen snapshot.
+  expect(first.success && first.data && ("issuer" in first.data.document || "lines" in first.data.document)).toBe(false);
   expect(await asSeller(company, () => claimNextDueTaxSubmission(company.id as CompanyId, at(minute), at(3 * minute)))).toEqual({ success: true, data: null });
-  expect(await asSeller(company, () => claimNextDueTaxSubmission(company.id as CompanyId, lease, at(4 * minute)))).toMatchObject({ success: true, data: { id } });
+  expect(await asSeller(company, () => claimNextDueTaxSubmission(company.id as CompanyId, lease, at(4 * minute)))).toMatchObject({ success: true, data: { saleDocumentId: id } });
   const during = await listCompaniesWithDueChecks(at(minute));
   expect(during.success ? during.data : []).not.toContain(company.id);
 });
@@ -76,7 +80,7 @@ test("two concurrent claims of the same company get different submissions", asyn
   const one = await seedTaxSubmission(company);
   const two = await seedTaxSubmission(company);
   const [a, b] = await Promise.all([1, 2].map(() => asSeller(company, () => claimNextDueTaxSubmission(company.id as CompanyId, now, at(2 * minute)))));
-  const claimed = [a, b].map((result) => result?.success && result.data ? result.data.id : null);
+  const claimed = [a, b].map((result) => result?.success && result.data ? result.data.saleDocumentId : null);
   expect(claimed.sort()).toEqual([one.id, two.id].sort());
 });
 
@@ -85,7 +89,7 @@ test("Comprobar ahora claims one submission of its order, due or not, unless a l
   const { id, orderId } = await seedTaxSubmission(company, { nextCheckAt: at(30 * minute) });
   const other = await seedTaxSubmission(company);
   const taken = await asSeller(company, () => claimTaxSubmission(id as SaleDocumentId, orderId as OrderId, now, at(2 * minute)));
-  expect(taken).toMatchObject({ success: true, data: { id } });
+  expect(taken).toMatchObject({ success: true, data: { saleDocumentId: id } });
   expect(await asSeller(company, () => claimTaxSubmission(id as SaleDocumentId, orderId as OrderId, at(minute), at(3 * minute)))).toEqual({ success: true, data: "claimed_elsewhere" });
   expect(await asSeller(company, () => claimTaxSubmission(id as SaleDocumentId, other.orderId as OrderId, at(minute), at(3 * minute)))).toEqual({ success: true, data: null });
   expect(await asSeller(company, () => claimTaxSubmission(randomUUID() as SaleDocumentId, orderId as OrderId, now, at(2 * minute)))).toEqual({ success: true, data: null });
@@ -143,11 +147,12 @@ async function claimIssued(company: Company) {
   return { id, orderId, snapshot: claimed.data as IssuedTaxSubmission };
 }
 const withXml = (snapshot: IssuedTaxSubmission, next: Date | null): IssuedTaxSubmission => {
-  const stored = recordXmlStored(snapshot, { totals: { taxable: { amount: 75.43, currency: "PEN" }, tax: { amount: 13.57, currency: "PEN" }, total: snapshot.totals.total }, amountsCheck: "tax_adjusted" }, now);
+  const stored = recordXmlStored(snapshot, { totals: { taxable: { amount: 75.43, currency: "PEN" }, tax: { amount: 13.57, currency: "PEN" }, total: snapshot.document.totals.total }, amountsCheck: "tax_adjusted" }, now);
   if (!stored.success || stored.data.submission.status !== "issued") throw new Error("transition");
   return { ...stored.data.submission, nextCheckAt: next };
 };
-const xmlOf = (submission: IssuedTaxSubmission) => ({ submission, xml: "<Invoice/>", sha256: "a".repeat(64), byteSize: 10, fetchedAt: now });
+const adjustedTotals = { taxable: { amount: 75.43, currency: "PEN" as const }, tax: { amount: 13.57, currency: "PEN" as const }, total: { amount: 89, currency: "PEN" as const } };
+const xmlOf = (submission: IssuedTaxSubmission) => ({ submission, totals: adjustedTotals, xml: "<Invoice/>", sha256: "a".repeat(64), byteSize: 10, fetchedAt: now });
 
 test("a check result never overwrites the XML copy's columns", async () => {
   const company = await newCompany("PE", false);
@@ -169,7 +174,7 @@ test("a check result saved for the XML step keeps the lease", async () => {
   await asSeller(company, () => saveCheckResult({ submission: kept.data.submission, expected: ["issued"] }, { keepClaim: true }));
   expect(await asSeller(company, () => claimTaxSubmission(id as SaleDocumentId, orderId as OrderId, at(minute), at(3 * minute)))).toEqual({ success: true, data: "claimed_elsewhere" });
   await asSeller(company, () => saveCheckResult({ submission: kept.data.submission, expected: ["issued"] }));
-  expect(await asSeller(company, () => claimTaxSubmission(id as SaleDocumentId, orderId as OrderId, at(minute), at(3 * minute)))).toMatchObject({ success: true, data: { id } });
+  expect(await asSeller(company, () => claimTaxSubmission(id as SaleDocumentId, orderId as OrderId, at(minute), at(3 * minute)))).toMatchObject({ success: true, data: { saleDocumentId: id } });
 });
 
 test("an XML already stored still writes the check's schedule and leaves the stored copy and xmlStoredAt untouched", async () => {
