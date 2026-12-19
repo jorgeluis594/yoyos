@@ -126,7 +126,7 @@ test("save issues the same statement count for two and for one hundred variants,
       const { result, statements, elapsedMs } = await countedStatements(() => productEditing.save(heavySave(product), testSeller()));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
-      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(41); // 37 + the main warehouse lookup + the volume prices of the load and of the reload + the product categories of the reload
+      expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(42); // 37 + the main warehouse lookup of the stock deletion and of the stock insertion + the volume prices of the load and of the reload + the product categories of the reload
       expect(elapsedMs).toBeLessThan(10_000);
       const saved = await load(seeded.productId);
       expect(saved).toMatchObject({ name: "Polo renombrado", structureVersion: 2 });
@@ -235,7 +235,7 @@ function emptyChange(productId: string): ProductStructureChange {
 }
 
 async function applied(change: ProductStructureChange): Promise<SaveProductError | null> {
-  const result = await productTransaction(companyA, () => applyStructureChange(change));
+  const result = await productTransaction(companyA, () => applyStructureChange(change, testSellerOf(companyA)));
   return result.success ? null : result.error as SaveProductError;
 }
 
@@ -594,5 +594,17 @@ test("deleting a variant drops its choice and keeps the photo in the product", a
     const product = await load(fixture.seeded.productId);
     expect(product.variants.map((variant) => variant.id)).not.toContain(fixture.idOf("Azul / M"));
     expect(product.photoIds).toEqual(fixture.images);
+  });
+});
+
+test("deleting a variant that holds stock answers VARIANT_HAS_STOCK and deletes nothing, while an empty one goes", async () => {
+  await asCompany(companyA, async () => {
+    const seeded = await seedProduct({ options: [{ name: "Talla", values: ["S", "M"] }], variants: [{ attributes: { Talla: "S" }, stock: 5 }, { attributes: { Talla: "M" }, stock: 0 }] });
+    const [full, empty] = seeded.variantIds as [string, string];
+    const refused = await applied({ ...emptyChange(seeded.productId), deleteVariantIds: [full as never] });
+    expect(refused).toMatchObject({ code: "VARIANT_HAS_STOCK" });
+    expect(await prisma.warehouseStock.count({ where: { variantId: full } })).toBe(1);
+    expect(await applied({ ...emptyChange(seeded.productId), deleteVariantIds: [empty as never] })).toBeNull();
+    expect(await prisma.warehouseStock.count({ where: { variantId: empty } })).toBe(0);
   });
 });

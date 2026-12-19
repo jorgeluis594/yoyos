@@ -10,6 +10,10 @@ import { findMainWarehouseId, mainWarehouseStock } from "@core/src/features/prod
 import { persistenceFailureResult, transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { Result } from "@shared/result";
+import type { UserId } from "@shared/identity";
+import type { OrderId } from "@core/src/features/orders/domain/order";
+import { applyStockMovements } from "@core/src/features/products/infrastructure/stock-movements";
+import type { NonZeroInteger, StockMove } from "@core/src/features/products/domain/stock-movement";
 import { loadAttributesOfProducts, loadAttributesOfVariants, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CatalogItem } from "@core/src/features/products/domain/image-identification";
@@ -113,30 +117,27 @@ export async function lockVariantStock(variantIds: readonly VariantId[], mode: S
   } catch (cause) { return err(persistenceFailureResult(cause, "Unable to lock stock")); }
 }
 
-/** One guarded statement: it decrements every line or none, and returns the number of updated rows (the number of lines, or 0 when any row is short). */
-export async function deductStockBulk(lines: readonly Readonly<{ variantId: VariantId; quantity: number }>[]): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
-  requireActiveTransaction(getCompanyId());
-  try {
-    const warehouseId = await findMainWarehouseId("deduct_stock");
-    if (!warehouseId) return err(mainWarehouseMissing);
-    const need = Prisma.join(lines.map((line) => Prisma.sql`(${line.variantId}::uuid, ${BigInt(line.quantity)}::bigint)`));
-    const count = await prisma.$executeRaw`WITH need(v, q) AS (VALUES ${need}),
-      short AS (SELECT 1 FROM need LEFT JOIN "WarehouseStock" s ON s."warehouseId" = ${warehouseId}::uuid AND s."variantId" = need.v WHERE s.quantity IS NULL OR s.quantity < need.q)
-      UPDATE "WarehouseStock" s SET quantity = s.quantity - need.q FROM need WHERE s."warehouseId" = ${warehouseId}::uuid AND s."variantId" = need.v AND NOT EXISTS (SELECT 1 FROM short)`;
-    return ok(count);
-  } catch (cause) { return err(persistenceFailureResult(cause, "Unable to deduct stock")); }
+/** A unit count of one variant that an order takes out of or gives back to the stock. */
+export type OrderStockLine = Readonly<{ variantId: VariantId; quantity: number; orderId: OrderId }>;
+
+/**
+ * One guarded statement that decrements every line or none and records one movement per line: `sale`, or `order_edit` when `editor` (the editing user) is given.
+ * Returns the number of lines applied, or 0 when any row is short or missing.
+ */
+export async function deductStockBulk(lines: readonly OrderStockLine[], editor?: UserId): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
+  const moves = lines.map((line): StockMove => ({ variantId: line.variantId, quantity: -line.quantity as NonZeroInteger,
+    cause: editor ? { kind: "order_edit", orderId: line.orderId, userId: editor } : { kind: "sale", orderId: line.orderId } }));
+  const outcome = await applyStockMovements(moves);
+  if (!outcome.success) return outcome;
+  return ok(outcome.data.kind === "applied" ? lines.length : 0);
 }
 
-/** One statement that adds units back to rows the caller already locked; returns the updated row count (the number of lines, fewer when a row is missing). */
-export async function restoreStockBulk(lines: readonly Readonly<{ variantId: VariantId; quantity: number }>[]): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
-  requireActiveTransaction(getCompanyId());
-  try {
-    const warehouseId = await findMainWarehouseId("restore_stock");
-    if (!warehouseId) return err(mainWarehouseMissing);
-    const back = Prisma.join(lines.map((line) => Prisma.sql`(${line.variantId}::uuid, ${BigInt(line.quantity)}::bigint)`));
-    const count = await prisma.$executeRaw`WITH back(v, q) AS (VALUES ${back}) UPDATE "WarehouseStock" s SET quantity = s.quantity + back.q FROM back WHERE s."warehouseId" = ${warehouseId}::uuid AND s."variantId" = back.v`;
-    return ok(count);
-  } catch (cause) { return err(persistenceFailureResult(cause, "Unable to restore stock")); }
+/** One statement that adds units back and records one `cancellation` or `order_edit` movement per line for the acting user; returns the number of lines applied, or 0 when a row is missing. */
+export async function restoreStockBulk(lines: readonly OrderStockLine[], cause: Readonly<{ kind: "cancellation" | "order_edit"; userId: UserId }>): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
+  const moves = lines.map((line): StockMove => ({ variantId: line.variantId, quantity: line.quantity as NonZeroInteger, cause: { kind: cause.kind, orderId: line.orderId, userId: cause.userId } }));
+  const outcome = await applyStockMovements(moves);
+  if (!outcome.success) return outcome;
+  return ok(outcome.data.kind === "applied" ? lines.length : 0);
 }
 
 /** Current stock without lock and without a status filter: inactive variants count. Raw quantities: the caller validates them. */
@@ -168,23 +169,6 @@ export async function findSellableVariantStock(variantIds: readonly VariantId[])
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_read_sellable_variant_stock", err: cause }, "unable_to_read_sellable_variant_stock");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read stock" });
-  }
-}
-
-export async function restoreProductStock(variantId: VariantId, quantity: number) {
-  try {
-    // One statement per line: the main warehouse is resolved inside the UPDATE, and looked up again only to log it when no row changed.
-    const count = await prisma.$executeRaw(Prisma.sql`UPDATE "WarehouseStock" SET quantity = quantity + ${BigInt(quantity)}::bigint
-      WHERE "warehouseId" = (SELECT id FROM "Warehouse" WHERE "companyId" = ${getCompanyId()}::uuid AND "isMain") AND "variantId" = ${variantId}::uuid`);
-    if (count !== 1) {
-      await findMainWarehouseId("restore_stock");
-      return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
-    }
-    return ok<null>(null);
-  } catch (cause) {
-    if (!knownFailure(cause)) throw cause;
-    log.error({ event: "unable_to_restore_product_stock", err: cause }, "unable_to_restore_product_stock");
-    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
   }
 }
 

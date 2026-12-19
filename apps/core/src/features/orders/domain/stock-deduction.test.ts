@@ -42,7 +42,7 @@ test("cancelled, deducted or shipped orders are never due", () => {
 });
 
 test("plans the deduction only when every item has enough stock", () => {
-  expect(planDueStockDeduction(order(), stock([[v1, 4], [v2, 1]]))).toEqual({ kind: "deduct", lines: [{ variantId: v1, quantity: 4 }, { variantId: v2, quantity: 1 }] });
+  expect(planDueStockDeduction(order(), stock([[v1, 4], [v2, 1]]))).toEqual({ kind: "deduct", lines: [{ variantId: v1, quantity: 4, orderId: id(1) }, { variantId: v2, quantity: 1, orderId: id(1) }] });
   expect(planDueStockDeduction(order(), stock([[v1, 3], [v2, 1]])).kind).toBe("short");
   expect(planDueStockDeduction(order({ cancelled: true }), stock([[v1, 9], [v2, 9]]))).toEqual({ kind: "not_due" });
 });
@@ -86,7 +86,7 @@ test("a deducted order with pending units is due without payments, and one witho
 
 test("plans the pending part of a deducted order, all or nothing", () => {
   const deductedPartial = order({ stockDeducted: true, items: partial });
-  expect(planDueStockDeduction(deductedPartial, stock([[v1, 2]]))).toEqual({ kind: "deduct", lines: [{ variantId: v1, quantity: 2 }] });
+  expect(planDueStockDeduction(deductedPartial, stock([[v1, 2]]))).toEqual({ kind: "deduct", lines: [{ variantId: v1, quantity: 2, orderId: id(1) }] });
   expect(planDueStockDeduction(deductedPartial, stock([[v1, 1]]))).toEqual({ kind: "short", shortItems: [{ variantId: v1, available: 1 }] });
 });
 

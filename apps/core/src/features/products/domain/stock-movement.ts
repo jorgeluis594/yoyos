@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { UserId } from "@shared/identity";
-import type { OrderId } from "@core/src/features/orders";
+import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { NonNegativeInteger } from "@core/src/features/orders/domain/stock-deduction";
 import type { VariantId } from "@core/src/features/products/domain/product";
 

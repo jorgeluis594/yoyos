@@ -136,7 +136,7 @@ test("an option id used by another product is a 422 ID_CONFLICT issue and a prim
     const duplicate: Product = { ...product.data, id: randomUUID() as ProductId, qrCode: randomUUID(),
       variants: product.data.variants.map((variant) => ({ ...variant, id: randomUUID() as Product["variants"][0]["id"], qrCode: randomUUID(), sku: undefined, stock: { variantId: randomUUID() as never, quantity: 0 } })) as unknown as Product["variants"] };
     // Same option and value ids inside the same company: the second aggregate repeats them.
-    expect(await insertProduct({ ...duplicate, variants: duplicate.variants.map((variant) => ({ ...variant, stock: { ...variant.stock, variantId: variant.id } })) as unknown as Product["variants"] }))
+    expect(await insertProduct({ ...duplicate, variants: duplicate.variants.map((variant) => ({ ...variant, stock: { ...variant.stock, variantId: variant.id } })) as unknown as Product["variants"] }, testSeller()))
       .toMatchObject({ success: false, error: { code: "ID_CONFLICT" } });
   });
 });

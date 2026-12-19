@@ -8,3 +8,10 @@ export async function adminSql(text: string, values: readonly unknown[] = []): P
   await client.connect();
   try { await client.query(text, [...values]); } finally { await client.end(); }
 }
+
+/** Test reset: removes the stock rows and movements of one company, which the app role cannot do for movements. */
+export async function resetCompanyStock(companyId: string): Promise<void> {
+  await adminSql('DELETE FROM "StockMovement" WHERE "companyId" = $1::uuid', [companyId]);
+  await adminSql('DELETE FROM "StockAdjustment" WHERE "companyId" = $1::uuid', [companyId]);
+  await adminSql('DELETE FROM "WarehouseStock" WHERE "companyId" = $1::uuid', [companyId]);
+}

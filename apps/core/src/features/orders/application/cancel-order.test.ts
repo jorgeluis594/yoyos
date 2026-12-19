@@ -43,7 +43,7 @@ test.each([false, true])("publishes once after commit while retaining stock %s",
   const result = await cancelOrder(orderId, context, f.deps);
   expect(result).toMatchObject({ success: true, data: { cancelled: true, cancelledAt, deliveryStatus: "pending", deliveredAt: null, completedAt: null, stockDeducted } });
   expect(f.savedAt()).toEqual([cancelledAt]);
-  expect(f.events).toEqual([{ orderId, companyId }]);
+  expect(f.events).toEqual([{ orderId, companyId, userId: context.userId }]);
   expect(f.saved()).toBe(1);
   if (!result.success) throw new Error("Expected cancellation");
   expect(result.data.items).toEqual(order.items);

@@ -4,15 +4,7 @@ import { expect, test } from "vitest";
 
 const root = process.cwd();
 const writer = "src/features/products/infrastructure/stock-movements.ts";
-/** Legacy writers that still write `WarehouseStock` directly; the task that rewires each one removes it from this list. */
-const legacyWriters = [
-  "src/features/products/infrastructure/order-stock.ts",
-  "src/features/products/infrastructure/stock-repository.ts",
-  "src/features/products/infrastructure/repository.ts",
-  "src/features/products/infrastructure/variant-repository.ts",
-  "src/features/products/infrastructure/product-search-fixtures.ts",
-  "src/features/products/infrastructure/product-seed.ts",
-];
+const legacyWriters: readonly string[] = [];
 
 const tables = "(?:warehouseStock|stockMovement|stockAdjustment)";
 const prismaWrite = new RegExp(`\\b${tables.replace("|stockAdjustment", "")}\\s*\\.\\s*(?:create|createMany|createManyAndReturn|update|updateMany|upsert|delete|deleteMany)\\b`);

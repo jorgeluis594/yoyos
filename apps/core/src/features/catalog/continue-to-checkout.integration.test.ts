@@ -18,12 +18,13 @@ import { storefrontMiddleware } from "@core/app/middleware/storefront";
 import { orders } from "@core/src/features/orders/composition";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
+import { createTestCompanyWithSeller, deleteTestSeller, testSellerOf } from "@core/tests/support/test-seller";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { CartQuantity } from "@core/src/features/orders/domain/catalog-order";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
-import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { findOrderAggregate } from "@core/src/features/orders/infrastructure/order-repository";
 
 // The read of the sellable variants is real; the hook lets a test change the store right after it, like a concurrent seller would.
@@ -82,7 +83,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
   const productId = randomUUID();
   const [black, beige] = [randomUUID(), randomUUID()] as VariantId[];
   await withTenantIsolation(companyId, async () => {
-    await createTestCompany({ data: { id: companyId, name: "Moda Lucía", country: "PE", catalogPublished: published, catalogSubdomain: subdomainOf(companyId) } });
+    await createTestCompanyWithSeller({ data: { id: companyId, name: "Moda Lucía", country: "PE", catalogPublished: published, catalogSubdomain: subdomainOf(companyId) } });
     await seedProduct({ id: productId, name: "Polo básico", qrCode: productId, variants: ([[black, "Negro", 3n], [beige, "Beige", 1n]] as const).map(([variantId, color, stock]) => ({
       id: variantId, attributes: { Talla: "M", Color: color }, sku: `SKU-${variantId}`, salePrice: 45, purchasePrice: 20, qrCode: variantId, stock, volumePrices: variantId === black ? volumePrices : undefined })) });
   });
@@ -93,6 +94,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await prisma.customer.deleteMany();
+    await deleteTestSeller();
     await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   }));
@@ -381,7 +383,7 @@ test("a catalog purchase of M / Negro reaches checkout, deducts stock when paid 
   const buyer = parseBuyer({ name: "Ana", phone: "+51987654321" });
   if (!buyer.success) throw new Error(buyer.error.code);
   expect(await orders.confirmCheckout({ buyer: buyer.data, expectedTotal: created.data.total }, { companyId, orderId })).toMatchObject({ success: true });
-  const seller = { companyId, userId: randomUUID() as UserId };
+  const seller = { companyId, userId: testSellerOf(companyId) };
   const stock = () => withTenantIsolation(companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: black } })).quantity);
   expect(await stock()).toBe(3n);
   await withTenantIsolation(companyId, async () => {
@@ -390,7 +392,7 @@ test("a catalog purchase of M / Negro reaches checkout, deducts stock when paid 
   });
   expect(await stock()).toBe(1n);
   await withTenantIsolation(companyId, async () => expect(await orders.cancel(orderId, seller)).toMatchObject({ success: true, data: { cancelled: true } }));
-  expect(await restoreCancelledStock.handler({ orderId, companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+  expect(await restoreCancelledStock.handler({ orderId, companyId, userId: seller.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
   expect(await stock()).toBe(3n);
 });
 
