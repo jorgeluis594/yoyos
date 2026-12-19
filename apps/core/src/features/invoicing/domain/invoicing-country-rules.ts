@@ -18,6 +18,8 @@ export type InvoicingCountryRules = Readonly<{
   /** A consumer submission above this total requires the buyer. */
   buyerRequiredAbove: Money;
   parseSeries: (kind: TaxDocumentKind, value: string) => Result<Series, InvalidSeries>;
+  /** The sales note (Yoyos's own document, never sent to the tax authority) numbers with its own series. */
+  salesNote: Readonly<{ defaultSeries: Series; parseSeries: (value: string) => Result<Series, InvalidSeries> }>;
   /** The highest submission number the country's documents carry. */
   maxDocumentNumber: DocumentNumber;
   parseFiscalProfile: (input: unknown) => Result<ValidFiscalProfile, InvalidFiscalProfile>;

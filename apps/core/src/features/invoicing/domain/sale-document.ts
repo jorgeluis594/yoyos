@@ -6,8 +6,13 @@ export type SaleDocumentId = string & { readonly __brand: "SaleDocumentId" };
 /** The two kinds of document that go to the tax authority: «consumer» goes to a person (the buyer may stay anonymous below the country's limit), «business» to a business with a tax id. A country module maps them to its own documents. */
 export type TaxDocumentKind = "consumer" | "business";
 export const taxDocumentKinds: readonly TaxDocumentKind[] = ["consumer", "business"];
+/** Every document an order can get. Only `consumer` and `business` go to the tax authority; `sales_note` is Yoyos's own document and has no tax split. */
+export type SaleDocumentKind = TaxDocumentKind | "sales_note";
+export const isTaxDocument = (kind: SaleDocumentKind): kind is TaxDocumentKind => kind !== "sales_note";
 export type Series = string & { readonly __brand: "Series" };
 export type DocumentNumber = number & { readonly __brand: "DocumentNumber" };
+/** The series and next number of one kind of document in one company: where every document of that kind takes its number. */
+export type DocumentSeries = Readonly<{ kind: SaleDocumentKind; series: Series; nextNumber: DocumentNumber }>;
 export type TaxId = string & { readonly __brand: "TaxId" };
 export type EstablishmentCode = string & { readonly __brand: "EstablishmentCode" };
 export type DistrictCode = string & { readonly __brand: "DistrictCode" };

@@ -56,7 +56,7 @@ const check = (company: Company, orderId: string, body: unknown) => capture(() =
 const download = (company: Company, orderId: string, saleDocumentId: string, file: string) => capture(() => asSeller(company, () => fileLoader({ context: contextOf(company), params: { orderId, documentId: saleDocumentId, file }, request: new Request("http://localhost/x") } as unknown as LoaderFunctionArgs)));
 const saveProfile = (company: Company, body: unknown) => capture(() => asSeller(company, () => settingsAction({ context: contextOf(company), request: json("/settings/invoicing", body) } as unknown as ActionFunctionArgs)));
 const readProfile = (company: Company) => capture(() => asSeller(company, () => settingsLoader({ context: contextOf(company) } as unknown as LoaderFunctionArgs)));
-const profileBody = (taxId = "20601234567") => ({ issuer: { taxId, legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
+const profileBody = (taxId = "20601234567") => ({ intent: "profile", issuer: { taxId, legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
   series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } } });
 
 async function issue(company: Company, orderId: string, overrides: Record<string, unknown> = {}) {

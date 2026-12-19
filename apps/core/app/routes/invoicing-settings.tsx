@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { data, isRouteErrorResponse, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, isRouteErrorResponse, useBlocker, useLoaderData, useRouteError, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
 import { Button } from "@core/app/components/ui/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { invoicing, invoicingCountryOf } from "@core/src/features/invoicing/composition";
 import { InvoicingSettingsForm, type SaveAnswer } from "@core/src/features/invoicing/presentation/invoicing-settings-form";
-import { saveFiscalProfileRequestSchema, toFiscalProfileResponse, type FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
+import { SalesNoteSeriesForm } from "@core/src/features/invoicing/presentation/sales-note-series-form";
+import { settingsActionRequestSchema, toFiscalProfileResponse, type FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
 
 const sellerOf = (context: LoaderFunctionArgs["context"]) => {
   const { company, user } = context.get(privateUserContext);
@@ -17,25 +19,39 @@ const sellerOf = (context: LoaderFunctionArgs["context"]) => {
 };
 
 export async function loader({ context }: LoaderFunctionArgs) {
-  const result = await invoicing.getFiscalProfile(sellerOf(context));
-  if (result.success) return toFiscalProfileResponse(result.data);
+  const seller = sellerOf(context);
+  const result = await invoicing.getFiscalProfile(seller);
   // A company outside Peru has no such page: the app's usual not-found.
-  if (result.error.code === "INVOICING_UNAVAILABLE") throw new Response("Not found", { status: 404 });
-  throw new Response("Unable to load the fiscal profile", { status: 503 });
+  if (!result.success) throw result.error.code === "INVOICING_UNAVAILABLE" ? new Response("Not found", { status: 404 }) : new Response("Unable to load the fiscal profile", { status: 503 });
+  const series = await invoicing.getSalesNoteSeries(seller);
+  if (!series.success) throw new Response("Unable to load the sales note series", { status: 503 });
+  return toFiscalProfileResponse(result.data, series.data);
 }
 
 export async function action({ context, request }: ActionFunctionArgs): Promise<SaveAnswer> {
   // Not available (outside Peru, or invoicing switched off): not found before the body is even read.
   if (!invoicingCountryOf(sellerOf(context).country)) throw new Response("Not found", { status: 404 });
   const raw: unknown = await request.json().catch(() => null);
-  const parsed = saveFiscalProfileRequestSchema.safeParse(raw);
+  const parsed = settingsActionRequestSchema.safeParse(raw);
   if (!parsed.success) return { error: "save_failed" };
+  if (parsed.data.intent === "sales_note_series") return saveSalesNoteSeries(sellerOf(context), parsed.data);
   const saved = await invoicing.saveFiscalProfile(sellerOf(context), parsed.data);
   if (saved.success) return { saved: true };
   switch (saved.error.code) {
     case "INVALID_FISCAL_PROFILE": return { error: "invalid", issues: saved.error.issues };
     // The profile is saved in both: only the setup at the provider is missing, and the next save retries it.
     case "PROVIDER_SETUP_FAILED": return { error: saved.error.reason === "already_registered" ? "company_exists" : "setup_incomplete" };
+    case "INVOICING_UNAVAILABLE": throw new Response("Not found", { status: 404 });
+    default: return { error: "save_failed" };
+  }
+}
+
+/** The «Nota de venta» card: it needs no fiscal profile, so it never reaches the provider setup. */
+async function saveSalesNoteSeries(seller: ReturnType<typeof sellerOf>, request: Extract<ReturnType<typeof settingsActionRequestSchema.parse>, { intent: "sales_note_series" }>): Promise<SaveAnswer> {
+  const saved = await invoicing.saveSalesNoteSeries(seller, { series: request.series, nextNumber: request.nextNumber });
+  if (saved.success) return { saved: true };
+  switch (saved.error.code) {
+    case "INVALID_SALES_NOTE_SERIES": return { error: "invalid", issues: saved.error.issues };
     case "INVOICING_UNAVAILABLE": throw new Response("Not found", { status: 404 });
     default: return { error: "save_failed" };
   }
@@ -80,9 +96,23 @@ export default function InvoicingSettings() {
   const [kept, setKept] = useState(loaded);
   if (loaded && loaded !== kept) setKept(loaded);
   const shown = loaded ?? kept;
+  // One guard for the page (a router supports one blocker): each card reports whether it holds typed data that is not saved.
+  const [profileUnsaved, setProfileUnsaved] = useState(false);
+  const [salesNoteUnsaved, setSalesNoteUnsaved] = useState(false);
+  const blocker = useBlocker(profileUnsaved || salesNoteUnsaved);
   return <PageContainer width="form" className="flex flex-col gap-6"><PageHeader><PageHeader.Heading>
     <PageHeader.Title>{t("invoicingSettings.title")}</PageHeader.Title><PageHeader.Description>{t("invoicingSettings.description")}</PageHeader.Description>
-  </PageHeader.Heading></PageHeader>{shown ? <InvoicingSettingsForm profile={shown.profile} /> : <LoadError />}</PageContainer>;
+  </PageHeader.Heading></PageHeader>{shown ? <><InvoicingSettingsForm profile={shown.profile} onUnsavedChange={setProfileUnsaved} /><SalesNoteSeriesForm series={shown.salesNoteSeries} onUnsavedChange={setSalesNoteUnsaved} /></> : <LoadError />}
+    <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open && blocker.state === "blocked") blocker.reset(); }}>
+      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+        <DialogHeader><DialogTitle>{t("invoicingSettings.leaveTitle")}</DialogTitle></DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{t("invoicingSettings.leaveConfirm")}</Button>
+          <Button onClick={() => blocker.state === "blocked" && blocker.reset()}>{t("invoicingSettings.leaveStay")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </PageContainer>;
 }
 
 export function ErrorBoundary() {
