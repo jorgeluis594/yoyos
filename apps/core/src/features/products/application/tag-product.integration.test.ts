@@ -14,6 +14,7 @@ const { tagger } = vi.hoisted(() => {
   return { tagger: { current: null as null | { chooseTaxonomyNode: unknown; chooseAttributeValues: unknown } } };
 });
 vi.mock("@core/src/features/products/infrastructure/product-tagging/openai-product-tagger", () => ({
+  OPENAI_MAX_CHOICES: 255,
   createOpenAIProductTagger: () => ({
     chooseTaxonomyNode: (...args: unknown[]) => (tagger.current!.chooseTaxonomyNode as (...a: unknown[]) => unknown)(...args),
     chooseAttributeValues: (...args: unknown[]) => (tagger.current!.chooseAttributeValues as (...a: unknown[]) => unknown)(...args),
