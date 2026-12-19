@@ -104,9 +104,6 @@ export async function publishProductAppearanceChanged(productId: ProductId) {
   return published;
 }
 
-/** The bytes of a stored image of the current company, for the tagger. */
-export const readStoredImage = (imageId: ImageId) => readImageBytes(imageId, imageStorage, imageRepository);
-
 type Env = Readonly<Record<string, string | undefined>>;
 export type ImageEmbedder = Readonly<{ model: EmbeddingModel; embedImage: EmbedImage }>;
 export type VisualSearchSetup = Readonly<{ embedder: ImageEmbedder | null; visual: VisualSearch | null }>;

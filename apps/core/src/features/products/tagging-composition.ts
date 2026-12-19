@@ -8,7 +8,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 import type { ImageId } from "@core/src/features/products/domain/product";
 import { tagProduct, type TagProductDependencies, type TagProductError } from "@core/src/features/products/application/tag-product";
-import { readStoredImage } from "@core/src/features/products/composition";
+import { readImageBytes } from "@core/src/shared/images";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import { createOpenAIProductTagger } from "@core/src/features/products/infrastructure/product-tagging/openai-product-tagger";
 import { readTaggingSource, saveTagging } from "@core/src/features/products/infrastructure/product-tagging/tagging-repository";
@@ -59,7 +59,7 @@ export const tagProductHandler: EventHandler<AppEvents, "product_appearance_chan
   const started = performance.now();
   const taxonomy = loadTaxonomy();
   const result = await withTenantIsolation(payload.companyId, () => tagProduct({ productId: payload.productId }, {
-    taxonomy, ...productTagger, readTaggingSource, saveTagging, readImage: (id: ImageId) => readStoredImage(id),
+    taxonomy, ...productTagger, readTaggingSource, saveTagging, readImage: (id: ImageId) => readImageBytes(id, { signal: context.signal }),
   }, context.signal));
   if (!result.success) {
     const { code, message, calls } = result.error;
