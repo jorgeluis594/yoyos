@@ -11,6 +11,8 @@ import (
 	"go.mau.fi/whatsmeow/types"
 )
 
+var unresolvedJSON = json.RawMessage(`{"accountId":"123@lid","phoneId":"456@s.whatsapp.net","whatsappMessageId":"message","draft":"wa-draft:v1:e30"}`)
+
 type stagingProcessor struct {
 	store *Store
 	fail  bool
@@ -38,9 +40,9 @@ func TestCapturedReceiveResolvesSenderBeforeProtocolStage(t *testing.T) {
 		func(c CapturedReceive, _ CapturedChild, _ []byte) (string, json.RawMessage, error) {
 			var metadata map[string]any
 			if err := json.Unmarshal([]byte(c.MessageInfoJSON), &metadata); err != nil || metadata["senderAlt"] != lid.String() {
-				t.Fatal("pending metadata kept stale sender", err)
+				t.Fatal("captured metadata kept stale sender", err)
 			}
-			return "pendingLid", nil, nil
+			return "pendingLid", unresolvedJSON, nil
 		}, processor)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +50,7 @@ func TestCapturedReceiveResolvesSenderBeforeProtocolStage(t *testing.T) {
 	err = protocol.DoDecryptionTxn(store.WithBufferedEventChild(ctx, 0), func(tx context.Context) error {
 		return protocol.PutBufferedEvent(tx, [32]byte{1}, []byte("plain"), time.Unix(123, 0))
 	})
-	if err != nil || processor.senderAlt != lid.String() || len(native.pending) != 1 {
+	if err != nil || processor.senderAlt != lid.String() || len(native.inbox) != 2 { // the mapping entry and the message
 		t.Fatal("effective sender was not staged", err)
 	}
 }
@@ -82,7 +84,7 @@ func TestCapturedReceiveCommitsRecoveryWithSignalState(t *testing.T) {
 				if c.AccountID != "123@lid" || len(c.Children) != 2 || c.Children[0].Ciphertext[0] != 1 || c.Children[1].Ciphertext[0] != 4 || child.Format != format.name || string(plaintext) != "plain" {
 					t.Fatal("receive metadata was borrowed or incomplete")
 				}
-				return "pendingLid", nil, nil
+				return "pendingLid", unresolvedJSON, nil
 			}, stagingProcessor{store: protocol})
 			if err != nil {
 				t.Fatal(err)
@@ -100,31 +102,22 @@ func TestCapturedReceiveCommitsRecoveryWithSignalState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !called || len(native.calls) != 1 || len(native.calls[0].ProtocolChanges) != 3 || len(native.calls[0].PendingInserts) != 1 || len(native.pending) != 1 {
+			if !called || len(native.calls) != 1 || len(native.calls[0].ProtocolChanges) != 3 || len(native.calls[0].InboxInserts) != 1 || len(native.inbox) != 1 {
 				t.Fatal("post-decryption writes, recovery and Signal did not commit together")
 			}
-			if native.pending[0].Recovery.Items[0].Format != format.name || native.pending[0].Recovery.Items[0].PlaintextBase64 != "cGxhaW4=" {
-				t.Fatal("pending plaintext absent")
+			if want := `{"contractVersion":2,"kind":"unresolvedMessage","message":` + string(unresolvedJSON) + `}`; native.inbox[0].payload != want {
+				t.Fatalf("inbox payload %s", native.inbox[0].payload)
+			}
+			if protocol.InboxBytes() != native.inboxBytes() {
+				t.Fatal("Go must know the new inbox size from the commit response")
 			}
 			reopened, err := Open(native, "gen", "123@lid", 10*1024*1024, 10*1024*1024)
-			if err != nil || len(reopened.pending) != 1 || len(reopened.records) != 3 {
-				t.Fatal("committed recovery was not readable after client restart", err)
-			}
-			var meta map[string]any
-			if err := json.Unmarshal([]byte(native.pending[0].Recovery.MessageInfoJSON), &meta); err != nil || meta["id"] != "message" {
-				t.Fatal("metadata changed after capture", err)
+			if err != nil || reopened.InboxBytes() != native.inboxBytes() || len(reopened.records) != 3 {
+				t.Fatal("committed entry was not readable after client restart", err)
 			}
 			buffered, err := protocol.GetBufferedEvent(context.Background(), hash)
-			if err != nil || buffered == nil || buffered.Plaintext != nil || !buffered.Pending {
-				t.Fatal("retry marker not durable", buffered, err)
-			}
-			native.mu.Lock()
-			native.pending = nil
-			native.revision++
-			native.mu.Unlock()
-			buffered, err = protocol.GetBufferedEvent(context.Background(), hash)
-			if err != nil || buffered == nil || buffered.Pending {
-				t.Fatal("confirmed retry marker still blocks ACK", buffered, err)
+			if err != nil || buffered == nil || buffered.Plaintext != nil || buffered.Pending {
+				t.Fatal("a redelivery must be acknowledged without a second entry", buffered, err)
 			}
 			if err := protocol.ClearBufferedEventPlaintext(context.Background(), hash); err != nil {
 				t.Fatal(err)
@@ -133,14 +126,14 @@ func TestCapturedReceiveCommitsRecoveryWithSignalState(t *testing.T) {
 	}
 }
 
-func TestPostDecryptWriteFailureDoesNotPublishPendingOrSignal(t *testing.T) {
+func TestPostDecryptWriteFailureDoesNotPublishInboxOrSignal(t *testing.T) {
 	native := &controlledStorage{}
 	protocol := openTest(t, native)
 	info := &types.MessageInfo{MessageSource: types.MessageSource{Chat: types.NewJID("123", types.HiddenUserServer), Sender: types.NewJID("456", types.DefaultUserServer)}, ID: "message", Timestamp: time.Unix(123, 0)}
 	node := &waBinary.Node{Content: []waBinary.Node{{Tag: "enc", Attrs: waBinary.Attrs{"v": "2", "type": "msg"}, Content: []byte{1}}}}
 	ctx, err := CaptureReceive(context.Background(), "123@lid", info, node,
 		func(CapturedReceive, CapturedChild, []byte) (string, json.RawMessage, error) {
-			return "pendingLid", nil, nil
+			return "pendingLid", unresolvedJSON, nil
 		},
 		stagingProcessor{store: protocol, fail: true})
 	if err != nil {
@@ -154,7 +147,7 @@ func TestPostDecryptWriteFailureDoesNotPublishPendingOrSignal(t *testing.T) {
 		return protocol.PutBufferedEvent(tx, hash, []byte("plain"), time.Unix(123, 0))
 	})
 	codeIs(t, err, StorageFailed)
-	if len(native.calls) != 0 || len(native.pending) != 0 || len(native.records) != 0 {
+	if len(native.calls) != 0 || len(native.inbox) != 0 || len(native.records) != 0 {
 		t.Fatal("failed post-decryption write published state")
 	}
 	codeIs(t, protocol.StopReason(), StorageFailed)

@@ -5,32 +5,15 @@ import (
 	"testing"
 )
 
-func resolvedInsert(message string) PendingInsert {
-	return PendingInsert{DeliveryID: "wa-delivery:v1:00000000000000000000000000000001", AccountID: "123@lid", Source: "live", IdentityState: "resolved",
-		Message: []byte(`{"id":"` + message + `"}`), Recovery: Recovery{MessageInfoJSON: `{}`, Items: []RecoveryItem{{Format: "history", PlaintextBase64: "AA=="}}}}
-}
-
-// UT-BUF-01: the size sums the serialized entry, encryption overhead and, for pendingLid, the identity reserve.
-func TestUTBUF01EntrySizeSumsSerializedEncryptionAndReserve(t *testing.T) {
-	resolved := resolvedInsert("a")
-	size, err := EntrySize(resolved)
-	if err != nil {
-		t.Fatal(err)
+// UT-BUF-01: the size is the payload bytes plus the sealing overhead native adds.
+func TestUTBUF01EntrySizeIsPayloadPlusSealingOverhead(t *testing.T) {
+	small := EntrySize(`{"id":"a"}`)
+	bigger := EntrySize(`{"id":"` + strings.Repeat("a", 1000) + `"}`)
+	if bigger-small != 999 {
+		t.Fatalf("payload not counted byte for byte: %d", bigger-small)
 	}
-	longer := resolvedInsert(strings.Repeat("a", 1000))
-	bigger, _ := EntrySize(longer)
-	if bigger-size != 999 {
-		t.Fatalf("serialized content not counted byte for byte: %d", bigger-size)
-	}
-	if size < EncryptionOverheadBytes+RecordSeparatorBytes {
-		t.Fatal("encryption overhead not counted")
-	}
-	pending := resolved
-	pending.IdentityState, pending.Message = "pendingLid", nil
-	reserved, _ := EntrySize(pending)
-	withoutMessage := size - int64(len(`"message":{"id":"a"},`))
-	if reserved < withoutMessage+IdentityReserveBytes {
-		t.Fatal("identity reserve not counted")
+	if small != int64(len(`{"id":"a"}`))+28 || EncryptionOverheadBytes != 28 {
+		t.Fatalf("nonce and tag not counted: %d", small)
 	}
 }
 

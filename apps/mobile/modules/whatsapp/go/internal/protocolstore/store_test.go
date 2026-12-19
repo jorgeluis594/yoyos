@@ -2,10 +2,10 @@ package protocolstore
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,11 +15,18 @@ import (
 	"yoyos-whatsapp/internal/protocolstate"
 )
 
+type nativeEntry struct {
+	sequence int
+	payload  string
+}
+
 type controlledStorage struct {
 	mu                        sync.Mutex
 	revision, sessionRevision uint64
 	records                   []protocolstate.Record
-	pending                   []PendingRecord
+	inbox                     []nativeEntry
+	nextSequence              int
+	captures                  []Capture
 	calls                     []ApplyRequest
 	errCode                   Code
 	loseReply                 bool
@@ -27,8 +34,36 @@ type controlledStorage struct {
 	onApply                   func()
 }
 
+// inboxBytes is what native keeps in meta.inbox_bytes: payload plus the sealing overhead.
+func (n *controlledStorage) inboxBytes() int64 {
+	var total int64
+	for _, entry := range n.inbox {
+		total += EntrySize(entry.payload)
+	}
+	return total
+}
+
+// payloads are the inbox entries in sequence order, as TypeScript would read them.
+func (n *controlledStorage) payloads() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := make([]string, len(n.inbox))
+	for i, entry := range n.inbox {
+		out[i] = entry.payload
+	}
+	return out
+}
+
+// deleteInbox removes the first count entries, like deleteInboxEntries does.
+func (n *controlledStorage) deleteInbox(count int) int64 {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.inbox = n.inbox[count:]
+	return n.inboxBytes()
+}
+
 func (n *controlledStorage) ReadState(request string) (string, error) {
-	if request != `{"contractVersion":1}` {
+	if request != `{"contractVersion":2}` {
 		return "", errors.New("wrong read request")
 	}
 	n.mu.Lock()
@@ -37,8 +72,24 @@ func (n *controlledStorage) ReadState(request string) (string, error) {
 	if n.sessionRevision != 0 {
 		sess = &session{AccountID: "123@lid", ProtocolSchemaVersion: 1, Records: append([]protocolstate.Record{}, n.records...)}
 	}
-	pending := append([]PendingRecord{}, n.pending...)
-	b, _ := json.Marshal(response[readData]{ContractVersion: 1, Success: true, Data: &readData{Revision: fmt.Sprint(n.revision), SessionRevision: fmt.Sprint(n.sessionRevision), Session: sess, Pending: pending}})
+	b, _ := json.Marshal(response[readData]{ContractVersion: 2, Success: true, Data: &readData{Revision: fmt.Sprint(n.revision), SessionRevision: fmt.Sprint(n.sessionRevision), Session: sess, InboxBytes: n.inboxBytes()}})
+	return string(b), nil
+}
+func (n *controlledStorage) ReadHistoryCaptures(request string) (string, error) {
+	var in struct {
+		ContractVersion int `json:"contractVersion"`
+		Limit           int `json:"limit"`
+	}
+	if err := json.Unmarshal([]byte(request), &in); err != nil || in.ContractVersion != 2 || in.Limit < 1 {
+		return "", errors.New("wrong captures request")
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	captures := append([]Capture{}, n.captures...)
+	if len(captures) > in.Limit {
+		captures = captures[:in.Limit]
+	}
+	b, _ := json.Marshal(response[capturesData]{ContractVersion: 2, Success: true, Data: &capturesData{Captures: captures}})
 	return string(b), nil
 }
 func (n *controlledStorage) ApplyChanges(request string) (string, error) {
@@ -53,11 +104,14 @@ func (n *controlledStorage) ApplyChanges(request string) (string, error) {
 		n.onApply()
 	}
 	if n.errCode != "" {
-		b, _ := json.Marshal(response[applied]{ContractVersion: 1, Error: &struct {
+		b, _ := json.Marshal(response[appliedInbox]{ContractVersion: 2, Error: &struct {
 			Code    Code   `json:"code"`
 			Message string `json:"message"`
 		}{n.errCode, "rejected"}})
 		return string(b), nil
+	}
+	if a.ContractVersion != 2 {
+		return "", errors.New("wrong contract version")
 	}
 	if a.GenerationID != "gen" {
 		return "", errors.New("wrong generation")
@@ -95,31 +149,28 @@ func (n *controlledStorage) ApplyChanges(request string) (string, error) {
 	if len(a.ProtocolChanges) > 0 {
 		n.sessionRevision = n.revision
 	}
-	for i, p := range a.PendingInserts {
-		ordinal := uint32(i)
-		n.pending = append(n.pending, PendingRecord{PendingInsert: p, CreatedRevision: fmt.Sprint(n.revision), CreatedOrdinal: &ordinal})
+	for _, insert := range a.InboxInserts {
+		n.nextSequence++
+		n.inbox = append(n.inbox, nativeEntry{n.nextSequence, insert.Payload})
 	}
-	for _, update := range a.PendingIdentityUpdates {
-		found := false
-		for i := range n.pending {
-			if n.pending[i].DeliveryID == update.DeliveryID && n.pending[i].IdentityState == "pendingLid" {
-				n.pending[i].IdentityState = update.IdentityState
-				n.pending[i].Message = update.Message
-				found = true
+	for _, capture := range a.CaptureInserts {
+		n.captures = append(n.captures, capture)
+	}
+	for _, id := range a.CaptureDeletes {
+		for i := range n.captures {
+			if n.captures[i].CaptureID == id {
+				n.captures = append(n.captures[:i], n.captures[i+1:]...)
 				break
 			}
-		}
-		if !found {
-			return "", errors.New("identity update targets missing pending")
 		}
 	}
 	if n.loseReply {
 		return "", errors.New("reply lost after commit")
 	}
 	if n.malformedReply {
-		return `{"contractVersion":1,"success":true,"data":{}`, nil
+		return `{"contractVersion":2,"success":true,"data":{}`, nil
 	}
-	b, _ := json.Marshal(response[applied]{ContractVersion: 1, Success: true, Data: &applied{fmt.Sprint(n.revision), fmt.Sprint(n.sessionRevision)}})
+	b, _ := json.Marshal(response[appliedInbox]{ContractVersion: 2, Success: true, Data: &appliedInbox{fmt.Sprint(n.revision), fmt.Sprint(n.sessionRevision), n.inboxBytes()}})
 	return string(b), nil
 }
 func openTest(t *testing.T, n *controlledStorage) *Store {
@@ -155,10 +206,10 @@ func TestEmptyReadAndReadFailure(t *testing.T) {
 	codeIs(t, e, StateInvalid)
 }
 
-func TestProtocolWriteAfterIndependentPendingConfirmation(t *testing.T) {
+func TestProtocolWriteAfterIndependentInboxDeletion(t *testing.T) {
 	native := &controlledStorage{revision: 5, sessionRevision: 5}
 	protocol := openTest(t, native)
-	// Native-only pending confirmation advances the global revision, not sessionRevision.
+	// Deleting inbox entries advances the global revision, not sessionRevision.
 	native.revision = 6
 	if err := protocol.PutNCTSalt(context.Background(), []byte{1}); err != nil {
 		t.Fatal(err)
@@ -173,15 +224,17 @@ func TestProtocolWriteAfterIndependentPendingConfirmation(t *testing.T) {
 
 type readFailure struct{}
 
-func (readFailure) ReadState(string) (string, error)    { return "", errors.New("disk") }
-func (readFailure) ApplyChanges(string) (string, error) { panic("unused") }
+func (readFailure) ReadState(string) (string, error)           { return "", errors.New("disk") }
+func (readFailure) ApplyChanges(string) (string, error)        { panic("unused") }
+func (readFailure) ReadHistoryCaptures(string) (string, error) { panic("unused") }
 
 type badRead struct{}
 
 func (*badRead) ReadState(string) (string, error) {
-	return `{"contractVersion":1,"success":true,"data":{"revision":"0","sessionRevision":"0","session":null,"pending":null}}`, nil
+	return `{"contractVersion":2,"success":true,"data":{"revision":"0","sessionRevision":"0","session":null,"inboxBytes":-1}}`, nil
 }
-func (*badRead) ApplyChanges(string) (string, error) { panic("unused") }
+func (*badRead) ApplyChanges(string) (string, error)        { panic("unused") }
+func (*badRead) ReadHistoryCaptures(string) (string, error) { panic("unused") }
 func TestTransactionStagesAndOrderedDelta(t *testing.T) {
 	n := &controlledStorage{}
 	s := openTest(t, n)
@@ -361,54 +414,6 @@ func snapshotRecords(s *Store) []protocolstate.Record {
 	}
 	return out
 }
-func TestPreparedPendingAtomicWithProtocolAndIdentityUpdate(t *testing.T) {
-	n := &controlledStorage{}
-	s := openTest(t, n)
-	ctx := context.Background()
-	recovery := Recovery{MessageInfoJSON: `{"id":"m"}`, Items: []RecoveryItem{{Format: "v2", PlaintextBase64: "AQ==", CiphertextHashBase64: base64.StdEncoding.EncodeToString(make([]byte, 32))}}}
-	pending := PendingInsert{DeliveryID: "wa-delivery:v1:00112233445566778899aabbccddeeff", AccountID: "123@lid", Source: "live", IdentityState: "pendingLid", Recovery: recovery}
-	e := s.DoDecryptionTxn(ctx, func(tx context.Context) error {
-		if e := s.PutIdentity(tx, "123:1", [32]byte{1}); e != nil {
-			return e
-		}
-		return s.PreparePendingInsert(tx, pending)
-	})
-	if e != nil {
-		t.Fatal(e)
-	}
-	if len(n.calls) != 1 || len(n.calls[0].ProtocolChanges) != 1 || len(n.calls[0].PendingInserts) != 1 || n.pending[0].CreatedRevision != "1" {
-		t.Fatal("protocol and recovery were not one native publication")
-	}
-	if _, e = Open(n, "gen", "123@lid", 10<<20, 10<<20); e != nil {
-		t.Fatal("readback rejected pending", e)
-	}
-	update := PendingIdentityUpdate{DeliveryID: pending.DeliveryID, IdentityState: "resolved", Message: json.RawMessage(`{"id":"m"}`)}
-	if e = s.PreparePendingIdentityUpdate(ctx, update); e != nil {
-		t.Fatal(e)
-	}
-	if n.pending[0].IdentityState != "resolved" || n.pending[0].CreatedRevision != "1" {
-		t.Fatal("identity update changed pending order")
-	}
-	n.onApply = func() { n.revision++; n.pending = nil }
-	if e = s.PutNCTSalt(ctx, []byte{1}); e != nil {
-		t.Fatal(e)
-	}
-	if len(n.pending) != 0 {
-		t.Fatal("concurrent confirmation resurrected pending")
-	}
-	if _, e = Open(n, "gen", "123@lid", 10<<20, 10<<20); e != nil {
-		t.Fatal(e)
-	}
-}
-func TestPreparedPendingRejectsMalformedRecovery(t *testing.T) {
-	n := &controlledStorage{}
-	s := openTest(t, n)
-	p := PendingInsert{DeliveryID: "wa-delivery:v1:00112233445566778899aabbccddeeff", AccountID: "123@lid", Source: "live", IdentityState: "resolved", Message: json.RawMessage(`{}`), Recovery: Recovery{MessageInfoJSON: `{}`, Items: []RecoveryItem{{Format: "v2", PlaintextBase64: "AQ=="}}}}
-	codeIs(t, s.PreparePendingInsert(context.Background(), p), InvalidRequest)
-	if len(n.calls) != 0 {
-		t.Fatal("malformed pending reached native callback")
-	}
-}
 func TestTxnPanicStopsWithoutPublishing(t *testing.T) {
 	n := &controlledStorage{}
 	s := openTest(t, n)
@@ -565,89 +570,163 @@ func TestCapacityRejectionStopsGeneration(t *testing.T) {
 	}
 }
 
-type missingOrdinalRead struct{}
-
-func (missingOrdinalRead) ReadState(string) (string, error) {
-	return `{"contractVersion":1,"success":true,"data":{"revision":"1","sessionRevision":"0","session":null,"pending":[{"deliveryId":"wa-delivery:v1:00112233445566778899aabbccddeeff","accountId":"123@lid","createdRevision":"1","source":"live","identityState":"pendingLid","recovery":{"messageInfoJson":"{}","items":[{"format":"v2","plaintextBase64":"AQ==","ciphertextHashBase64":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="}]}}]}}`, nil
+// The inbox entry, the Signal change and the new byte count are one native publication.
+func TestInboxEntryCommitsWithProtocolChangesAndReportsBytes(t *testing.T) {
+	n := &controlledStorage{}
+	s := openTest(t, n)
+	ctx := context.Background()
+	e := s.DoDecryptionTxn(ctx, func(tx context.Context) error {
+		if e := s.PutIdentity(tx, "123:1", [32]byte{1}); e != nil {
+			return e
+		}
+		return s.StageInbox(tx, `{"contractVersion":2,"kind":"message","message":{}}`)
+	})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(n.calls) != 1 || len(n.calls[0].ProtocolChanges) != 1 || len(n.calls[0].InboxInserts) != 1 || n.calls[0].ContractVersion != 2 {
+		t.Fatalf("protocol and inbox were not one native publication: %+v", n.calls)
+	}
+	if s.InboxBytes() != n.inboxBytes() || s.InboxBytes() == 0 {
+		t.Fatalf("Go does not know the inbox size: %d vs %d", s.InboxBytes(), n.inboxBytes())
+	}
+	if _, e = Open(n, "gen", "123@lid", 10<<20, 10<<20); e != nil {
+		t.Fatal("readback rejected the inbox", e)
+	}
 }
-func (missingOrdinalRead) ApplyChanges(string) (string, error) { panic("unused") }
 
-func TestReadRejectsMissingPendingOrdinal(t *testing.T) {
-	_, err := Open(missingOrdinalRead{}, "gen", "123@lid", 1024, 1024)
+func TestEmptyInboxPayloadNeverReachesNative(t *testing.T) {
+	n := &controlledStorage{}
+	s := openTest(t, n)
+	codeIs(t, s.StageInbox(context.Background(), ""), InvalidRequest)
+	if len(n.calls) != 0 {
+		t.Fatal("malformed entry reached native callback")
+	}
+}
+
+func TestReadRejectsNegativeInboxBytes(t *testing.T) {
+	_, err := Open(&badRead{}, "gen", "123@lid", 1024, 1024)
 	codeIs(t, err, StateInvalid)
 }
 
-// IT-ID-08: several identities are completed in one native publication, and an invalid one publishes none.
-func TestPublishPendingIdentitiesIsOneAtomicPublication(t *testing.T) {
+// A stored mapping adds an identityMappings entry in the commit that stored it, and only a new pair does.
+func TestMappingCommitAddsAnIdentityMappingsEntry(t *testing.T) {
 	n := &controlledStorage{}
 	s := openTest(t, n)
-	ctx := context.Background()
-	recovery := Recovery{MessageInfoJSON: `{"id":"m"}`, Items: []RecoveryItem{{Format: "v2", PlaintextBase64: "AQ==", CiphertextHashBase64: base64.StdEncoding.EncodeToString(make([]byte, 32))}}}
-	ids := []string{"wa-delivery:v1:00112233445566778899aabbccddeeff", "wa-delivery:v1:ffeeddccbbaa99887766554433221100"}
-	for _, id := range ids {
-		if e := s.PreparePendingInsert(ctx, PendingInsert{DeliveryID: id, AccountID: "123@lid", Source: "live", IdentityState: "pendingLid", Recovery: recovery}); e != nil {
-			t.Fatal(e)
-		}
-	}
-	calls := len(n.calls)
-	bad := []PendingIdentityUpdate{{DeliveryID: ids[0], IdentityState: "resolved", Message: json.RawMessage(`{"id":"a"}`)}, {DeliveryID: ids[1], IdentityState: "resolved"}}
-	codeIs(t, s.PublishPendingIdentities(ctx, bad), InvalidRequest)
-	if len(n.calls) != calls {
-		t.Fatal("an invalid batch reached native storage")
-	}
-	good := []PendingIdentityUpdate{bad[0], {DeliveryID: ids[1], IdentityState: "resolved", Message: json.RawMessage(`{"id":"b"}`)}}
-	if e := s.PublishPendingIdentities(ctx, good); e != nil {
-		t.Fatal(e)
-	}
-	if len(n.calls) != calls+1 || len(n.calls[calls].PendingIdentityUpdates) != 2 {
-		t.Fatal("identities were not one native publication")
-	}
-	if e := s.PublishPendingIdentities(ctx, nil); e != nil || len(n.calls) != calls+1 {
-		t.Fatal("an empty batch published something")
-	}
-}
-
-// IT-ID-08: the mapping hook runs after a mapping is committed, not for other writes or failed ones.
-func TestMappingHookRunsAfterMappingCommit(t *testing.T) {
-	n := &controlledStorage{}
-	s := openTest(t, n)
-	var runs int
-	s.SetMappingHook(func() { runs++ })
 	pn, _ := types.ParseJID("123@s.whatsapp.net")
 	lid, _ := types.ParseJID("456@lid")
-	if e := s.PutNCTSalt(context.Background(), []byte{1}); e != nil || runs != 0 {
-		t.Fatalf("hook ran for an unrelated write: %v %d", e, runs)
+	if e := s.PutNCTSalt(context.Background(), []byte{1}); e != nil || len(n.inbox) != 0 {
+		t.Fatalf("an unrelated write added an entry: %v %d", e, len(n.inbox))
 	}
-	if e := s.PutLIDMapping(context.Background(), lid, pn); e != nil || runs != 1 {
-		t.Fatalf("hook after single mapping: %v %d", e, runs)
+	if e := s.PutLIDMapping(context.Background(), lid, pn); e != nil {
+		t.Fatal(e)
 	}
-	if e := s.PutManyLIDMappings(context.Background(), nil); e != nil || runs != 1 {
-		t.Fatalf("hook for an empty batch: %v %d", e, runs)
+	if got := n.payloads(); len(got) != 1 || got[0] != `{"contractVersion":2,"kind":"identityMappings","accountId":"123@lid","mappings":[{"phoneId":"123@s.whatsapp.net","lid":"456@lid"}]}` {
+		t.Fatalf("mapping entry: %v", got)
 	}
-	if s.AccountID() != "123@lid" {
-		t.Fatal("account")
+	if e := s.PutLIDMapping(context.Background(), lid, pn); e != nil || len(n.inbox) != 1 {
+		t.Fatalf("the same pair again added an entry: %v %d", e, len(n.inbox))
+	}
+	if e := s.PutManyLIDMappings(context.Background(), nil); e != nil || len(n.inbox) != 1 {
+		t.Fatalf("an empty batch added an entry: %v %d", e, len(n.inbox))
+	}
+	other, _ := types.ParseJID("789@lid")
+	if e := s.PutLIDMapping(context.Background(), other, pn); e != nil || len(n.inbox) != 2 {
+		t.Fatalf("a replaced mapping is a new pair: %v %d", e, len(n.inbox))
 	}
 	n.errCode = StorageFailed // a failed commit never reports a mapping
-	other, _ := types.ParseJID("789@lid")
-	if e := s.PutLIDMapping(context.Background(), other, pn); e == nil || runs != 1 {
-		t.Fatalf("hook after a failed commit: %v %d", e, runs)
+	third, _ := types.ParseJID("321@lid")
+	if e := s.PutLIDMapping(context.Background(), third, pn); e == nil || len(n.inbox) != 2 {
+		t.Fatalf("a failed commit stored an entry: %v %d", e, len(n.inbox))
 	}
 }
 
-// m2: the local pending view reflects a published identity at once, so admission measures the real entry.
-func TestPublishedIdentityRefreshesLocalPendingView(t *testing.T) {
+func TestMoreThan500MappingsAreSplitIntoSeveralEntries(t *testing.T) {
 	n := &controlledStorage{}
 	s := openTest(t, n)
+	var mappings []store.LIDMapping
+	for i := 1; i <= 1201; i++ {
+		mappings = append(mappings, store.LIDMapping{PN: types.NewJID(fmt.Sprint(51900000000+i), types.DefaultUserServer), LID: types.NewJID(fmt.Sprint(7000+i), types.HiddenUserServer)})
+	}
+	if e := s.PutManyLIDMappings(context.Background(), mappings); e != nil {
+		t.Fatal(e)
+	}
+	if len(n.calls) != 1 || len(n.calls[0].InboxInserts) != 3 {
+		t.Fatalf("expected one commit with 3 entries: %+v", n.calls)
+	}
+	counts := []int{}
+	for _, payload := range n.payloads() {
+		var entry struct {
+			Mappings []MappingPair `json:"mappings"`
+		}
+		if err := json.Unmarshal([]byte(payload), &entry); err != nil {
+			t.Fatal(err)
+		}
+		counts = append(counts, len(entry.Mappings))
+	}
+	if counts[0] != 500 || counts[1] != 500 || counts[2] != 201 {
+		t.Fatalf("entry sizes %v", counts)
+	}
+}
+
+// An inbox that cannot take the entry pauses reception without publishing anything; the same
+// admission goes through once the app deleted entries and Go was told.
+func TestFullInboxRefusesAdmissionUntilInboxBytesChanged(t *testing.T) {
+	n := &controlledStorage{}
+	s, e := Open(n, "gen", "123@lid", 600, 600)
+	if e != nil {
+		t.Fatal(e)
+	}
 	ctx := context.Background()
-	recovery := Recovery{MessageInfoJSON: `{"id":"m"}`, Items: []RecoveryItem{{Format: "v2", PlaintextBase64: "AQ==", CiphertextHashBase64: base64.StdEncoding.EncodeToString(make([]byte, 32))}}}
-	id := "wa-delivery:v1:00112233445566778899aabbccddeeff"
-	if e := s.PreparePendingInsert(ctx, PendingInsert{DeliveryID: id, AccountID: "123@lid", Source: "live", IdentityState: "pendingLid", Recovery: recovery}); e != nil {
+	payload := `{"contractVersion":2,"kind":"message","message":{"id":"` + strings.Repeat("a", 300) + `"}}`
+	if e := s.StageInbox(ctx, payload); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.PublishPendingIdentities(ctx, []PendingIdentityUpdate{{DeliveryID: id, IdentityState: "resolved", Message: json.RawMessage(`{"id":"a"}`)}}); e != nil {
-		t.Fatal(e)
+	e = s.StageInbox(ctx, payload)
+	var typed *Error
+	if !errors.As(e, &typed) || typed.Code != BufferFull || typed.Oversize || typed.Needed != EntrySize(payload) {
+		t.Fatalf("a full inbox is a waiting BufferFull: %v", e)
 	}
-	if got := s.pending[0]; got.IdentityState != "resolved" || string(got.Message) != `{"id":"a"}` {
-		t.Fatalf("stale local view: %+v", got)
+	waiting := make(chan error, 1)
+	go func() { waiting <- s.AwaitCapacity(ctx, typed.Needed) }()
+	select {
+	case <-waiting:
+		t.Fatal("capacity wait returned before any deletion")
+	case <-time.After(20 * time.Millisecond):
 	}
+	s.InboxBytesChanged(n.deleteInbox(1))
+	select {
+	case err := <-waiting:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("deleting entries did not wake the capacity wait")
+	}
+}
+
+func TestEntryLargerThanTheWholeInboxIsOversize(t *testing.T) {
+	n := &controlledStorage{}
+	s, _ := Open(n, "gen", "123@lid", 100, 100)
+	e := s.StageInbox(context.Background(), `{"contractVersion":2,"kind":"message","message":{"id":"`+strings.Repeat("a", 200)+`"}}`)
+	var typed *Error
+	if !errors.As(e, &typed) || typed.Code != BufferFull || !typed.Oversize {
+		t.Fatalf("want oversize: %v", e)
+	}
+	if len(n.calls) != 0 {
+		t.Fatal("an oversize entry reached native")
+	}
+}
+
+func TestInboxBytesChangedNeverBlocks(t *testing.T) {
+	s := openTest(t, &controlledStorage{})
+	s.mu.Lock() // a commit in flight holds the store lock
+	done := make(chan struct{})
+	go func() { s.InboxBytesChanged(0); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("InboxBytesChanged waited for the store lock")
+	}
+	s.mu.Unlock()
 }

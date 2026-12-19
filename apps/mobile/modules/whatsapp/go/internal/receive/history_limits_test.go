@@ -56,8 +56,8 @@ func TestITHIS04ProcessesOneBatchAtATime(t *testing.T) {
 	}
 	steps := n.log.snapshot()
 	firstFetch := indexOf(steps, "fetch", 0)
-	// the two captures commit first; the third commit is the first batch
-	firstCommit := indexOf(steps, "commit", indexOf(steps, "commit", indexOf(steps, "commit", 0)+1)+1)
+	// the two captures were committed first; the first commit with inbox entries is the first batch
+	firstCommit := indexOf(steps, "commit", 0)
 	secondFetch := indexOf(steps, "fetch", firstFetch+1)
 	if !(firstFetch < firstCommit && firstCommit < secondFetch) {
 		t.Fatalf("batch 1 is published before batch 2 is fetched: %v", steps)
@@ -109,11 +109,9 @@ func assertLimitRejected(t *testing.T, h *historyLife, n *native, want history.C
 	case <-time.After(time.Second):
 		t.Fatalf("no rejection reported, want %s", want)
 	}
-	if messages, captures := n.historyEntries(); messages != 0 || captures != 0 {
+	// the earlier live message is the only entry left, and no capture
+	if messages, captures := n.historyEntries(); messages != 1 || captures != 0 {
 		t.Fatalf("a rejected batch leaves nothing: %d %d", messages, captures)
-	}
-	if n.pendingCount() != 1 {
-		t.Fatalf("earlier pending content is preserved, %d entries", n.pendingCount())
 	}
 	_, parses, stages, receipts, deletes := h.remote.counts()
 	// a limit stops the batch before the parser; the buffer can only be judged once messages are normalized

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -16,56 +17,31 @@ import (
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
-	"yoyos-whatsapp/internal/delivery"
 	"yoyos-whatsapp/internal/protocolstate"
 	"yoyos-whatsapp/internal/protocolstore"
 )
 
-// native is the durable container shared by every simulated process life. It
-// implements the writer contracts and records the order of durable steps.
+// native is the durable container shared by every simulated process life. It implements the
+// storage contract (ReadState, ApplyChanges, ReadHistoryCaptures) and records the order of durable steps.
 type native struct {
 	mu         sync.Mutex
 	revision   uint64
 	sessionRev uint64
 	records    map[string]protocolstate.Record
-	pending    []protocolstore.PendingRecord
+	inbox      []inboxRow
+	nextSeq    int
+	inboxSize  int64 // meta.inbox_bytes, kept incrementally so a large inbox costs nothing to read
+	captures   []protocolstore.Capture
 	log        *eventLog
 	failApply  error                        // returned by ApplyChanges before anything is published
-	failIdent  error                        // like failApply, only for publications that complete an identity
-	failRead   error                        // returned by ReadPending
-	failRetire error                        // returned by RetirePending before anything is published
-	loseRetire bool                         // publishes the retirement but loses the reply
 	applyGate  func()                       // runs inside ApplyChanges, before publication
 	requests   []protocolstore.ApplyRequest // every publication that was accepted, in order
-	// Native budget rule (NativeStateStore.kt / .swift applyProtocolChanges); zero budget disables it.
-	budget, readBound int64
+	calls      map[string]int               // native calls by name
 }
 
-// nativeBudgetAllows is the rule of the real native stores: a publication that inserts entries
-// must keep the whole pending set within the configured budget; one that inserts nothing
-// (identity resolution, protocol-only) only has to stay within the reliable read bound, so an
-// excess left by a reduced budget can still drain.
-func (n *native) nativeBudgetAllows(a protocolstore.ApplyRequest) bool {
-	if n.budget == 0 {
-		return true
-	}
-	next := append([]protocolstore.PendingRecord{}, n.pending...)
-	for _, p := range a.PendingInserts {
-		next = append(next, protocolstore.PendingRecord{PendingInsert: p})
-	}
-	for _, u := range a.PendingIdentityUpdates {
-		for i := range next {
-			if next[i].DeliveryID == u.DeliveryID {
-				next[i].IdentityState, next[i].Message = u.IdentityState, u.Message
-			}
-		}
-	}
-	raw, _ := json.Marshal(next)
-	limit := max(n.budget, n.readBound)
-	if len(a.PendingInserts) > 0 {
-		limit = n.budget
-	}
-	return int64(len(raw)) <= limit
+type inboxRow struct {
+	sequence int
+	payload  string
 }
 
 type eventLog struct {
@@ -79,33 +55,26 @@ func (l *eventLog) snapshot() []string {
 	defer l.mu.Unlock()
 	return append([]string(nil), l.steps...)
 }
-func (l *eventLog) count(step string) (n int) {
-	for _, s := range l.snapshot() {
-		if s == step {
-			n++
-		}
-	}
-	return
-}
 
 func newNative() *native {
-	return &native{records: map[string]protocolstate.Record{}, log: &eventLog{}}
+	return &native{records: map[string]protocolstate.Record{}, log: &eventLog{}, calls: map[string]int{}}
 }
 
 const account = "123@lid"
 
 func ok(data any) string {
-	raw, _ := json.Marshal(map[string]any{"contractVersion": 1, "success": true, "data": data})
+	raw, _ := json.Marshal(map[string]any{"contractVersion": 2, "success": true, "data": data})
 	return string(raw)
 }
 func rejected(code string) string {
-	raw, _ := json.Marshal(map[string]any{"contractVersion": 1, "success": false, "error": map[string]string{"code": code, "message": "rejected"}})
+	raw, _ := json.Marshal(map[string]any{"contractVersion": 2, "success": false, "error": map[string]string{"code": code, "message": "rejected"}})
 	return string(raw)
 }
 
 func (n *native) ReadState(string) (string, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.calls["ReadState"]++
 	var session any
 	if n.sessionRev != 0 {
 		records := []protocolstate.Record{}
@@ -114,7 +83,18 @@ func (n *native) ReadState(string) (string, error) {
 		}
 		session = map[string]any{"accountId": account, "protocolSchemaVersion": 1, "records": records}
 	}
-	return ok(map[string]any{"revision": fmt.Sprint(n.revision), "sessionRevision": fmt.Sprint(n.sessionRev), "session": session, "pending": append([]protocolstore.PendingRecord{}, n.pending...)}), nil
+	return ok(map[string]any{"revision": fmt.Sprint(n.revision), "sessionRevision": fmt.Sprint(n.sessionRev), "session": session, "inboxBytes": n.inboxSize}), nil
+}
+
+func (n *native) ReadHistoryCaptures(string) (string, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.calls["ReadHistoryCaptures"]++
+	captures := append([]protocolstore.Capture{}, n.captures...)
+	if len(captures) > protocolstore.CaptureLimit {
+		captures = captures[:protocolstore.CaptureLimit]
+	}
+	return ok(map[string]any{"captures": captures}), nil
 }
 
 func (n *native) ApplyChanges(request string) (string, error) {
@@ -130,14 +110,9 @@ func (n *native) ApplyChanges(request string) (string, error) {
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.calls["ApplyChanges"]++
 	if n.failApply != nil {
 		return "", n.failApply
-	}
-	if n.failIdent != nil && len(a.PendingIdentityUpdates) > 0 {
-		return "", n.failIdent
-	}
-	if !n.nativeBudgetAllows(a) {
-		return rejected("BUFFER_FULL"), nil
 	}
 	for _, c := range a.ProtocolChanges {
 		key := c.RecordType + "\x00" + c.RecordKey
@@ -152,83 +127,79 @@ func (n *native) ApplyChanges(request string) (string, error) {
 	if len(a.ProtocolChanges) > 0 {
 		n.sessionRev = n.revision
 	}
-	for i, p := range a.PendingInserts {
-		ordinal := uint32(i)
-		n.pending = append(n.pending, protocolstore.PendingRecord{PendingInsert: p, CreatedRevision: fmt.Sprint(n.revision), CreatedOrdinal: &ordinal})
+	for _, insert := range a.InboxInserts {
+		n.nextSeq++
+		n.inbox = append(n.inbox, inboxRow{n.nextSeq, insert.Payload})
+		n.inboxSize += protocolstore.EntrySize(insert.Payload)
 	}
-	if len(a.PendingInserts) > 0 {
+	if len(a.InboxInserts) > 0 {
 		n.log.add("commit")
 	}
-	for _, u := range a.PendingIdentityUpdates {
-		for i := range n.pending {
-			if n.pending[i].DeliveryID == u.DeliveryID {
-				n.pending[i].IdentityState, n.pending[i].Message = u.IdentityState, u.Message
-				n.log.add("identity")
+	n.captures = append(n.captures, a.CaptureInserts...)
+	if len(a.CaptureInserts) > 0 {
+		n.log.add("capture")
+	}
+	for _, id := range a.CaptureDeletes {
+		for i := range n.captures {
+			if n.captures[i].CaptureID == id {
+				n.captures = append(n.captures[:i:i], n.captures[i+1:]...)
+				n.log.add("release")
+				break
 			}
 		}
 	}
-	return ok(map[string]string{"revision": fmt.Sprint(n.revision), "sessionRevision": fmt.Sprint(n.sessionRev)}), nil
+	return ok(map[string]any{"revision": fmt.Sprint(n.revision), "sessionRevision": fmt.Sprint(n.sessionRev), "inboxBytes": n.inboxSize}), nil
 }
 
-func (n *native) ReadPending(string) (string, error) {
+// seed fills the inbox directly, like entries that were committed in earlier lives.
+func (n *native) seed(count int, payload string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.failRead != nil {
-		return "", n.failRead
+	for range count {
+		n.nextSeq++
+		n.inbox = append(n.inbox, inboxRow{n.nextSeq, payload})
+		n.inboxSize += protocolstore.EntrySize(payload)
 	}
-	return ok(map[string]any{"revision": fmt.Sprint(n.revision), "pending": append([]protocolstore.PendingRecord{}, n.pending...)}), nil
 }
 
-func (n *native) RetirePending(request string) (string, error) {
-	var r struct {
-		DeliveryID string `json:"deliveryId"`
-	}
-	if err := json.Unmarshal([]byte(request), &r); err != nil {
-		return "", err
-	}
+// deleteInbox is what deleteInboxEntries does for the oldest count entries: it returns the new size.
+func (n *native) deleteInbox(count int) int64 {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.failRetire != nil {
-		return "", n.failRetire
+	for _, row := range n.inbox[:count] {
+		n.inboxSize -= protocolstore.EntrySize(row.payload)
 	}
-	removed := false
-	for i, p := range n.pending {
-		if p.DeliveryID == r.DeliveryID {
-			n.pending = append(n.pending[:i:i], n.pending[i+1:]...)
-			n.revision++
-			removed = true
-			n.log.add("retire")
-			break
-		}
-	}
-	if n.loseRetire && removed {
-		n.loseRetire = false
-		return "", errors.New("reply lost")
-	}
-	return ok(map[string]any{"revision": fmt.Sprint(n.revision), "removed": removed}), nil
+	n.inbox = n.inbox[count:]
+	return n.inboxSize
 }
+
+func (n *native) inboxCount() int { n.mu.Lock(); defer n.mu.Unlock(); return len(n.inbox) }
+func (n *native) payloads() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	out := make([]string, len(n.inbox))
+	for i, row := range n.inbox {
+		out[i] = row.payload
+	}
+	return out
+}
+func (n *native) callCount(name string) int { n.mu.Lock(); defer n.mu.Unlock(); return n.calls[name] }
 
 // set changes failure-injection fields under the container lock: the receive goroutines read
 // them while a test arms or disarms a failure.
 func (n *native) set(change func()) { n.mu.Lock(); change(); n.mu.Unlock() }
 
-func (n *native) pendingCount() int { n.mu.Lock(); defer n.mu.Unlock(); return len(n.pending) }
-
-// life is one process life: store, coordinator and receiver over the same container.
+// life is one process life: a store and a receiver over the same container.
 type life struct {
 	t        *testing.T
 	native   *native
 	store    *protocolstore.Store
-	ledger   *protocolstore.Ledger
-	coord    *delivery.Coordinator
 	recv     *Receiver
 	replayed int
-	capacity atomic.Int32
+	capacity chan int64
 	oversize atomic.Int32
-	paused   atomic.Bool
-	consumer *consumerApp
-	stops    chan delivery.Cause
-	resumes  chan struct{}
+	resumed  chan struct{}
+	ctx      context.Context
 }
 
 var ownDevice = &store.Device{ID: &types.JID{User: "123", Device: 1, Server: types.DefaultUserServer}, LID: types.JID{User: "123", Device: 1, Server: types.HiddenUserServer}}
@@ -238,98 +209,30 @@ func (l *life) ReplayRecoveredProtocol(context.Context, *types.MessageInfo, stri
 	return nil
 }
 
-func newLife(t *testing.T, n *native, limit int64) *life { return newLifeBound(t, n, limit, limit) }
-
-// newLifeBound is a life whose budget is limit while the container's reliable read bound is read:
-// the situation after the budget was reduced below what is stored.
-func newLifeBound(t *testing.T, n *native, read, limit int64) *life {
+// newLife opens a store with the given inbox limit. Like the bridge, a capacity pause waits for
+// the app to free room and then resumes.
+func newLife(t *testing.T, n *native, limit int64) *life {
 	t.Helper()
-	l := &life{t: t, native: n, stops: make(chan delivery.Cause, 8), resumes: make(chan struct{}, 8)}
+	l := &life{t: t, native: n, capacity: make(chan int64, 8), resumed: make(chan struct{}, 8)}
+	var ctxCancel context.CancelFunc
+	l.ctx, ctxCancel = context.WithCancel(context.Background())
+	t.Cleanup(ctxCancel)
 	var err error
-	if l.store, err = protocolstore.Open(n, "gen", account, read, limit); err != nil {
+	if l.store, err = protocolstore.Open(n, "gen", account, limit, limit); err != nil {
 		t.Fatal(err)
 	}
-	if l.ledger, err = protocolstore.NewLedger(n, read, limit); err != nil {
-		t.Fatal(err)
-	}
-	l.coord = delivery.New(l.ledger, limit, delivery.Hooks{
-		Stop: func(c delivery.Cause, _ error) { l.stops <- c },
-		Resume: func() { // like the controller, resuming does nothing unless it is paused
-			if l.paused.Swap(false) {
-				l.resumes <- struct{}{}
+	l.recv = New(ownDevice, Hooks{
+		Capacity: func(needed int64) {
+			l.capacity <- needed
+			if l.store.AwaitCapacity(l.ctx, needed) == nil {
+				l.resumed <- struct{}{}
 			}
 		},
-	})
-	t.Cleanup(l.coord.Close)
-	l.recv = New(ownDevice, l.ledger, l.coord, Hooks{
-		Capacity:     func() { l.capacity.Add(1); l.paused.Store(true) },
 		Oversize:     func() { l.oversize.Add(1) },
 		LocalFailure: func(error) {},
 	})
 	l.recv.SetProcessor(l)
 	return l
-}
-
-// consumerApp is the test consumer: it persists by message.id, so a repeated delivery has no second logical effect.
-type consumerApp struct {
-	mu        sync.Mutex
-	log       *eventLog
-	persisted map[string]bool
-	effects   int
-	emitted   chan delivery.Delivery
-	autoAck   func(delivery.Delivery)
-}
-
-func newConsumerApp(log *eventLog) *consumerApp {
-	return &consumerApp{log: log, persisted: map[string]bool{}, emitted: make(chan delivery.Delivery, 32)}
-}
-
-func (c *consumerApp) emit(d delivery.Delivery) error {
-	c.log.add("emit")
-	c.emitted <- d
-	return nil
-}
-
-// persist is the consumer's own commit; repeating it for the same message is idempotent.
-func (c *consumerApp) persist(d delivery.Delivery) {
-	var m struct {
-		ID string `json:"id"`
-	}
-	_ = json.Unmarshal(d.Message, &m)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.persisted[m.ID] {
-		c.persisted[m.ID] = true
-		c.effects++
-	}
-	c.log.add("persist")
-}
-
-func (c *consumerApp) take(t *testing.T) delivery.Delivery {
-	t.Helper()
-	select {
-	case d := <-c.emitted:
-		return d
-	case <-time.After(2 * time.Second):
-		t.Fatal("no delivery emitted")
-		return delivery.Delivery{}
-	}
-}
-func (c *consumerApp) none(t *testing.T) {
-	t.Helper()
-	select {
-	case d := <-c.emitted:
-		t.Fatalf("unexpected delivery %s", d.ID)
-	case <-time.After(80 * time.Millisecond):
-	}
-}
-
-func (l *life) subscribe(token string) *consumerApp {
-	if l.consumer == nil {
-		l.consumer = newConsumerApp(l.native.log)
-	}
-	l.coord.SetConsumer(delivery.Consumer{Token: token, Emit: l.consumer.emit})
-	return l.consumer
 }
 
 type received struct {
@@ -365,13 +268,19 @@ func (l *life) receiveFromAt(id, text string, chat types.JID, at time.Time) *rec
 	if err != nil {
 		l.t.Fatal(err)
 	}
+	return l.through(info, node, plain)
+}
+
+// through takes decrypted content through the receive path up to and including the handler.
+func (l *life) through(info *types.MessageInfo, node *waBinary.Node, plain []byte) *received {
+	l.t.Helper()
 	ctx, err := l.recv.PreDecrypt(context.Background(), info, node)
 	if err != nil {
 		l.t.Fatal(err)
 	}
 	r := &received{ctx: ctx, info: info, acked: make(chan bool, 1)}
 	hash := [32]byte{}
-	copy(hash[:], id)
+	copy(hash[:], info.ID)
 	if _, err := l.store.GetBufferedEvent(ctx, hash); err != nil { // whatsmeow rereads the buffer before decrypting
 		l.t.Fatal(err)
 	}
@@ -383,7 +292,7 @@ func (l *life) receiveFromAt(id, text string, chat types.JID, at time.Time) *rec
 		return r
 	}
 	go func() {
-		granted := l.recv.Handle(ctx, &events.Message{Info: *info})
+		granted := l.recv.Handle(ctx, &events.Message{Info: *info, RawMessage: protoOf(plain)})
 		if granted {
 			l.native.log.add("ack")
 		}
@@ -391,6 +300,12 @@ func (l *life) receiveFromAt(id, text string, chat types.JID, at time.Time) *rec
 		l.recv.Finished(ctx, info, nil)
 	}()
 	return r
+}
+
+func protoOf(plain []byte) *waE2E.Message {
+	var message waE2E.Message
+	_ = proto.Unmarshal(plain, &message)
+	return &message
 }
 
 func (r *received) ack(t *testing.T) bool {
@@ -403,23 +318,17 @@ func (r *received) ack(t *testing.T) bool {
 		return false
 	}
 }
-func (r *received) stillWaiting(t *testing.T) {
-	t.Helper()
-	select {
-	case granted := <-r.acked:
-		t.Fatalf("handler finished early (granted=%v)", granted)
-	case <-time.After(80 * time.Millisecond):
-	}
-}
 
 var errBoom = errors.New("injected native failure")
 
-func consumerOf(token string, app *consumerApp) delivery.Consumer {
-	return delivery.Consumer{Token: token, Emit: app.emit}
+func hasPayload(n *native, kind string) int {
+	count := 0
+	for _, payload := range n.payloads() {
+		if strings.Contains(payload, `"kind":"`+kind+`"`) {
+			count++
+		}
+	}
+	return count
 }
-func jsonUnmarshal(raw []byte, out any) error { return json.Unmarshal(raw, out) }
 
-func infoFor(id, chat string) types.MessageInfo {
-	jid, _ := types.ParseJID(chat)
-	return types.MessageInfo{MessageSource: types.MessageSource{Chat: jid, Sender: jid}, ID: id}
-}
+func jsonMarshal(v any) ([]byte, error) { return json.Marshal(v) }

@@ -28,8 +28,17 @@ const (
 	HistoryNotification State = protocolstore.HistoryNotificationState
 )
 
-// Classify turns decrypted content into its identity state and, when resolved, its
-// public message. Mappings must be verified correspondences of the receiving account.
+// UnresolvedMessage is the payload of an inbox entry of content with no chat LID yet.
+type UnresolvedMessage struct {
+	AccountID         string `json:"accountId"`
+	PhoneID           string `json:"phoneId"`
+	WhatsAppMessageID string `json:"whatsappMessageId"`
+	Draft             string `json:"draft"`
+}
+
+// Classify turns decrypted content into its identity state and its JSON: the public message
+// when resolved, the UnresolvedMessage when the chat LID is still unknown. Mappings must be
+// verified correspondences of the receiving account.
 func Classify(info *types.MessageInfo, format string, plaintext []byte, own, ownAlt types.JID, mappings normalization.VerifiedLIDs) (State, json.RawMessage, error) {
 	switch format {
 	case "v2":
@@ -80,7 +89,16 @@ func classifyEvent(event *events.Message, own, ownAlt types.JID, mappings normal
 	case err != nil:
 		return "", nil, err
 	case result.Unresolved != nil:
-		return PendingLID, nil, nil
+		phone, err := types.ParseJID(result.Unresolved.ChatJID)
+		if err != nil || phone.Server != types.DefaultUserServer || !digits(phone.User) {
+			// Without a phone number there is nothing a mapping could ever resolve.
+			return Excluded, nil, nil
+		}
+		raw, err := json.Marshal(UnresolvedMessage{AccountID: result.Unresolved.AccountJID, PhoneID: phone.ToNonAD().String(), WhatsAppMessageID: result.Unresolved.WhatsAppMessageID, Draft: result.Unresolved.Draft})
+		if err != nil {
+			return "", nil, err
+		}
+		return PendingLID, raw, nil
 	case result.Message == nil:
 		return Excluded, nil, nil
 	}
@@ -89,4 +107,13 @@ func classifyEvent(event *events.Message, own, ownAlt types.JID, mappings normal
 		return "", nil, err
 	}
 	return Resolved, raw, nil
+}
+
+func digits(value string) bool {
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return value != ""
 }

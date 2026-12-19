@@ -2,9 +2,7 @@ package protocolstore
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"time"
 
@@ -207,19 +205,11 @@ func (s *Store) prepareBufferedEvent(ctx context.Context, hash [32]byte, plainte
 	if identity != "resolved" && identity != "pendingLid" {
 		return malformed("invalid receive identity state")
 	}
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return failure(StorageFailed, "delivery ID generation failed")
+	payload, err := MessagePayload(identity == "resolved", message)
+	if err != nil {
+		return err
 	}
-	p := PendingInsert{
-		DeliveryID: "wa-delivery:v1:" + hex.EncodeToString(random[:]), AccountID: s.accountID,
-		Source: "live", IdentityState: identity, Message: message,
-		Recovery: Recovery{MessageInfoJSON: value.captured.MessageInfoJSON, Items: []RecoveryItem{{
-			Format: child.Format, PlaintextBase64: base64.StdEncoding.EncodeToString(plaintext),
-			CiphertextHashBase64: base64.StdEncoding.EncodeToString(hash[:]),
-		}}},
-	}
-	if err := s.PreparePendingInsert(ctx, p); err != nil {
+	if err := s.StageInbox(ctx, payload); err != nil {
 		return err
 	}
 	return s.putRetryHash(ctx, hash, serverTime)

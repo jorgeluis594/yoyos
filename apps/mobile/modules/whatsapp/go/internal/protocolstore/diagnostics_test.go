@@ -59,7 +59,8 @@ func (r leakyRead) ReadState(string) (string, error) {
 	}
 	return "", errors.New(diagnosticCanary)
 }
-func (leakyRead) ApplyChanges(string) (string, error) { panic("unused") }
+func (leakyRead) ApplyChanges(string) (string, error)        { panic("unused") }
+func (leakyRead) ReadHistoryCaptures(string) (string, error) { panic("unused") }
 
 func TestWA14ITPRO04OpenWithAFailingReadDoesNotLeakTheValue(t *testing.T) {
 	for _, mode := range []string{"panic", "error"} {

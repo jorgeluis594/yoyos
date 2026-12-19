@@ -337,8 +337,8 @@ func TestResponseValidationAndNativeCodes(t *testing.T) {
 			codeIs(t, e, code)
 		})
 	}
-	for _, raw := range []string{`{"contractVersion":1,"success":true,"success":true,"data":{}}`, `{"contractVersion":2,"success":true,"data":{}}`, `{"contractVersion":1,"success":true,"data":{},"error":{"code":"STATE_INVALID","message":"x"}}`} {
-		_, e := decodeResponse[applied](raw, payloadLimit(1))
+	for _, raw := range []string{`{"contractVersion":2,"success":true,"success":true,"data":{}}`, `{"contractVersion":1,"success":true,"data":{}}`, `{"contractVersion":2,"success":true,"data":{},"error":{"code":"STATE_INVALID","message":"x"}}`} {
+		_, e := decodeResponse[appliedInbox](raw, payloadLimit(1), ContractVersion)
 		codeIs(t, e, StateInvalid)
 	}
 }
