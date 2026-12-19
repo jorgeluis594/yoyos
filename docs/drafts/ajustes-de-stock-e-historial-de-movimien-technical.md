@@ -1,6 +1,6 @@
 # Stock adjustments and movement history: technical design
 
-**Status:** design closed, pending implementation. Based on `docs/drafts/ajustes-de-stock-e-historial-de-movimien.md`. Base: branch `ajustes-de-stock-e-historial-de-movimien` at `4e42cab6` (main warehouse already merged, PR #603).
+**Status:** design closed, pending implementation. Based on `docs/drafts/ajustes-de-stock-e-historial-de-movimien.md`. Base: branch `ajustes-de-stock-e-historial-de-movimien` at `4e42cab6` (main warehouse already merged, PR #603). Approved by the architecture and performance review gate in round 3, 19/12/2026.
 
 ## 1. Technical goal
 
@@ -774,7 +774,7 @@ Shared files touched by more than one task:
 - Creates `apps/core/app/routes/stock-movements.tsx` and `apps/core/app/routes/stock-adjustment-new.tsx`.
 - Creates `products/presentation/{stock-movements-table,stock-adjustment-form,stock-adjustment-model,stock-variant-combobox,stock-client,stock-texts}.ts(x)` (+ tests).
 - Creates `apps/core/tests/e2e/stock-adjustments.spec.ts`.
-- Modifies `apps/core/app/routes.ts`, `apps/core/app/routes/product-list.tsx`, `apps/core/app/locales.ts` and `products/presentation/{price-stock-card,variant-panel}.tsx`.
+- Modifies `products/presentation/stock-api-routes.integration.test.ts` (the title marked T4), `apps/core/app/routes.ts`, `apps/core/app/routes/product-list.tsx`, `apps/core/app/locales.ts` and `products/presentation/{price-stock-card,variant-panel}.tsx`.
 - Patterns to follow: `apps/core/app/routes/product-categories.tsx` and `product-list.tsx`; `orders/presentation/cancellation-client.ts` for a same-origin API call with a timeout.
 
 **Implementation notes:**
@@ -832,21 +832,34 @@ Shared files touched by more than one task:
 - `scripts/ci.sh` on the integration branch.
 - On merge, promote this draft and the product draft into `docs/products.md` (stock movements, adjustments, single writer, observability replacing `product_stock_write_failed`), `docs/orders.md` (movements recorded by deductions, `userId` in `order_cancelled` and `order_edited`, adjustment as a restock producer) and `docs/assistants.md` (stock can now be adjusted by hand), and delete both drafts.
 
-## 17. Open items and questions
+## 17. Deferred items
 
-No open questions with the founder.
+None with real risk of loss, duplication or blocking. Deferred improvements are listed in §15: assistant tools for adjustments and reads, filters by date, origin, product or user, export, reconstructing history before deployment, and warehouse selection.
 
 ## Questions decided by the review gate
 
-Architecture and performance gate, round 1, 19/12/2026. Answered by the coordinator; the founder confirms them in the final pull request.
+Architecture and performance review gate, rounds 1 to 3, 19/12/2026. The coordinator answered questions 1 and 2. The writer decided question 3 to resolve the round 2 blocker, and the reviewer approved it in round 3. The founder confirms them in the final pull request.
 
-1. **Can mobile (T5) run in parallel with the core API (T3)?** Yes. T1 creates `shared/contracts/stock.ts` and `shared/stock-adjustment.ts`, which is all mobile compiles against. The mobile tests run on Jest with the stock API adapter over a fake transport, validated by the shared schemas. The emulator checks belong to the final verification. Any change T3 needs in the contract is reported to the coordinator. Discarded: making T5 wait for T3, which adds a wave for no gain.
-2. **Does the guarded deletion change the deletion rules?** No. `products/domain/variant-rules.ts` and `product-structure.ts` already reject a variant with stock above 0 with `VARIANT_HAS_STOCK`. `DELETE … WHERE quantity = 0` only closes the race between that unlocked check and the delete, with the same code. Discarded: locking the product row in the adjustment, which adds a lock to every adjustment.
-
-Gate corrections applied:
-- `provision-role.sql` carries the insert-only grants (§2, §7, T1).
-- T4 and T5 are `Review: own`, because they implement the client half of idempotency.
-- T1 was split into T1 (foundation) and T2 (existing writes) for size.
-- Missing files were added.
-- `ProductAccess` gains `userId`; no separate `StockAccess`.
-- Test titles were added for web in-doubt, mobile discard and serving failures that end the transaction.
+1. **Can mobile (T5) run in parallel with the core API (T3)?**
+   - Answer: yes.
+   - Decided by: the coordinator.
+   - Reason:
+     - T1 creates `shared/contracts/stock.ts` and `shared/stock-adjustment.ts`, which is all mobile compiles against.
+     - The mobile tests run on Jest with the stock API adapter over a fake transport, validated by the shared schemas.
+     - The emulator checks belong to the final verification.
+     - T3 reports any contract change to the coordinator instead of editing the file silently.
+   - Discarded: making T5 wait for T3, which adds a wave for no gain.
+2. **Does the guarded deletion change the deletion rules?**
+   - Answer: no.
+   - Decided by: the coordinator.
+   - Reason:
+     - `products/domain/variant-rules.ts` and `product-structure.ts` already reject a variant with stock above 0 with `VARIANT_HAS_STOCK`.
+     - `DELETE … WHERE quantity = 0` only closes the race between that unlocked check and the delete, with the same code.
+   - Discarded: locking the product row in the adjustment, which adds a lock to every adjustment.
+3. **Which task checks that the sale of an order served by an adjustment is listed above the adjustment?**
+   - Answer: T4, which starts after T2 and T3. T3 checks only what it owns: `201`, the order no longer waiting, the resulting stock and the adjustment row.
+   - Decided by: the writer, approved by the reviewer in round 3.
+   - Reason: the sale movement comes from T2's rewiring of the serving path, which runs in parallel with T3.
+   - Discarded:
+     - The second of T2 and T3 to merge adds it. Nobody knows in advance who writes it.
+     - The final verification. It is manual, and this check can be automated.
