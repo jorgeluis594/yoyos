@@ -9,7 +9,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { parseCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
 import { startFakeS3 } from "@core/tests/e2e/fake-s3";
-import { testSellerId } from "@core/tests/support/test-seller";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 // The QR is uploaded to the object storage the e2e server uses (server-setup.ts points R2_ENDPOINT at port + 1000).
 let storage: Server;
@@ -124,8 +124,8 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
     // The checkout and the store line follow the same order and leave out the hidden and the deleted methods.
     const subdomain = subdomainOf(companyId);
     const brand = brandHostHeaders(subdomain);
-    const product = await withTenantIsolation(companyId, () => productEditing.create({ name: "Cuaderno", currency: "PEN",
-      options: [], variants: [{ values: [], sku: `PM-${crypto.randomUUID()}`, salePrice: 12.5, initialStock: 2 }] }, testSellerId));
+    const product = await withTenantIsolation(companyId, async () => productEditing.create({ name: "Cuaderno", currency: "PEN",
+      options: [], variants: [{ values: [], sku: `PM-${crypto.randomUUID()}`, salePrice: 12.5, initialStock: 2 }] }, await signedUpSeller()));
     expect(product.success).toBe(true);
     if (!product.success) return;
     const variantId = await withTenantIsolation(companyId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);

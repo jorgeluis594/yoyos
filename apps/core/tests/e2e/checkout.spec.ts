@@ -16,7 +16,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict, chooseDistrictInProvince, expectDistrict } from "@core/tests/e2e/district-combobox";
 import { copyOrderLink, orderTotal } from "@core/tests/e2e/order-view-helpers";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { testSellerId } from "@core/tests/support/test-seller";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 function requestLogs(requestId: string) {
   return readFileSync("test-results/server.jsonl", "utf8").trim().split("\n")
@@ -238,7 +238,7 @@ test("seller copies a stable link and sees buyer confirmation separately from pa
   const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Seller checkout", country: "PE" });
   const buyer = await page.context().browser()!.newContext({ baseURL: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}`, viewport: { width: 390, height: 844 } });
   try {
-    const product = await withTenantIsolation(companyId, () => productEditing.create({ name: "Producto compartido", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, testSellerId));
+    const product = await withTenantIsolation(companyId, async () => productEditing.create({ name: "Producto compartido", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller()));
     if (!product.success) throw new Error("Product fixture failed");
     const variantId = await withTenantIsolation(companyId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
     const firstId = randomUUID();

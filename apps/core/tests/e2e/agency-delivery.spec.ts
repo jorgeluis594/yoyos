@@ -10,7 +10,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { editDelivery, orderLabels } from "@core/tests/e2e/order-view-helpers";
-import { testSellerId } from "@core/tests/support/test-seller";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("rated agency requires a document and a catalog agency, preserves its snapshot and recovers concurrent deactivation", async ({ page }) => {
   const email = `agency-order-${crypto.randomUUID()}@example.test`;
@@ -22,7 +22,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
     const orderId = crypto.randomUUID();
     const variantId = await withTenantIsolation(tenantId, async () => {
-      const created = await productEditing.create({ name: "Agency product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, testSellerId);
+      const created = await productEditing.create({ name: "Agency product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } });
       expect(await orders.create({ id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },

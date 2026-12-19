@@ -2,7 +2,7 @@ import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { testSellerId } from "@core/tests/support/test-seller";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 /** Screenshots of the settings form for the review: only when the run asks for them (`E2E_SCREENSHOT_DIR`), never committed. */
 async function screenshot(page: import("@playwright/test").Page, name: string) {
@@ -14,7 +14,7 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   const email = `invoicing-${crypto.randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Invoicing", country: "PE" });
   const variantId = await withTenantIsolation(companyId, async () => {
-    const product = await productEditing.create({ name: "Traje de Príncipe Azul", currency: "PEN", options: [], variants: [{ values: [], salePrice: 89, initialStock: 5 }] }, testSellerId);
+    const product = await productEditing.create({ name: "Traje de Príncipe Azul", currency: "PEN", options: [], variants: [{ values: [], salePrice: 89, initialStock: 5 }] }, await signedUpSeller());
     if (!product.success) throw new Error("Product setup failed");
     return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
   });
@@ -120,7 +120,7 @@ test("a seller issues a sales note, then a boleta for the same order, and prints
   const email = `invoicing-${crypto.randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Invoicing note", country: "PE" });
   const variantId = await withTenantIsolation(companyId, async () => {
-    const product = await productEditing.create({ name: "Traje de Príncipe Azul", currency: "PEN", options: [], variants: [{ values: [], salePrice: 89, initialStock: 5 }] }, testSellerId);
+    const product = await productEditing.create({ name: "Traje de Príncipe Azul", currency: "PEN", options: [], variants: [{ values: [], salePrice: 89, initialStock: 5 }] }, await signedUpSeller());
     if (!product.success) throw new Error("Product setup failed");
     return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
   });

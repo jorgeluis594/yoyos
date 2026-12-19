@@ -3,7 +3,7 @@ import { browserExpect, expect, prepareVerifiedCompany, storeUrl, subdomainOf, t
 import { startMobileWeb } from "@core/tests/e2e/mobile-web";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { testSellerId } from "@core/tests/support/test-seller";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("mobile seller copies checkout and sees the anonymous buyer confirmation in detail and history", async ({ page }) => {
   const mobile = await startMobileWeb();
@@ -18,7 +18,7 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
       expectedVersion: 0, home: { enabled: false }, agency: { enabled: false },
       store: { enabled: true, pickupPoint: { name: "Tienda", address: "Lima", instructions: null } },
     } })).status()).toBe(200);
-    const product = await withTenantIsolation(tenant, () => productEditing.create({ name: "Producto móvil", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, testSellerId));
+    const product = await withTenantIsolation(tenant, async () => productEditing.create({ name: "Producto móvil", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller()));
     if (!product.success) throw new Error("Fixture product failed");
     const variantId = await withTenantIsolation(tenant, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
     await withTenantIsolation(tenant, async () => { await prisma.company.update({ where: { id: tenant }, data: { nextOrderNumber: 9999n } }); });

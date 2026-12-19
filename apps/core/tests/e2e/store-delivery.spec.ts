@@ -8,7 +8,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import { formatCurrency } from "@core/app/format-currency";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { editDelivery, orderTotal } from "@core/tests/e2e/order-view-helpers";
-import { testSellerId } from "@core/tests/support/test-seller";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("rated pickup freezes its point, a recipient correction records the editor and a method change replaces it keeping stock deduction", async ({ page }) => {
   const email = `store-order-${crypto.randomUUID()}@example.test`;
@@ -26,7 +26,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       await browserExpect(page.getByRole("status").filter({ hasText: "Cambios guardados." })).toBeVisible();
     };
     const variantId = await withTenantIsolation(tenantId, async () => {
-      const created = await productEditing.create({ name: "Pickup product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, testSellerId);
+      const created = await productEditing.create({ name: "Pickup product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } });
       expect(await orders.create({ id: orderId as OrderId, 
