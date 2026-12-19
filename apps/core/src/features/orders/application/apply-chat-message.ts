@@ -34,7 +34,7 @@ import type { BuildMessageTrace, LegacyShadowReader } from "@core/src/features/o
 import type { ShownProduct } from "@core/src/features/orders/application/reading-context";
 import type { ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
 import type { MentionCandidates, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
-import { emptyTagVocabulary, type TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
+import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
@@ -135,7 +135,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
   findProductsForReading: (productIds: readonly ProductId[]) => Promise<Result<readonly ProductForReading[], PersistenceError | InvalidStoredData>>;
   /** The tags of the store's offered products, read for the extraction and the search; a timeout is an empty vocabulary. */
-  findTagVocabulary?: () => Promise<Result<TagVocabulary, PersistenceError>>;
+  findTagVocabulary: () => Promise<Result<TagVocabulary, PersistenceError>>;
   /** For the photo that matched nothing: silent while the catalog cannot recognize photos at all. */
   catalogSearchReadiness: () => Promise<Result<CatalogSearchReadiness, PersistenceError>>;
   /** Null without a model provider and no fake configured: texts are skipped and captions ignored. */
@@ -323,7 +323,7 @@ const isHigh = (checked: CheckedAction) => isHighCertainty(checked.signals) && (
 /** The three stages, then the plan the transaction applies: the checks and the decision run again there, on the locked state. */
 async function readStaged(read: StagedRead): Promise<Result<Staged, RunFailure>> {
   const { deps, context, state, shown } = read;
-  const runDeps: RunReadingDependencies = { stages: deps.stages!, findMentionCandidates: deps.findMentionCandidates, findProductsForReading: deps.findProductsForReading, findTagVocabulary: deps.findTagVocabulary ?? (async () => ok(emptyTagVocabulary)),
+  const runDeps: RunReadingDependencies = { stages: deps.stages!, findMentionCandidates: deps.findMentionCandidates, findProductsForReading: deps.findProductsForReading, findTagVocabulary: deps.findTagVocabulary,
     candidatesPerMention: deps.limits.candidatesPerMention, withAbort: deps.withAbort };
   const shownIds = shown.map(({ productId }) => productId);
   const started = await runReading(runDeps, context, shownIds, read.signal, { intent: read.intent });

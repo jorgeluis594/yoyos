@@ -27,6 +27,8 @@ import type { MentionQuery } from "@core/src/features/products/application/find-
 import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
 import { emptyTagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { MessageTrace } from "@core/src/features/orders/domain/reader/trace";
+import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
@@ -104,6 +106,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     loadReadingContext: createReadingContextLoader(clockNow),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    findTagVocabulary: () => products.findTagVocabulary(),
     catalogSearchReadiness: async () => ok("no_searchable_photos"),
     stages: stagesFromReader(noIntent),
     readChatMessage: null,
@@ -1025,5 +1028,37 @@ test("a new line whose variant vanished before the lock is retryable and writes 
     expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     expect(await chatOrders(f)).toHaveLength(0);
     expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(0);
+  } finally { await f.cleanup(); }
+});
+
+test("«quiero la chompa» adds the only product its tags reach as a plain item, and the trace says it came by tags alone", async () => {
+  const f = await fixture();
+  try {
+    const sweater = await inTenant(f, () => seedProduct({ name: "Suéter tejido", variants: [{ salePrice: 95 }] }));
+    // The tagger's result for a knitted sweater: the category and its ancestors below the vertical.
+    const sweaters = ["aa-1", "aa-1-13", "aa-1-13-12"];
+    await inTenant(f, async () => {
+      await prisma.productTagging.create({ data: { productId: sweater.productId, taxonomyVersion: loadTaxonomy().version, outcome: "tagged", categoryId: "aa-1-13-12", sourceHash: "test", taggedAt: new Date() } });
+      await prisma.productTag.createMany({ data: sweaters.map((taxonomyId) => ({ productId: sweater.productId, taxonomyId, kind: "category" as const })) });
+    });
+    const traces: MessageTrace[] = [];
+    const text = "quiero la chompa";
+    const stages: ReaderStages = {
+      readIntent: async (_input, reading) => ok({ value: requests("add", text), call: stageCall("intent", reading) }),
+      // The fake extraction maps «chompa» to the sweaters tag of the vocabulary it was shown.
+      extractRequests: async (input, _intents, reading) => {
+        const tag = input.tagVocabulary?.find(({ id }) => id === "aa-1-13-12");
+        return ok({ value: [{ request: "R1" as RequestRef, kind: "add", target: { kind: "named", words: quote("la chompa") }, values: [], quantity: null, price: null, changeVerb: null, tags: tag ? [tag.id] : [] }], call: stageCall("extraction", reading) });
+      },
+      chooseProducts: async (mentions, _candidates, reading) => ok({ value: mentions.map(({ request, candidateIds }) => ({ request, kind: "chosen" as const, productId: candidateIds![0]!, values: [] })), call: stageCall("resolution", reading) }),
+      confirms: { intent: false, extraction: false, resolution: false },
+    };
+    const done = await say(f, text, () => ({ intent: requests("add", text) }), { stages, saveMessageTrace: async (trace) => { traces.push(trace); return ok(null); } });
+
+    expect(outcomeKindsOf(done)).toEqual(["added"]);
+    expect(await itemsOf(f)).toEqual([[sweater.variantIds[0]]]);
+    const resolution = traces[0]!.stages.find(({ call }) => call.stage === "resolution");
+    expect(resolution?.input.candidateReasons).toEqual([{ productId: sweater.productId, nameScore: null, tagIds: ["aa-1-13-12"] }]);
+    expect(traces[0]!.stages.find(({ call }) => call.stage === "extraction")?.output).toMatchObject({ requests: [{ tags: ["aa-1-13-12"] }] });
   } finally { await f.cleanup(); }
 });

@@ -160,6 +160,7 @@ function harness(options: Options = {}) {
     loadReadingContext: async (loaded, loadedTarget, pendings) => called("loadReadingContext", ok(contextOf(loaded, loadedTarget, pendings))),
     findMentionCandidates: async (mentions) => called("findMentionCandidates", ok({ mentions: mentions.map(({ words }) => ({ productIds: [words.includes("gorra") ? productCap : productPolo], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 4, timedOut: false })),
     findProductsForReading: async (ids) => called("findProductsForReading", ok(catalog.filter((product) => ids.includes(product.productId)))),
+    findTagVocabulary: async () => called("findTagVocabulary", ok({ entries: [], timedOut: false })),
     catalogSearchReadiness: async () => called("catalogSearchReadiness", ok(options.readiness ?? "ready")),
     stages: options.noStages ? null : stagesOf(options.script ?? {}, stageLog, signals),
     readChatMessage: null,

@@ -103,6 +103,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     loadReadingContext: (loaded, target, pendings, photoMemory) => loadReadingContext(loaded, target, pendings, photoMemory),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    findTagVocabulary: () => products.findTagVocabulary(),
     catalogSearchReadiness: async () => ok("no_searchable_photos"),
     // These tests read only label photos, which call no stage.
     stages: null,

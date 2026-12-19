@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { MentionCandidates, MentionMatches, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
-import { emptyTagVocabulary, type TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
+import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { ReadingContextData } from "@core/src/features/orders/application/reader/load-reading-context";
@@ -152,12 +152,20 @@ async function searchMentions(deps: RunReadingDependencies, mentions: readonly P
     catalog: { searchMs: found?.data.durationMs ?? null, matchCount: found ? found.data.mentions.reduce((sum, entry) => sum + entry.matchCount, 0) : null, timedOut: found?.data.timedOut ?? false } });
 }
 
+/** A store with no tags (or no read): the message is searched by name alone. The domain constant lives in products; orders application code may only import its type. */
+const noVocabulary: TagVocabulary = { entries: [], timedOut: false };
+
 /** The store's tag vocabulary; a failed read is logged and gives an empty one, because the message can still be searched by name. */
 async function readVocabulary(deps: RunReadingDependencies): Promise<TagVocabulary> {
-  const read = await deps.findTagVocabulary();
-  if (read.success) return read.data;
-  log.warn({ event: "reader_tag_vocabulary_failed", code: read.error.code }, "reader_tag_vocabulary_failed");
-  return emptyTagVocabulary;
+  try {
+    const read = await deps.findTagVocabulary();
+    if (read.success) return read.data;
+    log.warn({ event: "reader_tag_vocabulary_failed", code: read.error.code }, "reader_tag_vocabulary_failed");
+  } catch (cause) {
+    // The read starts before the intent is awaited: a rejection nobody awaits yet must not escape as an unhandled one.
+    log.warn({ event: "reader_tag_vocabulary_failed", err: cause }, "reader_tag_vocabulary_failed");
+  }
+  return noVocabulary;
 }
 
 /** Why each text candidate that reached the resolution came, once per product (the first mention that found it): tag ids only. */
@@ -179,7 +187,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const { stages } = deps;
   const base: ReadingInput = { ...context.input, photo: context.input.current.kind === "image" ? { productId: photoProductIds[0] ?? null } : null };
   // The store's tags are read while the intent stage runs; a text with nothing to read, or a read that fails, leaves the message searched by name.
-  const vocabularyRead: Promise<TagVocabulary> = started.vocabulary ? Promise.resolve(started.vocabulary) : base.current.text === "" ? Promise.resolve(emptyTagVocabulary) : readVocabulary(deps);
+  const vocabularyRead: Promise<TagVocabulary> = started.vocabulary ? Promise.resolve(started.vocabulary) : base.current.text === "" ? Promise.resolve(noVocabulary) : readVocabulary(deps);
   const records: StageRecord[] = [];
   const record: Recorder = (stage, result, summary, output) => {
     const call = result.success ? result.data.call : result.error.call;
