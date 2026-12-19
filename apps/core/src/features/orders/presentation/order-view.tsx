@@ -233,9 +233,10 @@ export function OrderView(props: OrderViewProps) {
   const setDelivery = (delivery: DeliveryDraft) => change({ ...state, draft: { ...draft, delivery } });
   const total = totals.success ? money(totals.data.total.amount, totals.data.total.currency) : "—";
   const hasProducts = draft.items.length > 0;
-  // Saving something the sale document contains (products, a delivery replacement) on an order with a live boleta or factura asks first: the sale document does not change. Customer, recipient and address saves do not ask.
+  // Saving something the sale document contains (products, a delivery replacement) on an order with a live boleta or factura, or a nota de venta, asks first: the sale document does not change.
+  // Customer, recipient and address saves do not ask.
   const requestSave = () => {
-    if (!(saved && order?.taxSubmissionLock && changesSaleDocument(state))) { props.onSave(); return; }
+    if (!(saved && (order?.taxSubmissionLock || saved.taxSubmissionLock) && changesSaleDocument(state))) { props.onSave(); return; }
     saveOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConfirmingSave(true);
   };

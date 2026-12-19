@@ -116,6 +116,75 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await browserExpect(issueDialog.getByText("No se emitió: revisa 1 campo marcado.")).toBeVisible();
 });
 
+test("a seller issues a sales note, then a boleta for the same order, and prints both", async ({ page }) => {
+  const email = `invoicing-${crypto.randomUUID()}@example.test`;
+  const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Invoicing note", country: "PE" });
+  const variantId = await withTenantIsolation(companyId, async () => {
+    const product = await productEditing.create({ name: "Traje de Príncipe Azul", currency: "PEN", options: [], variants: [{ values: [], salePrice: 89, initialStock: 5 }] });
+    if (!product.success) throw new Error("Product setup failed");
+    return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
+  });
+  const { readFile } = await import("node:fs/promises");
+  const expectPdf = async (download: import("@playwright/test").Download, filename: string) => {
+    expect(download.suggestedFilename()).toBe(filename);
+    expect((await readFile(await download.path())).subarray(0, 5).toString()).toBe("%PDF-");
+  };
+
+  // A paid order with its delivery defined. The nota de venta needs no invoicing settings, so it is issued first.
+  expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, agency: { enabled: false },
+    home: { enabled: false }, store: { enabled: true, pickupPoint: { name: "Tienda", address: "Lima", instructions: null } } } })).ok()).toBe(true);
+  const orderId = crypto.randomUUID();
+  expect((await page.request.post("/api/orders", { data: { id: orderId, items: [{ variantId, quantity: 1 }] } })).status()).toBe(201);
+  expect((await page.request.put(`/api/orders/${orderId}/delivery`, { data: {
+    delivery: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" } } })).ok()).toBe(true);
+  expect((await page.request.post(`/api/orders/${orderId}/payments`, { data: {
+    paymentId: crypto.randomUUID(), amount: { amount: 89, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
+
+  await page.goto(`/es-PE/orders/${orderId}`);
+  const documentNumber = page.getByTestId("header-sale-document-number");
+  await page.getByRole("button", { name: "Emitir comprobante" }).click();
+  await page.getByRole("menuitem", { name: "Nota de venta", exact: true }).click();
+  const noteDialog = page.getByRole("dialog", { name: "Emitir nota de venta" });
+  await browserExpect(noteDialog.getByText("Se emitirá con la serie NV01.")).toBeVisible();
+  await noteDialog.getByLabel("Cliente", { exact: true }).fill("Carla Ríos");
+  const notePdf = page.waitForEvent("download");
+  await noteDialog.getByRole("button", { name: "Emitir nota de venta", exact: true }).click();
+  await expectPdf(await notePdf, "NV01-1.pdf");
+  await browserExpect(documentNumber).toContainText("Nota de venta NV01-1");
+
+  // The nota de venta is not a tax document: the order still gets its boleta, and the header shows both.
+  await page.goto("/es-PE/settings/invoicing");
+  await page.getByLabel("RUC", { exact: true }).fill("20601234568");
+  await page.getByLabel("Razón social", { exact: true }).fill("Kira Store SAC");
+  await page.getByLabel("Dirección fiscal", { exact: true }).fill("Av. Larco 123");
+  await chooseDistrict(page, "150122");
+  await page.getByLabel("Serie de boletas", { exact: true }).fill("B002");
+  await page.getByLabel("Próximo número", { exact: true }).first().fill("1");
+  await page.getByLabel("Serie de facturas", { exact: true }).fill("F002");
+  await page.getByLabel("Próximo número", { exact: true }).nth(1).fill("1");
+  await page.locator("form", { has: page.locator("[id='issuer.taxId']") }).getByRole("button", { name: "Guardar", exact: true }).click();
+  await browserExpect(page.getByText("Datos guardados.")).toBeVisible();
+
+  await page.goto(`/es-PE/orders/${orderId}`);
+  await page.getByRole("button", { name: "Emitir comprobante" }).click();
+  await page.getByRole("menuitem", { name: "Boleta", exact: true }).click();
+  const boletaDialog = page.getByRole("dialog", { name: "Emitir boleta o factura" });
+  const boletaPdf = page.waitForEvent("download");
+  await boletaDialog.getByRole("button", { name: "Emitir boleta", exact: true }).click();
+  await expectPdf(await boletaPdf, "B002-1.pdf");
+  await browserExpect(documentNumber).toContainText("Boleta B002-1");
+  await browserExpect(documentNumber).toContainText("Nota de venta NV01-1");
+
+  // Both print again: the button prints the boleta and «Más acciones» the nota de venta.
+  const reprintedBoleta = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Imprimir comprobante" }).click();
+  await expectPdf(await reprintedBoleta, "B002-1.pdf");
+  await page.getByRole("button", { name: "Más acciones", exact: true }).click();
+  const reprintedNote = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Imprimir nota de venta" }).click();
+  await expectPdf(await reprintedNote, "NV01-1.pdf");
+});
+
 // The fake provider keeps the companies it created, so a second business with the same RUC meets the existing-RUC answer.
 test("a seller whose RUC already has electronic invoicing at the provider sees a clear error, with the data saved and no provider name", async ({ page }) => {
   const taxId = "20512345678";

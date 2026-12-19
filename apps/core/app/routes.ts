@@ -25,6 +25,7 @@ export default [
   route("settings/store-appearance/catalog-cards", "routes/store-appearance-catalog-cards.ts", { id: "public-store-appearance-catalog-cards" }),
   route("orders/:orderId/sale-documents", "routes/order-sale-documents.ts", { id: "public-order-sale-documents" }),
   route("orders/:orderId/sale-documents/check", "routes/order-sale-documents-check.ts", { id: "public-order-sale-documents-check" }),
+  route("orders/:orderId/sales-note", "routes/order-sales-note.ts", { id: "public-order-sales-note" }),
   route("orders/:orderId/sale-documents/:documentId/:file", "routes/order-sale-documents-file.ts", { id: "public-order-sale-documents-file" }),
   layout("routes/private-layout.tsx", { id: "public-private-layout" }, [
     route("dashboard", "routes/dashboard.tsx", { id: "public-dashboard" }),
@@ -62,6 +63,7 @@ export default [
     route("settings/store-appearance/catalog-cards", "routes/store-appearance-catalog-cards.ts", { id: "localized-store-appearance-catalog-cards" }),
     route("orders/:orderId/sale-documents", "routes/order-sale-documents.ts", { id: "localized-order-sale-documents" }),
     route("orders/:orderId/sale-documents/check", "routes/order-sale-documents-check.ts", { id: "localized-order-sale-documents-check" }),
+    route("orders/:orderId/sales-note", "routes/order-sales-note.ts", { id: "localized-order-sales-note" }),
     route("orders/:orderId/sale-documents/:documentId/:file", "routes/order-sale-documents-file.ts", { id: "localized-order-sale-documents-file" }),
     layout("routes/private-layout.tsx", { id: "localized-private-layout" }, [
       route("dashboard", "routes/dashboard.tsx", { id: "localized-dashboard" }),

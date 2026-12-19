@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { buyerDocumentTypes, taxDocumentKinds } from "@core/src/features/invoicing/domain/sale-document";
-import type { SaleDocumentPreview } from "@core/src/features/invoicing/application/sale-document-rules";
 import type { OrderSaleDocumentCard, SaleDocumentCardRow } from "@core/src/features/invoicing/application/read-order-sale-documents";
 import type { TaxSubmissionWithDocument } from "@core/src/features/invoicing/application/sale-document-store";
-import { saleDocumentPreviewSchema, type SaleDocumentPreviewJson } from "@core/src/features/invoicing/presentation/schemas";
+import type { SaleDocumentPreview, SalesNotePreview } from "@core/src/features/invoicing/application/sale-document-rules";
+import { saleDocumentPreviewSchema, salesNotePreviewSchema, salesNoteRowSchema, type SaleDocumentPreviewJson, type SalesNotePreviewJson } from "@core/src/features/invoicing/presentation/schemas";
 
 const amount = z.number();
 const buyerSchema = z.discriminatedUnion("kind", [
@@ -22,12 +22,13 @@ const saleDocumentRowSchema = z.strictObject({
   /** A document without a verdict 24 hours after it was requested: the card tells the seller to write to us. */
   overdue: z.boolean(),
 });
-/** What the card reads. It never carries links, hash, QR, the token, the stored document or the amounts check. An order has one document: once it exists, nothing is issued again. */
+/** What the card reads. It never carries links, hash, QR, the token, the stored document, the amounts check, or the nota de venta's customer, lines and amounts. An order has at most one boleta or factura and one nota de venta. */
 export const saleDocumentCardSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("unavailable") }),
-  z.strictObject({ kind: z.literal("no_profile") }),
-  z.strictObject({ kind: z.literal("none"), blocking: blockSchema }),
-  z.strictObject({ kind: z.literal("tax_document"), taxDocument: saleDocumentRowSchema }),
+  // A boleta or factura exists: nothing more can be issued. Its row carries the document and its submission state; a nota de venta, when there is one, shows after it.
+  z.strictObject({ kind: z.literal("tax_document"), taxDocument: saleDocumentRowSchema, salesNote: salesNoteRowSchema.nullable() }),
+  // No boleta or factura: one can still be issued (when the profile is complete), and a nota de venta when there is none.
+  z.strictObject({ kind: z.literal("open"), profileComplete: z.boolean(), salesNote: salesNoteRowSchema.nullable(), blocking: blockSchema }),
 ]);
 export type SaleDocumentCardJson = z.infer<typeof saleDocumentCardSchema>;
 export type TaxBuyerJson = z.infer<typeof buyerSchema>;
@@ -41,14 +42,19 @@ function taxAuthorityLineOf(row: SaleDocumentCardRow): z.infer<typeof taxAuthori
   }
 }
 
+/** Only the id and number leave: the row carries no customer, lines or amounts even when a caller passes more. */
+const salesNoteRowOf = (note: OrderSaleDocumentCard extends infer C ? C extends { salesNote: infer N } ? N : never : never) => note && { id: note.id, series: note.series, number: note.number };
+
 export function toSaleDocumentCardJson(card: OrderSaleDocumentCard): SaleDocumentCardJson {
-  if (card.kind !== "tax_document") return saleDocumentCardSchema.parse(card);
+  if (card.kind === "unavailable") return saleDocumentCardSchema.parse(card);
+  if (card.kind === "open") return saleDocumentCardSchema.parse({ kind: "open", profileComplete: card.profileComplete, salesNote: salesNoteRowOf(card.salesNote), blocking: card.blocking });
   const { taxDocument: row } = card;
   return saleDocumentCardSchema.parse({
     kind: "tax_document",
     taxDocument: { id: row.id, kind: row.kind, series: row.series, number: row.number, status: row.status, issuedAt: row.issuedAt?.toISOString() ?? null, buyer: row.buyer,
       totals: { taxable: row.totals.taxable.amount, tax: row.totals.tax.amount, total: row.totals.total.amount }, taxAuthority: taxAuthorityLineOf(row), rejection: row.rejection,
       overdue: card.overdue },
+    salesNote: salesNoteRowOf(card.salesNote),
   });
 }
 
@@ -60,11 +66,16 @@ export function toPreviewJson(preview: SaleDocumentPreview): SaleDocumentPreview
   });
 }
 
+export function toSalesNotePreviewJson(preview: SalesNotePreview): SalesNotePreviewJson {
+  return salesNotePreviewSchema.parse({ series: preview.series, issueDate: preview.issueDate, total: preview.total.amount, digest: preview.digest,
+    lines: preview.lines.map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice.amount, total: line.total.amount })) });
+}
+
 /** HTTP status of each refusal of the tax document routes (section 8). */
 export const saleDocumentErrorStatus: Readonly<Record<string, number>> = {
-  INVALID_BUYER: 400, INVALID_REQUEST: 400,
+  INVALID_BUYER: 400, INVALID_CUSTOMER: 400, INVALID_REQUEST: 400,
   ORDER_NOT_FOUND: 404, SALE_DOCUMENT_NOT_FOUND: 404, INVOICING_UNAVAILABLE: 404,
-  ORDER_CHANGED: 409, ORDER_HAS_TAX_DOCUMENT: 409, ORDER_CANCELLED: 409, DOCUMENT_ID_CONFLICT: 409, NOTHING_TO_INVOICE: 409, PROFILE_INCOMPLETE: 409,
+  ORDER_CHANGED: 409, ORDER_HAS_TAX_DOCUMENT: 409, ORDER_HAS_SALES_NOTE: 409, ORDER_CANCELLED: 409, DOCUMENT_ID_CONFLICT: 409, NOTHING_TO_INVOICE: 409, PROFILE_INCOMPLETE: 409,
   CHECK_IN_PROGRESS: 409, NOTHING_TO_CHECK: 409,
   TOKEN_REFUSED: 422,
   CHECK_INCONCLUSIVE: 503, FILE_UNAVAILABLE: 503, PDF_RENDER_FAILED: 503, PERSISTENCE_UNAVAILABLE: 503, INVALID_STORED_DATA: 503, INVOICING_MISCONFIGURED: 503,

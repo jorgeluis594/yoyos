@@ -92,11 +92,11 @@ test("the loader maps each payment to the method name it copied and never fails 
 test("the loader reads the sale document card with the aggregate it already loaded and gives the paths of the card", async () => {
   vi.spyOn(orders, "getAggregate").mockResolvedValue(ok(aggregate()));
   vi.spyOn(orders, "checkoutUrl").mockResolvedValue(err({ code: "SUBDOMAIN_REQUIRED", message: "x" }));
-  const read = vi.spyOn(saleDocuments, "readOrderSaleDocuments").mockResolvedValue(ok({ kind: "none", blocking: null }));
+  const read = vi.spyOn(saleDocuments, "readOrderSaleDocuments").mockResolvedValue(ok({ kind: "open", profileComplete: true, salesNote: null, blocking: null }));
   const loaded = await loader(loaderArgs());
   expect(read).toHaveBeenCalledTimes(1);
   expect(read).toHaveBeenCalledWith({ companyId, userId: "authenticated-seller", country: "PE" }, expect.objectContaining({ id: orderId, number: 1042, taxSubmissionLock: null }));
-  expect(loaded).toMatchObject({ saleDocumentCard: { kind: "none", blocking: null }, saleDocumentsPath: `/es-PE/orders/${orderId}/sale-documents`, invoicingSettingsPath: "/es-PE/settings/invoicing" });
+  expect(loaded).toMatchObject({ saleDocumentCard: { kind: "open", profileComplete: true, salesNote: null, blocking: null }, saleDocumentsPath: `/es-PE/orders/${orderId}/sale-documents`, salesNotePath: `/es-PE/orders/${orderId}/sales-note`, invoicingSettingsPath: "/es-PE/settings/invoicing" });
 });
 
 test("a card that cannot be read never fails the order page", async () => {

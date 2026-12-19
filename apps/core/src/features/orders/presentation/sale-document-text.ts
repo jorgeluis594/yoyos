@@ -1,9 +1,9 @@
 import type { TFunction } from "i18next";
 
-/** What the order's parts say about its live boleta or factura: the aggregate's lock state and, when the card could be read, the document's type and number. */
+/** What the order's parts say about its live sale document: the aggregate's lock state and, when the card could be read, the document's type and number. A nota de venta has no lock: it only names itself in the save confirmation. */
 export type SaleDocumentLabel = Readonly<{
   status: "issued" | "in_doubt";
-  document: Readonly<{ type: "consumer" | "business"; number: string }> | null;
+  document: Readonly<{ type: "consumer" | "business" | "sales_note"; number: string }> | null;
 }>;
 
 const documentOf = (t: TFunction, label: SaleDocumentLabel | null) =>

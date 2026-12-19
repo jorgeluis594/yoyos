@@ -22,4 +22,5 @@ export const saleDocumentPdfTexts = {
   hash: "Hash",
   qr: "Código QR",
   currencySymbol: "S/",
+  salesNote: { title: "NOTA DE VENTA", footer: "Este documento no es un comprobante de pago.", publicCustomer: "Público general", customer: "Cliente" },
 } as const;

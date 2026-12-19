@@ -1,4 +1,5 @@
 import type { TaxSnapshot, TaxTotals } from "@core/src/features/invoicing/domain/sale-document";
+import type { SalesNoteSnapshot } from "@core/src/features/invoicing/domain/sales-note";
 import type { DrawSaleDocumentPdf } from "@core/src/features/invoicing/application/download-sale-document-file";
 import { amountInWords } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/amount-in-words";
 import { saleDocumentPdfTexts as texts } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-texts";
@@ -6,10 +7,12 @@ import { taxAuthorityQrContent } from "@core/src/features/invoicing/infrastructu
 
 /** Everything the document prints, already formatted: the drawing only places it. */
 export type SaleDocumentPdfContent = Readonly<{
-  header: Readonly<{ tradeName: string | null; legalName: string; taxIdLine: string; address: string; title: string; documentId: string }>;
+  /** A nota de venta of a company without a fiscal profile has neither a tax id line nor an address. */
+  header: Readonly<{ tradeName: string | null; legalName: string; taxIdLine: string | null; address: string | null; title: string; documentId: string }>;
   meta: readonly string[];
-  columns: Readonly<{ quantity: string; unit: string; description: string; unitPrice: string; amount: string }>;
-  rows: readonly Readonly<{ quantity: string; unit: string; description: string; unitPrice: string; amount: string }>[];
+  /** `unit` is `null` for a document without a unit column (the nota de venta). */
+  columns: Readonly<{ quantity: string; unit: string | null; description: string; unitPrice: string; amount: string }>;
+  rows: readonly Readonly<{ quantity: string; unit: string | null; description: string; unitPrice: string; amount: string }>[];
   totals: readonly Readonly<{ label: string; value: string; strong: boolean }>[];
   inWords: string;
   stamp: Readonly<{ hashLine: string; qr: string }> | null;
@@ -45,5 +48,21 @@ export function saleDocumentPdfContent(input: Parameters<DrawSaleDocumentPdf>[0]
     inWords: `${texts.inWords}: ${amountInWords(totals.total.amount)}`,
     stamp: stamp ? { hashLine: `${texts.hash}: ${stamp.hash}`, qr: taxAuthorityQrContent(document, totals, stamp.hash) } : null,
     footer: texts.footer[document.kind],
+  };
+}
+
+/** The nota de venta: the issuer, the customer, the lines and the total in words; never a tax breakdown, a QR or a hash. */
+export function salesNotePdfContent(note: SalesNoteSnapshot): SaleDocumentPdfContent {
+  const { issuer } = note;
+  const fiscal = issuer.kind === "fiscal" ? issuer : null;
+  return {
+    header: { tradeName: null, legalName: issuer.name, taxIdLine: fiscal ? `${texts.taxId} ${fiscal.taxId}` : null, address: fiscal?.address ?? null, title: texts.salesNote.title, documentId: `${note.series}-${note.number}` },
+    meta: [`${texts.issueDate}: ${dateOf(note.issuedOn)}`, `${texts.salesNote.customer}: ${note.customerName ?? texts.salesNote.publicCustomer}`, texts.currency],
+    columns: { quantity: texts.columns.quantity, unit: null, description: texts.columns.description, unitPrice: texts.columns.unitPrice, amount: texts.columns.amount },
+    rows: note.lines.map((line) => ({ quantity: String(line.quantity), unit: null, description: line.description, unitPrice: line.unitPrice.amount.toFixed(2), amount: line.total.amount.toFixed(2) })),
+    totals: [{ label: texts.total, value: money(note.total.amount), strong: true }],
+    inWords: `${texts.inWords}: ${amountInWords(note.total.amount)}`,
+    stamp: null,
+    footer: texts.salesNote.footer,
   };
 }

@@ -1,5 +1,5 @@
 import { err, ok } from "@shared/functional";
-import type { Result } from "@shared/result";
+import type { AppError, Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -11,28 +11,31 @@ import { type SaleDocumentId } from "@core/src/features/invoicing/domain/sale-do
 import type { ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { downloadSaleDocumentFile, type DownloadSaleDocumentFileInput } from "@core/src/features/invoicing/application/download-sale-document-file";
 import { issueSaleDocument, type IssueSaleDocumentDeps, type IssueSaleDocumentInput } from "@core/src/features/invoicing/application/issue-sale-document";
+import { issueSalesNote, type IssueSalesNoteDeps, type IssueSalesNoteInput } from "@core/src/features/invoicing/application/issue-sales-note";
+import { previewSalesNote, type PreviewSalesNoteInput } from "@core/src/features/invoicing/application/preview-sales-note";
 import { runDueTaxSubmissionChecks, type RunDueTaxSubmissionChecksDependencies } from "@core/src/features/invoicing/application/run-due-tax-submission-checks";
 import { previewSaleDocument, type PreviewSaleDocumentInput } from "@core/src/features/invoicing/application/preview-sale-document";
 import { checkTaxSubmission, type CheckTaxSubmissionDeps } from "@core/src/features/invoicing/application/check-tax-submission";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { readOrderSaleDocuments, readSaleDocumentCard } from "@core/src/features/invoicing/application/read-order-sale-documents";
-import { invoicingUnavailable, type InvoicingUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
+import { invoicingUnavailable, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeTaxSubmissionXml, type StoreTaxSubmissionXmlDeps } from "@core/src/features/invoicing/application/store-tax-submission-xml";
-import { findCompanyFiscalProfile, invoicingCountryOf, saleDocumentPdfDrawerOf } from "@core/src/features/invoicing/composition";
+import { findCompanyFiscalProfile, invoicingCountryOf, saleDocumentPdfDrawerOf, salesNotePdfDrawerOf } from "@core/src/features/invoicing/composition";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
 import { warnIfTaxSubmissionChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/tax-submission-checks-warning";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { clock, createSendTaxSubmissionDeps, limits, provider, taxSubmissionCadence, seconds, sha256Hex, storeXmlDeps } from "@core/src/features/invoicing/tax-submission-composition";
 import { claimNextDueTaxSubmission, claimTaxSubmission, deferCheck, listCompaniesWithDueChecks, releaseClaim, saveCheckResult } from "@core/src/features/invoicing/infrastructure/tax-submission-checks-repository";
+import { salesNoteRepository } from "@core/src/features/invoicing/infrastructure/sales-note-repository";
 import { saleDocumentRepository } from "@core/src/features/invoicing/infrastructure/sale-document-repository";
-import { takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
+import { findDocumentSeries, takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
 import { findTaxSubmissionXml } from "@core/src/features/invoicing/infrastructure/tax-submission-xml-repository";
 
 type Misconfigured = Readonly<{ code: "INVOICING_MISCONFIGURED"; message: string }>;
 const misconfigured = (): Result<never, Misconfigured> => err({ code: "INVOICING_MISCONFIGURED", message: "Electronic invoicing is not configured" });
 
-/** The issue transaction: lock 2000 ms, statement 3000 ms. */
-const issueTransaction: IssueSaleDocumentDeps["transaction"] = async (companyId, work) => {
+/** The issue transaction of every kind of document: lock 2000 ms, statement 3000 ms. */
+async function issueTransactionOf<T, E extends AppError>(companyId: string, work: () => Promise<Result<T, E>>): Promise<Result<T, E | PersistenceUnavailable>> {
   try {
     return await withTenantIsolation(companyId, () => withinTransaction(work, { lockTimeoutMs: 2000, statementTimeoutMs: 3000 }));
   } catch (cause) {
@@ -40,7 +43,8 @@ const issueTransaction: IssueSaleDocumentDeps["transaction"] = async (companyId,
     log.error({ event: "sale_document_store_failed", operation: "transaction_issue", companyId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "sale_document_store_failed");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to issue the sale document" });
   }
-};
+}
+const issueTransaction: IssueSaleDocumentDeps["transaction"] = issueTransactionOf;
 
 const orderCapabilities = {
   findOrderForSaleDocument: (orderId: OrderId) => orders.findOrderForSaleDocument(orderId),
@@ -52,6 +56,13 @@ const issueDeps: IssueSaleDocumentDeps | null = provider && {
   findTaxSubmission: saleDocumentRepository.findTaxSubmission, findOrderTaxDocumentId: saleDocumentRepository.findOrderTaxDocumentId, takeNextNumber, insertQueuedTaxSubmission: saleDocumentRepository.insertQueuedTaxSubmission,
   publishTaxSubmissionQueued: (payload) => applicationEventBus().publishEvent("tax_submission_queued", payload),
   sha256Hex, log, clock,
+};
+
+/** A nota de venta needs neither the fiscal profile nor the provider: its wiring never reads `provider`. */
+const issueSalesNoteDeps: IssueSalesNoteDeps = {
+  countryOf: invoicingCountryOf, transaction: issueTransactionOf, ...orderCapabilities, findSaleDocumentForReplay: salesNoteRepository.findSaleDocumentForReplay,
+  findOrderDocumentKinds: salesNoteRepository.findOrderDocumentKinds, findDocumentSeries, takeNextNumber, insertSalesNote: salesNoteRepository.insertSalesNote,
+  findFiscalProfile: findCompanyFiscalProfile, sha256Hex, log, clock,
 };
 
 /** The check's write transaction: a scheduled check waits at most 1 s on a lock, a manual one (Comprobar ahora) as long as an issue's Tx2. */
@@ -117,7 +128,7 @@ function ready(access: SellerAccess): Result<Ready, InvoicingUnavailable | Misco
   return ok({ issue: issueDeps, store: storeXmlDeps, files: provider });
 }
 
-const readDeps = { countryOf: invoicingCountryOf, findLatestSaleDocumentCard: saleDocumentRepository.findLatestSaleDocumentCard, findFiscalProfile: findCompanyFiscalProfile,
+const readDeps = { countryOf: invoicingCountryOf, findOrderDocumentsCard: saleDocumentRepository.findOrderDocumentsCard, findFiscalProfile: findCompanyFiscalProfile,
   overdueAfterMs: seconds(limits.overdueAfterSeconds), clock };
 
 /** The submission use cases, wired. The routes call these; they run inside the request's company context. */
@@ -130,6 +141,10 @@ export const saleDocuments = {
     const wired = ready(access);
     return wired.success ? issueSaleDocument(input, access, wired.data.issue) : wired;
   },
+  /** A nota de venta works without the provider's configuration: only the country switch decides. */
+  previewSalesNote: (access: SellerAccess, input: PreviewSalesNoteInput) => previewSalesNote(input, access, { countryOf: invoicingCountryOf, ...orderCapabilities,
+    findOrderDocumentKinds: salesNoteRepository.findOrderDocumentKinds, findDocumentSeries, sha256Hex, clock }),
+  issueSalesNote: (access: SellerAccess, input: IssueSalesNoteInput) => issueSalesNote(input, access, issueSalesNoteDeps),
   /** Comprobar ahora: the same check as the job, through the same claim. */
   checkTaxSubmission: async (access: SellerAccess, input: Readonly<{ orderId: OrderId; saleDocumentId: SaleDocumentId }>, signal: AbortSignal) => {
     if (!invoicingCountryOf(access.country)) return err(invoicingUnavailable());
@@ -139,15 +154,19 @@ export const saleDocuments = {
   readOrderSaleDocuments: (access: SellerAccess, order: OrderForSaleDocument) => readOrderSaleDocuments({ order }, access, readDeps),
   readSaleDocumentCard: (access: SellerAccess, orderId: OrderId) => readSaleDocumentCard({ orderId }, access, { ...readDeps, findOrderForSaleDocument: orderCapabilities.findOrderForSaleDocument }),
   downloadSaleDocumentFile: async (access: SellerAccess, input: DownloadSaleDocumentFileInput) => {
-    const wired = ready(access);
-    if (!wired.success) return wired;
-    const { store, files } = wired.data;
+    if (!invoicingCountryOf(access.country)) return err(invoicingUnavailable());
     const drawSaleDocumentPdf = saleDocumentPdfDrawerOf(access.country);
-    if (!drawSaleDocumentPdf) return err(invoicingUnavailable());
+    const drawSalesNotePdf = salesNotePdfDrawerOf(access.country);
+    if (!drawSaleDocumentPdf || !drawSalesNotePdf) return err(invoicingUnavailable());
+    // A nota de venta prints without the provider's configuration. A boleta or factura still needs it (its XML and provider links), as before.
+    const wired = ready(access);
+    if (!wired.success && input.file === "xml") return wired;
+    const tax = wired.success ? wired.data : null;
+    const providerUnavailable = { code: "FILE_UNAVAILABLE", message: "The invoicing provider is not configured", stage: "unreachable", providerStatusCode: null } as const;
     return downloadSaleDocumentFile(input, access, {
-      countryOf: invoicingCountryOf, findTaxSubmission: saleDocumentRepository.findTaxSubmission, findTaxSubmissionXml,
-      storeTaxSubmissionXml: (submission, trigger, signal) => storeTaxSubmissionXml(submission, trigger, signal, store),
-      fetchProviderFile: (companyId, link, options) => files.openFile(companyId, link, options), drawSaleDocumentPdf, signalAfter: (ms) => AbortSignal.timeout(ms),
+      countryOf: invoicingCountryOf, findTaxSubmission: saleDocumentRepository.findTaxSubmission, findTaxSubmissionXml, findSalesNote: salesNoteRepository.findSalesNote, drawSalesNotePdf,
+      storeTaxSubmissionXml: async (submission, trigger, signal) => tax ? storeTaxSubmissionXml(submission, trigger, signal, tax.store) : err({ code: "PERSISTENCE_UNAVAILABLE", message: "The invoicing provider is not configured" }),
+      fetchProviderFile: async (companyId, link, options) => tax ? tax.files.openFile(companyId, link, options) : err(providerUnavailable), drawSaleDocumentPdf, signalAfter: (ms) => AbortSignal.timeout(ms),
       limits: { xmlFetchTimeoutMs: limits.xmlFetchTimeoutMs, pdfFirstByteTimeoutMs: limits.pdfFirstByteTimeoutMs, pdfIdleTimeoutMs: limits.pdfIdleTimeoutMs }, log,
     });
   },

@@ -9,6 +9,8 @@ import { issue } from "@core/src/features/invoicing/domain/tax-submission";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import { invoicing } from "@core/src/features/invoicing/composition";
 import { asSeller, cleanupCompanies, newCompany, newOrder, type Company } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
+import type { SalesNote } from "@core/src/features/invoicing/domain/sales-note";
+import { salesNoteRepository } from "@core/src/features/invoicing/infrastructure/sales-note-repository";
 import { saleDocumentRepository } from "@core/src/features/invoicing/infrastructure/sale-document-repository";
 import { takeNextNumber } from "@core/src/features/invoicing/infrastructure/document-series-repository";
 import { findTaxSubmissionXml, saveTaxSubmissionXml } from "@core/src/features/invoicing/infrastructure/tax-submission-xml-repository";
@@ -247,4 +249,24 @@ test("an XML stored after a concurrent the tax authority acceptance keeps the ch
   const row = await stored(base.saleDocumentId);
   expect(new Date(row.nextCheckAt).getTime()).toBe(checkNext.getTime());
   expect(row.xmlStoredAt).not.toBeNull();
+});
+
+test("a sales note never blocks the tax document guard, and its two unique indexes map to ORDER_HAS_SALES_NOTE and DOCUMENT_ID_CONFLICT", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company);
+  const note = (id: string, number: number): SalesNote => ({ id: id as SaleDocumentId, companyId: company.id, orderId: orderId as OrderId, kind: "sales_note", series: "NV01" as Series, number: number as DocumentNumber,
+    requestedAt: new Date("2026-12-18T15:00:00Z"), pdfSource: "own", total: money(89),
+    snapshot: { series: "NV01" as Series, number: number as DocumentNumber, issuedOn: "2026-12-18", issuer: { kind: "company", name: "Kira" }, customerName: null, lines: [], total: money(89), currency: "PEN" } });
+  const insertNote = (value: SalesNote) => asSeller(company, () => withinTransaction(() => salesNoteRepository.insertSalesNote(value)));
+  const first = note(randomUUID(), 1);
+  expect(await insertNote(first)).toMatchObject({ success: true });
+  expect(await asSeller(company, () => saleDocumentRepository.findOrderTaxDocumentId(orderId as OrderId))).toEqual({ success: true, data: null });
+  expect(await insertNote(note(randomUUID(), 2))).toMatchObject({ success: false, error: { code: "ORDER_HAS_SALES_NOTE" } });
+  expect(await insertNote({ ...first, orderId: await newOrder(company) as OrderId })).toMatchObject({ success: false, error: { code: "DOCUMENT_ID_CONFLICT" } });
+  expect(await asSeller(company, () => salesNoteRepository.findOrderDocumentKinds(orderId as OrderId))).toEqual({ success: true, data: { taxDocument: false, salesNote: first.id } });
+  // A boleta is accepted on the same order, and the note's row is read without its document by the card query.
+  expect(await insert(company, queued(company, orderId, 1))).toMatchObject({ success: true });
+  expect(await asSeller(company, () => salesNoteRepository.findOrderDocumentKinds(orderId as OrderId))).toMatchObject({ data: { taxDocument: true, salesNote: first.id } });
+  expect(await asSeller(company, () => saleDocumentRepository.findOrderDocumentsCard(orderId as OrderId))).toMatchObject({ success: true, data: { taxDocument: { series: "B001", number: 1, status: "queued" }, salesNote: { id: first.id, series: "NV01", number: 1 } } });
+  expect(await asSeller(company, () => salesNoteRepository.findSalesNote(first.id, orderId as OrderId))).toMatchObject({ success: true, data: { snapshot: { series: "NV01", customerName: null } } });
 });

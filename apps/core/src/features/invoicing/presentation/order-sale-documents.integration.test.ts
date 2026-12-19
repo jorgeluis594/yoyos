@@ -157,7 +157,7 @@ test("a cancelled order answers 409 ORDER_CANCELLED from the preview and the iss
   expect(await row(saleDocumentId)).toBeUndefined();
   expect(await nextNumber(company)).toBe(124);
   expect((await orderLock(orderId)).taxSubmissionLock).toBeNull();
-  expect(await (await readCard(company, orderId) as Response).json()).toEqual({ kind: "none", blocking: "cancelled" });
+  expect(await (await readCard(company, orderId) as Response).json()).toEqual({ kind: "open", profileComplete: true, salesNote: null, blocking: "cancelled" });
 });
 
 test("refuses to issue without a complete fiscal profile and creates nothing", async () => {

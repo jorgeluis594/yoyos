@@ -7,15 +7,17 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
 import { IssueSaleDocumentDialog } from "@core/src/features/invoicing/presentation/issue-sale-document-dialog";
+import { IssueSalesNoteDialog } from "@core/src/features/invoicing/presentation/issue-sales-note-dialog";
 import { documentNumberOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
 import type { TaxBuyerJson, SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
-import type { SaleDocumentApi, SaleDocumentFile } from "@core/src/features/invoicing/presentation/sale-document-client";
+import type { SaleDocumentApi, SaleDocumentFile, SalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
+import type { SalesNoteRowJson } from "@core/src/features/invoicing/presentation/schemas";
 
 type Attempt = Extract<SaleDocumentCardJson, { kind: "tax_document" }>["taxDocument"];
 type TaxDocumentKind = "consumer" | "business";
 type Announcement = Readonly<{ id: number; kind: "polite" | "alert"; text: string }>;
-type Issuing = Readonly<{ type: TaxDocumentKind; buyer: TaxBuyerJson | null }>;
-type ButtonKey = "saleDocument.header.issue" | "saleDocument.header.print" | "saleDocument.header.short";
+type Issuing = Readonly<{ type: TaxDocumentKind; buyer: TaxBuyerJson | null }> | Readonly<{ type: "sales_note" }>;
+type ButtonKey = "saleDocument.header.issue" | "saleDocument.header.print" | "saleDocument.header.short" | "saleDocument.header.printSalesNote";
 type CheckKey = "saleDocument.header.checkSunat" | "saleDocument.header.checkNow";
 
 /** The tax document is read again every 10 s while it waits for an answer (initial value, adjustable). */
@@ -37,6 +39,9 @@ export type OrderSaleDocumentActionsProps = Readonly<{
   /** What the order-detail loader read; `null` when only the tax document could not be read. */
   card: SaleDocumentCardJson | null;
   api: SaleDocumentApi;
+  salesNoteApi: SalesNoteApi;
+  /** The order customer's name: «Cliente» of the nota de venta dialog starts with it. */
+  customerName: string;
   orderCancelled: boolean;
   settingsHref: string;
   money: (amount: number) => string;
@@ -64,9 +69,9 @@ export type OrderSaleDocumentActions = Readonly<{
   overlays: ReactNode;
 }>;
 
-/** The boleta or factura of «Pedido #N» in the header: its button, its items in **Más acciones**, its number, its notices and the dialog that issues it. */
+/** The sale documents of «Pedido #N» in the header: the button, the items in **Más acciones**, the info line, the notices and the dialogs that issue them. */
 export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps): OrderSaleDocumentActions {
-  const { api, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs } = props;
+  const { api, salesNoteApi, customerName, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs } = props;
   const { t } = useTranslation();
   const [card, setCard] = useState<SaleDocumentCardJson | null>(props.card);
   const [seen, setSeen] = useState(props.card);
@@ -135,11 +140,12 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     setCheckFailed(true);
   }
 
-  async function download(taxDocument: Attempt, file: SaleDocumentFile) {
+  async function downloadDocument(document: Readonly<{ id: string; series: string; number: number }>, file: SaleDocumentFile) {
     setDownloadFailed(null);
-    const answer = await api.download(taxDocument.id, file, `${documentNumberOf(taxDocument)}.${file}`);
+    const answer = await api.download(document.id, file, `${documentNumberOf(document)}.${file}`);
     if (!answer.success) setDownloadFailed(file);
   }
+  const download = (taxDocument: Attempt, file: SaleDocumentFile) => downloadDocument(taxDocument, file);
 
   // Focus goes to the button after the render that replaces it (issuing swaps «Emitir comprobante» for «Imprimir comprobante»), not before.
   const refocus = useRef(false);
@@ -156,14 +162,25 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     else announceChange(null, next);
     void download(taxDocument, "pdf");
   };
+  // The nota de venta joins the card as it is: the order view reads the order again through `onChange`, and its PDF prints at once.
+  const salesNoteIssued = (note: SalesNoteRowJson) => {
+    setDialog(null);
+    const current = latest.current;
+    if (current && current.kind !== "unavailable") adopt({ ...current, salesNote: note }, ++started.current, true);
+    announce("polite", t("saleDocument.announce.salesNoteCreated", { number: documentNumberOf(note) }));
+    focusButton();
+    void downloadDocument(note, "pdf");
+  };
+  const hasSalesNote = () => { setDialog(null); announce("alert", t("saleDocument.announce.hasSalesNote")); void refresh(true); focusButton(); };
   const orderCancelledNow = () => { setDialog(null); announce("alert", t("saleDocument.orderCancelled")); void refresh(true); focusButton(); };
   const hasTaxDocument = () => { setDialog(null); announce("alert", t("saleDocument.announce.live")); void refresh(true); focusButton(); };
 
-  const reasons = [
-    ...(payments.confirmed < payments.total ? [t("saleDocument.confirm.unpaid", { paid: money(payments.confirmed), total: money(payments.total) })] : []),
+  const reasonsFor = (issuing: Issuing | null) => [
+    ...(payments.confirmed < payments.total ? [t(issuing?.type === "sales_note" ? "saleDocument.confirm.unpaidSalesNote" : "saleDocument.confirm.unpaid", { paid: money(payments.confirmed), total: money(payments.total) })] : []),
     ...(deliveryUndefined ? [t("saleDocument.confirm.noDelivery")] : []),
   ];
-  const startIssue = (issuing: Issuing) => { if (reasons.length > 0) setConfirming(issuing); else setDialog(issuing); };
+  const reasons = reasonsFor(confirming);
+  const startIssue = (issuing: Issuing) => { if (reasonsFor(issuing).length > 0) setConfirming(issuing); else setDialog(issuing); };
 
   const overlays = <>
     <div aria-live="polite" aria-atomic="true" className="sr-only">{announcement?.kind === "polite" ? announcement.text : ""}</div>
@@ -178,8 +195,10 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
         </DialogFooter>
       </DialogContent>
     </Dialog>}
-    {dialog && <IssueSaleDocumentDialog api={api} initialType={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
+    {dialog && dialog.type !== "sales_note" && <IssueSaleDocumentDialog api={api} initialType={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
       onCancel={closeDialog} onIssued={issued} onHasTaxDocument={hasTaxDocument} onOrderCancelled={orderCancelledNow} />}
+    {dialog?.type === "sales_note" && <IssueSalesNoteDialog api={salesNoteApi} readCard={api.read} initialCustomerName={customerName} money={money}
+      onCancel={closeDialog} onIssued={salesNoteIssued} onHasSalesNote={hasSalesNote} onHasTaxDocument={hasTaxDocument} onOrderCancelled={orderCancelledNow} />}
   </>;
 
   const failures = <>
@@ -204,50 +223,57 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
       <DropdownMenuItem onSelect={() => void refresh()}>{t("saleDocument.retry")}</DropdownMenuItem>
     </>) };
 
-  if (card.kind === "no_profile") return { number: null, menuItems: [], notices: failures, overlays,
-    button: menuButton(issueLabel, <>
-      <DropdownMenuLabel>{t("saleDocument.header.noProfile")}</DropdownMenuLabel>
-      <DropdownMenuItem asChild><a href={settingsHref}>{t("saleDocument.configure")}</a></DropdownMenuItem>
-    </>) };
+  const salesNote = card.salesNote;
+  const salesNoteNumber = salesNote ? t("saleDocument.header.salesNote", { number: documentNumberOf(salesNote) }) : null;
+  const printSalesNote = salesNote ? () => void downloadDocument(salesNote, "pdf") : null;
+  // The info line: the tax document first, the nota de venta after it. A non-breaking space keeps the separator from starting a wrapped line.
+  const joined = (taxNumber: string | null) => [taxNumber, salesNoteNumber].filter((part): part is string => part !== null).join("\u00a0· ") || null;
 
-  const issueMenu = (blocking: "nothing_to_invoice" | "cancelled" | null) => {
-    const cancelled = blocking === "cancelled" || orderCancelled;
-    const blocked = blocking === "nothing_to_invoice" || cancelled;
-    // The order's billing data fills the matching type.
-    const buyerFor = (type: TaxDocumentKind) => billingBuyerOf(billing, type);
-    return menuButton(issueLabel, <>
+  if (card.kind === "open") {
+    const cancelled = card.blocking === "cancelled" || orderCancelled;
+    const blocked = card.blocking === "nothing_to_invoice" || cancelled;
+    // A cancelled order gets no new document: with a nota de venta the button just prints it.
+    if (cancelled && salesNote) return { number: joined(null), menuItems: [], notices: failures, overlays,
+      button: <Button id={saleDocumentButtonId} type="button" variant="outline" onClick={printSalesNote!}>
+        <Printer data-icon="inline-start" aria-hidden="true" />{label("saleDocument.header.printSalesNote", "saleDocument.header.short")}</Button> };
+    return { number: joined(null), menuItems: [], notices: failures, overlays, button: menuButton(issueLabel, <>
       {blocked && <DropdownMenuLabel>{t(cancelled ? "saleDocument.orderCancelled" : "saleDocument.nothingToInvoice")}</DropdownMenuLabel>}
-      {(["consumer", "business"] as const).map((type) => <DropdownMenuItem key={type} disabled={blocked}
-        onSelect={() => startIssue({ type, buyer: buyerFor(type) })}>{t(`saleDocument.typeTitle.${type}`)}</DropdownMenuItem>)}
-    </>);
-  };
-
-  if (card.kind === "none") return { button: issueMenu(card.blocking), menuItems: [], number: null, notices: failures, overlays };
+      {!blocked && !card.profileComplete && <DropdownMenuLabel>{t("saleDocument.header.noProfile")}</DropdownMenuLabel>}
+      {!blocked && !card.profileComplete && <DropdownMenuItem asChild><a href={settingsHref}>{t("saleDocument.configure")}</a></DropdownMenuItem>}
+      {(blocked || card.profileComplete) && (["consumer", "business"] as const).map((type) => <DropdownMenuItem key={type} disabled={blocked}
+        onSelect={() => startIssue({ type, buyer: billingBuyerOf(billing, type) })}>{t(`saleDocument.typeTitle.${type}`)}</DropdownMenuItem>)}
+      {salesNote
+        ? <DropdownMenuItem onSelect={printSalesNote!}>{t("saleDocument.header.printSalesNote")}</DropdownMenuItem>
+        : <DropdownMenuItem disabled={blocked} onSelect={() => startIssue({ type: "sales_note" })}>{t("saleDocument.typeTitle.sales_note")}</DropdownMenuItem>}
+    </>) };
+  }
 
   const { taxDocument } = card;
   const typeTitle = t(`saleDocument.typeTitle.${taxDocument.kind}`);
   const number = t("saleDocument.heading", { type: typeTitle, number: documentNumberOf(taxDocument) });
   const checkItem = (key: CheckKey) => <DropdownMenuItem key={key} disabled={checking} onSelect={() => void check(taxDocument)}>{t(checking ? "saleDocument.checking" : key)}</DropdownMenuItem>;
+  const noteItems = printSalesNote ? [<DropdownMenuItem key="print-sales-note" onSelect={printSalesNote}>{t("saleDocument.header.printSalesNote")}</DropdownMenuItem>] : [];
 
   const printButton = <Button id={saleDocumentButtonId} type="button" variant="outline" onClick={() => void download(taxDocument, "pdf")}>
     <Printer data-icon="inline-start" aria-hidden="true" />{label("saleDocument.header.print", "saleDocument.header.short")}</Button>;
 
-  // An order has one document: after a rejection nothing is issued again from here, and the document still prints as the record. No notice: the failure is in the logs.
-  if (taxDocument.status === "rejected") return { button: printButton, menuItems: [], number: t("saleDocument.header.rejected", { number }), notices: failures, overlays };
+  // An order has one tax document: after a rejection nothing is issued again from here, and the document still prints as the record. No notice: the failure is in the logs.
+  if (taxDocument.status === "rejected") return { button: printButton, menuItems: noteItems, number: joined(t("saleDocument.header.rejected", { number })), notices: failures, overlays };
 
   // A tax document still waiting for the provider (queued or unconfirmed) looks and prints like an issued one: the seller never waits on it.
   if (taxDocument.status === "queued" || taxDocument.status === "unconfirmed") {
-    return { number: t(taxDocument.status === "queued" ? "saleDocument.header.sending" : "saleDocument.header.unconfirmed", { number }), notices: failures, overlays,
-      menuItems: taxDocument.status === "unconfirmed" ? [checkItem("saleDocument.header.checkNow")] : [], button: printButton };
+    return { number: joined(t(taxDocument.status === "queued" ? "saleDocument.header.sending" : "saleDocument.header.unconfirmed", { number })), notices: failures, overlays,
+      menuItems: [...taxDocument.status === "unconfirmed" ? [checkItem("saleDocument.header.checkNow")] : [], ...noteItems], button: printButton };
   }
 
   const tax = taxDocument.taxAuthority?.kind;
   return {
-    number: tax === "voided" ? t("saleDocument.header.voidedNumber", { number }) : number,
+    number: joined(tax === "voided" ? t("saleDocument.header.voidedNumber", { number }) : number),
     notices: failures, overlays,
     menuItems: [
       <DropdownMenuItem key="xml" onSelect={() => void download(taxDocument, "xml")}>{t("saleDocument.downloadXml")}</DropdownMenuItem>,
       ...(tax === "pending" || tax === "stopped" ? [checkItem("saleDocument.header.checkSunat")] : []),
+      ...noteItems,
     ],
     button: printButton,
   };

@@ -17,16 +17,22 @@ export type SaleDocumentCardRow = Readonly<{
   totals: TaxTotals; taxAuthority: TaxAuthorityAnswer | null; nextCheckAt: Date | null; rejection: Readonly<{ reason: RejectionReason; providerMessage: string | null; afterIssue: boolean }> | null; buyer: TaxBuyer;
 }>;
 
+/** The nota de venta of an order as the card reads it: its id and number, never its customer, lines or amounts. */
+export type SalesNoteCardRow = Readonly<{ id: SaleDocumentId; series: Series; number: DocumentNumber }>;
+/** What the one card query finds: the order's latest tax document (with its submission) and its sales note. */
+export type OrderDocumentsRead = Readonly<{ taxDocument: SaleDocumentCardRow | null; salesNote: SalesNoteCardRow | null }>;
+
 export type OrderSaleDocumentCard =
   | Readonly<{ kind: "unavailable" }>
-  | Readonly<{ kind: "no_profile" }>
-  | Readonly<{ kind: "none"; blocking: IssueBlock | null }>
-  | Readonly<{ kind: "tax_document"; taxDocument: SaleDocumentCardRow; overdue: boolean }>;
+  /** A tax document exists: nothing more can be issued. The sales note, when there is one, shows after it. */
+  | Readonly<{ kind: "tax_document"; taxDocument: SaleDocumentCardRow; overdue: boolean; salesNote: SalesNoteCardRow | null }>
+  /** No tax document: one can still be issued when the profile is complete, and a sales note when there is none. */
+  | Readonly<{ kind: "open"; profileComplete: boolean; salesNote: SalesNoteCardRow | null; blocking: IssueBlock | null }>;
 
 export type ReadOrderSaleDocumentsDeps = Readonly<{
   countryOf: (country: string) => InvoicingCountryRules | null;
-  /** The latest document of the order, which is its only one for a document Yoyos prints; filters `"companyId"` explicitly. */
-  findLatestSaleDocumentCard: (orderId: OrderId) => Promise<Result<SaleDocumentCardRow | null, PersistenceUnavailable | InvalidStoredData>>;
+  /** One query: the order's latest tax document with its submission, and its sales note; filters `"companyId"` explicitly. */
+  findOrderDocumentsCard: (orderId: OrderId) => Promise<Result<OrderDocumentsRead, PersistenceUnavailable | InvalidStoredData>>;
   findFiscalProfile: (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, PersistenceUnavailable | InvalidStoredData>>;
   /** `overdue` threshold: a document without a verdict this long after it was requested (INVOICING_OVERDUE_AFTER_SECONDS). */
   overdueAfterMs: number;
@@ -44,31 +50,32 @@ export function blockingOf(order: OrderForSaleDocument): IssueBlock | null {
   return order.total.amount <= 0 ? "nothing_to_invoice" : null;
 }
 
-async function cardOf(order: OrderForSaleDocument | null, access: SellerAccess, rules: InvoicingCountryRules, deps: ReadOrderSaleDocumentsDeps, row: SaleDocumentCardRow | null): Promise<Result<OrderSaleDocumentCard, PersistenceUnavailable | InvalidStoredData>> {
-  if (row) return ok({ kind: "tax_document", taxDocument: row, overdue: isOverdue({ status: row.status, nextCheckAt: row.nextCheckAt, document: { requestedAt: row.requestedAt } }, deps.clock(), deps.overdueAfterMs) });
+async function cardOf(order: OrderForSaleDocument | null, access: SellerAccess, rules: InvoicingCountryRules, deps: ReadOrderSaleDocumentsDeps, read: OrderDocumentsRead): Promise<Result<OrderSaleDocumentCard, PersistenceUnavailable | InvalidStoredData>> {
+  const { taxDocument: row, salesNote } = read;
+  if (row) return ok({ kind: "tax_document", taxDocument: row, overdue: isOverdue({ status: row.status, nextCheckAt: row.nextCheckAt, document: { requestedAt: row.requestedAt } }, deps.clock(), deps.overdueAfterMs), salesNote });
   const profile = await deps.findFiscalProfile(access.companyId, rules);
   if (!profile.success) return profile;
-  return ok(profile.data ? { kind: "none", blocking: order ? blockingOf(order) : null } : { kind: "no_profile" });
+  return ok({ kind: "open", profileComplete: profile.data !== null, salesNote, blocking: order ? blockingOf(order) : null });
 }
 
 /** For the order-detail loader, which already has the order from the aggregate it loaded: the order is not read twice. */
 export async function readOrderSaleDocuments(input: Readonly<{ order: OrderForSaleDocument }>, access: SellerAccess, deps: ReadOrderSaleDocumentsDeps): Promise<Result<OrderSaleDocumentCard, PersistenceUnavailable | InvalidStoredData>> {
   const rules = deps.countryOf(access.country);
   if (!rules) return ok({ kind: "unavailable" });
-  const row = await deps.findLatestSaleDocumentCard(input.order.id as unknown as OrderId);
-  if (!row.success) return row;
-  return cardOf(input.order, access, rules, deps, row.data);
+  const read = await deps.findOrderDocumentsCard(input.order.id as unknown as OrderId);
+  if (!read.success) return read;
+  return cardOf(input.order, access, rules, deps, read.data);
 }
 
-/** For the card's refresh. A document that exists is read from its own row alone, and any document blocks issuing; only a card without one reads the order. */
+/** For the card's refresh. A tax document is read from its own row alone, and it blocks issuing; a card without one reads the order too. */
 export async function readSaleDocumentCard(input: Readonly<{ orderId: OrderId }>, access: SellerAccess, deps: ReadSaleDocumentCardDeps): Promise<Result<OrderSaleDocumentCard, ReadSaleDocumentCardError>> {
   const rules = deps.countryOf(access.country);
   if (!rules) return ok({ kind: "unavailable" });
-  const row = await deps.findLatestSaleDocumentCard(input.orderId);
-  if (!row.success) return row;
-  if (row.data) return cardOf(null, access, rules, deps, row.data);
+  const read = await deps.findOrderDocumentsCard(input.orderId);
+  if (!read.success) return read;
+  if (read.data.taxDocument) return cardOf(null, access, rules, deps, read.data);
   const order = await deps.findOrderForSaleDocument(input.orderId);
   if (!order.success) return order;
   if (!order.data) return err({ code: "ORDER_NOT_FOUND", message: "Order not found" });
-  return cardOf(order.data, access, rules, deps, row.data);
+  return cardOf(order.data, access, rules, deps, read.data);
 }
