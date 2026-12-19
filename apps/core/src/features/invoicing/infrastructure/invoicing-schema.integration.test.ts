@@ -59,7 +59,7 @@ const submission = (id: string, orderId: string, overrides: Record<string, unkno
 
 test("the migration creates the invoicing tables with RLS forced and Order.taxSubmissionLock", async () => {
   const tables = await admin.query(`SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c WHERE c.relname IN ('FiscalProfile', 'DocumentSeries', 'SaleDocument', 'TaxSubmissionXml') ORDER BY 1`);
-  expect(tables.rows).toEqual(["SaleDocument", "TaxSubmissionXml", "FiscalProfile", "DocumentSeries"].map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true })));
+  expect(tables.rows).toEqual(["DocumentSeries", "FiscalProfile", "SaleDocument", "TaxSubmissionXml"].map((relname) => ({ relname, relrowsecurity: true, relforcerowsecurity: true })));
   const column = await admin.query(`SELECT data_type, is_nullable FROM information_schema.columns WHERE table_name = 'Order' AND column_name = 'taxSubmissionLock'`);
   expect(column.rows).toEqual([{ data_type: "jsonb", is_nullable: "YES" }]);
 });

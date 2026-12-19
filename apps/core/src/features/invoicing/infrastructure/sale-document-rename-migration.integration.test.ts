@@ -30,7 +30,7 @@ async function seededDatabase() {
   const company = randomUUID();
   await db.query(`INSERT INTO "Company" (id, name, country) VALUES ($1, 'Store', 'PE')`, [company]);
   await db.query(`INSERT INTO "FiscalProfile" ("companyId", "taxId", "legalName", address, "districtCode", "establishmentCode", "updatedAt", "updatedBy")
-    VALUES ($1, '20601234567', 'Kira Store SAC', 'Av. Larco 123', '150122', '0000', now(), $1)`, [company]);
+    VALUES ($1, '20601234567', 'Kira Store SAC', 'Av. Larco 123', '150122', '0000', now(), $2)`, [company, "seller"]);
   await db.query(`INSERT INTO "ReceiptSeries" ("companyId", "receiptKind", series, "nextNumber") VALUES ($1, 'consumer', 'B001', 126), ($1, 'business', 'F001', 38)`, [company]);
   const ids = { issued: randomUUID(), rejected: randomUUID(), unconfirmed: randomUUID() };
   const orders = { issued: randomUUID(), rejected: randomUUID(), unconfirmed: randomUUID(), plain: randomUUID() };

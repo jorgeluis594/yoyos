@@ -61,6 +61,25 @@ ALTER TABLE "DocumentSeries" RENAME CONSTRAINT "ReceiptSeries_receiptKind_check"
 ALTER TABLE "DocumentSeries" RENAME CONSTRAINT "ReceiptSeries_series_check" TO "DocumentSeries_series_check";
 ALTER TABLE "DocumentSeries" RENAME CONSTRAINT "ReceiptSeries_nextNumber_check" TO "DocumentSeries_nextNumber_check";
 
+-- Constraints this file does not name: PostgreSQL 18 stores NOT NULL as named constraints (`ReceiptSeries_companyId_not_null`), which a table rename keeps.
+-- Whatever still carries an old table name gets the new one; the same rename applies to the renamed columns in a name.
+DO $$
+DECLARE
+  entry record;
+  renamed text;
+BEGIN
+  FOR entry IN
+    SELECT c.conname, c.conrelid::regclass::text AS relation FROM pg_constraint c
+    WHERE c.conrelid IN ('public."SaleDocument"'::regclass, 'public."TaxSubmissionXml"'::regclass, 'public."DocumentSeries"'::regclass)
+      AND (c.conname LIKE 'ElectronicReceipt%' OR c.conname LIKE 'ReceiptSeries%')
+  LOOP
+    renamed := replace(replace(replace(replace(replace(entry.conname, 'ElectronicReceiptXml', 'TaxSubmissionXml'), 'ElectronicReceipt', 'SaleDocument'), 'ReceiptSeries', 'DocumentSeries'),
+      '_receiptKind_', '_kind_'), '_receiptId_', '_saleDocumentId_');
+    EXECUTE format('ALTER TABLE %s RENAME CONSTRAINT %I TO %I', entry.relation, entry.conname, renamed);
+  END LOOP;
+END
+$$;
+
 -- Policies (the grants follow the tables)
 ALTER POLICY electronic_receipt_company_isolation ON "SaleDocument" RENAME TO sale_document_company_isolation;
 ALTER POLICY electronic_receipt_xml_company_isolation ON "TaxSubmissionXml" RENAME TO tax_submission_xml_company_isolation;

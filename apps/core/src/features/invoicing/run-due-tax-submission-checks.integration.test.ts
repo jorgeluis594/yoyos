@@ -34,7 +34,7 @@ async function issue(company: Company, orderId: string): Promise<string> {
   const { digest } = await (await post(company, orderId, { intent: "preview", kind: "consumer" }) as Response).json() as { digest: string };
   const saleDocumentId = randomUUID();
   const response = await post(company, orderId, { intent: "issue", saleDocumentId, kind: "consumer", buyer: {}, expectedDigest: digest }) as Response;
-  expect((await response.json() as { submission: { status: string } }).submission.status).toBe("queued");
+  expect((await response.json() as { taxDocument: { status: string } }).taxDocument.status).toBe("queued");
   await settleAsIssued(admin, fake, saleDocumentId);
   return saleDocumentId;
 }
