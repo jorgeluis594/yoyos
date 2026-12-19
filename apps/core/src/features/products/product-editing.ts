@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, withinReadSnapshot, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -86,7 +86,7 @@ export function productSaveDependencies(companyId: string, productId: string, st
   return {
     transaction: (id, work) => productTransaction(id, work, { productId }),
     lockProduct, hasOtherOfferedProduct, findOrderedVariantIds, findSkuOwners, findForeignOptionIds, findImages, applyStructureChange, findCategoriesForAssignment, insertCategories, replaceProductCategories,
-    setVariantStock: (input) => setVariantStock(input, { companyId: companyId as CompanyId }, { writeStock }),
+    setVariantStock: (input, access) => setVariantStock(input, access, { writeStock }),
     reload: (id) => getProduct(id, productGetDependencies),
     newId: randomUUID, clock: () => new Date(), publishProductPhotosAdded,
     observe: {
@@ -102,14 +102,14 @@ export function productSaveDependencies(companyId: string, productId: string, st
 
 /** Product reads and writes of the current tenant. The orders capability reaches products from here, so the features never import each other. */
 export const productEditing = {
-  create: (input: CreateInput) => {
+  create: (input: CreateInput, userId: UserId) => {
     const companyId = getCompanyId();
-    return createProduct(input, { companyId: companyId as CompanyId }, productCreateDependencies(companyId));
+    return createProduct(input, { companyId: companyId as CompanyId, userId }, productCreateDependencies(companyId));
   },
   get: (id: ProductId) => getProduct(id, productGetDependencies),
-  save: (input: SaveProductInput) => {
+  save: (input: SaveProductInput, userId: UserId) => {
     const companyId = getCompanyId();
-    return saveProduct(input, { companyId: companyId as CompanyId }, productSaveDependencies(companyId, input.productId));
+    return saveProduct(input, { companyId: companyId as CompanyId, userId }, productSaveDependencies(companyId, input.productId));
   },
   list: (input: ListInput, options: Readonly<{ includeImages?: boolean }> = {}) =>
     listProducts(input, { repository: productRepository, ...(options.includeImages ? { images: listImages } : {}) }),

@@ -1,4 +1,4 @@
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { Result } from "@shared/result";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ListPage, ListSort, StockFilter } from "@core/src/features/products/application/list";
@@ -10,7 +10,7 @@ export type ProductReadError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; messa
 /** Everything a product write can answer, business rejections first. */
 export type ProductWriteError = ProductBusinessError | ProductReadError;
 /** The tenant the write belongs to, taken from the session. */
-export type ProductAccess = Readonly<{ companyId: CompanyId }>;
+export type ProductAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 export type ProductRepository = Readonly<{
   get(id: ProductId): Promise<Result<Product | null, ProductReadError>>;
   list(criteria: Criteria): Promise<Result<ListPage, ProductReadError>>;

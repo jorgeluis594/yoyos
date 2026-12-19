@@ -46,7 +46,7 @@ export type SaveProductDependencies = AssignCategoriesDependencies & Readonly<{
   /** Bulk writes in the fixed order of the design; translates constraint violations into typed errors. */
   applyStructureChange: (change: ProductStructureChange) => Promise<Result<null, SaveProductError>>;
   /** The one stock write, bound to the company; runs after `applyStructureChange` in the same transaction. */
-  setVariantStock: (input: Parameters<typeof setVariantStock>[0]) => Promise<Result<void, ProductReadError>>;
+  setVariantStock: (input: Parameters<typeof setVariantStock>[0], access: ProductAccess) => Promise<Result<void, ProductReadError>>;
   /** The editing read, inside the same transaction. */
   reload: (id: ProductId) => Promise<Result<Detail | null, DetailError>>;
   newId: () => string;
@@ -119,7 +119,7 @@ function variantPhotoCounts(input: SaveProductInput, change: ProductStructureCha
   };
 }
 
-async function saveInTransaction(input: SaveProductInput, deps: SaveProductDependencies): Promise<Result<Saved, SaveProductError>> {
+async function saveInTransaction(input: SaveProductInput, access: ProductAccess, deps: SaveProductDependencies): Promise<Result<Saved, SaveProductError>> {
   const locked = await deps.lockProduct(input.productId);
   if (!locked.success) return locked;
   const current = locked.data;
@@ -145,7 +145,7 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
   if (changed) {
     const applied = await deps.applyStructureChange(change);
     if (!applied.success) return applied;
-    const stock = await deps.setVariantStock({ counts: change.stockCounts });
+    const stock = await deps.setVariantStock({ counts: change.stockCounts }, access);
     if (!stock.success) return stock;
   }
   let createdCategories = 0;
@@ -182,7 +182,7 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
 }
 
 export async function saveProduct(input: SaveProductInput, access: ProductAccess, deps: SaveProductDependencies): Promise<Result<SavedProduct, SaveProductError>> {
-  const saved = await deps.transaction(access.companyId, () => saveInTransaction(input, deps));
+  const saved = await deps.transaction(access.companyId, () => saveInTransaction(input, access, deps));
   if (!saved.success) {
     deps.observe?.rejected?.({ productId: input.productId, error: saved.error });
     return saved;

@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import { setVariantStock, type StockCount } from "@core/src/features/products/application/set-variant-stock";
 import { lAzul, mAzul, mNegro } from "@core/src/features/products/application/variant-action-fixtures";
 
-const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never };
+const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never, userId: "00000000-0000-4000-8000-0000000000b1" as never };
 
 test("writes the counts in variant order", async () => {
   const written: (readonly StockCount[])[] = [];

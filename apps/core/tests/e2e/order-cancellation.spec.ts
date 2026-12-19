@@ -7,12 +7,13 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createEventBusRuntime } from "@core/src/composition/event-bus";
 import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/event-handlers";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 async function fixture(page: Page) {
   const email = `cancellation-${crypto.randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Cancellation", country: "PE" });
   const variantId = await withTenantIsolation(companyId, async () => {
-    const product = await productEditing.create({ name: "Cancellation product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 20 }] });
+    const product = await productEditing.create({ name: "Cancellation product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 20 }] }, await signedUpSeller());
     if (!product.success) throw new Error("Product setup failed");
     return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
   });

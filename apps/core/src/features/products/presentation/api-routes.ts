@@ -1,5 +1,5 @@
 import express from "express";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { Result } from "@shared/result";
 import { catalogSearchReadinessResponseSchema } from "@shared/contracts/catalog-search-readiness";
 import { createProductRequestSchema, productListQuerySchema, saveProductRequestSchema } from "@shared/contracts/products";
@@ -83,7 +83,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     const parsed = createProductRequestSchema.safeParse(request.body);
     if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid product input", zodIssues(parsed.error));
     try {
-      const result = await productEditing.create(toCreateInput(parsed.data));
+      const result = await productEditing.create(toCreateInput(parsed.data), response.locals.auth.user.id as UserId);
       if (!result.success) return sendOperationError(response, result.error);
       return response.status(201).json(toProductIdResponse(result.data));
     } catch (error) {
@@ -98,7 +98,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     const parsed = saveProductRequestSchema.safeParse(request.body);
     if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid product input", zodIssues(parsed.error));
     try {
-      const result = await productEditing.save(toSaveInput(id, parsed.data));
+      const result = await productEditing.save(toSaveInput(id, parsed.data), response.locals.auth.user.id as UserId);
       if (!result.success) return sendOperationError(response, result.error);
       const catalogEmptied = await resolveCatalogEmptied(result.data, { companyId: getCompanyId() as CompanyId }, describeStorefront);
       return response.json(toSaveProductResponse(result.data.detail, catalogEmptied));
