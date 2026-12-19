@@ -1187,6 +1187,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+  findTagVocabulary: () => products.findTagVocabulary(),
   catalogSearchReadiness: () => products.catalogSearchReadiness(),
   get stages() { return createReaderStagePorts(); },
   readChatMessage,

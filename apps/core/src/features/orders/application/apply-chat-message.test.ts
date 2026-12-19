@@ -759,7 +759,7 @@ describe("applyChatMessage: persistence", () => {
 describe("applyChatMessage: founder decision 5", () => {
   const intentJson = { outcome: "requests", noIntentReason: null, language: "es", addresses: [], requests: [{ kind: "add", quote: { message: "current", text: "el polo M" } }] };
   const extractionJson = { requests: [{ request: "R1", target: { kind: "named", ref: null, named: { message: "current", text: "el polo" }, basis: null },
-    values: [{ attribute: null, value: { message: "current", text: "M" } }], quantity: null, price: null, changeVerb: null }] };
+    values: [{ attribute: null, value: { message: "current", text: "M" } }], quantity: null, price: null, changeVerb: null, tags: [] }] };
   const resolutionJson = { results: [{ request: "R1", kind: "chosen", products: ["P1"], values: [{ attribute: "Talla", value: "M", quote: "M" }] }] };
 
   test("configuring the extraction stage with the fake model leaves intent and resolution on their configured models and yields the same decisions", async () => {

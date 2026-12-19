@@ -8,7 +8,11 @@ import { storedStageOutputSchema, type StoredStageOutput } from "@core/src/featu
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 /** References and catalog data (refs, product ids and names, candidate ids), never prompt text. */
-export type StageInputSummary = Readonly<{ refs: readonly string[]; productIds: readonly ProductId[]; productNames: readonly string[]; candidateIds: readonly ProductId[] }>;
+/** Why a text candidate came: its name score (null when it entered by tags only) and the mention tags it matched. Tag ids, never labels or buyer words. */
+export type TraceCandidateReason = Readonly<{ productId: ProductId; nameScore: number | null; tagIds: readonly string[] }>;
+/** `candidateReasons` is filled on the resolution stage record only; empty on the other stages and for candidates that came from the photo, the items or the pendings. */
+export type StageInputSummary = Readonly<{ refs: readonly string[]; productIds: readonly ProductId[]; productNames: readonly string[]; candidateIds: readonly ProductId[];
+  candidateReasons?: readonly TraceCandidateReason[] }>;
 export type TracePhoto = Readonly<{ method: "qr" | "visual" | "none"; result: "matched" | "several" | "not_found" | "not_product" | "failed"; productId: ProductId | null;
   confidence: number | null; usage: ModelUsage | null; costUsd: number | null; durationMs: number }>;
 /** `output` is the masked stored form of the stage answer, never the raw reading. */
@@ -58,7 +62,9 @@ export const tracePhotoSchema: z.ZodType<TracePhoto> = z.strictObject({
 
 export const traceStagesSchema: z.ZodType<readonly TraceStage[]> = z.array(z.strictObject({
   call: stageCall,
-  input: z.strictObject({ refs: z.array(z.string()), productIds: z.array(productId), productNames: z.array(z.string()), candidateIds: z.array(productId) }),
+  input: z.strictObject({ refs: z.array(z.string()), productIds: z.array(productId), productNames: z.array(z.string()), candidateIds: z.array(productId),
+    /** Traces stored before the tags existed have none. */
+    candidateReasons: z.array(z.strictObject({ productId, nameScore: z.number().nullable(), tagIds: z.array(z.string()) })).default([]) }),
   output: storedStageOutputSchema.nullable(),
   errorCode: z.string().min(1).nullable(),
 }));
