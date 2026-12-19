@@ -112,13 +112,14 @@ test("PATCH items of an order with an issued sale document saves, and the sale d
   const seller = await openOrder();
   const loaded = await seller.aggregate();
   const saleDocumentId = randomUUID();
-  const receipt = { id: saleDocumentId, orderId: seller.orderId, kind: "consumer", series: "B001", number: 124, status: "issued", requestedAt: new Date(), issuedAt: new Date(),
+  const receipt = { id: saleDocumentId, orderId: seller.orderId, kind: "consumer", series: "B001", number: 124, requestedAt: new Date(),
     taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" };
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.saleDocument.create({ data: receipt });
+    await prisma.taxSubmission.create({ data: { saleDocumentId, status: "issued", issuedAt: new Date() } });
     await prisma.order.update({ where: { id: seller.orderId }, data: { taxSubmissionLock: { saleDocumentId, status: "issued" } } });
   });
-  const readReceipt = () => withTenantIsolation(seller.companyId, async () => prisma.saleDocument.findUniqueOrThrow({ where: { id: saleDocumentId } }));
+  const readReceipt = () => withTenantIsolation(seller.companyId, async () => prisma.saleDocument.findUniqueOrThrow({ where: { id: saleDocumentId }, include: { taxSubmission: true } }));
   const before = await readReceipt();
   const saved = await call(`/api/orders/${seller.orderId}/items`, seller.cookie, { version: 1, base: loaded.revisions.items, lines: [{ variantId: seller.poloId, quantity: 2 }, { variantId: seller.gorraId, quantity: 1 }] }, "PATCH");
   expect(saved.status).toBe(200);

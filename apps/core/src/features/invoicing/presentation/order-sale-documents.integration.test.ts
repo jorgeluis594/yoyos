@@ -33,7 +33,7 @@ async function issue(company: Company, orderId: string, overrides: Record<string
   const response = await post(company, orderId, { intent: "issue", saleDocumentId, kind: "consumer", buyer: {}, expectedDigest: digest, ...overrides }) as Response;
   return { saleDocumentId, response, body: await response.json() as Body };
 }
-const row = async (saleDocumentId: string) => (await admin.query(`SELECT d.id, d."orderId", d.kind, d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d."pdfSource", s.* FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."saleDocumentId" = d.id WHERE d.id = $1`, [saleDocumentId])).rows[0];
+const row = async (saleDocumentId: string) => (await admin.query(`SELECT d.id, d."orderId", d.document, d.kind, d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d."pdfSource", s.* FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."saleDocumentId" = d.id WHERE d.id = $1`, [saleDocumentId])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "taxSubmissionLock", total FROM "Order" WHERE id = $1`, [orderId])).rows[0];
 const nextNumber = async (company: Company, type = "consumer") => Number((await admin.query(`SELECT "nextNumber" FROM "DocumentSeries" WHERE "companyId" = $1 AND "kind" = $2`, [company.id, type])).rows[0].nextNumber);
 
