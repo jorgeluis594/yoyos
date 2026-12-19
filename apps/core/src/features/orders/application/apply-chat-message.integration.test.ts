@@ -1033,3 +1033,23 @@ test("a new line whose variant vanished before the lock is retryable and writes 
     expect(await inTenant(f, () => prisma.chatMessageOutcome.count())).toBe(0);
   } finally { await f.cleanup(); }
 });
+
+test("completing a screenshot doubt pending by a later message records the resolved product on its case", async () => {
+  const f = await fixture();
+  try {
+    const catalog = await seedCatalog(f);
+    setNow("2026-10-01T10:00:00Z");
+    const photoId = await message(f, { codes: [] });
+    const reading = { location: { kind: "located", box: { x: 0, y: 0, width: 1, height: 1 }, tags: [] }, candidates: [], choice: { kind: "between", productIds: [catalog.polo.productId, catalog.gorra.productId] }, calls: [], durationMs: 20 } as never;
+    const doubt = await apply(f, photoId, { identifyProductsInImage: async () => ok({ kind: "between", productIds: [catalog.polo.productId as ProductId, catalog.gorra.productId as ProductId], reading }) });
+    expect(doubt.success && doubt.data.kind === "applied" && doubt.data.photoCase?.pendingId).toBeTruthy();
+    const before = await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }));
+    expect(before).toMatchObject({ decision: "between", resolvedProductId: null, pendingId: expect.any(String) });
+    setNow("2026-10-01T10:05:00Z");
+    const answer = await say(f, "el polo negro M", () => ({ intent: requests("complete_pending", "el polo negro M"),
+      extraction: [{ request: "R1" as RequestRef, kind: "complete_pending", target: { kind: "pending", ref: "Q1" as never, named: quote("el polo") }, values: valuesOf({ Talla: "M", Color: "negro" }), quantity: null, price: null, changeVerb: null }],
+      resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: catalog.polo.productId as ProductId, values: [] }] }), mentionsOf(catalog.polo.productId));
+    expect(outcomeKindsOf(answer)).toContain("pending_completed");
+    expect(await inTenant(f, () => prisma.screenshotCase.findFirstOrThrow({ where: { messageId: photoId } }))).toMatchObject({ resolvedProductId: catalog.polo.productId });
+  } finally { await f.cleanup(); }
+});

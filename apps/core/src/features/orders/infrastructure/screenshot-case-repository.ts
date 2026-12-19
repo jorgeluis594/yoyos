@@ -133,13 +133,15 @@ export async function deleteExpiredScreenshotCases(companyId: CompanyId, cutoff:
   }
 }
 
+/** A `numeric` column arrives as a Decimal object; its text is the exact value. */
+const decimal = z.custom<{ toString(): string }>((value) => typeof value === "string" || typeof value === "number" || (typeof value === "object" && value !== null)).transform((value) => Number(value.toString()));
 const countedRowSchema = z.object({
   decision: z.enum(["chosen", "between", "none", "several", "not_product"]),
   verdict: z.enum(["kept", "quantity_changed", "removed", "undone", "not_reviewed"]).nullable(),
   resolved: z.boolean(),
-  below_threshold_band: z.union([z.string(), z.number()]).nullable(),
+  below_threshold_band: decimal.nullable(),
   cases: z.bigint(),
-  cost_usd: z.union([z.string(), z.number()]).nullable(),
+  cost_usd: decimal.nullable(),
   duration_ms: z.bigint().nullable(),
 });
 
@@ -155,7 +157,7 @@ export async function countScreenshotCases(since: Date, until: Date, company: st
         FROM public.screenshot_case_counts(${since}::timestamptz, ${until}::timestamptz, ${company}::uuid)`;
     }, { timeout: statementTimeoutMs + 5000, maxWait: 5000 });
     return ok(z.array(countedRowSchema).parse(rows).map((row) => ({ decision: row.decision as ScreenshotCaseDecision, verdict: row.verdict, resolved: row.resolved,
-      band: row.below_threshold_band === null ? null : Number(row.below_threshold_band), cases: Number(row.cases), costUsdSum: row.cost_usd === null ? null : Number(row.cost_usd),
+      band: row.below_threshold_band, cases: Number(row.cases), costUsdSum: row.cost_usd,
       durationMsSum: Number(row.duration_ms ?? 0) })));
   } catch (cause) {
     if (isStatementTimeout(cause)) return err({ code: "REPORT_TIMEOUT", message: "The screenshot case report took too long" });
