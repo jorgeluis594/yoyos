@@ -33,7 +33,7 @@ async function issue(company: Company, orderId: string, overrides: Record<string
   const response = await post(company, orderId, { intent: "issue", saleDocumentId, kind: "consumer", buyer: {}, expectedDigest: digest, ...overrides }) as Response;
   return { saleDocumentId, response, body: await response.json() as Body };
 }
-const row = async (saleDocumentId: string) => (await admin.query(`SELECT * FROM "SaleDocument" WHERE id = $1`, [saleDocumentId])).rows[0];
+const row = async (saleDocumentId: string) => (await admin.query(`SELECT d.id, d."orderId", d.document, d.kind, d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d."pdfSource", s.* FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."saleDocumentId" = d.id WHERE d.id = $1`, [saleDocumentId])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "taxSubmissionLock", total FROM "Order" WHERE id = $1`, [orderId])).rows[0];
 const nextNumber = async (company: Company, type = "consumer") => Number((await admin.query(`SELECT "nextNumber" FROM "DocumentSeries" WHERE "companyId" = $1 AND "kind" = $2`, [company.id, type])).rows[0].nextNumber);
 
@@ -191,7 +191,7 @@ test("a second issue of an order that has a document answers 409 ORDER_HAS_TAX_D
   expect([again.response.status, again.body.error.code]).toEqual([409, "ORDER_HAS_TAX_DOCUMENT"]);
   expect((await post(company, orderId, { intent: "preview", kind: "consumer" }) as Response).status).toBe(409);
   expect(await nextNumber(company)).toBe(125);
-  await admin.query(`UPDATE "SaleDocument" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE id = $1`, [first.saleDocumentId]);
+  await admin.query(`UPDATE "TaxSubmission" SET status = 'rejected', "rejectedAt" = now(), "rejectionReason" = 'provider_rejected', "nextCheckAt" = NULL WHERE "saleDocumentId" = $1`, [first.saleDocumentId]);
   await admin.query(`UPDATE "Order" SET "taxSubmissionLock" = NULL WHERE id = $1`, [orderId]);
   const rejected = await issue(company, orderId, { expectedDigest: "x" });
   expect([rejected.response.status, rejected.body.error.code]).toEqual([409, "ORDER_HAS_TAX_DOCUMENT"]);
@@ -310,7 +310,8 @@ test("the card read of an existing document loads neither the document nor the o
   const { saleDocumentId } = await issue(company, orderId);
   await settleAsIssued(admin, fake, saleDocumentId);
   // Break everything the cheap read must not touch: it still answers, so it never read (or validated) them.
-  await admin.query(`UPDATE "SaleDocument" SET provider = '{"broken":true}'::jsonb, document = jsonb_build_object('buyer', document->'buyer') WHERE id = $1`, [saleDocumentId]);
+  await admin.query(`UPDATE "TaxSubmission" SET provider = '{"broken":true}'::jsonb WHERE "saleDocumentId" = $1`, [saleDocumentId]);
+  await admin.query(`UPDATE "SaleDocument" SET document = jsonb_build_object('buyer', document->'buyer') WHERE id = $1`, [saleDocumentId]);
   await admin.query(`UPDATE "Order" SET delivery = '{"broken":true}'::jsonb WHERE id = $1`, [orderId]);
   const card = await (await readCard(company, orderId) as Response).json();
   expect(card).toMatchObject({ kind: "tax_document", taxDocument: { status: "issued", series: "B001", buyer: { kind: "anonymous" } } });

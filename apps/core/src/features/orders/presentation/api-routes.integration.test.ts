@@ -122,7 +122,7 @@ async function fixture(country: "PE" | "CL") {
   const result = { companyId, userId, cookie, productId, variantId, contactId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.taxSubmissionXml.deleteMany();
-      await prisma.saleDocument.deleteMany();
+      await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany();
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
@@ -870,8 +870,11 @@ test("the aggregate carries taxSubmissionLock while the sale document is live an
   const setLock = (taxSubmissionLock: Prisma.InputJsonValue | typeof Prisma.DbNull) =>
     withTenantIsolation(seller.companyId, async () => await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock } }));
   expect(await (await read()).json()).toMatchObject({ taxSubmissionLock: null, billing: null });
-  await withTenantIsolation(seller.companyId, async () => await prisma.saleDocument.create({ data: { id: saleDocumentId, orderId, kind: "consumer",
-    series: "B001", number: 1, status: "issued", requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } }));
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.saleDocument.create({ data: { id: saleDocumentId, orderId, kind: "consumer",
+      series: "B001", number: 1, requestedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } });
+    await prisma.taxSubmission.create({ data: { saleDocumentId, status: "issued", issuedAt: new Date() } });
+  });
   await setLock({ saleDocumentId, status: "issued" });
   const issued = orderAggregateSchema.parse(await (await read()).json());
   expect(issued.taxSubmissionLock).toEqual({ status: "issued" });
@@ -881,7 +884,7 @@ test("the aggregate carries taxSubmissionLock while the sale document is live an
     await setLock(invalid);
     expect((await read()).status).toBe(422);
   }
-  await withTenantIsolation(seller.companyId, async () => await prisma.saleDocument.update({ where: { id: saleDocumentId },
+  await withTenantIsolation(seller.companyId, async () => await prisma.taxSubmission.update({ where: { saleDocumentId },
     data: { status: "rejected", rejectedAt: new Date(), rejectionReason: "provider_rejected", nextCheckAt: null } }));
   await setLock(Prisma.DbNull);
   expect(await (await read()).json()).toMatchObject({ taxSubmissionLock: null, billing: null });
@@ -1657,8 +1660,9 @@ test("PUT delivery on an order with a live sale document replaces the delivery, 
   const issue = async (orderId: string) => {
     const saleDocumentId = randomUUID();
     await withTenantIsolation(seller.companyId, async () => {
-      await prisma.saleDocument.create({ data: { id: saleDocumentId, orderId, kind: "consumer", series: "B001", number: Math.floor(Math.random() * 1e6) + 1, status: "issued",
-        requestedAt: new Date(), issuedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } });
+      await prisma.saleDocument.create({ data: { id: saleDocumentId, orderId, kind: "consumer", series: "B001", number: Math.floor(Math.random() * 1e6) + 1,
+        requestedAt: new Date(), taxableAmount: 8.47, taxAmount: 1.53, totalAmount: 10, currency: "PEN", document: {}, pdfSource: "provider" } });
+      await prisma.taxSubmission.create({ data: { saleDocumentId, status: "issued", issuedAt: new Date() } });
       await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock: { saleDocumentId, status: "issued" } } });
     });
     return saleDocumentId;
@@ -1683,7 +1687,7 @@ test("PUT delivery on an order with a live sale document replaces the delivery, 
   expect(replaced.status).toBe(200);
   expect(orderAggregateSchema.parse(await replaced.json())).toMatchObject({ delivery: { recipient: { name: "Rosa" } }, taxSubmissionLock: { status: "issued" } });
   for (const id of [bareReceipt, saleDocumentId]) {
-    const row = await withTenantIsolation(seller.companyId, async () => prisma.saleDocument.findUniqueOrThrow({ where: { id } }));
+    const row = await withTenantIsolation(seller.companyId, async () => prisma.taxSubmission.findUniqueOrThrow({ where: { saleDocumentId: id } }));
     expect(row.status).toBe("issued");
   }
 

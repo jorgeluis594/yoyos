@@ -38,7 +38,7 @@ async function issue(company: Company, orderId: string): Promise<string> {
   await settleAsIssued(admin, fake, saleDocumentId);
   return saleDocumentId;
 }
-const row = async (id: string) => (await admin.query(`SELECT * FROM "SaleDocument" WHERE id = $1`, [id])).rows[0];
+const row = async (id: string) => (await admin.query(`SELECT d.id, d."orderId", d.kind, d.series, d.number, d."requestedAt", d."taxableAmount", d."taxAmount", d."totalAmount", d."pdfSource", s.* FROM "SaleDocument" d LEFT JOIN "TaxSubmission" s ON s."saleDocumentId" = d.id WHERE d.id = $1`, [id])).rows[0];
 const orderLock = async (orderId: string) => (await admin.query(`SELECT "taxSubmissionLock" FROM "Order" WHERE id = $1`, [orderId])).rows[0].taxSubmissionLock;
 const consultas = () => fake.requests.filter((request) => request.path === "/api/v2/consulta");
 const keyOf = (request: { body: unknown }) => { const { serie, numero } = request.body as { serie: string; numero: number }; return `${serie}-${numero}`; };
@@ -46,8 +46,9 @@ const keyOf = (request: { body: unknown }) => { const { serie, numero } = reques
 /** Puts an issued submission back in the state a crash after the provider's answer leaves: `unconfirmed` and due, with no provider record and no XML. */
 async function makeUnconfirmed(id: string, orderId: string) {
   await admin.query(`DELETE FROM "TaxSubmissionXml" WHERE "saleDocumentId" = $1`, [id]);
-  await admin.query(`UPDATE "SaleDocument" SET status = 'unconfirmed', "issuedAt" = NULL, provider = NULL, "taxAuthorityStatus" = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
-    "unconfirmedAt" = now() - interval '10 minutes', "requestedAt" = now() - interval '20 minutes', "lastSentAt" = now() - interval '20 minutes', "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET status = 'unconfirmed', "issuedAt" = NULL, provider = NULL, "taxAuthorityStatus" = NULL, "taxAuthorityCode" = NULL, "taxAuthorityDescription" = NULL, "xmlStoredAt" = NULL, "amountsCheck" = NULL,
+    "unconfirmedAt" = now() - interval '10 minutes', "lastSentAt" = now() - interval '20 minutes', "nextCheckAt" = now() - interval '1 second' WHERE "saleDocumentId" = $1`, [id]);
+  await admin.query(`UPDATE "SaleDocument" SET "requestedAt" = now() - interval '20 minutes' WHERE id = $1`, [id]);
   await admin.query(`UPDATE "Order" SET "taxSubmissionLock" = $2 WHERE id = $1`, [orderId, { saleDocumentId: id, status: "in_doubt" }]);
 }
 
@@ -74,9 +75,9 @@ test("a queued submission whose old job was retired is re-published by the check
   const saleDocumentId = randomUUID();
   expect((await post(company, orderId, { intent: "issue", saleDocumentId, kind: "consumer", buyer: {}, expectedDigest: digest }) as Response).status).toBe(200);
   // The deploy deleted the old queue with the job that would have sent it: the row is queued and due, and only the run can publish its event again.
-  await admin.query(`UPDATE "SaleDocument" SET "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [saleDocumentId]);
+  await admin.query(`UPDATE "TaxSubmission" SET "nextCheckAt" = now() - interval '1 second' WHERE "saleDocumentId" = $1`, [saleDocumentId]);
   const published: Array<{ id: string; status: string }> = [];
-  const output = await run({ republishClaimed: async (_companyId, submission) => { published.push({ id: submission.id, status: submission.status }); return { success: true as const, data: null }; } });
+  const output = await run({ republishClaimed: async (_companyId, submission) => { published.push({ id: submission.saleDocumentId, status: submission.status }); return { success: true as const, data: null }; } });
   expect(published).toEqual([{ id: saleDocumentId, status: "queued" }]);
   expect(output).toMatchObject({ budgetExhausted: false });
   expect(consultas()).toHaveLength(0);
@@ -102,7 +103,7 @@ test("the scheduled check stores the XML of an issued submission whose first fet
   fake.script.xml = "missing";
   const id = await issue(company, orderId);
   expect((await row(id)).xmlStoredAt).toBeNull();
-  await admin.query(`UPDATE "SaleDocument" SET "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET "nextCheckAt" = now() - interval '1 second' WHERE "saleDocumentId" = $1`, [id]);
   fake.script.xml = "ok";
   await run();
   const stored = await row(id);
@@ -117,7 +118,7 @@ test("a submission whose XML copy exists without xmlStoredAt is fetched once per
   fake.script.xml = "missing";
   const id = await issue(company, orderId);
   await admin.query(`INSERT INTO "TaxSubmissionXml" ("companyId", "saleDocumentId", content, sha256, "byteSize", "fetchedAt") VALUES ($1, $2, '<Invoice/>', $3, 10, now())`, [company.id, id, "a".repeat(64)]);
-  await admin.query(`UPDATE "SaleDocument" SET "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET "nextCheckAt" = now() - interval '1 second' WHERE "saleDocumentId" = $1`, [id]);
   fake.script.xml = "ok";
   fake.requests.length = 0;
   const output = await run();
@@ -135,7 +136,7 @@ test("an issued factura that the tax authority rejects in a later check releases
   const company = await newCompany();
   const orderId = await newOrder(company);
   const id = await issue(company, orderId);
-  await admin.query(`UPDATE "SaleDocument" SET "nextCheckAt" = now() - interval '1 second' WHERE id = $1`, [id]);
+  await admin.query(`UPDATE "TaxSubmission" SET "nextCheckAt" = now() - interval '1 second' WHERE "saleDocumentId" = $1`, [id]);
   fake.script.consulta = () => ({ kind: "success", tipoEstado: "09", descripcionEstado: "RECHAZADO" });
   await run();
   expect(await row(id)).toMatchObject({ status: "rejected", rejectionReason: "tax_authority_rejected", nextCheckAt: null });

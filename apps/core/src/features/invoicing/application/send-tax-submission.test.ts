@@ -15,7 +15,7 @@ const minute = 60_000;
 const hour = 60 * minute;
 const totals = { taxable: money(75.42), tax: money(13.58), total: money(89) };
 const newQueued = (overrides: Partial<QueuedTaxSubmission> = {}): QueuedTaxSubmission => ({
-  ...(startTaxSubmission({ id: "00000000-0000-4000-8000-000000000001" as SaleDocumentId, companyId: "company-1" as never, orderId: "order-1" as OrderId, kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber, totals }, t0).submission as QueuedTaxSubmission),
+  ...(startTaxSubmission({ companyId: "company-1" as never, document: { id: "00000000-0000-4000-8000-000000000001" as SaleDocumentId, orderId: "order-1" as OrderId, kind: "consumer", series: "B001" as Series, number: 124 as DocumentNumber, totals } }, t0).submission as QueuedTaxSubmission),
   ...overrides,
 });
 
@@ -24,7 +24,7 @@ type Setup = Readonly<{ submission?: QueuedTaxSubmission; now?: Date; outcome?: 
 function createWorld(setup: Setup = {}) {
   const submission = setup.submission ?? newQueued();
   const clock = { now: setup.now ?? new Date(t0.getTime() + 20_000) };
-  const state = { submission: (setup.stored === "unconfirmed" ? { ...submission, status: "unconfirmed", unconfirmedAt: t0 } : submission) as TaxSubmission, lock: { saleDocumentId: submission.id, status: "in_doubt" } as TaxSubmissionLock | null,
+  const state = { submission: (setup.stored === "unconfirmed" ? { ...submission, status: "unconfirmed", unconfirmedAt: t0 } : submission) as TaxSubmission, lock: { saleDocumentId: submission.saleDocumentId, status: "in_doubt" } as TaxSubmissionLock | null,
     claimed: true, nextCheckAt: submission.nextCheckAt as Date | null };
   const calls: string[] = [];
   const logs: Array<{ level: string; event: unknown; fields: Record<string, unknown> }> = [];
@@ -83,7 +83,7 @@ describe("sendTaxSubmission", () => {
   test("sets the order lock to issued and stores the XML after a success", async () => {
     const world = createWorld();
     expect(await run(world)).toMatchObject({ success: true, data: { kind: "resolved", submission: { status: "issued", xmlStoredAt: world.clock.now } } });
-    expect(world.state.lock).toEqual({ saleDocumentId: world.submission.id, status: "issued" });
+    expect(world.state.lock).toEqual({ saleDocumentId: world.submission.saleDocumentId, status: "issued" });
     expect(world.calls).toEqual(["mark", "send:unconfirmed", "tx", "lockOrder", "save:issued", "setLock:issued", "xml", "release"]);
     expect(world.state.claimed).toBe(false);
     expect(world.logs).toContainEqual(expect.objectContaining({ level: "info", event: "tax_submission_issued", fields: expect.objectContaining({ ...identity, trigger: "created", result: "issued" }) }));
@@ -103,7 +103,7 @@ describe("sendTaxSubmission", () => {
     const resend = createWorld({ outcome: duplicate, submission: newQueued({ lastSentAt: t0 }) });
     await run(resend);
     expect(resend.state.submission).toMatchObject({ status: "unconfirmed", lastSentAt: resend.clock.now });
-    expect(resend.state.lock).toEqual({ saleDocumentId: resend.submission.id, status: "in_doubt" });
+    expect(resend.state.lock).toEqual({ saleDocumentId: resend.submission.saleDocumentId, status: "in_doubt" });
     expect(resend.calls).not.toContain("lockOrder");
     expect(resend.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "tax_submission_unconfirmed", fields: expect.objectContaining({ stage: "duplicate_on_resend", result: "unconfirmed" }) }));
   });
@@ -122,13 +122,13 @@ describe("sendTaxSubmission", () => {
     world.script.outcome = issuedOutcome;
     world.clock.now = new Date(world.clock.now.getTime() + 5 * minute);
     await sendTaxSubmission({ companyId: "company-1", submission: world.state.submission as QueuedTaxSubmission, trigger: "scheduled" }, new AbortController().signal, world.deps);
-    expect(world.state.submission).toMatchObject({ status: "issued", series: "B001", number: 124 });
+    expect(world.state.submission).toMatchObject({ status: "issued", document: { series: "B001", number: 124 } });
   });
   test("a send without verdict leaves the document unconfirmed and due at the delivery cadence", async () => {
     const world = createWorld({ outcome: { outcome: "unknown", stage: "deadline", providerStatusCode: null } });
     await run(world);
     expect(world.state.submission).toMatchObject({ status: "unconfirmed", lastSentAt: world.clock.now, nextCheckAt: new Date(world.clock.now.getTime() + 5 * minute) });
-    expect(world.state.lock).toEqual({ saleDocumentId: world.submission.id, status: "in_doubt" });
+    expect(world.state.lock).toEqual({ saleDocumentId: world.submission.saleDocumentId, status: "in_doubt" });
     expect(world.logs).toContainEqual(expect.objectContaining({ level: "warn", event: "tax_submission_unconfirmed", fields: expect.objectContaining({ stage: "deadline" }) }));
   });
   test("sends nothing when marking the send fails or the submission is no longer queued", async () => {

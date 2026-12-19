@@ -85,9 +85,9 @@ const runDeps: RunDueTaxSubmissionChecksDependencies | null = checkDeps && sendD
   checkClaimed: (companyId, submission, signal) => withTenantIsolation(companyId, () => checkTaxSubmission({ trigger: "scheduled", companyId, submission }, signal, checkDeps)),
   republishClaimed: (companyId, submission) => withTenantIsolation(companyId, async () => {
     // The due time moves on first (and the claim is released) so the handler can claim the row and the next run leaves it alone while its job runs.
-    const deferred = await deferCheck(submission.id, nextCheckAt(submission, clock(), taxSubmissionCadence));
+    const deferred = await deferCheck(submission.saleDocumentId, nextCheckAt(submission, clock(), taxSubmissionCadence));
     if (!deferred.success) return deferred;
-    const published = await applicationEventBus().publishEvent("tax_submission_queued", { companyId, saleDocumentId: submission.id });
+    const published = await applicationEventBus().publishEvent("tax_submission_queued", { companyId, saleDocumentId: submission.saleDocumentId });
     return published.success ? ok(null) : published;
   }),
   passSequence: () => passes++,

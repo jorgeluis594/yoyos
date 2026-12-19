@@ -88,7 +88,7 @@ export function createWorld(setup: Readonly<{ order?: OrderForSaleDocument; prof
       return result as Result<never, IssueSaleDocumentError>;
     },
     findOrderForSaleDocument: async () => { calls.push("findOrder"); script.afterOrderLock?.(); return ok(state.order); },
-    findOrderTaxDocumentId: async (orderId) => ok([...state.submissions.values()].find(({ submission }) => submission.orderId === orderId)?.submission.id ?? null),
+    findOrderTaxDocumentId: async (orderId) => ok([...state.submissions.values()].find(({ submission }) => submission.document.orderId === orderId)?.submission.saleDocumentId ?? null),
     setTaxSubmissionLock: async (_id, lock) => { calls.push(`setLock:${lock?.status ?? "null"}`); state.order = { ...state.order, taxSubmissionLock: lock }; return ok(null); },
     findFiscalProfile: async () => { calls.push("findProfile"); return ok(state.profile); },
     findTaxSubmission: async (id) => ok(state.submissions.get(id) ?? null),
@@ -98,7 +98,7 @@ export function createWorld(setup: Readonly<{ order?: OrderForSaleDocument; prof
     },
     insertQueuedTaxSubmission: async (submission, document) => {
       if (script.insertFailure) return err({ code: script.insertFailure, message: script.insertFailure });
-      state.submissions.set(submission.id, { submission, document }); return ok(null);
+      state.submissions.set(submission.saleDocumentId, { submission, document }); return ok(null);
     },
     publishTaxSubmissionQueued: async (payload) => {
       calls.push("publish");

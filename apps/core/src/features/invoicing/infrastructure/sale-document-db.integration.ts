@@ -62,7 +62,7 @@ export async function newOrder(company: Company, options: Readonly<{ total?: num
 export async function cleanupCompanies(): Promise<void> {
   for (const company of companies.splice(0)) {
     await withTenantIsolation(company.id, async () => {
-      await prisma.taxSubmissionXml.deleteMany(); await prisma.saleDocument.deleteMany();
+      await prisma.taxSubmissionXml.deleteMany(); await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany();
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
       await deleteSeededProducts();
       await prisma.documentSeries.deleteMany(); await prisma.fiscalProfile.deleteMany();

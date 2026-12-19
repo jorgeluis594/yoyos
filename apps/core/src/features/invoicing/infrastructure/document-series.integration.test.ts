@@ -18,8 +18,8 @@ const readSeries = (company: Company) => asSeller(company, () => invoicing.getSa
 /** A sales note already issued with the series and number, stored the way the issue will (T4): enough for the series rules. */
 async function seedSalesNote(company: Company, series: string, number: number) {
   const orderId = await newOrder(company);
-  await admin.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", kind, series, number, status, "requestedAt", "totalAmount", currency, document, "pdfSource")
-    VALUES ($1, $2, $3, 'sales_note', $4, $5, 'queued', now(), 89, 'PEN', '{}', 'own')`, [randomUUID(), company.id, orderId, series, number]);
+  await admin.query(`INSERT INTO "SaleDocument" (id, "companyId", "orderId", kind, series, number, "requestedAt", "totalAmount", currency, document, "pdfSource")
+    VALUES ($1, $2, $3, 'sales_note', $4, $5, now(), 89, 'PEN', '{}', 'own')`, [randomUUID(), company.id, orderId, series, number]);
 }
 
 test("a company that never saved reads the default sales note series NV01 with next number 1", async () => {

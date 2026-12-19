@@ -70,7 +70,7 @@ export async function issueSaleDocument(input: IssueSaleDocumentInput, access: S
   }
   const { submission, document } = recorded.data;
   deps.log.info({ event: "sale_document_issued", companyId: access.companyId, orderId: input.orderId, saleDocumentId: input.saleDocumentId, kind: input.kind,
-    series: submission.series, number: submission.number, durationMs: deps.clock().getTime() - started.getTime() }, "sale_document_issued");
+    series: submission.document.series, number: submission.document.number, durationMs: deps.clock().getTime() - started.getTime() }, "sale_document_issued");
   const published = await deps.publishTaxSubmissionQueued({ companyId: access.companyId, saleDocumentId: input.saleDocumentId });
   if (!published.success) {
     deps.log.warn({ event: "tax_submission_delivery_not_published", companyId: access.companyId, saleDocumentId: input.saleDocumentId, errorCode: published.error.code }, "tax_submission_delivery_not_published");
@@ -83,7 +83,7 @@ async function findReplay(input: IssueSaleDocumentInput, deps: IssueSaleDocument
   const found = await deps.findTaxSubmission(input.saleDocumentId);
   if (!found.success) return found;
   if (!found.data) return ok(null);
-  return found.data.submission.orderId === input.orderId ? ok(found.data) : err({ code: "DOCUMENT_ID_CONFLICT", message: "The submission id belongs to another order" });
+  return found.data.submission.document.orderId === input.orderId ? ok(found.data) : err({ code: "DOCUMENT_ID_CONFLICT", message: "The submission id belongs to another order" });
 }
 
 /** The transaction: under the order row lock, applies the rules, takes the number, stores the queued document and freezes the order. */
@@ -113,8 +113,8 @@ async function record(input: IssueSaleDocumentInput, access: SellerAccess, profi
       establishmentCode: profile.issuer.establishmentCode },
     buyer: buyer.data, lines, totals, currency: rules.currency, payment: "cash",
   };
-  const started = startTaxSubmission({ id: input.saleDocumentId, companyId: access.companyId as TaxSubmission["companyId"], orderId: input.orderId, kind: input.kind,
-    series: taken.data.series, number: taken.data.number, totals }, now);
+  const started = startTaxSubmission({ companyId: access.companyId as TaxSubmission["companyId"], document: { id: input.saleDocumentId, orderId: input.orderId, kind: input.kind,
+    series: taken.data.series, number: taken.data.number, totals } }, now);
   if (started.submission.status !== "queued") return err({ code: "PERSISTENCE_UNAVAILABLE", message: "A new submission must start queued" });
   const inserted = await deps.insertQueuedTaxSubmission(started.submission, document);
   if (!inserted.success) return inserted;
