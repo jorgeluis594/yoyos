@@ -11,6 +11,7 @@ import type { ProductReadError } from "@core/src/features/products/application/r
 import type { DescribedVariant, DescribeVariantsInput } from "@core/src/features/products/application/describe-variants-for-assistant";
 import type { ListStockedInput, StockedProduct, StockedRows } from "@core/src/features/products/application/list-stocked-for-assistant";
 import { productMatchesText } from "@core/src/features/products/infrastructure/product-text-match";
+import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 type Stage = "describe_variants" | "stocked";
 
@@ -98,7 +99,7 @@ export function stockedSql(companyId: string, input: ListStockedInput): Prisma.S
           THEN array_agg(v.id::text) ELSE ARRAY[]::text[] END AS "variantIds"
       FROM matching m
       JOIN "ProductVariant" v ON v."companyId" = ${companyId}::uuid AND v."productId" = m.id
-      JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
+      JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
       GROUP BY m.id, m.name, m."createdAt"
     )
     SELECT e.has AS "storeHasProducts", st.id::text AS id, st.name, st."createdAt", st.total, st."soldOut", st.low, st."activeCount", st."variantIds"

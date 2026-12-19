@@ -7,6 +7,7 @@ import { prisma } from "@core/src/shared/infrastructure/persistance";
 import type { StockCount } from "@core/src/features/products/domain/stock-level";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
+import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /**
  * Replaces the stock counts with one UPDATE, in the order given (variant order), next to the RLS tenant predicate.
@@ -20,10 +21,12 @@ export async function writeStock(companyId: CompanyId, counts: readonly StockCou
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to write stock" });
   };
   try {
+    const warehouseId = await findMainWarehouseId("write_stock");
+    if (!warehouseId) return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to write stock" });
     const rows = Prisma.join(counts.map((item) => Prisma.sql`(${item.variantId}::uuid, ${BigInt(item.stock)}::bigint)`));
-    const written = await prisma.$executeRaw(Prisma.sql`UPDATE "ProductStock" s SET quantity = v.quantity
+    const written = await prisma.$executeRaw(Prisma.sql`UPDATE "WarehouseStock" s SET quantity = v.quantity
       FROM (VALUES ${rows}) AS v(id, quantity)
-      WHERE s."variantId" = v.id AND s."companyId" = ${companyId}::uuid`);
+      WHERE s."warehouseId" = ${warehouseId}::uuid AND s."variantId" = v.id AND s."companyId" = ${companyId}::uuid`);
     return written === counts.length ? ok(undefined) : failed("UNEXPECTED_ROW_COUNT");
   } catch (error) {
     if (transactionFailureStage(error)) throw error;

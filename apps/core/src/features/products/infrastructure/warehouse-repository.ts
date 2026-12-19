@@ -8,6 +8,9 @@ import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
+/** The stock rows of the main warehouse as one joinable relation (alias `s`); the caller adds the variant and company condition. */
+export const mainWarehouseStock = Prisma.sql`("WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId" AND w."isMain")`;
+
 export const newWarehouseId = () => randomUUID() as WarehouseId;
 
 /** The main warehouse id of the current company, or null (logged as `main_warehouse_missing` with the operation that needed it). Plain indexed read, no lock. */

@@ -12,6 +12,7 @@ import { stockLevelOf } from "@core/src/features/products/domain/stock-level";
 import { productMatchesText } from "@core/src/features/products/infrastructure/product-text-match";
 import type { AssistantReadError } from "@core/src/features/products/application/assistant-read";
 import type { ActiveSummary, ProductSearchPage, ProductSearchQuery, SearchedProduct, SearchedVariant, SkuSummary } from "@core/src/features/products/application/search-for-assistant";
+import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 export type Stage = "vocabulary" | "page" | "summaries" | "matching_variants" | "sku_owner" | "categories" | "product_categories" | "category_counts";
 
@@ -104,7 +105,7 @@ export function pageSql(companyId: string, query: ProductSearchQuery): Prisma.Sq
   if (text) product.push(productMatchesText(text));
   if (hasVariantFilters(query)) {
     product.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductVariant" v
-      JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
+      JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
       WHERE ${and([Prisma.sql`v."companyId" = p."companyId"`, Prisma.sql`v."productId" = p.id`, Prisma.sql`v.status = 'active'`, ...variantConditions(query)])})`);
   }
   if (query.categoryId !== undefined) {
@@ -142,7 +143,7 @@ export function summariesSql(companyId: string, ids: readonly string[], lowStock
       ${categoryNames(companyId, Prisma.sql`p.id`)} AS categories
     FROM "Product" p
     JOIN "ProductVariant" v ON v."companyId" = p."companyId" AND v."productId" = p.id
-    JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
+    JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
     WHERE p."companyId" = ${companyId}::uuid AND p.id = ANY(${[...ids]}::uuid[])
     GROUP BY p.id`;
 }
@@ -159,7 +160,7 @@ export function matchingVariantsSql(companyId: string, ids: readonly string[], q
           coalesce(array_agg(ov.name ORDER BY o.position) FILTER (WHERE ov.id IS NOT NULL), '{}') AS "values",
           coalesce(array_agg(ov.position ORDER BY o.position) FILTER (WHERE ov.id IS NOT NULL), '{}') AS keys
         FROM "ProductVariant" v
-        JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
+        JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
         LEFT JOIN "ProductVariantOptionValue" l ON l."companyId" = v."companyId" AND l."variantId" = v.id
         LEFT JOIN "ProductOption" o ON o."companyId" = l."companyId" AND o."productId" = l."productId" AND o.id = l."optionId"
         LEFT JOIN "ProductOptionValue" ov ON ov."companyId" = l."companyId" AND ov."optionId" = l."optionId" AND ov.id = l."valueId"

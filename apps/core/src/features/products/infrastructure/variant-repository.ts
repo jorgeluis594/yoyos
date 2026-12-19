@@ -89,7 +89,7 @@ const bumpStructure = (productId: ProductId, updatedAt: Date) =>
 /** Stock and variant first (the links cascade), then the emptied values and options, then the structure version. A foreign key from an order answers `VARIANT_HAS_ORDERS`. */
 export async function applyVariantDeletion(productId: ProductId, plan: VariantDeletionPlan, updatedAt: Date, context: VariantActionContext): Promise<Result<void, DeleteVariantError>> {
   try {
-    await prisma.productStock.deleteMany({ where: { variantId: plan.variantId } });
+    await prisma.warehouseStock.deleteMany({ where: { variantId: plan.variantId } });
     await prisma.productVariant.deleteMany({ where: { id: plan.variantId } });
     if (plan.deleteValueIds.length) await prisma.productOptionValue.deleteMany({ where: { id: { in: [...plan.deleteValueIds] } } });
     if (plan.deleteOptionIds.length) await prisma.productOption.deleteMany({ where: { id: { in: [...plan.deleteOptionIds] } } });

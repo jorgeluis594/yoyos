@@ -10,6 +10,7 @@ import type { StoredCatalogCard, StoredCatalogProduct } from "@core/src/features
 import { categoryLimits, type CategoryId } from "@core/src/features/products/domain/category";
 import { volumePriceRowSchema } from "@core/src/features/products/infrastructure/volume-price-row";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /** Counts code points like the domain parser and the database check, not UTF-16 units: a name with an emoji must still read. */
 const categoryNameSchema = z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength);
@@ -77,7 +78,7 @@ export const catalogProductRepository: CatalogProductRepository = {
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${limit + 1} OFFSET ${offset}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
         CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(s.quantity > 0) AS "inStock"
-          FROM "ProductVariant" v LEFT JOIN "ProductStock" s ON s."companyId" = v."companyId" AND s."variantId" = v.id
+          FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY p."createdAt" DESC, p.id ASC`);
     } catch (cause) {
@@ -104,8 +105,8 @@ export const catalogProductRepository: CatalogProductRepository = {
           WHERE ca."companyId" = ${companyId}::uuid AND ca."categoryId" = s."categoryId" AND ${offeredSql(currency)}
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${perCategory}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
-        CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(st.quantity > 0) AS "inStock"
-          FROM "ProductVariant" v LEFT JOIN "ProductStock" st ON st."companyId" = v."companyId" AND st."variantId" = v.id
+        CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(s.quantity > 0) AS "inStock"
+          FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY s.ord, p."createdAt" DESC, p.id ASC`);
     } catch (cause) {
