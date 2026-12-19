@@ -86,7 +86,7 @@ The feature receives the native client as a `WhatsAppGateway` port and never imp
 3. Place the messages under links: one placement per account of the batch, and only the account that takes the active link claims it, once per batch.
 4. Store the whole batch in **one** local transaction: upsert the mappings, insert the messages not stored yet (duplicates are dropped by `message.id`) and keep the unresolved messages.
 5. Only then delete exactly the entries read (`deleteInboxEntries`). If the transaction fails nothing is deleted and the next drain finds the same entries; if the delete fails the next drain stores them as duplicates.
-6. Wake the sync worker when a message is waiting to sync, and resolve the pending identities of the (account, phone) pairs the batch brought. At reception start every pending identity is checked once, which covers a crash between steps.
+6. Wake the sync worker right after the commit of step 4 (before the delete of step 5, so a failed delete or a failed later step never leaves committed messages waiting for another wake; the resolution wakes it again after each page it commits), and resolve the pending identities of the (account, phone) pairs the batch brought. At reception start every pending identity is checked once, which covers a crash between steps.
 
 The `IDENTITY_UNAVAILABLE` notice is derived here, never reported by the library: it shows while the account of the active link has pending identities and clears when it has none (none while there is no active link or it has no account yet). Unlinking and linking recount through `stop()` and `start()`.
 

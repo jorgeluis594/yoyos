@@ -1,6 +1,6 @@
 # WhatsApp native module
 
-This local Expo module links Go/whatsmeow into Android and iOS and gives Yoyos a durable, confirmable stream of WhatsApp text and image messages received on the phone. Credentials, decryption and reception stay on the phone; the module sends nothing to the Yoyos backend and exposes no way to send a WhatsApp message.
+This local Expo module links Go/whatsmeow into Android and iOS and gives Yoyos a durable inbox of WhatsApp text and image messages received on the phone. Credentials, decryption and reception stay on the phone; the module sends nothing to the Yoyos backend and exposes no way to send a WhatsApp message.
 
 Product rules and the end-to-end flow are in [`docs/whatsapp.md`](../../../../docs/whatsapp.md). The Go library's internal architecture is in [`docs/whatsapp-go-library-architecture.md`](../../../../docs/whatsapp-go-library-architecture.md).
 
@@ -12,7 +12,7 @@ Product rules and the end-to-end flow are in [`docs/whatsapp.md`](../../../../do
 | --- | --- |
 | `initialize(options?)` | Opens the encrypted container and the stored session without connecting; applies `options` (see Configuration); publishes the current `connectionChanged`. Idempotent for equal options; different options while a connection is requested → `INVALID_INPUT`. |
 | `connect()` | Requests a connection. Without a stored session it starts QR linking (`qr` events); with one it reconnects. One request, one client, no duplicate sockets. |
-| `disconnect()` | Ends the request; session and pending entries are kept. |
+| `disconnect()` | Ends the request; session and inbox entries are kept. |
 | `logout()` | Asks WhatsApp to unlink this device, then retires the local credentials. `REMOTE_LOGOUT_UNCONFIRMED` means the local session was retired but the server did not confirm. Entries waiting in the inbox keep their account and stay readable and deletable. |
 | `readInbox(limit)` | The oldest entries of the native inbox, `1 ≤ limit ≤ 100` (otherwise `INVALID_INPUT` without a native call). Each is `{ sequence, kind: "message" \| "unresolvedMessage" \| "identityMappings" }` or `{ sequence, kind: "unreadable" }` when its payload fails the `contractVersion: 2` schema. Reading deletes nothing. |
 | `deleteInboxEntries(sequences)` | Call after the app committed the entries in its own durable store: 1..100 sequences, idempotent (an absent sequence succeeds). It is not an upload to core and deletes no image. |
