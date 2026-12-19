@@ -33,6 +33,6 @@ export async function cancelOrder(id: OrderId, context: OrderAccess, deps: Cance
     return plan;
   });
   if (!result.success) return result;
-  if (result.data.emitOrderCancelled) await deps.publishOrderCancelled({ orderId: id, companyId: context.companyId });
+  if (result.data.emitOrderCancelled) await deps.publishOrderCancelled({ orderId: id, companyId: context.companyId, userId: context.userId });
   return ok(result.data.nextOrder);
 }

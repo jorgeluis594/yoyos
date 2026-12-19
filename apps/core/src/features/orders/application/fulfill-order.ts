@@ -24,7 +24,7 @@ export type FulfillOrderDependencies = Readonly<{
 export function pendingStockLines(order: OrderAggregate): StockLine[] {
   return order.items.flatMap((item): StockLine[] => {
     const pending = item.quantity - item.stockDeductedQuantity;
-    return pending > 0 ? [{ variantId: item.variantId, quantity: pending as StockLine["quantity"] }] : [];
+    return pending > 0 ? [{ variantId: item.variantId, quantity: pending as StockLine["quantity"], orderId: order.id }] : [];
   });
 }
 

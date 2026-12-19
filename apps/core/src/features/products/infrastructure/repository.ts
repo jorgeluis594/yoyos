@@ -4,6 +4,8 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type WarehouseStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
+import type { UserId } from "@shared/identity";
+import { deleteEmptyStockRows, insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
 import type { Result } from "@shared/result";
 import { isCurrency, type Currency } from "@shared/money";
 import type { VolumePrice } from "@shared/volume-prices";
@@ -184,7 +186,7 @@ const unavailable = (message: string) => err({ code: "PERSISTENCE_UNAVAILABLE" a
  * Bulk insert of the whole aggregate: at most eight statements, whatever the number of variants.
  * Call it inside the editing transaction; a returned error makes that transaction roll back.
  */
-export async function insertProduct(product: Product): Promise<Result<ProductId, CreateError>> {
+export async function insertProduct(product: Product, actor: UserId): Promise<Result<ProductId, CreateError>> {
   const started = performance.now();
   const decimal = (amount: number) => new Prisma.Decimal(amount.toString());
   try {
@@ -202,9 +204,8 @@ export async function insertProduct(product: Product): Promise<Result<ProductId,
       id: variant.id, productId: variant.productId, combinationKey: combinationKey(variant.combination), sku: variant.sku,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
       photoId: variant.photoId, qrCode: variant.qrCode, status: variant.status })) });
-    const warehouseId = await findMainWarehouseId("create_product");
-    if (!warehouseId) return err({ code: "INVALID_STORED_DATA", message: "Unable to create product" });
-    await prisma.warehouseStock.createMany({ data: product.variants.map((variant) => ({ warehouseId, variantId: variant.stock.variantId, quantity: BigInt(variant.stock.quantity) })) });
+    const stocked = await insertStockRows(product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: variant.stock.quantity })), actor);
+    if (!stocked.success) return stocked;
     const tiers = product.variants.flatMap((variant) => variant.volumePrices.map((tier) => ({ productId: product.id, variantId: variant.id, minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice.amount) })));
     if (tiers.length) await prisma.productVariantVolumePrice.createMany({ data: tiers });
     const links = product.variants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({
@@ -304,7 +305,7 @@ const rowsOf = (rows: readonly Prisma.Sql[]) => Prisma.join(rows.map((row) => Pr
  * Applies the plan in the fixed order of the design with one statement per kind of change, whatever the number of variants.
  * Call it inside the editing transaction; a returned error makes that transaction roll back.
  */
-export async function applyStructureChange(change: ProductStructureChange): Promise<Result<null, SaveProductError>> {
+export async function applyStructureChange(change: ProductStructureChange, actor: UserId): Promise<Result<null, SaveProductError>> {
   const started = performance.now();
   const companyId = getCompanyId();
   const decimal = (amount: number) => new Prisma.Decimal(amount.toString());
@@ -314,7 +315,9 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
     const touched = [...new Set([...change.deleteVariantIds, ...change.rekeyVariants.map((item) => item.id)])].sort();
     if (touched.length) await prisma.$queryRaw(Prisma.sql`SELECT id FROM "ProductVariant" WHERE "companyId" = ${companyId}::uuid AND id IN (${uuidList(touched)}) ORDER BY id FOR UPDATE`);
     if (change.deleteVariantIds.length) {
-      await prisma.warehouseStock.deleteMany({ where: { variantId: { in: [...change.deleteVariantIds] } } });
+      const emptied = await deleteEmptyStockRows(change.deleteVariantIds);
+      if (!emptied.success) return emptied;
+      if (emptied.data !== change.deleteVariantIds.length) return err({ code: "VARIANT_HAS_STOCK", message: "Variant has stock" });
       await prisma.productVariant.deleteMany({ where: { id: { in: [...change.deleteVariantIds] } } });
     }
     if (change.insertOptions.length) await prisma.productOption.createMany({ data: change.insertOptions.map((option) => ({ id: option.id, productId, name: option.name, position: option.position })) });
@@ -351,9 +354,8 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
       await prisma.productVariant.createMany({ data: change.insertVariants.map((variant) => ({
         id: variant.id, productId, combinationKey: variant.combinationKey, sku: variant.sku, salePrice: decimal(variant.salePrice),
         purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), photoId: variant.photoId, qrCode: variant.qrCode, status: "active" })) });
-      const warehouseId = await findMainWarehouseId("save_structure");
-      if (!warehouseId) return err({ code: "INVALID_STORED_DATA", message: "Unable to save product" });
-      await prisma.warehouseStock.createMany({ data: change.insertVariants.map((variant) => ({ warehouseId, variantId: variant.id, quantity: BigInt(variant.initialStock) })) });
+      const stocked = await insertStockRows(change.insertVariants.map((variant) => ({ variantId: variant.id, quantity: variant.initialStock })), actor);
+      if (!stocked.success) return stocked;
       const links = change.insertVariants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({ productId, variantId: variant.id, optionId, valueId })));
       if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     }

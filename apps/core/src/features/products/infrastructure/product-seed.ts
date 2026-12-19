@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { ok } from "@shared/functional";
-import { prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId, prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
 import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
+import type { VariantId } from "@core/src/features/products/domain/product";
+import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
+import { applyStockMovements, insertStockRows } from "@core/src/features/products/infrastructure/stock-movements";
+import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { findMainWarehouseId, insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
@@ -56,13 +60,20 @@ export async function seedMainWarehouse(): Promise<void> {
   if (!inserted.success) throw new Error("Unable to seed the main warehouse");
 }
 
+function orFail(result: { success: boolean }): void {
+  if (!result.success) throw new Error("Unable to seed stock");
+}
+
 /** Test helper: sets a variant's quantity in the current company's main warehouse (creating the warehouse and the row when missing). Call it inside withTenantIsolation. */
 export async function setTestStock(variantId: string, quantity: number): Promise<void> {
   await seedMainWarehouse();
   const warehouseId = await findMainWarehouseId("write_stock");
   if (!warehouseId) throw new Error("The main warehouse is missing");
-  await prisma.warehouseStock.upsert({ where: { warehouseId_variantId: { warehouseId, variantId } },
-    create: { warehouseId, variantId, quantity: BigInt(quantity) }, update: { quantity: BigInt(quantity) } });
+  const current = await prisma.warehouseStock.findUnique({ where: { warehouseId_variantId: { warehouseId, variantId } } });
+  if (!current) { orFail(await insertStockRows([{ variantId: variantId as VariantId, quantity }], null)); return; }
+  const difference = quantity - Number(current.quantity);
+  // A seed has no acting seller: the difference is recorded as initial stock, the one cause that needs no user.
+  if (difference !== 0) orFail(await applyStockMovements([{ variantId: variantId as VariantId, quantity: difference as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }]));
 }
 
 /** Test helper: creates the company and its main warehouse, as registration and the `create-main-warehouse` job do. Call it inside withTenantIsolation of that company. */
@@ -127,9 +138,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
     });
     await prisma.productVariant.createMany({ data: rows });
     await seedMainWarehouse();
-    const warehouseId = await findMainWarehouseId("create_product");
-    if (!warehouseId) throw new Error("The main warehouse is missing");
-    await prisma.warehouseStock.createMany({ data: variants.map((variant, index) => ({ warehouseId, variantId: variantIds[index], quantity: BigInt(variant.stock ?? 0) })) });
+    orFail(await insertStockRows(variants.map((variant, index) => ({ variantId: variantIds[index] as VariantId, quantity: Number(variant.stock ?? 0) })), null));
     if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     const tiers = variants.flatMap((variant, index) => (variant.volumePrices ?? []).map((tier) => ({
       productId, variantId: variantIds[index], minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice) })));
@@ -142,7 +151,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
 
 /** Removes every product of the current tenant with its stock, options and values. Orders that reference variants must be removed first. */
 export async function deleteSeededProducts(): Promise<void> {
-  await prisma.warehouseStock.deleteMany({});
+  await resetCompanyStock(getCompanyId());
   await prisma.productVariantVolumePrice.deleteMany({});
   await prisma.productVariant.deleteMany({});
   await prisma.productOption.deleteMany({});
