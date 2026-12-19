@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 
 	"yoyos-whatsapp/internal/normalization"
@@ -38,41 +37,6 @@ func TestCompleteMessagesEqualsLiveNormalization(t *testing.T) {
 		if got := CompleteMessages(bad); got != "" {
 			t.Fatalf("%q accepted: %s", bad, got)
 		}
-	}
-}
-
-func legacyJSON(id, state, message, info, format, plaintext string) string {
-	return `{"deliveryId":"` + id + `","accountId":"` + fixtureAccount + `","source":"live","identityState":"` + state + `","message":` + message + `,"recovery":{"messageInfoJson":` + info + `,"items":[{"format":"` + format + `","plaintextBase64":"` + plaintext + `"}]}}`
-}
-
-func TestUpgradeLegacyEntries(t *testing.T) {
-	resolved := `{"id":"wa-message:v1:x","accountId":"` + fixtureAccount + `","whatsappMessageId":"m1","chatId":"` + fixtureChat + `","direction":"incoming","timestamp":1,"text":"hola"}`
-	plaintext := base64.StdEncoding.EncodeToString([]byte{0x0a, 0x04, 'h', 'o', 'l', 'a'}) // Conversation: "hola"
-	info := `"{\"version\":1,\"accountId\":\"` + fixtureAccount + `\",\"id\":\"p1\",\"chat\":\"51987654321@s.whatsapp.net\",\"sender\":\"51987654321@s.whatsapp.net\",\"timestampSeconds\":1700000000}"`
-	entries := []string{
-		legacyJSON("d1", "resolved", resolved, info, "v2", plaintext),
-		legacyJSON("d2", "pendingLid", "null", info, "v2", plaintext),
-		legacyJSON("d3", "pendingLid", "null", info, "v2", "!!not base64"),
-	}
-	request := `{"contractVersion":2,"entries":[` + strings.Join(entries, ",") + `]}`
-	var out upgradeResponse
-	if err := json.Unmarshal([]byte(UpgradeLegacyEntries(request)), &out); err != nil || len(out.Results) != 3 {
-		t.Fatalf("%v %d", err, len(out.Results))
-	}
-	if len(out.Results[0].Inbox) != 1 || !strings.Contains(out.Results[0].Inbox[0], `"kind":"message"`) || !strings.Contains(out.Results[0].Inbox[0], resolved) {
-		t.Fatalf("resolved: %v", out.Results[0])
-	}
-	if len(out.Results[1].Inbox) != 1 || !strings.Contains(out.Results[1].Inbox[0], `"kind":"unresolvedMessage"`) {
-		t.Fatalf("pendingLid: %v", out.Results[1])
-	}
-	if len(out.Results[2].Inbox) != 0 || out.DroppedCount != 1 || out.Results[2].DeliveryID != "d3" {
-		t.Fatalf("unreadable: %+v dropped %d", out.Results[2], out.DroppedCount)
-	}
-	if again := UpgradeLegacyEntries(request); again != UpgradeLegacyEntries(request) {
-		t.Fatal("the upgrade is not deterministic")
-	}
-	if UpgradeLegacyEntries("nope") != "" {
-		t.Fatal("malformed request accepted")
 	}
 }
 

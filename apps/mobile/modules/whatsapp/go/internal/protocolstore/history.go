@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -52,11 +51,6 @@ func DecodeCapture(capture Capture) (messageInfoJSON string, plaintext []byte, e
 		return "", nil, failure(StateInvalid, "invalid capture plaintext")
 	}
 	return payload.MessageInfoJSON, plaintext, nil
-}
-
-// CaptureIDFor derives a capture ID from a legacy delivery ID so converting twice writes one row.
-func CaptureIDFor(deliveryID string) string {
-	return "wa-capture:v1:" + strings.TrimPrefix(deliveryID, "wa-delivery:v1:")
 }
 
 // captureHistoryNotification runs inside the decryption transaction: the notification's

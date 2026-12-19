@@ -7,8 +7,6 @@ import (
 	"io"
 	"sort"
 
-	"go.mau.fi/whatsmeow/types"
-	"yoyos-whatsapp/internal/identity"
 	"yoyos-whatsapp/internal/normalization"
 	"yoyos-whatsapp/internal/protocolstate"
 	"yoyos-whatsapp/internal/protocolstore"
@@ -69,124 +67,6 @@ func CompleteMessages(request string) string {
 		return ""
 	}
 	return string(raw)
-}
-
-type legacyEntry struct {
-	DeliveryID    string          `json:"deliveryId"`
-	AccountID     string          `json:"accountId"`
-	Source        string          `json:"source"`
-	IdentityState string          `json:"identityState"`
-	Message       json.RawMessage `json:"message"`
-	Recovery      struct {
-		MessageInfoJSON string `json:"messageInfoJson"`
-		Items           []struct {
-			Format          string `json:"format"`
-			PlaintextBase64 string `json:"plaintextBase64"`
-		} `json:"items"`
-	} `json:"recovery"`
-}
-type upgradeRequest struct {
-	ContractVersion int           `json:"contractVersion"`
-	Entries         []legacyEntry `json:"entries"`
-}
-type upgradeResult struct {
-	DeliveryID string                        `json:"deliveryId"`
-	Inbox      []string                      `json:"inbox"`
-	Captures   []protocolstore.CaptureInsert `json:"captures"`
-}
-type upgradeResponse struct {
-	ContractVersion int             `json:"contractVersion"`
-	Results         []upgradeResult `json:"results"`
-	DroppedCount    int             `json:"droppedCount"`
-}
-
-// UpgradeLegacyEntries converts legacy pending rows (schema v1) into inbox payloads and captures.
-// Every row gets a result in the same order; a row that cannot be read gives empty lists and is
-// counted in droppedCount. The conversion is a pure function of the row, so repeating it after a
-// crash writes the same payloads and capture IDs.
-func UpgradeLegacyEntries(request string) string {
-	var in upgradeRequest
-	if !strictJSON(request, &in, false) || in.ContractVersion != pureContractVersion || len(in.Entries) > 100 {
-		return ""
-	}
-	out := upgradeResponse{ContractVersion: pureContractVersion, Results: make([]upgradeResult, len(in.Entries))}
-	for i, entry := range in.Entries {
-		result := upgradeResult{DeliveryID: entry.DeliveryID, Inbox: []string{}, Captures: []protocolstore.CaptureInsert{}}
-		payload, capture, ok := upgradeOne(entry)
-		switch {
-		case !ok:
-			out.DroppedCount++
-		case capture != nil:
-			result.Captures = append(result.Captures, *capture)
-		default:
-			result.Inbox = append(result.Inbox, payload)
-		}
-		out.Results[i] = result
-	}
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return ""
-	}
-	return string(raw)
-}
-
-func upgradeOne(entry legacyEntry) (payload string, capture *protocolstore.CaptureInsert, ok bool) {
-	account, err := types.ParseJID(entry.AccountID)
-	if err != nil || !normalization.ValidLID(entry.AccountID) || entry.DeliveryID == "" || len(entry.Recovery.Items) != 1 {
-		return "", nil, false
-	}
-	item := entry.Recovery.Items[0]
-	plaintext, err := base64.StdEncoding.DecodeString(item.PlaintextBase64)
-	if err != nil || len(plaintext) == 0 {
-		return "", nil, false
-	}
-	if entry.IdentityState == "resolved" && len(entry.Message) > 0 && string(entry.Message) != "null" {
-		var head struct {
-			AccountID string `json:"accountId"`
-		}
-		if json.Unmarshal(entry.Message, &head) != nil || head.AccountID != entry.AccountID {
-			return "", nil, false
-		}
-		payload, err = protocolstore.MessagePayload(true, entry.Message)
-		return payload, nil, err == nil
-	}
-	if entry.IdentityState != "pendingLid" {
-		return "", nil, false
-	}
-	// A pendingLid row is evaluated again from its durable plaintext without any mapping: the
-	// ones that stay unresolved wait in TypeScript, and the mappings come from the session.
-	info, err := protocolstore.ParseReceiveInfo(protocolstore.CapturedReceive{AccountID: entry.AccountID, MessageInfoJSON: entry.Recovery.MessageInfoJSON})
-	if err != nil {
-		return "", nil, false
-	}
-	state, message, err := identity.Classify(info, item.Format, plaintext, account, account, nil)
-	if err != nil {
-		return "", nil, false
-	}
-	switch state {
-	case identity.HistoryNotification, identity.PendingLID, identity.Resolved:
-	default:
-		return "", nil, false
-	}
-	if entry.Source == "history" && isCaptureInfo(entry.Recovery.MessageInfoJSON) {
-		body, err := protocolstore.EncodeCapturePayload(entry.Recovery.MessageInfoJSON, plaintext)
-		if err != nil {
-			return "", nil, false
-		}
-		return "", &protocolstore.CaptureInsert{CaptureID: protocolstore.CaptureIDFor(entry.DeliveryID), AccountID: entry.AccountID, Payload: body}, true
-	}
-	if state == identity.HistoryNotification {
-		return "", nil, false
-	}
-	payload, err = protocolstore.MessagePayload(state == identity.Resolved, message)
-	return payload, nil, err == nil
-}
-
-func isCaptureInfo(infoJSON string) bool {
-	var head struct {
-		MessageType string `json:"messageType"`
-	}
-	return json.Unmarshal([]byte(infoJSON), &head) == nil && head.MessageType == protocolstore.HistoryNotificationType
 }
 
 type sessionMappingsRequest struct {
