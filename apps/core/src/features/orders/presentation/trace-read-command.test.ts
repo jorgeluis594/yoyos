@@ -12,7 +12,7 @@ const context = "33333333-3333-4333-8333-333333333333";
 const readers = parseTraceReaders(`Ana:${hashToken("ana-token")}`);
 const trace = { companyId: company as CompanyId, messageId: message as ChatMessageId, contextMessageIds: [context as ChatMessageId] };
 const stored = { traces: [trace], texts: [{ messageId: message as ChatMessageId, text: "quiero 2 polos", expiresAt: new Date("2027-01-01T00:00:00Z") }],
-  verdicts: [] } as unknown as StoredMessageTraceRead;
+  verdicts: [], cases: [{ messageId: message, decision: "none" }] } as unknown as StoredMessageTraceRead;
 
 function run(token: string | null, overrides: Partial<Parameters<typeof runTraceRead>[0]> = {}) {
   const read = vi.fn(async () => ok(stored));

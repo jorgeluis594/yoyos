@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { deleteConfiguredExpiredCatalogOrders, deleteConfiguredExpiredMessageTraces } from "@core/src/features/orders/composition";
+import { deleteConfiguredExpiredCatalogOrders, deleteConfiguredExpiredMessageTraces, deleteConfiguredExpiredScreenshotCases } from "@core/src/features/orders/composition";
 import { deleteConfiguredExpiredWalletPayments, expiredWalletPaymentCutoff } from "@core/src/features/wallet-payments/composition";
 import { STOCK_DEDUCTION_RECOVERY_CRON } from "@core/src/features/orders/application/recover-due-stock-deductions";
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
@@ -58,6 +58,24 @@ export function deleteExpiredMessageTracesJob(
     }
     log.info({ event: "message_traces_deleted", deletedTraces: result.data.deletedTraces, deletedTexts: result.data.deletedTexts, companies: result.data.companies,
       failedCompanies: result.data.failedCompanies, durationMs: now().getTime() - started.getTime() }, "Expired message traces deleted");
+    return ok(undefined);
+  };
+}
+
+/** Cases carry their own `expiresAt` (90 days after the message), so the cutoff is now; the batch size comes from `SCREENSHOT_CASE_DELETE_BATCH`. */
+export function deleteExpiredScreenshotCasesJob(
+  now: () => Date = () => new Date(),
+  deleteCases = deleteConfiguredExpiredScreenshotCases,
+): ScheduledJobHandler {
+  return async () => {
+    const started = now();
+    const result = await deleteCases({ cutoff: started });
+    if (!result.success) {
+      log.error({ event: "screenshot_case_cleanup_failed", errorCode: result.error.code, err: result.error }, "Screenshot case cleanup failed");
+      return err({ ...result.error, retryable: true });
+    }
+    log.info({ event: "screenshot_cases_deleted", companies: result.data.companies, deleted: result.data.deleted, failedCompanies: result.data.failedCompanies,
+      durationMs: now().getTime() - started.getTime() }, "Expired screenshot cases deleted");
     return ok(undefined);
   };
 }
@@ -135,6 +153,7 @@ export function scheduledJobs(
   requestSocialImports: ScheduledJobHandler = requestSocialAccountImportsJob((name, payload) => applicationEventBus().publishEvent(name, payload)),
   socialImportCron: string = socialAccountEnv.import.cron,
   deleteWalletPayments: ScheduledJobHandler = deleteExpiredWalletPaymentsJob(),
+  deleteScreenshotCases: ScheduledJobHandler = deleteExpiredScreenshotCasesJob(),
 ): readonly ScheduledJob[] {
   const jobs: readonly ScheduledJob[] = [
     { name: "delete-expired-catalog-orders", cron: "0 4 * * *", tz: "America/Lima",
@@ -144,6 +163,7 @@ export function scheduledJobs(
     { name: "recover-due-stock-deductions", cron: STOCK_DEDUCTION_RECOVERY_CRON, tz: "America/Lima",
       handler: recoverStockDeductions, policy: stockDeductionRecoveryPolicy },
     { name: "delete-expired-message-traces", cron: "0 * * * *", tz: "America/Lima", handler: deleteMessageTraces },
+    { name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: "America/Lima", handler: deleteScreenshotCases },
     { name: "delete-expired-wallet-payments", cron: "* * * * *", tz: "America/Lima", handler: deleteWalletPayments, policy: walletPaymentCleanupPolicy },
   ];
   // The daily TikTok import run is requested by the worker only, at the configured time in Lima.
