@@ -15,8 +15,8 @@ import { listOverdueOrderIds, listWaitingOrderIds } from "@core/src/features/ord
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { resetCompanyStock } from "@core/tests/support/admin-sql";
-import { applyStockMovements } from "@core/src/features/products/infrastructure/stock-movements";
-import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
+import { applyStockMovements, setStockCounts } from "@core/src/features/products/infrastructure/stock-movements";
+import type { NonZeroInteger, StockAdjustmentId } from "@core/src/features/products/domain/stock-movement";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
@@ -628,7 +628,7 @@ test("two concurrent recovery runs over the same due order deduct it once", asyn
   expect(await s.stock()).toBe(3);
 });
 
-test("each paid order records a sale movement of its own and a cancellation records the cancelling user", async () => {
+test("cancelling a deducted order records cancellations with the cancelling user", async () => {
   const s = await shop([10]);
   const [first, second, third] = [await s.create([[0, 2]]), await s.create([[0, 1]]), await s.create([[0, 3]])];
   for (const [id, amount] of [[first, 20], [second, 10], [third, 30]] as const) await s.pay(id, amount);
@@ -671,15 +671,69 @@ test("one restock that serves two waiting orders records a sale movement for eac
   ]);
 });
 
-test("the movements of a variant sum to its stock after a mixed scenario", async () => {
-  const s = await shop([6]);
+test("paid catalog, WhatsApp and manual orders record one sale per variant with the order's units", async () => {
+  const s = await shop([10]);
+  const [catalog, whatsapp, manual] = [await s.create([[0, 2]]), await s.create([[0, 1]]), await s.create([[0, 3]])];
+  await s.run(async () => {
+    const contact = await prisma.contact.create({ data: { whatsappAccountId: `${randomUUID()}@lid`, whatsappLid: `${randomUUID()}@lid` } });
+    const chat = await prisma.chat.create({ data: { contactId: contact.id } });
+    await prisma.order.update({ where: { id: catalog }, data: { fromCatalog: true, checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date() } });
+    await prisma.orderBuyer.create({ data: { orderId: catalog, name: "Ana", phone: "+51987654321" } });
+    await prisma.order.update({ where: { id: whatsapp }, data: { chatId: chat.id } });
+  });
+  for (const [id, amount] of [[catalog, 20], [whatsapp, 10], [manual, 30]] as const) expect(await s.pay(id, amount)).toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
+  expect((await s.movements()).slice(1)).toEqual([
+    { kind: "sale", quantity: -2, resultingStock: 8, orderId: catalog, userId: null },
+    { kind: "sale", quantity: -1, resultingStock: 7, orderId: whatsapp, userId: null },
+    { kind: "sale", quantity: -3, resultingStock: 4, orderId: manual, userId: null },
+  ]);
+});
+
+test("shipping an undeducted order records its sale", async () => {
+  const s = await shop([4]);
+  const id = await s.create([[0, 4]]);
+  await s.pay(id, 10);
+  expect(await s.run(() => orders.ship(id, s.context))).toMatchObject({ success: true, data: { stockDeducted: true } });
+  expect((await s.movements()).slice(1)).toEqual([{ kind: "sale", quantity: -4, resultingStock: 0, orderId: id, userId: null }]);
+});
+
+test("units an edit left pending and deducted later by recovery are sales", async () => {
+  const s = await shop([2]);
+  const id = await s.create([[0, 2]]);
+  await s.pay(id, 20);
+  await s.edit(id, 3);
+  expect(await s.stock()).toBe(0);
+  await s.run(() => withinTransaction(async () => ok(await applyStockMovements([{ variantId: s.variants[0]!, quantity: 1 as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }]))));
+  const runs = await Promise.all([recoverDueStockDeductions(new AbortController().signal, { ...recoveryDependencies, passOffsetsMs: [0] })]);
+  expect(runs.every((run) => run.success)).toBe(true);
+  expect(await s.stock()).toBe(0);
+  const movements = await s.movements();
+  expect(movements.at(-1)).toEqual({ kind: "sale", quantity: -1, resultingStock: 0, orderId: id, userId: null });
+  expect(movements.some((movement) => movement.kind === "order_edit")).toBe(false);
+});
+
+test("after sales, cancellations, edits, count edits and adjustments every variant's movements sum to its stock", async () => {
+  const s = await shop([6, 5]);
   const [a, b] = [await s.create([[0, 2]]), await s.create([[0, 3]])];
   await s.pay(a, 20);
   await s.pay(b, 30);
   await s.edit(b, 1);
   await s.restock(0, 4);
   await s.cancelAndRestore(a);
-  const total = (await s.movements()).reduce((sum, movement) => sum + movement.quantity, 0);
-  expect(total).toBe(await s.stock());
-  expect(total).toBe(6 - 2 - 1 + 4 + 2 - 0);
+  await s.run(() => setStockCounts([{ variantId: s.variants[1]!, stock: 9 }], s.context.userId));
+  await s.run(async () => {
+    const adjustmentId = randomUUID() as StockAdjustmentId;
+    await prisma.stockAdjustment.create({ data: { id: adjustmentId, userId: s.context.userId, note: null, createdAt: new Date() } });
+    const moved = await withinTransaction(async () => ok(await applyStockMovements([
+      { variantId: s.variants[0]!, quantity: -2 as NonZeroInteger, cause: { kind: "adjustment", adjustmentId, userId: s.context.userId } },
+      { variantId: s.variants[1]!, quantity: 3 as NonZeroInteger, cause: { kind: "adjustment", adjustmentId, userId: s.context.userId } }])));
+    expect(moved).toMatchObject({ success: true });
+  });
+  const kinds = new Set<string>();
+  for (const index of [0, 1]) {
+    const movements = await s.movements(index);
+    movements.forEach((movement) => kinds.add(movement.kind));
+    expect(movements.reduce((sum, movement) => sum + movement.quantity, 0)).toBe(await s.stock(index));
+  }
+  expect([...kinds].sort()).toEqual(["adjustment", "cancellation", "count_edit", "initial_stock", "order_edit", "sale"]);
 });
