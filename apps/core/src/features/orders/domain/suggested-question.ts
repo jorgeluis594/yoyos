@@ -13,6 +13,8 @@ export type SuggestedQuestion = Readonly<{ language: BuyerLanguage } & (
   | { kind: "which_product_for_value"; value: string; products: readonly string[] }
   | { kind: "another_of_which" }
   | { kind: "photo_product_name" }
+  /** A screenshot that shows several products. */
+  | { kind: "photo_which_product" }
   | { kind: "product_gone"; product: string })>;
 
 const text = z.string().min(1).max(200);
@@ -29,5 +31,6 @@ export const suggestedQuestionSchema: z.ZodType<SuggestedQuestion> = z.discrimin
   z.strictObject({ language, kind: z.literal("which_product_for_value"), value: text, products }),
   z.strictObject({ language, kind: z.literal("another_of_which") }),
   z.strictObject({ language, kind: z.literal("photo_product_name") }),
+  z.strictObject({ language, kind: z.literal("photo_which_product") }),
   z.strictObject({ language, kind: z.literal("product_gone"), product: text }),
 ]);
