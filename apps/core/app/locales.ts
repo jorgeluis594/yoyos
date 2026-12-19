@@ -3,7 +3,7 @@ import { checkoutCustomerTextsEs, checkoutCustomerTextsPt } from "@core/app/chec
 import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/storefront-texts";
 import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/features/customers/presentation/customer-section-texts";
 import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
-import { invoicingTextsEs, invoicingTextsPt, receiptLockTextsEs, receiptLockTextsPt, orderReceiptTextsEs, orderReceiptTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
+import { invoicingTextsEs, invoicingTextsPt, taxSubmissionLockTextsEs, taxSubmissionLockTextsPt, saleDocumentTextsEs, saleDocumentTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 
 const es = {
   whatsappLinkQr: { title: "Vincula tu WhatsApp", description: "Escanea este código con el celular donde tienes tu WhatsApp.", qrLabel: "Código QR para vincular WhatsApp", expiresIn: "El código vence en {{seconds}} s.", expired: "El código venció. Pide uno nuevo en la app Yoyos de tu celular.", stepOpen: "Abre WhatsApp en tu celular.", stepDevices: "Toca Dispositivos vinculados y luego Vincular un dispositivo.", stepScan: "Apunta la cámara a este código.", close: "Cerrar" },
@@ -121,8 +121,8 @@ const es = {
     device: "Dispositivo", phone: "Celular", desktop: "Escritorio", state: "Estado", review: "Revisión", payment: "Pago" },
   ...storefrontTextsEs,
   invoicingSettings: invoicingTextsEs,
-  receiptLock: receiptLockTextsEs,
-  orderReceipt: orderReceiptTextsEs,
+  taxSubmissionLock: taxSubmissionLockTextsEs,
+  saleDocument: saleDocumentTextsEs,
   orderSaved: orderSavedTextsEs,
   customersSection: customerSectionTextsEs,
   paymentSettings: { title: "Medios de cobro", description: "Muestra al comprador los datos actuales para pagar su pedido.", wallet: "Billetera digital",
@@ -854,8 +854,8 @@ const pt = {
     device: "Dispositivo", phone: "Celular", desktop: "Computador", state: "Estado", review: "Revisão", payment: "Pagamento" },
   ...storefrontTextsPt,
   invoicingSettings: invoicingTextsPt,
-  receiptLock: receiptLockTextsPt,
-  orderReceipt: orderReceiptTextsPt,
+  taxSubmissionLock: taxSubmissionLockTextsPt,
+  saleDocument: saleDocumentTextsPt,
   orderSaved: orderSavedTextsPt,
   customersSection: customerSectionTextsPt,
   paymentSettings: { title: "Meios de pagamento", description: "Mostra ao comprador os dados atuais para pagar o pedido.", wallet: "Carteira digital",

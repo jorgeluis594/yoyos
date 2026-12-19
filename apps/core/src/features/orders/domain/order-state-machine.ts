@@ -40,13 +40,13 @@ export type DeliverySnapshot = Readonly<{ recordedBy: DeliveryAuthor }> & (
       courier: Readonly<{ id: CourierId; name: string }>; agency: SnapshotAgency }>
   | Readonly<{ method: "store"; recipient: Recipient; pickupPoint: PickupPoint; settingsVersion: DeliverySettingsVersion }>
 );
-/** Set while the order has a live receipt: `in_doubt` covers a receipt that is pending or unconfirmed. Orders knows nothing else about the receipt. */
-export type ReceiptLock = Readonly<{ receiptId: string; status: "issued" | "in_doubt" }>;
-const receiptLockSchema = z.strictObject({ receiptId: z.uuid(), status: z.enum(["issued", "in_doubt"]) });
-/** Stored value to ReceiptLock; anything that is not exactly `{ receiptId, status }` is invalid stored data. */
-export function parseReceiptLock(value: unknown): Result<ReceiptLock, AggregateValidationError> {
-  const parsed = receiptLockSchema.safeParse(value);
-  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_ORDER", message: "Invalid stored receipt lock" });
+/** Set while the order has a live sale document: `in_doubt` covers a sale document that is pending or unconfirmed. Orders knows nothing else about the sale document. */
+export type TaxSubmissionLock = Readonly<{ saleDocumentId: string; status: "issued" | "in_doubt" }>;
+const taxSubmissionLockSchema = z.strictObject({ saleDocumentId: z.uuid(), status: z.enum(["issued", "in_doubt"]) });
+/** Stored value to TaxSubmissionLock; anything that is not exactly `{ saleDocumentId, status }` is invalid stored data. */
+export function parseTaxSubmissionLock(value: unknown): Result<TaxSubmissionLock, AggregateValidationError> {
+  const parsed = taxSubmissionLockSchema.safeParse(value);
+  return parsed.success ? ok(parsed.data) : err({ code: "INVALID_ORDER", message: "Invalid stored tax submission lock" });
 }
 export type OrderAggregate = Readonly<{
   number: OrderNumber;
@@ -85,12 +85,12 @@ export type OrderAggregate = Readonly<{
   extraFeeCharge: Money;
   total: Money;
   /** null for every order built here; only invoicing sets it, through the orders capability. */
-  receiptLock: ReceiptLock | null;
+  taxSubmissionLock: TaxSubmissionLock | null;
   /** The buyer's billing data, the prefill of a boleta or factura; changed only with the customer. */
   billing: OrderBilling | null;
 }>;
 /** What invoicing reads of an order. Payments are not part of it: they never block issuing. */
-export type OrderForReceipt = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "extraFeeCharge" | "total" | "receiptLock">;
+export type OrderForSaleDocument = Pick<OrderAggregate, "id" | "number" | "cancelled" | "items" | "delivery" | "deliveryCharge" | "extraFeeCharge" | "total" | "taxSubmissionLock">;
 export type PaymentSummary = Readonly<{ status: PaymentStatus; paidAmount: Money; balanceDue: Money; overpaidAmount: Money }>;
 export type OrderLifecycle =
   | Readonly<{ status: "active"; completedAt: null }>
@@ -141,7 +141,7 @@ function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "
     fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
     createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
     payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, receiptLock: null, billing: null });
+    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, taxSubmissionLock: null, billing: null });
 }
 
 const maxCents = 999999999999999n;
@@ -545,9 +545,9 @@ function registerDelivery(order: OrderAggregate, completedAt: Date): Result<Orde
     : failure("INVALID_TRANSITION", "Delivery is already completed");
 }
 
-export function orderForReceiptOf(order: OrderAggregate): Result<OrderForReceipt, AggregateValidationError> {
-  const { id, number, cancelled, items, delivery, deliveryCharge, extraFeeCharge, total, receiptLock } = order;
-  return ok({ id, number, cancelled, items, delivery, deliveryCharge, extraFeeCharge, total, receiptLock });
+export function orderForSaleDocumentOf(order: OrderAggregate): Result<OrderForSaleDocument, AggregateValidationError> {
+  const { id, number, cancelled, items, delivery, deliveryCharge, extraFeeCharge, total, taxSubmissionLock } = order;
+  return ok({ id, number, cancelled, items, delivery, deliveryCharge, extraFeeCharge, total, taxSubmissionLock });
 }
 
 function cancel(order: OrderAggregate, now: Date): Result<CancellationPlan, CancellationDomainError> {

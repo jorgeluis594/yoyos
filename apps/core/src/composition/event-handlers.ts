@@ -15,9 +15,9 @@ import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/
 import { parseSocialAccountImportRequested } from "@core/src/features/social-publications/infrastructure/event-payloads";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
-import { sendElectronicReceiptPolicy, sendElectronicReceiptQueueId } from "@core/src/features/invoicing/application/events";
-import { createSendElectronicReceiptHandler } from "@core/src/features/invoicing/receipt-delivery-composition";
-import { parseElectronicReceiptCreated } from "@core/src/features/invoicing/infrastructure/event-payloads";
+import { sendTaxSubmissionPolicy, sendTaxSubmissionQueueId } from "@core/src/features/invoicing/application/events";
+import { createSendTaxSubmissionHandler } from "@core/src/features/invoicing/tax-submission-composition";
+import { parseTaxSubmissionQueued } from "@core/src/features/invoicing/infrastructure/event-payloads";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { ok } from "@shared/functional";
@@ -90,12 +90,12 @@ export const matchReportedPayment = defineEventHandler<AppEvents, "payment_repor
 export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
-// The cron (check-electronic-receipts) is the retrier: the queued row stays due, so this job never retries.
-let sendElectronicReceiptHandler: ReturnType<typeof createSendElectronicReceiptHandler> | undefined;
-export const sendElectronicReceipt = defineEventHandler<AppEvents, "electronic_receipt_created">("electronic_receipt_created",
-  (payload, metadata, context) => (sendElectronicReceiptHandler ??= createSendElectronicReceiptHandler(orders))(payload, metadata, context),
-  { id: sendElectronicReceiptQueueId, parsePayload: parseElectronicReceiptCreated, policy: sendElectronicReceiptPolicy });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendElectronicReceipt];
+// The cron (check-tax-submissions) is the retrier: the queued row stays due, so this job never retries.
+let sendTaxSubmissionHandler: ReturnType<typeof createSendTaxSubmissionHandler> | undefined;
+export const sendTaxSubmission = defineEventHandler<AppEvents, "tax_submission_queued">("tax_submission_queued",
+  (payload, metadata, context) => (sendTaxSubmissionHandler ??= createSendTaxSubmissionHandler(orders))(payload, metadata, context),
+  { id: sendTaxSubmissionQueueId, parsePayload: parseTaxSubmissionQueued, policy: sendTaxSubmissionPolicy });
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

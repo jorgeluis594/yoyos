@@ -1,13 +1,13 @@
 import { describe, expect, test } from "vitest";
 import { checkSignedXml, decodeSignedXml, maxSignedXmlBytes } from "@core/src/features/invoicing/domain/signed-xml";
-import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
 
-const expected = { series: "B001" as Series, number: 124 as ReceiptNumber };
+const expected = { series: "B001" as Series, number: 124 as DocumentNumber };
 const facts = (overrides: Partial<{ xml: string; documentId: string; byteSize: number }> = {}) =>
   ({ xml: "<Invoice/>", documentId: "B001-124", byteSize: 10, ...overrides });
 
 describe("signed XML identity check", () => {
-  test("accepts the signed XML whose document id is the receipt's series and number", () => {
+  test("accepts the signed XML whose document id is the submission's series and number", () => {
     expect(checkSignedXml(facts({ documentId: " b001-124 " }), expected)).toMatchObject({ success: true, data: "<Invoice/>" });
   });
   test("rejects an empty body, an HTML error page and an XML of another series and number", () => {

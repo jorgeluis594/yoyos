@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { maxReceiptNumber, parseSeries } from "@core/src/features/invoicing/infrastructure/countries/peru/series";
+import { maxDocumentNumber, parseSeries } from "@core/src/features/invoicing/infrastructure/countries/peru/series";
 
 test("a consumer series starts with B and a business series with F, followed by three letters or digits", () => {
   expect(parseSeries("consumer", "B001").success).toBe(true);
@@ -9,6 +9,6 @@ test("a consumer series starts with B and a business series with F, followed by 
   }
 });
 
-test("the receipt number has at most 8 digits", () => {
-  expect(maxReceiptNumber).toBe(99_999_999);
+test("the submission number has at most 8 digits", () => {
+  expect(maxDocumentNumber).toBe(99_999_999);
 });

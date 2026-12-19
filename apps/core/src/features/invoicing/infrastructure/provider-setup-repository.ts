@@ -16,8 +16,8 @@ function failed(operation: string, companyId: string, cause: unknown): Result<ne
 /** Which onboarding steps are done for the company. The sealed token is read here only to be handed, still sealed, to the provider adapter. */
 export async function findProviderSetup(companyId: string): Promise<Result<ProviderSetup, PersistenceUnavailable>> {
   try {
-    const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: { providerToken: true, providerDataSent: true, providerEstablishmentCreated: true, series: { select: { receiptKind: true, providerCreated: true } } } });
-    const created = (receiptKind: string) => row?.series.find((entry) => entry.receiptKind === receiptKind)?.providerCreated === true;
+    const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: { providerToken: true, providerDataSent: true, providerEstablishmentCreated: true, series: { select: { kind: true, providerCreated: true } } } });
+    const created = (kind: string) => row?.series.find((entry) => entry.kind === kind)?.providerCreated === true;
     return ok({ token: row?.providerToken ? new Uint8Array(row.providerToken) as SealedToken : null, dataSent: row?.providerDataSent === true,
       establishmentCreated: row?.providerEstablishmentCreated === true, seriesCreated: { consumer: created("consumer"), business: created("business") } });
   } catch (cause) {
@@ -34,7 +34,7 @@ export async function recordSetupStep(step: SetupStep): Promise<Result<null, Per
       case "company": await prisma.fiscalProfile.update({ where: { companyId }, data: { providerToken: step.token } }); break;
       case "data": await prisma.fiscalProfile.update({ where: { companyId }, data: { providerDataSent: true } }); break;
       case "establishment": await prisma.fiscalProfile.update({ where: { companyId }, data: { providerEstablishmentCreated: true } }); break;
-      case "series": await prisma.receiptSeries.updateMany({ where: { companyId, receiptKind: step.receiptKind, series: step.series }, data: { providerCreated: true } }); break;
+      case "series": await prisma.documentSeries.updateMany({ where: { companyId, kind: step.documentKind, series: step.series }, data: { providerCreated: true } }); break;
     }
     return ok(null);
   } catch (cause) {

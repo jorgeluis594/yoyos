@@ -9,7 +9,7 @@ import type { EventSubscriber } from "@core/src/shared/events/application/contra
 
 type Events = { "order.completed": { orderId: string } };
 const handler = defineEventHandler<Events, "order.completed">("order.completed", async () => ok(undefined), {
-  id: "receipt", parsePayload: input => ok(input as { companyId: string; orderId: string }),
+  id: "submission", parsePayload: input => ok(input as { companyId: string; orderId: string }),
 });
 
 describe("handler bootstrap", () => {

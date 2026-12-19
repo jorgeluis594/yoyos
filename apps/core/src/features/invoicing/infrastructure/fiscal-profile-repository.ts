@@ -4,7 +4,7 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { FiscalProfileView, InvalidFiscalProfile, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
-import { receiptKinds, type Series } from "@core/src/features/invoicing/domain/receipt";
+import { taxDocumentKinds, type Series } from "@core/src/features/invoicing/domain/sale-document";
 import type { InvalidStoredData, PersistenceUnavailable } from "@core/src/features/invoicing/application/seller-access";
 
 const persistenceFailure = (event: string, companyId: string, cause: unknown): Result<never, PersistenceUnavailable> => {
@@ -18,10 +18,10 @@ export async function findFiscalProfile(companyId: string, parseFiscalProfile: (
   try {
     const row = await prisma.fiscalProfile.findUnique({ where: { companyId }, select: {
       taxId: true, legalName: true, tradeName: true, address: true, districtCode: true, establishmentCode: true,
-      series: { select: { receiptKind: true, series: true, nextNumber: true } },
+      series: { select: { kind: true, series: true, nextNumber: true } },
     } });
     if (!row) return ok(null);
-    const seriesOf = (receiptKind: string) => row.series.find((entry) => entry.receiptKind === receiptKind);
+    const seriesOf = (kind: string) => row.series.find((entry) => entry.kind === kind);
     const consumer = seriesOf("consumer");
     const business = seriesOf("business");
     const parsed = consumer && business ? parseFiscalProfile({
@@ -56,7 +56,7 @@ export async function lockFiscalProfile(companyId: string): Promise<Result<null,
     requireActiveTransaction(companyId);
     const profiles = await prisma.$queryRaw<{ companyId: string }[]>(Prisma.sql`SELECT "companyId" FROM "FiscalProfile" WHERE "companyId" = ${companyId}::uuid FOR UPDATE`);
     if (profiles.length === 0) return ok(null);
-    await prisma.$queryRaw(Prisma.sql`SELECT "receiptKind" FROM "ReceiptSeries" WHERE "companyId" = ${companyId}::uuid ORDER BY "receiptKind" FOR UPDATE`);
+    await prisma.$queryRaw(Prisma.sql`SELECT "kind" FROM "DocumentSeries" WHERE "companyId" = ${companyId}::uuid ORDER BY "kind" FOR UPDATE`);
     return ok(null);
   } catch (cause) {
     return persistenceFailure("lock", companyId, cause);
@@ -67,7 +67,7 @@ export async function lockFiscalProfile(companyId: string): Promise<Result<null,
 export async function findLastUsedNumber(series: Series): Promise<Result<number | null, PersistenceUnavailable>> {
   const companyId = getCompanyId();
   try {
-    const row = await prisma.electronicReceipt.findFirst({ where: { companyId, series }, orderBy: { number: "desc" }, select: { number: true } });
+    const row = await prisma.saleDocument.findFirst({ where: { companyId, series }, orderBy: { number: "desc" }, select: { number: true } });
     return ok(row ? Number(row.number) : null);
   } catch (cause) {
     return persistenceFailure("last_used", companyId, cause);
@@ -85,10 +85,10 @@ export async function saveFiscalProfile(profile: ValidFiscalProfile, savedBy: Re
     establishmentCode: issuer.establishmentCode, updatedAt: savedBy.at, updatedBy: savedBy.userId };
   try {
     await prisma.fiscalProfile.upsert({ where: { companyId }, create: { companyId, ...fields }, update: fields });
-    for (const receiptKind of receiptKinds) {
-      const row = { series: series[receiptKind].series, nextNumber: BigInt(series[receiptKind].nextNumber) };
-      await prisma.receiptSeries.updateMany({ where: { companyId, receiptKind, NOT: { series: row.series } }, data: { providerCreated: false } });
-      await prisma.receiptSeries.upsert({ where: { companyId_receiptKind: { companyId, receiptKind } }, create: { companyId, receiptKind, ...row }, update: row });
+    for (const kind of taxDocumentKinds) {
+      const row = { series: series[kind].series, nextNumber: BigInt(series[kind].nextNumber) };
+      await prisma.documentSeries.updateMany({ where: { companyId, kind, NOT: { series: row.series } }, data: { providerCreated: false } });
+      await prisma.documentSeries.upsert({ where: { companyId_kind: { companyId, kind } }, create: { companyId, kind, ...row }, update: row });
     }
     return ok(null);
   } catch (cause) {

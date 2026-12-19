@@ -50,7 +50,7 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
 
   // «Emitir comprobante» › «Boleta» on the order: issue to Clientes Varios; the number shows in the header and the button prints it.
   await page.goto(`/es-PE/orders/${orderId}`);
-  const receiptNumber = page.getByTestId("header-receipt-number");
+  const documentNumber = page.getByTestId("header-sale-document-number");
   const issue = async (type: "Boleta" | "Factura") => {
     await page.getByRole("button", { name: "Emitir comprobante" }).click();
     await page.getByRole("menuitem", { name: type, exact: true }).click();
@@ -65,17 +65,17 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   expect(pdf.suggestedFilename()).toBe("B001-124.pdf");
   const { readFile } = await import("node:fs/promises");
   expect((await readFile(await pdf.path())).subarray(0, 5).toString()).toBe("%PDF-");
-  await browserExpect(receiptNumber).toContainText("Boleta B001-124");
+  await browserExpect(documentNumber).toContainText("Boleta B001-124");
   await browserExpect(page.getByRole("button", { name: "Imprimir comprobante" })).toBeFocused();
 
   // Issuing answers at once: the document is stored for delivery, so the number is already in the header. The worker's handler of the created event then sends it to the provider: the card turns issued.
   await browserExpect.poll(async () => {
-    const card = await (await page.request.get(`/es-PE/orders/${orderId}/receipt`)).json() as { kind: string; receipt?: { status: string } };
-    return card.kind === "receipt" ? card.receipt?.status : card.kind;
+    const card = await (await page.request.get(`/es-PE/orders/${orderId}/sale-documents`)).json() as { kind: string; taxDocument?: { status: string } };
+    return card.kind === "tax_document" ? card.taxDocument?.status : card.kind;
   }, { timeout: 30_000 }).toBe("issued");
-  await browserExpect(receiptNumber).toHaveText("Boleta B001-124", { timeout: 20_000 });
+  await browserExpect(documentNumber).toHaveText("Boleta B001-124", { timeout: 20_000 });
 
-  // Changing an order that has a receipt is the business's decision: saving the products asks first, «Volver» keeps the edit and sends nothing.
+  // Changing an order that has a tax document is the business's decision: saving the products asks first, «Volver» keeps the edit and sends nothing.
   const quantity = page.locator("input[data-quantity]").first();
   await quantity.fill("2");
   await page.getByRole("button", { name: "Guardar cambios" }).first().click();
@@ -87,7 +87,7 @@ test("a seller configures invoicing, issues a boleta for a paid order at once an
   await page.getByRole("button", { name: "Guardar cambios" }).first().click();
   await page.getByRole("dialog", { name: "Este pedido ya tiene la boleta B001-124" }).getByRole("button", { name: "Guardar de todos modos" }).click();
   await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
-  await browserExpect(receiptNumber).toContainText("Boleta B001-124");
+  await browserExpect(documentNumber).toContainText("Boleta B001-124");
 
   // Issuing is the business's decision: with S/ 40.00 of S/ 89.00 confirmed, the button asks first and «Volver» changes nothing.
   const unpaidId = crypto.randomUUID();

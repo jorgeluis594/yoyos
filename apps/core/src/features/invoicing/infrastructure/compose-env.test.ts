@@ -22,7 +22,7 @@ test("local development never defaults to a real Factpro host, and production de
   expect(readFileSync(new URL("../../../../.env.example", import.meta.url), "utf8")).toMatch(/^FACTPRO_API_URL=$/m);
 });
 
-test("the worker, which runs the receipt checks job, carries the same invoicing variables and defaults as web in both compose files", () => {
+test("the worker, which runs the submission checks job, carries the same invoicing variables and defaults as web in both compose files", () => {
   for (const file of ["compose.yaml", "compose.prod.yaml"]) {
     const web = invoicingVariables(webService(compose(file)));
     expect(web, file).toHaveLength(4);

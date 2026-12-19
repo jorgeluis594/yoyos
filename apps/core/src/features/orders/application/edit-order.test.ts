@@ -33,7 +33,7 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,
   payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), receiptLock: null, billing: null, ...overrides,
+  itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), taxSubmissionLock: null, billing: null, ...overrides,
 });
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(308), ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
@@ -351,47 +351,47 @@ test("refuses a request without parts and a missing or foreign order", async () 
   expect(await editOrder(request(stored, { customer: { value: null } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_NOT_FOUND" } });
 });
 
-const lock = { receiptId: id(70), status: "issued" } as const;
+const lock = { saleDocumentId: id(70), status: "issued" } as const;
 
-test("saves an items edit of an order with a live receipt and keeps its receipt lock", async () => {
-  const stored = withHome({ receiptLock: lock });
+test("saves an items edit of an order with a live sale document and keeps its tax submission lock", async () => {
+  const stored = withHome({ taxSubmissionLock: lock });
   const { deps, writes } = dependencies({ current: stored });
-  expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: true, data: { applied: ["items"], order: { receiptLock: lock } } });
+  expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: true, data: { applied: ["items"], order: { taxSubmissionLock: lock } } });
   expect(writes).toEqual(["items"]);
 });
 
-test("saves a delivery replacement of an order with a live receipt with a new quote", async () => {
-  const stored = withHome({ receiptLock: lock });
+test("saves a delivery replacement of an order with a live sale document with a new quote", async () => {
+  const stored = withHome({ taxSubmissionLock: lock });
   const { deps, writes, resolveRatedDelivery } = dependencies({ current: stored });
-  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: true, data: { applied: ["delivery"], order: { receiptLock: lock } } });
+  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: true, data: { applied: ["delivery"], order: { taxSubmissionLock: lock } } });
   expect(writes).toEqual(["delivery"]);
   expect(resolveRatedDelivery).toHaveBeenCalledTimes(1);
 });
 
 test("an order issued without a delivery gets one through the web edit", async () => {
-  const stored = order({ receiptLock: lock });
+  const stored = order({ taxSubmissionLock: lock });
   const { deps, writes } = dependencies({ current: stored });
-  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: true, data: { applied: ["delivery"], order: { receiptLock: lock } } });
+  expect(await editOrder(request(stored, { delivery: { change: replaceEdit() } }), access, deps)).toMatchObject({ success: true, data: { applied: ["delivery"], order: { taxSubmissionLock: lock } } });
   expect(writes).toEqual(["delivery"]);
 });
 
-test("accepts a recipient and address amendment of an order with a live receipt", async () => {
-  const stored = withHome({ receiptLock: lock });
+test("accepts a recipient and address amendment of an order with a live sale document", async () => {
+  const stored = withHome({ taxSubmissionLock: lock });
   const { deps, writes } = dependencies({ current: stored });
   const result = await editOrder(request(stored, { customer: { value: { name: "Marta", phone: "+51999000111" } }, delivery: { change: amendEdit } }), access, deps);
-  expect(result).toMatchObject({ success: true, data: { applied: ["customer", "delivery"], order: { receiptLock: lock, deliveryCharge: money(10), extraFeeCharge: money(0), delivery: { recipient: { name: "Ana Pérez" } } } } });
+  expect(result).toMatchObject({ success: true, data: { applied: ["customer", "delivery"], order: { taxSubmissionLock: lock, deliveryCharge: money(10), extraFeeCharge: money(0), delivery: { recipient: { name: "Ana Pérez" } } } } });
   expect(writes).toEqual(["customer", "delivery"]);
 });
 
-test("a replayed items edit of an order with a live receipt writes nothing because the applied part is dropped first", async () => {
-  const stored = withHome({ receiptLock: lock });
+test("a replayed items edit of an order with a live sale document writes nothing because the applied part is dropped first", async () => {
+  const stored = withHome({ taxSubmissionLock: lock });
   const { deps, writes } = dependencies({ current: stored });
   expect(await editOrder(request(stored, { items: { lines: lines(line(3, 1), line(4, 1), line(5, 1)) } }), access, deps)).toMatchObject({ success: true, data: { applied: [] } });
   expect(writes).toEqual([]);
 });
 
-test("an order with a live receipt answers ORDER_CANCELLED to an items edit once cancelled", async () => {
-  const stored = withHome({ receiptLock: lock, cancelled: true, cancelledAt: new Date("2026-10-01") });
+test("an order with a live sale document answers ORDER_CANCELLED to an items edit once cancelled", async () => {
+  const stored = withHome({ taxSubmissionLock: lock, cancelled: true, cancelledAt: new Date("2026-10-01") });
   const { deps } = dependencies({ current: stored });
   expect(await editOrder(request(stored, { items: { lines: deadpoolTwo } }), access, deps)).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
 });

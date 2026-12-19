@@ -1,12 +1,12 @@
-import { buildReceiptLines } from "@core/src/features/invoicing/domain/receipt-lines";
+import { buildSaleDocumentLines } from "@core/src/features/invoicing/domain/sale-document-lines";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createFactproV2Provider } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-provider";
 import { startFakeFactpro, type FakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
-import { paidOrder } from "@core/src/features/invoicing/application/receipt-test-support";
+import { paidOrder } from "@core/src/features/invoicing/application/sale-document-test-support";
 import type { ProviderToken } from "@core/src/features/invoicing/domain/fiscal-profile";
-import type { ReceiptDocument, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { TaxSnapshot, DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
 
 let fake: FakeFactpro;
 const logs: Array<Record<string, unknown>> = [];
@@ -16,11 +16,11 @@ const provider = (overrides: Partial<{ baseUrl: string; token: boolean }> = {}) 
   openToken: async () => overrides.token === false ? err({ code: "TOKEN_UNREADABLE", message: "x" }) : ok(tokenOf as ProviderToken),
   log: { info: (f) => logs.push(f), warn: (f) => logs.push(f), error: (f) => logs.push(f) },
 });
-const built = buildReceiptLines(paidOrder(), peruRules);
+const built = buildSaleDocumentLines(paidOrder(), peruRules);
 if (!built.success) throw new Error("fixture");
-const document = (number = 124): ReceiptDocument => ({ receiptKind: "consumer", series: "B001" as Series, number: number as ReceiptNumber, issuedOn: "2026-12-01",
+const document = (number = 124): TaxSnapshot => ({ kind: "consumer", series: "B001" as Series, number: number as DocumentNumber, issuedOn: "2026-12-01",
   issuer: { taxId: "20601234567" as never, legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", establishmentCode: "0000" as never }, buyer: { kind: "anonymous" }, lines: built.data.lines, totals: built.data.totals, currency: "PEN", payment: "cash" });
-const key = (number: number) => ({ series: "B001" as Series, number: number as ReceiptNumber });
+const key = (number: number) => ({ series: "B001" as Series, number: number as DocumentNumber });
 const signal = (ms = 5000) => AbortSignal.timeout(ms);
 
 beforeAll(async () => { fake = await startFakeFactpro(0, "v2"); });
@@ -43,10 +43,10 @@ describe("Factpro v2 provider against the fake server", () => {
     fake.script.documentos = () => ({ kind: "success", tipoEstado: "09" });
     expect(await provider().send("c1", document(125), signal())).toMatchObject({ outcome: "rejected", reason: "tax_authority_rejected", providerMessage: "Rechazado", provider: { hash: "hash-B001-125" } });
   });
-  test("a SUNAT code it does not know leaves the receipt pending and logs the code, never the body", async () => {
+  test("a SUNAT code it does not know leaves the submission pending and logs the code, never the body", async () => {
     fake.script.documentos = () => ({ kind: "success", tipoEstado: "150" });
     expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "issued", taxAuthority: { kind: "pending", code: "19" } });
-    expect(logs).toContainEqual(expect.objectContaining({ event: "electronic_receipt_tax_authority_unknown_state", taxAuthorityCode: "150" }));
+    expect(logs).toContainEqual(expect.objectContaining({ event: "tax_submission_tax_authority_unknown_state", taxAuthorityCode: "150" }));
   });
   test("aborts at the deadline and reports unknown", async () => {
     fake.script.documentos = () => ({ kind: "hang" });
@@ -71,7 +71,7 @@ describe("Factpro v2 provider against the fake server", () => {
     expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "unknown", stage: "connection_cut" });
     fake.script.documentos = () => ({ kind: "success", numero: "B001-125" });
     expect(await provider().send("c1", document(), signal())).toMatchObject({ outcome: "unknown", stage: "number_mismatch" });
-    expect(logs.some((entry) => entry.event === "electronic_receipt_number_mismatch")).toBe(true);
+    expect(logs.some((entry) => entry.event === "tax_submission_number_mismatch")).toBe(true);
   });
   test("a server that is not listening was not reached, and an unreadable token is not reached either", async () => {
     const closed = await startFakeFactpro(0, "v2");
@@ -86,7 +86,7 @@ describe("Factpro v2 provider against the fake server", () => {
     const found = await provider().lookup("c1", key(125), signal());
     expect(found).toMatchObject({ outcome: "found", taxAuthority: { kind: "answer", answer: { kind: "pending", code: "01" } }, provider: { hash: "hash-B001-125" } });
     expect(fake.requests.at(-1)).toMatchObject({ method: "POST", path: "/api/v2/consulta", authorization: `Bearer ${tokenOf}`, body: { tipo_documento: "03", serie: "B001", numero: 125 } });
-    expect(await provider().lookup("c1", { series: "F001" as Series, number: 7 as ReceiptNumber }, signal())).toEqual({ outcome: "not_found" });
+    expect(await provider().lookup("c1", { series: "F001" as Series, number: 7 as DocumentNumber }, signal())).toEqual({ outcome: "not_found" });
     expect(fake.requests.at(-1)).toMatchObject({ body: { tipo_documento: "01", serie: "F001", numero: 7 } });
   });
   test("a lookup that answers a server error, a hang, a 404 or another number is unknown, never not found", async () => {

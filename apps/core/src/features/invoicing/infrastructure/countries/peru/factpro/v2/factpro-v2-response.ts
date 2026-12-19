@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { ProviderRecord, ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { ProviderRecord } from "@core/src/features/invoicing/domain/tax-submission";
+import type { DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
 import type { TaxAuthorityState } from "@core/src/features/invoicing/application/provider-outcomes";
 import { pendingWithoutAnswer, taxAuthorityStateOf } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/factpro-state";
 import {
@@ -42,7 +43,7 @@ export function parseV2Answer(body: string): ParsedV2Answer {
 }
 
 /** A-v2-2: `data.number` is the full «SERIE-NÚMERO» as in the archived examples («F001-5»); a zero-padded number is the same document. */
-export function isExpectedV2Document(number: string, series: Series, expected: ReceiptNumber): boolean {
+export function isExpectedV2Document(number: string, series: Series, expected: DocumentNumber): boolean {
   const match = /^([A-Z0-9]{4})-0*(\d+)$/.exec(number.trim().toUpperCase());
   return match !== null && match[1] === series && Number(match[2]) === expected;
 }
@@ -68,14 +69,14 @@ export function resolveLink(link: string | null | undefined, origin: string): st
   try { return new URL(link, `${origin}/`).toString(); } catch { return null; }
 }
 
-/** `data.filename` is not in the lookup answer: the receipt's own id stands in. */
+/** `data.filename` is not in the lookup answer: the submission's own id stands in. */
 export function providerRecordOf(answer: SuccessAnswer, origin: string, fallbackFilename: string): ProviderRecord {
   const { data, links } = answer;
   return { filename: data.filename ?? fallbackFilename, hash: data.hash, qr: data.qr, amountInWords: data.number_to_letter?.trim() || null,
     files: { pdf: resolveLink(links.pdf, origin), xml: resolveLink(links.xml, origin), cdr: resolveLink(links.cdr, origin) } };
 }
 
-export type V2Expected = Readonly<{ series: Series; number: ReceiptNumber }>;
+export type V2Expected = Readonly<{ series: Series; number: DocumentNumber }>;
 export type V2SendClassification =
   | Readonly<{ outcome: "issued"; answer: SuccessAnswer }>
   | Readonly<{ outcome: "rejected"; reason: "provider_rejected" | "duplicate_number"; providerMessage: string | null }>
@@ -105,7 +106,7 @@ export type V2LookupClassification =
 
 /**
  * A-v2-5: v2 documents no «not found» answer. Only a `success: false` whose message speaks of the document is `not_found`; a bare 404 (a wrong URL, for one)
- * is `unknown`, because «not found» is what rejects a pending receipt after the grace period.
+ * is `unknown`, because «not found» is what rejects a pending submission after the grace period.
  */
 export function classifyV2Lookup(transport: FactproTransport, expected: V2Expected): V2LookupClassification {
   if (transport.kind !== "http") return unknownOfTransport(transport);

@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { classifyV2Lookup, classifyV2Send, isExpectedV2Document, lookupStateOf, parseV2Answer, providerRecordOf, resolveLink, taxAuthorityStateOfResponse } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v2/factpro-v2-response";
 import type { FactproTransport } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/factpro-response";
-import type { ReceiptNumber, Series } from "@core/src/features/invoicing/domain/receipt";
+import type { DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
 
-const sent = { series: "B001" as Series, number: 124 as ReceiptNumber };
+const sent = { series: "B001" as Series, number: 124 as DocumentNumber };
 const http = (status: number, body: unknown): FactproTransport => ({ kind: "http", status, body: typeof body === "string" ? body : JSON.stringify(body) });
 const success = (number: string, extra: Record<string, unknown> = {}) => ({
   success: true, data: { number, filename: "20601234567-03-B001-124", external_id: "e1", number_to_letter: "NOVENTA Y NUEVE CON 70/100 SOLES", hash: "abc=", qr: "qr" },
@@ -21,7 +21,7 @@ describe("send classification", () => {
   });
   test("checks the identity of data.number: another series or number is unknown with number_mismatch", () => {
     for (const number of ["B001-125", "F001-124", "124", ""]) expect(classifyV2Send(http(200, success(number)), sent)).toEqual({ outcome: "unknown", stage: "number_mismatch" });
-    expect(isExpectedV2Document(" b001-00000124 ", "B001" as Series, 124 as ReceiptNumber)).toBe(true);
+    expect(isExpectedV2Document(" b001-00000124 ", "B001" as Series, 124 as DocumentNumber)).toBe(true);
   });
   test("a success: false answer is the provider's rejection, with the message verbatim or null", () => {
     expect(classifyV2Send(http(400, { success: false, message: "El RUC del cliente no existe" }), sent)).toEqual({ outcome: "rejected", reason: "provider_rejected", providerMessage: "El RUC del cliente no existe" });

@@ -1,6 +1,6 @@
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { describe, expect, test } from "vitest";
-import { buildPendingCatalogOrder, buildPendingOrder, orderForReceiptOf, orderStateMachine, previewOrderTotal, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing, type PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
+import { buildPendingCatalogOrder, buildPendingOrder, orderForSaleDocumentOf, orderStateMachine, previewOrderTotal, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing, type PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
 import type { ConfirmedPayment, RejectedPayment, ReportedPayment, RejectionReason } from "@core/src/features/orders/domain/payment";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -13,7 +13,7 @@ const cancelAt = new Date("2026-09-30T14:00:00Z");
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const order = (): OrderAggregate => ({
   number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
-  buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, receiptLock: null, billing: null,
+  buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, taxSubmissionLock: null, billing: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null,
     quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
   payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false,
@@ -284,10 +284,10 @@ describe("delivery and stock transitions", () => {
     expect(voided).toMatchObject({ success: true, data: { deliveredAt: paymentAt, completedAt: null } });
   });
 
-  test("cancelling an order with a live receipt is allowed and keeps the lock", () => {
-    const receiptLock = { receiptId: id(70), status: "issued" } as const;
-    const cancelled = orderStateMachine.cancel({ ...order(), receiptLock }, cancelAt);
-    expect(cancelled).toMatchObject({ success: true, data: { emitOrderCancelled: true, nextOrder: { cancelled: true, receiptLock } } });
+  test("cancelling an order with a live sale document is allowed and keeps the lock", () => {
+    const taxSubmissionLock = { saleDocumentId: id(70), status: "issued" } as const;
+    const cancelled = orderStateMachine.cancel({ ...order(), taxSubmissionLock }, cancelAt);
+    expect(cancelled).toMatchObject({ success: true, data: { emitOrderCancelled: true, nextOrder: { cancelled: true, taxSubmissionLock } } });
   });
 
   test("cancels before dispatch, requests one restoration and preserves payments", () => {
@@ -511,11 +511,11 @@ describe("order terminal times", () => {
 describe("order for receipt", () => {
   test("takes only the fields invoicing reads and never the payments", () => {
     const aggregate = { ...worth(10, [payment(5, 10)]), delivery: home, deliveryCharge: money(0), extraFeeCharge: money(0),
-      receiptLock: { receiptId: id(70), status: "issued" as const } };
-    const view = orderForReceiptOf(aggregate);
+      taxSubmissionLock: { saleDocumentId: id(70), status: "issued" as const } };
+    const view = orderForSaleDocumentOf(aggregate);
     if (!view.success) throw new Error("Expected a valid order");
-    expect(Object.keys(view.data).sort()).toEqual(["cancelled", "delivery", "deliveryCharge", "extraFeeCharge", "id", "items", "number", "receiptLock", "total"]);
-    expect(view.data).toMatchObject({ id: id(1), receiptLock: { receiptId: id(70), status: "issued" } });
+    expect(Object.keys(view.data).sort()).toEqual(["cancelled", "delivery", "deliveryCharge", "extraFeeCharge", "id", "items", "number", "taxSubmissionLock", "total"]);
+    expect(view.data).toMatchObject({ id: id(1), taxSubmissionLock: { saleDocumentId: id(70), status: "issued" } });
   });
 
 });
