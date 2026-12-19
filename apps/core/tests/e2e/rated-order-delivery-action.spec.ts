@@ -109,7 +109,7 @@ test("save_changes rejects an obsolete price without writes, answers the saved o
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

@@ -66,7 +66,7 @@ async function fixture() {
         await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
       });
       await removeCompanyAppearance(companyId);
-      await withTenantIsolation(companyId, async () => { await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
+      await withTenantIsolation(companyId, async () => { await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
     },
   };
 }

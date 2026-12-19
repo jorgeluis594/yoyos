@@ -75,7 +75,7 @@ async function fixture({ delivery = true, photos = false }: { delivery?: boolean
       });
       await removeCompanyAppearance(companyId);
       await withTenantIsolation(companyId, async () => {
-        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
       });
     },
   };

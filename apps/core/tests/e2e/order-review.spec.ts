@@ -94,7 +94,7 @@ test("a seller copies the link of a WhatsApp order through the review, corrects 
       for (const table of ["chatPendings", "orderItemChange", "orderReview", "orderLinkAction", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "productStock", "productVariant", "productOption", "product"])
         await (prisma[table as "product"] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

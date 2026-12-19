@@ -169,7 +169,7 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
       await prisma.image.deleteMany();
       await prisma.customer.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });

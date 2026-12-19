@@ -29,7 +29,7 @@ async function cleanup(companyId: string | undefined, email: string) {
   await withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await deleteSeededProducts();
     await systemPrisma.user.deleteMany({ where: { email } });
-    await prisma.company.delete({ where: { id: companyId } });
+    await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
 }
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { findProductIdsOfVariants } from "@core/src/features/products";
+import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 import { findChatOrderTarget } from "@core/src/features/orders/infrastructure/order-repository";
 import { findChatMemory, findChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { pendingLife } from "@core/src/features/orders/domain/chat-pendings";
@@ -43,7 +44,7 @@ const variantStatus = (product: string, variant: Record<string, string>) => with
 beforeAll(async () => { await seedEvalCatalog(catalog, privateCompanyId, null); });
 afterAll(async () => {
   await withTenantIsolation(privateCompanyId, async () => {
-    for (const table of ["chatPendings", "chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "productStock", "productVariant", "productOption", "product", "image"] as const) {
+    for (const table of ["chatPendings", "chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "productStock", "productVariant", "productOption", "product", "image", "warehouse"] as const) {
       await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
     }
     await systemPrisma.user.deleteMany({ where: { companyId: privateCompanyId } });
@@ -132,4 +133,12 @@ describe("seeding the start of a case", () => {
     expect(await variantStatus("campera", { Talla: "L" })).toBe("active");
     expect(await variantStatus("campera", { Talla: "M" })).toBe("inactive");
   });
+});
+
+test("seeding again removes the main warehouse a migration gave the eval company", async () => {
+  await withTenantIsolation(privateCompanyId, () => insertMainWarehouse({ id: newWarehouseId(), name: "Principal" }));
+
+  await seedEvalCatalog(catalog, privateCompanyId, null);
+
+  expect(await withTenantIsolation(privateCompanyId, async () => await prisma.warehouse.count())).toBe(0);
 });
