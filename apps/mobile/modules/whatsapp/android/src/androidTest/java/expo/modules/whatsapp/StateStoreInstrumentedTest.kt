@@ -68,48 +68,6 @@ class StateStoreInstrumentedTest {
     assertFalse(File(directory(root), "state.db.next").exists())
   }
 
-  @Test fun trustedReadBudgetSurvivesGrowthReductionFailureAndDrain() {
-    val largeInfo = "{\"padding\":\"${"A".repeat(10 * 1024 * 1024)}\"}"
-    fun pending() = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "a".repeat(32))
-      .put("accountId", "123@lid").put("createdRevision", "1").put("createdOrdinal", 0)
-      .put("source", "live").put("identityState", "pendingLid")
-      .put("recovery", org.json.JSONObject().put("messageInfoJson", largeInfo).put("items", org.json.JSONArray()))
-    fun grow(state: org.json.JSONObject) = state.apply {
-      getJSONObject("options").put("maxRecoveryBufferBytes", 12 * 1024 * 1024)
-      put("pending", org.json.JSONArray().put(pending()))
-    }
-    val root = freshRoot
-    val writer = makeStore(root)
-    writer.open()
-    writer.commit("0", ::grow)
-    assertEquals(12L * 1024 * 1024, creationRecord(root).getLong("readBudget"))
-    assertEquals(largeInfo, makeStore(root).open().getJSONArray("pending").getJSONObject(0)
-      .getJSONObject("recovery").getString("messageInfoJson"))
-    writer.commit("1") { it.getJSONObject("options").put("maxRecoveryBufferBytes", 1024); it }
-    val reduced = makeStore(root).open()
-    assertEquals(1024L, reduced.getJSONObject("options").getLong("maxRecoveryBufferBytes"))
-    assertEquals(largeInfo, reduced.getJSONArray("pending").getJSONObject(0)
-      .getJSONObject("recovery").getString("messageInfoJson"))
-    assertEquals(12L * 1024 * 1024, creationRecord(root).getLong("readBudget"))
-    writer.commit("2") { it.put("pending", org.json.JSONArray()) }
-    assertEquals(0, makeStore(root).open().getJSONArray("pending").length())
-    assertEquals("3", currentRevision(root))
-
-    for (phase in listOf("recordResponse", "beforeCommit")) {
-      val failedRoot = freshRoot
-      var active = false
-      val failedWriter = makeStore(failedRoot) { if (active && it == phase) throw StateFailure("STORAGE_FAILED") }
-      failedWriter.open()
-      active = true
-      assertThrows(StateFailure::class.java) { failedWriter.commit("0", ::grow) }
-      assertEquals("0", currentRevision(failedRoot))
-      val recovered = makeStore(failedRoot).open()
-      assertEquals(0, recovered.getJSONArray("pending").length())
-      assertEquals(10L * 1024 * 1024, recovered.getJSONObject("options").getLong("maxRecoveryBufferBytes"))
-      assertEquals(12L * 1024 * 1024, creationRecord(failedRoot).getLong("readBudget"))
-    }
-  }
-
   @Test fun recoveryOnlyCommitPreservesSessionCiphertext() {
     val root = freshRoot
     val store = makeStore(root)
@@ -129,26 +87,6 @@ class StateStoreInstrumentedTest {
     store.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
     assertEquals(false, firstKey == store.open().getJSONObject("session").getString("sessionKeyId"))
     assertEquals(false, firstNonce == store.open().getJSONObject("session").getString("nonceBase64"))
-  }
-
-  @Test fun logoutClearsReceiveIntentWithSessionAndKeepsPending() {
-    val root = freshRoot
-    val store = makeStore(root)
-    store.open()
-    store.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
-    val pending = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "a".repeat(32))
-      .put("accountId", "123@lid").put("createdRevision", "2").put("createdOrdinal", 0)
-      .put("source", "live").put("identityState", "pendingLid")
-      .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}").put("items", org.json.JSONArray()))
-    store.commit(currentRevision(root)) { it.put("androidService", org.json.JSONObject()
-      .put("receiveRequested", true).put("accountId", "123@lid"))
-      .put("pending", org.json.JSONArray().put(pending)) }
-    store.endSession()
-    val recovered = makeStore(root).open()
-    assertEquals(org.json.JSONObject.NULL, recovered.get("session"))
-    assertEquals(org.json.JSONObject.NULL, recovered.get("androidService"))
-    assertEquals(1, recovered.getJSONArray("pending").length())
-    assertEquals(0, recovered.getJSONArray("sessionKeysToDelete").length())
   }
 
   @Test fun storageKeysAreNonexportableAndDoNotRequirePerUseAuthentication() {
@@ -344,102 +282,6 @@ class StateStoreInstrumentedTest {
     }
   }
 
-  @Test fun pendingRemainsReadableWithoutSessionKey() {
-    val root = freshRoot
-    val writer = makeStore(root)
-    writer.open()
-    writer.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
-    val id = writer.open().getJSONObject("session").getString("sessionKeyId")
-    writer.commit("1") { state ->
-      state.getJSONArray("pending").put(org.json.JSONObject()
-        .put("deliveryId", "wa-delivery:v1:" + "a".repeat(32)).put("accountId", "123@lid")
-        .put("createdRevision", "2").put("createdOrdinal", 0).put("source", "live")
-        .put("identityState", "pendingLid")
-        .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}").put("items", org.json.JSONArray())))
-      state
-    }
-    val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    keyStore.deleteEntry("yoyos.whatsapp.test.${root.name.removePrefix("state-test-").replace("-", "")}.key.$id")
-    val recovered = makeStore(root)
-    assertEquals(1, recovered.open().getJSONArray("pending").length())
-    assertEquals(false, recovered.canRestoreSession())
-  }
-
-  @Test fun retainedCommitCallbackObjectsCannotMutatePublishedState() {
-    val root = freshRoot
-    val writer = makeStore(root)
-    writer.open()
-    val pending = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "a".repeat(32))
-      .put("accountId", "123@lid").put("createdRevision", "1").put("createdOrdinal", 0)
-      .put("source", "live").put("identityState", "pendingLid")
-      .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}").put("items", org.json.JSONArray()))
-    lateinit var retainedRoot: org.json.JSONObject
-    lateinit var retainedOptions: org.json.JSONObject
-    writer.commit("0") {
-      retainedRoot = it.put("pending", org.json.JSONArray().put(pending))
-      retainedOptions = it.getJSONObject("options")
-      it
-    }
-    retainedRoot.put("androidService", org.json.JSONObject().put("receiveRequested", true).put("accountId", "999@lid"))
-    retainedOptions.put("maxImageStorageBytes", 123)
-    pending.put("accountId", "999@lid")
-    val cached = writer.open()
-    assertEquals(org.json.JSONObject.NULL, cached.get("androidService"))
-    assertEquals(50L * 1024 * 1024, cached.getJSONObject("options").getLong("maxImageStorageBytes"))
-    assertEquals("123@lid", cached.getJSONArray("pending").getJSONObject(0).getString("accountId"))
-    writer.commit("1") { it }
-    val persisted = makeStore(root).open()
-    assertEquals(org.json.JSONObject.NULL, persisted.get("androidService"))
-    assertEquals(50L * 1024 * 1024, persisted.getJSONObject("options").getLong("maxImageStorageBytes"))
-    assertEquals("123@lid", persisted.getJSONArray("pending").getJSONObject(0).getString("accountId"))
-  }
-
-  @Test fun pendingFormatAndIdentitySurviveRestartAndRejectIncoherence() {
-    val root = freshRoot
-    val store = makeStore(root)
-    store.open()
-    val id = "wa-message:v1:" + android.util.Base64.encodeToString(
-      "[\"123@lid\",\"456@lid\",\"ABC\"]".toByteArray(),
-      android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-    val message = org.json.JSONObject().put("id", id).put("accountId", "123@lid")
-      .put("whatsappMessageId", "ABC").put("chatId", "456@lid")
-      .put("direction", "incoming").put("timestamp", 123456789L)
-      .put("image", org.json.JSONObject().put("reference", org.json.JSONObject()
-        .put("messageId", id).put("downloadReference", "opaque")))
-    fun pending() = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "a".repeat(32))
-      .put("accountId", "123@lid").put("createdRevision", "1").put("createdOrdinal", 0)
-      .put("source", "live").put("identityState", "resolved").put("message", org.json.JSONObject(message.toString()))
-      .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}")
-        .put("items", org.json.JSONArray().put(org.json.JSONObject().put("format", "v2")
-          .put("plaintextBase64", "AQ==").put("ciphertextHashBase64", android.util.Base64.encodeToString(ByteArray(32), android.util.Base64.NO_WRAP)))))
-    store.commit("0") { it.put("pending", org.json.JSONArray().put(pending()))
-      .put("androidService", org.json.JSONObject().put("receiveRequested", false).put("accountId", "123@lid")) }
-    val recovered = makeStore(root).open()
-    assertEquals(id, recovered.getJSONArray("pending").getJSONObject(0).getJSONObject("message").getString("id"))
-    assertEquals("123@lid", recovered.getJSONObject("androidService").getString("accountId"))
-    for (bad in listOf<(org.json.JSONObject) -> Unit>(
-      { it.getJSONObject("message").put("chatId", "789@lid") },
-      { it.getJSONObject("message").put("chatId", 456) },
-      { it.getJSONObject("message").getJSONObject("image").getJSONObject("reference").put("downloadReference", 123) },
-      { it.put("identityState", "pendingLid") },
-      { it.put("createdOrdinal", 4294967296L) },
-      { it.put("createdRevision", "01") },
-      { it.getJSONObject("recovery").getJSONArray("items").getJSONObject(0).put("ciphertextHashBase64", "AQ==") },
-      { it.getJSONObject("recovery").put("messageInfoJson", org.json.JSONObject()) },
-      { it.getJSONObject("recovery").getJSONArray("items").getJSONObject(0).put("plaintextBase64", 1234) },
-      { it.getJSONObject("recovery").getJSONArray("items").getJSONObject(0).put("plaintextBase64", "AQ") },
-      { it.getJSONObject("recovery").getJSONArray("items").getJSONObject(0).put("plaintextBase64", "AR==") },
-      { it.getJSONObject("recovery").getJSONArray("items").getJSONObject(0).put("format", "history") },
-    )) {
-      assertThrows(Exception::class.java) { store.commit("1") { it.put("pending", org.json.JSONArray().put(pending().also(bad))) } }
-      assertEquals("1", currentRevision(root))
-    }
-    assertThrows(StateFailure::class.java) {
-      store.commit("1") { it.put("pending", org.json.JSONArray().put(pending())
-        .put(pending().put("deliveryId", "wa-delivery:v1:" + "b".repeat(32)))) }
-    }
-  }
-
   @Test fun interruptedRetirementCompletesBeforeAnotherSession() {
     for (phase in listOf("retiredPublished", "deleteSessionKey", "keyDeleted")) {
       val root = freshRoot
@@ -474,43 +316,6 @@ class StateStoreInstrumentedTest {
     assertEquals(50L * 1024 * 1024, writer.open().getJSONObject("options").getLong("maxImageStorageBytes"))
     writer.commit("0") { it.getJSONObject("options").put("maxImageStorageBytes", 123); it }
     assertEquals(123L, makeStore(root).open().getJSONObject("options").getLong("maxImageStorageBytes"))
-  }
-
-  @Test fun enospcDuringSecondCopyKeepsPublishedState() {
-    if (InstrumentationRegistry.getArguments().getString("enospc") != "true") return
-    val root = freshRoot
-    val writer = makeStore(root)
-    writer.open()
-    fun pending(letter: String, revision: String) = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + letter.repeat(32))
-      .put("accountId", "123@lid").put("createdRevision", revision).put("createdOrdinal", 0)
-      .put("source", "live").put("identityState", "pendingLid")
-      .put("recovery", org.json.JSONObject().put("messageInfoJson", "{\"padding\":\"${"A".repeat(8 * 1024 * 1024)}\"}")
-        .put("items", org.json.JSONArray()))
-    writer.commit("0") { it.getJSONObject("options").put("maxRecoveryBufferBytes", 20 * 1024 * 1024)
-      it.put("pending", org.json.JSONArray().put(pending("a", "1"))) }
-    val filler = File(base.noBackupFilesDir, "wa02-enospc-${java.util.UUID.randomUUID()}")
-    val probe = File(base.noBackupFilesDir, "wa02-enospc-probe-${java.util.UUID.randomUUID()}")
-    try {
-      java.io.RandomAccessFile(filler, "rw").use { file ->
-        val available = android.os.StatFs(base.noBackupFilesDir.path).availableBytes
-        assertEquals(true, available > 16L * 1024 * 1024)
-        android.system.Os.posix_fallocate(file.fd, 0, available - 4L * 1024 * 1024)
-        java.io.FileOutputStream(probe).use { output ->
-          val exhausted = assertThrows(android.system.ErrnoException::class.java) {
-            android.system.Os.posix_fallocate(output.fd, 0, 8L * 1024 * 1024)
-          }
-          assertEquals(android.system.OsConstants.ENOSPC, exhausted.errno)
-        }
-        probe.delete()
-        // A second 8 MiB entry needs more room than is left: the transaction rolls back.
-        assertThrows(StateFailure::class.java) { writer.commit("1") { it.getJSONArray("pending").put(pending("b", "2")); it } }
-        assertEquals("1", currentRevision(root))
-      }
-    } finally {
-      probe.delete()
-      filler.delete()
-    }
-    assertEquals(1, makeStore(root).open().getJSONArray("pending").length())
   }
 
   @Test fun staleRevisionDoesNotReplacePublishedState() {
@@ -552,7 +357,7 @@ class StateStoreInstrumentedTest {
     }
     val before = aliases()
     val restored = makeStore(root)
-    assertEquals(0, restored.open().getJSONArray("pending").length())
+    restored.open()
     val failure = assertThrows(StateFailure::class.java) {
       restored.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
     }
@@ -631,29 +436,6 @@ class StateStoreInstrumentedTest {
     assertEquals(true, restored.canRestoreSession())
   }
 
-  @Test fun oversizedRestoredSessionStillAllowsPendingToDrain() {
-    val root = freshRoot
-    makeStore(root).open()
-    val session = org.json.JSONObject().put("accountId", "123@lid").put("sessionKeyId", "a".repeat(32))
-      .put("sessionRevision", "0").put("nonceBase64", "AAAAAAAAAAAAAAAA")
-      .put("ciphertextBase64", "A".repeat(16 * 1024 * 1024))
-    val pending = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "c".repeat(32))
-      .put("accountId", "123@lid").put("createdRevision", "0").put("createdOrdinal", 0)
-      .put("source", "live").put("identityState", "pendingLid")
-      .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}").put("items", org.json.JSONArray()))
-    sql(root, "INSERT INTO session (id, value) VALUES (1, ?)", session.toString().toByteArray())
-    insertSealedPending(root, pending)
-    val restored = makeStore(root)
-    assertEquals(1, restored.open().getJSONArray("pending").length())
-    assertFalse(restored.canRestoreSession())
-    assertThrows(StateFailure::class.java) { restored.commit("0") {
-      it.getJSONObject("session").put("ciphertextBase64", "B".repeat(16 * 1024 * 1024)); it
-    } }
-    assertEquals(session.getString("ciphertextBase64"), restored.open().getJSONObject("session").getString("ciphertextBase64"))
-    restored.commit("0") { it.put("pending", org.json.JSONArray()) }
-    assertEquals(0, makeStore(root).open().getJSONArray("pending").length())
-  }
-
   @Test fun concurrentStoreInstancesCannotOverwriteAnOlderSnapshot() {
     val root = freshRoot
     val first = makeStore(root)
@@ -665,43 +447,6 @@ class StateStoreInstrumentedTest {
     val recovered = makeStore(root).open().getJSONObject("options")
     assertEquals(123L, recovered.getLong("maxImageStorageBytes"))
     assertEquals(456L, recovered.getLong("maxRecoveryBufferBytes"))
-  }
-
-  @Test fun logoutCannotDiscardAPendingCommitFromAnotherWriter() {
-    val root = freshRoot
-    val first = makeStore(root)
-    val second = makeStore(root)
-    first.open()
-    first.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
-    second.open()
-    val entered = java.util.concurrent.CountDownLatch(1)
-    val release = java.util.concurrent.CountDownLatch(1)
-    val workers = java.util.concurrent.Executors.newFixedThreadPool(2)
-    try {
-      val insert = workers.submit {
-        first.commit("1") { state ->
-          entered.countDown()
-          if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw StateFailure("STORAGE_FAILED")
-          state.getJSONArray("pending").put(org.json.JSONObject()
-            .put("deliveryId", "wa-delivery:v1:" + "b".repeat(32)).put("accountId", "123@lid")
-            .put("createdRevision", "2").put("createdOrdinal", 0).put("source", "live")
-            .put("identityState", "pendingLid")
-            .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}").put("items", org.json.JSONArray())))
-          state
-        }
-      }
-      assertEquals(true, entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
-      val logout = workers.submit { second.endSession() }
-      release.countDown()
-      insert.get(10, java.util.concurrent.TimeUnit.SECONDS)
-      logout.get(10, java.util.concurrent.TimeUnit.SECONDS)
-      val recovered = makeStore(root).open()
-      assertEquals(1, recovered.getJSONArray("pending").length())
-      assertEquals(org.json.JSONObject.NULL, recovered.get("session"))
-    } finally {
-      release.countDown()
-      workers.shutdownNow()
-    }
   }
 
   @Test fun corruptedPublicationDoesNotBecomeEmptyInstallation() {
@@ -737,26 +482,6 @@ class StateStoreInstrumentedTest {
     assertThrows(StateFailure::class.java) { makeStore(missingReadyMarker).open() }
   }
 
-  @Test fun tamperedRowsNeverLoadOrCreateEmptyState() {
-    val pending = pendingEntry("a", 0).put("createdRevision", "1")
-    for (tamper in listOf<(File) -> Unit>(
-      { sql(it, "DELETE FROM meta") },
-      { sql(it, "UPDATE meta SET store_id = ?", "0".repeat(32)) },
-      { sql(it, "UPDATE meta SET revision = '01'") },
-      { sql(it, "UPDATE meta SET control = ?", "{\"unexpected\":true}".toByteArray()) },
-      { sql(it, "UPDATE pending SET created_ordinal = 1") },
-      { sql(it, "UPDATE pending SET delivery_id = ?", "wa-delivery:v1:" + "b".repeat(32)) },
-      { sql(it, "UPDATE pending SET ciphertext = substr(ciphertext, 2) || x'00'") },
-      { sql(it, "INSERT INTO session (id, value) VALUES (1, ?)", "not json".toByteArray()) },
-    )) {
-      val root = freshRoot
-      makeStore(root).commit("0") { it.put("pending", org.json.JSONArray().put(org.json.JSONObject(pending.toString()))) }
-      tamper(root)
-      assertThrows(Exception::class.java) { makeStore(root).open() }
-      assertEquals(true, stateFile(root).exists())
-    }
-  }
-
   @Test fun invalidStateDoesNotAdvancePublishedRevision() {
     val root = freshRoot
     val store = makeStore(root)
@@ -768,7 +493,7 @@ class StateStoreInstrumentedTest {
       { it.getJSONObject("options").put("maxRecoveryBufferBytes", 9007199254740992L) },
       { it.put("unexpected", true) },
       { it.put("androidService", org.json.JSONObject().put("receiveRequested", true).put("accountId", "123@lid")) },
-      { it.getJSONArray("pending").put(org.json.JSONObject().put("deliveryId", "wrong")) },
+      { it.put("pending", org.json.JSONArray()) },
     )
     for (mutate in invalid) {
       assertThrows(Exception::class.java) { store.commit("0") { next -> mutate(next); next } }
@@ -779,47 +504,6 @@ class StateStoreInstrumentedTest {
 
   private fun currentRevision(root: File): String = database(root) { db ->
     db.rawQuery("SELECT revision FROM meta", null).use { it.moveToFirst(); it.getString(0) }
-  }
-
-  /** Inserts [entry] the way the store seals it, bypassing every store check. */
-  private fun insertSealedPending(root: File, entry: org.json.JSONObject) {
-    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, recoveryKey(root))
-    cipher.updateAAD(org.json.JSONArray().put("yoyos-whatsapp-pending").put(1).put(creationRecord(root).getString("storeId"))
-      .put(entry.getString("deliveryId")).put(entry.getString("createdRevision")).put(entry.getLong("createdOrdinal")).toString().toByteArray())
-    val nonce = cipher.iv
-    sql(root, "INSERT INTO pending (delivery_id, created_revision, created_ordinal, nonce, ciphertext) VALUES (?, ?, ?, ?, ?)",
-      entry.getString("deliveryId"), entry.getString("createdRevision"), entry.getLong("createdOrdinal"), nonce, cipher.doFinal(entry.toString().toByteArray()))
-  }
-
-  @Test fun protocolCallbackRequiresRegisteredGenerationAndPublishesRevision() {
-    val root = freshRoot
-    val writer = makeStore(root)
-    writer.open()
-    writer.registerFreshGeneration("generation")
-    val first = freshSessionRequest("generation")
-    assertTrue(org.json.JSONObject(writer.beginFreshProtocolSession(first)).getBoolean("success"))
-    val value = android.util.Base64.encodeToString("{\"version\":1,\"nextId\":1,\"uploadedThrough\":0}".toByteArray(), android.util.Base64.NO_WRAP)
-    fun request(generation: String, expected: String) = org.json.JSONObject()
-      .put("contractVersion", 1).put("generationId", generation).put("accountId", "123@lid")
-      .put("expectedSessionRevision", expected)
-      .put("protocolChanges", org.json.JSONArray().put(org.json.JSONObject()
-        .put("operation", "put").put("recordType", "prekey-state").put("recordKey", "W10").put("valueBase64", value)))
-      .put("pendingInserts", org.json.JSONArray()).put("pendingIdentityUpdates", org.json.JSONArray()).toString()
-    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(request("other", "1"))).getBoolean("success"))
-    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(request("generation", "0"))).getBoolean("success"))
-    assertTrue(org.json.JSONObject(writer.applyProtocolChanges(request("generation", "1"))).getBoolean("success"))
-    val data = org.json.JSONObject(makeStore(root).readProtocolState("{\"contractVersion\":1}")).getJSONObject("data")
-    assertEquals("2", data.getString("sessionRevision"))
-    assertEquals(2, data.getJSONObject("session").getJSONArray("records").length())
-    val invalidPrekey = org.json.JSONObject().put("operation", "put").put("recordType", "prekey")
-      .put("recordKey", "WyIwMSJd").put("valueBase64", "eyJ2ZXJzaW9uIjoxfQ==")
-    val invalidRequest = org.json.JSONObject(request("generation", "2"))
-      .put("protocolChanges", org.json.JSONArray().put(invalidPrekey)).toString()
-    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(invalidRequest)).getBoolean("success"))
-    assertEquals("2", currentRevision(root))
-    writer.retireGeneration()
-    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(request("generation", "2"))).getBoolean("success"))
   }
 
   @Test fun freshProtocolRejectsIncompleteDeviceWithoutPublishing() {
@@ -856,177 +540,334 @@ class StateStoreInstrumentedTest {
     assertEquals(12L * 1024 * 1024, makeStore(root).recoveryReadBound())
   }
 
-  private fun resolvedMessage(): org.json.JSONObject {
-    val id = "wa-message:v1:" + android.util.Base64.encodeToString("[\"123@lid\",\"456@lid\",\"ABC\"]".toByteArray(),
-      android.util.Base64.URL_SAFE or android.util.Base64.NO_PADDING or android.util.Base64.NO_WRAP)
-    return org.json.JSONObject().put("id", id).put("accountId", "123@lid").put("whatsappMessageId", "ABC")
-      .put("chatId", "456@lid").put("direction", "incoming")
-  }
 
-  private fun pendingEntry(letter: String, ordinal: Int) = org.json.JSONObject()
-    .put("deliveryId", "wa-delivery:v1:" + letter.repeat(32)).put("accountId", "123@lid")
-    .put("createdRevision", "2").put("createdOrdinal", ordinal).put("source", "live")
-    .put("identityState", "pendingLid")
-    .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}").put("items", org.json.JSONArray()))
+  // ---- Sealed inbox (schema v2) -------------------------------------------------------------------
 
-  // M1 / IT-CFG-06 / IT-CFG-07: with a reduced budget already exceeded, only insertions are refused;
-  // identity resolution and protocol-only publications still go through so the excess can drain.
-  @Test fun reducedBudgetRefusesOnlyInsertions() {
+  private fun protocolWriter(root: File, fault: ((String) -> Unit)? = null) = StateStoreTestSupport.protocolWriter { makeStore(root, fault) }
+  private fun apply(writer: NativeStateStore, expected: String = "1", inbox: List<String> = emptyList(), captures: Map<String, String> = emptyMap(),
+    captureDeletes: List<String> = emptyList(), changes: List<org.json.JSONObject> = emptyList()) =
+    org.json.JSONObject(writer.applyProtocolChanges(StateStoreTestSupport.applyRequest(expected, inbox, captures, captureDeletes, changes)))
+  private fun applied(writer: NativeStateStore, inbox: List<String> = emptyList(), captures: Map<String, String> = emptyMap()) =
+    apply(writer, inbox = inbox, captures = captures).also { assertTrue(it.toString(), it.getBoolean("success")) }.getJSONObject("data")
+  private fun payloads(count: Int, prefix: String = "p") = (0 until count).map { "$prefix$it" }
+  private fun inboxSizes(root: File) = StateStoreTestSupport.inboxSizes(stateFile(root))
+  private fun inboxBytes(root: File) = StateStoreTestSupport.scalar(stateFile(root), "SELECT inbox_bytes FROM meta")
+
+  @Test fun readInboxReturnsTheOldest100EntriesInSequenceOrder() {
     val root = freshRoot
     val writer = protocolWriter(root)
-    val padding = "{\"padding\":\"${"A".repeat(2000)}\"}"
-    fun padded(letter: String, ordinal: Int) = pendingEntry(letter, ordinal)
-      .put("recovery", org.json.JSONObject().put("messageInfoJson", padding).put("items", org.json.JSONArray()))
-    writer.commit("1") { state -> state.put("pending", org.json.JSONArray().put(padded("a", 0)).put(padded("b", 1))) }
-    writer.updateOptions(1024L, 50L * 1024 * 1024) // far below the ~4 KB stored
-    val sessionRevision = writer.open().getJSONObject("session").getString("sessionRevision")
-    fun request(inserts: org.json.JSONArray, updates: org.json.JSONArray) = org.json.JSONObject()
-      .put("contractVersion", 1).put("generationId", "generation").put("accountId", "123@lid")
-      .put("expectedSessionRevision", sessionRevision).put("protocolChanges", org.json.JSONArray())
-      .put("pendingInserts", inserts).put("pendingIdentityUpdates", updates).toString()
-    val insert = org.json.JSONObject(writer.applyProtocolChanges(request(org.json.JSONArray().put(padded("c", 0).apply { remove("createdRevision"); remove("createdOrdinal") }), org.json.JSONArray())))
-    assertFalse(insert.getBoolean("success"))
-    assertEquals("BUFFER_FULL", insert.getJSONObject("error").getString("code"))
-    val update = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "a".repeat(32)).put("identityState", "resolved")
-      .put("message", resolvedMessage())
-    assertTrue(org.json.JSONObject(writer.applyProtocolChanges(request(org.json.JSONArray(), org.json.JSONArray().put(update)))).getBoolean("success"))
-    assertEquals("resolved", writer.open().getJSONArray("pending").getJSONObject(0).getString("identityState"))
-    assertEquals(2, writer.open().getJSONArray("pending").length()) // nothing was discarded
+    for (chunk in 0 until 3) applied(writer, payloads(50, "chunk$chunk-"))
+    val first = writer.readInbox(100)
+    assertEquals((1L..100L).toList(), first.map { it.first })
+    assertEquals(payloads(50, "chunk0-") + payloads(50, "chunk1-"), first.map { it.second })
+    assertEquals(10, writer.readInbox(10).size)
+    for (limit in listOf(0, 101, -1)) assertEquals("INVALID_REQUEST", assertThrows(StateFailure::class.java) { writer.readInbox(limit) }.code)
+    // Sealed: the payload text is nowhere in the file.
+    assertFalse(String(stateFile(root).readBytes(), Charsets.ISO_8859_1).contains("chunk0-0"))
+    // Arrival order survives a restart, and the next sequence continues instead of restarting.
+    val restarted = makeStore(root)
+    assertEquals(100, restarted.readInbox(100).size)
+    val data = applied(writer, listOf("after"))
+    assertEquals(151L, StateStoreTestSupport.scalar(stateFile(root), "SELECT MAX(sequence) FROM inbox"))
+    assertEquals(inboxBytes(root), data.getLong("inboxBytes"))
   }
 
-  // IT-DEL-07 / IT-DEL-08 / IT-DEL-11: durable idempotent retirement, no session key or generation needed.
-  @Test fun retirePendingIsDurableIdempotentAndNeedsNoSessionKey() {
+  @Test fun readInboxReturnsAnEntryLargerThanACursorWindowBesideSmallOnes() {
     val root = freshRoot
-    val writer = makeStore(root)
-    writer.open()
-    writer.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
-    val keyId = writer.open().getJSONObject("session").getString("sessionKeyId")
-    writer.commit("1") { state -> state.put("pending", org.json.JSONArray().put(pendingEntry("a", 0)).put(pendingEntry("b", 1))) }
-    val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    keyStore.deleteEntry("yoyos.whatsapp.test.${root.name.removePrefix("state-test-").replace("-", "")}.key.$keyId")
-    val recovered = makeStore(root) // session unusable, buffer intact
-    val read = org.json.JSONObject(recovered.readPending("{\"contractVersion\":1}"))
-    assertTrue(read.getBoolean("success"))
-    assertEquals(2, read.getJSONObject("data").getJSONArray("pending").length())
-    val request = "{\"contractVersion\":1,\"deliveryId\":\"wa-delivery:v1:${"a".repeat(32)}\"}"
-    val first = org.json.JSONObject(recovered.retirePending(request)).getJSONObject("data")
-    assertTrue(first.getBoolean("removed"))
-    val revision = first.getString("revision")
-    val again = org.json.JSONObject(recovered.retirePending(request)).getJSONObject("data")
-    assertFalse(again.getBoolean("removed")) // a lost reply is repeatable
-    assertEquals(revision, again.getString("revision")) // and publishes nothing
-    val remaining = makeStore(root).open().getJSONArray("pending")
-    assertEquals(1, remaining.length())
-    assertEquals("wa-delivery:v1:" + "b".repeat(32), remaining.getJSONObject(0).getString("deliveryId"))
+    val writer = protocolWriter(root)
+    val big = "B".repeat(3 * 1024 * 1024)
+    applied(writer, listOf("small", big, "after"))
+    assertEquals(listOf("small", big, "after"), writer.readInbox(100).map { it.second })
   }
 
-  @Test fun retirePendingRejectsMalformedRequestsWithoutMutation() {
+  @Test fun deleteInboxEntriesRemovesTheGivenSequencesInOneTransactionAndSucceedsForAbsentOnes() {
     val root = freshRoot
-    val writer = makeStore(root)
-    writer.open()
-    for (bad in listOf(
-      "{\"contractVersion\":1,\"deliveryId\":\"nope\"}",
-      "{\"contractVersion\":2,\"deliveryId\":\"wa-delivery:v1:${"a".repeat(32)}\"}",
-      "{\"contractVersion\":1}",
-      "{\"contractVersion\":1,\"deliveryId\":\"wa-delivery:v1:${"a".repeat(32)}\",\"extra\":1}",
-    )) {
-      val response = org.json.JSONObject(writer.retirePending(bad))
-      assertFalse(response.getBoolean("success"))
-      assertEquals("INVALID_REQUEST", response.getJSONObject("error").getString("code"))
+    val writer = protocolWriter(root)
+    applied(writer, payloads(10))
+    val before = inboxBytes(root)
+    val sizes = inboxSizes(root)
+    val remaining = writer.deleteInboxEntries(listOf(1L, 2L, 3L, 9999L))
+    assertEquals(before - sizes.take(3).sum(), remaining)
+    assertEquals(remaining, inboxBytes(root))
+    assertEquals((4L..10L).toList(), writer.readInbox(100).map { it.first })
+    assertEquals(remaining, writer.deleteInboxEntries(listOf(1L, 2L))) // already gone: succeeds, changes nothing
+    for (bad in listOf(emptyList(), listOf(0L), listOf(5L, 5L), (1L..101L).toList())) {
+      assertEquals("INVALID_REQUEST", assertThrows(StateFailure::class.java) { writer.deleteInboxEntries(bad) }.code)
     }
-    assertFalse(org.json.JSONObject(writer.readPending("{\"contractVersion\":2}")).getBoolean("success"))
+    assertEquals(7, writer.readInbox(100).size)
   }
 
-  /** Go's first-link request: a device record for 123@lid under [generation]. */
-  private fun freshSessionRequest(generation: String): String {
-    fun b64(bytes: ByteArray) = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-    val account = byteArrayOf(10, 2, 8, 1, 18, 32) + ByteArray(32) { 1 } +
-      byteArrayOf(26, 64) + ByteArray(64) { 1 } + byteArrayOf(34, 64) + ByteArray(64) { 1 }
-    val device = org.json.JSONObject().put("version", 1)
-      .put("noisePrivateKey", b64(ByteArray(32) { 1 })).put("identityPrivateKey", b64(ByteArray(32) { 2 }))
-      .put("signedPreKeyPrivate", b64(ByteArray(32) { 3 })).put("signedPreKeyId", 7)
-      .put("signedPreKeySignature", b64(ByteArray(64) { 4 })).put("registrationId", 9)
-      .put("advSecretKey", b64(ByteArray(32) { 1 })).put("id", "123:2@s.whatsapp.net")
-      .put("lid", "123:2@lid").put("account", b64(account)).put("platform", "")
-      .put("businessName", "").put("pushName", "").put("facebookUuid", "")
-      .put("lidMigrationTimestamp", 0).put("companionMetaNonce", "")
-    return org.json.JSONObject().put("contractVersion", 1).put("generationId", generation)
-      .put("accountId", "123@lid").put("device", org.json.JSONObject().put("recordType", "device")
-        .put("recordKey", "W10").put("valueBase64", b64(device.toString().toByteArray()))).toString()
-  }
-
-  /** A writer with a session and a registered generation, ready for Go's protocol callbacks. */
-  private fun protocolWriter(root: File, fault: ((String) -> Unit)? = null): NativeStateStore {
-    val writer = makeStore(root, fault)
-    writer.open()
-    writer.registerFreshGeneration("generation")
-    assertTrue(org.json.JSONObject(writer.beginFreshProtocolSession(freshSessionRequest("generation"))).getBoolean("success"))
-    return writer
-  }
-
-  private fun applyRequest(expected: String, inserts: org.json.JSONArray, updates: org.json.JSONArray = org.json.JSONArray()) =
-    org.json.JSONObject().put("contractVersion", 1).put("generationId", "generation").put("accountId", "123@lid")
-      .put("expectedSessionRevision", expected).put("protocolChanges", org.json.JSONArray())
-      .put("pendingInserts", inserts).put("pendingIdentityUpdates", updates).toString()
-
-  private fun insert(letter: String) = pendingEntry(letter, 0).apply { remove("createdRevision"); remove("createdOrdinal") }
-
-  // Confirming deletes one row: the stored session bytes and sessionRevision stay as they were.
-  @Test fun retirePendingLeavesTheStoredSessionUntouched() {
+  @Test fun deleteInboxEntriesReportsTheInboxSizeThatWakesAPausedReception() {
     val root = freshRoot
     val writer = protocolWriter(root)
-    assertTrue(org.json.JSONObject(writer.applyProtocolChanges(applyRequest("1", org.json.JSONArray().put(insert("a")).put(insert("b"))))).getBoolean("success"))
-    val session = sessionValue(root)
-    val retired = org.json.JSONObject(writer.retirePending("{\"contractVersion\":1,\"deliveryId\":\"wa-delivery:v1:${"a".repeat(32)}\"}"))
-    assertTrue(retired.getJSONObject("data").getBoolean("removed"))
-    assertEquals(session, sessionValue(root))
-    assertEquals("3", currentRevision(root))
-    val restored = makeStore(root).open()
-    assertEquals("1", restored.getJSONObject("session").getString("sessionRevision"))
-    assertEquals(listOf("wa-delivery:v1:" + "b".repeat(32)),
-      (0 until restored.getJSONArray("pending").length()).map { restored.getJSONArray("pending").getJSONObject(it).getString("deliveryId") })
+    applied(writer, payloads(5))
+    val reported = writer.deleteInboxEntries(listOf(1L, 2L, 3L, 4L, 5L))
+    assertEquals(0L, reported)
+    assertEquals(0L, inboxBytes(root))
   }
 
-  // The inserts and the session publish together: a failure before the commit leaves neither.
-  @Test fun failedApplyPublishesNeitherPendingNorSession() {
+  @Test fun inboxBytesEqualsTheSumOfRowSizesAfterInsertsDeletesAndAFailedCommit() {
+    val root = freshRoot
+    var failNext = false
+    val writer = protocolWriter(root) { if (failNext && it == "beforeCommit") throw StateFailure("STORAGE_FAILED") }
+    val first = applied(writer, listOf("a", "bb", "ccc"))
+    assertEquals(listOf(29L, 30L, 31L), inboxSizes(root)) // payload bytes plus 28 of nonce and tag
+    assertEquals(90L, first.getLong("inboxBytes"))
+    writer.deleteInboxEntries(listOf(2L))
+    failNext = true
+    assertFalse(apply(writer, inbox = listOf("lost")).getBoolean("success"))
+    failNext = false
+    assertEquals(inboxSizes(root).sum(), inboxBytes(root))
+    assertEquals(60L, inboxBytes(root))
+    assertEquals(listOf("a", "ccc"), writer.readInbox(100).map { it.second })
+    assertEquals(inboxSizes(root).sum(), inboxBytes(root))
+  }
+
+  @Test fun applyChangesStoresSessionChangesInboxRowsAndCapturesTogetherOrNoneOfThem() {
     val root = freshRoot
     var active = false
     val writer = protocolWriter(root) { if (active && it == "beforeCommit") throw StateFailure("STORAGE_FAILED") }
-    val value = android.util.Base64.encodeToString("{\"version\":1,\"nextId\":1,\"uploadedThrough\":0}".toByteArray(), android.util.Base64.NO_WRAP)
-    val request = org.json.JSONObject(applyRequest("1", org.json.JSONArray().put(insert("a"))))
-      .put("protocolChanges", org.json.JSONArray().put(org.json.JSONObject().put("operation", "put")
-        .put("recordType", "prekey-state").put("recordKey", "W10").put("valueBase64", value))).toString()
+    val changes = listOf(StateStoreTestSupport.prekeyStateChange())
+    val request = StateStoreTestSupport.applyRequest("1", listOf("one", "two"), mapOf(StateStoreTestSupport.captureId("a") to "capture"), changes = changes)
     active = true
     assertFalse(org.json.JSONObject(writer.applyProtocolChanges(request)).getBoolean("success"))
     active = false
     assertEquals("1", currentRevision(root))
-    val restored = makeStore(root).open()
-    assertEquals(0, restored.getJSONArray("pending").length())
-    assertEquals("1", restored.getJSONObject("session").getString("sessionRevision"))
-    assertTrue(org.json.JSONObject(writer.applyProtocolChanges(request)).getBoolean("success"))
-    assertEquals(1, makeStore(root).open().getJSONArray("pending").length())
+    assertEquals(0, makeStore(root).readInbox(100).size)
+    assertEquals(0L, StateStoreTestSupport.scalar(stateFile(root), "SELECT COUNT(*) FROM history_capture"))
+    assertEquals("1", makeStore(root).open().getJSONObject("session").getString("sessionRevision"))
+    val data = StateStoreTestSupport.succeeded(writer.applyProtocolChanges(request)).getJSONObject("data")
+    assertEquals("2", data.getString("sessionRevision"))
+    assertEquals(2, makeStore(root).readInbox(100).size)
+    assertEquals(1L, StateStoreTestSupport.scalar(stateFile(root), "SELECT COUNT(*) FROM history_capture"))
   }
 
-  // An identity update never recreates an entry that was already confirmed.
-  @Test fun identityUpdateCannotRecreateARetiredEntry() {
+  @Test fun historyCapturesAreStoredReadInOrderAndDeletedInTheSameCommitThatAdmitsTheirBatch() {
     val root = freshRoot
     val writer = protocolWriter(root)
-    assertTrue(org.json.JSONObject(writer.applyProtocolChanges(applyRequest("1", org.json.JSONArray().put(insert("a"))))).getBoolean("success"))
-    writer.retirePending("{\"contractVersion\":1,\"deliveryId\":\"wa-delivery:v1:${"a".repeat(32)}\"}")
-    val update = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "a".repeat(32)).put("identityState", "resolved").put("message", resolvedMessage())
-    val response = org.json.JSONObject(writer.applyProtocolChanges(applyRequest("1", org.json.JSONArray(), org.json.JSONArray().put(update))))
-    assertFalse(response.getBoolean("success"))
-    assertEquals(0, makeStore(root).open().getJSONArray("pending").length())
+    val ids = listOf("a", "b", "c").map { StateStoreTestSupport.captureId(it) }
+    applied(writer, captures = linkedMapOf(ids[0] to "one", ids[1] to "two", ids[2] to "three"))
+    fun captures(limit: Int) = org.json.JSONObject(writer.readHistoryCaptures("{\"contractVersion\":2,\"limit\":$limit}"))
+      .getJSONObject("data").getJSONArray("captures")
+    assertEquals(listOf("one", "two", "three"), (0 until 3).map { captures(16).getJSONObject(it).getString("payload") })
+    assertEquals(ids[0], captures(1).getJSONObject(0).getString("captureId"))
+    assertEquals("123@lid", captures(1).getJSONObject(0).getString("accountId"))
+    // One commit admits the batch (inbox rows) and removes its capture.
+    val data = StateStoreTestSupport.succeeded(writer.applyProtocolChanges(
+      StateStoreTestSupport.applyRequest("1", listOf("message"), captureDeletes = listOf(ids[0], StateStoreTestSupport.captureId("f"))))).getJSONObject("data")
+    assertEquals(listOf("two", "three"), (0 until 2).map { captures(16).getJSONObject(it).getString("payload") })
+    assertEquals(1, writer.readInbox(10).size)
+    assertEquals(inboxBytes(root), data.getLong("inboxBytes"))
+    for (bad in listOf("{\"contractVersion\":2,\"limit\":0}", "{\"contractVersion\":2,\"limit\":17}", "{\"contractVersion\":1,\"limit\":1}", "{\"contractVersion\":2}")) {
+      assertFalse(org.json.JSONObject(writer.readHistoryCaptures(bad)).getBoolean("success"))
+    }
+    assertFalse(String(stateFile(root).readBytes(), Charsets.ISO_8859_1).contains("three"))
   }
 
-  // A second instance sees a confirmation made by the first without keeping a stale copy.
-  @Test fun anotherInstanceSeesARetirement() {
+  @Test fun aTamperedInboxRowFailsReadInboxWithSessionStateInvalidAndIsNeverSkipped() {
+    for (tamper in listOf<(File) -> Unit>(
+      { sql(it, "UPDATE inbox SET ciphertext = substr(ciphertext, 2) || x'00' WHERE sequence = 2") },
+      { sql(it, "UPDATE inbox SET sequence = 9 WHERE sequence = 2") }, // sealed under another sequence: AAD mismatch
+      { sql(it, "UPDATE inbox SET nonce = x'00' WHERE sequence = 2") },
+    )) {
+      val root = freshRoot
+      val writer = protocolWriter(root)
+      applied(writer, payloads(3))
+      tamper(root)
+      val failure = assertThrows(StateFailure::class.java) { makeStore(root).readInbox(100) }
+      assertEquals("SESSION_STATE_INVALID", failure.code)
+      assertEquals(3L, StateStoreTestSupport.scalar(stateFile(root), "SELECT COUNT(*) FROM inbox"))
+    }
+  }
+
+  @Test fun openingAStoreWith10000InboxEntriesReadsNoInboxRowAndTakesUnderASecond() {
     val root = freshRoot
     val writer = protocolWriter(root)
-    assertTrue(org.json.JSONObject(writer.applyProtocolChanges(applyRequest("1", org.json.JSONArray().put(insert("a")).put(insert("b"))))).getBoolean("success"))
+    for (chunk in 0 until 10) applied(writer, payloads(1000, "c$chunk-"))
+    assertEquals(10_000L, StateStoreTestSupport.scalar(stateFile(root), "SELECT COUNT(*) FROM inbox"))
+    // If open read a row it would fail on this one: every row is made unreadable first.
+    sql(root, "UPDATE inbox SET ciphertext = x'00'")
+    val started = System.nanoTime()
+    val reopened = makeStore(root)
+    val state = reopened.open()
+    val elapsedMs = (System.nanoTime() - started) / 1_000_000
+    assertEquals("123@lid", state.getJSONObject("session").getString("accountId"))
+    assertTrue("open took $elapsedMs ms", elapsedMs < 1000)
+    assertEquals(true, reopened.canRestoreSession())
+  }
+
+  @Test fun readInboxAndDeleteInboxEntriesOf100EntriesTakeTheSameTimeWith100And10000EntriesStored() {
+    fun median(values: List<Long>) = values.sorted()[values.size / 2]
+    fun measure(stored: Int): Long {
+      val root = freshRoot
+      val writer = protocolWriter(root)
+      var left = stored
+      while (left > 0) { applied(writer, payloads(minOf(left, 1000), "bulk")); left -= 1000 }
+      val times = (0 until 20).map {
+        applied(writer, payloads(100, "run$it-"))
+        val started = System.nanoTime()
+        val read = writer.readInbox(100)
+        writer.deleteInboxEntries(read.map { it.first })
+        System.nanoTime() - started
+      }
+      return median(times)
+    }
+    // The 100-entry inbox is the empty-ish baseline: it holds only what each run inserted.
+    val small = measure(0)
+    val large = measure(10_000)
+    // Rows are read and deleted by primary key, so the cost does not grow with the table. 5 ms of slack absorbs emulator jitter.
+    assertTrue("small ${small / 1000} us, large ${large / 1000} us", large <= small * 3 / 2 + 5_000_000)
+  }
+
+  @Test fun loggingOutAndLinkingAgainKeepsTheInboxEntriesReadable() {
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    applied(writer, payloads(50), captures = mapOf(StateStoreTestSupport.captureId("a") to "capture"))
+    writer.endSession()
+    val relaunched = makeStore(root)
+    assertEquals(org.json.JSONObject.NULL, relaunched.open().get("session"))
+    assertEquals(payloads(50), relaunched.readInbox(100).map { it.second })
+    relaunched.registerFreshGeneration("again")
+    StateStoreTestSupport.succeeded(relaunched.beginFreshProtocolSession(StateStoreTestSupport.freshSessionRequest("again")))
+    assertEquals(payloads(50), relaunched.readInbox(100).map { it.second })
+    assertEquals(inboxSizes(root).sum(), inboxBytes(root))
+    assertEquals(1L, StateStoreTestSupport.scalar(stateFile(root), "SELECT COUNT(*) FROM history_capture"))
+    // Sequences continue after the new link instead of starting over.
+    assertEquals(52L, StateStoreTestSupport.scalar(stateFile(root), "SELECT next_sequence FROM meta")) // 50 rows plus the capture used 51 numbers
+  }
+
+  @Test fun readInboxDoesNotWaitForASessionCommitInProgress() {
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    applied(writer, payloads(3))
+    val entered = java.util.concurrent.CountDownLatch(1)
+    val release = java.util.concurrent.CountDownLatch(1)
+    val workers = java.util.concurrent.Executors.newSingleThreadExecutor()
+    try {
+      // The commit callback runs while the store holds its session lock.
+      val slow = workers.submit {
+        writer.commit(currentRevision(root)) { state ->
+          entered.countDown()
+          if (!release.await(10, java.util.concurrent.TimeUnit.SECONDS)) throw StateFailure("STORAGE_FAILED")
+          state
+        }
+      }
+      assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+      val started = System.nanoTime()
+      assertEquals(3, writer.readInbox(100).size)
+      writer.deleteInboxEntries(listOf(1L))
+      assertTrue("the drain waited ${(System.nanoTime() - started) / 1_000_000} ms", System.nanoTime() - started < 1_000_000_000L)
+      release.countDown()
+      slow.get(10, java.util.concurrent.TimeUnit.SECONDS)
+    } finally {
+      release.countDown()
+      workers.shutdownNow()
+    }
+  }
+
+  @Test fun anotherInstanceSeesADeletionMadeByTheFirst() {
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    applied(writer, payloads(4))
     val reader = makeStore(root)
-    assertEquals(2, org.json.JSONObject(reader.readPending("{\"contractVersion\":1}")).getJSONObject("data").getJSONArray("pending").length())
-    writer.retirePending("{\"contractVersion\":1,\"deliveryId\":\"wa-delivery:v1:${"a".repeat(32)}\"}")
-    assertEquals(1, org.json.JSONObject(reader.readPending("{\"contractVersion\":1}")).getJSONObject("data").getJSONArray("pending").length())
+    assertEquals(4, reader.readInbox(100).size)
+    writer.deleteInboxEntries(listOf(1L, 2L))
+    assertEquals(2, reader.readInbox(100).size)
+  }
+
+  @Test fun protocolCallbacksRequireTheRegisteredGenerationAndValidShapes() {
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    val ok = StateStoreTestSupport.applyRequest("1", listOf("x"))
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(StateStoreTestSupport.applyRequest("1", listOf("x"), generation = "other"))).getBoolean("success"))
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(StateStoreTestSupport.applyRequest("0", listOf("x")))).getBoolean("success"))
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(StateStoreTestSupport.applyRequest("1"))).getBoolean("success")) // empty publication
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(ok.replace("\"contractVersion\":2", "\"contractVersion\":1"))).getBoolean("success"))
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(StateStoreTestSupport.applyRequest("1", listOf("")))).getBoolean("success"))
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(StateStoreTestSupport.applyRequest("1", captures = mapOf("wa-capture:v1:nope" to "x")))).getBoolean("success"))
+    val extra = org.json.JSONObject(ok).put("pendingInserts", org.json.JSONArray()).toString()
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(extra)).getBoolean("success"))
+    assertEquals("1", currentRevision(root))
+    assertEquals(0, writer.readInbox(10).size)
+    val data = StateStoreTestSupport.succeeded(writer.applyProtocolChanges(ok)).getJSONObject("data")
+    assertEquals("2", data.getString("revision"))
+    assertEquals("1", data.getString("sessionRevision")) // no protocol change: the session is not rewritten
+    assertEquals(29L, data.getLong("inboxBytes"))
+    val state = org.json.JSONObject(makeStore(root).readProtocolState("{\"contractVersion\":2}")).getJSONObject("data")
+    assertEquals(29L, state.getLong("inboxBytes"))
+    assertFalse(state.has("pending"))
+    assertFalse(org.json.JSONObject(makeStore(root).readProtocolState("{\"contractVersion\":1}")).getBoolean("success"))
+    writer.retireGeneration()
+    assertFalse(org.json.JSONObject(writer.applyProtocolChanges(ok)).getBoolean("success"))
+  }
+
+  @Test fun enospcDuringAnInboxInsertKeepsThePublishedState() {
+    if (InstrumentationRegistry.getArguments().getString("enospc") != "true") return
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    val big = "A".repeat(8 * 1024 * 1024)
+    applied(writer, listOf(big))
+    val filler = File(base.noBackupFilesDir, "wa02-enospc-${java.util.UUID.randomUUID()}")
+    try {
+      java.io.RandomAccessFile(filler, "rw").use { file ->
+        val available = android.os.StatFs(base.noBackupFilesDir.path).availableBytes
+        assertEquals(true, available > 16L * 1024 * 1024)
+        android.system.Os.posix_fallocate(file.fd, 0, available - 4L * 1024 * 1024)
+        // A second 8 MiB entry needs more room than is left: the transaction rolls back.
+        assertFalse(apply(writer, inbox = listOf(big)).getBoolean("success"))
+        assertEquals("2", currentRevision(root))
+      }
+    } finally { filler.delete() }
+    assertEquals(1, makeStore(root).readInbox(10).size)
+    assertEquals(inboxSizes(root).sum(), inboxBytes(root))
+  }
+
+  // ---- The first format is discarded, never migrated ---------------------------------------------
+
+  @Test fun aFirstFormatStateDbIsDiscardedAndTheStoreStartsEmptyWithoutMigratingAnything() {
+    val root = freshRoot
+    val first = makeStore(root)
+    first.open()
+    first.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
+    val oldKey = first.open().getJSONObject("session").getString("sessionKeyId")
+    val record = creationRecord(root)
+    val keyStore = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    val oldAlias = "yoyos.whatsapp.test.${namespace(root)}.key.$oldKey"
+    assertTrue(keyStore.containsAlias(oldAlias))
+    // Rebuild state.db the way the first version laid it out: no user_version, no data key, a `pending` table.
+    stateFile(root).delete()
+    File(stateFile(root).path + "-journal").delete()
+    android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(stateFile(root), null).use { db ->
+      db.disableWriteAheadLogging()
+      db.execSQL("CREATE TABLE meta (id INTEGER PRIMARY KEY CHECK (id = 1), store_id TEXT NOT NULL, revision TEXT NOT NULL, control BLOB NOT NULL)")
+      db.execSQL("CREATE TABLE session (id INTEGER PRIMARY KEY CHECK (id = 1), value BLOB NOT NULL)")
+      db.execSQL("CREATE TABLE pending (delivery_id TEXT PRIMARY KEY, created_revision TEXT NOT NULL, created_ordinal INTEGER NOT NULL, nonce BLOB NOT NULL, ciphertext BLOB NOT NULL, UNIQUE (created_revision, created_ordinal))")
+      db.execSQL("INSERT INTO meta (id, store_id, revision, control) VALUES (1, ?, '7', ?)", arrayOf(record.getString("storeId"), "{\"sessionKeysToDelete\":[],\"options\":{\"maxRecoveryBufferBytes\":10485760,\"maxImageStorageBytes\":52428800},\"androidService\":null}".toByteArray()))
+      db.execSQL("INSERT INTO pending VALUES ('wa-delivery:v1:${"a".repeat(32)}', '3', 0, x'00', x'00')")
+    }
+    val recovered = makeStore(root)
+    val state = recovered.open()
+    assertEquals(org.json.JSONObject.NULL, state.get("session"))
+    assertFalse(state.has("pending"))
+    assertEquals("0", currentRevision(root))
+    assertEquals(2L, StateStoreTestSupport.scalar(stateFile(root), "PRAGMA user_version"))
+    assertEquals(0L, StateStoreTestSupport.scalar(stateFile(root), "SELECT COUNT(*) FROM sqlite_master WHERE name = 'pending'"))
+    assertEquals(0, recovered.readInbox(10).size)
+    assertFalse("the old session key is gone", keyStore.containsAlias(oldAlias))
+    assertTrue("the recovery key and the store identity are kept", keyStore.containsAlias("yoyos.whatsapp.test.${namespace(root)}.key.${record.getString("recoveryKeyId")}"))
+    assertEquals(record.getString("storeId"), creationRecord(root).getString("storeId"))
+    assertEquals("ready", creationRecord(root).getString("status"))
+    // The seller links again: a new session works on the discarded store, and so does the inbox.
+    recovered.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
+    assertEquals(true, makeStore(root).canRestoreSession())
+  }
+
+  @Test fun aStateDbOfAnUnknownVersionIsRefusedAndNeverDiscarded() {
+    val root = freshRoot
+    makeStore(root).open()
+    sql(root, "PRAGMA user_version = 7")
+    val before = stateFile(root).readBytes()
+    assertEquals("SESSION_STATE_INVALID", assertThrows(StateFailure::class.java) { makeStore(root).open() }.code)
+    assertTrue(before.contentEquals(stateFile(root).readBytes()))
   }
 }

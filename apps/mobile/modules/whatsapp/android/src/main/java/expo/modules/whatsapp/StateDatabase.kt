@@ -104,13 +104,25 @@ internal class StateDatabase(file: File) : Closeable {
     return bytes
   }
 
-  /** The oldest [limit] rows by sequence, ciphertext included: the caller opens them. */
-  fun readInbox(limit: Int): List<InboxRow> =
-    db.rawQuery("SELECT sequence, nonce, ciphertext FROM inbox ORDER BY sequence LIMIT ?", arrayOf(limit.toString())).use { cursor ->
-      val rows = ArrayList<InboxRow>(limit)
-      while (cursor.moveToNext()) rows.add(InboxRow(cursor.getLong(0), SealedRow(cursor.getBlob(1), cursor.getBlob(2))))
-      rows
+  /**
+   * The oldest [limit] rows by sequence, ciphertext included: the caller opens them. A cursor window holds about 2 MB,
+   * so a row larger than [INLINE_LIMIT] is read in slices apart from the batch query.
+   */
+  fun readInbox(limit: Int, rowLimit: Long): List<InboxRow> {
+    class Head(val sequence: Long, val nonce: ByteArray, val inline: ByteArray?)
+    val heads = db.rawQuery(
+      "SELECT sequence, nonce, CASE WHEN size <= $INLINE_LIMIT THEN ciphertext END FROM inbox ORDER BY sequence LIMIT ?", arrayOf(limit.toString()),
+    ).use { cursor ->
+      val list = ArrayList<Head>(limit)
+      while (cursor.moveToNext()) list.add(Head(cursor.getLong(0), cursor.getBlob(1), if (cursor.isNull(2)) null else cursor.getBlob(2)))
+      list
     }
+    return heads.map { head ->
+      val ciphertext = head.inline ?: large("inbox", "ciphertext", "sequence = ?", arrayOf(head.sequence.toString()), rowLimit)
+        ?: throw StateFailure("SESSION_STATE_INVALID")
+      InboxRow(head.sequence, SealedRow(head.nonce, ciphertext))
+    }
+  }
 
   /** Deletes the rows in one transaction and subtracts their sizes; absent sequences are ignored. Returns `inbox_bytes`. */
   fun deleteInbox(sequences: List<Long>): Long {
@@ -167,6 +179,7 @@ internal class StateDatabase(file: File) : Closeable {
     /** AES-GCM nonce (12) plus tag (16): `size` of a row is its payload bytes plus this, like Go's `EntrySize`. */
     const val SEAL_OVERHEAD = 28
     private const val CHUNK = 512 * 1024
+    private const val INLINE_LIMIT = 256 * 1024
     // The default handler deletes a corrupt database; a corrupt store must fail, never become empty.
     private val KEEP_CORRUPT = DatabaseErrorHandler { }
     private val SCHEMA = listOf(

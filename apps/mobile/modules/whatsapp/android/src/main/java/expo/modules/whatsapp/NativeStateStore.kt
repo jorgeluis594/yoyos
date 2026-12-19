@@ -28,7 +28,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-internal class StateFailure(val code: String) : Exception(code)
+internal class StateFailure(val code: String, cause: Throwable? = null) : Exception(code, cause)
 
 /** Native-only snapshot writer. Callers hold no mutable copy of the published state. */
 internal class NativeStateStore(private val context: Context, keySpaceSuffix: String = "", private val fault: ((String) -> Unit)? = null) {
@@ -403,7 +403,7 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
   fun readInbox(limit: Int): List<Pair<Long, String>> {
     if (limit !in 1..INBOX_BATCH_LIMIT) throw StateFailure("INVALID_REQUEST")
     return withInbox { db, key, store ->
-      db.readInbox(limit).map { row -> row.sequence to String(openRow(key, inboxAad(store, row.sequence), row.row), Charsets.UTF_8) }
+      db.readInbox(limit, readBudget + 1024).map { row -> row.sequence to String(openRow(key, inboxAad(store, row.sequence), row.row), Charsets.UTF_8) }
     }
   }
 
@@ -789,14 +789,18 @@ internal class NativeStateStore(private val context: Context, keySpaceSuffix: St
    * is open, so a session commit in progress does not delay it; SQLite serializes the actual statements.
    */
   private fun <T> withInbox(action: (StateDatabase, SecretKey, String) -> T): T {
-    if (database == null || dataKey == null) open()
+    if (database == null || dataKey == null) {
+      // First use after creation, a discard or an error: the handle is opened lazily, once, under the session lock.
+      GLOBAL_LOCK.lock()
+      try { snapshot(); db() } finally { GLOBAL_LOCK.unlock() }
+    }
     synchronized(dbSwap) {
       val handle = database ?: throw StateFailure("STORAGE_FAILED")
       val key = dataKey ?: throw StateFailure("SESSION_STATE_INVALID")
       return try {
         action(handle, key, storeId)
       } catch (e: StateFailure) { throw e }
-      catch (e: android.database.sqlite.SQLiteException) { throw StateFailure("STORAGE_FAILED") }
+      catch (e: android.database.sqlite.SQLiteException) { throw StateFailure("STORAGE_FAILED", e) }
     }
   }
 
