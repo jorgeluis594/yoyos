@@ -21,7 +21,7 @@ function setup(overrides: Partial<TagProductDependencies> = {}, source: TaggingS
     readImage: async () => ok({ bytes: new Uint8Array([1]), contentType: "image/png" }),
     chooseTaxonomyNode: async (_subject, options) => {
       asked.push(options.map(({ id }) => id));
-      const wanted = [ids.clothing, ids.garments, ids.dresses].find((id) => options.some((option) => option.id === id));
+      const wanted = [ids.dresses, ids.garments, ids.clothing].find((id) => options.some((option) => option.id === id));
       return ok({ choice: wanted ?? "other", call: call("tag_level") });
     },
     chooseAttributeValues: async () => ok({ values: [{ attributeId: ids.color, valueIds: [ids.red] }, { attributeId: ids.length, valueIds: ["v4"] }], call: call("tag_values") }),
@@ -36,7 +36,7 @@ describe("tagProduct", () => {
     const { deps, saved, asked } = setup();
     const result = await tagProduct({ productId }, deps, signal);
     expect(result).toMatchObject({ success: true, data: { kind: "tagged" } });
-    expect(asked).toEqual([[ids.clothing, ids.home], [ids.garments], [ids.dresses, ids.sweaters]]);
+    expect(asked).toEqual([[ids.clothing, ids.home], [ids.clothing, ids.garments], [ids.garments, ids.dresses, ids.sweaters]]);
     expect(saved).toEqual([{ kind: "tagged", categoryId: ids.dresses, path: [ids.garments, ids.dresses],
       values: [{ attributeId: ids.color, valueIds: [ids.red] }, { attributeId: ids.length, valueIds: ["v4"] }], sourceHash: tagSourceHash("Modelo 015", [photo("p1"), photo("p2")]), taxonomyVersion: "test-1" }]);
     expect(result.success && result.data.calls.map(({ step }) => step)).toEqual(["tag_level", "tag_level", "tag_level", "tag_values"]);
@@ -45,7 +45,14 @@ describe("tagProduct", () => {
   test("offers every descendant at once when they fit under the option cap", async () => {
     const { deps, asked } = setup({ maxOptions: 10 });
     await tagProduct({ productId }, deps, signal);
-    expect(asked).toEqual([[ids.clothing, ids.home], [ids.garments, ids.dresses, ids.sweaters]]);
+    expect(asked).toEqual([[ids.clothing, ids.home], [ids.clothing, ids.garments, ids.dresses, ids.sweaters]]);
+  });
+
+  test("stops at the node itself when it is chosen, without descending or asking about the children", async () => {
+    const { deps, saved } = setup({ chooseTaxonomyNode: async (_s, options) => ok({ choice: options.find(({ id }) => id === ids.garments)?.id ?? options[0]!.id, call: call("tag_level") }) });
+    const result = await tagProduct({ productId }, deps, signal);
+    expect(result).toMatchObject({ success: true, data: { kind: "tagged" } });
+    expect(saved[0]).toMatchObject({ categoryId: ids.garments });
   });
 
   test("stores an other tagging without asking for attributes", async () => {

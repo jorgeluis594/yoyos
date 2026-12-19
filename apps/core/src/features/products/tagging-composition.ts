@@ -1,7 +1,6 @@
 import OpenAI from "openai";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
 import type { EventHandler } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -12,7 +11,7 @@ import { tagProduct, type TagProductDependencies, type TagProductError } from "@
 import { readStoredImage } from "@core/src/features/products/composition";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import { createOpenAIProductTagger } from "@core/src/features/products/infrastructure/product-tagging/openai-product-tagger";
-import { listProductsToTag, readTaggingSource, saveTagging } from "@core/src/features/products/infrastructure/product-tagging/tagging-repository";
+import { readTaggingSource, saveTagging } from "@core/src/features/products/infrastructure/product-tagging/tagging-repository";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -78,7 +77,3 @@ export const tagProductHandler: EventHandler<AppEvents, "product_appearance_chan
   return ok(undefined);
 };
 
-/** Products of every company the batch must publish for: tagging missing, another source hash or another taxonomy version. */
-export async function listStaleProducts(companyId: CompanyId) {
-  return withTenantIsolation(companyId, () => listProductsToTag(loadTaxonomy().version));
-}

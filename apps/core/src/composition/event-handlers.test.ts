@@ -64,6 +64,14 @@ it("registers index-product-photos for product_photos_added with concurrency 1 a
   expect(registered[0].parsePayload({ companyId: "x", productId: "y" })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
 });
 
+it("registers tag-product for product_appearance_changed without ordering, 2 at a time, retrying 5 times from 30 s up to 600 s", () => {
+  const registered = eventHandlers.filter(handler => handler.name === "product_appearance_changed");
+  expect(registered.map(handler => handler.id)).toEqual(["tag-product"]);
+  expect(registered[0].policy).toMatchObject({ concurrency: 2, retries: 5, retryDelaySeconds: 30, exponentialBackoff: true, retryDelayMaxSeconds: 600, expireInSeconds: 180 });
+  expect(registered[0].policy.orderingKey).toBeUndefined();
+  expect(registered[0].parsePayload({ companyId: "x", productId: "y" })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
+});
+
 it("registers send-chat-message-notice for chat_message_processed without ordering and bounds an Expo outage to 6 to 10 minutes", () => {
   const registered = eventHandlers.filter(handler => handler.name === "chat_message_processed");
   expect(registered.map(handler => handler.id)).toEqual(["send-chat-message-notice"]);

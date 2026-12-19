@@ -7,13 +7,13 @@ const photos = (...values: string[]) => values as ImageId[];
 
 describe("tagging levels", () => {
   test("offers the children of a node while its descendants exceed the option cap", () => {
-    expect(optionsAt(smallTaxonomy, ids.clothing, 1)).toEqual({ flattened: false, options: [{ id: ids.garments, label: "Prendas de vestir" }] });
+    expect(optionsAt(smallTaxonomy, ids.clothing, 1)).toEqual({ flattened: false, options: [{ id: ids.clothing, label: "Ropa y accesorios" }, { id: ids.garments, label: "Prendas de vestir" }] });
     expect(optionsAt(smallTaxonomy, null, 1).options.map(({ id }) => id)).toEqual([ids.clothing, ids.home]);
   });
 
   test("offers every descendant flattened once they fit under the option cap", () => {
     expect(optionsAt(smallTaxonomy, ids.clothing, 10)).toEqual({ flattened: true, options: [
-      { id: ids.garments, label: "Prendas de vestir" }, { id: ids.dresses, label: "Prendas de vestir › Vestidos" }, { id: ids.sweaters, label: "Prendas de vestir › Suéteres" },
+      { id: ids.clothing, label: "Ropa y accesorios" }, { id: ids.garments, label: "Prendas de vestir" }, { id: ids.dresses, label: "Prendas de vestir › Vestidos" }, { id: ids.sweaters, label: "Prendas de vestir › Suéteres" },
     ] });
   });
 

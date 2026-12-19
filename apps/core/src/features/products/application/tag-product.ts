@@ -79,8 +79,9 @@ async function chooseCategory(subject: TaggingSubject, deps: TagProductDependenc
     const level = optionsAt(deps.taxonomy, node, deps.maxOptions);
     const choice = await chooseLevel(subject, level.options, deps, signal, calls);
     if (!choice.success || choice.data === "other" || level.flattened) return choice;
+    // Choosing the node itself, or a node with nothing below it, ends the descent.
+    if (choice.data === node || !deps.taxonomy.nodes.get(choice.data)?.children.length) return choice;
     node = choice.data;
-    if (!deps.taxonomy.nodes.get(node)?.children.length) return ok(node);
   }
 }
 

@@ -25,15 +25,18 @@ function descendants(taxonomy: Taxonomy, node: TaxonomyId, limit: number): Taxon
 const labelled = (taxonomy: Taxonomy, ids: readonly TaxonomyId[]): TaxonomyOption[] =>
   ids.map((id) => ({ id, label: categoryPathLabel(taxonomy, id) ?? id }));
 
-/** The options of one level: every descendant of the node flattened when they fit in `maxOptions`, otherwise its children. `null` is the root, whose children are the verticals. */
+/**
+ * The options of one level: every descendant of the node flattened when they fit in `maxOptions`, otherwise its children. `null` is the root, whose
+ * children are the verticals. Below the root the node itself comes first: a dress that is no kind of dress in particular is a «Vestidos», not an «other».
+ */
 export function optionsAt(taxonomy: Taxonomy, node: TaxonomyId | null, maxOptions: number): LevelOptions {
   if (node === null) {
     const verticals = [...taxonomy.nodes.values()].filter(({ parent }) => parent === null).map(({ id }) => id);
     return { options: labelled(taxonomy, verticals), flattened: false };
   }
   const all = descendants(taxonomy, node, maxOptions);
-  return all ? { options: labelled(taxonomy, all), flattened: true }
-    : { options: labelled(taxonomy, taxonomy.nodes.get(node)?.children ?? []), flattened: false };
+  return all ? { options: labelled(taxonomy, [node, ...all]), flattened: true }
+    : { options: labelled(taxonomy, [node, ...taxonomy.nodes.get(node)?.children ?? []]), flattened: false };
 }
 
 /** The model's pick, only when it is one of the offered options or `other`. */

@@ -1,9 +1,10 @@
 import type { CompanyId } from "@shared/identity";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
-import { listStaleProducts, taggingEnabled } from "@core/src/features/products/tagging-composition";
+import { listProductsToTag } from "@core/src/features/products/infrastructure/product-tagging/tagging-repository";
+import { taggingEnabled } from "@core/src/features/products/tagging-composition";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
+import { systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
 /** Publishes product_appearance_changed for every product of every company (hidden and inactive included) whose tagging is missing, stale or of another taxonomy version; the worker tags them. */
 export async function tagProducts() {
@@ -18,13 +19,15 @@ export async function tagProducts() {
     const users = await systemPrisma.user.findMany({ where: { companyId: { not: null } }, select: { companyId: true }, distinct: ["companyId"] });
     for (const { companyId: id } of users) {
       const companyId = id as CompanyId;
-      const stale = await listStaleProducts(companyId);
-      if (!stale.success) throw new Error(stale.error.message);
-      for (const productId of stale.data) {
-        const result = await publishEvent("product_appearance_changed", { companyId, productId });
-        if (!result.success) throw new Error(result.error.message);
-        published++;
-      }
+      await withTenantIsolation(companyId, async () => {
+        const stale = await listProductsToTag(taxonomyVersion);
+        if (!stale.success) throw new Error(stale.error.message);
+        for (const productId of stale.data) {
+          const result = await publishEvent("product_appearance_changed", { companyId, productId });
+          if (!result.success) throw new Error(result.error.message);
+          published++;
+        }
+      });
     }
     log.info({ event: "products_tag_batch_published", companies: users.length, published, taxonomyVersion }, "products_tag_batch_published");
     console.log(`Published product_appearance_changed for ${published} products (taxonomy ${taxonomyVersion})`);
