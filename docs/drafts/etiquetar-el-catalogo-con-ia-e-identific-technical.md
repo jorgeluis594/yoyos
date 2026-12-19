@@ -644,6 +644,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 - Tag matches run even when a mention has no searched words: `searchMentionsByCoverage` returns no rows today when there are no word pairs, and the screenshot path sends `words: ""` with tags. Pass the tags as a parallel `unnest(mention int[], tag text[])` like the words, count them in their own CTE over `"ProductTag"` with `"companyId" = $company AND "taxonomyId" = ANY(...)` (served by `ProductTag_companyId_taxonomyId_idx`), group by mention and product, and join that CTE to the word matches with a full outer join before `ranked`, with the same offered and sellable filters. It stays one statement in the same transaction and budget.
 - The vocabulary is one aggregate statement per read: `"ProductTag"` joined to offered products on `("companyId", id)` with `"companyId" = $company` written explicitly, the active-variant `EXISTS`, `GROUP BY "taxonomyId" ORDER BY count(DISTINCT "productId") DESC, "taxonomyId" LIMIT $limit`. The 300 ms bound is a local `statement_timeout` plus a `maxWait` inside the same budget, as `searchMentionsByCoverage` does; never a timer that leaves the query running.
 - `ProductForReading.tags` comes from one query over `"ProductTag"` with `"productId" = ANY(visible ids)`, next to the variants query in `reading-products.ts`; never one query per product.
+- `MentionMatches.reasons` comes out of the same search statement: the `ranked` CTE already carries the summed word similarity, and the tag CTE adds `array_agg("taxonomyId")` per mention and product next to its count. No second query is sent for the reasons.
 
 ### T1. Tagging products
 
@@ -784,6 +785,7 @@ Shared files touched by more than one task (minimal edits, merged in wave order)
 - Inside the order-lock transactions, the `correctedProductId` statement runs only when `addedProductIds` has exactly one id, and the `resolvedProductId` statement only when the decided actions complete a pending. Otherwise no query is sent. Both name `"companyId" = $company` explicitly so the planner uses `("companyId", "orderId")` and `("companyId", "pendingId")` on `ScreenshotCase` and the `("companyId", "messageId", …)` unique index of `OrderItemChange` for the `EXISTS`.
 - `screenshot_case_counts` takes the verdict through `LEFT JOIN LATERAL (… "OrderItemChange" WHERE "companyId" = c."companyId" AND "messageId" = c."messageId" AND kind = 'added' ORDER BY seq LIMIT 1)`, so a message with several change rows still counts as one case. The all-companies scope scans the table, which the 90-day retention bounds; the per-company scope uses `("companyId", "messageAt")`.
 - The retention job deletes per company in batches of `SCREENSHOT_CASE_DELETE_BATCH` through `("companyId", "expiresAt")`, one short transaction per batch, exactly like `delete-expired-message-traces`.
+- The under-threshold band is computed inside `screenshot_case_counts` (`width_bucket` over `(choice->>'confidence')::numeric` for `none` cases whose `choice` is a product) and is part of the `GROUP BY`, so the function still returns grouped counts, never one row per case.
 
 ### Final verification
 
