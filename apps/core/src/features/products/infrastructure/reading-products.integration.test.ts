@@ -50,7 +50,7 @@ test("returns the active variants of a product with their prices, attributes and
   const id = await polo(companyA);
   const result = await withTenantIsolation(companyA, () => read([id]));
   expect(result.success && result.data).toEqual([{
-    productId: id, name: "Polo básico", hidden: false, sellable: true,
+    productId: id, name: "Polo básico", hidden: false, sellable: true, tags: [],
     attributes: [{ name: "Talla", values: ["M"] }, { name: "Color", values: ["Negro", "Blanco"] }],
     variants: [
       expect.objectContaining({ variantAttributes: { Talla: "M", Color: "Negro" }, unitPrice: { amount: 35, currency: "PEN" } }),
@@ -69,7 +69,7 @@ test("reports a product with no active variant as not sellable and leaves out a 
   });
   const foreign = await polo(companyB, "Polo ajeno");
   const result = await withTenantIsolation(companyA, () => read([archived, deleted, foreign]));
-  expect(result.success && result.data).toEqual([{ productId: archived, name: "Gorra vieja", hidden: false, sellable: false, attributes: [], variants: [] }]);
+  expect(result.success && result.data).toEqual([{ productId: archived, name: "Gorra vieja", hidden: false, sellable: false, tags: [], attributes: [], variants: [] }]);
 });
 
 test("products for reading mark a hidden product and load no variants for it", async () => {
@@ -81,7 +81,7 @@ test("products for reading mark a hidden product and load no variants for it", a
   vi.restoreAllMocks();
   expect(asked).toEqual([visible]);
   expect(result.success && result.data).toEqual([
-    { productId: hidden, name: "Casaca jean", hidden: true, sellable: false, attributes: [], variants: [] },
+    { productId: hidden, name: "Casaca jean", hidden: true, sellable: false, tags: [], attributes: [], variants: [] },
     expect.objectContaining({ productId: visible, hidden: false, sellable: true }),
   ]);
 });

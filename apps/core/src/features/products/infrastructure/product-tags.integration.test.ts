@@ -3,7 +3,7 @@ import { Client } from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
-import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
+import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createTestCompany, deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { insertProductNames } from "@core/src/features/products/infrastructure/message-candidates-fixtures";
 import { category, seedProductTags, value } from "@core/src/features/products/infrastructure/product-tags-fixtures";
@@ -182,14 +182,15 @@ test("the mention search with tags stays within its time budget on 10,000 produc
   const company = await freshCompany();
   await withTenantIsolation(company, async () => {
     const ids = await insertProductNames(Array.from({ length: 10_000 }, (_, index) => `Producto ${index} modelo ${index % 97}`));
-    await withinTransaction(async () => {
-      const tagging = ids.map((productId) => ({ productId, taxonomyVersion: "t", outcome: "tagged" as const, categoryId: sweaters, sourceHash: "h", taggedAt: new Date() }));
-      await prisma.productTagging.createMany({ data: tagging });
-      await prisma.productTag.createMany({ data: ids.flatMap((productId, index) => [{ productId, taxonomyId: sweaters, kind: "category" as const },
-        { productId, taxonomyId: index % 10 === 0 ? red : `v${1_000 + (index % 50)}`, kind: "value" as const }]) });
-      return ok(null);
-    });
+    const tagging = ids.map((productId) => ({ productId, taxonomyVersion: "t", outcome: "tagged" as const, categoryId: sweaters, sourceHash: "h", taggedAt: new Date() }));
+    await prisma.productTagging.createMany({ data: tagging });
+    await prisma.productTag.createMany({ data: ids.flatMap((productId, index) => [{ productId, taxonomyId: sweaters, kind: "category" as const },
+      { productId, taxonomyId: index % 10 === 0 ? red : `v${1_000 + (index % 50)}`, kind: "value" as const }]) });
   });
+  // Freshly bulk-loaded tables have no statistics (a production store has them from autovacuum), so the plan is measured after ANALYZE as the table owner.
+  const admin = new Client({ connectionString: process.env.MIGRATION_TEST_DATABASE_URL });
+  await admin.connect();
+  try { await admin.query('ANALYZE "Product", "ProductVariant", "ProductTag", "ProductTagging"'); } finally { await admin.end(); }
   const started = performance.now();
   const found = await search(company, [mention("chompa roja", sweaters, red), mention("polo", red)], { timeoutMs: 1_000 });
   const elapsedMs = performance.now() - started;

@@ -29,7 +29,8 @@ describe("the committed taxonomy", () => {
   test("loads once and every category points to attributes that exist", () => {
     expect(loadTaxonomy()).toBe(taxonomy);
     expect(taxonomy.nodes.size).toBeGreaterThan(40_000);
-    for (const node of taxonomy.nodes.values()) for (const attribute of node.attributes) expect(taxonomy.attributes.has(attribute)).toBe(true);
+    const dangling = [...taxonomy.nodes.values()].filter((node) => node.attributes.some((attribute) => !taxonomy.attributes.has(attribute)));
+    expect(dangling).toEqual([]);
   });
 
   test("keeps the sellable verticals and leaves out vehicles, business, software, gift cards, bundles, religious, mature and uncategorized", () => {
