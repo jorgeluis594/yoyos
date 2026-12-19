@@ -94,7 +94,7 @@ test("deleting a variant deletes its tiers", async () => {
   await withTenantIsolation(companyA, async () => {
     const seeded = await seedProduct({ name: "Dos tallas", options: [{ name: "Talla", values: ["S", "M"] }], variants: [
       { attributes: { Talla: "S" }, volumePrices: tiers }, { attributes: { Talla: "M" }, volumePrices: tiers }] });
-    await prisma.productStock.delete({ where: { variantId: seeded.variantIds[0] } });
+    await prisma.warehouseStock.deleteMany({ where: { variantId: seeded.variantIds[0] } });
     await prisma.productVariant.delete({ where: { id: seeded.variantIds[0] } });
     expect(await prisma.productVariantVolumePrice.count({ where: { variantId: seeded.variantIds[0] } })).toBe(0);
     expect(await prisma.productVariantVolumePrice.count({ where: { variantId: seeded.variantIds[1] } })).toBe(2);

@@ -225,7 +225,7 @@ describe("product tools through the MCP server", () => {
     const snapshot = (store: Store) => withTenantIsolation(store.companyId, async () => ({
       products: await prisma.product.findMany({ orderBy: { id: "asc" } }),
       variants: await prisma.productVariant.findMany({ orderBy: { id: "asc" } }),
-      stock: await prisma.productStock.findMany({ orderBy: { variantId: "asc" } }),
+      stock: await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } }),
     }));
     const stores = [rosa, luis];
     const before = await Promise.all(stores.map(snapshot));

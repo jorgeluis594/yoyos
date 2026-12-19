@@ -87,7 +87,7 @@ test("creates a sale with the picker, a Yape advance and a customer, then opens 
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
@@ -124,7 +124,7 @@ test("refuses an incomplete sale with its field marked, asks before leaving and 
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
       await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
@@ -135,7 +135,7 @@ async function cleanup(email: string) {
   const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
   if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.orderBuyer.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
-    await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+    await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
   });
   await systemPrisma.user.deleteMany({ where: { email } });
   if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });

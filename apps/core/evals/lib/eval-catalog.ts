@@ -55,7 +55,7 @@ export async function readRegisteredImage(imageId: ImageId) {
 }
 
 const companyTables = ["chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer",
-  "productStock", "productVariant", "productOption", "product", "image", "warehouse"] as const;
+  "warehouseStock", "productVariant", "productOption", "product", "image", "warehouse"] as const;
 
 async function deleteEvalCompany(companyId: string) {
   await withTenantIsolation(companyId, async () => {

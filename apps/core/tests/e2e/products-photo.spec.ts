@@ -83,7 +83,7 @@ test("a seller creates a product with three photos and the catalog grid and the 
       if (user?.companyId) {
         await withTenantIsolation(user.companyId, async () => {
           await prisma.productPhoto.deleteMany({ where: { companyId: user.companyId! } });
-          await prisma.productStock.deleteMany({ where: { companyId: user.companyId! } });
+          await prisma.warehouseStock.deleteMany({ where: { companyId: user.companyId! } });
           await prisma.productVariant.deleteMany({ where: { companyId: user.companyId! } });
           await prisma.productOption.deleteMany({ where: { companyId: user.companyId! } });
           await prisma.product.deleteMany({ where: { companyId: user.companyId! } });

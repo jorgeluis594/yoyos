@@ -57,7 +57,7 @@ test("editar_variante stock goes through setVariantStock and records the audit",
   vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: unknown, ...args: unknown[]) {
     const first = args[0];
     const sql = typeof first === "string" ? first : (first as { text?: string } | undefined)?.text ?? "";
-    if (/UPDATE "ProductStock"/i.test(sql)) writes.push(sql);
+    if (/UPDATE "WarehouseStock"/i.test(sql)) writes.push(sql);
     return (original as (...rest: unknown[]) => unknown).apply(this, args);
   } as never);
 
@@ -65,7 +65,7 @@ test("editar_variante stock goes through setVariantStock and records the audit",
   vi.restoreAllMocks();
   expect(result).toMatchObject({ success: true, data: { empty: false, output: { resumen: ["Blusa lino Rojo / M: stock 2 → 5."] } } });
   expect(writes).toHaveLength(1);
-  const stored = await withTenantIsolation(companyId, async () => await prisma.productStock.findUnique({ where: { variantId: seeded.variantIds[0]! } }));
+  const stored = await withTenantIsolation(companyId, async () => await prisma.warehouseStock.findFirst({ where: { variantId: seeded.variantIds[0]! } }));
   expect(stored?.quantity).toBe(5n);
   const rows = await audits();
   expect(rows).toHaveLength(1);

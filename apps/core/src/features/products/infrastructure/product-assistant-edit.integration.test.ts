@@ -76,7 +76,7 @@ test("edits name, price and photos through saveProduct without touching a stock 
     // A sale lands after the edit locked the product and read its stock: the save must not write the stock it read.
     const deps = { ...base, lockProduct: async (id: ProductId) => {
       const locked = await base.lockProduct(id);
-      await prisma.productStock.update({ where: { variantId: seeded.variantIds[0]! }, data: { quantity: 2n } });
+      await prisma.warehouseStock.updateMany({ where: { variantId: seeded.variantIds[0]! }, data: { quantity: 2n } });
       return locked;
     } };
     const edited = await withinTransaction(() => editProductForAssistant({ productId, patch }, deps));
@@ -86,12 +86,12 @@ test("edits name, price and photos through saveProduct without touching a stock 
     expect(edited.data.after.name).toBe("Polo premium");
     expect(edited.data.afterCategories).toEqual(["Blusas"]);
     expect(edited.data.after.photoIds).toEqual([images[2], images[3]]);
-    const stored = await prisma.productVariant.findMany({ where: { productId }, include: { stock: true }, orderBy: { id: "asc" } });
+    const stored = await prisma.productVariant.findMany({ where: { productId }, include: { stocks: true }, orderBy: { id: "asc" } });
     const byId = new Map(stored.map((row) => [row.id, row] as const));
     expect(Number(byId.get(seeded.variantIds[0]!)!.salePrice)).toBe(59.9);
     expect(Number(byId.get(seeded.variantIds[1]!)!.salePrice)).toBe(12);
-    expect(byId.get(seeded.variantIds[0]!)!.stock?.quantity).toBe(2n);
-    expect(byId.get(seeded.variantIds[1]!)!.stock?.quantity).toBe(1n);
+    expect(byId.get(seeded.variantIds[0]!)!.stocks[0]?.quantity).toBe(2n);
+    expect(byId.get(seeded.variantIds[1]!)!.stocks[0]?.quantity).toBe(1n);
     expect((await prisma.productPhoto.findMany({ where: { productId }, orderBy: { position: "asc" } })).map((photo) => photo.imageId)).toEqual([images[2], images[3]]);
   });
 });

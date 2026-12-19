@@ -97,7 +97,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     await browserExpect(page.getByText("Sucursal Arequipa").first()).toBeVisible();
     await browserExpect(page.getByText("Shalom").first()).toBeVisible();
     expect((await page.request.post(`/api/orders/${orderId}/payments`, { data: { paymentId: crypto.randomUUID(), amount: { amount: 13, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(2n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(2n);
     await page.goto(`/pt-BR/orders/${orderId}`);
     await browserExpect(page.getByText("Sucursal Arequipa").first()).toBeVisible();
     await page.goto(`/es-PE/orders/${orderId}`);
@@ -134,7 +134,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     await page.goto("about:blank");
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();

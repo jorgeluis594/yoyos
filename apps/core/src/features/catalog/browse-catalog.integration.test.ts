@@ -13,7 +13,7 @@ import type { BrowseCatalogError, BrowseCatalogResult } from "@core/src/features
 import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { products } from "@core/src/features/products/composition";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 type VariantSeed = { attributes?: Record<string, string>; sku?: string; price: number; purchasePrice?: number; stock: number; status?: "active" | "inactive" };
 const companies: string[] = [];
@@ -31,7 +31,7 @@ async function storefront(companyId: string): Promise<PublishedStorefront> {
 async function createCompany(published: boolean) {
   const id = randomUUID() as CompanyId;
   companies.push(id);
-  await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: "Moda Lucía", country: "PE", catalogPublished: published, catalogSubdomain: published ? subdomainOf(id) : null } }));
+  await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: "Moda Lucía", country: "PE", catalogPublished: published, catalogSubdomain: published ? subdomainOf(id) : null } }));
   return id;
 }
 
@@ -70,6 +70,7 @@ afterAll(async () => {
   for (const id of companies) await withTenantIsolation(id, async () => {
     await prisma.productCategory.deleteMany();
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });

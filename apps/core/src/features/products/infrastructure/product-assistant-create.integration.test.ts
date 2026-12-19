@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { err } from "@shared/functional";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { productAssistantCreate } from "@core/src/features/products/product-assistant-create";
-import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ImageId } from "@core/src/features/products/domain/product";
 import type { AssistantCreateInput } from "@core/src/features/products/application/create-for-assistant";
 
@@ -14,7 +14,7 @@ const images = [randomUUID(), randomUUID(), randomUUID()] as ImageId[];
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: companyId, country: "PE" } });
     await prisma.productCategory.create({ data: { id: categoryId, name: "Blusas", normalizedName: "blusas" } });
     for (const id of images) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
   });
@@ -27,6 +27,7 @@ afterAll(async () => {
     await prisma.productCategory.deleteMany({});
     await prisma.productPhoto.deleteMany({});
     await prisma.image.deleteMany({});
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.$disconnect();

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { signJWT } from "better-auth/plugins";
 import { auth, authIssuer, mcpResourceUrl } from "@core/src/shared/infrastructure/auth";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { PhotoLink } from "@core/src/features/assistants/domain/photo-link";
 import type { PhotoLinkPorts } from "@core/src/features/assistants/application/product-write-ports";
 import { editProductByAssistant } from "@core/src/features/assistants/application/edit-product-by-assistant";
@@ -87,7 +87,7 @@ const call = (store: Store, name: string, args: unknown) => rpc(store, "tools/ca
 
 async function createStore(store: Store, name: string, scopes: string[]) {
   await withTenantIsolation(store.companyId, async () => {
-    await prisma.company.create({ data: { id: store.companyId, name, country: "PE" } });
+    await createTestCompany({ data: { id: store.companyId, name, country: "PE" } });
     await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId } });
     await prisma.assistantConnection.create({ data: {
       id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai", scopes, authorizedAt: new Date(Date.now() - 1000),
@@ -113,6 +113,7 @@ afterAll(async () => {
       await prisma.productCategory.deleteMany({});
       await prisma.image.deleteMany({});
       await prisma.assistantConnection.deleteMany({});
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id: store.companyId } });
     });
     await systemPrisma.user.deleteMany({ where: { id: store.userId } });

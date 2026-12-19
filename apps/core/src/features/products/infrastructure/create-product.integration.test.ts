@@ -6,7 +6,7 @@ import { productEditing, productGetDependencies } from "@core/src/features/produ
 import { getProduct } from "@core/src/features/products/application/get";
 import type { CreateInput } from "@core/src/features/products/application/create";
 import { findForeignOptionIds, findSkuOwners, insertProduct, productRepository } from "@core/src/features/products/infrastructure/repository";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { Product, ProductId } from "@core/src/features/products/domain/product";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 
@@ -36,7 +36,7 @@ async function countedStatements<T>(work: () => Promise<T>): Promise<{ result: T
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
@@ -44,6 +44,7 @@ afterAll(async () => {
     await deleteSeededProducts();
     await prisma.productPhoto.deleteMany();
     await prisma.image.deleteMany();
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
   (pg.Client.prototype as unknown as { query: unknown }).query = originalQuery;
@@ -103,10 +104,10 @@ test("a failing insert leaves no option, value, link or stock behind", async () 
     const input = grid([2, 2], "ROLL");
     const first = await productEditing.create(input);
     expect(first.success).toBe(true);
-    const before = await Promise.all([prisma.productOption.count(), prisma.productOptionValue.count(), prisma.productVariantOptionValue.count(), prisma.productStock.count()]);
+    const before = await Promise.all([prisma.productOption.count(), prisma.productOptionValue.count(), prisma.productVariantOptionValue.count(), prisma.warehouseStock.count()]);
     const again = await productEditing.create({ ...grid([2, 2], "ROLL"), variants: input.variants });
     expect(again.success).toBe(false);
-    expect(await Promise.all([prisma.productOption.count(), prisma.productOptionValue.count(), prisma.productVariantOptionValue.count(), prisma.productStock.count()])).toEqual(before);
+    expect(await Promise.all([prisma.productOption.count(), prisma.productOptionValue.count(), prisma.productVariantOptionValue.count(), prisma.warehouseStock.count()])).toEqual(before);
   });
 });
 

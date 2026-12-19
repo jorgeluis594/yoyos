@@ -52,7 +52,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
     if (!found.success) throw new Error(found.error.message);
     return { order: found.data, revisions: orders.revisions(found.data) };
   });
-  const stock = (variantId: VariantId) => run(async () => Number((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity));
+  const stock = (variantId: VariantId) => run(async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity));
   const edit = async (orderId: OrderId, parts: Partial<Record<OrderPart, object>>, base?: Awaited<ReturnType<typeof load>>["revisions"]) => {
     const revisions = base ?? (await load(orderId)).revisions;
     const input: Record<string, unknown> = { orderId };
@@ -158,7 +158,7 @@ test("edits the items of an order a restock already served and settles only the 
     const stale = await s.load(id);
     expect(unwrap(await s.edit(id, { items: s.lines([s.deadpool, 1]) }, stale.revisions)).stockDue).toMatchObject({ kind: "waiting" });
     const restocked = await s.run(() => withinTransaction(async () => {
-      await prisma.productStock.update({ where: { variantId: s.deadpool }, data: { quantity: { increment: 5n } } });
+      await prisma.warehouseStock.updateMany({ where: { variantId: s.deadpool }, data: { quantity: { increment: 5n } } });
       const published = await publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds: [s.deadpool] });
       return published.success ? ok(published.data) : published;
     }));
@@ -185,7 +185,7 @@ test("saves a customer edit after a covering payment from another session deduct
 const deducted = (s: Shop, orderId: OrderId) => s.run(async () => (await prisma.orderItem.findMany({ where: { orderId }, orderBy: { id: "asc" } }))
   .map((item) => [item.variantId, Number(item.quantity), Number(item.stockDeductedQuantity)] as const));
 const restock = (s: Shop, variantId: VariantId, units: bigint) => s.run(() => withinTransaction(async () => {
-  await prisma.productStock.update({ where: { variantId }, data: { quantity: { increment: units } } });
+  await prisma.warehouseStock.updateMany({ where: { variantId }, data: { quantity: { increment: units } } });
   const published = await publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds: [variantId] });
   return published.success ? ok(published.data) : published;
 }));
@@ -244,7 +244,7 @@ test("the pending units of a deducted order are taken when the stock comes back"
 });
 
 /** Adds stock straight in the table: no event is published, so no listener takes the pending units. */
-const restockSilently = (s: Shop, variantId: VariantId, quantity: number) => s.run(() => prisma.productStock.update({ where: { variantId }, data: { quantity: { increment: BigInt(quantity) } } }));
+const restockSilently = (s: Shop, variantId: VariantId, quantity: number) => s.run(() => prisma.warehouseStock.updateMany({ where: { variantId }, data: { quantity: { increment: BigInt(quantity) } } }));
 
 test("shipping a deducted order with a pending part takes only that part", async () => {
   await inShop(async (s) => {
@@ -453,7 +453,7 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
     const deps: EditOrderDependencies = { transaction: (_companyId, work) => withinTransaction(work), findOrderForUpdate: (orderId, companyId) => findOrderForUpdate(orderId, companyId, "edit_order"),
       findSellableVariants: async (ids) => {
         const found = await findSellableVariants(ids);
-        await prisma.productStock.deleteMany({ where: { variantId } });
+        await prisma.warehouseStock.deleteMany({ where: { variantId } });
         await prisma.productVariant.delete({ where: { id: variantId } });
         return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message });
       },

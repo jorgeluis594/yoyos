@@ -24,7 +24,7 @@ import { app } from "@core/src/app";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { deleteAgencies, insertAgency, seededCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
 
 const shalomId = (await seededCourier("shalom")).id;
@@ -105,7 +105,7 @@ async function fixture(country: "PE" | "CL") {
   const email = `orders-api-${randomUUID()}@example.test`;
   const password = "test-password-123";
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "API Orders", country } });
+    await createTestCompany({ data: { id: companyId, name: "API Orders", country } });
   });
   const signup = await call("/api/auth/sign-up/email", undefined, { name: "Seller", email, password });
   expect(signup.status).toBe(200);
@@ -141,6 +141,7 @@ async function fixture(country: "PE" | "CL") {
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: userId } });
       await prisma.customer.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -197,9 +198,9 @@ test("delivery HTTP resolves real configuration, preserves snapshots, replaces a
   const updated = orderAggregateSchema.parse(await replaced.json());
   expect(updated).toMatchObject({ delivery: { pickupPoint: nextStore.pickupPoint, recordedBy: { kind: "seller", userId: second.userId } },
     total: { amount: 20 }, balanceDue: { amount: 0 }, paidAmount: { amount: 20 }, stockDeducted: true });
-  expect(await withTenantIsolation(seller.companyId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
+  expect(await withTenantIsolation(seller.companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
   expect((await call(`/api/orders/${orderId}/delivery`, second.cookie, input, "PUT")).status).toBe(200);
-  expect(await withTenantIsolation(seller.companyId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
+  expect(await withTenantIsolation(seller.companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
   expect((await call(`/api/orders/${orderId}/ship`, seller.cookie, {})).status).toBe(200);
   expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, input, "PUT")).status).toBe(409);
   const shipped = await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json();
@@ -233,7 +234,7 @@ test("buyer payment cannot bypass pending checkout and resumes after confirmatio
   expect(await report.json()).toMatchObject({ code: "CHECKOUT_UNAVAILABLE" });
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.payment.count()).toBe(0);
-    expect(await prisma.productStock.findUnique({ where: { variantId: seller.variantId } })).toMatchObject({ quantity: 3n });
+    expect(await prisma.warehouseStock.findFirst({ where: { variantId: seller.variantId } })).toMatchObject({ quantity: 3n });
     await prisma.order.update({ where: { id: orderId }, data: { checkoutConfirmedAt: new Date(),
       buyer: { create: { name: "Ana", phone: "+51987654321" } } } });
   });
@@ -241,7 +242,7 @@ test("buyer payment cannot bypass pending checkout and resumes after confirmatio
   expect((await callBuyer(`${path}/reports`, undefined, { paymentId, receiptImageId: imageId }, "POST")).status).toBe(201);
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.payment.count()).toBe(1);
-    expect(await prisma.productStock.findUnique({ where: { variantId: seller.variantId } })).toMatchObject({ quantity: 3n });
+    expect(await prisma.warehouseStock.findFirst({ where: { variantId: seller.variantId } })).toMatchObject({ quantity: 3n });
   });
 });
 
@@ -332,7 +333,7 @@ test("orders HTTP lets a Chile company complete sales, returns historical data, 
       unitPrice: { amount: 10, currency: "PEN" }, subtotal: { amount: 20, currency: "PEN" } }] });
   expect((await call("/api/orders", seller.cookie, input, "POST")).status).toBe(409);
   expect(await withTenantIsolation(seller.companyId, async () =>
-    (await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
+    (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.product.update({ where: { id: seller.productId }, data: { name: "Changed" } });
   });
@@ -370,7 +371,7 @@ test("orders HTTP rejects invalid input and stock without partial sale", async (
   expect(await withTenantIsolation(seller.companyId, async () => await prisma.order.count())).toBe(0);
   expect(await withTenantIsolation(seller.companyId, async () => await prisma.payment.count())).toBe(0);
   expect(await withTenantIsolation(seller.companyId, async () =>
-    (await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(3n);
+    (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(3n);
 });
 
 test("orders HTTP records payment with short stock as waiting, ship still refuses it, and the order ships once stock arrives with company isolation", async () => {
@@ -394,7 +395,7 @@ test("orders HTTP records payment with short stock as waiting, ship still refuse
   expect(refused.status).toBe(409);
   expect(await refused.json()).toMatchObject({ code: "INSUFFICIENT_STOCK" });
   await withTenantIsolation(seller.companyId, async () => {
-    await prisma.productStock.update({ where: { variantId: seller.variantId }, data: { quantity: { increment: 1n } } });
+    await prisma.warehouseStock.updateMany({ where: { variantId: seller.variantId }, data: { quantity: { increment: 1n } } });
   });
   const retried = await call(`/api/orders/${id}/payments`, seller.cookie, payment, "POST");
   expect(retried.status).toBe(200);
@@ -611,7 +612,7 @@ test("rated agency adapters preserve snapshots and reject unavailable, unassocia
   expect(await settingsApi.save({ ...settingsInput, expectedVersion: 3 })).toMatchObject({ success: true });
   expect((await call(`/api/orders/${orderId}/payments`, seller.cookie, { paymentId: randomUUID(), amount: { amount: 23, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false })).status).toBe(200);
   expect(await mobile.setDelivery(orderId, input)).toMatchObject({ success: true, data: { total: { amount: 23 }, paidAmount: { amount: 23 }, stockDeducted: true } });
-  expect(await withTenantIsolation(seller.companyId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
+  expect(await withTenantIsolation(seller.companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity)).toBe(1n);
   expect((await call(`/api/orders/${orderId}/ship`, seller.cookie, {})).status).toBe(200);
   expect(await mobile.setDelivery(orderId, input)).toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
 });
@@ -763,7 +764,7 @@ test.each([false, true])("mobile restart recovers a committed order after losing
     expect(await prisma.order.count()).toBe(1);
     expect(await prisma.payment.count()).toBe(paid ? 1 : 0);
     if (paid) expect(await prisma.payment.findFirst()).toMatchObject({ id: paymentId });
-    expect(await prisma.productStock.findUnique({ where: { variantId: f.variantId } })).toMatchObject({ quantity: paid ? 2n : 3n });
+    expect(await prisma.warehouseStock.findFirst({ where: { variantId: f.variantId } })).toMatchObject({ quantity: paid ? 2n : 3n });
   });
 });
 
@@ -810,7 +811,7 @@ test("quotation HTTP uses the checkout order tenant even with a foreign seller s
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.quotation.count()).toBe(2);
     expect(await prisma.deliveryRate.count()).toBe(6);
-    expect(await prisma.productStock.findUnique({ where: { variantId: seller.variantId } })).toMatchObject({ quantity: 3n });
+    expect(await prisma.warehouseStock.findFirst({ where: { variantId: seller.variantId } })).toMatchObject({ quantity: 3n });
     expect(await prisma.companyDeliverySettings.findUnique({ where: { companyId: seller.companyId } })).toMatchObject({ version: 2 });
   });
   await withTenantIsolation(foreign.companyId, async () => {
@@ -953,7 +954,7 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.order.findUnique({ where: { id: paidId } })).toBeNull();
     expect(await prisma.payment.count({ where: { orderId: paidId } })).toBe(0);
-    expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(3n);
+    expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(3n);
   });
   const paidCreation = await call("/api/orders", seller.cookie, paidInput);
   expect(paidCreation.status).toBe(201);
@@ -965,7 +966,7 @@ test("rated delivery HTTP assigns the selected option, reports price conflicts a
     payments: [{ paymentId: randomUUID(), amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false }] });
   expect(created.status).toBe(201);
   expect(await created.json()).toMatchObject({ stockDeducted: true, total: { amount: 10 }, delivery: { pricing: { rateId: free.id } } });
-  await withTenantIsolation(seller.companyId, async () => expect((await prisma.productStock.findUnique({ where: { variantId: seller.variantId } }))?.quantity).toBe(1n));
+  await withTenantIsolation(seller.companyId, async () => expect((await prisma.warehouseStock.findFirst({ where: { variantId: seller.variantId } }))?.quantity).toBe(1n));
 });
 
 
@@ -1096,7 +1097,7 @@ test("public checkout delivery action persists buyer pickup and redirects to exi
       delivery: { method: "store", recordedBy: { kind: "buyer" }, settingsVersion: 1 } });
     expect(await prisma.orderBuyer.findUnique({ where: { orderId } })).toMatchObject({ name: "Ana", phone: "+51987654321" });
     expect(await prisma.payment.count()).toBe(0);
-    expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(3n);
+    expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(3n);
   });
 });
 
@@ -1109,7 +1110,7 @@ test("catalog lookup by variant IDs bypasses search pagination and excludes unav
     for (const value of extra) {
       await seedProduct({ id: value.productId, name: "A catalog product", qrCode: value.productId, variants: [{ id: value.variantId, salePrice: 12, qrCode: value.variantId, stock: 2n }] });
     }
-    await prisma.productStock.delete({ where: { variantId: extra[0].variantId } });
+    await prisma.warehouseStock.deleteMany({ where: { variantId: extra[0].variantId } });
     await prisma.productVariant.delete({ where: { id: extra[0].variantId } });
   });
   const search = await (await call("/api/orders/catalog?search=", seller.cookie)).json();
@@ -1148,7 +1149,7 @@ test("cancellation HTTP validates identity, isolation, repeated results and pres
   }
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.payment.findMany({ where: { orderId: id } })).toEqual(payments);
-    expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(1n);
+    expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(1n);
   });
   expect((await call(`/api/orders/${id}/ship`, seller.cookie, undefined, "POST")).status).toBe(409);
   expect((await call(`/api/orders/${id}/payments`, seller.cookie, { paymentId: randomUUID(), amount: { amount: 1, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false })).status).toBe(409);
@@ -1205,10 +1206,10 @@ test("mobile adapter accepts real cancellation and rejects dispatched orders wit
   for (const operation of ["ship", "deliver"] as const) {
     expect((await call(`/api/orders/${dispatched}/${operation}`, seller.cookie, undefined, "POST")).status).toBe(200);
     const before = await api.getAggregate(dispatched);
-    const beforeStock = await withTenantIsolation(seller.companyId, async () => prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } }));
+    const beforeStock = await withTenantIsolation(seller.companyId, async () => prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } }));
     expect(await api.cancel(dispatched)).toMatchObject({ error: { code: "INVALID_TRANSITION" } });
     expect(await api.getAggregate(dispatched)).toEqual(before);
-    expect(await withTenantIsolation(seller.companyId, async () => prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } }))).toEqual(beforeStock);
+    expect(await withTenantIsolation(seller.companyId, async () => prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } }))).toEqual(beforeStock);
   }
 });
 
@@ -1232,7 +1233,7 @@ test("HTTP cancellation commits and logs a failed publication without restoring 
   await withTenantIsolation(seller.companyId, async () => {
     expect(await prisma.order.findUniqueOrThrow({ where: { id } })).toMatchObject({ cancelled: true, stockDeducted: true });
     expect(await prisma.payment.findMany({ where: { orderId: id } })).toEqual(before);
-    expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(2n);
+    expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(2n);
   });
 });
 
@@ -1411,7 +1412,7 @@ const confirmBody = (paymentId: string, amount = 10) => ({ paymentId, source: "b
 test("POST reject marks a reported payment rejected and keeps the balance", async () => {
   const seller = await fixture("PE");
   const report = await reportedOrder(seller);
-  const stockBefore = await withTenantIsolation(seller.companyId, async () => await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } }));
+  const stockBefore = await withTenantIsolation(seller.companyId, async () => await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } }));
   const info = vi.spyOn(log, "info");
   const rejected = await report.reject(seller.cookie, "  El monto no coincide ");
   expect(rejected.status).toBe(200);
@@ -1420,7 +1421,7 @@ test("POST reject marks a reported payment rejected and keeps the balance", asyn
     payments: [{ id: report.paymentId, status: "rejected", amount: null, method: null, currency: "PEN",
       data: { reason: "El monto no coincide", rejectedBy: seller.userId, report: { receiptImageId: report.imageId } } }] });
   await withTenantIsolation(seller.companyId, async () => {
-    expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(stockBefore.quantity);
+    expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: seller.variantId } })).quantity).toBe(stockBefore.quantity);
     expect(await prisma.payment.count()).toBe(1);
   });
   expect(info.mock.calls.map(([entry]) => entry)).toContainEqual({ event: "payment_rejected", companyId: seller.companyId, userId: seller.userId,
@@ -1634,7 +1635,7 @@ test("every order detail response carries stockDue with the current available un
   const waiting = { kind: "waiting", shortItems: [{ variantId: seller.variantId, available: 3 }] };
   expect(await (await call(`/api/orders/${id}/aggregate`, seller.cookie)).json()).toMatchObject({ stockDeducted: false, stockDue: waiting });
   await withTenantIsolation(seller.companyId, async () => {
-    await prisma.productStock.update({ where: { variantId: seller.variantId }, data: { quantity: 2n } });
+    await prisma.warehouseStock.updateMany({ where: { variantId: seller.variantId }, data: { quantity: 2n } });
   });
   expect(await (await call(`/api/orders/${id}/aggregate`, seller.cookie)).json()).toMatchObject({ stockDue: { kind: "waiting", shortItems: [{ available: 2 }] } });
   // The paid list summary never exposes it and never reads stock.

@@ -6,7 +6,8 @@ import type { CreateInput } from "@core/src/features/products/application/create
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, seedMainWarehouse, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 
 test("product persistence is atomic, isolated, and constrained", async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
@@ -38,7 +39,7 @@ test("product persistence is atomic, isolated, and constrained", async () => {
   const detail = (id: ProductId, resolveImages: typeof productGetDependencies.resolveImages = async () => ok({ images: [], failures: [] })) => getProduct(id, { ...productGetDependencies, resolveImages });
   const base = (sku?: string): CreateInput => ({ name: "Camisa", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 19.99, purchasePrice: 0, ...(sku === undefined ? {} : { sku }), initialStock: 4 }] });
   try {
-    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
     await withTenantIsolation(companyB, async () => await prisma.image.create({ data: { id: imageId, storageKey: "image" } }));
 
     await withTenantIsolation(companyA, async () => {
@@ -72,7 +73,7 @@ test("product persistence is atomic, isolated, and constrained", async () => {
         expect(loaded.success && loaded.data?.variants[0].stock.quantity).toBe(Number.MAX_SAFE_INTEGER);
       }
       if (!result.success || !result.data) throw new Error("Product was not loaded");
-      await expect(prisma.productStock.update({ where: { variantId: result.data.product.variants[0].id }, data: { quantity: -1n } })).rejects.toThrow(/ProductStock_quantity_nonnegative/);
+      await expect(prisma.warehouseStock.updateMany({ where: { variantId: result.data.product.variants[0].id }, data: { quantity: -1n } })).rejects.toThrow(/WarehouseStock_quantity_nonnegative/);
       const directVariant = () => ({ id: randomUUID(), productId: first.data, combinationKey: randomUUID(), salePrice: 1, qrCode: randomUUID(), status: "active" });
       await expect(prisma.productVariant.create({ data: { ...directVariant(), salePrice: 0 } })).rejects.toThrow(/ProductVariant_sale_price_valid/);
       await expect(prisma.productVariant.create({ data: { ...directVariant(), purchasePrice: -1 } })).rejects.toThrow(/ProductVariant_purchase_price_valid/);
@@ -116,12 +117,15 @@ test("product persistence is atomic, isolated, and constrained", async () => {
       await expect(prisma.product.create({ data: { id: productId, name: "Wrong image", currency: "PEN", qrCode: randomUUID(), status: "active", createdAt: new Date(), updatedAt: new Date() } })).resolves.toBeDefined();
       await expect(prisma.productPhoto.create({ data: { productId, imageId, position: 0 } })).rejects.toThrow(/ProductPhoto_companyId_imageId_fkey/);
       await expect(prisma.productVariant.create({ data: { id: variantId, productId: foreignProductId!, combinationKey: randomUUID(), salePrice: 1, qrCode: randomUUID(), status: "active" } })).rejects.toThrow(/ProductVariant_companyId_productId_fkey/);
-      await expect(prisma.productStock.create({ data: { variantId: foreignVariantId!, quantity: 1n } })).rejects.toThrow(/ProductStock_pkey/);
+      await seedMainWarehouse();
+      const warehouseId = (await findMainWarehouseId("write_stock"))!;
+      await expect(prisma.warehouseStock.create({ data: { warehouseId, variantId: foreignVariantId!, quantity: 1n } })).rejects.toThrow(/WarehouseStock_companyId_variantId_fkey/);
     });
   } finally {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({ where: { companyId: id } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id } });
     });
   }
@@ -146,13 +150,14 @@ async function withSeededVariants(run: (ctx: { mine: { id: string; qrCode: strin
   const mine = seed({ color: "azul" });
   const foreign = seed({});
   try {
-    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+    for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
     await withTenantIsolation(companyA, mine.create);
     await withTenantIsolation(companyB, foreign.create);
     await run({ mine, foreign, companyA, find: (codes) => findSellableVariantsByQrCodes(codes), withTenantIsolation });
   } finally {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
+      await prisma.warehouse.deleteMany();
       await prisma.company.deleteMany({ where: { id } });
     });
   }

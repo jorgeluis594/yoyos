@@ -183,7 +183,7 @@ test("DELETE variant removes it with its QR and drops a value left without varia
   expect(detail.product.options.map((option) => [option.name, option.values.map((value) => value.name)])).toEqual([["Talla", ["M"]], ["Color", ["Negro", "Azul"]]]);
   expect(detail.product.structureVersion).toBe(before.product.structureVersion + 1);
   expect(await withTenantIsolation(owner.companyId, async () => await prisma.productVariant.count({ where: { qrCode: qr } }))).toBe(0);
-  expect(await withTenantIsolation(owner.companyId, async () => await prisma.productStock.count({ where: { variantId: sNegro } }))).toBe(0);
+  expect(await withTenantIsolation(owner.companyId, async () => await prisma.warehouseStock.count({ where: { variantId: sNegro } }))).toBe(0);
   expect((await call(path(seeded.productId, sNegro), owner.cookie, "DELETE")).status).toBe(404);
 });
 
@@ -287,7 +287,7 @@ test("deleteVariant issues the same statement count on two and on one hundred va
   expect(many.statements.length).toBeLessThanOrEqual(25);
 });
 
-const stockOf = (owner: Seller, variantId: string) => withTenantIsolation(owner.companyId, async () => Number((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity));
+const stockOf = (owner: Seller, variantId: string) => withTenantIsolation(owner.companyId, async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity));
 
 test("PATCH with stock replaces the count and keeps the structure version", async () => {
   const owner = await seller();

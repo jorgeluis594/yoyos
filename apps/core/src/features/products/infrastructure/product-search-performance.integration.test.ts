@@ -40,7 +40,7 @@ async function explainOnce(statement: string, sql: Prisma.Sql): Promise<Measure>
   if (!plan.success) throw new Error("explain failed");
   const text = plan.data;
   return { statement, plan: text, executionMs: Number(/Execution Time: ([\d.]+) ms/.exec(text)?.[1]),
-    sequentialScans: [...text.matchAll(/Seq Scan on "?(\w+)"?/g)].map((match) => match[1]!).filter((table) => ["ProductVariant", "ProductStock", "ProductVariantOptionValue"].includes(table)),
+    sequentialScans: [...text.matchAll(/Seq Scan on "?(\w+)"?/g)].map((match) => match[1]!).filter((table) => ["ProductVariant", "WarehouseStock", "ProductVariantOptionValue"].includes(table)),
     jit: /\bJIT:/.test(text) };
 }
 
@@ -82,7 +82,7 @@ async function analyzeTables() {
   const admin = new Client({ connectionString: process.env.MIGRATION_TEST_DATABASE_URL });
   await admin.connect();
   try {
-    for (const table of ["Product", "ProductVariant", "ProductStock", "ProductOption", "ProductOptionValue", "ProductVariantOptionValue"]) await admin.query(`ANALYZE "${table}"`);
+    for (const table of ["Product", "ProductVariant", "WarehouseStock", "ProductOption", "ProductOptionValue", "ProductVariantOptionValue"]) await admin.query(`ANALYZE "${table}"`);
   } finally {
     await admin.end();
   }

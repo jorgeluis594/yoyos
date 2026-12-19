@@ -3,14 +3,14 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { err } from "@shared/functional";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 const companyId = randomUUID();
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: companyId, country: "PE" } }); });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -18,6 +18,7 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await withTenantIsolation(companyId, async () => {
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.$disconnect();
@@ -40,8 +41,8 @@ test("edits a variant's price, SKU, stock and status in one transaction", async 
     expect(result.data.before).toMatchObject({ sku: "ED-MN", status: "active", salePrice: { amount: 20 }, stock: { quantity: 2 } });
     expect(result.data.after).toMatchObject({ status: "inactive", salePrice: { amount: 25.9 }, purchasePrice: { amount: 10 }, stock: { quantity: 5 } });
     expect(result.data.after.sku).toBeUndefined();
-    const stored = await prisma.productVariant.findUnique({ where: { id: seeded.variantIds[0] }, include: { stock: true } });
-    expect(stored).toMatchObject({ sku: null, status: "inactive", stock: { quantity: 5n } });
+    const stored = await prisma.productVariant.findUnique({ where: { id: seeded.variantIds[0] }, include: { stocks: true } });
+    expect(stored).toMatchObject({ sku: null, status: "inactive", stocks: [{ quantity: 5n }] });
     expect(Number(stored?.salePrice)).toBe(25.9);
 
     const bySku = await withinTransaction(() => productAssistantVariant.edit({ ref: { sku: " ed-ma " }, changes: { stock: 9 } }));
@@ -58,7 +59,7 @@ test("rolls back every write of the call when a later action fails", async () =>
       return err({ code: "AUDIT_FAILED", message: "audit failed" });
     });
     expect(outcome.success).toBe(false);
-    expect(await prisma.productStock.findUnique({ where: { variantId: seeded.variantIds[1] } })).toMatchObject({ quantity: 1n });
+    expect(await prisma.warehouseStock.findFirst({ where: { variantId: seeded.variantIds[1] } })).toMatchObject({ quantity: 1n });
     expect(await prisma.productVariant.findUnique({ where: { id: seeded.variantIds[1] } })).toMatchObject({ status: "active" });
   });
 });

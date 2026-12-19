@@ -115,7 +115,7 @@ test("records the previous price of each changed variant and the new price and k
     { field: "name", before: "Camisa", after: "Camisa lino" },
     { field: "sale_price", before: ["S: PEN 50.00", "M: PEN 55.00"], after: "PEN 64.90" },
   ]));
-  const stock = await withTenantIsolation(companyId, async () => await prisma.productStock.findMany({ where: { variant: { productId: seeded.productId } }, orderBy: { quantity: "asc" } }));
+  const stock = await withTenantIsolation(companyId, async () => await prisma.warehouseStock.findMany({ where: { variant: { productId: seeded.productId } }, orderBy: { quantity: "asc" } }));
   expect(stock.map((row) => Number(row.quantity))).toEqual([2, 4]);
 });
 

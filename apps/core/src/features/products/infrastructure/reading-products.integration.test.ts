@@ -62,7 +62,7 @@ test("reports a product with no active variant as not sellable and leaves out a 
   const archived = await withTenantIsolation(companyA, () => seedProduct({ name: "Gorra vieja", variants: [{ status: "inactive" }] })).then(({ productId }) => productId as ProductId);
   const deleted = await withTenantIsolation(companyA, () => seedProduct({ name: "Gorra borrada" })).then(({ productId }) => productId as ProductId);
   await withTenantIsolation(companyA, async () => {
-    await prisma.productStock.deleteMany({ where: { variant: { productId: deleted } } });
+    await prisma.warehouseStock.deleteMany({ where: { variant: { productId: deleted } } });
     await prisma.productVariant.deleteMany({ where: { productId: deleted } });
     await prisma.product.delete({ where: { id: deleted } });
   });
