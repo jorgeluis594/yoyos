@@ -7,8 +7,10 @@ import { sendChatMessageNoticePolicy, sendChatMessageNoticeQueueId } from "@core
 import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications";
 import { indexProductPhotosPolicy } from "@core/src/features/products/application/index-product-photos";
 import { createMainWarehouseHandler, indexProductPhotosHandler } from "@core/src/features/products/composition";
+import { tagProductPolicy } from "@core/src/features/products/application/tag-product";
+import { tagProductHandler } from "@core/src/features/products/tagging-composition";
 import { parseCompanyCreated } from "@core/src/features/companies/infrastructure/event-payloads";
-import { parseProductPhotosAdded } from "@core/src/features/products/infrastructure/event-payloads";
+import { parseProductAppearanceChanged, parseProductPhotosAdded } from "@core/src/features/products/infrastructure/event-payloads";
 import { parseChatMessageProcessed, parseOrderCancelled, parsePaymentReported } from "@core/src/features/orders/infrastructure/event-payloads";
 import { parseWalletPaymentReceived } from "@core/src/features/wallet-payments/infrastructure/event-payloads";
 import { findOrderForUpdate, saveStockRestoration } from "@core/src/features/orders/infrastructure/order-repository";
@@ -78,6 +80,10 @@ export const sendChatMessageNotice = defineEventHandler<AppEvents, "chat_message
 export const indexProductPhotos = defineEventHandler<AppEvents, "product_photos_added">("product_photos_added",
   (payload, metadata, context) => indexProductPhotosHandler(payload, metadata, context),
   { id: "index-product-photos", parsePayload: parseProductPhotosAdded, policy: indexProductPhotosPolicy });
+// Tagging is secondary and paid: no ordering key, and the latest save wins through the source hash, so jobs of one product may run in any order.
+export const tagProductOnAppearanceChange = defineEventHandler<AppEvents, "product_appearance_changed">("product_appearance_changed",
+  (payload, metadata, context) => tagProductHandler(payload, metadata, context),
+  { id: "tag-product", parsePayload: parseProductAppearanceChanged, policy: tagProductPolicy });
 export const createMainWarehouse = defineEventHandler<AppEvents, "company_created">("company_created",
   (payload, metadata, context) => createMainWarehouseHandler(payload, metadata, context),
   { id: "create-main-warehouse", parsePayload: parseCompanyCreated });
@@ -99,7 +105,7 @@ let sendTaxSubmissionHandler: ReturnType<typeof createSendTaxSubmissionHandler> 
 export const sendTaxSubmission = defineEventHandler<AppEvents, "tax_submission_queued">("tax_submission_queued",
   (payload, metadata, context) => (sendTaxSubmissionHandler ??= createSendTaxSubmissionHandler(orders))(payload, metadata, context),
   { id: sendTaxSubmissionQueueId, parsePayload: parseTaxSubmissionQueued, policy: sendTaxSubmissionPolicy });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainWarehouse];
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainWarehouse];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

@@ -29,7 +29,7 @@ message_created ─▶ apply-chat-message (orders)
 | Subset | Every vertical except those no social seller sells: vehicles and parts, business and industrial, software, gift cards, bundles, religious and ceremonial, mature. The script lists the excluded verticals by id. |
 | Tag identity | A tag is a taxonomy id (`TaxonomyId`): a category id or an attribute value id. Labels are read from the taxonomy file and never stored in the database. |
 | What a product stores | A `ProductTagging` row: taxonomy version, outcome `tagged` or `other`, category id, source hash and time. Plus one `ProductTag` row per category on the path (the chosen category and its ancestors below the vertical) and per attribute value. «Otro» stores no `ProductTag` rows. |
-| Levels | The use case descends the taxonomy from the root. At each level it offers the children of the current node with their full path labels. When the descendants of a node fit in `PRODUCT_TAGGER_MAX_OPTIONS` (300, adjustable), it offers all of them flattened in one call. Then one call picks the values of the chosen category's attributes. Typical cost: 3 calls per product. «Otro» is offered at every category level. |
+| Levels | The use case descends the taxonomy from the root. At each level it offers the children of the current node with their full path labels. When the descendants of a node fit in `PRODUCT_TAGGER_MAX_OPTIONS` (250, adjustable, at most 253), it offers all of them flattened in one call. Then one call picks the values of the chosen category's attributes. Typical cost: 3 calls per product. The Decisions API accepts at most 255 choices per question (confirmed live), so a level holds its options plus the current node itself (offered first, so a product that fits a category but none of its subtypes is not «Otro») plus «Otro», and an attribute with more than 254 values is never asked. |
 | Tagger input | The product name and its first `PRODUCT_TAGGER_PHOTOS` (3, adjustable) current photos in position order, resized like the chooser's (1024 px). No description, variants or prices. |
 | When it runs | `createProduct`, `saveProduct` (and so the assistant edit, which calls it) publish `product_appearance_changed { companyId, productId }` after commit: on create always, on save when the name changed or the ordered photo list changed. Price, stock, variants, categories, hiding and status do not publish. |
 | Latest save wins | The job computes `sourceHash = sha256(name + "\n" + photo image ids in position order)` from the current product. It skips when the stored tagging has that hash and the current taxonomy version. It writes in a transaction that re-reads the product `FOR SHARE` and discards the result when the hash changed meanwhile. No version column is added to `Product`. |
@@ -113,6 +113,8 @@ export type TagProductDependencies = Readonly<{
   chooseAttributeValues: ChooseAttributeValues;
   saveTagging: (tagging: ProductTagging) => Promise<Result<"saved" | "superseded" | "product_gone", PersistenceError>>; // compare-and-set on sourceHash
   maxOptions: number;
+  /** Attributes with more values than this are not asked (the provider caps the choices of one question). */
+  maxAttributeValues: number;
   photosPerProduct: number;
 }>;
 export async function tagProduct(input: TagProductInput, access: Readonly<{ companyId: CompanyId }>, deps: TagProductDependencies, signal: AbortSignal): Promise<Result<TagProductOutcome, TagProductError>>
@@ -595,6 +597,7 @@ None: no screen changes.
 - Known limit: a screenshot of a hidden product without its QR can match a visible look-alike, as today.
 - Known limit: a caption on a screenshot that ends in a doubt is not read (decided by the review gate, §17). The report shows how often doubts carry a caption: that is the trigger to revisit.
 - Known limit: a screenshot doubt the seller settles in the review (acknowledging the point and adding the product by hand) is neither completed by the reader nor corrected, so its case stays without a label. The report's «doubts resolved» counts only doubts a later buyer message completed.
+- Known limit: 18 attributes of the taxonomy have more than 254 values (for example «Talla», «Tamaño del accesorio», «Tipo de montaje») and are never asked: the category is saved without them. A size is a variant in Yoyos and rarely shows in a photo.
 - Post-photo removal is conditional: if a `repost` eval fixture regresses, `post-photo.ts` stays and the band is cut before locating (§5.5).
 
 ## 16. Implementation plan
@@ -808,7 +811,7 @@ These are to be confirmed by the founder in the final pull request.
 Decided unless objected:
 - Excluded taxonomy verticals: vehicles and parts, business and industrial, software, gift cards, bundles, religious and ceremonial, mature.
 - Tagging levels:
-  - Levels descend until the options fit in 300.
+  - Levels descend until the options fit in 250 (T1 review finding: the provider's limit is 255 choices per question; the founder confirms the change from 300).
   - Up to 3 photos per product.
   - «Otro» is offered at every category level.
 - Category tags include the ancestors below the vertical, so «Vestidos» matches a product tagged «Vestidos de fiesta».

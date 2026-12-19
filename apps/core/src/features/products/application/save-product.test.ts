@@ -34,6 +34,7 @@ function setup(options: Readonly<{ product?: Product | null; skuOwners?: Readonl
   const order: string[] = [];
   const stockWrites: unknown[] = [];
   const published: ProductId[] = [];
+  const appearance: ProductId[] = [];
   const saved: unknown[] = [];
   const rejected: SaveProductError[] = [];
   const skuLookups: (readonly string[])[] = [];
@@ -57,9 +58,10 @@ function setup(options: Readonly<{ product?: Product | null; skuOwners?: Readonl
     newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
     clock: () => new Date("2026-10-26T00:00:00.000Z"),
     publishProductPhotosAdded: async (id) => { published.push(id); return ok(undefined); },
+    publishProductAppearanceChanged: async (id) => { appearance.push(id); return ok(undefined); },
     observe: { saved: (summary) => saved.push(summary), rejected: ({ error }) => rejected.push(error) },
   };
-  return { deps, order, stockWrites, applied, published, saved, rejected, skuLookups, imageLookups, offeredLookups };
+  return { deps, order, stockWrites, applied, published, appearance, saved, rejected, skuLookups, imageLookups, offeredLookups };
 }
 
 describe("save product", () => {
@@ -189,6 +191,37 @@ describe("save product", () => {
     expect(await saveProduct({ ...unchanged(), photoIds: [image(1), image(2)] }, access, context.deps)).toMatchObject({ success: true });
     expect(context.imageLookups).toEqual([[image(2)]]);
     expect(context.published).toEqual([productId]);
+  });
+
+  test("publishes the appearance event when the name changes or the photo order changes", async () => {
+    const renamed = setup();
+    await saveProduct({ ...unchanged(), name: "Polo rojo" }, access, renamed.deps);
+    expect(renamed.appearance).toEqual([productId]);
+    const added = setup({ product: { ...stored, photoIds: photos(image(1)) } });
+    await saveProduct({ ...unchanged(), photoIds: [image(1), image(2)] }, access, added.deps);
+    expect(added.appearance).toEqual([productId]);
+    const reordered = setup({ product: { ...stored, photoIds: photos(image(1), image(2)) } });
+    await saveProduct({ ...unchanged(), photoIds: [image(2), image(1)] }, access, reordered.deps);
+    expect(reordered.appearance).toEqual([productId]);
+    const removed = setup({ product: { ...stored, photoIds: photos(image(1), image(2)) } });
+    await saveProduct({ ...unchanged(), photoIds: [image(1)] }, access, removed.deps);
+    expect(removed.appearance).toEqual([productId]);
+  });
+
+  test("does not publish the appearance event when only the price, stock, categories or hidden flag change", async () => {
+    const kept = photos(image(1), image(2));
+    const context = setup({ product: { ...stored, photoIds: kept } });
+    const priced = { ...unchanged(), variants: [{ id: "a" as VariantId, sku: "SKU-A", salePrice: 25, purchasePrice: null }, { id: "b" as VariantId, sku: null, salePrice: 10, purchasePrice: null }] };
+    expect(await saveProduct(priced, access, context.deps)).toMatchObject({ success: true });
+    expect(await saveProduct({ ...unchanged(), hidden: true, photoIds: [...kept] }, access, context.deps)).toMatchObject({ success: true });
+    expect(await saveProduct({ ...unchanged(), photoIds: [...kept] }, access, context.deps)).toMatchObject({ success: true });
+    expect(context.appearance).toEqual([]);
+  });
+
+  test("a save that is rejected publishes no appearance event", async () => {
+    const context = setup({ product: null });
+    expect(await saveProduct({ ...unchanged(), name: "Otro" }, access, context.deps)).toMatchObject({ success: false });
+    expect(context.appearance).toEqual([]);
   });
 
   test("a save with thirteen photos is rejected and writes nothing", async () => {

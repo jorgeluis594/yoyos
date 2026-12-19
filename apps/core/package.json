@@ -11,6 +11,7 @@
     "catalog:load": "tsx scripts/load-catalog.ts",
     "products:index-images": "tsx scripts/index-product-images.ts",
     "cases:report": "tsx src/features/orders/presentation/cases-cli.ts",
+    "products:tag": "tsx scripts/tag-products.ts",
     "trace:read": "tsx src/features/orders/presentation/trace-cli.ts",
     "trace:reader-token": "tsx src/features/orders/presentation/trace-reader-token-cli.ts",
     "verdicts:report": "tsx src/features/orders/presentation/verdicts-cli.ts",
