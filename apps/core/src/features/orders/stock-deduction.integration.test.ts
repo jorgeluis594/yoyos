@@ -293,6 +293,20 @@ test("a stock row with an invalid quantity under a covering payment commits the 
   expect(await s.run(async () => await prisma.payment.count({ where: { orderId: id } }))).toBe(1);
 });
 
+test("a deduction on a company without a main warehouse is a contained failure that leaves the order waiting", async () => {
+  const s = await shop([5]);
+  const id = await s.create([[0, 2]]);
+  await s.run(async () => { await prisma.warehouseStock.deleteMany(); await prisma.warehouse.deleteMany(); });
+  const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  try {
+    // The read path finds no stock rows, so the order shows as waiting with nothing available.
+    expect(await s.pay(id, 20)).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: waiting(s, 0, 0) } });
+    expect(await s.run(async () => await prisma.payment.count({ where: { orderId: id } }))).toBe(1);
+    expect(await s.deducted(id)).toBe(false);
+    expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId: s.companyId, stage: "lock_stock" }), "main_warehouse_missing");
+  } finally { errorLog.mockRestore(); }
+});
+
 test("a statement timeout while deducting is contained, the payment commits and the order shows as being deducted", async () => {
   const s = await shop([5]);
   const id = await s.create([[0, 2]]);

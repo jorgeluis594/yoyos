@@ -112,3 +112,23 @@ test("list_companies_with_overdue_stock_deductions follows the main warehouse st
   const after = await listCompaniesWithOverdueStockDeductions();
   expect(after.success && after.data).toContain(company.id);
 });
+
+test("a company never reads or writes another company's warehouse or warehouse stock", async () => {
+  const a = await store();
+  const b = await store();
+  const { variantId, warehouseId } = await withTenantIsolation(a, async () => {
+    const seeded = await seedProduct({ variants: [{ stock: 3 }] });
+    const main = await prisma.warehouse.findFirstOrThrow({ where: { isMain: true } });
+    return { variantId: seeded.variantIds[0] as VariantId, warehouseId: main.id };
+  });
+  await withTenantIsolation(b, async () => {
+    expect(await prisma.warehouseStock.findMany({ where: { companyId: a } })).toEqual([]);
+    const seen = await findVariantStock([variantId]);
+    expect(seen.success && seen.data.size).toBe(0);
+    expect((await prisma.warehouseStock.updateMany({ where: { variantId }, data: { quantity: 99n } })).count).toBe(0);
+    await expect(prisma.warehouseStock.create({ data: { companyId: a, warehouseId, variantId, quantity: 1n } })).rejects.toThrow();
+  });
+  await withTenantIsolation(a, async () => {
+    expect((await prisma.warehouseStock.findMany()).map((row) => row.quantity)).toEqual([3n]);
+  });
+});
