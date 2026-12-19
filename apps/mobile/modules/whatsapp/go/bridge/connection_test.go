@@ -15,10 +15,11 @@ import (
 type connectionStorage struct{}
 
 func (connectionStorage) ReadState(string) (string, error) {
-	return `{"contractVersion":1,"success":false,"error":{"code":"STATE_INVALID","message":"invalid"}}`, nil
+	return `{"contractVersion":2,"success":false,"error":{"code":"STATE_INVALID","message":"invalid"}}`, nil
 }
-func (connectionStorage) ApplyChanges(string) (string, error)      { panic("unexpected write") }
-func (connectionStorage) BeginFreshSession(string) (string, error) { panic("unexpected link") }
+func (connectionStorage) ApplyChanges(string) (string, error)        { panic("unexpected write") }
+func (connectionStorage) ReadHistoryCaptures(string) (string, error) { panic("unexpected read") }
+func (connectionStorage) BeginFreshSession(string) (string, error)   { panic("unexpected link") }
 
 type connectionSink struct{}
 

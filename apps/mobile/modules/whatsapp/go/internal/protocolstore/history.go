@@ -11,28 +11,46 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
 	"yoyos-whatsapp/internal/protocolstate"
 )
 
 // HistoryNotificationState is the receive-builder decision for a decrypted history sync
-// notification: the notification is kept durably, as an entry nobody delivers, until its
-// batch is admitted.
+// notification: it is kept durably, in the native history_capture table, until its batch is admitted.
 const HistoryNotificationState = "historyNotification"
 
-// HistoryNotificationType marks the replay metadata of such an entry. The entry reuses the
-// pending contract (source history, pendingLid, no message), so native storage needs no new kind.
+// HistoryNotificationType marks the replay metadata of a capture.
 const HistoryNotificationType = "history-notification"
 
-// IsHistoryNotification reports whether a pending entry is a captured notification and not a message.
-func IsHistoryNotification(p PendingInsert) bool {
-	if p.Source != "history" || p.IdentityState != "pendingLid" || len(p.Message) > 0 {
-		return false
+// CaptureLimit is the most captures one ReadHistoryCaptures returns.
+const CaptureLimit = 16
+
+type capturePayload struct {
+	MessageInfoJSON string `json:"messageInfoJson"`
+	PlaintextBase64 string `json:"plaintextBase64"`
+}
+
+// EncodeCapturePayload builds the payload native seals into history_capture.
+func EncodeCapturePayload(messageInfoJSON string, plaintext []byte) (string, error) {
+	raw, err := json.Marshal(capturePayload{messageInfoJSON, base64.StdEncoding.EncodeToString(plaintext)})
+	if err != nil {
+		return "", malformed("capture cannot be encoded")
 	}
-	var head struct {
-		MessageType string `json:"messageType"`
+	return string(raw), nil
+}
+
+// DecodeCapture reads back the replay metadata and the decrypted notification of a capture.
+func DecodeCapture(capture Capture) (messageInfoJSON string, plaintext []byte, err error) {
+	var payload capturePayload
+	if json.Unmarshal([]byte(capture.Payload), &payload) != nil || payload.MessageInfoJSON == "" {
+		return "", nil, failure(StateInvalid, "invalid capture")
 	}
-	return json.Unmarshal([]byte(p.Recovery.MessageInfoJSON), &head) == nil && head.MessageType == HistoryNotificationType
+	plaintext, err = base64.StdEncoding.DecodeString(payload.PlaintextBase64)
+	if err != nil || len(plaintext) == 0 {
+		return "", nil, failure(StateInvalid, "invalid capture plaintext")
+	}
+	return payload.MessageInfoJSON, plaintext, nil
 }
 
 // captureHistoryNotification runs inside the decryption transaction: the notification's
@@ -49,17 +67,62 @@ func (s *Store) captureHistoryNotification(ctx context.Context, captured Capture
 	}
 	var random [16]byte
 	if _, err := rand.Read(random[:]); err != nil {
-		return failure(StorageFailed, "delivery ID generation failed")
+		return failure(StorageFailed, "capture ID generation failed")
 	}
-	p := PendingInsert{
-		DeliveryID: "wa-delivery:v1:" + hex.EncodeToString(random[:]), AccountID: s.accountID,
-		Source: "history", IdentityState: "pendingLid",
-		Recovery: Recovery{MessageInfoJSON: string(info), Items: []RecoveryItem{{Format: "history", PlaintextBase64: base64.StdEncoding.EncodeToString(plaintext)}}},
+	payload, err := EncodeCapturePayload(string(info), plaintext)
+	if err != nil {
+		return err
 	}
-	if err := s.PreparePendingInsert(ctx, p); err != nil {
+	insert := CaptureInsert{CaptureID: "wa-capture:v1:" + hex.EncodeToString(random[:]), AccountID: s.accountID, Payload: payload}
+	if err := s.stage(ctx, func(t *txn) error {
+		t.captureInserts = append(t.captureInserts, insert)
+		return nil
+	}); err != nil {
 		return err
 	}
 	return s.putRetryHash(ctx, hash, serverTime)
+}
+
+// ReadHistoryCaptures returns up to limit captures in arrival order.
+func (s *Store) ReadHistoryCaptures(limit int) ([]Capture, error) {
+	if limit < 1 || limit > CaptureLimit {
+		return nil, malformed("capture limit out of range")
+	}
+	request, _ := json.Marshal(struct {
+		ContractVersion int `json:"contractVersion"`
+		Limit           int `json:"limit"`
+	}{ContractVersion, limit})
+	raw, err := invoke(s.storage.ReadHistoryCaptures, string(request))
+	if err != nil {
+		return nil, failure(StorageFailed, "ReadHistoryCaptures invocation failed")
+	}
+	data, err := decodeResponse[capturesData](raw, payloadLimit(s.readRecoveryBytes), ContractVersion)
+	if err != nil {
+		return nil, err
+	}
+	if len(data.Captures) > limit {
+		return nil, failure(StateInvalid, "too many captures")
+	}
+	seen := map[string]bool{}
+	for _, capture := range data.Captures {
+		account, e := types.ParseJID(capture.AccountID)
+		if capture.CaptureID == "" || seen[capture.CaptureID] || e != nil || account.String() != capture.AccountID || account.Server != types.HiddenUserServer {
+			return nil, failure(StateInvalid, "invalid capture row")
+		}
+		seen[capture.CaptureID] = true
+	}
+	return data.Captures, nil
+}
+
+// DeleteCaptures removes captures in one commit.
+func (s *Store) DeleteCaptures(ctx context.Context, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.stage(ctx, func(t *txn) error {
+		t.captureDeletes = append(t.captureDeletes, ids...)
+		return nil
+	})
 }
 
 // ErrHistoryAdmitted reports that the batch was already published: nothing is written again.
@@ -78,7 +141,7 @@ type HistoryBatch struct {
 	// Marker identifies the notification's batch; it is committed with the batch so that
 	// a repeated admission after an interruption is recognized and never duplicates it.
 	Marker [32]byte
-	// Capture is the delivery ID of the notification entry that stays pending beside the batch.
+	// Capture is the ID of the capture whose notification announced the batch; it is deleted in the same commit.
 	Capture string
 	// Stage applies the protocol effects of the batch (mappings, secrets, salts, settings)
 	// with the stores of the context it receives; they publish with the inserts or not at all.
@@ -86,23 +149,18 @@ type HistoryBatch struct {
 	// Rollback undoes the in-memory side effects Stage may have had on its client when the batch
 	// ends up not being published (a refusal after Stage, or a failed commit).
 	Rollback func()
-	Inserts  []PendingInsert
+	Inserts  []InboxInsert
 }
 
-// AdmitHistoryBatch publishes protocol changes, every pending insert and the batch marker in
-// one native commit, or none of them. A batch that cannot fit beside its own capture entry is
-// refused as an oversize BufferFull; one that fits only after confirmations is refused as a
-// waiting BufferFull. Neither refusal latches the store: nothing was staged yet.
+// AdmitHistoryBatch publishes protocol changes, every inbox insert, the batch marker and the
+// deletion of its capture in one native commit, or none of them. A batch that cannot fit an
+// empty inbox is refused as an oversize BufferFull; one that fits only after the app drains the
+// inbox is refused as a waiting BufferFull. Neither refusal latches the store.
 func (s *Store) AdmitHistoryBatch(ctx context.Context, batch HistoryBatch) (err error) {
-	seen := map[string]bool{}
 	for _, insert := range batch.Inserts {
-		if insert.Source != "history" || IsHistoryNotification(insert) || seen[insert.DeliveryID] {
+		if insert.Payload == "" {
 			return malformed("invalid historical insert")
 		}
-		if err := s.validateInsert(insert); err != nil {
-			return err
-		}
-		seen[insert.DeliveryID] = true
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -116,17 +174,8 @@ func (s *Store) AdmitHistoryBatch(ctx context.Context, batch HistoryBatch) (err 
 	if _, done := s.records[recordID("retry-hash", mustKey("retry-hash", marker))]; done {
 		return ErrHistoryAdmitted
 	}
-	err = s.historyCapacityLocked(batch)
-	if wait := new(*Error); errors.As(err, wait) && !(*wait).Oversize {
-		// Retirements go through the ledger, not through this store: look at the published
-		// entries before deciding that the batch still has to wait.
-		if readErr := s.read(); readErr != nil {
-			s.stopped = readErr
-			return readErr
-		}
-		err = s.historyCapacityLocked(batch)
-	}
-	if err != nil {
+	// Cheap refusal first: the messages alone already tell whether the batch has to wait.
+	if err := s.checkCapacity(batch.Inserts); err != nil {
 		return err
 	}
 	t := &txn{owner: s, active: true, records: clone(s.records)}
@@ -146,15 +195,22 @@ func (s *Store) AdmitHistoryBatch(ctx context.Context, batch HistoryBatch) (err 
 			return errors.Join(ErrHistoryContent, err)
 		}
 	}
-	for _, insert := range batch.Inserts {
-		insert.Message = append(json.RawMessage(nil), insert.Message...)
-		insert.Recovery.Items = append([]RecoveryItem(nil), insert.Recovery.Items...)
-		t.pending = append(t.pending, insert)
+	t.inbox = append(t.inbox, batch.Inserts...)
+	if batch.Capture != "" {
+		t.captureDeletes = append(t.captureDeletes, batch.Capture)
 	}
 	if err := t.put("retry-hash", protocolstate.RetryHash{Version: 1, InsertTimeMS: time.Now().UnixMilli(), ServerTimeSeconds: time.Now().Unix()}, marker); err != nil {
 		return errors.Join(ErrHistoryContent, err)
 	}
-	if err := s.checkCommitLimits(t); err != nil {
+	// The mappings Stage staged add entries of their own.
+	inserts, err := t.inboxInserts(s.accountID)
+	if err != nil {
+		return errors.Join(ErrHistoryContent, err)
+	}
+	if err := s.checkCapacity(inserts); err != nil {
+		return err
+	}
+	if err := s.checkCommitLimits(t, inserts); err != nil {
 		return err
 	}
 	t.active = false
@@ -175,41 +231,9 @@ func (s *Store) HistoryAdmitted(marker [32]byte) (bool, error) {
 	return found && v != nil, err
 }
 
-func (s *Store) historyCapacityLocked(batch HistoryBatch) error {
-	sizes := make([]int64, 0, len(batch.Inserts))
-	var total int64
-	for _, insert := range batch.Inserts {
-		size, err := EntrySize(insert)
-		if err != nil {
-			return err
-		}
-		sizes = append(sizes, size)
-		total += size
-	}
-	var capture, used int64
-	for _, record := range s.pending {
-		size, err := EntrySize(record.PendingInsert)
-		if err != nil {
-			return err
-		}
-		used += size
-		if record.DeliveryID == batch.Capture {
-			capture = size
-		}
-	}
-	// The capture entry cannot leave before the batch is published, so the batch has to fit beside it.
-	if Decide(s.newRecoveryBytes, capture, sizes...) != Admit {
-		return &Error{Code: BufferFull, Message: "history batch exceeds recovery buffer", Needed: total, Oversize: true}
-	}
-	if Decide(s.newRecoveryBytes, used, sizes...) != Admit {
-		return &Error{Code: BufferFull, Message: "recovery buffer is full", Needed: total}
-	}
-	return nil
-}
-
 // checkCommitLimits refuses, without latching the store, the batches whose staged state commit
 // would stop the generation for: a session over its record limit or a payload over the binding limit.
-func (s *Store) checkCommitLimits(t *txn) error {
+func (s *Store) checkCommitLimits(t *txn, inserts []InboxInsert) error {
 	records := make([]protocolstate.Record, 0, len(t.records))
 	for _, r := range t.records {
 		records = append(records, r)
@@ -223,7 +247,7 @@ func (s *Store) checkCommitLimits(t *txn) error {
 	if err := validatePrekeyRecords(t.records); err != nil {
 		return errors.Join(ErrHistoryContent, err)
 	}
-	body, err := json.Marshal(s.applyRequest(t))
+	body, err := json.Marshal(s.applyRequest(t, inserts))
 	if err != nil {
 		return errors.Join(ErrHistoryContent, err)
 	}
@@ -250,12 +274,12 @@ func HistoryMarker(account string, notification *waE2E.HistorySyncNotification) 
 	return marker
 }
 
-// captureMarker is the batch marker a live capture of this store's account protects, if it reads.
-func (s *Store) captureMarker(p PendingInsert) (string, bool) {
-	if p.AccountID != s.accountID || !IsHistoryNotification(p) || len(p.Recovery.Items) != 1 {
+// captureMarker is the batch marker a capture of this store's account protects, if it reads.
+func (s *Store) captureMarker(capture Capture) (string, bool) {
+	if capture.AccountID != s.accountID {
 		return "", false
 	}
-	plaintext, err := base64.StdEncoding.DecodeString(p.Recovery.Items[0].PlaintextBase64)
+	_, plaintext, err := DecodeCapture(capture)
 	if err != nil {
 		return "", false
 	}
