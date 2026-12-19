@@ -315,7 +315,7 @@ test("nearest images and indexed products exclude hidden products and show them 
   }
 });
 
-test("first photos come only from offered products and are the first by position", async () => {
+test("first photos come only from offered products (visible, with an active variant) and are the first by position", async () => {
   const company = randomUUID();
   await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
   try {
@@ -324,7 +324,7 @@ test("first photos come only from offered products and are the first by position
     await withTenantIsolation(company, async () => {
       await seedProduct({ id: offered, name: "Polo", qrCode: offered, photoIds: [first, second] });
       await seedProduct({ id: hidden, name: "Casaca", qrCode: hidden, photoIds: [hiddenImage], hidden: true });
-      await seedProduct({ id: inactive, name: "Gorro", qrCode: inactive, photoIds: [inactiveImage], status: "inactive" });
+      await seedProduct({ id: inactive, name: "Gorro", qrCode: inactive, photoIds: [inactiveImage], variants: [{ status: "inactive" }] });
       await seedProduct({ id: withoutPhoto, name: "Medias", qrCode: withoutPhoto });
     });
     await withTenantIsolation(company, async () => {
