@@ -5,7 +5,7 @@ import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isStatementTimeout } from "@core/src/shared/infrastructure/statement-timeout";
-import { isTransactionStartTimeout } from "@core/src/features/products/infrastructure/text-candidates";
+import { isTransactionStartTimeout, MIN_STATEMENT_MS } from "@core/src/features/products/infrastructure/text-candidates";
 import type { TagCountRows } from "@core/src/features/products/application/find-tag-vocabulary";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -29,14 +29,19 @@ export function offeredTagCountsQuery(companyId: string, limit: number) {
 }
 
 /**
- * The tag counts within `timeoutMs` for the whole call: the transaction waits at most that long for a connection and the statement gets a
- * local `statement_timeout` of it. Running out of the budget is a result (`timedOut`), never an error and never a query left running.
- * Call it outside any transaction: inside one, `maxWait` is ignored.
+ * The tag counts within `timeoutMs` for the whole call, as `searchMentionsByCoverage` does: the transaction waits at most that long for a
+ * connection and the statement gets what is left, never less than 200 ms, as a local `statement_timeout` with JIT off. Running out of the
+ * budget is a result (`timedOut`), never an error and never a query left running. Call it outside any transaction: inside one, `maxWait` is ignored.
  */
 export async function readOfferedTagCounts(limit: number, timeoutMs: number): Promise<Result<TagCountRows, PersistenceError>> {
   const companyId = getCompanyId();
+  const started = performance.now();
   try {
-    const rows = await withinTransaction(async () => ok(await prisma.$queryRaw<unknown[]>(offeredTagCountsQuery(companyId, limit))), { statementTimeoutMs: timeoutMs, maxWait: timeoutMs });
+    const rows = await withinTransaction(async () => {
+      const remainingMs = Math.floor(timeoutMs - (performance.now() - started));
+      await prisma.$queryRaw`SELECT set_config('statement_timeout', ${`${Math.max(remainingMs, MIN_STATEMENT_MS)}ms`}, true), set_config('jit', 'off', true)`;
+      return ok(await prisma.$queryRaw<unknown[]>(offeredTagCountsQuery(companyId, limit)));
+    }, { maxWait: timeoutMs });
     const parsed = z.array(rowSchema).safeParse(rows.data);
     if (!parsed.success) {
       log.error({ event: "unable_to_read_tag_vocabulary", companyId, errorCode: "PERSISTENCE_UNAVAILABLE" }, "unable_to_read_tag_vocabulary");

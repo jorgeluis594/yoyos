@@ -10,7 +10,7 @@ import { coverageQuery, searchMentionsByCoverage, searchProductsByCoverage } fro
 import type { MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
 import { findMessageCandidates } from "@core/src/features/products/application/find-message-candidates";
 import { defaultTextMatchLimits, searchedWords } from "@core/src/features/products/domain/message-words";
-import { catalogNames, insertProductNames } from "@core/src/features/products/infrastructure/message-candidates-fixtures";
+import { catalogNames, holdEveryConnection, insertProductNames } from "@core/src/features/products/infrastructure/message-candidates-fixtures";
 import { productPresence } from "@core/src/features/products/infrastructure/catalog-search-readiness";
 import { catalogSearchReadiness } from "@core/src/features/products/application/catalog-search-readiness";
 import { hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
@@ -192,7 +192,7 @@ test("a mention search that runs out of budget after waiting for a connection re
   const company = await freshCompany();
   await withTenantIsolation(company, () => insertProductNames(catalogNames(20_000)));
   const budgetMs = 400;
-  const held = await holdEveryConnection();
+  const held = await holdEveryConnection(companyA);
   setTimeout(held.release, budgetMs - 5);
   const found = await searchMentions(company, ["polera negra con capucha", "casaca azul"], { timeoutMs: budgetMs });
   await held.done;
@@ -205,7 +205,7 @@ test("a mention search that runs out of budget after waiting for a connection re
 test("a mention search that cannot get a connection within its budget returns a timed-out empty result", async () => {
   const company = await freshCompany();
   await withTenantIsolation(company, () => insertProductNames(["Polo rojo"]));
-  const held = await holdEveryConnection();
+  const held = await holdEveryConnection(companyA);
   const started = performance.now();
   const found = await searchMentions(company, ["polo rojo"], { timeoutMs: 200 });
   const waitedMs = performance.now() - started;
@@ -215,24 +215,6 @@ test("a mention search that cannot get a connection within its budget returns a 
   expect(waitedMs).toBeLessThan(1_500);
   await dropCompany(company);
 }, 30_000);
-
-/** Occupies every connection of the pool with an open transaction until `release` is called; resolves once all are held. */
-async function holdEveryConnection(connections = 10) {
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  let acquired!: () => void;
-  const allHeld = new Promise<void>((resolve) => { acquired = resolve; });
-  let count = 0;
-  const done = Promise.all(Array.from({ length: connections }, () => withTenantIsolation(companyA, () => withinTransaction(async () => {
-    await prisma.$queryRaw`SELECT 1`;
-    count += 1;
-    if (count === connections) acquired();
-    await gate;
-    return { success: true as const, data: null };
-  }, { timeout: 60_000, maxWait: 10_000 }))));
-  await allHeld;
-  return { release, done };
-}
 
 test("finds a long product name from a partial mention", async () => {
   const company = await freshCompany();

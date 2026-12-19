@@ -5,7 +5,7 @@ import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createTestCompany, deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { insertProductNames } from "@core/src/features/products/infrastructure/message-candidates-fixtures";
+import { holdEveryConnection, insertProductNames } from "@core/src/features/products/infrastructure/message-candidates-fixtures";
 import { category, seedProductTags, value } from "@core/src/features/products/infrastructure/product-tags-fixtures";
 import { searchMentionsByCoverage, type MentionSearchLimits } from "@core/src/features/products/infrastructure/text-candidates";
 import { readOfferedTagCounts } from "@core/src/features/products/infrastructure/tag-vocabulary";
@@ -230,6 +230,19 @@ test("the vocabulary of a company with no tagged product is empty", async () => 
   expect(await withTenantIsolation(company, () => readOfferedTagCounts(300, 1_000))).toEqual(ok({ rows: [], timedOut: false }));
   await dropCompany(company);
 });
+
+test("a vocabulary read that cannot get a connection within its budget returns an empty timed-out result", async () => {
+  const company = await freshCompany();
+  const held = await holdEveryConnection(company);
+  const started = performance.now();
+  const result = await withTenantIsolation(company, () => readOfferedTagCounts(300, 200));
+  const waitedMs = performance.now() - started;
+  held.release();
+  await held.done;
+  expect(result).toEqual(ok({ rows: [], timedOut: true }));
+  expect(waitedMs).toBeLessThan(1_500);
+  await dropCompany(company);
+}, 30_000);
 
 test("products for reading carry their tag labels and hidden products carry none", async () => {
   const company = await freshCompany();

@@ -147,7 +147,7 @@ const timedOutResult = (mentions: number, started: number): MentionCandidates =>
   ({ mentions: Array.from({ length: mentions }, () => ({ productIds: [], unavailableProductIds: [], matchCount: 0, tagMatchCount: 0, reasons: [], wordsSearched: 0 })), durationMs: Math.round(performance.now() - started), timedOut: true });
 
 /** A statement always gets at least this long, however much of the budget the wait for a connection used (design §5.1 step 6). */
-const MIN_STATEMENT_MS = 200;
+export const MIN_STATEMENT_MS = 200;
 
 /** Waiting for a connection past `maxWait` is Prisma's P2028; like a statement timeout, it is a result, not an error. */
 export const isTransactionStartTimeout = (cause: unknown) => cause instanceof Prisma.PrismaClientKnownRequestError && cause.code === "P2028" && /start a transaction/i.test(cause.message);
