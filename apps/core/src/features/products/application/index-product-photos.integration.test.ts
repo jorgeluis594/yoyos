@@ -5,7 +5,7 @@ import { err, ok } from "@shared/functional";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createPgBossProvider } from "@core/src/shared/events/infrastructure/pg-boss-provider";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
-import type { CompanyId, UserId } from "@shared/identity";
+import type { CompanyId } from "@shared/identity";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 // Provider and image bytes are faked; bus, tenant isolation, products composition, use case and pgvector are real.
@@ -30,7 +30,7 @@ import { productEditing, productSaveDependencies } from "@core/src/features/prod
 import { saveProduct } from "@core/src/features/products/application/save-product";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
-import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
+import { createTestCompanyWithSeller, deleteTestSeller, testSeller, testSellerOf } from "@core/tests/support/test-seller";
 
 test("a product created with two photos is indexed by the worker for both photos and retried while the embedder is down", async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
@@ -56,7 +56,7 @@ test("a product created with two photos is indexed by the worker for both photos
     const deps = { ...productSaveDependencies(companyId, productId), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
     return await saveProduct({ productId, structureVersion: product.structureVersion, name: product.name, description: product.description ?? null, photoIds: [...product.photoIds],
       options: [], variants: product.variants.map((variant) => ({ id: variant.id, sku: variant.sku ?? null, salePrice: variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null })),
-      newVariants: [], deletedVariantIds: [], ...change }, { companyId: companyId as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId }, deps);
+      newVariants: [], deletedVariantIds: [], ...change }, { companyId: companyId as CompanyId, userId: testSellerOf(companyId) }, deps);
   });
   try {
     await producer.start();
