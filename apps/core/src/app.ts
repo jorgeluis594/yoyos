@@ -1,7 +1,7 @@
 import express from "express";
 import { toNodeHandler } from "better-auth/node";
 import { createCompanyRequestSchema, createCompanyResponseSchema, currentAccessDtoSchema } from "@shared/contracts/registration";
-import { registerCompany } from "@core/src/features/companies";
+import { registerCompany } from "@core/src/features/companies/registration-composition";
 import { dispatchSenderRoutes } from "@core/src/features/dispatch-sender/presentation/api-routes";
 import { courierUploadFileRoutes } from "@core/src/features/courier-upload-files/presentation/api-routes";
 import { dispatchLabelRoutes } from "@core/src/features/dispatch-labels/presentation/api-routes";
