@@ -151,7 +151,7 @@ export function createVisualSearch(env: Env): VisualSearchSetup {
     case "openai": locateProduct = createOpenAIProductLocator({ client, model: config.PRODUCT_LOCATOR_MODEL, timeoutMs: config.PRODUCT_MATCH_TIMEOUT_MS, companyId: getCompanyId });
   }
   return { embedder, visual: { model: embedder.model, embedImage: embedder.embedImage, brightenDimPhoto, cropPostPhoto, cropImage, imageCandidates: config.PRODUCT_MATCH_CANDIDATES,
-    finalCandidates: config.PRODUCT_MATCH_FINAL_CANDIDATES, minConfidence: config.PRODUCT_MATCH_MIN_CONFIDENCE as MatchConfidence, locateProduct, chooseProduct,
+    finalCandidates: config.PRODUCT_MATCH_FINAL_CANDIDATES, companyId: getCompanyId, minConfidence: config.PRODUCT_MATCH_MIN_CONFIDENCE as MatchConfidence, locateProduct, chooseProduct,
     hasIndexedProducts, findNearestProductImages, findFirstPhotos, findMentionCandidates: findMentions, readImage: (imageId) => readImageBytes(imageId, imageStorage, imageRepository) } };
 }
 

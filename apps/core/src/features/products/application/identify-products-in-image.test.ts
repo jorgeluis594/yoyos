@@ -32,7 +32,7 @@ function harness(options: Options = {}) {
     located?: unknown; cropped?: ImageBytes; mentioned?: unknown; photosOf?: readonly ProductId[]; read: ImageId[] } = { products: [], read: [] };
   const called = <T>(name: string, value: T): T => { calls.push(name); return value; };
   const visual: VisualSearch = {
-    model: "openai/test" as EmbeddingModel, imageCandidates: 5, finalCandidates: 6, minConfidence: 0.8 as MatchConfidence,
+    model: "openai/test" as EmbeddingModel, companyId: () => "company-1", imageCandidates: 5, finalCandidates: 6, minConfidence: 0.8 as MatchConfidence,
     hasIndexedProducts: async () => called("hasIndexedProducts", ok(true)),
     locateProduct: async (input, signal) => { Object.assign(asked, { located: input, signal }); return called("locateProduct", ok({ location: located, call: call("locate", 800) })); },
     cropPostPhoto: async () => null,
@@ -233,6 +233,49 @@ describe("identifyProductsInImage", () => {
     const h = harness({ visual: { findNearestProductImages: async () => ok([]), findMentionCandidates: async () => ok(mentions({ productId: productR!, nameScore: null })),
       chooseProduct: async () => ok({ choice: { kind: "product", productId: productR!, confidence: 0.9 as MatchConfidence }, call: call("choose", 900) }) } });
     expect(await h.run()).toMatchObject({ success: true, data: { kind: "found", productId: productR, topDistance: 2 } });
+  });
+
+  describe("product_visual_match_completed", () => {
+    const logged = () => vi.spyOn(log, "info").mockImplementation(() => undefined);
+    const entries = (info: ReturnType<typeof logged>) => info.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "product_visual_match_completed").map(([fields]) => fields as Record<string, unknown>);
+
+    test("logs product_visual_match_completed once for every screenshot outcome after the locate call", async () => {
+      const outcomes: [Options, Record<string, unknown>][] = [
+        [{}, { result: "found", location: "located", choice: "product", confidence: 0.9, candidates: 2, imageCandidates: 2, modelCalls: 2, costUsd: 0.002, companyId: "company-1" }],
+        [{ visual: { chooseProduct: async () => ok({ choice: { kind: "between", productIds: [productP!, productQ!] }, call: call("choose", 900) }) } }, { result: "between", choice: "between" }],
+        [{ visual: { chooseProduct: async () => ok({ choice: { kind: "none" }, call: call("choose", 900) }) } }, { result: "not_found", reason: "no_visual_match" }],
+        [{ visual: { locateProduct: async () => ok({ location: { kind: "several" }, call: call("locate", 800) }) } }, { result: "not_found", reason: "several_products", location: "several", modelCalls: 1, candidates: 0 }],
+        [{ visual: { locateProduct: async () => ok({ location: { kind: "not_product" }, call: call("locate", 800) }) } }, { result: "not_product", location: "not_product" }],
+        [{ visual: { locateProduct: async () => err({ code: "INVALID_LOCATOR_RESPONSE", call: call("locate", 800), message: "x" }) } }, { result: "not_found", reason: "invalid_answer", location: null, modelCalls: 1 }],
+        [{ visual: { readImage: async () => err({ code: "IMAGE_NOT_FOUND", message: "gone" }) } }, { result: "not_found", reason: "no_indexed_products", location: "located" }],
+      ];
+      for (const [options, expected] of outcomes) {
+        const info = logged();
+        vi.spyOn(log, "warn").mockImplementation(() => undefined);
+        await harness(options).run();
+        expect(entries(info)).toEqual([expect.objectContaining(expected)]);
+        vi.restoreAllMocks();
+      }
+    });
+
+    test("never logs the box, the tags, the caption or product ids", async () => {
+      const info = logged();
+      await harness({ input: { caption: "quiero el rojo secreto" } }).run();
+      const text = JSON.stringify(entries(info));
+      for (const hidden of ["0.1,\"y\"", "tag-red", "secreto", productP!]) expect(text).not.toContain(hidden);
+      expect(text).not.toContain("box");
+      vi.restoreAllMocks();
+    });
+
+    test("logs no visual match completion on the QR path, before the locate call or on a locator outage", async () => {
+      const info = logged();
+      await harness({ decoded: [id(201)], qrVariants: [qrVariant(1)] }).run();
+      await harness({ visual: { hasIndexedProducts: async () => ok(false) } }).run();
+      await harness({ visual: null }).run();
+      await harness({ visual: { locateProduct: async () => err({ code: "PRODUCT_LOCATOR_UNAVAILABLE", call: null, message: "x" }) } }).run();
+      expect(entries(info)).toEqual([]);
+      vi.restoreAllMocks();
+    });
   });
 
   test("propagates locator, embedder, matcher, storage and persistence failures", async () => {

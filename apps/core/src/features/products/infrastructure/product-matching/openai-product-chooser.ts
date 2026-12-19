@@ -65,12 +65,7 @@ export function createOpenAIProductChooser(config: OpenAIProductChooserConfig): 
       }
       usage = addUsage(usage, decision.usage ? { inputTokens: decision.usage.input_tokens, outputTokens: decision.usage.output_tokens } : null);
       const choice = parseChooserAnswer(answerOf(decision, labels), input, labels);
-      if (choice.success) {
-        log.info({ event: "product_visual_match_completed", ...fields(), candidates: input.candidates.length, brightened: input.brightened !== null, choice: choice.data.kind,
-          confidence: choice.data.kind === "product" ? choice.data.confidence : undefined, attempts: attempt,
-          inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens }, "product_visual_match_completed");
-        return ok({ choice: choice.data, call: call() });
-      }
+      if (choice.success) return ok({ choice: choice.data, call: call() });
       if (attempt >= MAX_ATTEMPTS) {
         log.error({ event: "product_matcher_invalid_response", ...fields(), errorCode: "INVALID_MATCHER_RESPONSE", attempts: attempt }, "product_matcher_invalid_response");
         return err({ code: "INVALID_MATCHER_RESPONSE", call: call(), message: choice.error.message });

@@ -90,6 +90,8 @@ export type VisualSearch = Readonly<{
   hasIndexedProducts: (model: EmbeddingModel) => Promise<Result<boolean, PersistenceError>>;
   findNearestProductImages: (vector: EmbeddingVector, model: EmbeddingModel, limit: number) =>
     Promise<Result<readonly VisualCandidate[], PersistenceError>>;
+  /** The company of the running work, for the log. */
+  companyId: () => string;
   findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
   /** The first photo of each of these products that is offered; the others are missing from the map. */
   findFirstPhotos: (ids: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, ImageId>, PersistenceError>>;
@@ -105,7 +107,7 @@ export type IdentifyProductsDependencies = Readonly<{
 }>;
 
 type Identified = Result<ImageIdentification, IdentifyProductsError>;
-const notFound = (reason: IdentificationMissReason, extra: Readonly<{ reading?: ScreenshotReading }> = {}): Identified => ok({ kind: "not_found", reason, ...extra });
+const notFound = (reason: IdentificationMissReason, extra: Readonly<{ reading?: ScreenshotReading; usage?: ChooserUsage }> = {}): Identified => ok({ kind: "not_found", reason, ...extra });
 
 /** Cascade: printed QR first; the screenshot pipeline only when the image carries no QR code at all. */
 export async function identifyProductsInImage(input: IdentifyInput, deps: IdentifyProductsDependencies, signal?: AbortSignal): Promise<Identified> {
@@ -131,11 +133,34 @@ const sumUsage = (calls: readonly ModelCallSummary[]): ChooserUsage | undefined 
 /** Locate the product, cut it out, gather candidates from the image, the tags and name, and the recent photos, then let the chooser decide. */
 async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal?: AbortSignal): Promise<Identified> {
   const started = performance.now();
+  const run: ScreenshotRun = { calls: [], gated: false };
+  const identified = await readScreenshotSteps(input, visual, run, started, signal);
+  // One entry per screenshot that went past the gates and got an answer; a provider outage is an error that the message retries, and logs nothing here.
+  if (identified.success && run.gated) logScreenshotRead(visual.companyId(), identified.data, run.calls, Math.round(performance.now() - started));
+  return identified;
+}
+
+/** What the steps leave for the log: the model calls so far, and whether the gates (visual search configured, some product indexed) let the screenshot in. */
+type ScreenshotRun = { calls: ModelCallSummary[]; gated: boolean };
+
+function logScreenshotRead(companyId: string, identified: ImageIdentification, calls: readonly ModelCallSummary[], durationMs: number) {
+  const reading = identified.kind === "found" && identified.method === "qr" ? null : identified.reading ?? null;
+  const costs = calls.map(({ costUsd }) => costUsd);
+  const sources = (source: "image" | "tags_name" | "recent") => reading?.candidates.filter((candidate) => candidate.sources.includes(source)).length ?? 0;
+  log.info({ event: "product_visual_match_completed", companyId, result: identified.kind, reason: identified.kind === "not_found" ? identified.reason : undefined,
+    location: reading?.location.kind ?? null, candidates: reading?.candidates.length ?? 0, imageCandidates: sources("image"), tagNameCandidates: sources("tags_name"), recentCandidates: sources("recent"),
+    choice: reading?.choice?.kind ?? null, confidence: reading?.choice?.kind === "product" ? reading.choice.confidence : undefined,
+    topDistance: "topDistance" in identified ? identified.topDistance : undefined, modelCalls: calls.length,
+    costUsd: costs.length && costs.every((cost): cost is number => cost !== null) ? costs.reduce((sum, cost) => sum + cost, 0) : null, durationMs }, "product_visual_match_completed");
+}
+
+async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, run: ScreenshotRun, started: number, signal?: AbortSignal): Promise<Identified> {
   // Cheap check first: without indexed products, every model call would be wasted.
   const indexed = await visual.hasIndexedProducts(visual.model);
   if (!indexed.success) return indexed;
   if (!indexed.data) return notFound("no_indexed_products");
-  const calls: ModelCallSummary[] = [];
+  run.gated = true;
+  const { calls } = run;
   const reading = (location: ProductLocation, candidates: readonly ScreenshotCandidate[] = [], choice: ScreenshotChoice | null = null): ScreenshotReading =>
     ({ location, candidates, choice, calls: [...calls], durationMs: Math.round(performance.now() - started) });
 
@@ -146,15 +171,15 @@ async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal
     if (located.error.call) calls.push(located.error.call);
     if (located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE") return err({ code: located.error.code, message: located.error.message });
     log.warn({ event: "product_locator_invalid_answer", errorCode: located.error.code }, "product_locator_invalid_answer");
-    return notFound("invalid_answer");
+    return notFound("invalid_answer", usageOf(calls));
   }
   calls.push(located.data.call);
   const { location } = located.data;
   if (location.kind === "not_product") return ok({ kind: "not_product", reading: reading(location), ...usageOf(calls) });
-  if (location.kind !== "located") return notFound("several_products", { reading: reading(location) });
+  if (location.kind !== "located") return notFound("several_products", { reading: reading(location), ...usageOf(calls) });
 
   const cropped = await visual.cropImage(working, location.box);
-  if (!cropped.success) return notFound("invalid_answer", { reading: reading(location) });
+  if (!cropped.success) return notFound("invalid_answer", { reading: reading(location), ...usageOf(calls) });
   const brightened = await visual.brightenDimPhoto(cropped.data);
   const [vector, mentions] = await Promise.all([
     visual.embedImage(brightened ?? cropped.data),
@@ -178,7 +203,7 @@ async function readScreenshot(input: IdentifyInput, visual: VisualSearch, signal
   if (failed?.image && !failed.image.success) return err({ code: failed.image.error.code as "PERSISTENCE_UNAVAILABLE" | "IMAGE_STORAGE_UNAVAILABLE", message: failed.image.error.message });
   // A photo deleted after indexing, or a product without one, only drops that candidate.
   const available = read.flatMap(({ candidate, image }) => image?.success ? [{ candidate, image: image.data }] : []);
-  if (!available.length) return notFound("no_indexed_products", { reading: reading(location) });
+  if (!available.length) return notFound("no_indexed_products", { reading: reading(location), ...usageOf(calls) });
   const shown = available.map(({ candidate }) => candidate);
 
   const chosen = await visual.chooseProduct({ crop: cropped.data, brightened, whole: input.image, caption: input.caption,
