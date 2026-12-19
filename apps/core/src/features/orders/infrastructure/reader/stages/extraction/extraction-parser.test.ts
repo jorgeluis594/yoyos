@@ -131,6 +131,23 @@ describe("extraction parser, version 2", () => {
     expect(parsed).toMatchObject({ success: true, data: [{ request: "R1", kind: "add", tags: ["1", "3"] }] });
   });
 
+  test("keeps the most specific category and drops the ancestors the model also returned", () => {
+    const path = extractionInput(
+      readingInput({ current: { messageId: "m" as never, kind: "text", text: "quiero la chompa" }, tagVocabulary: [entry("aa-1", "Ropa"), entry("aa-1-13", "Ropa › Superiores"), entry("aa-1-13-12", "Ropa › Suéteres"), entry("aa-1-13-14", "Ropa › Sudaderas"), entry("aa-2", "Complementos"), entry("v8", "Gris")] }),
+      [intent(1, "add", "quiero la chompa")],
+    );
+    const parsed = parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T1", "T2", "T3", "T5", "T6"] }), path);
+
+    expect(parsed).toMatchObject({ success: true, data: [{ tags: ["aa-1-13-12", "aa-2", "v8"] }] });
+  });
+
+  test("keeps an ancestor the model gave alone, and two siblings together", () => {
+    const siblings = extractionInput(readingInput({ tagVocabulary: [entry("aa-1-13", "Superiores"), entry("aa-1-13-12", "Suéteres"), entry("aa-1-13-14", "Sudaderas")] }), [intent(1, "add", "quiero dos")]);
+
+    expect(parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T1"] }), siblings)).toMatchObject({ data: [{ tags: ["aa-1-13"] }] });
+    expect(parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T2", "T3"] }), siblings)).toMatchObject({ data: [{ tags: ["aa-1-13-12", "aa-1-13-14"] }] });
+  });
+
   test("keeps the request with no tags when every ref is outside the vocabulary", () => {
     const parsed = parseExtractionAnswerV2(answer({ ...answerEntry("R1", named), tags: ["T7"] }), tagged);
 

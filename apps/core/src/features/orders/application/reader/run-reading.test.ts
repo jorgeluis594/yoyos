@@ -290,6 +290,13 @@ describe("runReading with the store's tags", () => {
     expect(run.success).toBe(true);
   });
 
+  test("searches by name when the vocabulary read throws, even while the intent is still being read", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [request("R1", "add")], confirms: false });
+    const run = await runReading({ ...deps, findTagVocabulary: async () => { throw new Error("unexpected"); } }, context, [], signal());
+
+    expect(run.success).toBe(true);
+  });
+
   test("reads the store vocabulary once for a captioned photo and shares it with the staged reading", async () => {
     const { deps } = fakes({ intent: addIntent, extraction: [tagged([sweaters])], confirms: false });
     let reads = 0;

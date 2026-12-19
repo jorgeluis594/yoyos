@@ -28,6 +28,14 @@ export const parseExtractionAnswer = (answer: unknown, extraction: ExtractionInp
  */
 export const parseExtractionAnswerV2 = (answer: unknown, extraction: ExtractionInput): Result<readonly ExtractedRequest[]> => parseAnswer(answer, extraction, extractionEntryV2Schema);
 
+/**
+ * The most specific tags only: a category id extends its parent's with «-» (`aa-1-13` is the parent of `aa-1-13-13`), and the vocabulary lists the ancestors a
+ * product stores beside its category. A model that returns the whole path would match every sibling of the buyer's kind («polera con capucha» reaching the other tops),
+ * so an id that is an ancestor of another id of the same request is dropped. Value ids never extend one another.
+ */
+const mostSpecific = (ids: readonly TaxonomyId[]): readonly TaxonomyId[] =>
+  ids.filter((id) => !ids.some((other) => other !== id && other.startsWith(`${id}-`)));
+
 /** The ref the extraction input gives the vocabulary entry at `index`. */
 export const tagRef = (index: number): string => `T${index + 1}`;
 
@@ -66,7 +74,7 @@ function parseAnswer(answer: unknown, { input, intents }: ExtractionInput, entry
       const id = tagByRef.get(raw.trim().toUpperCase());
       if (id) ids.add(id); else droppedTags += 1;
     }
-    return [...ids];
+    return mostSpecific([...ids]);
   };
 
   const byRequest = new Map<string, Entry>();
