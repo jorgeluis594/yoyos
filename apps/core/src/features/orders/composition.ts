@@ -115,6 +115,7 @@ import { readerStagesFromEnv } from "@core/src/features/orders/infrastructure/re
 import { readChatMessageLimits } from "@core/src/features/orders/infrastructure/chat-message-limits-env";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { findOutcome, insertFailedOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
+import { findRecentPhotoProducts } from "@core/src/features/orders/infrastructure/recent-photo-products";
 import { claimNotice, releaseNotice } from "@core/src/features/orders/infrastructure/chat-message-notice-repository";
 import type { ClaimedNotice } from "@core/src/features/orders/domain/seller-notice";
 import { describeChatMessageNotice as describeNotice, type NoticeLocale } from "@core/src/features/orders/application/describe-chat-message-notice";
@@ -1183,7 +1184,9 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   findChatMemory,
   saveChatPendings,
   readImage: (imageId) => readImageBytes(imageId),
-  identifyProductsInImage: (image, signal) => products.identifyProductsInImage({ image, caption: null, recentProductIds: [], vocabulary: products.emptyTagVocabulary }, signal),
+  identifyProductsInImage: (input, signal) => products.identifyProductsInImage(input, signal),
+  findTagVocabulary: () => products.findTagVocabulary(),
+  findRecentPhotoProducts,
   loadReadingContext: (message, target, pendings, photoMemory) => loadReadingContext(message, target, pendings, photoMemory),
   findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
   findProductsForReading: (productIds) => products.findProductsForReading(productIds),

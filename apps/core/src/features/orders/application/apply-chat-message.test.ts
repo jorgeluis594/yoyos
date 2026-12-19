@@ -6,7 +6,8 @@ import { applyChatMessage, isRetryableChatMessageError, type ApplyChatMessageDep
 import type { ReadingContextData } from "@core/src/features/orders/application/reader/load-reading-context";
 import type { ReaderStages, StageCall } from "@core/src/features/orders/application/reader/stages";
 import type { BuiltMessageTrace } from "@core/src/features/orders/application/reader/trace-ports";
-import type { ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
+import type { IdentifyInput, ImageIdentification } from "@core/src/features/products/application/identify-products-in-image";
+import { emptyTagVocabulary, type TagVocabulary } from "@core/src/features/products/domain/product-tags";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
 import type { ChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageOutcomes, StoredChatMessageOutcome } from "@core/src/features/orders/domain/chat-message-outcome";
@@ -101,6 +102,8 @@ function stagesOf(script: Script, log: string[], signals: AbortSignal[]): Reader
 type Options = Readonly<{
   message?: ChatSourceMessage | null;
   identification?: ImageIdentification;
+  vocabulary?: TagVocabulary;
+  recent?: readonly ProductId[];
   script?: Script;
   noStages?: boolean;
   target?: ChatOrderTarget;
@@ -139,6 +142,8 @@ function harness(options: Options = {}) {
   const changeSaves: MessageChanges[] = [];
   const traces: Parameters<ApplyChatMessageDependencies["buildMessageTrace"]>[0][] = [];
   const outcomeTimes: Date[] = [];
+  const identifyInputs: IdentifyInput[] = [];
+  const recentSince: Date[] = [];
   const store: Store = { changes: [], orders: new Map(), pendings: options.pendings ?? pendingSet(), memory: options.memory ?? { lastIncomingPhoto: null, lastRequestAt: null }, customers: new Set(), messages: new Map(), outcomes: new Map(), linkNotices: [] };
   const called = <T,>(name: string, value: T): T => { calls.push(name); return value; };
   const target: ChatOrderTarget = options.target ?? { kind: "none" };
@@ -156,7 +161,9 @@ function harness(options: Options = {}) {
     findChatMemory: async () => ok(store.memory),
     saveChatPendings: async (_chat, set, memory) => { calls.push("saveChatPendings"); pendingSaves.push({ set, memory }); store.pendings = set; store.memory = memory; return ok(null); },
     readImage: async () => called("readImage", ok({ bytes: new Uint8Array([1]), contentType: "image/jpeg" })),
-    identifyProductsInImage: async () => called("identifyProductsInImage", ok(options.identification ?? visual(productCap))),
+    identifyProductsInImage: async (input) => { identifyInputs.push(input); return called("identifyProductsInImage", ok(options.identification ?? visual(productCap))); },
+    findTagVocabulary: async () => called("findTagVocabulary", ok(options.vocabulary ?? emptyTagVocabulary)),
+    findRecentPhotoProducts: async (_chat, since) => { recentSince.push(since); return called("findRecentPhotoProducts", ok(options.recent ?? [])); },
     loadReadingContext: async (loaded, loadedTarget, pendings) => called("loadReadingContext", ok(contextOf(loaded, loadedTarget, pendings))),
     findMentionCandidates: async (mentions) => called("findMentionCandidates", ok({ mentions: mentions.map(({ words }) => ({ productIds: [words.includes("gorra") ? productCap : productPolo], unavailableProductIds: [], matchCount: 1, tagMatchCount: 0, reasons: [], wordsSearched: 2 })), durationMs: 4, timedOut: false })),
     findProductsForReading: async (ids) => called("findProductsForReading", ok(catalog.filter((product) => ids.includes(product.productId)))),
@@ -196,11 +203,11 @@ function harness(options: Options = {}) {
     saveMessageTrace: async () => called("saveMessageTrace", ok(null)),
     shadowReader: options.shadow ? () => options.shadow! : null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, traceRetentionDays: 90, shadowWaitMs: 50, ...options.limits },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 50, ...options.limits },
     ...options.overrides,
   };
   const controller = new AbortController();
-  return { calls, stageLog, signals, pendingSaves, changeSaves, traces, outcomeTimes, store, controller, deps, run: () => applyChatMessage({ companyId, messageId }, deps, controller.signal) };
+  return { identifyInputs, recentSince, calls, stageLog, signals, pendingSaves, changeSaves, traces, outcomeTimes, store, controller, deps, run: () => applyChatMessage({ companyId, messageId }, deps, controller.signal) };
 }
 
 const quantityOf = (store: Store, variantId: VariantId) => [...store.orders.values()].flatMap((order) => order.items).find((item) => item.variantId === variantId)?.quantity;
@@ -418,6 +425,53 @@ describe("applyChatMessage: the staged pipeline", () => {
   test("records not identified for a photo without a match and keeps it silent while the catalog cannot recognize photos", async () => {
     expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as ImageIdentification }).run())).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false }] });
     expect(await succeeded(harness({ identification: { kind: "not_found", topDistance: 0.9 } as ImageIdentification, readiness: "no_indexed_products" as CatalogSearchReadiness }).run())).toMatchObject({ noticeDue: false });
+  });
+
+  test("reads the store vocabulary once for a captioned photo and shares it with the cascade", async () => {
+    const vocabulary: TagVocabulary = { entries: [{ id: "cat" as never, kind: "category", label: "Ropa", attribute: null }], timedOut: false };
+    const h = harness({ message: photoMessage({ caption: "dame la gorra" }), identification: visual(productCap), vocabulary, recent: [productPolo], script: { intent: requestsOf(intent("R1", "add", "la gorra")) } });
+    await succeeded(h.run());
+
+    expect(h.calls.filter((name) => name === "findTagVocabulary")).toHaveLength(1);
+    expect(h.identifyInputs).toEqual([expect.objectContaining({ vocabulary, caption: "dame la gorra", recentProductIds: [productPolo] })]);
+    expect(h.recentSince[0]).toEqual(new Date(at.getTime() - 10 * 60_000));
+  });
+
+  test("a screenshot doubt between two products creates a product pending with one urgent notice and the which-product question", async () => {
+    const h = harness({ message: photoMessage({ caption: "dame uno" }), identification: { kind: "between", productIds: [productPolo, productCap] } });
+    const result = await succeeded(h.run());
+
+    expect(result).toMatchObject({ kind: "applied", noticeDue: true, pendingsAfter: 1, photoCase: null });
+    if (result.kind !== "applied") throw new Error("not applied");
+    expect(result.outcomes.map(({ kind }) => kind)).toEqual(["pending_created", "not_clear", "questions"]);
+    expect(result.outcomes[2]).toEqual({ kind: "questions", questions: [{ language: "es", kind: "which_product", products: ["Polo básico", "Gorra"] }] });
+    expect(h.stageLog).not.toContain("extraction:primary");
+    expect(h.store.pendings.pendings[0]!.subject).toEqual({ kind: "product", candidates: [productPolo, productCap] });
+  });
+
+  test("a screenshot pointing at several products reports not identified with the which-product-of-the-photo question", async () => {
+    const h = harness({ identification: { kind: "not_found", reason: "several_products", reading: null } });
+    const result = await succeeded(h.run());
+
+    expect(result).toMatchObject({ noticeDue: true, outcomes: [{ kind: "not_identified", source: "photo", silent: false, photoMiss: "several_products" }, { kind: "questions", questions: [{ kind: "photo_which_product" }] }] });
+    expect(h.store.pendings.pendings).toHaveLength(0);
+  });
+
+  test("a several-products miss stays silent while the catalog is not ready", async () => {
+    const h = harness({ identification: { kind: "not_found", reason: "several_products", reading: null }, readiness: "no_indexed_products" as CatalogSearchReadiness });
+
+    expect(await succeeded(h.run())).toMatchObject({ noticeDue: false, outcomes: [{ kind: "not_identified", silent: true, photoMiss: "several_products" }] });
+  });
+
+  test("the trace photo carries the summed usage and cost of the reading's calls", async () => {
+    const calls = [{ step: "locate", model: "m", usage: { inputTokens: 100, outputTokens: 10 }, costUsd: 0.001, durationMs: 5, attempts: 1 },
+      { step: "choose", model: "m", usage: { inputTokens: 200, outputTokens: 20 }, costUsd: 0.002, durationMs: 5, attempts: 1 }] as const;
+    const reading = { location: { kind: "several" }, candidates: [], choice: null, calls, durationMs: 10 } as never;
+    const h = harness({ identification: { kind: "not_found", reason: "several_products", reading } });
+    const result = await succeeded(h.run());
+
+    expect(h.traces[0]!.photo).toMatchObject({ usage: { inputTokens: 300, outputTokens: 30 }, costUsd: 0.003 });
+    expect(result).toMatchObject({ photoCase: { reading, orderId: null, pendingId: null } });
   });
 
   test("retries when a stage's provider is unavailable and writes nothing", async () => {

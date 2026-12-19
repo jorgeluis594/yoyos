@@ -909,6 +909,7 @@ model ChatMessageOutcome {
   createdAt    DateTime    @default(now()) @db.Timestamptz(3)
 
   @@id([companyId, messageId])
+  @@index([companyId, createdAt])
 }
 
 model ChatPendings {

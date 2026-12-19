@@ -36,6 +36,8 @@ describe("suggestedQuestionText", () => {
     expect(pt({ kind: "another_of_which" })).toBe("De qual produto você quer mais um?");
     expect(es({ kind: "photo_product_name" })).toBe("¿Me dices el nombre del producto de la foto?");
     expect(pt({ kind: "photo_product_name" })).toBe("Pode me dizer o nome do produto da foto?");
+    expect(es({ kind: "photo_which_product" })).toBe("¿Cuál de los productos de la foto quieres? ¿Me mandas una foto solo de ese?");
+    expect(pt({ kind: "photo_which_product" })).toBe("Qual dos produtos da foto você quer? Pode me mandar uma foto só dele?");
     expect(es({ kind: "product_gone", product: "Gorra" })).toBe("Ya no tenemos Gorra. ¿Te muestro otra opción?");
     expect(pt({ kind: "product_gone", product: "Gorra" })).toBe("Não temos mais Gorra. Quer ver outra opção?");
   });
