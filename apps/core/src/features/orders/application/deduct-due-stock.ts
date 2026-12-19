@@ -41,11 +41,11 @@ export type DeductDueStockDependencies = Readonly<{
   lockOrdersSkipLocked: (ids: readonly OrderId[], companyId: CompanyId) => Promise<Result<readonly OrderId[], Failure>>;
   /** One statement in variantId order; "skip_locked" omits rows held by another transaction. */
   lockVariantStock: (variantIds: readonly VariantId[], mode: "wait" | "skip_locked") => Promise<Result<ReadonlyMap<VariantId, unknown>, Failure>>;
-  /** One guarded statement: decrements every row or none and records a `sale` per line (an `order_edit` of the editor when given); returns the number of lines applied. */
+  /** Decrements every row or none (decided under the stock row lock) and records a `sale` per line (an `order_edit` of the editor when given); returns the number of lines applied. */
   deductStockBulk: (lines: readonly StockLine[], editor?: UserId) => Promise<Result<number, Failure>>;
   /** One statement: puts every item of the orders at its full quantity, sets stockDeducted, and stockDeductedAt where still unset; returns the updated order count. */
   saveStockDeductions: (ids: readonly OrderId[], companyId: CompanyId, stockDeductedAt: Date) => Promise<Result<number, Failure>>;
-  /** One statement: adds the units back to the stock rows (locked by the caller), recording an `order_edit` per line for the editor; returns the number of lines applied. */
+  /** Adds the units back to the stock rows (locked by the caller), recording an `order_edit` per line for the editor; returns the number of lines applied. */
   restoreStock: (units: readonly StockLine[], editor: UserId) => Promise<Result<number, Failure>>;
   /** One statement: stores the deducted figure of each line (by variant) of the order; returns the updated row count. */
   saveLineDeductions: (orderId: OrderId, companyId: CompanyId, deducted: ReadonlyMap<VariantId, NonNegativeInteger>) => Promise<Result<number, Failure>>;
