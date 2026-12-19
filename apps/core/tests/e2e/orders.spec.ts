@@ -111,12 +111,12 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
     const triggerName = `reject_browser_sale_${crypto.randomUUID().replaceAll("-", "")}`;
     try {
       await admin.$executeRawUnsafe(`CREATE FUNCTION public.${triggerName}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."companyId" = '${tenantId}'::uuid THEN RAISE EXCEPTION 'test stock outage'; END IF; RETURN NEW; END $$`);
-      await admin.$executeRawUnsafe(`CREATE TRIGGER ${triggerName} BEFORE UPDATE ON "ProductStock" FOR EACH ROW EXECUTE FUNCTION public.${triggerName}()`);
+      await admin.$executeRawUnsafe(`CREATE TRIGGER ${triggerName} BEFORE UPDATE ON "WarehouseStock" FOR EACH ROW EXECUTE FUNCTION public.${triggerName}()`);
       await page.getByRole("button", { name: "Guardar venta" }).click();
       await browserExpect(page.getByRole("alert")).toContainText("No se pudo completar la venta");
       expect(await withTenantIsolation(tenantId, async () => await prisma.order.count())).toBe(2);
     } finally {
-      await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${triggerName} ON "ProductStock"`);
+      await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${triggerName} ON "WarehouseStock"`);
       await admin.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${triggerName}()`);
       await admin.$disconnect();
     }
