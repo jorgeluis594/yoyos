@@ -862,6 +862,40 @@ class StateStoreInstrumentedTest {
     assertEquals(true, makeStore(root).canRestoreSession())
   }
 
+  @Test fun aCrashDuringALargeWriteLeavesAHotJournalThatTheNextOpenRollsBack() {
+    val root = freshRoot
+    val writer = protocolWriter(root)
+    applied(writer, payloads(3))
+    val file = stateFile(root)
+    val journal = File(file.path + "-journal")
+    val crashed = File(file.path + ".crashed")
+    val crashedJournal = File(crashed.path + "-journal")
+    // A raw connection with a tiny cache: the transaction spills to disk, so the journal header is synced (hot).
+    val db = android.database.sqlite.SQLiteDatabase.openDatabase(file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READWRITE, android.database.DatabaseErrorHandler { })
+    db.disableWriteAheadLogging()
+    db.rawQuery("PRAGMA journal_mode = TRUNCATE", null).use { it.moveToFirst() }
+    db.execSQL("PRAGMA synchronous = FULL")
+    db.rawQuery("PRAGMA cache_size = 10", null).use { it.moveToFirst() }
+    db.beginTransaction()
+    try {
+      val row = ByteArray(100 * 1024)
+      for (i in 0 until 50) db.execSQL("INSERT INTO inbox (sequence, size, nonce, ciphertext) VALUES (?, ?, ?, ?)", arrayOf(1000L + i, 100L * 1024, ByteArray(12), row))
+      // What a process killed here would leave on disk.
+      file.copyTo(crashed, overwrite = true)
+      journal.copyTo(crashedJournal, overwrite = true)
+    } finally { db.endTransaction(); db.close() }
+    file.delete(); journal.delete()
+    crashed.renameTo(file); crashedJournal.renameTo(journal)
+    val magic = journal.readBytes().take(8).map { it.toInt() and 0xff }
+    assertEquals("the journal must be hot", listOf(0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7), magic)
+    val recovered = makeStore(root)
+    val state = recovered.open()
+    assertEquals("123@lid", state.getJSONObject("session").getString("accountId"))
+    assertEquals(true, recovered.canRestoreSession())
+    assertEquals(payloads(3), recovered.readInbox(100).map { it.second }) // the uncommitted rows are gone
+    assertEquals(inboxSizes(root).sum(), inboxBytes(root))
+  }
+
   @Test fun aStateDbOfAnUnknownVersionIsRefusedAndNeverDiscarded() {
     val root = freshRoot
     makeStore(root).open()

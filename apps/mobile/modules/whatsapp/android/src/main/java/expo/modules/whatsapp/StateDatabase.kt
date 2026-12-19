@@ -206,9 +206,13 @@ internal class StateDatabase(file: File) : Closeable {
      * The format of the store at [file]. LEGACY is the first format (no user_version, a `pending` table): it is
      * discarded and the seller links again by QR. Anything else that is not the current version is UNKNOWN and
      * never discarded. An unreadable file throws.
+     *
+     * The file is opened read-write like every other open: after a crash a hot rollback journal may be waiting, and only a
+     * read-write connection can roll it back (a read-only one fails with SQLITE_READONLY_ROLLBACK, which would leave the
+     * store unopenable for good). SQLite rolls it back on the first statement, before the format is read.
      */
     fun format(file: File): StoreFormat {
-      val db = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY, KEEP_CORRUPT)
+      val db = open(file, SQLiteDatabase.OPEN_READWRITE)
       return db.use { database ->
         val version = database.rawQuery("PRAGMA user_version", null).use { it.moveToFirst(); it.getInt(0) }
         val legacy = database.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'pending'", null).use { it.moveToFirst() }
