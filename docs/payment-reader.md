@@ -82,7 +82,7 @@ The notice can be false: a buyer with two open orders whose payment for one is r
 
 Reason for accepting it: closing it needs bank data, out of scope; a wrong confirmation is undone by voiding. The name rule also drops part of what the amount-only rule confirmed (a payment from someone else's account, a buyer who typed one word): it is accepted and counted, because `single_word_name` outcomes are logged so the founder can decide whether «Nombre» in the checkout needs a hint.
 
-A second real risk: if a wallet changes its notification text, payments stop matching without any error and every report falls back to manual review. The phone's «Último pago recibido por Yoyos hace X» is the only signal; there is no server-side detection. It has happened: the first Yape pattern, built on a provisional text, never matched the real notification. The Yape pattern now follows the real text; the Plin patterns are still provisional, so until a real Plin notification of each bank (BCP, Interbank, BBVA) is recorded, Plin payments may not be read at all and every Plin report stays manual.
+A second real risk: if a wallet changes its notification text, payments stop matching without any error and every report falls back to manual review. The phone's «Último pago recibido por Yoyos hace X» is the only signal; there is no server-side detection. It has happened: the first Yape pattern, built on a provisional text, never matched the real notification. It happened again with Plin: the provisional Plin text never matched Interbank's real notification. The Yape and Interbank Plin patterns now follow the real texts; the BCP and BBVA Plin patterns are still provisional, so until a real Plin notification of each is recorded, Plin payments received in those apps may not be read at all and those reports stay manual.
 
 ## What sellers see
 
@@ -126,7 +126,7 @@ All new strings are in the es and pt-BR catalogs of web and mobile; relative tim
 The parser is TypeScript in the country module `payment-reader/infrastructure/countries/peru/` (packages, one pattern per known text, fixtures). The feature is offered only when the company's country has a module. A pattern change touches only that module and its fixtures.
 
 - **Yape:** package of the Yape app, title «Confirmación de Pago» (compared after normalization and trimming) and text «Yape! <sender> te envió un pago por S/ <amount>», with no code. The amount may have no decimals («S/ 1», «S/ 25.50») and a thousands separator is assumed in «1,250.00», to be checked with a real payment over S/ 999. The sender keeps the asterisk of a name cut by the notification. A Yape notification that does not fit, under another title or with an older text, is ignored on the phone.
-- **Plin:** the patterns of BCP, Interbank and BBVA are provisional until real texts are recorded.
+- **Plin:** Interbank posts the title «Interbank» and the text «<sender> te plineó S/20.00»; it cuts long sender names without an asterisk. The patterns of BCP and BBVA are provisional until real texts are recorded.
 
 ### Delivery
 

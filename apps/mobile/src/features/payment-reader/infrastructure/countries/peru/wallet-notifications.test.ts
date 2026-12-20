@@ -1,5 +1,5 @@
 import { peruWalletNotifications } from "@mobile/features/payment-reader/infrastructure/countries/peru/wallet-notifications";
-import { plinWithoutCode, whatsappMessage, yapeOldText, yapePromotional, yapeReceived } from "@mobile/features/payment-reader/infrastructure/countries/peru/wallet-notifications.fixtures";
+import { interbankAtmOperation, plinInterbankReceived, plinWithoutCode, whatsappMessage, yapeOldText, yapePromotional, yapeReceived } from "@mobile/features/payment-reader/infrastructure/countries/peru/wallet-notifications.fixtures";
 
 const parse = peruWalletNotifications.parse;
 
@@ -35,6 +35,31 @@ test("ignores the Yape text under another title", () => {
 
 test("no longer reads the provisional Yape text", () => {
   expect(parse(yapeOldText)).toEqual({ success: true, data: null });
+});
+
+test("reads the real Interbank Plin notification as a Plin of S/ 20.00 from the cut sender", () => {
+  expect(parse(plinInterbankReceived)).toEqual({
+    success: true,
+    data: {
+      id: plinInterbankReceived.id,
+      provider: "plin",
+      amount: { amount: 20, currency: "PEN" },
+      senderName: "Rosa Elena Huamán Torres Cab",
+      code: null,
+      occurredAt: new Date(plinInterbankReceived.postedAt),
+    },
+  });
+});
+
+test("reads S/1,250.50 in an Interbank Plin notification", () => {
+  const result = parse({ ...plinInterbankReceived, text: "Ana Ruiz te plineó S/1,250.50" });
+  expect(result).toMatchObject({ success: true, data: { provider: "plin", amount: { amount: 1250.5 }, senderName: "Ana Ruiz" } });
+});
+
+test("ignores other Interbank notices and the Interbank Plin text from another package or title", () => {
+  expect(parse(interbankAtmOperation)).toEqual({ success: true, data: null });
+  expect(parse({ ...plinInterbankReceived, packageName: "com.bcp.bank.bcp" })).toEqual({ success: true, data: null });
+  expect(parse({ ...plinInterbankReceived, title: "Promociones" })).toEqual({ success: true, data: null });
 });
 
 test("keeps reading the provisional Plin texts", () => {
