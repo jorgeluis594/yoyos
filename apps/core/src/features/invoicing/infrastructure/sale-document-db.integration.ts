@@ -11,6 +11,9 @@ const companies: Company[] = [];
 
 const storePickup = { method: "store", recipient: { name: "Luis Soto", phone: "+51999111222", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },
   pickupPoint: { name: "Tienda principal", address: "Av. Lima 1", instructions: null } };
+const unpricedHome = { method: "home", recipient: { name: "Luis Soto", phone: "+519****1222", identity: { kind: "absent" } }, recordedBy: { kind: "buyer" },
+  destination: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima", address: "Av. Larco 123", instructions: null },
+  pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "at_destination", extraFee: null } };
 export const contextOf = (company: Company) => ({ get: () => ({ company: { id: company.id, name: "TaxSubmissions test", country: company.country }, user: { id: company.sellerId } }) });
 export const asSeller = <T>(company: Company, run: () => Promise<T>) => withTenantIsolation(company.id, run);
 
@@ -42,14 +45,14 @@ export async function newCompany(country = "PE", withProfile = true): Promise<Co
 }
 
 /** A paid order of `total` (one line), with its delivery defined unless `delivery` is false, and live unless `cancelled`. */
-export async function newOrder(company: Company, options: Readonly<{ total?: number; paid?: number; delivery?: boolean; cancelled?: boolean; quantity?: number }> = {}): Promise<string> {
+export async function newOrder(company: Company, options: Readonly<{ total?: number; paid?: number; delivery?: boolean | "unpriced"; cancelled?: boolean; quantity?: number }> = {}): Promise<string> {
   const id = randomUUID();
   const total = options.total ?? 89;
   const quantity = options.quantity ?? 1;
   const createdAt = new Date("2026-12-01T15:00:00Z");
   await asSeller(company, async () => {
     await prisma.order.create({ data: { id, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId: company.sellerId, currency: "PEN", total: new Prisma.Decimal(total), itemsTotal: new Prisma.Decimal(total),
-      createdAt, delivery: options.delivery === false ? Prisma.JsonNull : storePickup, ...(options.cancelled ? { cancelled: true, cancelledAt: createdAt } : {}) } });
+      createdAt, delivery: options.delivery === false ? Prisma.JsonNull : options.delivery === "unpriced" ? unpricedHome : storePickup, ...(options.delivery === "unpriced" ? { deliveryCost: null } : {}), ...(options.cancelled ? { cancelled: true, cancelledAt: createdAt } : {}) } });
     await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: company.variantId, productName: "Traje de Príncipe Azul", variantAttributes: { Talla: "M" }, sku: "TP-M",
       quantity: BigInt(quantity), unitPrice: new Prisma.Decimal(total / quantity), subtotal: new Prisma.Decimal(total) } });
     await prisma.payment.create({ data: { id: randomUUID(), orderId: id, status: "confirmed", amount: new Prisma.Decimal(options.paid ?? total), currency: "PEN", method: "bank_transfer",

@@ -132,7 +132,7 @@ const home = { method: "home", recipient, pricing, recordedBy: { kind: "buyer" }
 const storePickup = { method: "store", recipient: { name: "Luis Soto", phone: "+51999111222", identity: { kind: "absent" } }, settingsVersion: 1, recordedBy: { kind: "buyer" },
   pickupPoint: { name: "Tienda principal", address: "Av. Lima 1", instructions: null } };
 
-type SeedOrder = Readonly<{ number: number; total: number; quantity?: number; paid?: number; reported?: boolean; date?: string | null; delivery?: object | null;
+type SeedOrder = Readonly<{ number: number; total: number; quantity?: number; paid?: number; reported?: boolean; date?: string | null; delivery?: object | null; deliveryCost?: null;
   buyer?: Readonly<{ name: string | null; phone: string | null }> | null; fromCatalog?: boolean; confirmed?: boolean; cancelled?: boolean; shipped?: boolean }>;
 /** Writes orders of one store; the rows stay behind like the other order integration tests (the company id is random and isolated). */
 async function seedStore(owner: Owner, orders: readonly SeedOrder[], stock = 10) {
@@ -149,7 +149,7 @@ async function seedStore(owner: Owner, orders: readonly SeedOrder[], stock = 10)
         deliveryStatus: order.shipped ? "shipped" : "pending", stockDeducted: order.shipped ?? false, stockDeductedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null,
         shippedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null, fromCatalog: catalog, checkoutEnabledAt: catalog ? new Date("2026-10-20T15:00:00Z") : null,
         checkoutConfirmedAt: catalog && confirmed ? new Date("2026-10-20T15:00:00Z") : null,
-        scheduledDispatchDate: order.date ? new Date(`${order.date}T00:00:00Z`) : null, delivery: (order.delivery ?? Prisma.JsonNull) as never, sellerId: catalog ? null : owner.userId } });
+        scheduledDispatchDate: order.date ? new Date(`${order.date}T00:00:00Z`) : null, delivery: (order.delivery ?? Prisma.JsonNull) as never, ...(order.deliveryCost === null ? { deliveryCost: null } : {}), sellerId: catalog ? null : owner.userId } });
       const buyer = order.buyer === undefined ? { name: "Cliente", phone: "+51911222333" } : order.buyer;
       if (buyer) await prisma.orderBuyer.create({ data: { orderId: id, name: buyer.name, phone: buyer.phone } });
       await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: new Date("2026-10-20T15:00:00Z"), variantId: variant, productName: "Camisa", variantAttributes: { Talla: "M" }, quantity: BigInt(quantity),
@@ -425,4 +425,13 @@ test("a password reset ends the connections that account authorized and not the 
   expect((await post("/api/auth/reset-password", { newPassword: "a-new-password-456", token: reset })).status).toBe(200);
   expect((await mcp(rosaToken, rpc("tools/call", { name: "buscar_pedidos", arguments: {} }))).status).toBe(401);
   expect((await callTool(luisToken, "buscar_pedidos")).isError).toBeFalsy();
+});
+
+test("receipt has no delivery line and assistants report zero delivery charge for a delivery without price", async () => {
+  const rosa = await createOwner("Rosa");
+  await seedStore(rosa, [{ number: 4001, total: 50, paid: 50, deliveryCost: null, delivery: { ...home, pricing: { ...pricing, deliveryPayment: "at_destination" as const } } }]);
+  const token = await connectAgent(rosa, await registerClient());
+  const detail = (await callTool(token, "ver_pedido", { numero: "4001" })).structuredContent!;
+  expect(detail).not.toHaveProperty("entrega_cobrada");
+  expect(detail).toMatchObject({ total: "S/ 50.00", total_productos: "S/ 50.00" });
 });

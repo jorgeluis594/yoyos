@@ -147,6 +147,15 @@ test("issues for an order with undefined delivery", async () => {
   expect([response.status, body]).toMatchObject([200, { kind: "tax_document", taxDocument: { status: "queued", totals: { total: 89 } } }]);
 });
 
+test("a delivery without price issues a document with no delivery line", async () => {
+  const company = await newCompany();
+  const orderId = await newOrder(company, { delivery: "unpriced" });
+  const { saleDocumentId, response, body } = await issue(company, orderId);
+  expect([response.status, body]).toMatchObject([200, { kind: "tax_document", taxDocument: { status: "queued", totals: { total: 89 } } }]);
+  const stored = await row(saleDocumentId);
+  expect((stored.document as { lines: { description: string }[] }).lines.map((line) => line.description)).toEqual(["Traje de Príncipe Azul · M"]);
+});
+
 test("a cancelled order answers 409 ORDER_CANCELLED from the preview and the issue and takes no number", async () => {
   const company = await newCompany();
   const orderId = await newOrder(company, { cancelled: true });
