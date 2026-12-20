@@ -152,7 +152,9 @@ export const orderStockDueSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("deducting") }),
 ]);
 export type OrderStockDue = z.infer<typeof orderStockDueSchema>;
-export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.datetime().nullable(), checkoutConfirmedAt: z.iso.datetime().nullable(), number: z.number().int().safe().min(1001), id: z.uuid(), companyId: z.uuid(), sellerId: z.string().nullable(), buyer: orderBuyerSchema.nullable(), source: orderSourceSchema,
+/** The current number and username of the buyer's WhatsApp contact; the number is in international format. */
+export const buyerContactSchema = z.strictObject({ phone: z.string().regex(internationalPhonePattern).nullable(), username: z.string().nullable() });
+export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.datetime().nullable(), checkoutConfirmedAt: z.iso.datetime().nullable(), number: z.number().int().safe().min(1001), id: z.uuid(), companyId: z.uuid(), sellerId: z.string().nullable(), buyer: orderBuyerSchema.nullable(), buyerContact: buyerContactSchema.nullable(), source: orderSourceSchema,
   createdAt: z.iso.datetime(), scheduledDispatchDate: dispatchDateSchema.nullable(), shippedAt: z.iso.datetime().nullable(), deliveredAt: z.iso.datetime().nullable(), completedAt: z.iso.datetime().nullable(), cancelledAt: z.iso.datetime().nullable(), stockDeductedAt: z.iso.datetime().nullable(), status: z.enum(["active", "cancelled", "completed"]),
   paymentStatus: z.enum(["pending", "paid"]), paidAmount: moneySchema, balanceDue: moneySchema, overpaidAmount: moneySchema,
   cancelled: z.boolean(), delivery: deliverySnapshotSchema.nullable(), deliveryStatus: z.enum(["pending", "shipped", "delivered"]),
@@ -186,7 +188,7 @@ export const listOrderAggregatesSchema = z.strictObject({
     { message: "Invalid date interval", path: ["createdBefore"] });
 export type ListOrderAggregatesRequest = z.infer<typeof listOrderAggregatesSchema>;
 export const orderAggregateSummarySchema = orderAggregateSchema.pick({ checkoutEnabledAt: true, checkoutConfirmedAt: true, number: true, id: true, createdAt: true, scheduledDispatchDate: true, shippedAt: true, deliveredAt: true, completedAt: true, status: true,
-  paymentStatus: true, deliveryStatus: true, stockDeducted: true, buyer: true, source: true, sellerId: true, total: true, balanceDue: true })
+  paymentStatus: true, deliveryStatus: true, stockDeducted: true, buyer: true, buyerContact: true, source: true, sellerId: true, total: true, balanceDue: true })
   .extend({ courier: snapshotCourierSchema.nullable().optional(),
     /** Something in the order needs the seller's review: an active WhatsApp order with changes, marks or points not reviewed yet. */
     toReview: z.boolean() });

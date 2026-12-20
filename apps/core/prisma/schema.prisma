@@ -750,6 +750,10 @@ model Contact {
   company   Company  @relation(fields: [companyId], references: [id])
   whatsappAccountId String @db.VarChar(128)
   whatsappLid String @db.VarChar(128)
+  /// Current number in international format, reported by the linked phone; never identity, never logged.
+  phone     String?  @db.VarChar(16)
+  /// Current WhatsApp username without «@», reported by the linked phone; never identity, never logged.
+  username  String?  @db.VarChar(64)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   chats     Chat[]
