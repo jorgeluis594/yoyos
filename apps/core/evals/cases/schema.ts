@@ -45,7 +45,7 @@ const caseBase = {
 const base = {
   ...caseBase,
   criterion: z.number().int().min(1).max(5),
-  /** Set when the docs allow more than one reading; the Claude judge also grades the case. */
+  /** Set when the docs allow more than one reading; the judge model also grades the case. */
   ambiguous: z.string().optional(),
 };
 
@@ -276,7 +276,7 @@ export function isPhotoCase(testCase: EvalCase): boolean {
 }
 
 /**
- * Cases whose docs allow several answers, or marked ambiguous, are also graded by the Claude judge. The indistinguishable pair has a
+ * Cases whose docs allow several answers, or marked ambiguous, are also graded by the judge model. The indistinguishable pair has a
  * founder rule instead (cases/identification.ts), so no judge. Conversations are scored by their expectations alone.
  */
 export const needsJudge = (testCase: EvalCase) => testCase.pass !== "conversation" && (testCase.ambiguous !== undefined

@@ -122,7 +122,7 @@ Evals of the model-backed message-to-order flow live in `apps/core/evals/` and r
 
 - They run the production code path with real models against the test database and synthetic data only, because a mocked model measures nothing and customer data must not leave the system.
 - They never run in CI or in `test:unit`, integration or e2e, because they cost money and their results vary between runs.
-- Scoring is exact match per field; a Claude judge counts only for cases that admit several answers, because an exact match is reproducible and a judge is not.
+- Scoring is exact match per field; a judge model counts only for cases that admit several answers, because an exact match is reproducible and a judge is not.
 - Paraphrases are generated once, reviewed and committed, so runs stay comparable.
 - Every run is repeated (`EVAL_REPEATS`, default 3) and reported as mean and range per metric; a change counts as better only when its range does not overlap the previous one (`pnpm --dir apps/core eval:compare`).
 - `EVAL_MODELS=fake` runs the whole harness at zero cost with scripted stage answers, so the plumbing (runs, scoring, report) is tested without models. A run that can call a model needs `EVAL_PAID=1` and prints its estimate first; each paid step is approved separately by the founder.

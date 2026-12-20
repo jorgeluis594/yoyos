@@ -1,10 +1,13 @@
 import { z } from "zod";
 
+/** The judge, classifier and paraphrase generator model by default: stronger than the reader stages' `gpt-6-luna`, so the judge does not grade itself. Priced in lib/model-meter.ts. */
+export const defaultJudgeModel = "gpt-6";
+
 /** Run settings read from `apps/core/.env` and the shell (the shell wins). Keys are read here and never printed. */
 const evalEnvSchema = z.object({
   OPENAI_API_KEY: z.string().optional(),
-  CLAUDE_API_KEY: z.string().optional(),
-  EVAL_CLAUDE_MODEL: z.string().default("claude-sonnet-5-5"),
+  /** Judge of ambiguous cases, failure classifier and paraphrase generator; stronger than the reader stages' default so it does not grade itself. */
+  EVAL_JUDGE_MODEL: z.string().default(defaultJudgeModel),
   /** Hard cap on cases per run, spread over the passes; unset runs every case. */
   EVAL_MAX_CASES: z.coerce.number().int().positive().optional(),
   /** Comma-separated case ids (base ids also select their paraphrases); unset runs every case. */
@@ -56,6 +59,5 @@ export function modelSuitesBlocker(env: EvalEnv): string | null {
   if (env.EVAL_MODELS === "fake") return null;
   if (env.CI) return "Model evals skipped: they never run in CI.";
   if (env.EVAL_PAID !== "1") return "Model evals skipped: a run that calls models is paid, set EVAL_PAID=1 (or EVAL_MODELS=fake for the free scripted run).";
-  const missing = [env.OPENAI_API_KEY ? null : "OPENAI_API_KEY", env.CLAUDE_API_KEY ? null : "CLAUDE_API_KEY"].filter(Boolean);
-  return missing.length ? `Model evals skipped: set ${missing.join(" and ")} in apps/core/.env (see evals/README.md).` : null;
+  return env.OPENAI_API_KEY ? null : "Model evals skipped: set OPENAI_API_KEY in apps/core/.env (see evals/README.md)."
 }

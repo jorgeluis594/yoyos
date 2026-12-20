@@ -4,7 +4,7 @@ import { loadEnv } from "vite";
 import type { TestProject } from "vitest/node";
 import { imagesDirOf, localImagesDirOf, readImageManifest } from "@core/evals/fixtures/image-manifest";
 import { readRecords, resultsDirOf, runDir } from "@core/evals/lib/case-record";
-import { createClaude, type ErrorGroups } from "@core/evals/lib/claude";
+import { createJudgeModel, type ErrorGroups } from "@core/evals/lib/judge";
 import { fileAndShellEnv, modelSuitesBlocker, readEvalEnv } from "@core/evals/lib/eval-env";
 import { installModelMeter, metered, type ModelCall } from "@core/evals/lib/model-meter";
 import { buildReport, formatGateSummary, formatSummary, type EvalReport } from "@core/evals/lib/report";
@@ -23,11 +23,11 @@ const maxClassifiedFailures = 150;
 
 async function classify(failures: EvalReport["failures"], env: ReturnType<typeof readEvalEnv>): Promise<Readonly<{ groups: ErrorGroups["groups"]; calls: readonly ModelCall[] }>> {
   // Fake mode and runs without the key call no model.
-  if (env.EVAL_MODELS === "fake" || !failures.length || !env.CLAUDE_API_KEY) return { groups: [], calls: [] };
-  const claude = createClaude({ apiKey: env.CLAUDE_API_KEY, model: env.EVAL_CLAUDE_MODEL });
+  if (env.EVAL_MODELS === "fake" || !failures.length || !env.OPENAI_API_KEY) return { groups: [], calls: [] };
+  const judge = createJudgeModel({ apiKey: env.OPENAI_API_KEY, model: env.EVAL_JUDGE_MODEL });
   const prompt = JSON.stringify({ failures: failures.slice(0, maxClassifiedFailures) }, null, 1);
   try {
-    const { value, calls } = await metered("classifier", () => claude.classify(prompt));
+    const { value, calls } = await metered("classifier", () => judge.classify(prompt));
     return { groups: value.groups, calls };
   } catch (cause) {
     console.warn(`Error classification failed: ${(cause as Error).message}`);
@@ -55,7 +55,7 @@ export default function setup(project: TestProject) {
     const imagesDir = imagesDirOf(shellAndFile);
     const verdicts = verdictFile ? summarizeVerdicts(verdictFile) : null;
     const meta = { runId, startedAt: startedAt.toISOString(), finishedAt: new Date().toISOString(),
-      settings: { models: env.EVAL_MODELS, reader: env.EVAL_READER, seedBank: env.EVAL_SEED_BANK === "1", claudeModel: env.EVAL_CLAUDE_MODEL, maxCases: env.EVAL_MAX_CASES ?? "all", cases: env.EVAL_CASES ?? "all", repeats: env.EVAL_REPEATS,
+      settings: { models: env.EVAL_MODELS, reader: env.EVAL_READER, seedBank: env.EVAL_SEED_BANK === "1", judgeModel: env.EVAL_JUDGE_MODEL, maxCases: env.EVAL_MAX_CASES ?? "all", cases: env.EVAL_CASES ?? "all", repeats: env.EVAL_REPEATS,
         skipParaphrases: env.EVAL_SKIP_PARAPHRASES === "1", split: env.EVAL_SPLIT, privateRun: Boolean(shellAndFile.EVAL_PRIVATE_DIR), imagesDir, photoManifest: readImageManifest(imagesDir) !== null,
         localPhotos: readImageManifest(localImagesDirOf(shellAndFile))?.entries.length ?? 0, blocker: modelSuitesBlocker(env) } };
     const draft = buildReport(records, meta, [], [], verdicts);

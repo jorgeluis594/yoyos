@@ -249,12 +249,12 @@ describe("buildReport", () => {
   });
 
   test("usage sums tokens and estimated cost per model and role, including calls made outside cases", () => {
-    const claude = call({ provider: "anthropic", role: "classifier", model: "claude-sonnet-5-5", inputTokens: 10_000, outputTokens: 2000 });
-    const report = buildReport([record(), record({ caseId: "b", calls: [call(), call({ model: "mystery-model" })] })], meta, [claude]);
+    const judged = call({ provider: "openai", role: "classifier", model: "gpt-6", inputTokens: 10_000, outputTokens: 2000 });
+    const report = buildReport([record(), record({ caseId: "b", calls: [call(), call({ model: "mystery-model" })] })], meta, [judged]);
 
     expect(report.usage.byModel["gpt-6-luna"]).toEqual({ calls: 2, inputTokens: 2000, outputTokens: 200, costUsd: 0.0003 });
-    expect(report.usage.byModel["claude-sonnet-5-5"]!.costUsd).toBe(0.04);
-    expect(report.usage).toMatchObject({ systemCalls: 3, claudeCalls: 1, unpricedModels: ["mystery-model"], totalCostUsd: 0.0403 });
+    expect(report.usage.byModel["gpt-6"]!.costUsd).toBe(0.0325);
+    expect(report.usage).toMatchObject({ systemCalls: 3, judgeCalls: 1, unpricedModels: ["mystery-model"], totalCostUsd: 0.0328 });
     expect(report.usage.byRole.classifier!.calls).toBe(1);
   });
 
@@ -267,7 +267,7 @@ describe("buildReport", () => {
   test("the summary names the report path and the model calls", () => {
     const summary = formatSummary(buildReport([record()], meta), "eval-results/run.json");
 
-    expect(summary).toContain("Model calls: 1 by the system under test, 0 to Claude");
+    expect(summary).toContain("Model calls: 1 by the system under test, 0 to the judge model");
     expect(summary).toContain("Report: eval-results/run.json");
   });
 });

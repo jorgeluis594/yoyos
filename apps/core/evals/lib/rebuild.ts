@@ -2,6 +2,7 @@ import type { OrderLine } from "@core/evals/cases/schema";
 import { splitOf, type EvalSplit } from "@core/evals/cases/split";
 import { messageExpectationsOf, type CaseRecord } from "@core/evals/lib/case-record";
 export { messageExpectationsOf };
+import { defaultJudgeModel } from "@core/evals/lib/eval-env";
 import type { ModelCall } from "@core/evals/lib/model-meter";
 import { buildReport, type EvalReport } from "@core/evals/lib/report";
 import { decisionOf } from "@core/evals/lib/stage-facts";
@@ -9,7 +10,7 @@ import { scoreMessage, type MessageActual } from "@core/evals/lib/scorers";
 
 /**
  * Recomputes a run's report from the case records saved in its result JSON, with no model call: the report views can change
- * without spending a run. Claude's error groups and the classifier's usage are kept as they were.
+ * without spending a run. The error groups and the classifier's usage are kept as they were.
  */
 
 export type ResultFile = Readonly<{ report: EvalReport; records: readonly CaseRecord[]; extraCalls?: readonly ModelCall[] }>;
@@ -53,8 +54,8 @@ function extraCallsOf(file: ResultFile): readonly ModelCall[] {
   if (file.extraCalls) return file.extraCalls;
   const classifier = file.report.usage.byRole.classifier;
   if (!classifier?.calls) return [];
-  const model = String(file.report.settings.claudeModel ?? "claude-sonnet-5-5");
-  return [{ provider: "anthropic", role: "classifier", endpoint: "/v1/messages", model, inputTokens: classifier.inputTokens, outputTokens: classifier.outputTokens,
+  const model = String(file.report.settings.judgeModel ?? defaultJudgeModel);
+  return [{ provider: "openai", role: "classifier", endpoint: "/v1/responses", model, inputTokens: classifier.inputTokens, outputTokens: classifier.outputTokens,
     durationMs: 0, status: 200 }];
 }
 

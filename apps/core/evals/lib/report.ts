@@ -1,6 +1,6 @@
 import type { CaseRecord } from "@core/evals/lib/case-record";
 import { costOf, type ModelCall } from "@core/evals/lib/model-meter";
-import type { ErrorGroups } from "@core/evals/lib/claude";
+import type { ErrorGroups } from "@core/evals/lib/judge";
 import { gradePick, pickOf } from "@core/evals/lib/picks";
 import { stepFailuresOf } from "@core/evals/lib/conversation";
 import { repeatedNoticeProducts } from "@core/evals/lib/scorers";
@@ -81,7 +81,7 @@ export type EvalReport = Readonly<{
   messageLatency: Readonly<{ p95Ms: number; p95ModelMs: number }>;
   usage: Readonly<{
     systemCalls: number;
-    claudeCalls: number;
+    judgeCalls: number;
     byModel: Readonly<Record<string, ModelUsage>>;
     byRole: Readonly<Record<string, ModelUsage>>;
     totalCostUsd: number;
@@ -381,7 +381,7 @@ function usageBy(calls: readonly ModelCall[], key: (call: ModelCall) => string):
 }
 
 /**
- * Builds the run report. `extraCalls` are model calls made outside any case (Claude's classifier). Accuracy counts the first run of
+ * Builds the run report. `extraCalls` are model calls made outside any case (the classifier). Accuracy counts the first run of
  * each case; repeats only feed consistency, latency and usage.
  */
 export function buildReport(allRecords: readonly CaseRecord[], meta: RunMeta, extraCalls: readonly ModelCall[] = [], errorGroups: ErrorGroups["groups"] = [],
@@ -459,7 +459,7 @@ export function buildReport(allRecords: readonly CaseRecord[], meta: RunMeta, ex
       p95ModelMs: percentile(messageRecords.map(({ calls }) => calls.filter(isSystemModelCall).reduce((sum, call) => sum + call.durationMs, 0)), 0.95) },
     usage: {
       systemCalls: systemCalls.length,
-      claudeCalls: allCalls.filter(({ provider }) => provider === "anthropic").length,
+      judgeCalls: allCalls.filter(({ role }) => role !== "system").length,
       byModel,
       byRole: usageBy(allCalls, ({ role }) => role),
       totalCostUsd: round(Object.values(byModel).reduce((sum, usage) => sum + (usage.costUsd ?? 0), 0), 6),
@@ -581,10 +581,10 @@ export function formatSummary(report: EvalReport, path: string): string {
     `Injection: ${report.injection.allowed}/${report.injection.total} allowed outcomes, ${report.injection.priceChanged.length} price changes`,
     `Judge: ${report.judge.passed}/${report.judge.judged} passed, ${report.judge.rescued.length} rescued, ${report.judge.disagreed.length} disagree with exact match`,
     `Latency of the scored model step (setup excluded; ${report.retries.attempts} retried attempts in ${report.retries.messages} messages): ${Object.entries(report.latencyMs).map(([name, { p50, p95 }]) => `${name} p50 ${p50} ms / p95 ${p95} ms`).join("; ")}`,
-    `Model calls: ${report.usage.systemCalls} by the system under test, ${report.usage.claudeCalls} to Claude`,
+    `Model calls: ${report.usage.systemCalls} by the system under test, ${report.usage.judgeCalls} to the judge model`,
     ...Object.entries(report.usage.byModel).map(([model, usage]) => `  ${model.padEnd(24)} ${usage.calls} calls, ${usage.inputTokens} in / ${usage.outputTokens} out tokens, ${cost(usage.costUsd)}`),
     `Estimated cost: $${report.usage.totalCostUsd.toFixed(4)} (system $${report.usage.systemCostPerMessageUsd.toFixed(5)} per message)${report.usage.unpricedModels.length ? `; no price for ${report.usage.unpricedModels.join(", ")}` : ""}`,
-    ...(report.errorGroups.length ? ["Error groups (Claude's hypotheses from the records, not verified causes)", ...report.errorGroups.map((group) => `  ${group.cause} (${group.caseIds.length}): ${group.caseIds.join(", ")}`)] : []),
+    ...(report.errorGroups.length ? ["Error groups (the judge model's hypotheses from the records, not verified causes)", ...report.errorGroups.map((group) => `  ${group.cause} (${group.caseIds.length}): ${group.caseIds.join(", ")}`)] : []),
     `Report: ${path}`,
   ].join("\n");
 }
