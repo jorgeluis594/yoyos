@@ -21,7 +21,9 @@ export type CheckoutInvoiceData = Readonly<{ taxId: DocumentNumber; name: string
 /** The buyer's own data: name, phone and the optional personal document. */
 export type CheckoutBuyer = BuyerData & Readonly<{ document?: CustomerDocument | null }>;
 /** The order's customer as it is now: name, phone and personal document, each null when unknown. */
-export type CheckoutCustomerData = Readonly<{ name: string | null; phone: string | null; document: CustomerDocument | null }>;
+export type CheckoutCustomerData = Readonly<{ name: string | null; phone: string | null; document: CustomerDocument | null; lastDelivery: CheckoutLastDelivery | null }>;
+/** The customer's last home delivery: the district and address the checkout starts from when the order has no delivery. */
+export type CheckoutLastDelivery = Readonly<{ districtCode: string; address: string }>;
 export type CheckoutField = "buyer.name" | "buyer.document.number" | "invoice.taxId" | "invoice.name";
 /** The customer write that failed, so the caller logs `customer_write_failed` with the order number (never the order id). */
 export type CustomerWriteStep = "settle_customer" | "set_order_customer" | "move_contact" | "save_billing" | "remember_details" | "set_favorite_payment_method";
@@ -66,6 +68,8 @@ export type CheckoutView = Readonly<{
   /** `document` and `invoice` are the seller's prefill, only while pending: a personal billing document and a tax billing. */
   buyer: Readonly<{ name: string | null; phone: string | null; document?: CustomerDocument }> | null;
   invoice?: CheckoutInvoiceData;
+  /** The customer's last home delivery, only while pending and when the order has no delivery of its own. */
+  lastDelivery?: CheckoutLastDelivery;
   items: readonly Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "quantity" | "unitPrice" | "subtotal">[];
   itemsTotal: Money;
   total: Money;
@@ -150,6 +154,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
   return ok({ companyName: order.companyName, number: order.number,
     buyer: order.buyer || name || phone || document ? { name, phone, ...document ? { document } : {} } : null,
     ...prefill.invoice ? { invoice: prefill.invoice } : {},
+    ...!delivery && customer?.lastDelivery ? { lastDelivery: customer.lastDelivery } : {},
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal })),
     itemsTotal: order.itemsTotal, delivery, deliveryCost: order.deliveryCost, total: order.total, state: state.data });
 }

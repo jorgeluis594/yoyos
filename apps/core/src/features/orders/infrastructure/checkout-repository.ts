@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { ok, err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -29,15 +30,19 @@ async function readCheckout(access: CheckoutAccess, lock: boolean): Promise<Resu
   try {
     const company = await prisma.company.findUniqueOrThrow({ where: { id: order.companyId }, select: { name: true } });
     const customer = order.customerId ? await prisma.customer.findFirst({ where: { id: order.customerId, companyId: order.companyId },
-      select: { name: true, phone: true, documentType: true, documentNumber: true } }) : null;
+      select: { name: true, phone: true, documentType: true, documentNumber: true, lastDelivery: true } }) : null;
     return ok({ ...order, companyName: company.name, customer: customer ? checkoutCustomer(customer) : null });
   } catch (cause) { return failure(cause, "unable_to_load_order_aggregate"); }
 }
 
-function checkoutCustomer(row: Readonly<{ name: string | null; phone: string | null; documentType: string | null; documentNumber: string | null }>): CheckoutCustomerData {
+const lastDeliverySchema = z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) });
+
+function checkoutCustomer(row: Readonly<{ name: string | null; phone: string | null; documentType: string | null; documentNumber: string | null; lastDelivery: unknown }>): CheckoutCustomerData {
   const type = customerDocumentTypes.find((known) => known === row.documentType);
   const document = type && row.documentNumber ? { type, number: row.documentNumber as DocumentNumber } : null;
-  return { name: row.name, phone: row.phone, document };
+  // A malformed stored delivery only loses the prefill.
+  const lastDelivery = lastDeliverySchema.safeParse(row.lastDelivery);
+  return { name: row.name, phone: row.phone, document, lastDelivery: lastDelivery.success ? lastDelivery.data : null };
 }
 
 export const findCheckoutOrder = (access: CheckoutAccess) => readCheckout(access, false);

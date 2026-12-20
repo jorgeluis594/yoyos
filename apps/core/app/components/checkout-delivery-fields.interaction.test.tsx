@@ -416,6 +416,16 @@ test("a store covering the whole department Lima lists its 10 provinces with non
   expect(rates.textContent).toMatch(/10[.,]00/);
 });
 
+test("without a delivery, the form starts home from the customer's last delivery district and address", async () => {
+  requests.mockResolvedValue(ok({ rates: [motorizado] } as never));
+  await mount(optionsOf(lima, null), { ...checkout, lastDelivery: { districtCode: "150122", address: "Av. Larco 123" } });
+  expect(values()).toEqual(["Lima", "Lima", "Miraflores"]);
+  expect(calls()).toEqual([["150122", "automatic"]]);
+  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
+  await act(async () => { rates.value = motorizado.id; rates.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(document.querySelector<HTMLInputElement>("#delivery-address")!.value).toBe("Av. Larco 123");
+});
+
 test("a catalog order whose buyer is outside the covered place has no saved delivery, no contact control and no confirmable delivery until a covered place is picked", async () => {
   const onChange = vi.fn();
   const container = document.createElement("div");
