@@ -3,7 +3,7 @@ import { SymbolView } from "expo-symbols";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { orderBuyerLabel } from "@shared/order-buyer-label";
-import { formatPhone } from "@mobile/features/customers/domain/customer";
+import { formatPhone } from "@mobile/features/customers/ui-composition";
 import { ThemedText } from "@mobile/components/themed-text";
 import { useTheme } from "@mobile/hooks/use-theme";
 
