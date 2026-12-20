@@ -22,9 +22,11 @@ export const showsProductInstructions = "The first image's main subject is an it
   + "False when its main subject is a person's face (a selfie or portrait, whatever they wear), a building, house, street or place, "
   + "a payment or transfer, a chat, a map, a receipt, a document or a meme.";
 
-export const chooserInstructions = "The first image was sent by a customer. Decide which candidate product image shows the same product "
-  + "(same item, design and colour; ignore background, lighting, angle, overlays and text). "
-  + `Answer with the candidate label, or "${NONE}" if no candidate is clearly the same product.`;
+// A match is added to the order without review, so the chooser must see the candidate's own design, not only its colour or kind.
+export const chooserInstructions = "Choose the candidate that is the exact same product as the customer image. "
+  + "Same type, colour or material is not enough: the visible design (pattern, print, knit, logo, cut, shape) must agree, with nothing visible contradicting the candidate. "
+  + "Details hidden by wear, a hand, darkness, size or a screenshot do not count against it. "
+  + `Answer "${NONE}" if the design differs. Confidence is high when the design clearly agrees, lower when only type or colour does.`;
 
 export const detailInstructions: Readonly<Record<ChooserDetail["kind"], string>> = {
   post_photo: "The customer image is a screenshot; the photo inside it follows it, before the candidates. Compare that photo with the candidates.",

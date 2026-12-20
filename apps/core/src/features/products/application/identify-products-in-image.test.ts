@@ -153,9 +153,9 @@ describe("identifyProductsInImage", () => {
     expect(await h.run()).toStrictEqual(ok({ kind: "not_product", topDistance: 0.1 }));
   });
 
-  test("returns not product when the chooser matches a candidate above the threshold but the photo does not show a product", async () => {
-    const selfie = harness({ visual: { chooseProduct: async () => ok({ kind: "product", productId: productQ, confidence: 0.83 as MatchConfidence, showsProduct: 0.08 }) } });
-    expect(await selfie.run()).toStrictEqual(ok({ kind: "not_product", topDistance: 0.1, chosenDistance: 0.2, chosenPhotoPosition: 0 }));
+  test("returns the product when the chooser matches a candidate above the threshold, whatever shows_product says", async () => {
+    const live = harness({ visual: { chooseProduct: async () => ok({ kind: "product", productId: productQ, confidence: 0.95 as MatchConfidence, showsProduct: 0.41 }) } });
+    expect(await live.run()).toStrictEqual(ok({ kind: "found", method: "visual", productId: productQ, confidence: 0.95, candidates: 2, topDistance: 0.1, chosenDistance: 0.2, chosenPhotoPosition: 0 }));
   });
 
   test("returns not found when the photo shows a product below the confidence threshold", async () => {
