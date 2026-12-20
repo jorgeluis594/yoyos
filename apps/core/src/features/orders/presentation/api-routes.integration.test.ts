@@ -97,7 +97,7 @@ function fetchOnHost(host: string): typeof fetch {
 }
 const buyerCallFor = (companyId: string) => async (path: string, cookie?: string, input?: unknown, method?: string) => callOnHost(await brandHost(companyId), path, cookie, input, method);
 
-async function fixture(country: "PE" | "CL") {
+async function fixture(country: "PE" | "CL" | "BR") {
   const companyId = randomUUID();
   const productId = randomUUID();
   const variantId = randomUUID();
@@ -696,7 +696,7 @@ test("GET aggregate says which store link the order has", async () => {
   const read = async () => orderAggregateSchema.parse(await (await call(`/api/orders/${id}/aggregate`, f.cookie)).json());
   expect((await read()).checkoutLink).toEqual({ kind: "subdomain_required" });
   const subdomain = (await brandHost(f.companyId)).split(".")[0];
-  expect((await read()).checkoutLink).toEqual({ kind: "ready", url: `${storefrontConfig.baseUrl.protocol}//${subdomain}.${storefrontConfig.baseUrl.host}/checkout/${id}` });
+  expect((await read()).checkoutLink).toEqual({ kind: "ready", url: `${storefrontConfig.baseUrl.protocol}//${subdomain}.${storefrontConfig.baseUrl.host}/checkout/${id}`, sendUrl: null });
   vi.spyOn(orders, "checkoutUrl").mockRejectedValueOnce(new Error("store link read failed"));
   const warn = vi.spyOn(log, "warn");
   const failed = await read();
@@ -2002,4 +2002,49 @@ test("a seller of another company cannot read the contact details of an order", 
   expect(response.status).toBe(404);
   expect(JSON.stringify(await response.json())).not.toContain("carla.rios");
   expect(JSON.stringify(await (await call("/api/orders/mixed", other.cookie)).json())).not.toContain("51987654321");
+});
+
+async function readyChatOrder(seller: Awaited<ReturnType<typeof fixture>>, contact: { phone: string | null }) {
+  const id = await chatOrderOf(seller, contact);
+  await brandHost(seller.companyId);
+  await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id }, data: { checkoutEnabledAt: new Date() } }); });
+  return id;
+}
+const aggregateOf = async (seller: Awaited<ReturnType<typeof fixture>>, id: string) => orderAggregateSchema.parse(await (await call(`/api/orders/${id}/aggregate`, seller.cookie)).json());
+
+test("GET aggregate returns a send address for a chat order whose contact has a number", async () => {
+  const seller = await fixture("PE");
+  const id = await readyChatOrder(seller, { phone: "+51987654321" });
+  const link = (await aggregateOf(seller, id)).checkoutLink;
+  expect(link).toMatchObject({ kind: "ready", sendUrl: expect.stringMatching(/^https:\/\/wa\.me\/51987654321\?text=/u) });
+  const text = decodeURIComponent((link as { sendUrl: string }).sendUrl.split("?text=")[1]!);
+  expect(text).toMatch(/^¡Hola! Aquí está tu pedido #\d+ de .+\. Revísalo y confírmalo aquí: https?:\/\//u);
+});
+
+test("GET aggregate sends a Brazilian store's message in Portuguese", async () => {
+  const seller = await fixture("BR");
+  const id = await readyChatOrder(seller, { phone: "+5511987654321" });
+  const link = (await aggregateOf(seller, id)).checkoutLink as { sendUrl: string };
+  expect(decodeURIComponent(link.sendUrl.split("?text=")[1]!)).toMatch(/^Olá! Aqui está o seu pedido #\d+ de .+\. Revise e confirme aqui: /u);
+});
+
+test("GET aggregate returns no send address for a cancelled order", async () => {
+  const seller = await fixture("PE");
+  const id = await readyChatOrder(seller, { phone: "+51987654321" });
+  await withTenantIsolation(seller.companyId, async () => { await prisma.order.update({ where: { id }, data: { cancelled: true, cancelledAt: new Date() } }); });
+  expect("checkoutLink" in await aggregateOf(seller, id)).toBe(false);
+});
+
+test("GET aggregate returns no send address for a contact without a number", async () => {
+  const seller = await fixture("PE");
+  const id = await readyChatOrder(seller, { phone: null });
+  expect((await aggregateOf(seller, id)).checkoutLink).toMatchObject({ kind: "ready", sendUrl: null });
+});
+
+test("the send address uses the contact number when the order's buyer phone is another number", async () => {
+  const seller = await fixture("PE");
+  const id = await readyChatOrder(seller, { phone: "+51987654321" });
+  const order = await aggregateOf(seller, id);
+  expect(order.buyer?.phone).toBe("+51999999999");
+  expect((order.checkoutLink as { sendUrl: string }).sendUrl).toContain("wa.me/51987654321");
 });

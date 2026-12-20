@@ -21,7 +21,7 @@ export type OrderReviewApi = Readonly<{
   confirm: (orderId: string, request: ConfirmOrderReviewRequest) => Promise<Result<ConfirmOrderReviewResponse, ConfirmApiError>>;
   undo: (orderId: string, messageId: string) => Promise<Result<Readonly<{ order: OrderAggregateResponse; review: OrderReviewResponse }>, UndoApiError>>;
   /** Best effort: retried once, then dropped. */
-  recordLinkAction: (orderId: string, input: Readonly<{ id: string; action: "copy" | "open" }>) => Promise<void>;
+  recordLinkAction: (orderId: string, input: Readonly<{ id: string; action: "copy" | "open" | "send" }>) => Promise<void>;
   /** Sale price and tiers of the corrected variants, for the estimate; `null` when the read fails and the stored prices stay. */
   variantPrices: (variantIds: readonly string[]) => Promise<Readonly<Record<string, VariantPricing>> | null>;
 }>;
@@ -77,7 +77,7 @@ async function undo(orderId: string, messageId: string) {
   return err<UndoApiError>(failure(response));
 }
 
-async function recordLinkAction(orderId: string, input: Readonly<{ id: string; action: "copy" | "open" }>): Promise<void> {
+async function recordLinkAction(orderId: string, input: Readonly<{ id: string; action: "copy" | "open" | "send" }>): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const response = await send(path(orderId, "/link-actions"), { method: "POST", body: JSON.stringify({ version: 1, ...input }) });
     if (response && (response.ok || response.status < 500)) return;

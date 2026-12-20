@@ -20,6 +20,7 @@ import { Form, useActionData, data, isRouteErrorResponse, useFetchers, useNaviga
 import { privateUserContext } from "@core/app/private-user-context";
 import { deliverySettings, toDeliverySettingsResponse } from "@core/src/features/delivery-settings";
 import { parseRatedDeliverySelection, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import type { Country } from "@shared/country";
 import { orders } from "@core/src/features/orders/composition";
 import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { toSaleDocumentCardJson, type SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
@@ -29,6 +30,7 @@ import { saveConfirmLabelOf } from "@core/src/features/invoicing/presentation/ta
 import { taxSubmissionCancelParts } from "@core/src/features/orders/presentation/sale-document-text";
 import { sellerOf } from "@core/app/routes/invoicing-seller";
 import { orderForSaleDocumentOf } from "@core/src/features/orders/domain/order-state-machine";
+import { withSendUrl } from "@core/src/features/orders/presentation/checkout-link-json";
 import { checkoutLinkOf } from "@core/src/features/orders/application/checkout-url";
 import { toCurrentCustomerJson, toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
@@ -125,7 +127,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const seller = { companyId: access.company.id, userId: access.user.id };
   const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, saleDocumentCard, currentCustomer] = await Promise.all([
     orders.describeStockDue([order]), receiptUrlsOf(order), deliverySettings.get({ companyId: access.company.id, userId: access.user.id }),
-    orderLink(order, access.company.id, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), paymentNamesOf(order.id, seller),
+    orderLink(order, access.company, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), paymentNamesOf(order.id, seller),
     saleDocumentCardOf(order, context), orders.readCustomer(order.id, seller),
   ]);
   if (!described.success) throw new Response(described.error.message, { status: 503 });
@@ -145,14 +147,15 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
 }
 
 /** The link is built here from the company's current subdomain, so the page needs no request of its own to show it. A cancelled order has none. */
-async function orderLink(order: OrderAggregate, companyId: CompanyId, appearancePath: string): Promise<OrderLink> {
+async function orderLink(order: OrderAggregate, company: Readonly<{ id: string; name: string; country: Country }>, appearancePath: string): Promise<OrderLink> {
+  const companyId = company.id as CompanyId;
   if (order.cancelled || !order.checkoutEnabledAt) return { kind: "unavailable" };
   const url = await orders.checkoutUrl(companyId, order.id).catch((cause: unknown) => {
     log.error({ event: "order_checkout_link_unavailable", companyId, orderNumber: order.number, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to build the order link");
     return null;
   });
   // Which order shows which link lives in `checkoutLinkOf`, shared with GET /aggregate; «unknown» is this card's «unavailable».
-  const state = checkoutLinkOf(order, url);
+  const state = withSendUrl(checkoutLinkOf(order, url), order, { name: company.name, language: orders.buyerLanguageOf(company.country) });
   if (state.kind === "ready") return state;
   if (state.kind === "subdomain_required") return { kind: "subdomain_required", appearancePath };
   if (url !== null && !url.success) log.error({ event: "order_checkout_link_unavailable", companyId, orderNumber: order.number, errorCode: url.error.code }, "Unable to build the order link");

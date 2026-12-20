@@ -12,11 +12,11 @@ export function buildCheckoutUrl(baseUrl: URL, subdomain: CatalogSubdomain | nul
   return ok(`${baseUrl.protocol}//${subdomain}.${baseUrl.host}/checkout/${orderId}`);
 }
 
-export type CheckoutLinkState = Readonly<{ kind: "ready"; url: string }> | Readonly<{ kind: "subdomain_required" }> | Readonly<{ kind: "unknown" }>;
+export type CheckoutLinkState = Readonly<{ kind: "ready"; url: string; sendUrl: string | null }> | Readonly<{ kind: "subdomain_required" }> | Readonly<{ kind: "unknown" }>;
 
 /** Which order shows which link, once for the aggregate route and the web detail. Cancelled or not enabled → unknown; a read that failed or threw (null or another error) → unknown. */
 export function checkoutLinkOf(order: Pick<OrderAggregate, "cancelled" | "checkoutEnabledAt">, url: Result<string, CheckoutUrlError | { code: string; message: string }> | null): CheckoutLinkState {
   if (order.cancelled || order.checkoutEnabledAt === null || url === null) return { kind: "unknown" };
-  if (url.success) return { kind: "ready", url: url.data };
+  if (url.success) return { kind: "ready", url: url.data, sendUrl: null };
   return url.error.code === "SUBDOMAIN_REQUIRED" ? { kind: "subdomain_required" } : { kind: "unknown" };
 }
