@@ -879,6 +879,24 @@ test("allocates permanent company numbers atomically across concurrent orders an
   } finally { errorLog.mockRestore(); await a.cleanup(); await b.cleanup(); }
 });
 
+test("searching a contact number does not return a chat order with empty buyer data, and the Sin cliente filter keeps meaning no buyer row", async () => {
+  const f = await fixture();
+  try {
+    const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+    const created = await withTenantIsolation(f.companyId, () => orders.create({ id: randomUUID() as OrderId,
+      items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context));
+    if (!created.success) throw new Error("Fixture creation failed");
+    await withTenantIsolation(f.companyId, async () => {
+      await prisma.contact.update({ where: { id: f.contactId }, data: { phone: "+51987654321" } });
+      await prisma.orderBuyer.create({ data: { orderId: created.data.id, contactId: f.contactId } });
+    });
+    const listed = (criteria: Record<string, unknown>) => withTenantIsolation(f.companyId, () => orders.listAggregates({ page: 1, customer: { kind: "all" }, ...criteria } as never, context));
+    expect(await listed({ search: "987654321" })).toMatchObject({ data: { total: 0 } });
+    expect(await listed({ customer: { kind: "general_public" } })).toMatchObject({ data: { total: 0 } });
+    expect(await listed({})).toMatchObject({ data: { items: [{ id: created.data.id, buyerContact: { phone: "+51987654321" } }] } });
+  } finally { await f.cleanup(); }
+});
+
 test("buyer snapshots stay independent of contacts and preserve guest buyers in reads and filters", async () => {
   const a = await fixture();
   const b = await fixture();

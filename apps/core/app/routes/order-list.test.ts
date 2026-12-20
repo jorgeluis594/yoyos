@@ -86,7 +86,15 @@ test("rows show the number as the only link, the Lima date, the customer name an
   expect(cell(html, "delivery")).toBe("Por entregarSantiago de Surco");
   expect(html).not.toMatch(/Desde el catálogo|Confirmado por el comprador|Pendiente de confirmación|Por confirmar|Por revisar|987654321|Unidades|Distrito/);
   expect(listHtml(await i18nFor(), [sale({ buyer: null })])).toContain("Sin cliente");
-  expect(cell(listHtml(await i18nFor(), [sale({ buyer: { contactId: null, name: null, phone: "+51987654321" } })]), "customer")).toBe("+51987654321");
+  expect(cell(listHtml(await i18nFor(), [sale({ buyer: { contactId: null, name: null, phone: "+51987654321" } })]), "customer")).toBe("+51 987 654 321");
+});
+
+test("the order list shows the contact number, then the username, and Sin cliente when the buyer data and the contact are empty", async () => {
+  const empty = { contactId: "c", name: null, phone: null };
+  const shown = async (buyerContact: unknown) => cell(listHtml(await i18nFor(), [sale({ buyer: empty, source: "whatsapp", buyerContact })]), "customer");
+  expect(await shown({ phone: "+51987654321", username: "carla.rios" })).toBe("+51 987 654 321");
+  expect(await shown({ phone: null, username: "carla.rios" })).toBe("@carla.rios");
+  expect(listHtml(await i18nFor(), [sale({ buyer: empty, source: "whatsapp", buyerContact: null })])).toContain("Sin cliente");
 });
 
 test("dates show the year only outside the current one and Portuguese reads its own texts", async () => {
