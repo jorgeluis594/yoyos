@@ -19,7 +19,7 @@ const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> =
   sellerId: "seller" as UserId, fromCatalog: false, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0),
-  total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), receiptLock: null, billing: null, ...overrides });
+  total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), taxSubmissionLock: null, billing: null, ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
 const sellable = (n: number): SellableVariant => ({ variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null, unitPrice: money(10), available: 9, volumePrices: [] });
 const planDeps = () => ({ findSellableVariants: vi.fn(async () => ok([sellable(3), sellable(4), sellable(9)])),
@@ -77,6 +77,23 @@ test("sets no verdict for an edit that only adds lines", async () => {
   expect(calls).toEqual(["items", "acted"]);
 });
 
+test("marks the corrected cases with the added variants after the verdicts are set and only when a line was added", async () => {
+  const stored = order([item(3, 1), item(4, 1)]);
+  const planned = await planItemsEdit(stored, [line(3, 1), line(9, 1)], planDeps());
+  if (!planned.success) throw new Error("plan failed");
+  const { calls, records } = recordsOf();
+  const mark = vi.fn(async () => { calls.push("cases"); return ok(null); });
+  await writeItemsEdit(stored, planned.data, { ...records, markCorrectedCases: mark });
+  expect(calls).toEqual(["items", "verdicts", "cases", "acted"]);
+  expect(mark).toHaveBeenCalledWith(stored, [variantOf(9)]);
+
+  const removedOnly = await planItemsEdit(stored, [line(3, 1)], planDeps());
+  if (!removedOnly.success) throw new Error("plan failed");
+  mark.mockClear();
+  await writeItemsEdit(stored, removedOnly.data, { ...records, markCorrectedCases: mark });
+  expect(mark).not.toHaveBeenCalled();
+});
+
 test("stops at the first write that fails", async () => {
   const stored = order([item(3, 2), item(4, 1)]);
   const planned = await planItemsEdit(stored, [line(3, 1)], planDeps());
@@ -87,6 +104,7 @@ test("stops at the first write that fails", async () => {
   expect(records.setVerdictsForEdit).not.toHaveBeenCalled();
 });
 
+const actor = "seller-1" as UserId;
 const stockDeps = () => ({ publishStockEvent: vi.fn(async () => ok({ kind: "not_due" as const })), publishStockIncreased: vi.fn(async () => ok(null)),
   findVariantStock: async () => ok(new Map<VariantId, bigint>()) });
 
@@ -95,10 +113,10 @@ test("settles the stock with one order_edited carrying the returns, then serves 
   const after = order([item(3, 2, 2)], { stockDeducted: true, stockDeductedAt: at });
   const deps = stockDeps();
   deps.publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", returnedUnits: 1, deductedUnits: 0, pending: [], deductedByVariant: new Map(), returnedVariantIds: [variantOf(4)] } as never));
-  const result = await settleEditStock(before, after, { items: true, delivery: false }, [{ variantId: variantOf(4), quantity: 1 as PositiveInteger }], deps);
+  const result = await settleEditStock(before, after, { items: true, delivery: false }, [{ variantId: variantOf(4), quantity: 1 as PositiveInteger }], actor, deps);
   expect(result.success).toBe(true);
   expect(deps.publishStockEvent).toHaveBeenCalledTimes(1);
-  expect(deps.publishStockEvent).toHaveBeenCalledWith({ companyId: before.companyId, orderId: before.id, returns: [{ variantId: variantOf(4), quantity: 1 }] });
+  expect(deps.publishStockEvent).toHaveBeenCalledWith({ companyId: before.companyId, orderId: before.id, userId: actor, returns: [{ variantId: variantOf(4), quantity: 1 }] });
   expect(deps.publishStockIncreased).toHaveBeenCalledWith([variantOf(4)]);
 });
 
@@ -106,19 +124,19 @@ test("rolls a deducted order back when the listener failed", async () => {
   const stored = order([item(3, 1, 1)], { stockDeducted: true, stockDeductedAt: at });
   const deps = stockDeps();
   deps.publishStockEvent.mockResolvedValue(ok({ kind: "failed", stage: "deduct_stock", errorCode: "X" } as never));
-  expect(await settleEditStock(stored, stored, { items: true, delivery: false }, [], deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+  expect(await settleEditStock(stored, stored, { items: true, delivery: false }, [], actor, deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
 });
 
 test("publishes nothing for a delivery-only edit of a deducted order and describes its stock", async () => {
   const stored = order([item(3, 1, 1)], { stockDeducted: true, stockDeductedAt: at });
   const deps = stockDeps();
-  const result = await settleEditStock(stored, stored, { items: false, delivery: true }, [], deps);
+  const result = await settleEditStock(stored, stored, { items: false, delivery: true }, [], actor, deps);
   expect(deps.publishStockEvent).not.toHaveBeenCalled();
   expect(result).toMatchObject({ success: true, data: { outcome: null } });
 });
 
-test("plans an items edit of an order with a live receipt like any other", async () => {
-  const withReceipt = order([item(3, 1)], { receiptLock: { receiptId: id(70), status: "issued" } });
+test("plans an items edit of an order with a live sale document like any other", async () => {
+  const withReceipt = order([item(3, 1)], { taxSubmissionLock: { saleDocumentId: id(70), status: "issued" } });
   expect(await planItemsEdit(withReceipt, [line(3, 2)], planDeps())).toMatchObject({ success: true });
 });
 

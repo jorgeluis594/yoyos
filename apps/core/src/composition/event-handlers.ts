@@ -1,13 +1,16 @@
 import { err } from "@shared/functional";
-import { restoreCancelledOrderStock, restoreProductStock } from "@core/src/features/products";
+import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
 import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, applyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler } from "@core/src/features/orders/composition";
 import { sendChatMessageNoticePolicy, sendChatMessageNoticeQueueId } from "@core/src/features/notifications/application/send-chat-message-notice-policy";
 import { createSendChatMessageNoticeHandler, pushNoticeDependencies } from "@core/src/features/notifications";
 import { indexProductPhotosPolicy } from "@core/src/features/products/application/index-product-photos";
-import { indexProductPhotosHandler } from "@core/src/features/products/composition";
-import { parseProductPhotosAdded } from "@core/src/features/products/infrastructure/event-payloads";
+import { createMainWarehouseHandler, indexProductPhotosHandler } from "@core/src/features/products/composition";
+import { tagProductPolicy } from "@core/src/features/products/application/tag-product";
+import { tagProductHandler } from "@core/src/features/products/tagging-composition";
+import { parseCompanyCreated } from "@core/src/features/companies/infrastructure/event-payloads";
+import { parseProductAppearanceChanged, parseProductPhotosAdded } from "@core/src/features/products/infrastructure/event-payloads";
 import { parseChatMessageProcessed, parseOrderCancelled, parsePaymentReported } from "@core/src/features/orders/infrastructure/event-payloads";
 import { parseWalletPaymentReceived } from "@core/src/features/wallet-payments/infrastructure/event-payloads";
 import { findOrderForUpdate, saveStockRestoration } from "@core/src/features/orders/infrastructure/order-repository";
@@ -15,6 +18,9 @@ import { importSocialAccountVideosQueueId, socialImportPolicy } from "@core/src/
 import { parseSocialAccountImportRequested } from "@core/src/features/social-publications/infrastructure/event-payloads";
 import { socialAccountEnv } from "@core/src/features/social-publications/infrastructure/social-account-env";
 import { importSocialAccountVideosHandler, recordSocialAccountImportFailureHandler } from "@core/src/features/social-publications/import-composition";
+import { sendTaxSubmissionPolicy, sendTaxSubmissionQueueId } from "@core/src/features/invoicing/application/events";
+import { createSendTaxSubmissionHandler } from "@core/src/features/invoicing/tax-submission-composition";
+import { parseTaxSubmissionQueued } from "@core/src/features/invoicing/infrastructure/event-payloads";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { ok } from "@shared/functional";
@@ -45,6 +51,13 @@ export function defineEventHandler<Events extends object, Name extends EventName
 /** The restoration also serves the waiting orders it covers, inside its own transaction; its limits keep that bounded (initial values, adjustable). */
 const restorationTransaction = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 } as const;
 
+/** Gives the cancelled order's units back in one stock write; a missing stock row or a failed statement is retried like any other restoration failure. */
+async function restoreCancelledLines(lines: Parameters<typeof restoreStockBulk>[0], userId: Parameters<typeof restoreStockBulk>[1]["userId"]) {
+  const restored = await restoreStockBulk(lines, { kind: "cancellation", userId });
+  if (restored.success && restored.data === lines.length) return ok(null);
+  return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
+}
+
 /** Feature exports are added here when their first event is introduced. */
 export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancelled">("order_cancelled",
   (payload) => withTenantIsolation(payload.companyId, () => restoreCancelledOrderStock(payload, {
@@ -56,7 +69,7 @@ export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancel
         return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to commit stock restoration" });
       }
     },
-    findOrderForUpdate, restoreProductStock, saveStockRestoration,
+    findOrderForUpdate, restoreStock: restoreCancelledLines, saveStockRestoration,
     publishStockIncreased: (event) => publishStockEvent("product_stock_increased", event),
   })), { id: "restore-cancelled-order-stock", parsePayload: parseOrderCancelled });
 // The parser comes from event-payloads, not chats/index. The cycle orders/composition → chats → mobile-message-dispatch
@@ -74,6 +87,13 @@ export const sendChatMessageNotice = defineEventHandler<AppEvents, "chat_message
 export const indexProductPhotos = defineEventHandler<AppEvents, "product_photos_added">("product_photos_added",
   (payload, metadata, context) => indexProductPhotosHandler(payload, metadata, context),
   { id: "index-product-photos", parsePayload: parseProductPhotosAdded, policy: indexProductPhotosPolicy });
+// Tagging is secondary and paid: no ordering key, and the latest save wins through the source hash, so jobs of one product may run in any order.
+export const tagProductOnAppearanceChange = defineEventHandler<AppEvents, "product_appearance_changed">("product_appearance_changed",
+  (payload, metadata, context) => tagProductHandler(payload, metadata, context),
+  { id: "tag-product", parsePayload: parseProductAppearanceChanged, policy: tagProductPolicy });
+export const createMainWarehouse = defineEventHandler<AppEvents, "company_created">("company_created",
+  (payload, metadata, context) => createMainWarehouseHandler(payload, metadata, context),
+  { id: "create-main-warehouse", parsePayload: parseCompanyCreated });
 // Imports of one store run one at a time; the dead letter records the failure and releases the store's key.
 export const importSocialAccountVideos = defineEventHandler<AppEvents, "social_account_import_requested">("social_account_import_requested",
   (payload, metadata, context) => importSocialAccountVideosHandler(payload, metadata, context),
@@ -87,7 +107,12 @@ export const matchReportedPayment = defineEventHandler<AppEvents, "payment_repor
 export const matchReceivedWalletPayment = defineEventHandler<AppEvents, "wallet_payment_received">("wallet_payment_received",
   (payload, metadata, context) => matchReceivedWalletPaymentHandler(payload, metadata, context),
   { id: "match-received-wallet-payment", parsePayload: parseWalletPaymentReceived, policy: matchingPolicy });
-export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos];
+// The cron (check-tax-submissions) is the retrier: the queued row stays due, so this job never retries.
+let sendTaxSubmissionHandler: ReturnType<typeof createSendTaxSubmissionHandler> | undefined;
+export const sendTaxSubmission = defineEventHandler<AppEvents, "tax_submission_queued">("tax_submission_queued",
+  (payload, metadata, context) => (sendTaxSubmissionHandler ??= createSendTaxSubmissionHandler(orders))(payload, metadata, context),
+  { id: sendTaxSubmissionQueueId, parsePayload: parseTaxSubmissionQueued, policy: sendTaxSubmissionPolicy });
+export const eventHandlers: AnyEventSubscription<AppEvents>[] = [restoreCancelledStock, applyChatMessage, sendChatMessageNotice, indexProductPhotos, tagProductOnAppearanceChange, matchReportedPayment, matchReceivedWalletPayment, importSocialAccountVideos, sendTaxSubmission, createMainWarehouse];
 
 export function subscribeToEvent<Events extends object, Name extends EventName<Events>>(
   subscriber: EventSubscriber<Events>,

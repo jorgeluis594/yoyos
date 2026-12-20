@@ -16,6 +16,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 const stored: NonNullable<FiscalProfileResponse["profile"]> = {
   issuer: { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: null, address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" },
   series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } }, connected: true };
+const salesNoteSeries = { series: "NV01", nextNumber: 1 };
 let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); });
@@ -30,16 +31,17 @@ const lose = (how: Lost): never => { if (how === "offline") throw new TypeError(
 async function mount(workingReads: number, how: Lost = "offline", reread?: () => FiscalProfileResponse) {
   let reads = 0;
   let layoutReads = 0;
-  const serverLoader = async () => { if (reads++ >= workingReads) return lose(how); return reread && reads > 1 ? reread() : { profile: structuredClone(stored) }; };
+  const serverLoader = async () => { if (reads++ >= workingReads) return lose(how); return reread && reads > 1 ? reread() : { profile: structuredClone(stored), salesNoteSeries }; };
   const router = createMemoryRouter([{ path: "/", ErrorBoundary: () => <p>ROOT_BOUNDARY</p>, children: [{ id: "layout", Component: Outlet,
     loader: () => { layoutReads++; if (layoutReads > 1 && reads > workingReads) return lose(how); return null; },
     children: [{ path: "settings/invoicing", Component: InvoicingSettings, ErrorBoundary, shouldRevalidate,
       loader: (args) => clientLoader({ ...args, serverLoader } as never),
-      action: (args) => clientAction({ ...args, serverAction: async () => lose(how) } as never) }] }] }], { initialEntries: ["/settings/invoicing"] });
+      action: (args) => clientAction({ ...args, serverAction: async () => lose(how) } as never) },
+    { path: "other", Component: () => <p>OTHER_PAGE</p> }] }] }], { initialEntries: ["/settings/invoicing"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
-  return { layoutReads: () => layoutReads };
+  return { layoutReads: () => layoutReads, router };
 }
 const type = async (id: string, value: string) => act(async () => {
   const input = container.querySelector(`[id="${id}"]`) as HTMLInputElement;
@@ -64,7 +66,7 @@ test.each<Lost>(["offline", "gateway"])("a save lost to %s, inside the private l
 
 test("a save without answer whose re-read finds it stored shows Datos guardados, reading the layout once", async () => {
   const saved = { ...stored, issuer: { ...stored.issuer, legalName: "Kira Perú SAC" } };
-  const page = await mount(5, "offline", () => ({ profile: structuredClone(saved) }));
+  const page = await mount(5, "offline", () => ({ profile: structuredClone(saved), salesNoteSeries }));
   await expect.poll(() => button("Guardar")).toBeTruthy();
   await type("issuer.legalName", "Kira Perú SAC");
   await act(async () => { button("Guardar")?.click(); });
@@ -96,4 +98,31 @@ test("the profile is read again after a save, and also after one whose setup at 
   expect(revalidates({ error: "company_exists" })).toBe(true);
   expect(revalidates({ error: "setup_incomplete" })).toBe(true);
   for (const error of ["save_failed", "in_doubt", "invalid"]) expect(revalidates({ error })).toBe(false);
+});
+
+/** The dialog is drawn in a portal, outside the page container. */
+const dialogButton = (name: string) => [...document.querySelectorAll("[role=dialog] button")].find((element) => element.textContent === name) as HTMLButtonElement | undefined;
+const leave = async (router: { navigate: (to: string) => Promise<void> }) => act(async () => { await router.navigate("/other"); });
+
+test.each([["business data", "issuer.legalName", "Kira Perú SAC"], ["sales note series", "salesNote.nextNumber", "20"]])("leaving with only the %s card typed asks ¿Descartar los cambios?; Seguir editando keeps it and Descartar cambios leaves", async (_card, id, value) => {
+  const { router } = await mount(5);
+  await expect.poll(() => button("Guardar")).toBeTruthy();
+  await type(id, value);
+  await leave(router);
+  await expect.poll(() => document.body.textContent).toContain("¿Descartar los cambios?");
+  expect(container.textContent).not.toContain("OTHER_PAGE");
+  await act(async () => { dialogButton("Seguir editando")?.click(); });
+  await expect.poll(() => document.body.textContent).not.toContain("¿Descartar los cambios?");
+  expect((container.querySelector(`[id='${id}']`) as HTMLInputElement).value).toBe(value);
+  await leave(router);
+  await act(async () => { dialogButton("Descartar cambios")?.click(); });
+  await expect.poll(() => container.textContent).toContain("OTHER_PAGE");
+});
+
+test("leaving with neither card typed asks nothing", async () => {
+  const { router } = await mount(5);
+  await expect.poll(() => button("Guardar")).toBeTruthy();
+  await leave(router);
+  await expect.poll(() => container.textContent).toContain("OTHER_PAGE");
+  expect(document.body.textContent).not.toContain("¿Descartar los cambios?");
 });

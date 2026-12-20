@@ -210,7 +210,6 @@ func (s *Store) PutManyLIDMappings(ctx context.Context, mappings []store.LIDMapp
 				return e
 			}
 		}
-		t.afterCommit = append(t.afterCommit, s.notifyMappings)
 		return nil
 	})
 }
@@ -271,22 +270,35 @@ func (x *lidIndex) check(lid, pn types.JID) error {
 }
 
 func (x *lidIndex) put(t *txn, lid, pn types.JID) error {
+	lid, pn = lid.ToNonAD(), pn.ToNonAD()
+	previous := x.byPN[pn.String()]
 	if e := x.check(lid, pn); e != nil {
 		return e
 	}
-	lid, pn = lid.ToNonAD(), pn.ToNonAD()
 	v := protocolstate.LIDMapping{Version: 1, LID: lid.String()}
 	if _, e := protocolstate.EncodeValue("lid-mapping", v); e != nil {
 		return e
 	}
-	return t.put("lid-mapping", v, pn.String())
+	if e := t.put("lid-mapping", v, pn.String()); e != nil {
+		return e
+	}
+	if previous != lid.String() {
+		t.addMapping(pn.String(), lid.String())
+	}
+	return nil
 }
 func (s *Store) PutLIDMapping(ctx context.Context, lid, pn types.JID) error {
 	return s.stage(ctx, func(t *txn) error {
+		previous, _, e := t.value("lid-mapping", pn.ToNonAD().String())
+		if e != nil {
+			return e
+		}
 		if e := putLID(t, lid, pn); e != nil {
 			return e
 		}
-		t.afterCommit = append(t.afterCommit, s.notifyMappings)
+		if previous == nil || previous.(*protocolstate.LIDMapping).LID != lid.ToNonAD().String() {
+			t.addMapping(pn.ToNonAD().String(), lid.ToNonAD().String())
+		}
 		return nil
 	})
 }

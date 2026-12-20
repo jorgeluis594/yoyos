@@ -112,7 +112,7 @@ test("a store with three weeks of publications, chats and sales sees the chart a
       await prisma.socialPublication.deleteMany(); await prisma.order.deleteMany();
       await prisma.chatMessage.deleteMany(); await prisma.chat.deleteMany(); await prisma.contact.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

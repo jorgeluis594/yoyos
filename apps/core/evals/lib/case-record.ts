@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { DecisionKind, EvalPass, MessageExpectation } from "@core/evals/cases/schema";
-import type { JudgeVerdict } from "@core/evals/lib/claude";
+import type { JudgeVerdict } from "@core/evals/lib/judge";
 import type { ModelCall } from "@core/evals/lib/model-meter";
 import type { FieldScores } from "@core/evals/lib/scorers";
 import { privateDirOf } from "@core/evals/cases/private";
@@ -16,6 +16,8 @@ export type StageFacts = Readonly<{
   /** Only where the case states fields: the resolution left some request between several products. The strict reading of the fields counts `fields && !fieldsBetween`. */
   fieldsBetween?: boolean;
   resolution: boolean | null;
+  /** Where the case names the expected product: it was among the candidates the resolution was offered (the mention search found it). Absent when no candidates were read. */
+  mentionCandidateFound?: boolean;
   decision: boolean | null;
   decisionExpected: DecisionKind;
   decisionActual: DecisionKind;

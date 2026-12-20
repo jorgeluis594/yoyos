@@ -185,11 +185,42 @@ describe("IT-AND-10 no compensating start", () => {
   });
 });
 
-describe("IT-AND-12 consumer and pending messages", () => {
-  test("restoration neither confirms pending messages nor attaches an Expo consumer", () => {
+describe("IT-AND-12 consumer and inbox", () => {
+  test("restoration neither drains the inbox nor attaches an Expo consumer", () => {
     const restore = body(module, "fun restoreFromService");
-    expect(restore).not.toMatch(/setConsumer|confirm|removeConsumer|emit/);
+    expect(restore).not.toMatch(/setConsumer|confirm|removeConsumer|emit|readInbox|deleteInbox/);
     expect(restore).toContain("No consumer is attached here");
+  });
+});
+
+describe("the module's own queues", () => {
+  const definition = module.slice(module.indexOf("override fun definition()"));
+  const functions = [...definition.matchAll(/AsyncFunction\("(\w+)"\)( Coroutine)?/g)];
+  test("every WhatsApp AsyncFunction is a Coroutine, so none uses Expo's shared AsyncFunctionQueue", () => {
+    expect(functions.map((match) => match[1])).toEqual(expect.arrayContaining(["initialize", "connect", "disconnect", "logout", "readInbox", "deleteInboxEntries", "completeMessages", "downloadImage", "deleteDownloadedImage", "probe"]));
+    expect(functions.filter((match) => match[2] === undefined).map((match) => match[1])).toEqual([]);
+  });
+  test("every WhatsApp AsyncFunction runs on the module's own dispatcher", () => {
+    for (const name of ["initialize", "connect", "disconnect", "logout", "probe"]) {
+      expect(body(definition, `AsyncFunction("${name}")`).slice(0, 200)).toContain("withContext(WhatsAppDispatchers.control)");
+    }
+    for (const name of ["readInbox", "deleteInboxEntries", "completeMessages"]) {
+      expect(body(definition, `AsyncFunction("${name}")`).slice(0, 200)).toContain("withContext(WhatsAppDispatchers.inbox)");
+    }
+    for (const name of ["downloadImage", "deleteDownloadedImage"]) expect(body(definition, `AsyncFunction("${name}")`)).toContain("ImageOperations.run");
+  });
+  test("the drain has its own queue and takes no runtime lock, so a logout waiting for the remote unlink cannot stall it", () => {
+    expect(module).toMatch(/val control: CoroutineDispatcher/);
+    expect(module).toMatch(/val inbox: CoroutineDispatcher/);
+    for (const name of ["readInbox", "deleteInboxEntries", "completeMessages"]) expect(body(definition, `AsyncFunction("${name}")`).slice(0, 900)).not.toContain("ConnectionRuntime.lock");
+  });
+  test("image calls read the image session without the runtime lock, so a logout cannot block Expo's shared queue", () => {
+    expect(module).toMatch(/@Volatile var images: ImageSession\?/);
+    for (const name of ["downloadImage", "deleteDownloadedImage"]) expect(body(definition, `AsyncFunction("${name}")`)).not.toContain("ConnectionRuntime.lock");
+  });
+  test("messageReceived and the consumer functions are gone; inboxChanged is the only message event", () => {
+    expect(module).toContain('Events("qr", "connectionChanged", "inboxChanged", "error")');
+    expect(module).not.toMatch(/confirmMessageStored|setMessageConsumer|removeMessageConsumer|messageReceived|PublicDeliveryEvents|openDelivery/);
   });
 });
 
@@ -198,7 +229,7 @@ describe("IT-INI-08 and IT-CFG-03 adoption and persisted options", () => {
     expect(body(module, "fun openConnection")).toContain("if (session != null) return null");
     const restore = body(module, "fun restoreFromService");
     expect(restore).toContain('snapshot.getJSONObject("options")');
-    expect(restore).toContain("maxRecoveryBufferBytes");
+    expect(body(module, "fun openConnection")).toContain('limits.getLong("maxRecoveryBufferBytes")');
     expect(restore).toContain("maxImageStorageBytes");
   });
   test("neither the native service nor Go reads .env or bundle variables", () => {
@@ -245,10 +276,9 @@ describe("review m2 and N1 ended request", () => {
     expect(policy).toMatch(/event == "error" && !INFORMATIONAL_ERRORS\.contains\(errorCode\) -> EventEffect\.CHECK_REQUEST/);
     expect(observe()).toContain("effect == ReceiveServicePolicy.EventEffect.NONE");
   });
-  // WA-12 s1: informational errors (IDENTITY_UNAVAILABLE after initialize() without connect()) arrive with
-  // requestActive=false and must not withdraw the durable intent.
+  // WA-12 s1: informational errors arrive with requestActive=false and must not withdraw the durable intent.
   test("s1: informational errors never settle the request; the module passes the error code", () => {
-    expect(policy).toContain('setOf("RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "IDENTITY_UNAVAILABLE")');
+    expect(policy).toContain('setOf("RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED")');
     expect(policy).not.toMatch(/event == "error" -> EventEffect/);
     expect(observe()).toContain('fields["code"] as? String');
   });
@@ -281,8 +311,8 @@ describe("M1 intent withdrawal is decided by requestActive, not by the error cod
   };
   // Mirrors eventEffect/endsRequest: an error is settled with requestActive unless its code is informational.
   const withdraws = (code: string, requestActive: boolean) => !informational().has(code) && !requestActive;
-  const codes = ["CONNECTION_FAILED", "CONSUMER_UNAVAILABLE", "NATIVE_CALL_FAILED", "INVALID_INPUT", "SESSION_STORAGE_FAILED", "SESSION_STATE_INVALID", "SESSION_EXPIRED", "RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "IDENTITY_UNAVAILABLE"];
-  const never = ["RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "IDENTITY_UNAVAILABLE"]; // Go never changes `requested` for these
+  const codes = ["CONNECTION_FAILED", "CONSUMER_UNAVAILABLE", "NATIVE_CALL_FAILED", "INVALID_INPUT", "SESSION_STORAGE_FAILED", "SESSION_STATE_INVALID", "SESSION_EXPIRED", "RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED"];
+  const never = ["RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED"]; // Go never changes `requested` for these
 
   test("the informational codes are exactly the ones Go publishes without touching the request", () => {
     expect([...informational()].sort()).toEqual([...never].sort());

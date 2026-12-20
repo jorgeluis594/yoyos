@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("mobile creation screen integrates with real order API, database and persisted recovery", async ({ page }) => {
   const email = `mobile-creation-${crypto.randomUUID()}@example.test`;
@@ -14,7 +15,7 @@ test("mobile creation screen integrates with real order API, database and persis
     companyId = await prepareVerifiedCompany(page, { email, name: "Mobile seller", companyName: "Journey company", country: "PE" });
     const tenantId = companyId;
     const variantId = await withTenantIsolation(tenantId, async () => {
-      const product = await productEditing.create({ name: "Journey product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 5 }] });
+      const product = await productEditing.create({ name: "Journey product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 5 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Product setup failed");
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
     });
@@ -61,16 +62,16 @@ test("mobile creation screen integrates with real order API, database and persis
       expect(rated).toHaveLength(6);
       expect(rated.map(order => String(order.deliveryCharge)).sort()).toEqual(["0", "10", "12", "12", "12", "8"]);
       expect(await prisma.payment.count()).toBe(4);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity).toBe(2n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity).toBe(2n);
     });
   } finally {
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
     if (agencyId) await deleteAgencies([agencyId]);
   }

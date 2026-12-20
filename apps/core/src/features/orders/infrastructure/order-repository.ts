@@ -14,7 +14,7 @@ import { customerDocumentTypes } from "@shared/customer-identity";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
-import { orderForReceiptOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseReceiptLock, type OrderForReceipt, type ReceiptLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
+import { orderForSaleDocumentOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseTaxSubmissionLock, type OrderForSaleDocument, type TaxSubmissionLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import { InvalidStoredPaymentError, paymentDataJson, paymentFromRow, paymentMethodColumns } from "@core/src/features/orders/infrastructure/payment-row";
 import type { NamedReport, NamedReportForMatch } from "@core/src/features/orders/domain/wallet-match";
@@ -94,11 +94,11 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     throw new InvalidStoredDeliveryError("Invalid stored order delivery");
   }
   if (row.deliveryStatus !== "pending" && row.deliveryStatus !== "shipped" && row.deliveryStatus !== "delivered") throw new InvalidStoredOrderError("Invalid stored delivery state");
-  const receiptLock = row.receiptLock === null ? null : parseReceiptLock(row.receiptLock);
-  if (receiptLock !== null && !receiptLock.success) {
-    log.error({ event: "order_receipt_lock_stored_data_invalid", orderId: row.id, operation,
-      stage: "load_order", errorCode: "INVALID_ORDER", reason: "invalid_receipt_lock" }, "Stored order receipt lock is invalid");
-    throw new InvalidStoredOrderError("Invalid stored order receipt lock");
+  const taxSubmissionLock = row.taxSubmissionLock === null ? null : parseTaxSubmissionLock(row.taxSubmissionLock);
+  if (taxSubmissionLock !== null && !taxSubmissionLock.success) {
+    log.error({ event: "order_tax_submission_lock_stored_data_invalid", orderId: row.id, operation,
+      stage: "load_order", errorCode: "INVALID_ORDER", reason: "invalid_tax_submission_lock" }, "Stored order tax submission lock is invalid");
+    throw new InvalidStoredOrderError("Invalid stored order tax submission lock");
   }
   const billing = row.billing === null ? null : orderBillingSchema.safeParse(row.billing);
   if (billing !== null && !billing.success) {
@@ -133,7 +133,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     deliveryCost: row.deliveryCost === null ? null : { amount: row.deliveryCost.toNumber(), currency: row.currency },
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
     extraFeeCharge: { amount: row.extraFeeCharge.toNumber(), currency: row.currency },
-    total: { amount: row.total.toNumber(), currency: row.currency }, receiptLock: receiptLock === null ? null : receiptLock.data,
+    total: { amount: row.total.toNumber(), currency: row.currency }, taxSubmissionLock: taxSubmissionLock === null ? null : taxSubmissionLock.data,
     billing: billing === null ? null : billing.data };
   const rebuilt = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId,
     customer: order.buyer?.contactId ? { kind: "contact", contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : { kind: "general_public" }, createdAt: order.createdAt, items: order.items });
@@ -292,61 +292,61 @@ export async function findOrderForUpdate(id: OrderId, companyId: CompanyId, oper
   }
 }
 
-type ReceiptReadFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
+type SaleDocumentReadFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 /**
  * What invoicing reads of an order. Inside a transaction it locks the row like `findOrderForUpdate`; without one (the preview) it reads without a lock.
  */
-export async function findOrderForReceipt(id: OrderId, companyId: CompanyId): Promise<Result<OrderForReceipt | null, ReceiptReadFailure>> {
-  const found = inActiveTransaction() ? await findOrderForUpdate(id, companyId, "find_order_for_receipt") : await findOrderAggregate(id, companyId, "find_order_for_receipt");
+export async function findOrderForSaleDocument(id: OrderId, companyId: CompanyId): Promise<Result<OrderForSaleDocument | null, SaleDocumentReadFailure>> {
+  const found = inActiveTransaction() ? await findOrderForUpdate(id, companyId, "find_order_for_sale_document") : await findOrderAggregate(id, companyId, "find_order_for_sale_document");
   if (!found.success) return err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : "PERSISTENCE_UNAVAILABLE", message: found.error.message });
   if (!found.data) return ok(null);
-  const forReceipt = orderForReceiptOf(found.data);
-  return forReceipt.success ? ok(forReceipt.data) : err({ code: "INVALID_STORED_DATA", message: "Invalid stored order" });
+  const forSaleDocument = orderForSaleDocumentOf(found.data);
+  return forSaleDocument.success ? ok(forSaleDocument.data) : err({ code: "INVALID_STORED_DATA", message: "Invalid stored order" });
 }
 
 /**
- * Locks the order row only (no items, payments or buyer) and answers its `receiptLock`. With `skipLocked`, a row another transaction holds answers `"skipped"`
+ * Locks the order row only (no items, payments or buyer) and answers its `taxSubmissionLock`. With `skipLocked`, a row another transaction holds answers `"skipped"`
  * instead of waiting. An order that does not exist answers null.
  */
-export async function lockOrderReceiptLock(id: OrderId, companyId: CompanyId, options: Readonly<{ skipLocked: boolean }>):
-  Promise<Result<ReceiptLock | null | "skipped", ReceiptReadFailure>> {
+export async function lockOrderTaxSubmissionLock(id: OrderId, companyId: CompanyId, options: Readonly<{ skipLocked: boolean }>):
+  Promise<Result<TaxSubmissionLock | null | "skipped", SaleDocumentReadFailure>> {
   requireActiveTransaction(companyId);
   try {
     const rows = options.skipLocked
-      ? await prisma.$queryRaw<Array<{ receiptLock: unknown }>>`SELECT id, "receiptLock" FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE SKIP LOCKED`
-      : await prisma.$queryRaw<Array<{ receiptLock: unknown }>>`SELECT id, "receiptLock" FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
+      ? await prisma.$queryRaw<Array<{ taxSubmissionLock: unknown }>>`SELECT id, "taxSubmissionLock" FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE SKIP LOCKED`
+      : await prisma.$queryRaw<Array<{ taxSubmissionLock: unknown }>>`SELECT id, "taxSubmissionLock" FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`;
     if (!rows[0]) {
       if (!options.skipLocked) return ok(null);
       const exists = await prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Order" WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid`;
       return ok(exists.length > 0 ? "skipped" : null);
     }
-    if (rows[0].receiptLock === null) return ok(null);
-    const lock = parseReceiptLock(rows[0].receiptLock);
+    if (rows[0].taxSubmissionLock === null) return ok(null);
+    const lock = parseTaxSubmissionLock(rows[0].taxSubmissionLock);
     if (!lock.success) {
-      log.error({ event: "invalid_stored_receipt_lock", orderId: id, errorCode: "INVALID_STORED_DATA" }, "Invalid stored order receipt lock");
-      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored order receipt lock" });
+      log.error({ event: "invalid_stored_tax_submission_lock", orderId: id, errorCode: "INVALID_STORED_DATA" }, "Invalid stored order tax submission lock");
+      return err({ code: "INVALID_STORED_DATA", message: "Invalid stored order tax submission lock" });
     }
     return ok(lock.data);
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
-    log.error({ event: "unable_to_lock_order_receipt_lock", orderId: id, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_lock_order_receipt_lock");
+    log.error({ event: "unable_to_lock_order_tax_submission_lock", orderId: id, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_lock_order_tax_submission_lock");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to lock order" });
   }
 }
 
-/** Writes only `Order.receiptLock`. Invoicing owns when; it needs the order's company transaction. */
-export async function setReceiptLock(id: OrderId, companyId: CompanyId, lock: ReceiptLock | null): Promise<Result<null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
+/** Writes only `Order.taxSubmissionLock`. Invoicing owns when; it needs the order's company transaction. */
+export async function setTaxSubmissionLock(id: OrderId, companyId: CompanyId, lock: TaxSubmissionLock | null): Promise<Result<null, Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   requireActiveTransaction(companyId);
   try {
-    const value = lock === null ? Prisma.DbNull : { receiptId: lock.receiptId, status: lock.status };
-    const updated = await prisma.order.updateMany({ where: { id, companyId }, data: { receiptLock: value } });
-    if (updated.count !== 1) throw new Error("Locked order was not available for its receipt lock");
+    const value = lock === null ? Prisma.DbNull : { saleDocumentId: lock.saleDocumentId, status: lock.status };
+    const updated = await prisma.order.updateMany({ where: { id, companyId }, data: { taxSubmissionLock: value } });
+    if (updated.count !== 1) throw new Error("Locked order was not available for its tax submission lock");
     return ok<null>(null);
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;
-    log.error({ event: "unable_to_set_receipt_lock", orderId: id, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_set_receipt_lock");
-    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to save the order receipt lock" });
+    log.error({ event: "unable_to_set_tax_submission_lock", orderId: id, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_set_tax_submission_lock");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to save the order tax submission lock" });
   }
 }
 
@@ -1110,11 +1110,13 @@ const undeductedDueAndFit = Prisma.sql`NOT o."stockDeducted" AND NOT o.cancelled
     OR EXISTS (SELECT 1 FROM "Payment" p WHERE p."companyId" = o."companyId" AND p."orderId" = o.id
        AND p.status = 'confirmed' AND p."deductStockIfPartial")
   )
-  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN "ProductStock" s ON s."variantId" = i."variantId"
+  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN ("WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId" AND w."isMain")
+         ON s."variantId" = i."variantId" AND s."companyId" = i."companyId"
        WHERE i."companyId" = o."companyId" AND i."orderId" = o.id AND coalesce(s.quantity, 0) < i.quantity)`;
 const pendingDueAndFit = Prisma.sql`o."stockDeducted" AND NOT o.cancelled AND o."deliveryStatus" = 'pending'
   AND EXISTS (SELECT 1 FROM "OrderItem" u WHERE u."companyId" = o."companyId" AND u."orderId" = o.id AND u."stockDeductedQuantity" < u.quantity)
-  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN "ProductStock" s ON s."variantId" = i."variantId"
+  AND NOT EXISTS (SELECT 1 FROM "OrderItem" i LEFT JOIN ("WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId" AND w."isMain")
+         ON s."variantId" = i."variantId" AND s."companyId" = i."companyId"
        WHERE i."companyId" = o."companyId" AND i."orderId" = o.id AND i."stockDeductedQuantity" < i.quantity
          AND coalesce(s.quantity, 0) < i.quantity - i."stockDeductedQuantity")`;
 /** Oldest first; the branches are unioned instead of OR-ed so the first keeps its partial index. `filter` is a condition on `o`. */

@@ -5,7 +5,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { getCompanyId, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type {
-  AnyEventSubscription, BlockedKeysReader, EventBusError, EventBusProvider, EventMetadata, EventName, EventPayload,
+  AnyEventSubscription, BlockedKeysReader, QueueRetirer, EventBusError, EventBusProvider, EventMetadata, EventName, EventPayload,
   EventSubscription, HandlerPolicy, JobScheduler, RetryPolicy, Unsubscribe,
 } from "@core/src/shared/events/application/contracts";
 
@@ -366,5 +366,21 @@ export function createPgBossProvider<Events extends object>(options: Options<Eve
       }
     },
   };
-  return { ...provider, ...scheduler, ...blockedKeys, start, stop };
+  const retirer: QueueRetirer = {
+    /** Worker startup, for the names a deploy removed: unschedule first (a missing schedule is a no-op), then delete the queue with its jobs (a missing queue is a no-op). */
+    async retireQueue(name) {
+      if (!started) return err({ code: "EVENT_BUS_UNAVAILABLE", message: "Event bus is not ready" });
+      if (!handlerIdPattern.test(name) || subscriptions.has(name) || consumers.has(name)) return err({ code: "INVALID_SUBSCRIPTION", message: "Queue is in use" });
+      try {
+        const existed = await boss.getQueue(name) !== null;
+        await boss.unschedule(name);
+        await boss.deleteQueue(name);
+        return ok(existed);
+      } catch (cause) {
+        console.error("Queue retirement failed", cause);
+        return err({ code: "EVENT_BUS_UNAVAILABLE", message: "Could not retire queue" });
+      }
+    },
+  };
+  return { ...provider, ...scheduler, ...blockedKeys, ...retirer, start, stop };
 }

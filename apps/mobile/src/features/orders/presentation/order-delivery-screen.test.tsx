@@ -29,7 +29,7 @@ jest.mock("@expo/ui", () => {
   Picker.Item = function PickerItem() { return null; };
   return { Host: View, Picker };
 });
-const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, receiptLock: null, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
+const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
   number: 1001, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, deliveredAt: "2026-09-29T12:00:00.000Z", createdAt: "2026-09-29T11:00:00.000Z", completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
   status: "completed", paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
   balanceDue: { amount: 0, currency: "PEN" }, overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false,
@@ -406,10 +406,10 @@ test("a single rate for the district is selected", async () => {
   expect(save).toHaveBeenCalledWith(mockId, expect.objectContaining({ expectedPrice: firstRate.price, delivery: expect.objectContaining({ rateId: firstRate.id }) }));
 });
 
-describe("an order with a live receipt", () => {
-  const withReceipt: OrderAggregateResponse = { ...pending, receiptLock: { status: "issued" } };
-  test("keeps the whole delivery editable and quotes it again: a receipt does not freeze the order", async () => {
-    load.mockResolvedValue(ok(withReceipt)); getSettings.mockResolvedValue(ok(allMethods));
+describe("an order with a live sale document", () => {
+  const withSaleDocument: OrderAggregateResponse = { ...pending, taxSubmissionLock: { status: "issued" } };
+  test("keeps the whole delivery editable and quotes it again: a sale document does not freeze the order", async () => {
+    load.mockResolvedValue(ok(withSaleDocument)); getSettings.mockResolvedValue(ok(allMethods));
     quote.mockResolvedValue(ok({ ...quotation, rates: [firstRate] }));
     const screen = render(<OrderDeliveryScreen />);
     await screen.findByText("Current address");
@@ -421,8 +421,8 @@ describe("an order with a live receipt", () => {
     expect(quote).toHaveBeenCalled();
   });
   test("an order issued without a delivery gets one and saves it with the new quote", async () => {
-    load.mockResolvedValue(ok({ ...withReceipt, delivery: null, deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" } }));
-    getSettings.mockResolvedValue(ok(allMethods)); save.mockResolvedValue(ok(withReceipt));
+    load.mockResolvedValue(ok({ ...withSaleDocument, delivery: null, deliveryCost: { amount: 0, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" } }));
+    getSettings.mockResolvedValue(ok(allMethods)); save.mockResolvedValue(ok(withSaleDocument));
     quote.mockResolvedValue(ok({ ...quotation, rates: [firstRate] }));
     const screen = render(<OrderDeliveryScreen />);
     await screen.findByText("Asignar entrega");

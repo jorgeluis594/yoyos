@@ -2,12 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm, useWatch, type FieldErrors } from "react-hook-form";
 import { useTranslation } from "react-i18next";
-import { useBlocker, useFetcher, useLocation } from "react-router";
+import { useFetcher, useLocation } from "react-router";
 import type { PeruDistrictCode } from "@shared/peru-geography";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@core/app/components/ui/card";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { PeruDistrictSelect } from "@core/app/components/peru-district-select";
@@ -67,7 +66,8 @@ function errorCount(errors: FieldErrors<FiscalProfileFormValues>): number {
   return find(errors);
 }
 
-export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: Profile }>) {
+/** `onUnsavedChange` tells the page whether the card holds typed data that is not saved: the page asks before leaving. */
+export function InvoicingSettingsForm({ profile: loaded, onUnsavedChange }: Readonly<{ profile: Profile; onUnsavedChange?: (unsaved: boolean) => void }>) {
   const { t } = useTranslation();
   const fetcher = useFetcher<SaveAnswer>();
   // The re-read of a save without answer asks this route alone: reloading every loader would fail too, offline, and take the whole page down.
@@ -99,7 +99,8 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
   const setupError = answer !== undefined && "error" in answer && answer.error === "setup_incomplete" ? answer.error : null;
   const verifying = inDoubt && !settled;
   const busy = fetcher.state !== "idle" || verifying;
-  const blocker = useBlocker(isDirty && !busy);
+  const unsaved = isDirty && !busy;
+  useEffect(() => { onUnsavedChange?.(unsaved); return () => onUnsavedChange?.(false); }, [unsaved, onUnsavedChange]);
 
   // Each answer is acted on once, whatever re-renders follow it.
   const handled = useRef<unknown>(undefined);
@@ -183,14 +184,5 @@ export function InvoicingSettingsForm({ profile: loaded }: Readonly<{ profile: P
     {failed && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.saveFailed")}</AlertDescription></Alert>}
     {setupError && <Alert variant="destructive" role="alert"><AlertDescription>{t("invoicingSettings.setupIncomplete")}</AlertDescription></Alert>}
     <Button type="submit" disabled={busy} className="self-start">{fetcher.state === "submitting" ? t("invoicingSettings.saving") : t("invoicingSettings.save")}</Button>
-    <Dialog open={blocker.state === "blocked"} onOpenChange={(open) => { if (!open && blocker.state === "blocked") blocker.reset(); }}>
-      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
-        <DialogHeader><DialogTitle>{t("invoicingSettings.leaveTitle")}</DialogTitle></DialogHeader>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => blocker.state === "blocked" && blocker.proceed()}>{t("invoicingSettings.leaveConfirm")}</Button>
-          <Button onClick={() => blocker.state === "blocked" && blocker.reset()}>{t("invoicingSettings.leaveStay")}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </form>;
 }

@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { toProductDetailResponse } from "@core/src/features/products/presentation/product-presenter";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
@@ -12,12 +12,13 @@ const companyB = randomUUID();
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });

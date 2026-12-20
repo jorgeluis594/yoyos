@@ -1,0 +1,15 @@
+{
+  "polo-basico": { "category": "aa-1-13-6", "values": ["v1", "v3"] },
+  "polo-premium": { "category": "aa-1-13-6", "values": ["v1", "v3"] },
+  "polo-oversize": { "category": "aa-1-13-6", "values": ["v9"] },
+  "polo-rayas": { "category": "aa-1-13-6", "values": ["v2"] },
+  "polo-basico-nino": { "category": "aa-1-13-6", "values": ["v1"] },
+  "gorra-trucker": { "category": "aa-2-17-1", "values": ["v1", "v13"] },
+  "gorra-snapback": { "category": "aa-2-17-10", "values": ["v2"] },
+  "polera-capucha": { "category": "aa-1-13-13", "values": ["v8", "v1"] },
+  "polera-cuello-redondo": { "category": "aa-1-13-14", "values": ["v6"] },
+  "chompa-tejida": { "category": "aa-1-13-12", "values": [] },
+  "medias-pack": { "category": "aa-1-18-10", "values": [] },
+  "correa-cuero": { "category": "aa-2-6", "values": ["v7", "v1"] },
+  "modelo-015": { "category": "aa-1-4", "values": ["v13"] }
+}

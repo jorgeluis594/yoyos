@@ -9,7 +9,7 @@ import type { EventSubscriber } from "@core/src/shared/events/application/contra
 
 type Events = { "order.completed": { orderId: string } };
 const handler = defineEventHandler<Events, "order.completed">("order.completed", async () => ok(undefined), {
-  id: "receipt", parsePayload: input => ok(input as { companyId: string; orderId: string }),
+  id: "submission", parsePayload: input => ok(input as { companyId: string; orderId: string }),
 });
 
 describe("handler bootstrap", () => {
@@ -61,6 +61,14 @@ it("registers index-product-photos for product_photos_added with concurrency 1 a
   const registered = eventHandlers.filter(handler => handler.name === "product_photos_added");
   expect(registered.map(handler => handler.id)).toEqual(["index-product-photos"]);
   expect(registered[0].policy).toMatchObject({ concurrency: 1, retries: 8 });
+  expect(registered[0].parsePayload({ companyId: "x", productId: "y" })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
+});
+
+it("registers tag-product for product_appearance_changed without ordering, 2 at a time, retrying 5 times from 30 s up to 600 s", () => {
+  const registered = eventHandlers.filter(handler => handler.name === "product_appearance_changed");
+  expect(registered.map(handler => handler.id)).toEqual(["tag-product"]);
+  expect(registered[0].policy).toMatchObject({ concurrency: 2, retries: 5, retryDelaySeconds: 30, exponentialBackoff: true, retryDelayMaxSeconds: 600, expireInSeconds: 180 });
+  expect(registered[0].policy.orderingKey).toBeUndefined();
   expect(registered[0].parsePayload({ companyId: "x", productId: "y" })).toMatchObject({ success: false, error: { code: "INVALID_EVENT" } });
 });
 

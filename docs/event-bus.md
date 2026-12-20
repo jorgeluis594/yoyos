@@ -152,9 +152,10 @@ stock events of orders: `payment_confirmed`, `order_delivery_changed`,
 `order_edited`, `order_stock_deduction_overdue` and `product_stock_increased`, so a payment
 answers with the stock already deducted and a restock deducts the orders it
 covers in the same step ([Orders · Stock deduction](orders.md#stock-deduction)).
-`order_edited` carries `{ companyId, orderId, returns }`; for an order whose stock is already deducted its
+`order_edited` carries `{ companyId, orderId, userId, returns }`; for an order whose stock is already deducted its
 handler settles the difference of the edited lines (returning stock publishes
 `product_stock_increased`) ([Orders · Stock after an edit](orders.md#stock-after-an-edit)).
+`order_cancelled` (pg-boss) carries `{ orderId, companyId, userId }`, the user shown on the cancellation movement. A seller's stock adjustment that adds units also publishes `product_stock_increased` in its own transaction.
 
 How it works:
 
@@ -201,6 +202,15 @@ infrastructure reachable only from backend processes; it does not justify
   handler only in the worker is not enough.
 - Handler IDs are stable queue names, unique in the registry, matching
   `^[a-z][a-z0-9-]*$`.
+- `create-main-warehouse` (event `company_created` with `{ companyId }`, declared by
+  `companies`, handler in `products`, default policy) gives every new company its
+  main warehouse. `company_created` is published after the company transaction
+  commits, only when the company was created (not on the `200` already-linked
+  answer), under that company's tenant context. Its insert conflicts on the
+  partial unique index `Warehouse_companyId_main_key`, so a repeated job creates
+  nothing. A failed job stays in `pgboss.job` and is reprocessed with
+  `boss.retry('create-main-warehouse', jobId)`. A failed publication never fails
+  the company creation; see [Products](products.md#stock-lives-in-the-main-warehouse).
 - Express only publishes; the worker (`apps/core/src/worker.ts`) consumes and may
   publish follow-up events. Both verify the `pgboss` schema at startup and never
   migrate it; a connection, schema or registry error keeps the process from

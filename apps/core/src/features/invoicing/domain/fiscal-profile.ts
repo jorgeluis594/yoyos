@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { DistrictCode, EstablishmentCode, ReceiptKind, ReceiptNumber, Series, TaxId } from "@core/src/features/invoicing/domain/receipt";
+import type { DistrictCode, EstablishmentCode, TaxDocumentKind, DocumentNumber, Series, TaxId } from "@core/src/features/invoicing/domain/sale-document";
 
 /** The company token the provider answers when the business is created: it exists in the clear only inside the provider adapter, which seals it right away. No read model, domain state or log carries it. */
 export type ProviderToken = string & { readonly __brand: "ProviderToken" };
@@ -17,20 +17,20 @@ export type NotAboveLastUsed = Readonly<{ rule: "not_above_last_used"; lastUsed:
 /** The issuer and series of a fiscal profile once a country's rules accepted them. */
 export type ValidFiscalProfile = Readonly<{
   issuer: Readonly<{ taxId: TaxId; legalName: string; tradeName: string | null; address: string; districtCode: DistrictCode; establishmentCode: EstablishmentCode }>;
-  series: Readonly<Record<ReceiptKind, Readonly<{ series: Series; nextNumber: ReceiptNumber }>>>;
+  series: Readonly<Record<TaxDocumentKind, Readonly<{ series: Series; nextNumber: DocumentNumber }>>>;
 }>;
-/** `connected`: the business is set up at the receipt provider (company, establishment and both series). A profile can be saved before that. */
+/** `connected`: the business is set up at the submission provider (company, establishment and both series). A profile can be saved before that. */
 export type FiscalProfileView = ValidFiscalProfile & Readonly<{ connected: boolean }>;
 
 /** What the seller typed: the texts, not yet checked by any country's rules. */
 export type FiscalProfileInput = Readonly<{
   issuer: Readonly<Record<"taxId" | "legalName" | "address" | "districtCode" | "establishmentCode", string> & { tradeName: string | null }>;
-  series: Readonly<Record<ReceiptKind, Readonly<{ series: string; nextNumber: string }>>>;
+  series: Readonly<Record<TaxDocumentKind, Readonly<{ series: string; nextNumber: string }>>>;
 }>;
 
 /** A series keeps numbering after the last attempt made with it; one never used accepts any number. */
-export function checkNextNumber(next: number, lastUsed: number | null): Result<ReceiptNumber, NotAboveLastUsed> {
+export function checkNextNumber(next: number, lastUsed: number | null): Result<DocumentNumber, NotAboveLastUsed> {
   return lastUsed !== null && next <= lastUsed
     ? err({ rule: "not_above_last_used", lastUsed, message: "The next number is not above the last one used" })
-    : ok(next as ReceiptNumber);
+    : ok(next as DocumentNumber);
 }

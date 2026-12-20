@@ -95,14 +95,15 @@ func (s leakyStorage) fail() (string, error) {
 	case "panic":
 		panic(secret)
 	case "rejection":
-		return `{"contractVersion":1,"success":false,"error":{"code":"STORAGE_FAILED","message":"` + secret + `"}}`, nil
+		return `{"contractVersion":2,"success":false,"error":{"code":"STORAGE_FAILED","message":"` + secret + `"}}`, nil
 	default:
 		return secret, nil // not even JSON
 	}
 }
-func (s leakyStorage) ReadState(string) (string, error)         { return s.fail() }
-func (s leakyStorage) ApplyChanges(string) (string, error)      { return s.fail() }
-func (s leakyStorage) BeginFreshSession(string) (string, error) { return s.fail() }
+func (s leakyStorage) ReadState(string) (string, error)           { return s.fail() }
+func (s leakyStorage) ApplyChanges(string) (string, error)        { return s.fail() }
+func (s leakyStorage) ReadHistoryCaptures(string) (string, error) { return s.fail() }
+func (s leakyStorage) BeginFreshSession(string) (string, error)   { return s.fail() }
 
 func TestITSEG01NativeStorageFailuresNeverReachTheOpenResult(t *testing.T) {
 	public := publicCodes(t)
@@ -171,43 +172,6 @@ func TestITSEG01APanickingConnectionCallbackIsContainedAndSanitized(t *testing.T
 	}
 }
 
-func TestITSEG01DeliveryCallbackFailuresCarryOnlyCodes(t *testing.T) {
-	for _, mode := range []string{"panic", "error"} {
-		storage := &pendingStorage{}
-		storage.add(1)
-		session, sink := openDelivery(t, storage)
-		recording := &recordingSink{}
-		opened := OpenConnectionWithDelivery(connectionStorage{}, recording, session, "g", "", 10<<20, 10<<20)
-		if opened.Code != "" {
-			t.Fatal(opened.Code)
-		}
-		sink.mu.Lock()
-		if mode == "panic" {
-			sink.panics = true // the existing sink panics with a fixed text; the canary is set on the error path below
-		} else {
-			sink.fail = errors.New(secret)
-		}
-		sink.mu.Unlock()
-		session.SetConsumer("a")
-		session.Start()
-		deadline := time.After(2 * time.Second)
-		for !strings.Contains(recording.seen(), "NATIVE_CALL_FAILED") {
-			select {
-			case <-deadline:
-				t.Fatalf("%s: no sanitized error; saw %q", mode, recording.seen())
-			case <-time.After(5 * time.Millisecond):
-			}
-		}
-		if strings.Contains(recording.seen(), secret) {
-			t.Fatalf("%s: callback failure text reached an event: %s", mode, recording.seen())
-		}
-		if storage.count() != 1 {
-			t.Fatalf("%s: a failed callback must keep the pending entry", mode)
-		}
-		opened.Session.Close()
-	}
-}
-
 func TestITSEG01ImageFailuresCarryOnlyCodes(t *testing.T) {
 	public := publicCodes(t)
 	opened := OpenImages(t.TempDir(), 1<<20)
@@ -234,7 +198,7 @@ func TestITSEG01ImageFailuresCarryOnlyCodes(t *testing.T) {
 // Calls on missing or closed sessions are what a destroyed runtime does: they must answer with a code, never panic.
 func TestITSEG01UnusableBindingsAnswerWithPublicCodesAndNeverPanic(t *testing.T) {
 	public := publicCodes(t)
-	targets := []any{(*ConnectionSession)(nil), (*DeliverySession)(nil), (*ImageSession)(nil), (*ImageOperation)(nil), (*ProtocolSession)(nil)}
+	targets := []any{(*ConnectionSession)(nil), (*ImageSession)(nil), (*ImageOperation)(nil), (*ProtocolSession)(nil)}
 	called := 0
 	for _, target := range targets {
 		value := reflect.ValueOf(target)
@@ -259,7 +223,7 @@ func TestITSEG01UnusableBindingsAnswerWithPublicCodesAndNeverPanic(t *testing.T)
 			}()
 		}
 	}
-	if called < 20 {
+	if called < 15 {
 		t.Fatalf("only %d exported methods were exercised", called)
 	}
 }

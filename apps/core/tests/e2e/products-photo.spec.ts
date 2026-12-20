@@ -1,3 +1,4 @@
+import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { browserExpect, expect, prepareVerifiedCompany, publishCatalog, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
@@ -79,16 +80,18 @@ test("a seller creates a product with three photos and the catalog grid and the 
     await buyer.close();
     if (companyId) {
       const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
+      // The seller's stock movements keep the user: they go first.
+      if (user?.companyId) await resetCompanyStock(user.companyId);
       await systemPrisma.user.deleteMany({ where: { email } });
       if (user?.companyId) {
         await withTenantIsolation(user.companyId, async () => {
           await prisma.productPhoto.deleteMany({ where: { companyId: user.companyId! } });
-          await prisma.productStock.deleteMany({ where: { companyId: user.companyId! } });
+          await prisma.warehouseStock.deleteMany({ where: { companyId: user.companyId! } });
           await prisma.productVariant.deleteMany({ where: { companyId: user.companyId! } });
           await prisma.productOption.deleteMany({ where: { companyId: user.companyId! } });
           await prisma.product.deleteMany({ where: { companyId: user.companyId! } });
           await prisma.image.deleteMany({ where: { companyId: user.companyId! } });
-          await prisma.company.delete({ where: { id: user.companyId! } });
+          await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
         });
       }
     }

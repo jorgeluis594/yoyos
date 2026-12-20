@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { findProductNoticeNames } from "@core/src/features/products/infrastructure/product-notice-names";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
@@ -9,7 +9,7 @@ async function withProduct(variants: readonly Record<string, string>[], check: (
   const companyId = randomUUID();
   const productId = randomUUID();
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Names", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Names", country: "PE" } });
     await seedProduct({ id: productId, name: "Polo básico", qrCode: productId, variants: variants.map((attributes) => ({ attributes, salePrice: 10 })) });
   });
   try {
@@ -17,6 +17,7 @@ async function withProduct(variants: readonly Record<string, string>[], check: (
   } finally {
     await withTenantIsolation(companyId, async () => {
       await deleteSeededProducts();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   }

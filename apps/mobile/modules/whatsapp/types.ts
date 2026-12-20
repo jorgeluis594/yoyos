@@ -20,10 +20,18 @@ export type ReceivedMessage = {
   image?: { mimeType?: string; size?: number; reference: ImageReference };
 };
 export type DownloadedImage = { uri: string; mimeType: string; size: number };
+/** Content whose chat LID is not known yet: `ReceivedMessage` needs `id` and `chatId`, which do not exist until then. */
+export type UnresolvedMessage = { accountId: string; phoneId: string; whatsappMessageId: string; draft: string };
+export type IdentityMappingPair = { phoneId: string; lid: string };
+export type InboxEntry =
+  | { sequence: number; kind: "message"; message: ReceivedMessage }
+  | { sequence: number; kind: "unresolvedMessage"; message: UnresolvedMessage }
+  | { sequence: number; kind: "identityMappings"; accountId: string; mappings: readonly IdentityMappingPair[] }
+  | { sequence: number; kind: "unreadable" };
 export type WhatsAppEvents = {
   qr: { value: string; expiresAt: number };
   connectionChanged: { state: ConnectionState };
-  messageReceived: { deliveryId: string; message: ReceivedMessage };
+  inboxChanged: Record<string, never>;
   error: WhatsAppError;
 };
 export interface WhatsAppClient {
@@ -31,7 +39,11 @@ export interface WhatsAppClient {
   connect(): Promise<Result<void, WhatsAppError>>;
   disconnect(): Promise<Result<void, WhatsAppError>>;
   logout(): Promise<Result<void, WhatsAppError>>;
-  confirmMessageStored(deliveryId: string): Promise<Result<void, WhatsAppError>>;
+  /** Oldest entries first. `limit` and array sizes outside 1..100 are `INVALID_INPUT` without a native call. */
+  readInbox(limit: number): Promise<Result<readonly InboxEntry[], WhatsAppError>>;
+  deleteInboxEntries(sequences: readonly number[]): Promise<Result<void, WhatsAppError>>;
+  /** One message per item in order, or null when Go rejects the draft. */
+  completeMessages(items: readonly { draft: string; chatId: string }[]): Promise<Result<readonly (ReceivedMessage | null)[], WhatsAppError>>;
   downloadImage(reference: ImageReference): Promise<Result<DownloadedImage, WhatsAppError>>;
   deleteDownloadedImage(messageId: string): Promise<Result<void, WhatsAppError>>;
   addListener<E extends keyof WhatsAppEvents>(event: E, listener: (payload: WhatsAppEvents[E]) => void): { remove(): void };

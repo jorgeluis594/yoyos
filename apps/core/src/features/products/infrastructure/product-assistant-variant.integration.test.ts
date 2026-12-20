@@ -5,12 +5,13 @@ import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@c
 import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
 
 const companyId = randomUUID();
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await createTestCompanyWithSeller({ data: { id: companyId, name: companyId, country: "PE" } }); });
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -18,6 +19,8 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await withTenantIsolation(companyId, async () => {
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
+    await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.$disconnect();
@@ -34,17 +37,17 @@ test("edits a variant's price, SKU, stock and status in one transaction", async 
     const productId = seeded.productId as ProductId;
     const result = await withinTransaction(() => productAssistantVariant.edit({
       ref: { productId, combination: "negro / m" }, changes: { priceCents: 2590, sku: null, stock: 5, purchasePriceCents: 1000, active: false },
-    }));
+    }, testSeller()));
     expect(result.success).toBe(true);
     if (!result.success) return;
     expect(result.data.before).toMatchObject({ sku: "ED-MN", status: "active", salePrice: { amount: 20 }, stock: { quantity: 2 } });
     expect(result.data.after).toMatchObject({ status: "inactive", salePrice: { amount: 25.9 }, purchasePrice: { amount: 10 }, stock: { quantity: 5 } });
     expect(result.data.after.sku).toBeUndefined();
-    const stored = await prisma.productVariant.findUnique({ where: { id: seeded.variantIds[0] }, include: { stock: true } });
-    expect(stored).toMatchObject({ sku: null, status: "inactive", stock: { quantity: 5n } });
+    const stored = await prisma.productVariant.findUnique({ where: { id: seeded.variantIds[0] }, include: { stocks: true } });
+    expect(stored).toMatchObject({ sku: null, status: "inactive", stocks: [{ quantity: 5n }] });
     expect(Number(stored?.salePrice)).toBe(25.9);
 
-    const bySku = await withinTransaction(() => productAssistantVariant.edit({ ref: { sku: " ed-ma " }, changes: { stock: 9 } }));
+    const bySku = await withinTransaction(() => productAssistantVariant.edit({ ref: { sku: " ed-ma " }, changes: { stock: 9 } }, testSeller()));
     expect(bySku).toMatchObject({ success: true, data: { before: { id: seeded.variantIds[1], stock: { quantity: 1 } }, after: { stock: { quantity: 9 } } } });
   });
 });
@@ -53,12 +56,12 @@ test("rolls back every write of the call when a later action fails", async () =>
   await withTenantIsolation(companyId, async () => {
     const seeded = await polo("RB");
     const outcome = await withinTransaction(async () => {
-      const edited = await productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Azul" }, changes: { stock: 7, active: false } });
+      const edited = await productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Azul" }, changes: { stock: 7, active: false } }, testSeller());
       expect(edited.success).toBe(true);
       return err({ code: "AUDIT_FAILED", message: "audit failed" });
     });
     expect(outcome.success).toBe(false);
-    expect(await prisma.productStock.findUnique({ where: { variantId: seeded.variantIds[1] } })).toMatchObject({ quantity: 1n });
+    expect(await prisma.warehouseStock.findFirst({ where: { variantId: seeded.variantIds[1] } })).toMatchObject({ quantity: 1n });
     expect(await prisma.productVariant.findUnique({ where: { id: seeded.variantIds[1] } })).toMatchObject({ status: "active" });
   });
 });
@@ -80,13 +83,13 @@ async function countStatements(run: () => Promise<unknown>): Promise<string[]> {
 }
 
 // Ceiling of the design: 40. The measured number is pinned so later changes cannot grow it silently.
-const measured = 38;
+const measured = 40; // 38, plus the main warehouse lookup of the stock write, plus the count edit split into lock-and-read, update and insert
 
 test("a variant edit with price, stock and status runs at most 40 statements under the product lock", async () => {
   await withTenantIsolation(companyId, async () => {
     const seeded = await polo("ST");
     const statements = await countStatements(async () => {
-      const result = await withinTransaction(() => productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Negro" }, changes: { priceCents: 3000, stock: 8, active: false } }));
+      const result = await withinTransaction(() => productAssistantVariant.edit({ ref: { productId: seeded.productId as ProductId, combination: "M / Negro" }, changes: { priceCents: 3000, stock: 8, active: false } }, testSeller()));
       expect(result.success).toBe(true);
     });
     expect(statements.length).toBeLessThanOrEqual(40);

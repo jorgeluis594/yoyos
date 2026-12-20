@@ -6,7 +6,7 @@ import { ok } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ProductId } from "@core/src/features/products/domain/product";
-import { deleteSeededProducts, seedProduct, type SeedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, type SeedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { assistantReadBudget, assistantSnapshot, type AssistantSnapshot } from "@core/src/features/products/infrastructure/assistant-read";
 import { findSkuOwner, readVocabulary, searchPage } from "@core/src/features/products/infrastructure/product-search-repository";
 import { readAssistantCategories, readAssistantCategoryCounts, readAssistantProductCategories } from "@core/src/features/products/infrastructure/assistant-categories";
@@ -31,7 +31,7 @@ const find = (companyId: string, reference: Parameters<typeof findForAssistant>[
 async function newStore() {
   const id = randomUUID();
   extraStores.push(id);
-  await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
   return id;
 }
 
@@ -52,7 +52,7 @@ let casacaId: string;
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [store, otherStore]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [store, otherStore]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
   poloId = (await seed(store, { name: "Polo básico", createdAt: new Date("2026-10-01"), variants: [
     variant("M", "Azul", 39.9, 2, "POL-M-AZ"), variant("L", "Rojo", 45, 10, "POL-L-RJ")] })).productId;
   casacaId = (await seed(store, { name: "Casaca", createdAt: new Date("2026-10-02"), variants: [variant("M", "Azul", 120, 0, "CAS-M-AZ")] })).productId;
@@ -63,6 +63,7 @@ afterAll(async () => {
   for (const id of [store, otherStore, ...extraStores]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
     await prisma.productCategory.deleteMany();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });

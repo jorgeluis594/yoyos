@@ -79,13 +79,13 @@ func memoryShapes() []memoryShape {
 				conversations = append(conversations, conversationOf(chat, numbered("m", chat, 40, "short chat text of an ordinary message")...))
 			}
 			return batchOf(conversations...)
-		}, 4, 45, 25, 5, 8, false},
+		}, 4, 45, 25, 7, 8, false},
 		{"adversarial: many tiny messages", func() *waHistorySync.HistorySync {
 			return batchOf(conversationOf("901@lid", numbered("t", "901@lid", 9000, "x")...))
-		}, 5, 80, 45, 5, 8, false},
+		}, 5, 80, 45, 7, 8, false}, // admit: the commit request now carries every entry as JSON
 		{"adversarial: records near the size cap", func() *waHistorySync.HistorySync {
 			return batchOf(conversationOf("902@lid", numbered("b", "902@lid", 8, strings.Repeat("y", 900<<10))...))
-		}, 3, 3, 5, 5, 9, false},
+		}, 3, 3, 5, 7, 9, false},
 		{"adversarial: deeply nested wrappers", func() *waHistorySync.HistorySync {
 			items := numbered("d", "903@lid", 3000, "")
 			for _, item := range items {
@@ -152,18 +152,13 @@ func TestITHIS09MeasuresTheRealPeakOfHistoryProcessing(t *testing.T) {
 			}
 			var budget int64
 			for _, insert := range prepared.Inserts {
-				size, _ := protocolstore.EntrySize(insert)
-				budget += size
+				budget += protocolstore.EntrySize(insert.Payload)
 			}
 			admit := peakHeap(func() {
 				err = h.store.AdmitHistoryBatch(ctx, protocolstore.HistoryBatch{
 					Marker: [32]byte{1}, Stage: func(ctx context.Context) error { return remote.Stage(ctx, parsed) }, Inserts: prepared.Inserts,
 				})
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			snapshot := peakHeap(func() { _, err = h.ledger.Pending() })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -176,12 +171,11 @@ func TestITHIS09MeasuresTheRealPeakOfHistoryProcessing(t *testing.T) {
 					t.Errorf("%s peak is %.1fx, above its %.0fx regression ceiling", stage, ratio, ceiling)
 				}
 			}
-			t.Logf("compressed %d KiB, inflated %d KiB, %d entries, %d KiB of recovery budget", len(compressed)>>10, len(raw)>>10, len(prepared.Inserts), budget>>10)
+			t.Logf("compressed %d KiB, inflated %d KiB, %d entries, %d KiB of inbox budget", len(compressed)>>10, len(raw)>>10, len(prepared.Inserts), budget>>10)
 			report("inflate", inflate, len(raw), shape.inflate)
 			report("decode", decode, len(raw), shape.decode)
 			report("prepare", prepare, len(raw), shape.prepare)
 			report("admit", admit, int(budget), shape.admit)
-			report("snapshot", snapshot, int(budget), shape.snapshot)
 		})
 	}
 }

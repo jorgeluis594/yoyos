@@ -5,6 +5,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { productEditing } from "@core/src/features/products/product-editing";
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("seller toggles delivery methods and the pickup point without a save button and they persist after reload", async ({ page, request }) => {
   const email = `delivery-settings-${crypto.randomUUID()}@example.test`;
@@ -121,7 +122,7 @@ test("seller toggles delivery methods and the pickup point without a save button
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -174,7 +175,7 @@ test("seller keeps the pickup text and zone draft when reloading after a conflic
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -226,7 +227,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
       await browserExpect(page.getByLabel("Nombre de la zona", { exact: true })).toHaveCount(0);
     }
     const variantId = await withTenantIsolation(companyId, async () => {
-      const created = await productEditing.create({ name: "Coverage product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] });
+      const created = await productEditing.create({ name: "Coverage product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error(created.error.message);
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } })).id;
     });
@@ -315,7 +316,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
     await buyer.close();
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany();
       await prisma.quotation.deleteMany();
       await prisma.deliveryOptionAgency.deleteMany();
@@ -325,7 +326,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
     if (agencyId) await deleteAgencies([agencyId]);
   }
@@ -347,7 +348,7 @@ test("seller saves delivery settings behind an HTTPS-terminating proxy", async (
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -404,7 +405,7 @@ test("seller creates Zona sur with Arequipa and Cusco complete and a Cayma buyer
     await page.getByRole("button", { name: "Cancelar edición", exact: true }).click();
 
     const variantId = await withTenantIsolation(companyId, async () => {
-      const created = await productEditing.create({ name: "Sur product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] });
+      const created = await productEditing.create({ name: "Sur product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error(created.error.message);
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } })).id;
     });
@@ -424,13 +425,13 @@ test("seller creates Zona sur with Arequipa and Cusco complete and a Cayma buyer
     await buyer.close();
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryZoneProvince.deleteMany(); await prisma.deliveryZoneDepartment.deleteMany();
       await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

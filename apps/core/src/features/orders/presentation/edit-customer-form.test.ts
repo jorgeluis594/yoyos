@@ -28,7 +28,7 @@ describe("checkCustomerForm", () => {
     expect(issuesOf({ ...filled, phone: "12" })).toEqual({ phone: "invalidPhone" });
   });
 
-  test("billing data is optional and checked with the receipt's formats", () => {
+  test("billing data is optional and checked with the sale document's formats", () => {
     expect(checkCustomerForm({ ...filled, documentType: "tax_id", number: " 20601234567 ", billingName: "Ana SAC", address: "" }, false))
       .toEqual({ success: true, data: { customer: { name: "Ana Torres", phone: "+51977909427" }, billing: { documentType: "tax_id", number: "20601234567", name: "Ana SAC", address: null } } });
     expect(issuesOf({ ...filled, number: "1234" })).toEqual({ number: "format", billingName: "required" });

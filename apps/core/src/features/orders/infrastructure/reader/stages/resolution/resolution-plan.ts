@@ -55,20 +55,21 @@ function priceRange(product: ProductForReading): string | null {
   return `${low === high ? low : `${low} to ${high}`} ${product.variants[0]!.unitPrice.currency}`;
 }
 
-function compose(entries: readonly Entry[], byId: ReadonlyMap<ProductId, ProductForReading>, withCandidateLines: boolean, valuesFor: (id: ProductId) => boolean) {
+function compose(entries: readonly Entry[], byId: ReadonlyMap<ProductId, ProductForReading>, withCandidateLines: boolean, valuesFor: (id: ProductId) => boolean, withTags: boolean) {
   const order = [...new Set(entries.flatMap(({ ids }) => ids))];
   const refs = new Map(order.map((id, index) => [id, `P${index + 1}`]));
   const lines = ["Mentions:", ...entries.flatMap(({ mention, ids }) => {
     const values = mention.values.map((value) => `${value.attributeWords ? `${value.attributeWords.text} ` : ""}«${value.valueWords.text}»`);
     const subject = mention.valuesOnly ? "(product already known)" : `«${mention.words.text}»`;
     return [`${mention.request}: ${subject}${values.length ? ` — values: ${values.join("; ")}` : ""}${mention.price ? ` — stated price: ${priceText(mention.price)}` : ""}`,
-      ...withCandidateLines ? [`${mention.request} may be: ${ids.map((id) => refs.get(id)).join(", ")}`] : []];
+      ...withCandidateLines ? [`${mention.request} may be: ${ids.map((id) => `${refs.get(id)}${withTags && mention.nameMatchedIds?.includes(id) ? " (named)" : ""}`).join(", ")}`] : []];
   }), "Products (answer with these labels):", ...order.map((id) => {
     const product = byId.get(id)!;
     const named = new Set(entries.filter(({ ids }) => ids.includes(id)).flatMap(({ mention }) => [...namedAttributes(product, mention)]));
     const attributes = product.attributes.map(({ name, values }) => renderAttribute(name, values, valuesFor(id) && named.has(name)));
     const range = entries.some(({ ids, mention }) => mention.price && ids.includes(id)) ? priceRange(product) : null;
-    return `${refs.get(id)} (${product.sellable ? "sellable" : "not sellable"}) ${product.name}${attributes.length ? ` — ${attributes.join("; ")}` : ""}${range ? ` — price: ${range}` : ""}`;
+    const tags = withTags && product.tags.length ? ` [tags: ${product.tags.join("; ")}]` : "";
+    return `${refs.get(id)} (${product.sellable ? "sellable" : "not sellable"}) ${product.name}${tags}${attributes.length ? ` — ${attributes.join("; ")}` : ""}${range ? ` — price: ${range}` : ""}`;
   })];
   return { text: lines.join("\n"), refs, order };
 }
@@ -79,7 +80,7 @@ function compose(entries: readonly Entry[], byId: ReadonlyMap<ProductId, Product
  * so this step renders what cut 1 renders and only matters when every mention sees every product), then a fixed priority
  * fill (mentions in order, then candidates by search rank) that omits what does not fit. An omitted mention resolves to `none`.
  */
-export function planResolution(input: ResolutionInput, maxChars: number): ResolutionPlan {
+export function planResolution(input: ResolutionInput, maxChars: number, withTags: boolean = false): ResolutionPlan {
   const byId = new Map(input.candidates.map((product) => [product.productId, product]));
   const everyId = input.candidates.map(({ productId }) => productId);
   const withLines = input.mentions.some(({ candidateIds }) => candidateIds !== undefined);
@@ -87,7 +88,7 @@ export function planResolution(input: ResolutionInput, maxChars: number): Resolu
   const searchable = entries.filter(({ ids }) => ids.length > 0);
   const noCandidates = entries.filter(({ ids }) => !ids.length).map(({ mention }) => mention);
   const finish = (used: readonly Entry[], valuesFor: (id: ProductId) => boolean, cut: Partial<ResolutionCut>): ResolutionPlan | null => {
-    const { text, refs, order } = compose(used, byId, withLines, valuesFor);
+    const { text, refs, order } = compose(used, byId, withLines, valuesFor, withTags);
     if (text.length > maxChars) return null;
     const usedMentions = new Set(used.map(({ mention }) => mention));
     return { text, products: new Map(order.map((id) => [refs.get(id)!, byId.get(id)!])), rendered: used.map(({ mention, ids }) => ({ mention, allowed: ids })),
@@ -105,7 +106,7 @@ export function planResolution(input: ResolutionInput, maxChars: number): Resolu
   if (trimmed) return trimmed;
   // Fixed priority fill: mentions in order, then candidates by search rank, keeping only what fits.
   const chosen: { mention: ProductMention; ids: ProductId[]; pool: readonly ProductId[] }[] = [];
-  const fits = (state: readonly Entry[]) => compose(state, byId, withLines, (id) => bestOfAny.has(id)).text.length <= maxChars;
+  const fits = (state: readonly Entry[]) => compose(state, byId, withLines, (id) => bestOfAny.has(id), withTags).text.length <= maxChars;
   for (const { mention, ids } of searchable) {
     chosen.push({ mention, ids: [], pool: ids });
     if (!fits(chosen)) chosen.pop();

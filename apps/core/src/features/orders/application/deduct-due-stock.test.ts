@@ -3,8 +3,9 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import { containedDeductionOutcome, containedServeOutcome, deductDueOrderStock, serveWaitingOrders, type DeductDueStockDependencies, type OrderStockTrigger, type StockEvent, type StockOrderRow } from "@core/src/features/orders/application/deduct-due-stock";
-import type { StockOrder } from "@core/src/features/orders/domain/stock-deduction";
+import type { StockLine, StockOrder } from "@core/src/features/orders/domain/stock-deduction";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
+import type { UserId } from "@shared/identity";
 import type { VariantId } from "@core/src/features/products/domain/product";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -24,6 +25,8 @@ function fixture(orders: StockOrder[], stock: Record<number, unknown>, options: 
   const limits: number[] = [];
   const events: StockEvent[] = [];
   const deducted = new Set<string>();
+  const deductions: { lines: readonly StockLine[]; editor?: string }[] = [];
+  const restorations: { lines: readonly StockLine[]; editor: string }[] = [];
   let now = 0;
   const tick = (ms: number) => { now += ms; };
   const deps: DeductDueStockDependencies = {
@@ -41,13 +44,14 @@ function fixture(orders: StockOrder[], stock: Record<number, unknown>, options: 
       return ok(new Map(variantIds.filter((variantId) => quantities.has(variantId) && !(mode === "skip_locked" && options.heldStock?.some((n) => v(n) === variantId)))
         .map((variantId) => [variantId, quantities.get(variantId)])));
     },
-    deductStockBulk: async (lines) => {
+    deductStockBulk: async (lines, editor) => {
       statements.push("deduct");
+      deductions.push({ lines, ...editor === undefined ? {} : { editor } });
       if (lines.some((line) => Number(quantities.get(line.variantId) ?? 0) < line.quantity)) return ok(0);
       for (const line of lines) quantities.set(line.variantId, Number(quantities.get(line.variantId)) - line.quantity);
       return ok(lines.length);
     },
-    restoreStock: async (units) => { statements.push("restore"); for (const unit of units) quantities.set(unit.variantId, Number(quantities.get(unit.variantId) ?? 0) + unit.quantity); return ok(units.length); },
+    restoreStock: async (units, editor) => { statements.push("restore"); restorations.push({ lines: units, editor }); for (const unit of units) quantities.set(unit.variantId, Number(quantities.get(unit.variantId) ?? 0) + unit.quantity); return ok(units.length); },
     saveLineDeductions: async (_orderId, _company, byVariant) => { statements.push("save_lines"); return ok(byVariant.size); },
     saveStockDeductions: async (ids) => { statements.push("save"); for (const orderId of ids) deducted.add(orderId); return ok(ids.length); },
     listWaitingOrderIds: async (_company, _variants, limit) => { statements.push("list"); return ok(orders.filter((candidate) => !deducted.has(candidate.id)).map((candidate) => candidate.id).slice(0, limit)); },
@@ -56,8 +60,9 @@ function fixture(orders: StockOrder[], stock: Record<number, unknown>, options: 
     waitingOrdersBatchSize: options.batch ?? 100, waitingOrdersBudgetMs: options.budget ?? 500,
     clock: () => new Date(now),
   };
-  return { deps, statements, limits, events, deducted, quantities, tick };
+  return { deps, statements, limits, events, deducted, quantities, tick, deductions, restorations };
 }
+const editor = id(700) as UserId;
 const deduct = (f: ReturnType<typeof fixture>, trigger: OrderStockTrigger, n: number) => deductDueOrderStock(trigger, f.deps)({ companyId: company, orderId: id(n) as OrderId });
 const serve = (f: ReturnType<typeof fixture>, variants: number[]) => serveWaitingOrders(f.deps)({ companyId: company, variantIds: variants.map(v) as never });
 
@@ -68,6 +73,7 @@ test("deducts every item of a due order that fits and marks it deducted", async 
   expect([...f.quantities]).toEqual([[v(1), 3], [v(2), 0]]);
   expect(f.deducted.has(id(1))).toBe(true);
   expect(f.statements).toEqual(["load", "lock_stock:wait", "deduct", "save"]);
+  expect(f.deductions).toEqual([{ lines: [{ variantId: v(1), quantity: 2, orderId: id(1) }, { variantId: v(2), quantity: 1, orderId: id(1) }] }]);
   expect(f.events[0]).toMatchObject({ kind: "deducted", trigger: "payment_confirmed", itemCount: 2 });
 });
 
@@ -170,6 +176,8 @@ test("deducts every served order with one bulk statement", async () => {
   expect(f.statements.filter((statement) => statement === "deduct")).toHaveLength(1);
   expect(f.statements).toEqual(["list", "lock_orders", "load", "lock_stock:skip_locked", "deduct", "save"]);
   expect([...f.quantities]).toEqual([[v(1), 3], [v(2), 3]]);
+  // One line per order and variant, oldest order first: nothing is summed across orders, so each order gets its own movement.
+  expect(f.deductions).toEqual([{ lines: [{ variantId: v(1), quantity: 1, orderId: id(1) }, { variantId: v(2), quantity: 1, orderId: id(1) }, { variantId: v(1), quantity: 1, orderId: id(2) }, { variantId: v(2), quantity: 1, orderId: id(3) }] }]);
 });
 
 const deductedOrder = (n: number, items: [number, number, number][]): StockOrder => {
@@ -179,16 +187,18 @@ const deductedOrder = (n: number, items: [number, number, number][]): StockOrder
 
 test("an edited deducted order takes the added units, returns the removed ones and locks the variants waiting in one pass", async () => {
   const f = fixture([deductedOrder(1, [[1, 5, 3], [2, 1, 3]])], { 1: 10, 2: 0 });
-  const result = await deductDueOrderStock("order_edited", f.deps)({ companyId: company, orderId: id(1) as OrderId, returns: [{ variantId: v(3), quantity: 2 as never }] });
+  const result = await deductDueOrderStock("order_edited", f.deps)({ companyId: company, orderId: id(1) as OrderId, userId: editor, returns: [{ variantId: v(3), quantity: 2 as never }] });
   expect(result).toMatchObject({ success: true, data: { kind: "adjusted", returnedUnits: 4, deductedUnits: 2, pending: [], returnedVariantIds: [v(2), v(3)] } });
   expect(f.statements).toEqual(["load", "lock_stock:wait", "deduct", "restore", "save_lines"]);
   expect([...f.quantities]).toEqual([[v(1), 8], [v(2), 2], [v(3), 2]]);
+  expect(f.deductions).toEqual([{ lines: [{ variantId: v(1), quantity: 2, orderId: id(1) }], editor }]);
+  expect(f.restorations).toEqual([{ lines: [{ variantId: v(2), quantity: 2, orderId: id(1) }, { variantId: v(3), quantity: 2, orderId: id(1) }], editor }]);
   expect(f.events).toContainEqual(expect.objectContaining({ kind: "adjusted", returnedUnits: 4, deductedUnits: 2, pendingLines: 0 }));
 });
 
 test("a short increase is saved: it takes what fits, leaves the rest pending and reports it as waiting", async () => {
   const f = fixture([deductedOrder(1, [[1, 6, 2]])], { 1: 3 });
-  const result = await deductDueOrderStock("order_edited", f.deps)({ companyId: company, orderId: id(1) as OrderId });
+  const result = await deductDueOrderStock("order_edited", f.deps)({ companyId: company, orderId: id(1) as OrderId, userId: editor });
   expect(result).toMatchObject({ success: true, data: { kind: "adjusted", deductedUnits: 3, pending: [{ variantId: v(1), available: 0 }] } });
   expect(result.success && result.data.kind === "adjusted" ? result.data.deductedByVariant.get(v(1)) : null).toBe(5);
   expect(f.events.map((event) => event.kind)).toEqual(["waiting", "adjusted"]);
@@ -196,7 +206,7 @@ test("a short increase is saved: it takes what fits, leaves the rest pending and
 
 test("an edited deducted order that is already settled changes nothing", async () => {
   const f = fixture([deductedOrder(1, [[1, 2, 2]])], { 1: 3 });
-  const result = await deductDueOrderStock("order_edited", f.deps)({ companyId: company, orderId: id(1) as OrderId });
+  const result = await deductDueOrderStock("order_edited", f.deps)({ companyId: company, orderId: id(1) as OrderId, userId: editor });
   expect(result).toMatchObject({ success: true, data: { kind: "adjusted", returnedUnits: 0, deductedUnits: 0, pending: [] } });
   expect(f.statements).toEqual(["load", "lock_stock:wait"]);
 });

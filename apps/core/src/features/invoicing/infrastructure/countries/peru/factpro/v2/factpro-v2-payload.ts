@@ -1,5 +1,5 @@
 import type { Currency, Money } from "@shared/money";
-import type { ReceiptBuyer, ReceiptDocument, ReceiptLine } from "@core/src/features/invoicing/domain/receipt";
+import type { TaxBuyer, TaxSnapshot, SaleDocumentLine } from "@core/src/features/invoicing/domain/sale-document";
 
 /**
  * The body of `POST {base}/documentos` of Factpro API v2: lorito-killer's production body field for field (Yoyos shares its Factpro credential, founder decision of
@@ -30,7 +30,7 @@ const client = (type: string, number: string, name: string, address: string): Fa
 const personTypeCodes = { national_id: "1", foreign_id: "4", passport: "7" } as const;
 
 /** The anonymous boleta is lorito-killer's («Clientes Varios», type 1, 11111111), the one v2 accepts in production. */
-function clientOf(buyer: ReceiptBuyer): FactproV2Client {
+function clientOf(buyer: TaxBuyer): FactproV2Client {
   switch (buyer.kind) {
     case "anonymous": return client("1", "11111111", "Clientes Varios", "-");
     case "person": return client(personTypeCodes[buyer.document.type], buyer.document.number, buyer.name, "-");
@@ -41,9 +41,9 @@ function clientOf(buyer: ReceiptBuyer): FactproV2Client {
 const amount = (money: Money): number => money.amount;
 
 /** `valor_unitario` is the unit value without IGV: the line's base over its quantity, to the 10 decimals SUNAT allows (assumption: Factpro accepts them). */
-const unitValueOf = (line: ReceiptLine): number => Number((line.base.amount / line.quantity).toFixed(10));
+const unitValueOf = (line: SaleDocumentLine): number => Number((line.base.amount / line.quantity).toFixed(10));
 
-const itemOf = (line: ReceiptLine): FactproV2Item => ({
+const itemOf = (line: SaleDocumentLine): FactproV2Item => ({
   unidad: line.unit === "product" ? "NIU" : "ZZ", codigo: line.code ?? "", descripcion: line.description, codigo_producto_sunat: "", codigo_producto_gsl: "", cantidad: line.quantity,
   valor_unitario: unitValueOf(line), precio_unitario: amount(line.unitPrice), tipo_tax: "10", total_base_tax: amount(line.base), porcentaje_tax: 18, total_tax: amount(line.tax), total: amount(line.total),
 });
@@ -55,9 +55,9 @@ export function limaTimeOf(now: Date): string {
   return `${part("hour")}:${part("minute")}:${part("second")}`;
 }
 
-export function factproV2BodyOf(document: ReceiptDocument, now: Date): FactproV2DocumentBody {
+export function factproV2BodyOf(document: TaxSnapshot, now: Date): FactproV2DocumentBody {
   return {
-    tipo_documento: document.receiptKind === "business" ? "01" : "03", serie: document.series, numero: String(document.number), tipo_operacion: "0101",
+    tipo_documento: document.kind === "business" ? "01" : "03", serie: document.series, numero: String(document.number), tipo_operacion: "0101",
     fecha_de_emision: document.issuedOn, hora_de_emision: limaTimeOf(now), moneda: document.currency, fecha_de_vencimiento: "", enviar_automaticamente_al_cliente: false,
     datos_del_emisor: { codigo_establecimiento: document.issuer.establishmentCode },
     cliente: clientOf(document.buyer),

@@ -2,18 +2,28 @@ import { workerEventBus } from "@core/src/composition/event-bus";
 import { recoverStockDeductionsJob } from "@core/src/features/orders/composition";
 import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/event-handlers";
 import { readMessageTraceSettings } from "@core/src/features/orders/infrastructure/message-trace-env";
-import { warnIfReceiptChecksUnconfigured } from "@core/src/features/invoicing/receipt-composition";
+import { warnIfTaxSubmissionChecksUnconfigured } from "@core/src/features/invoicing/sale-document-composition";
 import { invoicingEnabled } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { warnIfSenderKeyMissing } from "@core/src/features/wallet-payments/infrastructure/sender-key";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import { catalogOrderTtlDays, deleteExpiredMessageTracesJob, orderedHandlerIds, registerScheduledJobs, scheduledJobs } from "@core/src/composition/scheduled-jobs";
 
+const retiredQueues = ["check-electronic-receipts", "send-electronic-receipt"] as const;
 const ttlDays = catalogOrderTtlDays();
 if (!ttlDays.success) throw new Error(ttlDays.error.message);
 warnIfSenderKeyMissing();
+// The reader and the tagging job read the taxonomy: a broken file stops the worker here, never a buyer's message. The web process never needs it.
+loadTaxonomy();
 const traceSettings = readMessageTraceSettings(process.env);
 const { provider } = workerEventBus();
 await provider.start();
+// Names the invoicing rename removed: their schedule and pending jobs go; a queued submission stays due and `check-tax-submissions` publishes it again.
+for (const queue of retiredQueues) {
+  const retired = await provider.retireQueue(queue);
+  if (!retired.success) log.error({ event: "event_queue_retire_failed", queue, errorCode: retired.error.code }, "event_queue_retire_failed");
+  else if (retired.data) log.info({ event: "event_queue_retired", queue }, "event_queue_retired");
+}
 const bootstrap = bootstrapEventHandlers(provider, eventHandlers);
 const registered = await bootstrap();
 if (!registered.success) {
@@ -27,8 +37,8 @@ if (!scheduled.success) {
   await provider.stop();
   throw new Error(scheduled.error.message);
 }
-if (invoicingEnabled) warnIfReceiptChecksUnconfigured();
-else log.info({ event: "invoicing_disabled" }, "invoicing_disabled: INVOICING_ENABLED is not \"true\", so the check-electronic-receipts job is not registered");
+if (invoicingEnabled) warnIfTaxSubmissionChecksUnconfigured();
+else log.info({ event: "invoicing_disabled" }, "invoicing_disabled: INVOICING_ENABLED is not \"true\", so the check-tax-submissions job is not registered");
 console.log("Event worker ready");
 
 let stopping = false;

@@ -7,7 +7,7 @@ import { registerScheduledJobs, scheduledJobs } from "@core/src/composition/sche
 import { recoverStockDeductionsJob } from "@core/src/features/orders/composition";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 /**
  * Measures the recovery job against a running worker (a few minutes, so it only runs when STOCK_RECOVERY_MEASURE=1):
@@ -18,7 +18,7 @@ it.skipIf(!process.env.STOCK_RECOVERY_MEASURE)("the recovery job deducts a due o
   const sellerId = randomUUID();
   const suffix = randomUUID().slice(0, 8);
   const variantId = await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Recovery", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Recovery", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     return (await seedProduct({ variants: [{ stock: 1000 }] })).variantIds[0]!;
   });

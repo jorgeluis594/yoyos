@@ -1,7 +1,7 @@
 import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { FiscalProfileView } from "@core/src/features/invoicing/domain/fiscal-profile";
-import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/receipt-rules";
+import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/invoicing-country-rules";
 import { invoicingUnavailable, type InvalidStoredData, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 
 export type GetFiscalProfileDeps = Readonly<{

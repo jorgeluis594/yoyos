@@ -1,3 +1,4 @@
+import type { UserId } from "@shared/identity";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, expect, test, vi } from "vitest";
@@ -8,7 +9,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { parseVariantAction } from "@core/src/features/products/presentation/variant-detail-model";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
-import { deleteSeededProducts, seedProduct, type SeededProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 const server = app.listen(0, "127.0.0.1");
@@ -49,7 +50,7 @@ async function seller() {
   const companyId = randomUUID();
   const email = `variants-api-${randomUUID()}@example.test`;
   const password = "test-password-123";
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "API Variants", country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: "API Variants", country: "PE" } }); });
   const headers = { origin, "content-type": "application/json" };
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
@@ -59,13 +60,14 @@ async function seller() {
   expect(login.status).toBe(200);
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   if (!cookie) throw new Error("Variants test session missing");
-  const result = { companyId, cookie, async cleanup() {
+  const result = { companyId, userId, cookie, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany();
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -183,7 +185,7 @@ test("DELETE variant removes it with its QR and drops a value left without varia
   expect(detail.product.options.map((option) => [option.name, option.values.map((value) => value.name)])).toEqual([["Talla", ["M"]], ["Color", ["Negro", "Azul"]]]);
   expect(detail.product.structureVersion).toBe(before.product.structureVersion + 1);
   expect(await withTenantIsolation(owner.companyId, async () => await prisma.productVariant.count({ where: { qrCode: qr } }))).toBe(0);
-  expect(await withTenantIsolation(owner.companyId, async () => await prisma.productStock.count({ where: { variantId: sNegro } }))).toBe(0);
+  expect(await withTenantIsolation(owner.companyId, async () => await prisma.warehouseStock.count({ where: { variantId: sNegro } }))).toBe(0);
   expect((await call(path(seeded.productId, sNegro), owner.cookie, "DELETE")).status).toBe(404);
 });
 
@@ -278,7 +280,7 @@ test("deleteVariant issues the same statement count on two and on one hundred va
   expect(large.variantIds).toHaveLength(100);
 
   const run = (seeded: SeededProduct) => withTenantIsolation(owner.companyId, () => countedStatements(() =>
-    productVariantActions.delete({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[seeded.variantIds.length - 1] as VariantId })));
+    productVariantActions.delete({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[seeded.variantIds.length - 1] as VariantId }, owner.userId as UserId)));
   const few = await run(small);
   const many = await run(large);
   expect(few.result.success && many.result.success, JSON.stringify([few.result, many.result])).toBe(true);
@@ -287,7 +289,7 @@ test("deleteVariant issues the same statement count on two and on one hundred va
   expect(many.statements.length).toBeLessThanOrEqual(25);
 });
 
-const stockOf = (owner: Seller, variantId: string) => withTenantIsolation(owner.companyId, async () => Number((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity));
+const stockOf = (owner: Seller, variantId: string) => withTenantIsolation(owner.companyId, async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity));
 
 test("PATCH with stock replaces the count and keeps the structure version", async () => {
   const owner = await seller();
@@ -392,7 +394,7 @@ test("PATCH with salePrice, sku, stock and volumePrices stays within the stateme
   for (const seeded of [small, large]) {
     const { result, statements } = await withTenantIsolation(owner.companyId, () => countedStatements(() =>
       productVariantActions.update({ productId: seeded.productId as ProductId, variantId: seeded.variantIds[0] as VariantId, salePrice: 31, sku: `SKU-${randomUUID().slice(0, 8)}`, stock: 8,
-        volumePrices: [{ minQuantity: 10, unitPrice: 25 }, { minQuantity: 50, unitPrice: 20 }] })));
+        volumePrices: [{ minQuantity: 10, unitPrice: 25 }, { minQuantity: 50, unitPrice: 20 }] }, owner.userId as UserId)));
     expect(result.success, JSON.stringify(result)).toBe(true);
     counts.push(statements.length);
     expect(statements.length, statements.join("\n---\n")).toBeLessThanOrEqual(25); // 20 before volume prices + 1 tier read in the load + 1 in the reload = 22; the tier write adds 1 (23 at most); the ceiling of the design (§5.3) is 24

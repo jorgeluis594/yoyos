@@ -7,12 +7,12 @@ import type { CompanyId, ContactId, OrderId, UserId } from "@core/src/features/o
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 async function fixture() {
   const [companyId, sellerId, productId, variantId, contactId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Order customer test", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Order customer test", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     await seedProduct({ id: productId, name: "Sample", qrCode: productId, variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 0.1, qrCode: variantId, stock: 3n }] });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
@@ -31,6 +31,7 @@ async function fixture() {
       await prisma.customer.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: sellerId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

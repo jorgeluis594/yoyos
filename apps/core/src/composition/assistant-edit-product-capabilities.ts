@@ -140,7 +140,7 @@ export function editProductDependencies(companyId: () => string, overrides: Part
       if (!checked.success) return err(checked.error.code === "PRODUCT_NOT_FOUND" ? checked.error : unavailable);
       return ok([...price.valid ? [] : price.issues, ...issuesOf(checked.data, request, display)]);
     },
-    async editProduct(request: EditProductRequest) {
+    async editProduct(request: EditProductRequest, userId) {
       const price = parsePrice(request, display);
       if (!price.valid) return err(invalid(price.issues));
       const edited = await ports.edit({
@@ -153,7 +153,7 @@ export function editProductDependencies(companyId: () => string, overrides: Part
           ...request.hidden === undefined ? {} : { hidden: request.hidden },
           ...request.photos === undefined ? {} : { photos: { mode: request.photos.mode, entries: request.photos.entries.map((entry) => ({ kind: entry.kind, imageId: entry.imageId as never })) } },
         },
-      });
+      }, userId);
       if (edited.success) {
         const value = edited.data;
         const result: EditedProduct = {

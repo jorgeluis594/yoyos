@@ -92,6 +92,12 @@ export type StagedAnswerInput = Readonly<{
   productKeyOf: (productId: string) => string | null;
 }>;
 
+/** The product keys the primary resolution stage was offered, from its record in the trace; null when the message ran no resolution. */
+function candidatesOf(trace: MessageTrace | null, keyOf: (productId: string) => string | null): readonly string[] | null {
+  const resolution = trace?.stages.find(({ call }) => call.stage === "resolution" && call.reading === "primary");
+  return resolution?.input?.candidateIds ? resolution.input.candidateIds.flatMap((id) => { const key = keyOf(id); return key ? [key] : []; }) : null;
+}
+
 export function stagedAnswerOf(input: StagedAnswerInput): StageAnswer {
   const { trace, expected, outcomes, notice } = input;
   const intent = primaryOutput(trace, "intent");
@@ -107,6 +113,7 @@ export function stagedAnswerOf(input: StagedAnswerInput): StageAnswer {
     fields: read?.fields ?? null,
     ...(read?.between ? { fieldsBetween: true } : {}),
     product: productId === null ? null : input.productKeyOf(productId),
+    ...(candidatesOf(trace, input.productKeyOf) ? { candidateProducts: candidatesOf(trace, input.productKeyOf)! } : {}),
     decision,
     // The change rows are the truth when read: a completion of a pending changes the order and its decision is `pending`, and a mark can be inherited.
     changeApplied: kinds.some((kind) => kind === "applied" || kind === "doubtful") || (input.changedLines === undefined ? kinds.length === 0 && decision === "applied" : input.changedLines.length > 0),

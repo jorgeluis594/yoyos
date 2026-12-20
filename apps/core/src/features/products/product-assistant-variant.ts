@@ -1,4 +1,4 @@
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import { err, ok } from "@shared/functional";
 import { afterTransactionCommit, getCompanyId, joinActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -11,12 +11,12 @@ import type { VariantActionDependencies } from "@core/src/features/products/appl
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { findSkuOwner } from "@core/src/features/products/infrastructure/product-search-repository";
 import { findSkuOwners, productRepository } from "@core/src/features/products/infrastructure/repository";
-import { writeStock } from "@core/src/features/products/infrastructure/stock-repository";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import { lockProduct, replaceVariantVolumePrices, setVariantStatus, updateVariantFields, type VariantActionContext } from "@core/src/features/products/infrastructure/variant-repository";
 
 type Ids = Readonly<{ productId: ProductId; variantId: VariantId }>;
 
-const access = () => ({ companyId: getCompanyId() as CompanyId });
+const access = (userId: UserId) => ({ companyId: getCompanyId() as CompanyId, userId });
 const context = (ids: Ids, action: "update" | "change_status", started: number): VariantActionContext => ({ ...ids, action, started });
 
 /** The form's variant transaction, joined to the caller's: the action opens none, and its completion is logged after the outer commit. */
@@ -35,7 +35,7 @@ function base<Done extends object>(ids: Ids, action: "update" | "change_status",
   };
 }
 
-function dependencies(): EditVariantForAssistantDependencies {
+function dependencies(userId: UserId): EditVariantForAssistantDependencies {
   return {
     lockProduct,
     loadProduct: (id) => productRepository.get(id),
@@ -47,10 +47,10 @@ function dependencies(): EditVariantForAssistantDependencies {
     updateVariant: (input) => {
       const started = performance.now();
       const ids = { productId: input.productId, variantId: input.variantId };
-      return updateVariant(input, access(), {
+      return updateVariant(input, access(userId), {
         ...base(ids, "update", started, (done, companyId, durationMs) => log.info({ event: "product_variant_updated", companyId, ...ids, fields: done.fields, durationMs }, "product_variant_updated")),
         findSkuOwners,
-        setVariantStock: (stock) => setVariantStock(stock, access(), { writeStock }),
+        setVariantStock: (stock) => setVariantStock(stock, access(userId), setVariantStockDependencies),
         updateVariantFields: (variantId, changes) => updateVariantFields(variantId, changes, context(ids, "update", started)),
         replaceVolumePrices: (replace) => replaceVariantVolumePrices(ids.productId, replace, context(ids, "update", started)),
       });
@@ -58,7 +58,7 @@ function dependencies(): EditVariantForAssistantDependencies {
     changeVariantStatus: (input) => {
       const started = performance.now();
       const ids = { productId: input.productId, variantId: input.variantId };
-      return changeVariantStatus(input, access(), {
+      return changeVariantStatus(input, access(userId), {
         ...base(ids, "change_status", started, (done, companyId, durationMs) => log.info({ event: "product_variant_status_changed", companyId, ...ids,
           status: done.status, activeVariantCount: done.activeVariantCount, durationMs }, "product_variant_status_changed")),
         setVariantStatus: (variantId, status) => setVariantStatus(variantId, status, context(ids, "change_status", started)),
@@ -69,5 +69,5 @@ function dependencies(): EditVariantForAssistantDependencies {
 
 /** The variant edit an assistant needs. It runs inside the caller's transaction (it opens none): the caller wraps it. */
 export const productAssistantVariant = {
-  edit: (input: AssistantVariantEdit) => editVariantForAssistant(input, dependencies()),
+  edit: (input: AssistantVariantEdit, userId: UserId) => editVariantForAssistant(input, dependencies(userId)),
 };

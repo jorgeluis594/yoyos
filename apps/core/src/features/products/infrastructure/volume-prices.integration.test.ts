@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { findOfferedVariants, findSellableVariants, findVariantPricing, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -32,12 +32,13 @@ const tierStatements = (statements: readonly string[]) => statements.filter((tex
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });
@@ -94,7 +95,7 @@ test("deleting a variant deletes its tiers", async () => {
   await withTenantIsolation(companyA, async () => {
     const seeded = await seedProduct({ name: "Dos tallas", options: [{ name: "Talla", values: ["S", "M"] }], variants: [
       { attributes: { Talla: "S" }, volumePrices: tiers }, { attributes: { Talla: "M" }, volumePrices: tiers }] });
-    await prisma.productStock.delete({ where: { variantId: seeded.variantIds[0] } });
+    await prisma.warehouseStock.deleteMany({ where: { variantId: seeded.variantIds[0] } });
     await prisma.productVariant.delete({ where: { id: seeded.variantIds[0] } });
     expect(await prisma.productVariantVolumePrice.count({ where: { variantId: seeded.variantIds[0] } })).toBe(0);
     expect(await prisma.productVariantVolumePrice.count({ where: { variantId: seeded.variantIds[1] } })).toBe(2);

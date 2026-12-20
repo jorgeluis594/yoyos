@@ -41,19 +41,13 @@ class StateStoreCrashInstrumentedTest {
       }
     }
     writer.open()
-    writer.beginSession("123@lid", "{\"protocolSchemaVersion\":1,\"records\":[]}".toByteArray())
-    val sessionId = writer.open().getJSONObject("session").getString("sessionKeyId")
+    writer.registerFreshGeneration(StateStoreTestSupport.GENERATION)
+    StateStoreTestSupport.succeeded(writer.beginFreshProtocolSession(StateStoreTestSupport.freshSessionRequest(StateStoreTestSupport.GENERATION)))
     active = true
-    writer.commit("1") {
-      val pending = org.json.JSONObject().put("deliveryId", "wa-delivery:v1:" + "a".repeat(32))
-        .put("accountId", "123@lid").put("createdRevision", "2").put("createdOrdinal", 0)
-        .put("source", "live").put("identityState", "pendingLid")
-        .put("recovery", org.json.JSONObject().put("messageInfoJson", "{}").put("items", org.json.JSONArray()))
-      it.put("session", org.json.JSONObject.NULL).put("sessionKeysToDelete", org.json.JSONArray().put(sessionId))
-        .put("pending", org.json.JSONArray().put(pending))
-      it.getJSONObject("options").put("maxImageStorageBytes", 123)
-      it
-    }
+    // One publication: a session change, two inbox rows and a capture, or none of them.
+    writer.applyProtocolChanges(StateStoreTestSupport.applyRequest(
+      "1", inbox = listOf("first", "second"), captures = mapOf(StateStoreTestSupport.captureId("a") to "capture"),
+      changes = listOf(StateStoreTestSupport.prekeyStateChange())))
     fail("Crash phase was not reached: $phase")
   }
 
@@ -61,14 +55,18 @@ class StateStoreCrashInstrumentedTest {
     val phase = phase ?: return
     val root = root(phase, requireNotNull(runId))
     assertEquals(phase, File(root, "crashed").readText())
-    val recovered = store(root).open()
+    val recovered = store(root)
     val replaced = phase == "afterCommit" || phase == "response"
-    assertEquals(if (replaced) 123L else 50L * 1024 * 1024, recovered.getJSONObject("options").getLong("maxImageStorageBytes"))
-    assertEquals(replaced, recovered.opt("session") == org.json.JSONObject.NULL)
-    assertEquals(if (replaced) 1 else 0, recovered.getJSONArray("pending").length())
-    assertEquals(0, recovered.getJSONArray("sessionKeysToDelete").length())
-    if (replaced) assertEquals("2", recovered.getJSONArray("pending").getJSONObject(0).getString("createdRevision"))
-    else assertEquals(true, store(root).canRestoreSession())
+    val state = recovered.open()
+    val file = File(root, "whatsapp/state.db")
+    assertEquals(if (replaced) "2" else "1", state.getJSONObject("session").getString("sessionRevision"))
+    assertEquals(if (replaced) 2 else 0, recovered.readInbox(100).size)
+    assertEquals(if (replaced) 2L else 0L, StateStoreTestSupport.scalar(file, "SELECT COUNT(*) FROM inbox"))
+    assertEquals(if (replaced) 1L else 0L, StateStoreTestSupport.scalar(file, "SELECT COUNT(*) FROM history_capture"))
+    // inbox_bytes is the sum of the stored sizes after the crash, whichever side of the commit it fell on.
+    assertEquals(StateStoreTestSupport.inboxSizes(file).sum(), StateStoreTestSupport.scalar(file, "SELECT inbox_bytes FROM meta"))
+    assertEquals(0, state.getJSONArray("sessionKeysToDelete").length())
+    assertEquals(true, store(root).canRestoreSession())
     assertFalse(File(root, "whatsapp/state.db.next").exists())
   }
 }

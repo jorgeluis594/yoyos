@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -18,15 +19,29 @@ func mapping(pn, lid string) *waHistorySync.PhoneNumberToLIDMapping {
 	return &waHistorySync.PhoneNumberToLIDMapping{PnJID: proto.String(pn), LidJID: proto.String(lid)}
 }
 
-func chatOf(t *testing.T, insert protocolstore.PendingInsert) string {
+type payloadView struct {
+	Kind    string `json:"kind"`
+	Message struct {
+		ChatID            string `json:"chatId"`
+		WhatsAppMessageID string `json:"whatsappMessageId"`
+		Timestamp         *int64 `json:"timestamp"`
+		PhoneID           string `json:"phoneId"`
+		Draft             string `json:"draft"`
+	} `json:"message"`
+}
+
+func viewOf(t *testing.T, insert protocolstore.InboxInsert) payloadView {
 	t.Helper()
-	var message struct {
-		ChatID string `json:"chatId"`
-	}
-	if err := json.Unmarshal(insert.Message, &message); err != nil {
+	var view payloadView
+	if err := json.Unmarshal([]byte(insert.Payload), &view); err != nil {
 		t.Fatal(err)
 	}
-	return message.ChatID
+	return view
+}
+
+func chatOf(t *testing.T, insert protocolstore.InboxInsert) string {
+	t.Helper()
+	return viewOf(t, insert).Message.ChatID
 }
 
 // UT-HIS-02: every supported message is prepared; out-of-scope content is excluded, not an error.
@@ -53,14 +68,11 @@ func TestUTHIS02ExcludesOutOfScopeWithoutFailing(t *testing.T) {
 		t.Fatalf("want 3 inserted and 2 excluded in-scope messages, got %d and %d", len(got.Inserts), got.Excluded)
 	}
 	for _, insert := range got.Inserts {
-		if insert.Source != "history" || insert.IdentityState != "resolved" || insert.AccountID != account || chatOf(t, insert) != "555@lid" {
+		if viewOf(t, insert).Kind != "message" || chatOf(t, insert) != "555@lid" || !strings.Contains(insert.Payload, `"contractVersion":2`) {
 			t.Fatalf("unexpected insert %+v", insert)
 		}
-		if insert.Recovery.Items[0].Format != "history" || insert.Recovery.Items[0].CiphertextHashBase64 != "" {
-			t.Fatalf("history recovery carries the web message only: %+v", insert.Recovery)
-		}
 	}
-	if !json.Valid(got.Inserts[2].Message) || string(got.Inserts[2].Message) == "" {
+	if !strings.Contains(got.Inserts[2].Payload, "wa-image:v1:") {
 		t.Fatal("the image message keeps its descriptor")
 	}
 }
@@ -101,15 +113,15 @@ func TestMappingsOfTheBatchResolveTheirDependents(t *testing.T) {
 	if err != nil || len(got.Inserts) != 2 {
 		t.Fatalf("%v %d", err, len(got.Inserts))
 	}
-	if got.Inserts[0].IdentityState != "resolved" || chatOf(t, got.Inserts[0]) != "600@lid" {
+	if viewOf(t, got.Inserts[0]).Kind != "message" || chatOf(t, got.Inserts[0]) != "600@lid" {
 		t.Fatalf("the dependent message must resolve through the batch mapping: %+v", got.Inserts[0])
 	}
 
 	// without the mapping the same message is kept without identity, never with a provisional one
 	b.PhoneNumberToLidMappings = nil
 	got, err = Prepare(context.Background(), b, env(t, nil))
-	if err != nil || got.Inserts[0].IdentityState != "pendingLid" || len(got.Inserts[0].Message) != 0 {
-		t.Fatalf("an unmapped chat stays pendingLid without a message: %v %+v", err, got.Inserts[0])
+	if view := viewOf(t, got.Inserts[0]); err != nil || view.Kind != "unresolvedMessage" || view.Message.PhoneID != phone || !strings.HasPrefix(view.Message.Draft, "wa-draft:v1:") || view.Message.ChatID != "" {
+		t.Fatalf("an unmapped chat becomes an unresolved message with its draft and no chat: %v %+v", err, got.Inserts[0])
 	}
 
 	// a stored correspondence completes it; a conflicting one in the batch wins, as it will once published
@@ -157,38 +169,21 @@ func TestPrepareDeduplicatesAndKeepsChronologicalOrder(t *testing.T) {
 	}
 	var ids []string
 	for _, insert := range got.Inserts {
-		var m struct {
-			WhatsAppMessageID string `json:"whatsappMessageId"`
-		}
-		_ = json.Unmarshal(insert.Message, &m)
-		ids = append(ids, m.WhatsAppMessageID)
+		ids = append(ids, viewOf(t, insert).Message.WhatsAppMessageID)
 	}
 	if ids[0] != "early" || ids[1] != "mid" || ids[2] != "late" {
 		t.Fatalf("order %v", ids)
 	}
-	seen := map[string]bool{}
-	for _, insert := range got.Inserts {
-		if seen[insert.DeliveryID] {
-			t.Fatal("delivery IDs are unique")
-		}
-		seen[insert.DeliveryID] = true
-	}
 }
 
 // idsOf lists the WhatsApp IDs of the prepared inserts in order, with whether each carries a timestamp key.
-func idsOf(t *testing.T, inserts []protocolstore.PendingInsert) (ids []string, dated map[string]bool) {
+func idsOf(t *testing.T, inserts []protocolstore.InboxInsert) (ids []string, dated map[string]bool) {
 	t.Helper()
 	dated = map[string]bool{}
 	for _, insert := range inserts {
-		var m struct {
-			WhatsAppID string `json:"whatsappMessageId"`
-			Timestamp  *int64 `json:"timestamp"`
-		}
-		if err := json.Unmarshal(insert.Message, &m); err != nil {
-			t.Fatal(err)
-		}
-		ids = append(ids, m.WhatsAppID)
-		dated[m.WhatsAppID] = m.Timestamp != nil
+		view := viewOf(t, insert)
+		ids = append(ids, view.Message.WhatsAppMessageID)
+		dated[view.Message.WhatsAppMessageID] = view.Message.Timestamp != nil
 	}
 	return ids, dated
 }
@@ -215,8 +210,8 @@ func TestITMSG07AnInvalidTimestampInHistoryIsAnUnknownDateAndKeepsTheBatch(t *te
 				t.Fatalf("dates present: %v, want only the invalid one unknown", dated)
 			}
 			for _, insert := range got.Inserts {
-				if insert.IdentityState != "resolved" {
-					t.Fatalf("state %s", insert.IdentityState)
+				if viewOf(t, insert).Kind != "message" {
+					t.Fatalf("kind %s", viewOf(t, insert).Kind)
 				}
 			}
 		})

@@ -37,7 +37,7 @@ const mockFindPrices = jest.fn();
 const mockCheckCancellation = jest.fn();
 let mockUserId = "seller";
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
-const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, receiptLock: null, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
+const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
   buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
   status: "completed", paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
   balanceDue: { amount: 0, currency: "PEN" }, overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false,
@@ -898,8 +898,8 @@ describe("notices arriving while the order is open", () => {
 });
 
 const reportId = "00000000-0000-4000-8000-000000000099";
-const receiptId = "00000000-0000-4000-8000-000000000098";
-const report = { receiptImageId: receiptId, reportedAt: "2026-09-29T11:30:00.000Z" };
+const saleDocumentId = "00000000-0000-4000-8000-000000000098";
+const report = { receiptImageId: saleDocumentId, reportedAt: "2026-09-29T11:30:00.000Z" };
 const reportedOrder = (overrides: Partial<OrderAggregateResponse> = {}): OrderAggregateResponse => ({ ...initialOrder, status: "active", paymentStatus: "pending",
   completedAt: null, paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 12, currency: "PEN" }, deliveryStatus: "pending", stockDeducted: false,
   payments: [{ id: reportId, orderId: mockId, status: "reported", currency: "PEN", amount: null, method: null, data: { ...report, amountMismatch: null } }], ...overrides });
@@ -1615,23 +1615,23 @@ test("the detail badge reads «Pago parcial · falta S/ 60.00»", async () => {
   expect(screen.getByLabelText(/^Pago parcial · falta S\/\s*60\.00$/)).toBeTruthy();
 });
 
-describe("an order with a live receipt", () => {
-  test("keeps Editar productos available: a receipt does not freeze the products", async () => {
-    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" } };
+describe("an order with a live sale document", () => {
+  test("keeps Editar productos available: a sale document does not freeze the products", async () => {
+    mockOrder = { ...editableOrder(), taxSubmissionLock: { status: "issued" } };
     const screen = render(<OrderDetailScreen />);
     expect(await screen.findByRole("button", { name: "Editar productos" })).toBeTruthy();
     expect(screen.queryByText(/boleta o factura; los productos/)).toBeNull();
   });
   test("a shipped order shows its own note", async () => {
-    mockOrder = { ...editableOrder(), receiptLock: { status: "issued" }, deliveryStatus: "shipped", shippedAt: "2026-09-29T13:00:00.000Z" };
+    mockOrder = { ...editableOrder(), taxSubmissionLock: { status: "issued" }, deliveryStatus: "shipped", shippedAt: "2026-09-29T13:00:00.000Z" };
     const screen = render(<OrderDetailScreen />);
     expect(await screen.findByText("El pedido ya se envió; los productos ya no se pueden cambiar.")).toBeTruthy();
   });
   test.each([
     ["issued", "Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla."],
-    ["in_doubt", "Este pedido tiene boleta o factura sin confirmar. Cancelarlo no la anula. Si se emitió, escríbenos para anularla."],
-  ] as const)("the cancel confirmation says the receipt is not voided, with the in-doubt variant (%s)", async (status, line) => {
-    mockOrder = { ...pendingCancellationOrder(), receiptLock: { status } };
+    ["in_doubt", "Este pedido tiene boleta o factura. Cancelarlo no la anula. Escríbenos si necesitas anularla."],
+  ] as const)("the cancel confirmation shows the same sale document line for issued and in doubt (%s)", async (status, line) => {
+    mockOrder = { ...pendingCancellationOrder(), taxSubmissionLock: { status } };
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const screen = render(<OrderDetailScreen />);
     await screen.findByText("Orden activa");
@@ -1639,7 +1639,7 @@ describe("an order with a live receipt", () => {
     expect(alert.mock.calls.at(-1)?.[1]).toContain(`reabrir este pedido.\n\n${line}`);
     alert.mockRestore();
   });
-  test("without a receipt the cancel confirmation has no receipt line", async () => {
+  test("without a sale document the cancel confirmation has no sale document line", async () => {
     pendingCancellationOrder();
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const screen = render(<OrderDetailScreen />);

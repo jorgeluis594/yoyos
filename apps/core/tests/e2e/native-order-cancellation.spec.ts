@@ -9,6 +9,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createEventBusRuntime } from "@core/src/composition/event-bus";
 import { bootstrapEventHandlers, eventHandlers } from "@core/src/composition/event-handlers";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 const exec = promisify(execFile);
 const adb = async (...args: string[]) => (await exec("adb", args, { maxBuffer: 4_000_000 })).stdout;
@@ -57,7 +58,7 @@ test.runIf(process.env.NATIVE_ANDROID_TEST === "1")("Android cancels real orders
   const email = `native-cancel-${crypto.randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Native seller", companyName: "Native cancellation", country: "PE" });
   const variantId = await withTenantIsolation(companyId, async () => {
-    const created = await productEditing.create({ name: "Native cancellation product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 20 }] });
+    const created = await productEditing.create({ name: "Native cancellation product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 20 }] }, await signedUpSeller());
     if (!created.success) throw new Error("Product setup failed");
     return (await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } })).id;
   });
@@ -88,7 +89,7 @@ test.runIf(process.env.NATIVE_ANDROID_TEST === "1")("Android cancels real orders
   });
   await new Promise<void>(resolve => proxy.listen(4182, "127.0.0.1", resolve));
   const { provider } = createEventBusRuntime(true);
-  const stock = () => withTenantIsolation(companyId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity);
+  const stock = () => withTenantIsolation(companyId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity);
   const detail = async (id: string) => (await page.request.get(`/api/orders/${id}/aggregate`)).json();
   const create = async (paid: number) => {
     const id = crypto.randomUUID();
@@ -220,8 +221,8 @@ test.runIf(process.env.NATIVE_ANDROID_TEST === "1")("Android cancels real orders
     try { await pool.query("DELETE FROM pgboss.job WHERE data->'payload'->>'companyId' = $1", [companyId]); } finally { await pool.end(); }
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 }, 600000);

@@ -7,6 +7,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { startFakeS3 } from "@core/tests/e2e/fake-s3";
 import { startMobileWeb } from "@core/tests/e2e/mobile-web";
 import type { Page } from "@playwright/test";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 // The images module reads R2_* when it is first imported, so the env is set before the dynamic import in beforeAll.
 const e2ePort = Number(process.env.CORE_E2E_PORT ?? "4173");
@@ -59,14 +60,14 @@ afterEach(async () => {
       await prisma.orderBuyer.deleteMany({ where: { companyId } });
       await prisma.contact.deleteMany({ where: { companyId } });
       await prisma.customer.deleteMany({ where: { companyId } });
-      await prisma.productStock.deleteMany({ where: { companyId } });
+      await prisma.warehouseStock.deleteMany({ where: { companyId } });
       await prisma.productVariant.deleteMany({ where: { companyId } });
       await prisma.productOption.deleteMany({ where: { companyId } });
       await prisma.product.deleteMany({ where: { companyId } });
       await prisma.image.deleteMany({ where: { companyId } });
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (companyId) await withTenantIsolation(companyId, async () => await prisma.company.delete({ where: { id: companyId } }));
+    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
   }
 });
 
@@ -78,7 +79,7 @@ async function sellerWithVariants(page: Page) {
   const { productEditing } = await import("@core/src/features/products/product-editing");
   await withTenantIsolation(companyId, async () => {
     for (const [name, salePrice, qrCode] of [["Camisa lino", 10, firstQr], ["Pantalon lino", 25, secondQr]] as const) {
-      const product = await productEditing.create({ name, currency: "PEN", options: [], variants: [{ values: [], salePrice, initialStock: 10 }] });
+      const product = await productEditing.create({ name, currency: "PEN", options: [], variants: [{ values: [], salePrice, initialStock: 10 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Product setup failed");
       await prisma.productVariant.updateMany({ where: { productId: product.data }, data: { qrCode } });
     }

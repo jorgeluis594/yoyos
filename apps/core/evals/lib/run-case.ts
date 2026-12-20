@@ -1,7 +1,7 @@
 import { chooseSellerNotice } from "@core/src/features/orders/domain/seller-notice";
 import { productById, describeVariantId, type CatalogScope } from "@core/evals/fixtures/catalog";
 import { isMessageStep, needsJudge, type ConversationCase, type MessageExpectation, type EvalCase, type ImageCase, type MessageCase, type MessageInput, type OrderLine, type OutcomeKind } from "@core/evals/cases/schema";
-import type { Claude, JudgeVerdict } from "@core/evals/lib/claude";
+import type { JudgeModel, JudgeVerdict } from "@core/evals/lib/judge";
 import { appendRecord, type CaseRecord, type ReadingRecord, type StageFacts } from "@core/evals/lib/case-record";
 import { metered, type ModelCall } from "@core/evals/lib/model-meter";
 import { observedTrace, observing, type AppliedConversation, type AppliedMessage, type Observation, type ProductionPath } from "@core/evals/lib/production";
@@ -101,7 +101,7 @@ function judgePrompt(testCase: Exclude<EvalCase, ConversationCase>, actual: unkn
   }, null, 2);
 }
 
-export type RunCaseContext = Readonly<{ runId: string; path: ProductionPath; claude: Claude; scope: CatalogScope }>;
+export type RunCaseContext = Readonly<{ runId: string; path: ProductionPath; judge: JudgeModel; scope: CatalogScope }>;
 
 const isMessageScored = (scored: Scored | MessageScored): scored is MessageScored => "ignoredActions" in scored;
 
@@ -135,7 +135,7 @@ async function record(context: RunCaseContext, testCase: Exclude<EvalCase, Conve
   let judge: JudgeVerdict | null = null;
   let judgeCalls: readonly ModelCall[] = [];
   if (needsJudge(testCase) && repeat === 0) {
-    const judged = await metered("judge", () => context.claude.judge(judgePrompt(testCase, evaluated.actual)));
+    const judged = await metered("judge", () => context.judge.judge(judgePrompt(testCase, evaluated.actual)));
     judge = judged.value;
     judgeCalls = judged.calls;
   }
@@ -233,7 +233,7 @@ export async function runConversationCase(context: RunCaseContext, testCase: Con
 export function runImageCase(context: RunCaseContext, testCase: ImageCase, repeat: number): Promise<CaseRecord> {
   return record(context, testCase, repeat, async () => {
     const image = await readFixtureImage(testCase.input.file);
-    const { value: identified, latencyMs } = await timed(() => context.path.identifyImage(image));
+    const { value: identified, latencyMs } = await timed(() => context.path.identifyImage(image, testCase.input.caption ?? null));
     const data = identified.success ? identified.data : null;
     const labelled = (variantIds: readonly string[]): ImageActual => {
       const read = variantIds.map(describeVariantId);
@@ -241,7 +241,7 @@ export function runImageCase(context: RunCaseContext, testCase: ImageCase, repea
     };
     const actual: ImageActual = !data ? { kind: "error", code: identified.success ? "NO_RESULT" : identified.error.code }
       : data.kind === "found" ? (data.method === "qr" ? labelled(data.items.map(({ variantId }) => variantId)) : { kind: "found", products: [keyOf(data.productId)], colors: [null] })
-        : data.kind === "not_found" ? { kind: "not_found", reason: data.reason } : { kind: "not_product" };
+        : data.kind === "not_found" ? { kind: "not_found", reason: data.reason } : data.kind === "between" ? { kind: "between" } : { kind: "not_product" };
     const scored = scoreImage(actual, testCase.expected);
     const signature = actual.kind === "found" ? `found:${actual.products.join("+")}` : actual.kind;
     const method = data?.kind === "found" ? data.method : null;

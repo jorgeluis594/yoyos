@@ -94,6 +94,8 @@ export type StageAnswer = Readonly<{
   product: string | null;
   /** Null when the path states no decision (the legacy baseline, which only has an intent and a cost). */
   decision: DecisionKind | null;
+  /** The product keys of the candidates the resolution stage was offered for the message's mentions; absent when the path reads no candidates. */
+  candidateProducts?: readonly string[];
   /** Some request of the message was left undecided between products by the resolution (a message that chose no single product). */
   fieldsBetween?: boolean;
   /** The path reads the intent only: fields, product and decision are not scored. */
@@ -129,6 +131,7 @@ export function scoreStages(expected: ExpectedStages, answer: StageAnswer): Stag
     fields: expected.fields && !answer.intentOnly ? sameFields(expected.fields, answer.fields) : null,
     ...(expected.fields && !answer.intentOnly ? { fieldsBetween: answer.fieldsBetween === true } : {}),
     resolution: expected.product !== null && !answer.intentOnly ? expected.product === answer.product : null,
+    ...(expected.product !== null && answer.candidateProducts ? { mentionCandidateFound: answer.candidateProducts.includes(expected.product) } : {}),
     decision: answer.decision === null ? null : expected.decision === answer.decision,
     decisionExpected: expected.decision,
     decisionActual: answer.decision ?? (answer.changeApplied ? "applied" : "silent"),

@@ -131,3 +131,24 @@ func (l linkedStore) RecoveryBudget() int64 {
 	}
 	return s.RecoveryBudget()
 }
+func (l linkedStore) ReadHistoryCaptures(limit int) ([]protocolstore.Capture, error) {
+	s, err := l.current()
+	if err != nil {
+		return nil, err
+	}
+	return s.ReadHistoryCaptures(limit)
+}
+func (l linkedStore) DeleteCaptures(ctx context.Context, ids []string) error {
+	s, err := l.current()
+	if err != nil {
+		return err
+	}
+	return s.DeleteCaptures(ctx, ids)
+}
+func (l linkedStore) AwaitCapacity(ctx context.Context, needed int64) error {
+	s, err := l.current()
+	if err != nil {
+		return err
+	}
+	return s.AwaitCapacity(ctx, needed)
+}

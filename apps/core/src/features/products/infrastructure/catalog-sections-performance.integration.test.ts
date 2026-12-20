@@ -24,7 +24,7 @@ async function analyze() {
   const admin = new pg.Client({ connectionString: process.env.MIGRATION_TEST_DATABASE_URL });
   await admin.connect();
   try {
-    for (const table of ["Product", "ProductVariant", "ProductCategory", "ProductCategoryAssignment", "ProductPhoto", "ProductStock"]) await admin.query(`ANALYZE "${table}"`);
+    for (const table of ["Product", "ProductVariant", "ProductCategory", "ProductCategoryAssignment", "ProductPhoto", "WarehouseStock"]) await admin.query(`ANALYZE "${table}"`);
   } finally { await admin.end(); }
 }
 

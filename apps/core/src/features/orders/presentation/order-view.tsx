@@ -6,7 +6,7 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { PageHeader } from "@core/app/components/ui/page-header";
-import { receiptSaveConfirmText, type ReceiptLockLabel } from "@core/src/features/orders/presentation/receipt-lock-text";
+import { saleDocumentSaveConfirmText, type SaleDocumentLabel } from "@core/src/features/orders/presentation/sale-document-text";
 import type { OrderLink } from "@core/src/features/orders/presentation/order-link";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
@@ -19,14 +19,14 @@ import { OrderProductsCard } from "@core/src/features/orders/presentation/order-
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
-import { SavedHeader, SavedNotices, StateLabel, type HeaderReceipt } from "@core/src/features/orders/presentation/order-view-saved";
+import { SavedHeader, SavedNotices, StateLabel, type HeaderSaleDocument } from "@core/src/features/orders/presentation/order-view-saved";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
 import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
-  applyCustomerSave, changesReceipt, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, isPaidAtDestination, screenLocks, setCustomer, unsavedParts,
+  applyCustomerSave, changesSaleDocument, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, isPaidAtDestination, screenLocks, setCustomer, unsavedParts,
   type DeliveryDraft, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -69,9 +69,9 @@ export type SavedViewProps = Readonly<{
   /** The seller's review of a chat order: its marks, points, message rows and the dialog. Absent when the order has none. */
   review?: ReviewViewProps;
   /** The live boleta or factura the save confirmation names; absent when the card could not be read (the confirmation then uses the generic text). */
-  receiptLock?: ReceiptLockLabel | null;
+  taxSubmissionLock?: SaleDocumentLabel | null;
   /** The boleta or factura in the header: its button, its items in **Más acciones**, its number and notices. Absent before it is read. */
-  receipt?: HeaderReceipt | null;
+  saleDocument?: HeaderSaleDocument | null;
   /** **Más acciones** › **Cancelar pedido**: opens the route's confirmation. */
   onCancel: () => void;
 }>;
@@ -233,13 +233,14 @@ export function OrderView(props: OrderViewProps) {
   const setDelivery = (delivery: DeliveryDraft) => change({ ...state, draft: { ...draft, delivery } });
   const total = totals.success ? money(totals.data.total.amount, totals.data.total.currency) : "—";
   const hasProducts = draft.items.length > 0;
-  // Saving something the receipt contains (products, a delivery replacement) on an order with a live boleta or factura asks first: the receipt does not change. Customer, recipient and address saves do not ask.
+  // Saving something the sale document contains (products, a delivery replacement) on an order with a live boleta or factura, or a nota de venta, asks first: the sale document does not change.
+  // Customer, recipient and address saves do not ask.
   const requestSave = () => {
-    if (!(saved && order?.receiptLock && changesReceipt(state))) { props.onSave(); return; }
+    if (!(saved && (order?.taxSubmissionLock || saved.taxSubmissionLock) && changesSaleDocument(state))) { props.onSave(); return; }
     saveOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConfirmingSave(true);
   };
-  const confirmCopy = receiptSaveConfirmText(t, saved?.receiptLock ?? null);
+  const confirmCopy = saleDocumentSaveConfirmText(t, saved?.taxSubmissionLock ?? null);
   // A sale with payment rows waits for the method list; without rows it saves whatever the list does.
   const methodsReady = Boolean(saved) || draft.payments.length === 0 || props.paymentMethods.kind === "ready";
   const canSave = !busy && (saved ? unsaved : hasProducts && methodsReady);
@@ -265,7 +266,7 @@ export function OrderView(props: OrderViewProps) {
 
   return <section className={cn("flex flex-col gap-6 pb-24 xl:pb-0", touchTargets)} aria-labelledby="order-view-title">
     {saved && order ? <SavedHeader order={order} format={format} headerRef={headerRef} unsaved={unsaved} busy={busy} saving={saving} showSave={headerSave}
-      link={saved.link} linkReview={reviewSession.linkReview} receipt={saved.receipt ?? null}
+      link={saved.link} linkReview={reviewSession.linkReview} saleDocument={saved.saleDocument ?? null}
       onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={requestSave} onCancel={saved.onCancel} />
       : <div ref={headerRef} className="flex flex-col gap-3">
         <PageHeader>
@@ -334,7 +335,7 @@ export function OrderView(props: OrderViewProps) {
     </div>
 
     {reviewSession.dialogs}
-    {saved?.receipt?.overlays}
+    {saved?.saleDocument?.overlays}
     {headerOutOfView && <div className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] xl:hidden">
       <div className="min-w-0"><p className="text-xs text-muted-foreground">{t(stickyLabel)}</p>
         <p className="font-semibold tabular-nums">{total}</p></div>
@@ -353,10 +354,10 @@ export function OrderView(props: OrderViewProps) {
 
     <Dialog open={confirmingSave} onOpenChange={(open) => { if (!open) setConfirmingSave(false); }}>
       <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); const opener = saveOpener.current; saveOpener.current = null; if (opener?.isConnected) opener.focus(); }}>
-        <DialogHeader><DialogTitle>{confirmCopy.lead}{confirmCopy.number && <>{"\u00a0"}<span className="whitespace-nowrap" data-testid="receipt-number">{confirmCopy.number}</span></>}</DialogTitle><DialogDescription>{confirmCopy.body}</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>{confirmCopy.lead}{confirmCopy.number && <>{"\u00a0"}<span className="whitespace-nowrap" data-testid="sale-document-number">{confirmCopy.number}</span></>}</DialogTitle><DialogDescription>{confirmCopy.body}</DialogDescription></DialogHeader>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={() => setConfirmingSave(false)}>{t("receiptLock.saveConfirm.back")}</Button>
-          <Button type="button" onClick={() => { saveOpener.current = null; setConfirmingSave(false); props.onSave(); }}>{t("receiptLock.saveConfirm.confirm")}</Button>
+          <Button type="button" variant="outline" onClick={() => setConfirmingSave(false)}>{t("taxSubmissionLock.saveConfirm.back")}</Button>
+          <Button type="button" onClick={() => { saveOpener.current = null; setConfirmingSave(false); props.onSave(); }}>{t("taxSubmissionLock.saveConfirm.confirm")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

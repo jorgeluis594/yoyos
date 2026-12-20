@@ -10,6 +10,8 @@
     "seed": "tsx scripts/seed.ts",
     "catalog:load": "tsx scripts/load-catalog.ts",
     "products:index-images": "tsx scripts/index-product-images.ts",
+    "cases:report": "tsx src/features/orders/presentation/cases-cli.ts",
+    "products:tag": "tsx scripts/tag-products.ts",
     "trace:read": "tsx src/features/orders/presentation/trace-cli.ts",
     "trace:reader-token": "tsx src/features/orders/presentation/trace-reader-token-cli.ts",
     "verdicts:report": "tsx src/features/orders/presentation/verdicts-cli.ts",
@@ -35,7 +37,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "FSL-1.1-ALv2",
   "devEngines": {
     "packageManager": {
       "name": "pnpm",
@@ -46,7 +48,6 @@
   "packageManager": "pnpm@12.15.0",
   "type": "module",
   "devDependencies": {
-    "@anthropic-ai/sdk": "0.132.1",
     "@axe-core/playwright": "^4.14.0",
     "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/client": "^2.4.0",

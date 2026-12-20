@@ -31,7 +31,7 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { removeStores, seedStore } from "@core/tests/support/sales-load-fixture";
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import type { FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
@@ -44,7 +44,7 @@ async function fixture() {
   const variantIds = [randomUUID(), randomUUID()];
   const contactId = randomUUID();
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Orders test", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Orders test", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     await seedProduct({ id: productId, name: "Sample product", qrCode: productId, variants: variantIds.map((variantId, index) => ({
       id: variantId, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${variantId}`, salePrice: index ? 0.2 : 0.1, qrCode: variantId, stock: 3n })) });
@@ -69,6 +69,7 @@ async function fixture() {
       await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -112,7 +113,7 @@ test("reports a company receipt once without changing coverage or stock", async 
       expect(await prisma.payment.count()).toBe(1);
       expect((await prisma.payment.findUniqueOrThrow({ where: { id: paymentId } })).status).toBe("reported");
       expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { payments: [{ status: "reported" }] } });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
     });
   } finally { await f.cleanup(); }
 });
@@ -172,12 +173,12 @@ test("confirms a report and voids a delivered payment without changing stock or 
       expect(voided).toMatchObject({ success: true, data: { completedAt: null, deliveredAt,
         payments: [{ status: "voided", amount: { amount: 0.2 }, data: { evidence: { kind: "buyer_report" }, voidedBy: context.userId } }] } });
       expect(await orders.voidPayment({ orderId, paymentId }, context)).toEqual(voided);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
       const correction = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: confirmation.amount,
         choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context);
       expect(correction).toMatchObject({ success: true, data: { order: { deliveredAt, completedAt: expect.any(Date), payments: expect.arrayContaining([
         expect.objectContaining({ status: "voided" }), expect.objectContaining({ status: "confirmed" })]) } } });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
   } finally { await f.cleanup(); }
 });
@@ -198,7 +199,7 @@ test("persists a pending order without payment or stock effects", async () => {
       expect(saved.total.toNumber()).toBe(0.2);
       expect(saved.itemsTotal.toNumber()).toBe(0.2);
       expect(saved.items).toMatchObject([{ productName: "Sample product", variantAttributes: { Size: "M" } }]);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
       expect(await orders.create(input, context)).toMatchObject({ success: false, error: { code: "ORDER_ALREADY_EXISTS" } });
       expect(await prisma.payment.count()).toBe(0);
       expect(await findOrderAggregate(input.id, context.companyId)).toMatchObject({ success: true,
@@ -240,7 +241,7 @@ test("records the payment and keeps all stock when an order cannot deduct every 
       const paid = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context);
       expect(paid).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "waiting", shortItems: [{ variantId: f.variantIds[1], available: 3 }] } } });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeducted).toBe(false);
-      expect((await prisma.productStock.findMany({ orderBy: { variantId: "asc" } })).map((stock) => stock.quantity)).toEqual([3n, 3n]);
+      expect((await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } })).map((stock) => stock.quantity)).toEqual([3n, 3n]);
     });
   } finally { await f.cleanup(); }
 });
@@ -258,12 +259,12 @@ test("records a payment with short stock as waiting and a retry of its ID record
       expect(await orders.registerPayment(input, context)).toMatchObject({ success: true,
         data: { order: { stockDeducted: false }, stockDue: { kind: "waiting", shortItems: [{ variantId: f.variantIds[0], available: 3 }] } } });
       expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
       expect(await orders.registerPayment(input, context)).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "waiting" } } });
       expect(await orders.registerPayment({ ...input, amount: { amount: 0.3, currency: "PEN" } }, context))
         .toMatchObject({ success: false, error: { code: "PAYMENT_CONFLICT" } });
       expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
     });
   } finally { await f.cleanup(); }
 });
@@ -282,7 +283,7 @@ test("concurrent retries of one payment record once and deduct stock once", asyn
       expect(results).toMatchObject([{ success: true }, { success: true }]);
       expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeducted).toBe(true);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
   } finally { await f.cleanup(); }
 });
@@ -302,7 +303,7 @@ test("concurrent distinct payments preserve both amounts and deduct once when co
       expect(await prisma.payment.count({ where: { orderId } })).toBe(2);
       const order = await orders.getAggregate(orderId, context);
       expect(order).toMatchObject({ success: true, data: { stockDeducted: true, payments: [{}, {}] } });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
   } finally { await f.cleanup(); }
 });
@@ -318,11 +319,11 @@ test("keeps stock after an unrequested partial payment and deducts it when payme
       const payment = { orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" as const },
         choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
       expect(await orders.registerPayment(payment, context)).toMatchObject({ success: true, data: { order: { stockDeducted: false } } });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
       expect(await orders.registerPayment({ ...payment, paymentId: randomUUID() as PaymentId }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
       expect(await prisma.payment.count({ where: { orderId } })).toBe(2);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
   } finally { await f.cleanup(); }
 });
@@ -340,7 +341,7 @@ test("commits immediate creation, payment, deduction and delivery together", asy
       const saved = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } });
       expect(saved).toMatchObject({ delivery: null, deliveryStatus: "delivered", stockDeducted: true,
         completedAt: expect.any(Date), payments: [{ orderId }] });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(0n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(0n);
     });
   } finally { await f.cleanup(); }
 });
@@ -357,7 +358,7 @@ test("rolls back every immediate-sale write when stock is insufficient", async (
       expect(await prisma.order.count({ where: { id: orderId } })).toBe(0);
       expect(await prisma.orderItem.count()).toBe(0);
       expect(await prisma.payment.count()).toBe(0);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
     });
   } finally { await f.cleanup(); }
 });
@@ -373,7 +374,7 @@ test("cancelling before dispatch retains deducted stock for deferred restoration
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
         amount: { amount: 0.2, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
       const before = await findOrderAggregate(orderId, context.companyId);
       expect(before.success).toBe(true);
       const cancellations = await Promise.all([orders.cancel(orderId, context), orders.cancel(orderId, context)]);
@@ -383,7 +384,7 @@ test("cancelling before dispatch retains deducted stock for deferred restoration
         expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ data: { payments: before.data.payments } });
       }
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true, data: { cancelled: true, cancelledAt: expect.any(Date) } });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
       expect(await prisma.payment.count({ where: { orderId } })).toBe(1);
       for (const operation of [orders.ship, orders.deliver])
         expect(await operation(orderId, context)).toMatchObject({ success: false, error: { code: "ORDER_CANCELLED" } });
@@ -416,7 +417,7 @@ test("ships and completes only a paid order with deducted stock", async () => {
       expect(await orders.ship(orderId, context)).toMatchObject({ success: false, error: { code: "INVALID_TRANSITION" } });
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: false, error: { code: "INVALID_TRANSITION" } });
       expect(await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } })).toEqual(saved);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
   } finally { await f.cleanup(); }
 });
@@ -466,7 +467,7 @@ test.each([2, 4])("replaces a paid delivery with a free rate atomically for quan
         expect(saved.stockDeducted).toBe(false);
         expect(saved.payments).toEqual(before.payments);
       }
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(quantity === 2 ? 1n : 3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(quantity === 2 ? 1n : 3n);
     });
   } finally { await f.cleanup(); }
 });
@@ -492,9 +493,9 @@ test("persists completed sale, historical snapshots, listing and duplicate rejec
       expect(await findOrderAggregate(orderId as OrderId, f.companyId as CompanyId)).toMatchObject({ success: true,
         data: { id: orderId, deliveryStatus: "delivered", stockDeducted: true, payments: [{ id: persisted.payments[0].id,
           amount: { amount: 0.7, currency: "PEN" } }] } });
-      expect(await prisma.productStock.findMany({ orderBy: { variantId: "asc" } })).toHaveLength(2);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(0n);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[1] } })).quantity).toBe(1n);
+      expect(await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } })).toHaveLength(2);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(0n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[1] } })).quantity).toBe(1n);
       expect(await immediateSale({ id: orderId, items: [{ variantId: f.variantIds[1], quantity: 1 }] }, { companyId: f.companyId, sellerId: f.sellerId }))
         .toMatchObject({ success: false, error: { code: "ORDER_ALREADY_EXISTS" } });
       await prisma.product.update({ where: { id: f.productId }, data: { name: "Changed product" } });
@@ -508,7 +509,7 @@ test("persists completed sale, historical snapshots, listing and duplicate rejec
       expect(list).toMatchObject({ success: true, data: { total: 1, pageSize: 20, items: [{ id: orderId }] } });
       expect(await orders.list({ page: 1, customer: { kind: "all" },
         completedFrom: new Date("2020-01-01"), completedBefore: new Date("2100-01-01") })).toMatchObject({ success: true, data: { total: 1 } });
-      await prisma.productStock.delete({ where: { variantId: f.variantIds[0] } });
+      await prisma.warehouseStock.deleteMany({ where: { variantId: f.variantIds[0] } });
       await expect(prisma.productVariant.delete({ where: { id: f.variantIds[0] } })).rejects.toThrow(/OrderItem_companyId_variantId_fkey/);
       await expect(prisma.product.delete({ where: { id: f.productId } })).rejects.toThrow();
       expect(await orderDetail(orderId, f)).toMatchObject({ success: true });
@@ -527,7 +528,7 @@ test("rolls back all writes and stock when a later item is unavailable", async (
       expect(await prisma.payment.count()).toBe(0);
       expect(await prisma.order.count()).toBe(0);
       expect(await prisma.orderItem.count()).toBe(0);
-      expect((await prisma.productStock.findMany()).map(({ quantity }) => quantity)).toEqual([3n, 3n]);
+      expect((await prisma.warehouseStock.findMany()).map(({ quantity }) => quantity)).toEqual([3n, 3n]);
     });
   } finally { await f.cleanup(); }
 });
@@ -536,13 +537,13 @@ test("two simultaneous sales cannot consume the last stock twice", async () => {
   const f = await fixture();
   try {
     await withTenantIsolation(f.companyId, async () => {
-      await prisma.productStock.update({ where: { variantId: f.variantIds[0] }, data: { quantity: 1n } });
+      await prisma.warehouseStock.updateMany({ where: { variantId: f.variantIds[0] }, data: { quantity: 1n } });
       const results = await Promise.all([1, 2].map(() => immediateSale({ id: randomUUID(), 
         items: [{ variantId: f.variantIds[0], quantity: 1 }] }, { companyId: f.companyId, sellerId: f.sellerId })));
       expect(results.filter((result) => result.success)).toHaveLength(1);
       expect(results.filter((result) => !result.success).map((result) => !result.success && result.error.code)).toEqual(["INSUFFICIENT_STOCK"]);
       expect(await prisma.order.count()).toBe(1);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(0n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(0n);
     });
   } finally { await f.cleanup(); }
 });
@@ -558,7 +559,7 @@ test("concurrent submissions of one order ID create only one sale", async () => 
       expect(results.filter((result) => !result.success).map((result) => !result.success && result.error.code)).toEqual(["ORDER_ALREADY_EXISTS"]);
       expect(await prisma.order.count()).toBe(1);
       expect(await prisma.orderItem.count()).toBe(1);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(2n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(2n);
     });
   } finally { await f.cleanup(); }
 });
@@ -582,7 +583,7 @@ test("separates companies and blocks cross-company references", async () => {
       expect(await immediateSale({ id: foreignOrderId, items: [{ variantId: a.variantIds[0], quantity: 1 }] },
         { companyId: a.companyId, sellerId: a.sellerId })).toMatchObject({ success: false, error: { code: "ORDER_ALREADY_EXISTS" } });
       expect(await prisma.order.count()).toBe(0);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: a.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: a.variantIds[0] } })).quantity).toBe(3n);
       await expect(prisma.order.create({ data: { number: 1001n, id: randomUUID(), companyId: a.companyId, sellerId: a.sellerId,
         buyer: { create: { contactId: b.contactId, phone: "+51999999999" } }, currency: "PEN", total: 1, itemsTotal: 1,
         completedAt: new Date(), createdAt: new Date() } })).rejects.toThrow();
@@ -596,7 +597,7 @@ test("lists 20 per page with stable tie ordering and exclusive end date", async 
   const f = await fixture();
   try {
     await withTenantIsolation(f.companyId, async () => {
-      await prisma.productStock.update({ where: { variantId: f.variantIds[0] }, data: { quantity: 30n } });
+      await prisma.warehouseStock.updateMany({ where: { variantId: f.variantIds[0] }, data: { quantity: 30n } });
       const completedAt = new Date("2026-09-27T12:00:00.000Z");
       for (let index = 0; index < 25; index++) {
         const id = randomUUID();
@@ -631,17 +632,17 @@ test("rolls back order and items after a stock write fails", async () => {
   const name = `reject_sale_${randomUUID().replaceAll("-", "")}`;
   try {
     await admin.$executeRawUnsafe(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."companyId" = '${f.companyId}'::uuid THEN RAISE EXCEPTION 'stock write rejected by test'; END IF; RETURN NEW; END $$`);
-    await admin.$executeRawUnsafe(`CREATE TRIGGER ${name} BEFORE UPDATE ON "ProductStock" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
+    await admin.$executeRawUnsafe(`CREATE TRIGGER ${name} BEFORE UPDATE ON "WarehouseStock" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
     await withTenantIsolation(f.companyId, async () => {
       const result = await immediateSale({ id: randomUUID(), items: [{ variantId: f.variantIds[0], quantity: 1 }] },
         { companyId: f.companyId, sellerId: f.sellerId });
       expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
       expect(await prisma.order.count()).toBe(0);
       expect(await prisma.orderItem.count()).toBe(0);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
     });
   } finally {
-    await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${name} ON "ProductStock"`);
+    await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${name} ON "WarehouseStock"`);
     await admin.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${name}()`);
     await admin.$disconnect();
     await f.cleanup();
@@ -699,11 +700,11 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
         amount: before.data.itemsTotal, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context)).toMatchObject({ success: true });
       expect(await orders.setDelivery(input, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "waiting", shortItems: [{ variantId: second, available: 3 }] } } });
-      expect((await prisma.productStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 3n]);
+      expect((await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 3n]);
       // Back to the paid home delivery, so the next step starts from the same order the failed write must leave untouched.
       expect(await orders.setDelivery({ orderId, delivery: home.data, expectedPrice: { amount: 1, currency: "PEN" } }, context)).toMatchObject({ success: true });
       const paid = await orderDetail(orderId, f);
-      await prisma.productStock.update({ where: { variantId: second }, data: { quantity: 5n } });
+      await prisma.warehouseStock.updateMany({ where: { variantId: second }, data: { quantity: 5n } });
       const adminUrl = new URL(process.env.DATABASE_URL!);
       adminUrl.username = "core";
       adminUrl.password = "core";
@@ -715,7 +716,7 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
         expect(await orders.setDelivery(input, context))
           .toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
         expect(await orderDetail(orderId, f)).toEqual(paid);
-        expect((await prisma.productStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 5n]);
+        expect((await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 5n]);
       } finally {
         await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${name} ON "Order"`);
         await admin.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${name}()`);
@@ -957,7 +958,7 @@ test("checkout enable and confirmation are idempotent under real concurrent tran
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.orderBuyer.count({ where: { orderId: access.orderId } })).toBe(1);
       expect(await prisma.payment.count()).toBe(0);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
     });
   } finally { info.mockRestore(); await f.cleanup(); }
 });
@@ -1011,7 +1012,7 @@ test("concurrent delivery assignment and stock deduction consume stock once", as
     expect(await extraPayment).toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
     await run(async () => {
       expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { total: { amount: 0.1 }, payments: [{ amount: { amount: 0.05 } }, { amount: { amount: 0.05 } }], stockDeducted: true } });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(2n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(2n);
     });
   } finally { release?.(); await f.cleanup(); }
 });
@@ -1125,25 +1126,25 @@ test("a corrupt persisted delivery snapshot fails explicitly without inventing a
   } finally { failure.mockRestore(); await f.cleanup(); }
 });
 
-test("the aggregate maps a stored receiptLock and refuses an invalid one without leaking it", async () => {
+test("the aggregate maps a stored taxSubmissionLock and refuses an invalid one without leaking it", async () => {
   const f = await fixture();
   const failure = vi.spyOn(log, "error").mockImplementation(() => {});
   try {
     await withTenantIsolation(f.companyId, async () => {
       const orderId = randomUUID() as OrderId;
-      const receiptId = randomUUID();
+      const saleDocumentId = randomUUID();
       const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
       expect(await orders.create({ id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context)).toMatchObject({ success: true });
-      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: null, billing: null } });
-      await prisma.order.update({ where: { id: orderId }, data: { receiptLock: { receiptId, status: "in_doubt" } } });
-      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { receiptLock: { receiptId, status: "in_doubt" } } });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { taxSubmissionLock: null, billing: null } });
+      await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock: { saleDocumentId, status: "in_doubt" } } });
+      expect(await orderDetail(orderId, f)).toMatchObject({ success: true, data: { taxSubmissionLock: { saleDocumentId, status: "in_doubt" } } });
       expect(failure).not.toHaveBeenCalled();
-      for (const invalid of [{ status: "x" }, { receiptId, status: "x" }, { status: "issued" }, { receiptId: "not-a-uuid", status: "issued" }, { receiptId, status: "issued", extra: 1 }, [], "issued"]) {
+      for (const invalid of [{ status: "x" }, { saleDocumentId, status: "x" }, { status: "issued" }, { saleDocumentId: "not-a-uuid", status: "issued" }, { saleDocumentId, status: "issued", extra: 1 }, [], "issued"]) {
         failure.mockClear();
-        await prisma.order.update({ where: { id: orderId }, data: { receiptLock: invalid } });
+        await prisma.order.update({ where: { id: orderId }, data: { taxSubmissionLock: invalid } });
         expect(await orderDetail(orderId, f)).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
-        expect(failure.mock.calls[0][0]).toMatchObject({ event: "order_receipt_lock_stored_data_invalid", orderId, reason: "invalid_receipt_lock" });
-        expect(JSON.stringify(failure.mock.calls)).not.toContain(receiptId);
+        expect(failure.mock.calls[0][0]).toMatchObject({ event: "order_tax_submission_lock_stored_data_invalid", orderId, reason: "invalid_tax_submission_lock" });
+        expect(JSON.stringify(failure.mock.calls)).not.toContain(saleDocumentId);
       }
     });
   } finally { failure.mockRestore(); await f.cleanup(); }
@@ -1468,7 +1469,7 @@ test.each([
       const saved = await findOrderAggregate(id, context.companyId);
       expect(saved).toMatchObject({ success: true, data: result.success ? result.data.order : null });
       expect(saved.success && saved.data?.chatId).toBeUndefined();
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(deducted ? 1n : 3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(deducted ? 1n : 3n);
       expect(await prisma.payment.count()).toBe(amount === null ? 0 : 1);
     });
   } finally { await f.cleanup(); }
@@ -1486,7 +1487,7 @@ test.each([true, false])("complete creation rejects obsolete delivery without pe
       expect(await prisma.order.count()).toBe(0);
       expect(await prisma.orderItem.count()).toBe(0);
       expect(await prisma.payment.count()).toBe(0);
-      expect((await prisma.productStock.findMany()).map(stock => stock.quantity)).toEqual([3n, 3n]);
+      expect((await prisma.warehouseStock.findMany()).map(stock => stock.quantity)).toEqual([3n, 3n]);
     });
   } finally { await f.cleanup(); }
 });
@@ -1518,7 +1519,7 @@ test("complete creation resolves delivery charge before coverage and retains its
       const saved = await findOrderAggregate(id, context.companyId);
       expect(saved).toMatchObject({ success: true, data: result.success ? result.data.order : null });
       expect(saved.success && saved.data?.chatId).toBeUndefined();
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
     });
   } finally { await f.cleanup(); }
 });
@@ -1541,7 +1542,7 @@ test.each(["payment", "stock", "delivery", "fulfillment"] as const)("complete cr
       expect(await prisma.order.count()).toBe(0);
       expect(await prisma.orderItem.count()).toBe(0);
       expect(await prisma.payment.count()).toBe(0);
-      expect((await prisma.productStock.findMany()).map(item => item.quantity)).toEqual([3n, 3n]);
+      expect((await prisma.warehouseStock.findMany()).map(item => item.quantity)).toEqual([3n, 3n]);
     });
   } finally { await f.cleanup(); }
 });
@@ -1560,7 +1561,7 @@ test("concurrent complete creations with the same IDs save and deduct only once"
       expect(results.find(result => !result.success)).toMatchObject({ error: { code: "ORDER_ALREADY_EXISTS" } });
       expect(await prisma.order.count()).toBe(1);
       expect(await prisma.payment.count()).toBe(1);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
   } finally { await f.cleanup(); }
 });
@@ -1599,7 +1600,7 @@ test("rated assignment and initial creation persist prices atomically and deduct
       expect(await orders.setDelivery({ orderId, delivery: selection(8), expectedPrice: { amount: 8, currency: "PEN" } }, context))
         .toMatchObject({ success: false, error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10 } } });
       expect(await orderDetail(orderId, f)).toEqual(before);
-      expect((await prisma.productStock.findUnique({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirst({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(3n);
       const rejectedId = randomUUID() as OrderId;
       expect(await createConfiguredOrder({ id: rejectedId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
         delivery: { delivery: selection(8), expectedPrice: { amount: 8, currency: "PEN" } } }, context))
@@ -1608,9 +1609,9 @@ test("rated assignment and initial creation persist prices atomically and deduct
       const free = { orderId, delivery: selection(0), expectedPrice: { amount: 0, currency: "PEN" as const } };
       expect(await orders.setDelivery(free, context)).toMatchObject({ success: true, data: { order: { total: { amount: 0.2 }, deliveryCost: { amount: 0 },
         deliveryCharge: { amount: 0 }, stockDeducted: true } } });
-      expect((await prisma.productStock.findUnique({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirst({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(1n);
       expect((await orders.setDelivery(free, context)).success).toBe(true);
-      expect((await prisma.productStock.findUnique({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirst({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(1n);
       const failedId = randomUUID() as OrderId;
       expect(await createConfiguredOrder({ id: failedId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }],
         delivery: { delivery: selection(0), expectedPrice: { amount: 0, currency: "PEN" } },
@@ -1623,7 +1624,7 @@ test("rated assignment and initial creation persist prices atomically and deduct
         delivery: { delivery: selection(0), expectedPrice: { amount: 0, currency: "PEN" } },
         payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }] }, context))
         .toMatchObject({ success: true, data: { order: { total: { amount: 0.1 }, stockDeducted: true, delivery: { pricing: { quotationId: quote.data.quotation.id } } } } });
-      expect((await prisma.productStock.findUnique({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(0n);
+      expect((await prisma.warehouseStock.findFirst({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(0n);
       expect(await prisma.deliveryRate.count()).toBe(2);
     });
   } finally { await f.cleanup(); }
@@ -1659,13 +1660,13 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.order.findUnique({ where: { id: access.orderId } })).toMatchObject({ delivery: null, checkoutConfirmedAt: null, stockDeducted: false });
       expect(await prisma.orderBuyer.findUnique({ where: { orderId: access.orderId } })).toBeNull();
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(3n);
     });
     const results = await Promise.all([orders.confirmCheckoutDelivery(input, access), orders.confirmCheckoutDelivery(input, access)]);
     expect(results.every(result => result.success)).toBe(true);
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.order.findUnique({ where: { id: access.orderId } })).toMatchObject({ delivery: { recordedBy: { kind: "buyer" }, settingsVersion: 1 }, stockDeducted: true });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
       expect(await prisma.payment.count()).toBe(1);
     });
     const insufficient = await create(2);
@@ -1673,7 +1674,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     expect(await orders.confirmCheckoutDelivery(input, insufficient)).toMatchObject({ success: true });
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.order.findUnique({ where: { id: insufficient.orderId } })).toMatchObject({ delivery: { recordedBy: { kind: "buyer" } }, checkoutConfirmedAt: expect.any(Date), stockDeducted: false });
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
     const failed = await create(1);
     await withTenantIsolation(f.companyId, async () => {
@@ -1685,7 +1686,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
       })).toMatchObject({ error: { code: "PERSISTENCE_UNAVAILABLE" } });
       expect(await prisma.order.findUnique({ where: { id: failed.orderId } })).toMatchObject({ delivery: null, checkoutConfirmedAt: null, stockDeducted: false });
       expect(await prisma.orderBuyer.findUnique({ where: { orderId: failed.orderId } })).toBeNull();
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: f.variantIds[0] } })).quantity).toBe(1n);
     });
   } finally { await f.cleanup(); }
 });
@@ -1877,8 +1878,8 @@ test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
       const openFacts = await findOrderQuestionFacts([open.id]);
       expect(openFacts.success && openFacts.data.get(open.id)?.open).toBe(true);
-      // A live receipt does not close an order to chat messages.
-      await prisma.order.update({ where: { id: open.id }, data: { receiptLock: { receiptId: randomUUID(), status: "issued" } } });
+      // A live sale document does not close an order to chat messages.
+      await prisma.order.update({ where: { id: open.id }, data: { taxSubmissionLock: { saleDocumentId: randomUUID(), status: "issued" } } });
       expect(await findOpenChatOrderCandidate(chat.chatId)).toEqual(ok(open.id));
       const receiptFacts = await findOrderQuestionFacts([open.id]);
       expect(receiptFacts.success && receiptFacts.data.get(open.id)?.open).toBe(true);
@@ -1897,19 +1898,19 @@ test("locking the order for a scheduled check skips a row another transaction ho
     await holder.query("BEGIN");
     await holder.query("SELECT id FROM \"Order\" WHERE id = $1 FOR UPDATE", [order.id]);
     await withTenantIsolation(f.companyId, async () => {
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok("skipped"));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: true }))).toEqual(ok("skipped"));
     });
     await holder.query("ROLLBACK");
     await withTenantIsolation(f.companyId, async () => {
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: true }))).toEqual(ok(null));
-      const lock = { receiptId: randomUUID(), status: "in_doubt" as const };
-      expect(await withinTransaction(() => orders.setReceiptLock(order.id, lock))).toEqual(ok(null));
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(lock));
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(randomUUID() as OrderId, { skipLocked: true }))).toEqual(ok(null));
-      const forReceipt = await orders.findOrderForReceipt(order.id);
-      expect(forReceipt).toMatchObject({ success: true, data: { id: order.id, receiptLock: lock } });
-      expect(await withinTransaction(() => orders.setReceiptLock(order.id, null))).toEqual(ok(null));
-      expect(await withinTransaction(() => orders.lockOrderReceiptLock(order.id, { skipLocked: false }))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: true }))).toEqual(ok(null));
+      const lock = { saleDocumentId: randomUUID(), status: "in_doubt" as const };
+      expect(await withinTransaction(() => orders.setTaxSubmissionLock(order.id, lock))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: false }))).toEqual(ok(lock));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(randomUUID() as OrderId, { skipLocked: true }))).toEqual(ok(null));
+      const forSaleDocument = await orders.findOrderForSaleDocument(order.id);
+      expect(forSaleDocument).toMatchObject({ success: true, data: { id: order.id, taxSubmissionLock: lock } });
+      expect(await withinTransaction(() => orders.setTaxSubmissionLock(order.id, null))).toEqual(ok(null));
+      expect(await withinTransaction(() => orders.lockOrderTaxSubmissionLock(order.id, { skipLocked: false }))).toEqual(ok(null));
     });
   } finally { await holder.end().catch(() => undefined); await chatCleanup(f); await f.cleanup(); }
 });
@@ -2264,12 +2265,12 @@ test("an existing order with an inactive variant is paid with stock deduction an
       const variantId = f.variantIds[1] as VariantId;
       expect(await orders.create({ id: orderId, items: [{ variantId, quantity: 2 as PositiveInteger }] }, context)).toMatchObject({ success: true });
       await prisma.productVariant.update({ where: { id: variantId }, data: { status: "inactive" } });
-      const stock = async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity;
+      const stock = async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity;
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.4, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
       expect(await stock()).toBe(1n);
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true, data: { cancelled: true, stockDeducted: true } });
-      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId, userId: context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
       expect(await stock()).toBe(3n);
     });
   } finally { await f.cleanup(); }
@@ -2308,7 +2309,7 @@ test("a cancelled order whose stock was restored still parses and keeps its dedu
       const { orderId, context } = await paidOrderWithDeductedStock(f);
       const deductedAt = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt;
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true });
-      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId, userId: context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
       expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ success: true,
         data: { cancelled: true, stockDeducted: false, stockDeductedAt: deductedAt } });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt).toEqual(deductedAt);
@@ -2323,7 +2324,7 @@ test("deducting a restored order again keeps the first deduction time", async ()
       const { orderId, context } = await paidOrderWithDeductedStock(f);
       const first = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt;
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true });
-      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId, userId: context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
       expect(await withinTransaction(() => saveStockDeductions([orderId], context.companyId, new Date(Date.now() + 60_000)))).toMatchObject({ success: true, data: 1 });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt).toEqual(first);
     });
@@ -2359,7 +2360,7 @@ test("a variant deleted between the sellable read and the item insert answers VA
     const real = products.findSellableVariants;
     const lookup = vi.spyOn(products, "findSellableVariants").mockImplementation(async (ids) => {
       const found = await real(ids);
-      await prisma.productStock.deleteMany({ where: { variantId: doomed } });
+      await prisma.warehouseStock.deleteMany({ where: { variantId: doomed } });
       await prisma.productVariant.delete({ where: { id: doomed } });
       return found;
     });

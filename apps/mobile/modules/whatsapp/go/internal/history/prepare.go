@@ -2,12 +2,8 @@ package history
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sort"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -15,7 +11,6 @@ import (
 	"go.mau.fi/whatsmeow/store"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
-	"google.golang.org/protobuf/proto"
 	"yoyos-whatsapp/internal/identity"
 	"yoyos-whatsapp/internal/normalization"
 	"yoyos-whatsapp/internal/protocolstore"
@@ -42,7 +37,7 @@ type Env struct {
 
 // Prepared is a batch ready to publish: every supported message, in chronological order.
 type Prepared struct {
-	Inserts  []protocolstore.PendingInsert
+	Inserts  []protocolstore.InboxInsert
 	Excluded int
 }
 
@@ -84,15 +79,11 @@ func Prepare(ctx context.Context, batch *waHistorySync.HistorySync, env Env) (Pr
 				prepared.Excluded++
 			case seen[insert.key]:
 			default:
-				size, err := protocolstore.EntrySize(insert.PendingInsert)
-				if err != nil {
-					return Prepared{}, errors.Join(ErrInvalid, err)
-				}
-				if used += size; env.Budget > 0 && used > env.Budget {
-					return Prepared{}, &protocolstore.Error{Code: protocolstore.BufferFull, Message: "history batch exceeds recovery buffer", Needed: used, Oversize: true}
+				if used += protocolstore.EntrySize(insert.Payload); env.Budget > 0 && used > env.Budget {
+					return Prepared{}, &protocolstore.Error{Code: protocolstore.BufferFull, Message: "history batch exceeds the inbox", Needed: used, Oversize: true}
 				}
 				seen[insert.key] = true
-				prepared.Inserts = append(prepared.Inserts, insert.PendingInsert)
+				prepared.Inserts = append(prepared.Inserts, insert.InboxInsert)
 				times = append(times, key)
 			}
 		}
@@ -103,7 +94,7 @@ func Prepare(ctx context.Context, batch *waHistorySync.HistorySync, env Env) (Pr
 }
 
 type keyed struct {
-	protocolstore.PendingInsert
+	protocolstore.InboxInsert
 	key string
 }
 
@@ -126,23 +117,11 @@ func prepareMessage(env Env, chat types.JID, web *waWeb.WebMessageInfo, verified
 	if state == identity.Resolved && !belongs(message, env.Account) {
 		return keyed{}, sortKey{}, false, errors.Join(ErrInvalid, errors.New("message names another account"))
 	}
-	infoJSON, err := protocolstore.MarshalReceiveInfo(env.Account, &info)
+	payload, err := protocolstore.MessagePayload(state == identity.Resolved, message)
 	if err != nil {
 		return keyed{}, sortKey{}, false, errors.Join(ErrInvalid, err)
 	}
-	plaintext, err := proto.Marshal(web)
-	if err != nil || len(plaintext) == 0 {
-		return keyed{}, sortKey{}, false, errors.Join(ErrInvalid, errors.New("message cannot be preserved"))
-	}
-	id, err := newDeliveryID()
-	if err != nil {
-		return keyed{}, sortKey{}, false, err
-	}
-	insert := protocolstore.PendingInsert{
-		DeliveryID: id, AccountID: env.Account, Source: "history", IdentityState: string(state), Message: message,
-		Recovery: protocolstore.Recovery{MessageInfoJSON: infoJSON, Items: []protocolstore.RecoveryItem{{Format: "history", PlaintextBase64: base64.StdEncoding.EncodeToString(plaintext)}}},
-	}
-	return keyed{insert, chat.String() + "\x00" + string(info.ID)}, sortKey{seconds: info.Timestamp.Unix(), known: normalization.ValidTimestamp(info.Timestamp)}, true, nil
+	return keyed{protocolstore.InboxInsert{Payload: payload}, chat.String() + "\x00" + string(info.ID)}, sortKey{seconds: info.Timestamp.Unix(), known: normalization.ValidTimestamp(info.Timestamp)}, true, nil
 }
 
 func belongs(message []byte, account string) bool {
@@ -150,14 +129,6 @@ func belongs(message []byte, account string) bool {
 		AccountID string `json:"accountId"`
 	}
 	return json.Unmarshal(message, &head) == nil && head.AccountID == account
-}
-
-func newDeliveryID() (string, error) {
-	var random [16]byte
-	if _, err := rand.Read(random[:]); err != nil {
-		return "", fmt.Errorf("delivery ID generation failed: %w", err)
-	}
-	return "wa-delivery:v1:" + hex.EncodeToString(random[:]), nil
 }
 
 // sortKey orders a history message: WhatsApp's own second when its timestamp is valid. A message with an unknown
@@ -191,13 +162,13 @@ func inheritUnknown(keys []sortKey) {
 }
 
 // sortChronologically keeps the protocol order of messages with the same second (and of unknown dates).
-func sortChronologically(inserts []protocolstore.PendingInsert, times []sortKey) {
+func sortChronologically(inserts []protocolstore.InboxInsert, times []sortKey) {
 	order := make([]int, len(inserts))
 	for i := range order {
 		order[i] = i
 	}
 	sort.SliceStable(order, func(a, b int) bool { return times[order[a]].seconds < times[order[b]].seconds })
-	sorted := make([]protocolstore.PendingInsert, len(inserts))
+	sorted := make([]protocolstore.InboxInsert, len(inserts))
 	for i, from := range order {
 		sorted[i] = inserts[from]
 	}

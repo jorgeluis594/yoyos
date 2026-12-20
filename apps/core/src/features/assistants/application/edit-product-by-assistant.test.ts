@@ -80,7 +80,7 @@ describe("editProductByAssistant", () => {
     const wrapped = vi.fn(deps.editProduct);
     const result = await run({ photos: { mode: "append", entries: ["https://proveedor.pe/a.jpg", "https://x.pe/n.jpg"] } }, { ...deps, editProduct: wrapped });
     expect(importLinks).toHaveBeenCalledWith(["https://x.pe/n.jpg"], new Date(now.getTime() + 19_000));
-    expect(wrapped).toHaveBeenCalledWith(expect.objectContaining({ photos: { mode: "append", entries: [{ kind: "existing", imageId: idOf(1) }, { kind: "new", imageId: idOf(5) }] } }));
+    expect(wrapped).toHaveBeenCalledWith(expect.objectContaining({ photos: { mode: "append", entries: [{ kind: "existing", imageId: idOf(1) }, { kind: "new", imageId: idOf(5) }] } }), "user-1");
     expect(editProduct).not.toHaveBeenCalled();
     const [entry] = recordWrite.mock.calls[0] as unknown as [{ photoSources: unknown }];
     expect(entry.photoSources).toEqual([{ imageId: idOf(5), link: "https://x.pe/n.jpg" }]);
@@ -158,7 +158,7 @@ describe("editProductByAssistant", () => {
     const { deps } = build();
     const wrapped = vi.fn(deps.editProduct);
     await run({ price: "64.90", inCatalog: false }, { ...deps, editProduct: wrapped });
-    expect(wrapped).toHaveBeenCalledWith({ productId, productName: "Blusa lino", currency: "PEN", price: "64.90", hidden: true });
+    expect(wrapped).toHaveBeenCalledWith({ productId, productName: "Blusa lino", currency: "PEN", price: "64.90", hidden: true }, "user-1");
   });
 
   test("logs the read failure with connection, no orphans and duration", async () => {

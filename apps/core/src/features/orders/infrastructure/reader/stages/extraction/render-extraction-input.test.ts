@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { contextMessage, extractionInput, intent, item, pending, readingInput } from "@core/src/features/orders/infrastructure/reader/stages/extraction/extraction-test-support";
+import type { TagVocabularyEntry, TaxonomyId } from "@core/src/features/products/domain/product-tags";
 import { renderExtractionInput } from "@core/src/features/orders/infrastructure/reader/stages/extraction/render-extraction-input";
 
 const intents = [intent(1, "add", "quiero dos"), intent(2, "ready", "listo")];
@@ -77,5 +78,31 @@ describe("extraction input rendering", () => {
     expect(tight).not.toContain("primero");
     expect(tight).toContain("I40:");
     expect(tight).not.toContain("I1:");
+  });
+});
+
+describe("extraction input rendering of the store tags", () => {
+  const vocabulary: TagVocabularyEntry[] = [{ id: "1" as TaxonomyId, kind: "category", label: "Ropa › Vestidos", attribute: null }, { id: "2" as TaxonomyId, kind: "value", label: "Rojo", attribute: "Color" }];
+  const withTags = (maxChars?: number) => renderExtractionInput(extractionInput(readingInput({ tagVocabulary: vocabulary }), intents), maxChars, true);
+
+  test("the extraction input lists the store vocabulary as refs after the requests", () => {
+    const text = withTags();
+
+    expect(text).toContain("Store tags (refs for the request's tags):\nT1: Ropa › Vestidos\nT2: Color: Rojo");
+    expect(text.indexOf("T1:")).toBeGreaterThan(text.indexOf("R2 (ready)"));
+  });
+
+  test("renders no tags for the v1 version or for a store with no vocabulary", () => {
+    expect(render(readingInput({ tagVocabulary: vocabulary }))).not.toContain("Store tags");
+    expect(renderExtractionInput(extractionInput(readingInput(), intents), undefined, true)).not.toContain("Store tags");
+  });
+
+  test("keeps the tags under their share of the input budget", () => {
+    const many: TagVocabularyEntry[] = Array.from({ length: 400 }, (_, index) => ({ id: String(index) as TaxonomyId, kind: "category", label: `Categoría número ${index}`, attribute: null }));
+    const text = renderExtractionInput(extractionInput(readingInput({ tagVocabulary: many }), intents), 4000, true);
+
+    expect(text.length).toBeLessThanOrEqual(4000);
+    expect(text).toContain("T1: Categoría número 0");
+    expect(text).not.toContain("T400:");
   });
 });

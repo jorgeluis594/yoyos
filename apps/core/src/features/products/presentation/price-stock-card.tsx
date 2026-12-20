@@ -21,6 +21,7 @@ import { OptionEditor } from "@core/src/features/products/presentation/option-ed
 import { rowViews, stockTotal, type FeedbackTargets, type RowView, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { ReorderHandle, useReorder } from "@core/src/features/products/presentation/reorder";
 import { variantFetcherKey, type VariantActionsConfig } from "@core/src/features/products/presentation/variant-actions";
+import { ViewMovementsLink } from "@core/src/features/products/presentation/stock-movements-link";
 import { VariantPanel } from "@core/src/features/products/presentation/variant-panel";
 import { allSelection, currentSelection, isSelectable, panelTargets, selectionKey, toggleTick, type Selection } from "@core/src/features/products/presentation/variant-panel-model";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
@@ -272,6 +273,7 @@ export function PriceStockCard({ draft, setDraft, currency, originalNames, photo
           </ul>}
           <p aria-live="polite" className="sr-only">{reorder.announcement}</p>
           {!hasOptions && simpleFields}
+          {!hasOptions && draft.saved && draft.rows[0]?.id && <ViewMovementsLink variantId={draft.rows[0].id} />}
           {hasOptions && <div className={`grid border-t border-border pt-4 ${narrow ? "gap-4" : "grid-cols-[14rem_minmax(0,1fr)]"}`}>
             <div className={`grid content-start gap-2${narrow ? "" : " pr-4"}`}>
               <div className="flex min-h-11 items-center gap-2 border-b border-border px-2 pb-2">

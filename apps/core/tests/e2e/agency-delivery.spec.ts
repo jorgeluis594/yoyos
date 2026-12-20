@@ -10,6 +10,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { editDelivery, orderLabels } from "@core/tests/e2e/order-view-helpers";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("rated agency requires a document and a catalog agency, preserves its snapshot and recovers concurrent deactivation", async ({ page }) => {
   const email = `agency-order-${crypto.randomUUID()}@example.test`;
@@ -21,7 +22,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
     const orderId = crypto.randomUUID();
     const variantId = await withTenantIsolation(tenantId, async () => {
-      const created = await productEditing.create({ name: "Agency product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] });
+      const created = await productEditing.create({ name: "Agency product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } });
       expect(await orders.create({ id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },
@@ -97,7 +98,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     await browserExpect(page.getByText("Sucursal Arequipa").first()).toBeVisible();
     await browserExpect(page.getByText("Shalom").first()).toBeVisible();
     expect((await page.request.post(`/api/orders/${orderId}/payments`, { data: { paymentId: crypto.randomUUID(), amount: { amount: 13, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false } })).ok()).toBe(true);
-    expect(await withTenantIsolation(tenantId, async () => (await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity)).toBe(2n);
+    expect(await withTenantIsolation(tenantId, async () => (await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity)).toBe(2n);
     await page.goto(`/pt-BR/orders/${orderId}`);
     await browserExpect(page.getByText("Sucursal Arequipa").first()).toBeVisible();
     await page.goto(`/es-PE/orders/${orderId}`);
@@ -134,11 +135,11 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     await page.goto("about:blank");
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
     await deleteAgencies(agencyIds);
   }

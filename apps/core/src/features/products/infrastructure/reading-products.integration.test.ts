@@ -1,23 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { readProductRowsForReading } from "@core/src/features/products/infrastructure/reading-products";
 import { findProductsForReading } from "@core/src/features/products/application/find-products-for-reading";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
-const read = (ids: readonly ProductId[]) => findProductsForReading(ids, { readRows: readProductRowsForReading });
+const read = (ids: readonly ProductId[]) => findProductsForReading(ids, { readRows: readProductRowsForReading, labelOf: () => null });
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });
@@ -49,7 +50,7 @@ test("returns the active variants of a product with their prices, attributes and
   const id = await polo(companyA);
   const result = await withTenantIsolation(companyA, () => read([id]));
   expect(result.success && result.data).toEqual([{
-    productId: id, name: "Polo básico", hidden: false, sellable: true,
+    productId: id, name: "Polo básico", hidden: false, sellable: true, tags: [],
     attributes: [{ name: "Talla", values: ["M"] }, { name: "Color", values: ["Negro", "Blanco"] }],
     variants: [
       expect.objectContaining({ variantAttributes: { Talla: "M", Color: "Negro" }, unitPrice: { amount: 35, currency: "PEN" } }),
@@ -62,13 +63,13 @@ test("reports a product with no active variant as not sellable and leaves out a 
   const archived = await withTenantIsolation(companyA, () => seedProduct({ name: "Gorra vieja", variants: [{ status: "inactive" }] })).then(({ productId }) => productId as ProductId);
   const deleted = await withTenantIsolation(companyA, () => seedProduct({ name: "Gorra borrada" })).then(({ productId }) => productId as ProductId);
   await withTenantIsolation(companyA, async () => {
-    await prisma.productStock.deleteMany({ where: { variant: { productId: deleted } } });
+    await prisma.warehouseStock.deleteMany({ where: { variant: { productId: deleted } } });
     await prisma.productVariant.deleteMany({ where: { productId: deleted } });
     await prisma.product.delete({ where: { id: deleted } });
   });
   const foreign = await polo(companyB, "Polo ajeno");
   const result = await withTenantIsolation(companyA, () => read([archived, deleted, foreign]));
-  expect(result.success && result.data).toEqual([{ productId: archived, name: "Gorra vieja", hidden: false, sellable: false, attributes: [], variants: [] }]);
+  expect(result.success && result.data).toEqual([{ productId: archived, name: "Gorra vieja", hidden: false, sellable: false, tags: [], attributes: [], variants: [] }]);
 });
 
 test("products for reading mark a hidden product and load no variants for it", async () => {
@@ -80,7 +81,7 @@ test("products for reading mark a hidden product and load no variants for it", a
   vi.restoreAllMocks();
   expect(asked).toEqual([visible]);
   expect(result.success && result.data).toEqual([
-    { productId: hidden, name: "Casaca jean", hidden: true, sellable: false, attributes: [], variants: [] },
+    { productId: hidden, name: "Casaca jean", hidden: true, sellable: false, tags: [], attributes: [], variants: [] },
     expect.objectContaining({ productId: visible, hidden: false, sellable: true }),
   ]);
 });

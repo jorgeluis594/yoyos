@@ -74,7 +74,7 @@ afterAll(async () => {
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: userId } });
-    await prisma.company.delete({ where: { id: companyId } });
+    await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });

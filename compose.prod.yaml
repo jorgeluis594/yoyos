@@ -125,7 +125,7 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: postgresql://core_app:${SERVICE_PASSWORD_64_APPDB}@db:5432/core
-      # The worker runs the receipt checks job: same invoicing variables and defaults as web, or the job does nothing.
+      # The worker runs the tax submission checks job: same invoicing variables and defaults as web, or the job does nothing.
       INVOICING_ENABLED: ${INVOICING_ENABLED:-false}
       INVOICING_TOKEN_KEY: ${INVOICING_TOKEN_KEY:-}
       TIKTOK_CLIENT_KEY: ${TIKTOK_CLIENT_KEY:-}

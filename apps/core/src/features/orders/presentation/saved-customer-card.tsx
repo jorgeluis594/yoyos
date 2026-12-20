@@ -46,9 +46,9 @@ function useIssueText() {
   return (field: CustomerFormField, issue: CustomerFormIssue, documentType: BillingDocumentType) => {
     switch (issue) {
       case "incomplete": case "incompleteRequired": case "invalidName": case "invalidPhone": return t(`orderView.customer.${issue}`);
-      case "required": return t("orderReceipt.dialog.errors.required");
-      case "format": return documentType === "tax_id" ? t("orderReceipt.dialog.errors.taxId") : t(`orderReceipt.dialog.errors.${documentType}`);
-      case "tooLong": return field === "address" ? t("orderSaved.customer.addressTooLong") : t("orderReceipt.dialog.errors.tooLong");
+      case "required": return t("saleDocument.dialog.errors.required");
+      case "format": return documentType === "tax_id" ? t("saleDocument.dialog.errors.taxId") : t(`saleDocument.dialog.errors.${documentType}`);
+      case "tooLong": return field === "address" ? t("orderSaved.customer.addressTooLong") : t("saleDocument.dialog.errors.tooLong");
     }
   };
 }

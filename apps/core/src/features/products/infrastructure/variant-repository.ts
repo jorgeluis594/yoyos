@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { err, ok } from "@shared/functional";
+import { deleteEmptyStockRows } from "@core/src/features/products/stock-writer";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
@@ -89,7 +90,9 @@ const bumpStructure = (productId: ProductId, updatedAt: Date) =>
 /** Stock and variant first (the links cascade), then the emptied values and options, then the structure version. A foreign key from an order answers `VARIANT_HAS_ORDERS`. */
 export async function applyVariantDeletion(productId: ProductId, plan: VariantDeletionPlan, updatedAt: Date, context: VariantActionContext): Promise<Result<void, DeleteVariantError>> {
   try {
-    await prisma.productStock.deleteMany({ where: { variantId: plan.variantId } });
+    const emptied = await deleteEmptyStockRows([plan.variantId]);
+    if (!emptied.success) return emptied;
+    if (emptied.data !== 1) return err({ code: "VARIANT_HAS_STOCK", message: "Variant has stock" });
     await prisma.productVariant.deleteMany({ where: { id: plan.variantId } });
     if (plan.deleteValueIds.length) await prisma.productOptionValue.deleteMany({ where: { id: { in: [...plan.deleteValueIds] } } });
     if (plan.deleteOptionIds.length) await prisma.productOption.deleteMany({ where: { id: { in: [...plan.deleteOptionIds] } } });

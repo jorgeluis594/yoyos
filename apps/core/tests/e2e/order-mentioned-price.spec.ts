@@ -1,6 +1,7 @@
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("the seller sees the buyer's mentioned price under the unit price of an order item", async ({ page }) => {
   const email = `mentioned-price-${crypto.randomUUID()}@example.test`;
@@ -9,7 +10,7 @@ test("the seller sees the buyer's mentioned price under the unit price of an ord
     companyId = await prepareVerifiedCompany(page, { email, name: "Seller", companyName: "Mentioned price", country: "PE" });
     const tenantId = companyId;
     const variantId = await withTenantIsolation(tenantId, async () => {
-      const product = await productEditing.create({ name: "Gorra", currency: "PEN", options: [], variants: [{ values: [], salePrice: 25, initialStock: 10 }] });
+      const product = await productEditing.create({ name: "Gorra", currency: "PEN", options: [], variants: [{ values: [], salePrice: 25, initialStock: 10 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Product setup failed");
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
     });
@@ -29,9 +30,9 @@ test("the seller sees the buyer's mentioned price under the unit price of an ord
   } finally {
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.company.delete({ where: { id: companyId } });
+      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

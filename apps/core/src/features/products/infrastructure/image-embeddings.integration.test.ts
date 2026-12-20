@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { findPhotoIndexState, findNearestProductImages, hasIndexedProducts, listProductsMissingEmbedding, saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
+import { findFirstPhotos, findPhotoIndexState, findNearestProductImages, hasIndexedProducts, listProductsMissingEmbedding, saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
 import type { EmbeddingModel, EmbeddingVector } from "@core/src/features/products/domain/image-identification";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
-import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 
 const model = "openai/test+text-embedding-3-small" as EmbeddingModel;
 const otherModel = "openai/other" as EmbeddingModel;
@@ -48,13 +48,14 @@ async function indexedSellable(companyId: string, values: number[], embeddingMod
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: id, country: "PE" } }));
+  for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => await createTestCompany({ data: { id, name: id, country: "PE" } }));
 });
 
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany();
+    await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });
@@ -143,7 +144,7 @@ test("tenant isolation hides embeddings of another company", async () => {
 
 test("hasIndexedProducts sees a product indexed only through a non-primary photo", async () => {
   const company = randomUUID();
-  await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+  await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
   try {
     const [front, stand] = [await image(company), await image(company)];
     const productId = await product(company, front);
@@ -157,6 +158,7 @@ test("hasIndexedProducts sees a product indexed only through a non-primary photo
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -164,7 +166,7 @@ test("hasIndexedProducts sees a product indexed only through a non-primary photo
 
 test("hasIndexedProducts is true only when a product of the company has a current photo embedded with the model", async () => {
   const company = randomUUID();
-  await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+  await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
   try {
     const [current, replaced, orphan] = [await image(company), await image(company), await image(company)];
     const productId = await product(company, replaced);
@@ -183,6 +185,7 @@ test("hasIndexedProducts is true only when a product of the company has a curren
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -253,7 +256,7 @@ test("findNearestProductImages ignores embeddings of another model, of a replace
 
 test("hasIndexedProducts and findNearestProductImages ignore a product whose variants are all inactive", async () => {
   const company = randomUUID();
-  await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+  await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
   try {
     const imageId = await image(company);
     const productId = randomUUID() as ProductId;
@@ -272,6 +275,7 @@ test("hasIndexedProducts and findNearestProductImages ignore a product whose var
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -279,7 +283,7 @@ test("hasIndexedProducts and findNearestProductImages ignore a product whose var
 
 test("nearest images and indexed products exclude hidden products and show them again once visible", async () => {
   const company = randomUUID();
-  await withTenantIsolation(company, async () => await prisma.company.create({ data: { id: company, name: company, country: "PE" } }));
+  await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
   try {
     const hiddenImage = await image(company);
     const visibleImage = await image(company);
@@ -305,6 +309,33 @@ test("nearest images and indexed products exclude hidden products and show them 
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
+      await prisma.warehouse.deleteMany();
+      await prisma.company.delete({ where: { id: company } });
+    });
+  }
+});
+
+test("first photos come only from offered products (visible, with an active variant) and are the first by position", async () => {
+  const company = randomUUID();
+  await withTenantIsolation(company, async () => await createTestCompany({ data: { id: company, name: company, country: "PE" } }));
+  try {
+    const [first, second, hiddenImage, inactiveImage] = await Promise.all([image(company), image(company), image(company), image(company)]);
+    const [offered, hidden, inactive, withoutPhoto] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()] as ProductId[];
+    await withTenantIsolation(company, async () => {
+      await seedProduct({ id: offered, name: "Polo", qrCode: offered, photoIds: [first, second] });
+      await seedProduct({ id: hidden, name: "Casaca", qrCode: hidden, photoIds: [hiddenImage], hidden: true });
+      await seedProduct({ id: inactive, name: "Gorro", qrCode: inactive, photoIds: [inactiveImage], variants: [{ status: "inactive" }] });
+      await seedProduct({ id: withoutPhoto, name: "Medias", qrCode: withoutPhoto });
+    });
+    await withTenantIsolation(company, async () => {
+      expect(await findFirstPhotos([])).toEqual({ success: true, data: new Map() });
+      expect(await findFirstPhotos([offered, hidden, inactive, withoutPhoto])).toEqual({ success: true, data: new Map([[offered, first]]) });
+    });
+  } finally {
+    await withTenantIsolation(company, async () => {
+      await deleteSeededProducts();
+      await prisma.image.deleteMany();
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }

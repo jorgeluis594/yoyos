@@ -1,9 +1,11 @@
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { isDuplicateCombination, isDuplicateOptionId, isDuplicateProductId, isDuplicateSku, isForeignKeyOfOrders } from "@core/src/features/products/infrastructure/prisma-errors";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type ProductStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
+import { Prisma, type Product as DbProduct, type ProductVariant as DbVariant, type WarehouseStock as DbStock, type ProductPhoto as DbPhoto, type ProductOption as DbOption, type ProductOptionValue as DbValue, type ProductVariantOptionValue as DbLink, type ProductVariantVolumePrice as DbTier } from "@prisma/client";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
+import type { UserId } from "@shared/identity";
+import { deleteEmptyStockRows, insertStockRows } from "@core/src/features/products/stock-writer";
 import type { Result } from "@shared/result";
 import { isCurrency, type Currency } from "@shared/money";
 import type { VolumePrice } from "@shared/volume-prices";
@@ -16,6 +18,7 @@ import type { SaveProductError } from "@core/src/features/products/application/s
 import type { Criteria, ProductReadError, ProductRepository } from "@core/src/features/products/application/repository";
 import { parseProductPhotos } from "@core/src/features/products/domain/photos";
 import type { ImageId, OptionId, OptionText, OptionValueId, Product, ProductId, ProductOption, ProductOptionValue, ProductVariant, VariantId } from "@core/src/features/products/domain/product";
+import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
 import { readPhotoSources, type PhotoSourceRow } from "@core/src/features/products/infrastructure/photo-sources";
 import { combinationKey, sortVariants, type ProductStructureChange } from "@core/src/features/products/domain/product-structure";
 
@@ -44,7 +47,8 @@ const storedLink = z.strictObject({ variantId: z.string(), optionId: z.string(),
 /** One batched query per table, whatever the number of products and variants; call it inside one read snapshot. */
 async function loadRows(ids: readonly string[], withSources = false): Promise<Rows & Readonly<{ sources: readonly PhotoSourceRow[] }>> {
   const products = await prisma.product.findMany({ where: { id: { in: [...ids] } } });
-  const variants = await prisma.productVariant.findMany({ where: { productId: { in: [...ids] } }, include: { stock: true } });
+  const variants = (await prisma.productVariant.findMany({ where: { productId: { in: [...ids] } }, include: { stocks: { where: { warehouse: { isMain: true } } } } }))
+    .map(({ stocks, ...variant }) => ({ ...variant, stock: stocks[0] ?? null }));
   const links = variants.length ? await prisma.productVariantOptionValue.findMany({ where: { variantId: { in: variants.map((variant) => variant.id) } } }) : [];
   const options = await prisma.productOption.findMany({ where: { productId: { in: [...ids] } }, orderBy: { position: "asc" } });
   const values = options.length ? await prisma.productOptionValue.findMany({ where: { optionId: { in: options.map((option) => option.id) } }, orderBy: { position: "asc" } }) : [];
@@ -182,7 +186,7 @@ const unavailable = (message: string) => err({ code: "PERSISTENCE_UNAVAILABLE" a
  * Bulk insert of the whole aggregate: at most eight statements, whatever the number of variants.
  * Call it inside the editing transaction; a returned error makes that transaction roll back.
  */
-export async function insertProduct(product: Product): Promise<Result<ProductId, CreateError>> {
+export async function insertProduct(product: Product, actor: UserId): Promise<Result<ProductId, CreateError>> {
   const started = performance.now();
   const decimal = (amount: number) => new Prisma.Decimal(amount.toString());
   try {
@@ -200,7 +204,8 @@ export async function insertProduct(product: Product): Promise<Result<ProductId,
       id: variant.id, productId: variant.productId, combinationKey: combinationKey(variant.combination), sku: variant.sku,
       salePrice: decimal(variant.salePrice.amount), purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice.amount),
       photoId: variant.photoId, qrCode: variant.qrCode, status: variant.status })) });
-    await prisma.productStock.createMany({ data: product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: BigInt(variant.stock.quantity) })) });
+    const stocked = await insertStockRows(product.variants.map((variant) => ({ variantId: variant.stock.variantId, quantity: variant.stock.quantity })), actor);
+    if (!stocked.success) return stocked;
     const tiers = product.variants.flatMap((variant) => variant.volumePrices.map((tier) => ({ productId: product.id, variantId: variant.id, minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice.amount) })));
     if (tiers.length) await prisma.productVariantVolumePrice.createMany({ data: tiers });
     const links = product.variants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({
@@ -300,7 +305,7 @@ const rowsOf = (rows: readonly Prisma.Sql[]) => Prisma.join(rows.map((row) => Pr
  * Applies the plan in the fixed order of the design with one statement per kind of change, whatever the number of variants.
  * Call it inside the editing transaction; a returned error makes that transaction roll back.
  */
-export async function applyStructureChange(change: ProductStructureChange): Promise<Result<null, SaveProductError>> {
+export async function applyStructureChange(change: ProductStructureChange, actor: UserId): Promise<Result<null, SaveProductError>> {
   const started = performance.now();
   const companyId = getCompanyId();
   const decimal = (amount: number) => new Prisma.Decimal(amount.toString());
@@ -310,7 +315,9 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
     const touched = [...new Set([...change.deleteVariantIds, ...change.rekeyVariants.map((item) => item.id)])].sort();
     if (touched.length) await prisma.$queryRaw(Prisma.sql`SELECT id FROM "ProductVariant" WHERE "companyId" = ${companyId}::uuid AND id IN (${uuidList(touched)}) ORDER BY id FOR UPDATE`);
     if (change.deleteVariantIds.length) {
-      await prisma.productStock.deleteMany({ where: { variantId: { in: [...change.deleteVariantIds] } } });
+      const emptied = await deleteEmptyStockRows(change.deleteVariantIds);
+      if (!emptied.success) return emptied;
+      if (emptied.data !== change.deleteVariantIds.length) return err({ code: "VARIANT_HAS_STOCK", message: "Variant has stock" });
       await prisma.productVariant.deleteMany({ where: { id: { in: [...change.deleteVariantIds] } } });
     }
     if (change.insertOptions.length) await prisma.productOption.createMany({ data: change.insertOptions.map((option) => ({ id: option.id, productId, name: option.name, position: option.position })) });
@@ -347,7 +354,8 @@ export async function applyStructureChange(change: ProductStructureChange): Prom
       await prisma.productVariant.createMany({ data: change.insertVariants.map((variant) => ({
         id: variant.id, productId, combinationKey: variant.combinationKey, sku: variant.sku, salePrice: decimal(variant.salePrice),
         purchasePrice: variant.purchasePrice === undefined ? null : decimal(variant.purchasePrice), photoId: variant.photoId, qrCode: variant.qrCode, status: "active" })) });
-      await prisma.productStock.createMany({ data: change.insertVariants.map((variant) => ({ variantId: variant.id, quantity: BigInt(variant.initialStock) })) });
+      const stocked = await insertStockRows(change.insertVariants.map((variant) => ({ variantId: variant.id, quantity: variant.initialStock })), actor);
+      if (!stocked.success) return stocked;
       const links = change.insertVariants.flatMap((variant) => Object.entries(variant.combination).map(([optionId, valueId]) => ({ productId, variantId: variant.id, optionId, valueId })));
       if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     }
@@ -397,10 +405,10 @@ function listPredicates(criteria: Criteria): Prisma.Sql[] {
     UNION SELECT v."productId" FROM "ProductVariant" v
     WHERE v."companyId" = ${companyId}::uuid AND v.sku ILIKE ${`%${search}%`})`);
   if (criteria.stock === "in_stock") predicates.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductVariant" v
-    JOIN "ProductStock" s ON s."variantId" = v.id AND s."companyId" = v."companyId"
+    JOIN ${mainWarehouseStock} ON s."variantId" = v.id AND s."companyId" = v."companyId"
     WHERE v."productId" = p.id AND v."companyId" = p."companyId" AND v.status = 'active' AND s.quantity > 0)`);
   if (criteria.stock === "sold_out") predicates.push(Prisma.sql`NOT EXISTS (SELECT 1 FROM "ProductVariant" v
-    LEFT JOIN "ProductStock" s ON s."variantId" = v.id AND s."companyId" = v."companyId"
+    LEFT JOIN ${mainWarehouseStock} ON s."variantId" = v.id AND s."companyId" = v."companyId"
     WHERE v."productId" = p.id AND v."companyId" = p."companyId" AND v.status = 'active' AND s.quantity IS DISTINCT FROM 0)`);
   if (criteria.categoryId) predicates.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductCategoryAssignment" a
     WHERE a."companyId" = p."companyId" AND a."productId" = p.id AND a."categoryId" = ${criteria.categoryId}::uuid)`);
@@ -424,7 +432,7 @@ function summarySql(ids: readonly string[]): Prisma.Sql {
         WHERE a."companyId" = p."companyId" AND a."productId" = p.id) AS categories
     FROM "Product" p
     JOIN "ProductVariant" v ON v."productId" = p.id AND v."companyId" = p."companyId"
-    LEFT JOIN "ProductStock" s ON s."variantId" = v.id AND s."companyId" = v."companyId"
+    LEFT JOIN ${mainWarehouseStock} ON s."variantId" = v.id AND s."companyId" = v."companyId"
     LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
     WHERE p."companyId" = ${getCompanyId()}::uuid AND p.id = ANY(${[...ids]}::uuid[])
     GROUP BY p.id, pp."imageId"`;

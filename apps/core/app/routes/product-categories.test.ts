@@ -6,7 +6,7 @@ import { productCategories } from "@core/src/features/products/product-categorie
 afterEach(() => vi.restoreAllMocks());
 
 const id = "00000000-0000-4000-8000-000000000001";
-const send = (body: unknown) => action({ request: new Request("http://localhost/es-PE/products/categories", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json" } }) } as ActionFunctionArgs);
+const send = (body: unknown) => action({ request: new Request("http://localhost/es-PE/products/categories", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json" } }), context: { get: () => ({ user: { id: "user-1" } }) } } as unknown as ActionFunctionArgs);
 const bodyOf = (result: unknown) => (result as { data: unknown; init: { status: number } });
 
 test("the categories route rejects an unknown intent and a body with extra fields before touching categories", async () => {

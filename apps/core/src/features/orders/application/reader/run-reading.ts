@@ -1,7 +1,8 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
-import type { MentionCandidates } from "@core/src/features/products/application/find-mention-candidates";
+import type { MentionCandidates, MentionMatches, MentionQuery } from "@core/src/features/products/application/find-mention-candidates";
+import type { TagVocabulary } from "@core/src/features/products/application/find-tag-vocabulary";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ProductForReading } from "@core/src/features/products/domain/reading-product";
 import type { ReadingContextData } from "@core/src/features/orders/application/reader/load-reading-context";
@@ -11,7 +12,7 @@ import { assembleCandidates, productsOfTarget, type MentionSearch } from "@core/
 import { maskStageOutput, type StoredStageOutput } from "@core/src/features/orders/domain/reader/masking";
 import { droppedFields, dedupeRequests, verifyIntentQuotes, verifyQuotes, type QuoteDrop, type VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { AddressSpan, ExtractedRequest, IntentReading, ProductMention, ProductResolution, Quote, ReaderStage, Reading, ReadingInput, RequestIntent, RequestRef, StageCall } from "@core/src/features/orders/domain/reader/readings";
-import type { StageInputSummary, TraceStage } from "@core/src/features/orders/domain/reader/trace";
+import type { StageInputSummary, TraceCandidateReason, TraceStage } from "@core/src/features/orders/domain/reader/trace";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }> | Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
 /** A failed reading keeps what it did so far, for the trace of a message whose reading failed: its stage records and the intent when that stage succeeded. */
@@ -21,8 +22,10 @@ export type RunReadingError = (StageError | PersistenceError) & Readonly<{ recor
 export type RunReadingDependencies = Readonly<{
   stages: ReaderStages;
   /** One statement for every mention of the message; a timeout is a result, not an error. */
-  findMentionCandidates: (mentions: readonly string[]) => Promise<Result<MentionCandidates, PersistenceError>>;
+  findMentionCandidates: (mentions: readonly MentionQuery[]) => Promise<Result<MentionCandidates, PersistenceError>>;
   findProductsForReading: (ids: readonly ProductId[]) => Promise<Result<readonly ProductForReading[], PersistenceError>>;
+  /** The tags of the store's offered products; a timeout is an empty vocabulary, not an error. */
+  findTagVocabulary: () => Promise<Result<TagVocabulary, PersistenceError>>;
   candidatesPerMention: number;
   /** A signal that also aborts with `extra` and keeps the reading's budget and log ids (`withAbort`). */
   withAbort: (reading: AbortSignal, extra: AbortSignal) => AbortSignal;
@@ -82,7 +85,7 @@ export const hasHighRiskIntent = (intents: readonly RequestIntent[]) => intents.
 
 function inputSummary(input: ReadingInput, extra: Partial<StageInputSummary> = {}): StageInputSummary {
   return { refs: [...input.context.map(({ ref }) => ref), ...input.items.map(({ ref }) => ref), ...input.pendings.map(({ ref }) => ref), ...(input.endedPendings ?? []).map(({ ref }) => ref)],
-    productIds: [], productNames: [], candidateIds: [], ...extra };
+    productIds: [], productNames: [], candidateIds: [], candidateReasons: [], ...extra };
 }
 
 const foldWords = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/\s+/).filter(Boolean);
@@ -108,7 +111,7 @@ export function withoutQuantity(words: Quote, quantity: Quote | null): Quote {
 export function mentionsOf(requests: readonly VerifiedRequest[], input: ReadingInput, photoProductIds: readonly ProductId[]): readonly ProductMention[] {
   return requests.flatMap(({ request }): ProductMention[] => {
     if (request.target.kind === "named") {
-      return [{ request: request.request, words: request.target.words, values: request.values,
+      return [{ request: request.request, words: request.target.words, values: request.values, ...(request.tags?.length ? { tagIds: request.tags } : {}),
         ...(request.price && request.price.currency === "order" ? { price: { amount: request.price.amount, units: request.quantity?.value ?? 1, basis: request.price.basis } } : {}) }];
     }
     const [first] = request.values;
@@ -130,12 +133,12 @@ async function loadProducts(deps: RunReadingDependencies, ids: readonly ProductI
   return unique.length ? deps.findProductsForReading(unique) : ok([]);
 }
 
-type Searched = Readonly<{ mentions: readonly ProductMention[]; products: readonly ProductForReading[]; catalog: Omit<ReadingCatalog, "products"> }>;
+type Searched = Readonly<{ mentions: readonly ProductMention[]; products: readonly ProductForReading[]; catalog: Omit<ReadingCatalog, "products">; reasons: readonly TraceCandidateReason[] }>;
 
 /** Searches the named mentions in one statement and loads the candidate products, then gives each mention the ids it may be resolved to. A values-only mention keeps the products its target fixed. */
 async function searchMentions(deps: RunReadingDependencies, mentions: readonly ProductMention[], input: ReadingInput, photoProductIds: readonly ProductId[]): Promise<Result<Searched, PersistenceError>> {
   const named = mentions.filter(({ valuesOnly, fixed }) => !valuesOnly && !fixed);
-  const found = named.length ? await deps.findMentionCandidates(named.map(({ words }) => words.text)) : null;
+  const found = named.length ? await deps.findMentionCandidates(named.map(({ words, tagIds }) => ({ words: words.text, tagIds: tagIds ?? [] }))) : null;
   if (found && !found.success) return found;
   const searched: MentionSearch[] = named.map(({ request }, index) => ({ request, productIds: found?.data.mentions[index]?.productIds ?? [], unavailableProductIds: found?.data.mentions[index]?.unavailableProductIds ?? [] }));
   const itemProductIds = input.items.flatMap(({ productId }) => (productId ? [productId] : []));
@@ -144,8 +147,38 @@ async function searchMentions(deps: RunReadingDependencies, mentions: readonly P
   const valuesOnlyIds = mentions.flatMap(({ candidateIds, valuesOnly, fixed }) => (valuesOnly || fixed ? candidateIds ?? [] : []));
   const loaded = await loadProducts(deps, [...assembled.productIds, ...photoProductIds, ...itemProductIds, ...pendingProductIds, ...valuesOnlyIds]);
   if (!loaded.success) return loaded;
-  return ok({ mentions: mentions.map((mention) => (mention.valuesOnly || mention.fixed ? mention : { ...mention, candidateIds: assembled.byMention.get(mention.request) ?? [] })), products: loaded.data,
+  const reasons = reasonsOf(found?.data.mentions ?? [], new Set([...assembled.byMention.values()].flat()));
+  return ok({ reasons, mentions: mentions.map((mention) => (mention.valuesOnly || mention.fixed ? mention : withCandidates(mention, assembled.byMention.get(mention.request) ?? [], found?.data.mentions[named.indexOf(mention)]))), products: loaded.data,
     catalog: { searchMs: found?.data.durationMs ?? null, matchCount: found ? found.data.mentions.reduce((sum, entry) => sum + entry.matchCount, 0) : null, timedOut: found?.data.timedOut ?? false } });
+}
+
+/** The mention with its candidates, and which of them its name matched (the others came only by tags). */
+function withCandidates(mention: ProductMention, candidateIds: readonly ProductId[], matches: MentionMatches | undefined): ProductMention {
+  const byName = new Set((matches?.reasons ?? []).filter(({ nameScore }) => nameScore !== null).map(({ productId }) => productId));
+  return { ...mention, candidateIds, nameMatchedIds: candidateIds.filter((id) => byName.has(id)) };
+}
+
+/** A store with no tags (or no read): the message is searched by name alone. The domain constant lives in products; orders application code may only import its type. */
+const noVocabulary: TagVocabulary = { entries: [], timedOut: false };
+
+/** The store's tag vocabulary; a failed read is logged and gives an empty one, because the message can still be searched by name. */
+async function readVocabulary(deps: RunReadingDependencies): Promise<TagVocabulary> {
+  try {
+    const read = await deps.findTagVocabulary();
+    if (read.success) return read.data;
+    log.warn({ event: "reader_tag_vocabulary_failed", code: read.error.code }, "reader_tag_vocabulary_failed");
+  } catch (cause) {
+    // The read starts before the intent is awaited: a rejection nobody awaits yet must not escape as an unhandled one.
+    log.warn({ event: "reader_tag_vocabulary_failed", err: cause }, "reader_tag_vocabulary_failed");
+  }
+  return noVocabulary;
+}
+
+/** Why each text candidate that reached the resolution came, once per product (the first mention that found it): tag ids only. */
+function reasonsOf(found: readonly MentionMatches[], candidates: ReadonlySet<ProductId>): readonly TraceCandidateReason[] {
+  const seen = new Set<ProductId>();
+  return found.flatMap(({ reasons }) => reasons).filter(({ productId }) => candidates.has(productId) && !seen.has(productId) && seen.add(productId))
+    .map(({ productId, nameScore, tagIds }) => ({ productId, nameScore, tagIds: [...tagIds] }));
 }
 
 type Recorder = (stage: ReaderStage, result: Result<StageResult<unknown>, StageError>, input: StageInputSummary, output: StoredStageOutput | null) => void;
@@ -156,9 +189,11 @@ type Recorder = (stage: ReaderStage, result: Result<StageResult<unknown>, StageE
  * (a retry decided by the handler); the confirming chain never fails the message: it only leaves its actions without a second opinion.
  */
 export async function runReading(deps: RunReadingDependencies, context: ReadingContextData, photoProductIds: readonly ProductId[], signal: AbortSignal,
-  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>> }> = {}): Promise<Result<StartedReading, RunReadingError>> {
+  started: Readonly<{ intent?: Promise<Result<StageResult<IntentReading>, StageError>>; /** The store's tags when the caller already read them (a captioned photo reads them once for the cascade). The extraction and the search read it. */ vocabulary?: TagVocabulary }> = {}): Promise<Result<StartedReading, RunReadingError>> {
   const { stages } = deps;
-  const input: ReadingInput = { ...context.input, photo: context.input.current.kind === "image" ? { productId: photoProductIds[0] ?? null } : null };
+  const base: ReadingInput = { ...context.input, photo: context.input.current.kind === "image" ? { productId: photoProductIds[0] ?? null } : null };
+  // The store's tags are read while the intent stage runs; a text with nothing to read, or a read that fails, leaves the message searched by name.
+  const vocabularyRead: Promise<TagVocabulary> = started.vocabulary ? Promise.resolve(started.vocabulary) : base.current.text === "" ? Promise.resolve(noVocabulary) : readVocabulary(deps);
   const records: StageRecord[] = [];
   const record: Recorder = (stage, result, summary, output) => {
     const call = result.success ? result.data.call : result.error.call;
@@ -168,13 +203,15 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   let read: IntentReading | null = null;
   const fail = (error: StageError | PersistenceError): Result<never, RunReadingError> => err({ ...error, records, intent: read });
 
-  const intentResult = await (started.intent ?? stages.readIntent(input, "primary", signal));
+  const intentResult = await (started.intent ?? stages.readIntent(base, "primary", signal));
   const addresses = intentResult.success ? intentResult.data.value.addresses : [];
-  record("intent", intentResult, inputSummary(input), intentResult.success ? maskStageOutput("intent", intentResult.data.value, addresses) : null);
+  record("intent", intentResult, inputSummary(base), intentResult.success ? maskStageOutput("intent", intentResult.data.value, addresses) : null);
   if (!intentResult.success) return fail(intentResult.error);
   const empty: ReadingCatalog = { products: [], searchMs: null, matchCount: null, timedOut: false };
   const said = intentResult.data.value;
   read = said;
+  const vocabulary = await vocabularyRead;
+  const input: ReadingInput = vocabulary.entries.length ? { ...base, tagVocabulary: vocabulary.entries } : base;
   // A caption of a product photo that the intent reads as a question may still carry values the shown product does not sell («¿la tienen en negro?»): the photo's
   // add is read for them. A reading the model returned unusable leaves that add unread (the shown product added with a doubt, as for any caption that cannot
   // be read); a transient failure is still an error the handler retries.
@@ -219,7 +256,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
   const known = [...photoProductIds, ...input.items.flatMap(({ productId }) => (productId ? [productId] : [])), ...input.pendings.flatMap(({ productIds }) => productIds)];
   const noSearch = async (): Promise<Result<Searched, PersistenceError>> => {
     const loaded = await loadProducts(deps, known);
-    return loaded.success ? ok({ mentions: [], products: loaded.data, catalog: { searchMs: null, matchCount: null, timedOut: false } }) : loaded;
+    return loaded.success ? ok({ mentions: [], reasons: [], products: loaded.data, catalog: { searchMs: null, matchCount: null, timedOut: false } }) : loaded;
   };
   const searched = mentions.length ? await searchMentions(deps, mentions, input, photoProductIds) : await noSearch();
   if (!searched.success) { abort.abort(); return unread(searched.error); }
@@ -239,7 +276,7 @@ export async function runReading(deps: RunReadingDependencies, context: ReadingC
 
 function resolutionSummary(input: ReadingInput, searched: Searched): StageInputSummary {
   return inputSummary(input, { productIds: searched.products.map(({ productId }) => productId), productNames: searched.products.map(({ name }) => name),
-    candidateIds: searched.mentions.flatMap(({ candidateIds }) => candidateIds ?? []) });
+    candidateIds: searched.mentions.flatMap(({ candidateIds }) => candidateIds ?? []), candidateReasons: searched.reasons });
 }
 
 /**

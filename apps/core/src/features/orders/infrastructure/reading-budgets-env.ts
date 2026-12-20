@@ -28,6 +28,7 @@ export function readReadingBudgets(env: Env): ReadingBudgets {
 
 const limitsSchema = z.object({
   READER_CANDIDATES_PER_MENTION: z.coerce.number().int().min(1).default(5),
+  READER_RECENT_PHOTO_MINUTES: z.coerce.number().positive().default(15),
 });
 
 /** What the staged reading adds to the message limits (section 5.1): the reading budget, candidates per mention, trace retention and the shadow wait. */
@@ -38,6 +39,6 @@ export function readReadingLimits(env: Env): Result<ReadingLimits, Readonly<{ co
   if (!parsed.success) return err({ code: "INVALID_STAGE_ENV", message: `Invalid reader settings: ${[...new Set(parsed.error.issues.map(({ path }) => String(path[0])))].join(", ")}` });
   const shadow = readShadowConfig(env);
   if (!shadow.success) return err({ code: "INVALID_STAGE_ENV", message: shadow.error.message });
-  return ok({ readingBudgetMs: budget.data, candidatesPerMention: parsed.data.READER_CANDIDATES_PER_MENTION, traceRetentionDays: readMessageTraceSettings(env).retentionDays,
+  return ok({ readingBudgetMs: budget.data, candidatesPerMention: parsed.data.READER_CANDIDATES_PER_MENTION, recentPhotoMinutes: parsed.data.READER_RECENT_PHOTO_MINUTES, traceRetentionDays: readMessageTraceSettings(env).retentionDays,
     shadowWaitMs: shadow.data.waitMs });
 }

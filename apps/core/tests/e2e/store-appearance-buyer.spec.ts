@@ -68,14 +68,14 @@ async function fixture({ delivery = true, photos = false }: { delivery?: boolean
     async cleanup() {
       await withTenantIsolation(companyId, async () => {
         await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-        await prisma.contact.deleteMany(); await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+        await prisma.contact.deleteMany(); await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
         await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany(); await prisma.deliveryZoneDistrict.deleteMany();
         await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany(); await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
         await prisma.companyPaymentMethod.deleteMany();
       });
       await removeCompanyAppearance(companyId);
       await withTenantIsolation(companyId, async () => {
-        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
       });
     },
   };
@@ -234,12 +234,12 @@ test.describe("buyer checkout with appearance", () => {
     const agencies = [await insertAgency({ courierId: catalogId, name: "Sucursal Miraflores", districtCode: "150122" })];
     try {
       await saveCompanyAppearance(f.companyId, { theme: "boutique", withLogo: true });
-      const receiptId = randomUUID();
+      const saleDocumentId = randomUUID();
       await configureAgencyDelivery(f, agencies);
-      await withTenantIsolation(f.companyId, async () => await prisma.image.create({ data: { id: receiptId, storageKey: `test/${receiptId}` } }));
+      await withTenantIsolation(f.companyId, async () => await prisma.image.create({ data: { id: saleDocumentId, storageKey: `test/${saleDocumentId}` } }));
       await page.route("**/test-images/**", (route) => route.fulfill({ status: 200, contentType: "image/svg+xml", body: logoSvg }));
       await page.route(`**/api/buyer/orders/${f.orderId}/images`, (route) => route.fulfill({ status: 201, contentType: "application/json",
-        body: JSON.stringify({ id: receiptId, url: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}/test-images/test%2F${receiptId}` }) }));
+        body: JSON.stringify({ id: saleDocumentId, url: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}/test-images/test%2F${saleDocumentId}` }) }));
       await page.goto(f.path);
       await browserExpect.poll(() => primary(page)).toBe(boutique.colors.primary.toUpperCase());
       await chooseDistrict(page, "150122");

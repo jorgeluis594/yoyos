@@ -1,6 +1,6 @@
 import { err, ok } from "@shared/functional";
 import { createWhatsAppRuntime } from "@mobile/features/whatsapp/composition";
-import { receiveMessage } from "@mobile/features/whatsapp/application/receive-message";
+import { drainInbox } from "@mobile/features/whatsapp/application/drain-inbox";
 import { createSyncWorker } from "@mobile/features/whatsapp/application/sync-messages";
 import type { MessageApi, Session, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { CompanyId, CoreMessageId, UserId } from "@mobile/features/whatsapp/domain/ids";
@@ -13,8 +13,7 @@ import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 const company = "c1" as CompanyId;
-const event = (deliveryId: string, n = 1) => ({
-  deliveryId,
+const event = (n = 1) => ({
   message: { id: `wa-message:v1:m${n}`, accountId: "1@lid", chatId: "2@lid", whatsappMessageId: `W${n}`, direction: "incoming" as const, text: "hi", timestamp: 1000 },
 });
 
@@ -29,31 +28,36 @@ async function setup(respond: MessageApi["register"] = async () => ok({ status: 
   const api: MessageApi = { register: async (m) => { sent.push(m.id); return respond(m); } };
   let current: Session | null = { companyId: company, userId: "u1" as UserId, generation: 1 };
   let clock = 10_000;
-  const confirmed: string[] = [];
+  const deleted: number[] = [];
+  let sequence = 0;
   const worker = createSyncWorker({
     store, api, images: { downloadImage: async () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 }), deleteDownloadedImage: async () => ok(undefined) },
     uploadImage: async () => ok({ id: "00000000-0000-4000-8000-0000000000aa" }), session: () => current, now: () => new Date(clock), random: () => 0.5, schedule: () => () => undefined,
   });
-  const receive = receiveMessage({
-    store, links, now: () => new Date(clock), wakeSync: () => undefined,
-    whatsapp: { confirmMessageStored: async (id) => { confirmed.push(id); return ok(undefined); } },
-  });
+  // One inbox entry drained on its own, like an `inboxChanged` after a live message.
+  const receive = (received: { message: unknown }) => {
+    const entry = { sequence: ++sequence, kind: "message" as const, message: received.message as never };
+    return drainInbox({
+      inbox: { readInbox: async () => ok([entry]), deleteInboxEntries: async (sequences) => { deleted.push(...sequences); return ok(undefined); } },
+      links, store, resolveIdentities: async () => ok({ resolved: 0, dropped: 0, remaining: 0 }), now: () => new Date(clock), wakeSync: () => undefined,
+    });
+  };
   const messages = async () => {
     const result = await store.listMessages(company, "2@lid" as never, { beforeArrivalSeq: null, limit: 50 });
     return result.success ? result.data : [];
   };
-  return { database, receive, worker, sent, confirmed, messages, advance: (ms: number) => { clock += ms; }, setSession: (s: Session | null) => { current = s; } };
+  return { database, receive, worker, sent, deleted, messages, advance: (ms: number) => { clock += ms; }, setSession: (s: Session | null) => { current = s; } };
 }
 
 test("a redelivered message after a restart is stored once and sent once", async () => {
   const ctx = await setup();
-  await ctx.receive(event("wa-delivery:v1:" + "a".repeat(32)));
-  await ctx.receive(event("wa-delivery:v1:" + "b".repeat(32)));
+  await ctx.receive(event());
+  await ctx.receive(event());
   await ctx.worker.runOnce();
   await ctx.worker.runOnce();
   expect(await ctx.messages()).toHaveLength(1);
   expect(ctx.sent).toHaveLength(1);
-  expect(ctx.confirmed).toHaveLength(2);
+  expect(ctx.deleted).toHaveLength(2);
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "synced", coreMessageId: "core-1" });
   ctx.database.close();
 });
@@ -61,9 +65,9 @@ test("a redelivered message after a restart is stored once and sent once", async
 test("a message received offline is synced once the API recovers", async () => {
   let online = false;
   const ctx = await setup(async () => online ? ok({ status: "stored", messageId: "core-1" as CoreMessageId }) : err<TransportError>({ code: "NETWORK_ERROR", message: "offline" }));
-  await ctx.receive(event("wa-delivery:v1:" + "a".repeat(32)));
+  await ctx.receive(event());
   expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 1, rejected: 0 } });
-  expect(ctx.confirmed).toHaveLength(1);
+  expect(ctx.deleted).toHaveLength(1);
   const [offline] = await ctx.messages();
   expect(offline?.sync).toMatchObject({ state: "pending", attempts: 1 });
   online = true;
@@ -75,7 +79,7 @@ test("a message received offline is synced once the API recovers", async () => {
 
 test("a message rejected by core is not retried", async () => {
   const ctx = await setup(async () => err<TransportError>({ code: "API_ERROR", message: "bad", http: { status: 400, body: {} } }));
-  await ctx.receive(event("wa-delivery:v1:" + "a".repeat(32)));
+  await ctx.receive(event());
   expect(await ctx.worker.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 1 } });
   ctx.advance(10 * 60_000);
   await ctx.worker.runOnce();
@@ -87,7 +91,7 @@ test("a message rejected by core is not retried", async () => {
 test("a sign-out during sync leaves the message pending for the next session", async () => {
   let ctx: Awaited<ReturnType<typeof setup>> | undefined;
   ctx = await setup(async () => { ctx?.setSession(null); return err<TransportError>({ code: "OPERATION_CANCELLED", message: "Session changed" }); });
-  await ctx.receive(event("wa-delivery:v1:" + "a".repeat(32)));
+  await ctx.receive(event());
   await ctx.worker.runOnce();
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "pending", attempts: 0 });
   ctx.setSession({ companyId: company, userId: "u1" as UserId, generation: 2 });
@@ -101,7 +105,7 @@ const accountId = "1@lid";
 const stored = { status: "stored", messageId: "00000000-0000-4000-8000-000000000001", eventId: "00000000-0000-4000-8000-000000000002", receivedAt: "2026-10-10T00:00:00.000Z" };
 const serverError = () => err<TransportError>({ code: "API_ERROR", message: "boom", http: { status: 500, body: {} } });
 const offline = () => err<TransportError>({ code: "NETWORK_ERROR", message: "offline" });
-const deliveryId = (c: string) => "wa-delivery:v1:" + c.repeat(32);
+const deliveryId = (c: string) => c; // a label only: inbox entries carry no delivery id
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 function nativeMessage(n: number, extra: Record<string, unknown> = {}) {
@@ -113,10 +117,14 @@ type Handler = (payload: unknown) => void;
 
 function fakeGateway(download: () => Awaited<ReturnType<WhatsAppGateway["downloadImage"]>> = () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 })) {
   const listeners = new Map<string, Set<Handler>>();
-  const confirmed: string[] = [];
+  const deleted: number[] = [];
+  let queue: { sequence: number; kind: "message"; message: unknown }[] = [];
+  let sequence = 0;
   const gateway = {
     initialize: async () => ok(undefined), connect: async () => ok(undefined), disconnect: async () => ok(undefined), logout: async () => ok(undefined),
-    confirmMessageStored: async (id: string) => { confirmed.push(id); return ok(undefined); },
+    readInbox: async (limit: number) => ok(queue.slice(0, limit)),
+    deleteInboxEntries: async (sequences: number[]) => { deleted.push(...sequences); queue = queue.filter((entry) => !sequences.includes(entry.sequence)); return ok(undefined); },
+    completeMessages: async () => ok([]),
     downloadImage: async () => download(), deleteDownloadedImage: async () => ok(undefined),
     addListener: (name: string, listener: Handler) => {
       const set = listeners.get(name) ?? new Set<Handler>();
@@ -125,7 +133,10 @@ function fakeGateway(download: () => Awaited<ReturnType<WhatsAppGateway["downloa
       return { remove: () => { set.delete(listener); } };
     },
   } as unknown as WhatsAppGateway;
-  return { gateway, confirmed, emit: (name: string, payload: unknown) => listeners.get(name)?.forEach((listener) => listener(payload)) };
+  const emit = (name: string, payload: unknown) => listeners.get(name)?.forEach((listener) => listener(payload));
+  /** A live message lands in the fake inbox and native announces it. */
+  const push = (message: unknown) => { queue.push({ sequence: ++sequence, kind: "message", message }); emit("inboxChanged", {}); };
+  return { gateway, deleted, push, emit };
 }
 
 async function runtimeSetup(responses: (() => Awaited<ReturnType<MessageApi["register"]>> | Promise<Awaited<ReturnType<MessageApi["register"]>>>)[] | null = null,
@@ -152,7 +163,7 @@ async function runtimeSetup(responses: (() => Awaited<ReturnType<MessageApi["reg
     return runtime;
   };
   const runtime = create();
-  const receive = (message: unknown, id: string) => fake.emit("messageReceived", { deliveryId: id, message });
+  const receive = (message: unknown, _label?: string) => fake.push(message);
   const messages = async (rt = runtime) => {
     const result = await rt.store.listMessages(company, "2@lid" as never, { beforeArrivalSeq: null, limit: 50 });
     return result.success ? result.data : [];
@@ -161,17 +172,20 @@ async function runtimeSetup(responses: (() => Awaited<ReturnType<MessageApi["reg
   const link = async () => {
     await runtime.links.start(company, "u1" as UserId, new Date(0));
     await runtime.reception.start();
+    // Reception start drains once; messages pushed meanwhile ask for another run through `schedule`, which the tests fire.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    for (const timer of timers.splice(0)) timer.run();
   };
   return { database, runtime, create, link, fake, request, timers, receive, messages, advance: (ms: number) => { clock += ms; } };
 }
 
-test("an image with an empty caption is confirmed, rejected as invalid input and never registered", async () => {
+test("an image with an empty caption is drained, rejected as invalid input and never registered", async () => {
   const ctx = await runtimeSetup(null, { handler: (path) => path === "/api/images" ? uploadedImage : undefined });
   await ctx.link();
   const image = { reference: { messageId: "m", downloadReference: "wa-image:v1:abc" }, mimeType: "image/png", size: 10 };
-  ctx.fake.emit("messageReceived", { deliveryId: deliveryId("a"), message: nativeMessage(1, { text: "", image }) });
+  ctx.fake.push(nativeMessage(1, { text: "", image }));
   await settle();
-  expect(ctx.fake.confirmed).toEqual([deliveryId("a")]);
+  expect(ctx.fake.deleted).toEqual([1]);
   expect(ctx.request.mock.calls.map(([path]) => path)).not.toContain("/api/messages");
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "rejected", code: "INVALID_INPUT" });
   const pending = await ctx.runtime.store.nextPending(company, new Date(10 * 60_000 + 10_000), 20);
@@ -179,12 +193,12 @@ test("an image with an empty caption is confirmed, rejected as invalid input and
   ctx.database.close();
 });
 
-test("a text over 64 KiB is stored, confirmed and rejected without a request", async () => {
+test("a text over 64 KiB is stored, deleted and rejected without a request", async () => {
   const ctx = await runtimeSetup();
   await ctx.link();
   ctx.receive(nativeMessage(1, { text: "a".repeat(65537) }), deliveryId("a"));
   await settle();
-  expect(ctx.fake.confirmed).toHaveLength(1);
+  expect(ctx.fake.deleted).toHaveLength(1);
   expect(ctx.request).not.toHaveBeenCalled();
   expect((await ctx.messages())[0]?.sync).toMatchObject({ state: "rejected", code: "INVALID_INPUT" });
   expect(await ctx.runtime.sync.runOnce()).toEqual({ success: true, data: { synced: 0, retried: 0, rejected: 0 } });
@@ -197,7 +211,10 @@ test("two messages received together right after linking are both stored with th
   ctx.receive(nativeMessage(1, { text: "one" }), deliveryId("a"));
   ctx.receive(nativeMessage(2, { text: "two" }), deliveryId("b"));
   await settle();
-  expect(ctx.fake.confirmed.sort()).toEqual([deliveryId("a"), deliveryId("b")]);
+  // The second entry arrived during the first drain: the lifecycle yields through `schedule` before the next one.
+  for (const timer of ctx.timers.splice(0)) timer.run();
+  await settle();
+  expect(ctx.fake.deleted.sort()).toEqual([1, 2]);
   expect(await ctx.messages()).toHaveLength(2);
   expect(await ctx.runtime.links.active()).toMatchObject({ success: true, data: { accountId } });
   expect(ctx.runtime.reception.status().lastError).toBeNull();
@@ -256,7 +273,7 @@ test("the change notification fires on save and on sync, and not on duplicates o
   ctx.receive(nativeMessage(1, { text: "hi" }), deliveryId("b"));
   await settle();
   expect(changed).toHaveBeenCalledTimes(1);
-  expect(ctx.fake.confirmed).toHaveLength(2);
+  expect(ctx.fake.deleted).toHaveLength(2);
 
   ctx.runtime.setIdentity({ companyId: "c1", userId: "u1" });
   await ctx.runtime.sync.runOnce();

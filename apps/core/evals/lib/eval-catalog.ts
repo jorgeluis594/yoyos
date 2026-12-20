@@ -8,6 +8,8 @@ import { seedProduct } from "@core/src/features/products/infrastructure/product-
 import type { ImageEmbedder } from "@core/src/features/products/composition";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import type { ImageBytes } from "@core/src/features/products/domain/image-identification";
+import { committedCatalogTags, tagIdsOf } from "@core/evals/fixtures/catalog-tags";
+import { loadTaxonomy } from "@core/src/features/products/infrastructure/product-tagging/taxonomy";
 import { catalogOf, evalId, productIdOf, registerCatalog, variantIdOf, type CatalogScope, type EvalCatalog } from "@core/evals/fixtures/catalog";
 import { catalogPhotoOf, imagesDirOf, readImageManifest } from "@core/evals/fixtures/image-manifest";
 
@@ -55,7 +57,7 @@ export async function readRegisteredImage(imageId: ImageId) {
 }
 
 const companyTables = ["chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer",
-  "productStock", "productVariant", "productOption", "product", "image"] as const;
+  "warehouseStock", "productVariant", "productOption", "product", "image", "warehouse"] as const;
 
 async function deleteEvalCompany(companyId: string) {
   await withTenantIsolation(companyId, async () => {
@@ -108,6 +110,11 @@ export async function seedEvalCatalog(catalog: EvalCatalog, companyId: string, e
         return { id: variantId, attributes: variant.attributes, sku: `EVAL-${variantId.slice(0, 8)}`, salePrice: variant.price, qrCode: variantId, stock: 1000,
           status: product.active && variant.active ? "active" as const : "inactive" as const };
       }) });
+      const tags = scope === "eval" ? committedCatalogTags[product.key] : undefined;
+      if (tags) {
+        await prisma.productTagging.create({ data: { productId, taxonomyVersion: loadTaxonomy().version, outcome: "tagged", categoryId: tags.category, sourceHash: `evals:${product.key}`, taggedAt: now } });
+        await prisma.productTag.createMany({ data: tagIdsOf(tags).map(({ id, kind }) => ({ productId, taxonomyId: id, kind })) });
+      }
     }
   });
   if (!embedder) return;

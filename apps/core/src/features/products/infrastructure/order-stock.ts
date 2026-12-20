@@ -5,9 +5,10 @@ import { err, ok } from "@shared/functional";
 import { z } from "zod";
 import { isCurrency, type Currency } from "@shared/money";
 import type { VariantPricing, VolumePrice } from "@shared/volume-prices";
-import { prisma, requireActiveTransaction, getCompanyId, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
-import { persistenceFailureResult, transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
-import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
+import { prisma, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
+import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { transactionEndingOrThrow } from "@core/src/shared/infrastructure/persistence-error";
+import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { Result } from "@shared/result";
 import { loadAttributesOfProducts, loadAttributesOfVariants, savedVariantOrder, type VariantAttributes } from "@core/src/features/products/infrastructure/variant-combinations";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -44,13 +45,13 @@ function toVolumePrices(variantId: string, tiers: readonly Readonly<{ minQuantit
 async function readSaleVariants(ids: readonly string[], product: Prisma.ProductWhereInput) {
   try {
     const { rows, attributes } = await withinReadSnapshot(async () => {
-      const rows = await prisma.productVariant.findMany({ where: { id: { in: [...ids] }, status: "active", product }, include: { product: { include: { photos: { where: { position: 0 }, select: { imageId: true } } } }, stock: true, volumePrices: { orderBy: { minQuantity: "asc" } } } });
+      const rows = await prisma.productVariant.findMany({ where: { id: { in: [...ids] }, status: "active", product }, include: { product: { include: { photos: { where: { position: 0 }, select: { imageId: true } } } }, stocks: { where: { warehouse: { isMain: true } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } });
       return { rows, attributes: await loadAttributesOfVariants(rows.map((row) => row.id)) };
     });
     const items: SaleVariant[] = [];
     for (const row of rows) {
       const item = toCatalogItem(row, attributes);
-      const stock = row.stock?.quantity ?? 0n;
+      const stock = row.stocks[0]?.quantity ?? 0n;
       if (!item) {
         log.error({ event: "invalid_stored_sale_variant", variantId: row.id }, "invalid_stored_sale_variant");
         return err({ code: "INVALID_STORED_DATA" as const, message: "Unable to read catalog" });
@@ -94,45 +95,12 @@ export async function findSellableVariantsByQrCodes(codes: readonly string[]) {
   }
 }
 
-export type StockRowMode = "wait" | "skip_locked";
 export type StockQuantities = ReadonlyMap<VariantId, unknown>;
-
-/** Locks the stock rows of these variants in variantId order; with "skip_locked" the rows another transaction holds are left out. Raw quantities: the caller validates them. */
-export async function lockVariantStock(variantIds: readonly VariantId[], mode: StockRowMode): Promise<Result<StockQuantities, TransactionEndingError | ContainedFailure>> {
-  requireActiveTransaction(getCompanyId());
-  try {
-    const rows = await prisma.$queryRaw<{ variantId: string; quantity: unknown }[]>(Prisma.sql`SELECT "variantId", quantity FROM "ProductStock"
-      WHERE "variantId" = ANY(${[...variantIds]}::uuid[]) ORDER BY "variantId" FOR UPDATE${Prisma.raw(mode === "skip_locked" ? " SKIP LOCKED" : "")}`);
-    return ok(new Map(rows.map((row) => [row.variantId as VariantId, row.quantity])));
-  } catch (cause) { return err(persistenceFailureResult(cause, "Unable to lock stock")); }
-}
-
-/** One guarded statement: it decrements every line or none, and returns the number of updated rows (the number of lines, or 0 when any row is short). */
-export async function deductStockBulk(lines: readonly Readonly<{ variantId: VariantId; quantity: number }>[]): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
-  requireActiveTransaction(getCompanyId());
-  try {
-    const need = Prisma.join(lines.map((line) => Prisma.sql`(${line.variantId}::uuid, ${BigInt(line.quantity)}::bigint)`));
-    const count = await prisma.$executeRaw`WITH need(v, q) AS (VALUES ${need}),
-      short AS (SELECT 1 FROM need LEFT JOIN "ProductStock" s ON s."variantId" = need.v WHERE s.quantity IS NULL OR s.quantity < need.q)
-      UPDATE "ProductStock" s SET quantity = s.quantity - need.q FROM need WHERE s."variantId" = need.v AND NOT EXISTS (SELECT 1 FROM short)`;
-    return ok(count);
-  } catch (cause) { return err(persistenceFailureResult(cause, "Unable to deduct stock")); }
-}
-
-/** One statement that adds units back to rows the caller already locked; returns the updated row count (the number of lines, fewer when a row is missing). */
-export async function restoreStockBulk(lines: readonly Readonly<{ variantId: VariantId; quantity: number }>[]): Promise<Result<number, TransactionEndingError | ContainedFailure>> {
-  requireActiveTransaction(getCompanyId());
-  try {
-    const back = Prisma.join(lines.map((line) => Prisma.sql`(${line.variantId}::uuid, ${BigInt(line.quantity)}::bigint)`));
-    const count = await prisma.$executeRaw`WITH back(v, q) AS (VALUES ${back}) UPDATE "ProductStock" s SET quantity = s.quantity + back.q FROM back WHERE s."variantId" = back.v`;
-    return ok(count);
-  } catch (cause) { return err(persistenceFailureResult(cause, "Unable to restore stock")); }
-}
 
 /** Current stock without lock and without a status filter: inactive variants count. Raw quantities: the caller validates them. */
 export async function findVariantStock(variantIds: readonly VariantId[]): Promise<Result<StockQuantities, TransactionEndingError>> {
   try {
-    const rows = await prisma.$queryRaw<{ variantId: string; quantity: unknown }[]>`SELECT "variantId", quantity FROM "ProductStock" WHERE "variantId" = ANY(${[...variantIds]}::uuid[])`;
+    const rows = await prisma.$queryRaw<{ variantId: string; quantity: unknown }[]>(Prisma.sql`SELECT s."variantId", s.quantity FROM ${mainWarehouseStock} WHERE s."variantId" = ANY(${[...variantIds]}::uuid[])`);
     return ok(new Map(rows.map((row) => [row.variantId as VariantId, row.quantity])));
   } catch (cause) { return err(transactionEndingOrThrow(cause, "Unable to read stock")); }
 }
@@ -140,10 +108,10 @@ export async function findVariantStock(variantIds: readonly VariantId[]): Promis
 /** Stock of the given variants that are active in an active product (the `findSellableVariants` filter); a sellable variant without a stock row reads 0, and an unsellable one is absent. */
 export async function findSellableVariantStock(variantIds: readonly VariantId[]) {
   try {
-    const rows = await prisma.$queryRaw<{ variantId: string; quantity: bigint | null }[]>`SELECT v.id AS "variantId", s.quantity FROM "ProductVariant" v
+    const rows = await prisma.$queryRaw<{ variantId: string; quantity: bigint | null }[]>(Prisma.sql`SELECT v.id AS "variantId", s.quantity FROM "ProductVariant" v
       JOIN "Product" p ON p.id = v."productId" AND p."companyId" = v."companyId"
-      LEFT JOIN "ProductStock" s ON s."variantId" = v.id
-      WHERE v.id = ANY(${[...variantIds]}::uuid[]) AND v.status = 'active' AND p.status = 'active'`;
+      LEFT JOIN ${mainWarehouseStock} ON s."variantId" = v.id AND s."companyId" = v."companyId"
+      WHERE v.id = ANY(${[...variantIds]}::uuid[]) AND v.status = 'active' AND p.status = 'active'`);
     const stock = new Map<VariantId, number>();
     for (const row of rows) {
       const quantity = row.quantity ?? 0n;
@@ -161,34 +129,22 @@ export async function findSellableVariantStock(variantIds: readonly VariantId[])
   }
 }
 
-export async function restoreProductStock(variantId: VariantId, quantity: number) {
-  try {
-    const result = await prisma.productStock.updateMany({ where: { variantId }, data: { quantity: { increment: BigInt(quantity) } } });
-    if (result.count !== 1) return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
-    return ok<null>(null);
-  } catch (cause) {
-    if (!knownFailure(cause)) throw cause;
-    log.error({ event: "unable_to_restore_product_stock", err: cause }, "unable_to_restore_product_stock");
-    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
-  }
-}
-
 /** `inStock` keeps the products with at least one active variant in stock, still shown with all their active variants. */
 export async function searchSaleCatalog(search: string, variantIds?: readonly string[], filter: Readonly<{ inStock: boolean }> = { inStock: false }) {
   try {
     const variantFilter = { status: "active" as const, ...(variantIds ? { id: { in: [...variantIds] } } : {}) };
-    const productVariantFilter = filter.inStock ? { ...variantFilter, stock: { is: { quantity: { gt: 0 } } } } : variantFilter;
+    const productVariantFilter = filter.inStock ? { ...variantFilter, stocks: { some: { quantity: { gt: 0 }, warehouse: { isMain: true } } } } : variantFilter;
     const { rows, attributes } = await withinReadSnapshot(async () => {
       const rows = await prisma.product.findMany({ where: { status: "active", variants: { some: productVariantFilter }, ...(variantIds
         ? {}
         : { name: { contains: search.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" as const } }) },
         orderBy: { name: "asc" }, ...(variantIds ? {} : { take: catalogResultLimit }),
-        include: { variants: { where: variantFilter, include: { stock: true, volumePrices: { orderBy: { minQuantity: "asc" } } } } } });
+        include: { variants: { where: variantFilter, include: { stocks: { where: { warehouse: { isMain: true } } }, volumePrices: { orderBy: { minQuantity: "asc" } } } } } });
       const productIds = rows.map((row) => row.id);
       const bySavedOrder = await savedVariantOrder(productIds);
       return { rows: rows.map((row) => ({ ...row, variants: [...row.variants].sort(bySavedOrder) })), attributes: await loadAttributesOfProducts(productIds, true) };
     });
-    if (rows.some((row) => row.variants.some((variant) => !variant.stock || variant.stock.quantity < 0n || variant.stock.quantity > BigInt(Number.MAX_SAFE_INTEGER)))) {
+    if (rows.some((row) => row.variants.some((variant) => !variant.stocks[0] || variant.stocks[0].quantity < 0n || variant.stocks[0].quantity > BigInt(Number.MAX_SAFE_INTEGER)))) {
       log.error({ event: "invalid_stored_sale_catalog" }, "invalid_stored_sale_catalog");
       return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read catalog" });
     }
@@ -200,7 +156,7 @@ export async function searchSaleCatalog(search: string, variantIds?: readonly st
     }
     return ok(rows.map((row) => ({ id: row.id, name: row.name, currency: row.currency,
       variants: row.variants.map((variant) => ({ id: variant.id, attributes: { ...attributes.get(variant.id) }, sku: variant.sku,
-        price: variant.salePrice.toNumber(), stock: Number(variant.stock!.quantity),
+        price: variant.salePrice.toNumber(), stock: Number(variant.stocks[0].quantity),
         volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) })));
   } catch (cause) {
     if (!knownFailure(cause)) throw cause;

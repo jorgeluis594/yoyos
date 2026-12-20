@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import {
-  applyCustomerSave, applySaveResult, buildCreateRequest, changesReceipt, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
+  applyCustomerSave, applySaveResult, buildCreateRequest, changesSaleDocument, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
   lineUnitPrice, refreshFromLoader, screenLocks, setCustomer, unsavedParts, withPricing, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -41,7 +41,7 @@ function order1042(patch: Partial<OrderAggregateResponse> = {}): OrderAggregateR
     stockDeducted: false, stockDue: null,
     items: [item("00000000-0000-4000-8000-000000000001", trajeM, "Traje de Príncipe Azul", "M", 89), item("00000000-0000-4000-8000-000000000002", trajeL, "Traje de Príncipe Azul", "L", 89),
       item("00000000-0000-4000-8000-000000000003", deadpoolM, "Disfraz de Deadpool", "M", 120)],
-    payments: [yape], itemsTotal: pen(298), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(298), receiptLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
+    payments: [yape], itemsTotal: pen(298), deliveryCost: pen(0), deliveryCharge: pen(0), extraFeeCharge: pen(0), total: pen(298), taxSubmissionLock: null, billing: null, revisions: { items: "A".repeat(43) }, ...patch,
   };
 }
 
@@ -390,8 +390,8 @@ describe("screen locks", () => {
     expect(lock({ stockDeducted: true, deliveryStatus: "delivered", deliveredAt: "2026-10-31T10:00:00.000Z", status: "completed", completedAt: "2026-10-31T16:40:00.000Z" }).products).toBe("delivered");
   });
 
-  test("a live receipt locks nothing, and a shipped or cancelled order's lock still applies", () => {
-    const lock = (patch: Partial<OrderAggregateResponse>) => screenLocks(savedState({ order: order1042({ receiptLock: { status: "issued" }, ...patch }) }));
+  test("a live sale document locks nothing, and a shipped or cancelled order's lock still applies", () => {
+    const lock = (patch: Partial<OrderAggregateResponse>) => screenLocks(savedState({ order: order1042({ taxSubmissionLock: { status: "issued" }, ...patch }) }));
     expect(lock({})).toEqual({ products: null, customer: null, delivery: null });
     expect(lock({ stockDeducted: true, deliveryStatus: "shipped", shippedAt: "2026-10-31T10:00:00.000Z" })).toEqual({ products: "shipped", customer: null, delivery: "shipped" });
     expect(lock({ cancelled: true, status: "cancelled" })).toEqual({ products: "cancelled", customer: "cancelled", delivery: "cancelled" });
@@ -670,24 +670,24 @@ describe("estimate with volume prices", () => {
   });
 });
 
-describe("changesReceipt", () => {
+describe("changesSaleDocument", () => {
   test("is true for a product edit and for a delivery replacement: method, district, rate or agency", () => {
-    expect(changesReceipt(typeQuantity(savedState(), deadpoolM, "2"))).toBe(true);
-    expect(changesReceipt(withDelivery(savedState(), { tab: "store" }))).toBe(true);
-    expect(changesReceipt(withDelivery(savedState(), { fields: { districtCode: "150101" } }))).toBe(true);
-    expect(changesReceipt(withDelivery(savedState(), { fields: { rateId: otherRateId } }))).toBe(true);
-    expect(changesReceipt(withDelivery(savedState({ order: order1042({ delivery: null }) }), { tab: "home", fields: { districtCode: "150122", rateId, ratePrice: pen(10), address: "Av. Lima 1", name: "Ana", phone: "+51977909427" } }))).toBe(true);
+    expect(changesSaleDocument(typeQuantity(savedState(), deadpoolM, "2"))).toBe(true);
+    expect(changesSaleDocument(withDelivery(savedState(), { tab: "store" }))).toBe(true);
+    expect(changesSaleDocument(withDelivery(savedState(), { fields: { districtCode: "150101" } }))).toBe(true);
+    expect(changesSaleDocument(withDelivery(savedState(), { fields: { rateId: otherRateId } }))).toBe(true);
+    expect(changesSaleDocument(withDelivery(savedState({ order: order1042({ delivery: null }) }), { tab: "home", fields: { districtCode: "150122", rateId, ratePrice: pen(10), address: "Av. Lima 1", name: "Ana", phone: "+51977909427" } }))).toBe(true);
   });
 
   test("is false without changes and for a new sale", () => {
-    expect(changesReceipt(savedState())).toBe(false);
-    expect(changesReceipt(initialDraft({ kind: "new", orderId, currency: "PEN" }))).toBe(false);
+    expect(changesSaleDocument(savedState())).toBe(false);
+    expect(changesSaleDocument(initialDraft({ kind: "new", orderId, currency: "PEN" }))).toBe(false);
   });
 
-  test("is false for a recipient, address, reference or document edit: the receipt carries none of them", () => {
-    expect(changesReceipt(withDelivery(savedState(), { fields: { name: "Ana" } }))).toBe(false);
-    expect(changesReceipt(withDelivery(savedState(), { fields: { address: "Jr. Cusco 10" } }))).toBe(false);
-    expect(changesReceipt(withDelivery(savedState(), { fields: { instructions: "Timbre roto" } }))).toBe(false);
+  test("is false for a recipient, address, reference or document edit: the sale document carries none of them", () => {
+    expect(changesSaleDocument(withDelivery(savedState(), { fields: { name: "Ana" } }))).toBe(false);
+    expect(changesSaleDocument(withDelivery(savedState(), { fields: { address: "Jr. Cusco 10" } }))).toBe(false);
+    expect(changesSaleDocument(withDelivery(savedState(), { fields: { instructions: "Timbre roto" } }))).toBe(false);
   });
 
   test("is false for a customer edit, also when «Igual que el cliente» copies it into the recipient", () => {
@@ -696,6 +696,6 @@ describe("changesReceipt", () => {
     const mirrored = setCustomer(state, { kind: "copy", name: "Marta", phone: "+51999000111" });
     expect(mirrored.draft.delivery.fields.name).toBe("Marta");
     expect(unsavedParts(mirrored)).toContain("delivery");
-    expect(changesReceipt(mirrored)).toBe(false);
+    expect(changesSaleDocument(mirrored)).toBe(false);
   });
 });

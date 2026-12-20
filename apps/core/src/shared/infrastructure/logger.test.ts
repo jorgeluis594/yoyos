@@ -295,12 +295,12 @@ it("redacts documents, tax identifiers, billing, invoice and search text at any 
   const logger = pino({ redact: { paths: redactedLogPaths, censor: "[Redacted]" } }, { write: (line: string) => { lines.push(line); } });
   logger.info({ document: { type: "national_id", number: "45678912" }, documentNumber: "45678912", taxId: "20123456789", q: "4567",
     billing: { name: "Empresa SAC" }, lastBilling: { number: "20123456789" }, lastDelivery: { address: "Av. Lima 1" }, invoice: { taxId: "20123456789" },
-    nested: { input: { document: { number: "AB1234" }, q: "977" } }, orderNumber: 1001, customerId: "c1" }, "event");
+    nested: { input: { document: { number: "AB1234" }, q: "zapatillas rojas" } }, orderNumber: 1001, customerId: "c1" }, "event");
   const line = lines.join("");
-  for (const secret of ["45678912", "20123456789", "Empresa SAC", "Av. Lima 1", "AB1234", "977", "\"4567\""]) expect(line).not.toContain(secret);
+  for (const secret of ["45678912", "20123456789", "Empresa SAC", "Av. Lima 1", "AB1234", "zapatillas rojas", "\"4567\""]) expect(line).not.toContain(secret);
   expect(line).toContain("\"orderNumber\":1001");
   const receipt: string[] = [];
-  pino({ redact: { paths: redactedLogPaths, censor: "[Redacted]" } }, { write: (text: string) => { receipt.push(text); } }).warn({ event: "electronic_receipt_unconfirmed", series: "F001", number: 123 }, "event");
+  pino({ redact: { paths: redactedLogPaths, censor: "[Redacted]" } }, { write: (text: string) => { receipt.push(text); } }).warn({ event: "tax_submission_unconfirmed", series: "F001", number: 123 }, "event");
   expect(receipt.join("")).toContain("\"number\":123");
   expect(line).toContain("\"customerId\":\"c1\"");
 });

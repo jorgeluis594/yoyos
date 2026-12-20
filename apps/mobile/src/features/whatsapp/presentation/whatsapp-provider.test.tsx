@@ -69,7 +69,8 @@ test("unmounting while sign-in is pending leaves no listeners or connection", as
   const links = { active: async () => { await gate; return ok({ companyId: "c1" }); }, } as never;
   const reception = createReceptionLifecycle({
     whatsapp, links, session: () => ({ companyId: "c1", userId: "u1", generation: 1 }) as never,
-    receive: jest.fn() as never, sync: { wake: jest.fn(), stop: jest.fn() },
+    drain: jest.fn() as never, resolveIdentities: jest.fn() as never, now: () => new Date(0), schedule: () => () => undefined,
+    sync: { wake: jest.fn(), stop: jest.fn() },
   });
   const runtime = { ...fakeRuntime(), reception } as unknown as WhatsAppRuntime;
   const screen = render(<WhatsAppProvider getRuntime={async () => runtime}><Probe /></WhatsAppProvider>);

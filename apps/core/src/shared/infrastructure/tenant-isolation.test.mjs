@@ -45,6 +45,8 @@ test("company context enforces RLS and transaction boundaries", async () => {
     const { prisma, withTenantIsolation, getCompanyId, withinTransaction, afterTransactionCommit, withLockedForUpdate, systemPrisma } = await import("./persistance.ts");
     const { createCompanyForUser } = await import("../../features/companies/application/create-company-for-user.ts");
     const { companyRepository } = await import("../../features/companies/infrastructure/company-repository.ts");
+    // The event is not under test here: publishing succeeds without a bus.
+    const registration = { ...companyRepository, publishCompanyCreated: async () => ({ success: true, data: undefined }) };
     const rows = () => prisma.$queryRaw(Prisma.sql`SELECT id FROM ${probe} ORDER BY id`);
     const insert = (id, parentId = null) => prisma.$executeRaw(Prisma.sql`INSERT INTO ${probe} (id, company_id, parent_id) VALUES (${id}, ${getCompanyId()}::uuid, ${parentId})`);
 
@@ -232,10 +234,10 @@ test("company context enforces RLS and transaction boundaries", async () => {
       await systemPrisma.user.create({ data: { id: userId, name: "Owner", email: `${userId}@example.test`, emailVerified: true } });
       expect((await systemPrisma.user.findUniqueOrThrow({ where: { id: userId } })).companyId).toBe(null);
       try {
-        const first = await createCompanyForUser({ userId, name: "Owner company", country: "PE" }, companyRepository);
+        const first = await createCompanyForUser({ userId, name: "Owner company", country: "PE" }, registration);
         expect(first.success && first.data.created).toBe(true);
         expect((await systemPrisma.user.findUniqueOrThrow({ where: { id: userId } })).companyId).toBe(first.data.companyId);
-        expect(await createCompanyForUser({ userId, name: "Ignored company", country: "US" }, companyRepository)).toStrictEqual({ success: true, data: { companyId: first.data.companyId, created: false } });
+        expect(await createCompanyForUser({ userId, name: "Ignored company", country: "US" }, registration)).toStrictEqual({ success: true, data: { companyId: first.data.companyId, created: false } });
         await withTenantIsolation(first.data.companyId, async () => {
           expect(await prisma.company.findUniqueOrThrow({ where: { id: first.data.companyId }, select: { name: true, country: true } })).toStrictEqual({ name: "Owner company", country: "PE" });
         });
@@ -244,8 +246,8 @@ test("company context enforces RLS and transaction boundaries", async () => {
         userIds.push(concurrentUserId);
         await systemPrisma.user.create({ data: { id: concurrentUserId, name: "Concurrent", email: `${concurrentUserId}@example.test`, emailVerified: true } });
         const concurrent = await Promise.all([
-          createCompanyForUser({ userId: concurrentUserId, name: "First", country: "PE" }, companyRepository),
-          createCompanyForUser({ userId: concurrentUserId, name: "Second", country: "US" }, companyRepository),
+          createCompanyForUser({ userId: concurrentUserId, name: "First", country: "PE" }, registration),
+          createCompanyForUser({ userId: concurrentUserId, name: "Second", country: "US" }, registration),
         ]);
         expect(concurrent.every((result) => result.success)).toBe(true);
         expect(concurrent[0].data.companyId).toBe(concurrent[1].data.companyId);
@@ -257,7 +259,7 @@ test("company context enforces RLS and transaction boundaries", async () => {
         await admin.$executeRawUnsafe(`CREATE FUNCTION ${schema}.reject_company_link() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.id = '${failedUserId}' THEN RAISE EXCEPTION 'link rejected'; END IF; RETURN NEW; END $$`);
         await admin.$executeRawUnsafe(`CREATE TRIGGER reject_company_link BEFORE UPDATE ON "user" FOR EACH ROW EXECUTE FUNCTION ${schema}.reject_company_link()`);
         try {
-          expect(await createCompanyForUser({ userId: failedUserId, name: "Rolled back", country: "BR" }, companyRepository)).toStrictEqual({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to create company" } });
+          expect(await createCompanyForUser({ userId: failedUserId, name: "Rolled back", country: "BR" }, registration)).toStrictEqual({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to create company" } });
           expect((await admin.$queryRaw`SELECT count(*)::int AS count FROM "Company" WHERE name = 'Rolled back'`)[0].count).toBe(0);
           expect((await systemPrisma.user.findUniqueOrThrow({ where: { id: failedUserId } })).companyId).toBe(null);
         } finally {

@@ -89,6 +89,7 @@ export type EditOrderDependencies = Readonly<{
    */
   setVerdictsForEdit?: (orderId: OrderId, companyId: CompanyId, verdicts: EditVerdicts, at: Date) => Promise<Result<null, EditOrderError>>;
   saveSellerActedAt?: (orderId: OrderId, companyId: CompanyId, at: Date) => Promise<Result<null, EditOrderError>>;
+  markCorrectedCases?: ItemsEditRecords<EditOrderError>["markCorrectedCases"];
   clock?: () => Date;
 }>;
 
@@ -198,6 +199,7 @@ const itemsRecords = (deps: EditOrderDependencies): ItemsEditRecords<EditOrderEr
   saveItemChanges: deps.saveItemChanges,
   setVerdictsForEdit: deps.setVerdictsForEdit ?? (async () => ok(null)),
   saveSellerActedAt: deps.saveSellerActedAt ?? (async () => ok(null)),
+  ...deps.markCorrectedCases && { markCorrectedCases: deps.markCorrectedCases },
   clock: deps.clock ?? (() => new Date()),
 });
 
@@ -304,7 +306,7 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
     const remembered = await rememberDetails(order, next, link, { billing: input.customer?.billing !== undefined && parts.includes("customer"), delivery: parts.includes("delivery") }, deps);
     if (!remembered.success) return remembered;
 
-    const settled = await settleEditStock(order, next, { items: parts.includes("items"), delivery: parts.includes("delivery") }, planned?.returns ?? [], deps);
+    const settled = await settleEditStock(order, next, { items: parts.includes("items"), delivery: parts.includes("delivery") }, planned?.returns ?? [], access.userId, deps);
     if (!settled.success) return settled;
     const applied = favorite.data ? (["items", "customer", "delivery"] as const).filter((part) => part === "customer" || parts.includes(part)) : parts;
     return ok({ ...settled.data, applied, repricedLines: planned?.repricedLines ?? 0, customerEvents: link.events });

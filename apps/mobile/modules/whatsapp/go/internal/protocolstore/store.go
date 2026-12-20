@@ -4,13 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 
 	"go.mau.fi/whatsmeow/store"
@@ -22,6 +20,7 @@ import (
 type Storage interface {
 	ReadState(string) (string, error)
 	ApplyChanges(string) (string, error)
+	ReadHistoryCaptures(string) (string, error)
 }
 
 type Code string
@@ -61,56 +60,62 @@ type Change struct {
 	RecordKey   string `json:"recordKey"`
 	ValueBase64 string `json:"valueBase64,omitempty"`
 }
-type PendingInsert struct {
-	DeliveryID    string          `json:"deliveryId"`
-	AccountID     string          `json:"accountId"`
-	Source        string          `json:"source"`
-	IdentityState string          `json:"identityState"`
-	Message       json.RawMessage `json:"message,omitempty"`
-	Recovery      Recovery        `json:"recovery"`
+
+// ContractVersion is the version of the Go-to-native storage contract of reads and commits.
+// BeginFreshSession keeps version 1: it does not change.
+const ContractVersion = 2
+
+// InboxInsert is one entry for the native inbox. Native stores the payload sealed and never parses it.
+type InboxInsert struct {
+	Payload string `json:"payload"`
 }
-type PendingRecord struct {
-	PendingInsert
-	CreatedRevision string  `json:"createdRevision"`
-	CreatedOrdinal  *uint32 `json:"createdOrdinal"`
+
+// CaptureInsert is a decrypted history notification Go needs later; it never reaches TypeScript.
+type CaptureInsert struct {
+	CaptureID string `json:"captureId"`
+	AccountID string `json:"accountId"`
+	Payload   string `json:"payload"`
 }
-type Recovery struct {
-	MessageInfoJSON string         `json:"messageInfoJson"`
-	Items           []RecoveryItem `json:"items"`
-}
-type RecoveryItem struct {
-	Format               string `json:"format"`
-	PlaintextBase64      string `json:"plaintextBase64"`
-	CiphertextHashBase64 string `json:"ciphertextHashBase64,omitempty"`
-}
-type PendingIdentityUpdate struct {
-	DeliveryID    string          `json:"deliveryId"`
-	IdentityState string          `json:"identityState"`
-	Message       json.RawMessage `json:"message"`
-}
+
+// Capture is a stored CaptureInsert read back.
+type Capture = CaptureInsert
+
 type ApplyRequest struct {
-	ContractVersion         int                     `json:"contractVersion"`
-	GenerationID            string                  `json:"generationId"`
-	AccountID               string                  `json:"accountId"`
-	ExpectedSessionRevision string                  `json:"expectedSessionRevision"`
-	ProtocolChanges         []Change                `json:"protocolChanges"`
-	PendingInserts          []PendingInsert         `json:"pendingInserts"`
-	PendingIdentityUpdates  []PendingIdentityUpdate `json:"pendingIdentityUpdates"`
+	ContractVersion         int             `json:"contractVersion"`
+	GenerationID            string          `json:"generationId"`
+	AccountID               string          `json:"accountId"`
+	ExpectedSessionRevision string          `json:"expectedSessionRevision"`
+	ProtocolChanges         []Change        `json:"protocolChanges"`
+	InboxInserts            []InboxInsert   `json:"inboxInserts"`
+	CaptureInserts          []CaptureInsert `json:"captureInserts"`
+	CaptureDeletes          []string        `json:"captureDeletes"`
 }
 type readData struct {
-	Revision        string          `json:"revision"`
-	SessionRevision string          `json:"sessionRevision"`
-	Session         *session        `json:"session"`
-	Pending         []PendingRecord `json:"pending"`
+	Revision        string   `json:"revision"`
+	SessionRevision string   `json:"sessionRevision"`
+	Session         *session `json:"session"`
+	InboxBytes      int64    `json:"inboxBytes"`
 }
 type session struct {
 	AccountID             string                 `json:"accountId"`
 	ProtocolSchemaVersion int                    `json:"protocolSchemaVersion"`
 	Records               []protocolstate.Record `json:"records"`
 }
+
+// applied is the answer of BeginFreshSession.
 type applied struct {
 	Revision        string `json:"revision"`
 	SessionRevision string `json:"sessionRevision"`
+}
+
+// appliedInbox is the answer of ApplyChanges: Go's view of the inbox size comes from here.
+type appliedInbox struct {
+	Revision        string `json:"revision"`
+	SessionRevision string `json:"sessionRevision"`
+	InboxBytes      int64  `json:"inboxBytes"`
+}
+type capturesData struct {
+	Captures []Capture `json:"captures"`
 }
 type response[T any] struct {
 	ContractVersion int  `json:"contractVersion"`
@@ -122,15 +127,15 @@ type response[T any] struct {
 	} `json:"error,omitempty"`
 }
 
-// SessionBytes already includes value Base64; recoveryBytes includes pending JSON Base64.
-// The remaining allowance covers binding and snapshot control metadata.
+// SessionBytes already includes value Base64; inbox payloads travel as JSON strings, which escaping
+// can enlarge, so the allowance doubles the inbox limit. The remaining bytes cover binding metadata.
 const bindingOverheadBytes = 8244 + 4096
 
 func payloadLimit(recoveryBytes int64) uint64 {
-	return uint64(protocolstate.MaxSessionBytes) + uint64(recoveryBytes) + bindingOverheadBytes
+	return uint64(protocolstate.MaxSessionBytes) + 2*uint64(recoveryBytes) + bindingOverheadBytes
 }
 
-func decodeResponse[T any](raw string, limit uint64) (*T, error) {
+func decodeResponse[T any](raw string, limit uint64, version int) (*T, error) {
 	if uint64(len(raw)) > limit {
 		return nil, failure(StateInvalid, "binding response too large")
 	}
@@ -150,7 +155,7 @@ func decodeResponse[T any](raw string, limit uint64) (*T, error) {
 	if _, err := d.Token(); err != io.EOF {
 		return nil, failure(StateInvalid, "trailing binding response")
 	}
-	if out.ContractVersion != 1 {
+	if out.ContractVersion != version {
 		return nil, failure(StateInvalid, "unexpected contract version")
 	}
 	if out.Success {
@@ -162,19 +167,19 @@ func decodeResponse[T any](raw string, limit uint64) (*T, error) {
 		}
 		switch any(*out.Data).(type) {
 		case readData:
-			if err := requireKeys(top["data"], "revision", "sessionRevision", "session", "pending"); err != nil {
+			if err := requireKeys(top["data"], "revision", "sessionRevision", "session", "inboxBytes"); err != nil {
 				return nil, err
 			}
 		case applied:
 			if err := requireKeys(top["data"], "revision", "sessionRevision"); err != nil {
 				return nil, err
 			}
-		case pendingData:
-			if err := requireKeys(top["data"], "revision", "pending"); err != nil {
+		case appliedInbox:
+			if err := requireKeys(top["data"], "revision", "sessionRevision", "inboxBytes"); err != nil {
 				return nil, err
 			}
-		case retired:
-			if err := requireKeys(top["data"], "revision", "removed"); err != nil {
+		case capturesData:
+			if err := requireKeys(top["data"], "captures"); err != nil {
 				return nil, err
 			}
 		}
@@ -290,20 +295,22 @@ type Store struct {
 	mu                                  sync.Mutex
 	revision, sessionRevision           uint64
 	records                             map[string]protocolstate.Record
-	pending                             []PendingRecord
 	stopped                             error
 	readbackErr                         error
-	mappingHook                         func()
+	inbox                               inboxMeter
 }
 type txn struct {
-	owner       *Store
-	active      bool
-	err         error
-	records     map[string]protocolstate.Record
-	changes     []Change
-	pending     []PendingInsert
-	updates     []PendingIdentityUpdate
-	afterCommit []func()
+	owner          *Store
+	active         bool
+	err            error
+	records        map[string]protocolstate.Record
+	changes        []Change
+	inbox          []InboxInsert
+	mappings       []MappingPair
+	mappingIndex   map[string]int
+	captureInserts []CaptureInsert
+	captureDeletes []string
+	afterCommit    []func()
 }
 type txnKey struct{}
 
@@ -316,17 +323,18 @@ func Open(storage Storage, generationID, accountID string, readRecoveryBytes, ne
 		return nil, failure(InvalidRequest, "account ID must be canonical non-device LID")
 	}
 	s := &Store{storage: storage, generationID: generationID, accountID: accountID, readRecoveryBytes: readRecoveryBytes, newRecoveryBytes: newRecoveryBytes}
+	s.inbox.changed = make(chan struct{})
 	if err := s.read(); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 func (s *Store) read() error {
-	raw, err := invoke(s.storage.ReadState, `{"contractVersion":1}`)
+	raw, err := invoke(s.storage.ReadState, `{"contractVersion":2}`)
 	if err != nil {
 		return failure(StorageFailed, "ReadState invocation failed")
 	}
-	data, err := decodeResponse[readData](raw, payloadLimit(s.readRecoveryBytes))
+	data, err := decodeResponse[readData](raw, payloadLimit(0)+uint64(s.readRecoveryBytes), ContractVersion)
 	if err != nil {
 		return err
 	}
@@ -338,11 +346,8 @@ func (s *Store) read() error {
 	if err != nil {
 		return err
 	}
-	if sr > rev || data.Pending == nil {
+	if sr > rev || data.InboxBytes < 0 {
 		return failure(StateInvalid, "incoherent read state")
-	}
-	if err := validatePending(data.Pending, rev); err != nil {
-		return err
 	}
 	records := map[string]protocolstate.Record{}
 	if data.Session != nil {
@@ -378,97 +383,9 @@ func (s *Store) read() error {
 			return failure(StateInvalid, "stored device account mismatch")
 		}
 	}
-	s.revision, s.sessionRevision, s.records, s.pending = rev, sr, records, data.Pending
+	s.revision, s.sessionRevision, s.records = rev, sr, records
+	s.inbox.set(data.InboxBytes)
 	return nil
-}
-func validatePending(pending []PendingRecord, rev uint64) error {
-	seen := map[string]bool{}
-	positions := map[string]bool{}
-	for _, p := range pending {
-		if !validDeliveryID(p.DeliveryID) {
-			return failure(StateInvalid, "invalid pending delivery ID")
-		}
-		if seen[p.DeliveryID] {
-			return failure(StateInvalid, "duplicate pending delivery")
-		}
-		seen[p.DeliveryID] = true
-		account, e := types.ParseJID(p.AccountID)
-		if e != nil || account.String() != p.AccountID || account.Server != types.HiddenUserServer || account.Device != 0 || account.RawAgent != 0 {
-			return failure(StateInvalid, "invalid pending account")
-		}
-		created, e := decimal(p.CreatedRevision)
-		if e != nil || created == 0 || created > rev {
-			return failure(StateInvalid, "invalid pending revision")
-		}
-		if p.CreatedOrdinal == nil {
-			return failure(StateInvalid, "missing pending ordinal")
-		}
-		pos := p.CreatedRevision + ":" + strconv.FormatUint(uint64(*p.CreatedOrdinal), 10)
-		if positions[pos] {
-			return failure(StateInvalid, "duplicate pending ordinal")
-		}
-		positions[pos] = true
-		if p.Source != "live" && p.Source != "history" {
-			return failure(StateInvalid, "invalid pending source")
-		}
-		if p.IdentityState != "pendingLid" && p.IdentityState != "resolved" {
-			return failure(StateInvalid, "invalid pending identity state")
-		}
-		if p.IdentityState == "resolved" && (len(p.Message) == 0 || string(p.Message) == "null") {
-			return failure(StateInvalid, "missing resolved message")
-		}
-		if p.IdentityState == "pendingLid" && len(p.Message) > 0 {
-			return failure(StateInvalid, "provisional message identity")
-		}
-		if err := validateRecovery(p.Recovery); err != nil {
-			return err
-		}
-		if !recoveryMatchesSource(p.Source, p.Recovery) {
-			return failure(StateInvalid, "recovery source mismatch")
-		}
-	}
-	return nil
-}
-func validDeliveryID(id string) bool {
-	if !strings.HasPrefix(id, "wa-delivery:v1:") || len(id) != 47 {
-		return false
-	}
-	suffix := strings.TrimPrefix(id, "wa-delivery:v1:")
-	raw, e := hex.DecodeString(suffix)
-	return e == nil && len(raw) == 16 && hex.EncodeToString(raw) == suffix
-}
-func validateRecovery(r Recovery) error {
-	if r.MessageInfoJSON == "" || !json.Valid([]byte(r.MessageInfoJSON)) || len(r.Items) == 0 {
-		return failure(StateInvalid, "invalid recovery metadata")
-	}
-	for _, item := range r.Items {
-		raw, err := base64.StdEncoding.DecodeString(item.PlaintextBase64)
-		if err != nil || len(raw) == 0 || base64.StdEncoding.EncodeToString(raw) != item.PlaintextBase64 {
-			return failure(StateInvalid, "invalid recovery plaintext")
-		}
-		if item.Format == "history" {
-			if item.CiphertextHashBase64 != "" {
-				return failure(StateInvalid, "history recovery has ciphertext hash")
-			}
-			continue
-		}
-		if item.Format != "v2" && item.Format != "v3" {
-			return failure(StateInvalid, "invalid recovery format")
-		}
-		hash, err := base64.StdEncoding.DecodeString(item.CiphertextHashBase64)
-		if err != nil || len(hash) != 32 || base64.StdEncoding.EncodeToString(hash) != item.CiphertextHashBase64 {
-			return failure(StateInvalid, "invalid ciphertext hash")
-		}
-	}
-	return nil
-}
-func recoveryMatchesSource(source string, r Recovery) bool {
-	for _, item := range r.Items {
-		if source == "history" && item.Format != "history" || source == "live" && item.Format == "history" {
-			return false
-		}
-	}
-	return true
 }
 func (s *Store) StopReason() error    { s.mu.Lock(); defer s.mu.Unlock(); return s.stopped }
 func (s *Store) ReadbackError() error { s.mu.Lock(); defer s.mu.Unlock(); return s.readbackErr }
@@ -514,162 +431,63 @@ func (s *Store) stage(ctx context.Context, mutate func(*txn) error) error {
 	return s.commit(t)
 }
 
-// PreparePendingInsert stages a complete recovery record with protocol writes.
-// Native assigns createdRevision/createdOrdinal and checks collisions under its writer.
-// validateInsert applies the pending contract to one insert before anything is staged.
-func (s *Store) validateInsert(p PendingInsert) error {
-	if !validDeliveryID(p.DeliveryID) || p.AccountID != s.accountID {
-		return malformed("invalid pending identity")
-	}
-	if p.Source != "live" && p.Source != "history" {
-		return malformed("invalid pending source")
-	}
-	if p.IdentityState != "pendingLid" && p.IdentityState != "resolved" {
-		return malformed("invalid pending identity state")
-	}
-	if p.IdentityState == "pendingLid" && len(p.Message) > 0 {
-		return malformed("provisional message identity")
-	}
-	if p.IdentityState == "resolved" && (len(p.Message) == 0 || string(p.Message) == "null" || !json.Valid(p.Message)) {
-		return malformed("missing resolved message")
-	}
-	if err := validateRecovery(p.Recovery); err != nil {
-		return malformed("invalid pending recovery")
-	}
-	if !recoveryMatchesSource(p.Source, p.Recovery) {
-		return malformed("recovery source mismatch")
-	}
-	return nil
-}
-
-func (s *Store) PreparePendingInsert(ctx context.Context, p PendingInsert) error {
-	if err := s.validateInsert(p); err != nil {
-		return err
-	}
-	p.Message = append(json.RawMessage(nil), p.Message...)
-	p.Recovery.Items = append([]RecoveryItem(nil), p.Recovery.Items...)
-	return s.stage(ctx, func(t *txn) error {
-		for _, other := range t.pending {
-			if other.DeliveryID == p.DeliveryID {
-				return malformed("duplicate pending insert")
-			}
-		}
-		if err := s.admit(t, p); err != nil {
-			return err
-		}
-		t.pending = append(t.pending, p)
-		return nil
-	})
-}
-
-// admit applies the global recovery budget to the committed entries plus this transaction.
-func (s *Store) admit(t *txn, p PendingInsert) error {
-	size, err := EntrySize(p)
-	if err != nil {
-		return err
-	}
-	used, err := s.usedBytes(t.pending)
-	if err != nil {
-		return err
-	}
-	switch Decide(s.newRecoveryBytes, used, size) {
-	case Wait:
-		return &Error{Code: BufferFull, Message: "recovery buffer is full", Needed: size}
-	case Reject:
-		return &Error{Code: BufferFull, Message: "entry exceeds recovery buffer", Needed: size, Oversize: true}
-	}
-	return nil
-}
-func (s *Store) usedBytes(staged []PendingInsert) (int64, error) {
-	var used int64
-	for _, record := range s.pending {
-		size, err := EntrySize(record.PendingInsert)
-		if err != nil {
-			return 0, err
-		}
-		used += size
-	}
-	for _, insert := range staged {
-		size, err := EntrySize(insert)
-		if err != nil {
-			return 0, err
-		}
-		used += size
-	}
-	return used, nil
-}
-func (s *Store) PreparePendingIdentityUpdate(ctx context.Context, p PendingIdentityUpdate) error {
-	return s.stage(ctx, func(t *txn) error { return stageIdentityUpdate(t, p) })
-}
-
-// PublishPendingIdentities completes several pendingLid entries in one native
-// publication: each gains its definitive message and identityState together, so a
-// reader sees every entry either unresolved or resolved, never in between.
-func (s *Store) PublishPendingIdentities(ctx context.Context, updates []PendingIdentityUpdate) error {
-	if len(updates) == 0 {
-		return nil
-	}
-	for _, update := range updates {
-		// Malformed input is the caller's mistake and must not latch the store as stopped.
-		if !validIdentityUpdate(update) {
-			return malformed("invalid pending identity update")
-		}
-	}
-	return s.stage(ctx, func(t *txn) error {
-		for _, update := range updates {
-			if err := stageIdentityUpdate(t, update); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-func validIdentityUpdate(p PendingIdentityUpdate) bool {
-	return validDeliveryID(p.DeliveryID) && p.IdentityState == "resolved" && len(p.Message) > 0 && string(p.Message) != "null" && json.Valid(p.Message)
-}
-
-func stageIdentityUpdate(t *txn, p PendingIdentityUpdate) error {
-	if !validIdentityUpdate(p) {
-		return malformed("invalid pending identity update")
-	}
-	p.Message = append(json.RawMessage(nil), p.Message...)
-	for _, insert := range t.pending {
-		if insert.DeliveryID == p.DeliveryID {
-			return malformed("identity update targets new pending insert")
-		}
-	}
-	for _, other := range t.updates {
-		if other.DeliveryID == p.DeliveryID {
-			return malformed("duplicate pending identity update")
-		}
-	}
-	t.updates = append(t.updates, p)
-	return nil
-}
-
 // AccountID is the canonical LID this store reads and writes.
 func (s *Store) AccountID() string { return s.accountID }
 
-// SetMappingHook registers a callback run after a commit that stored LID mappings. It runs
-// while the store is locked: it must only signal, never call back into the store.
-func (s *Store) SetMappingHook(hook func()) {
-	s.mu.Lock()
-	s.mappingHook = hook
-	s.mu.Unlock()
+func (t *txn) empty() bool {
+	return len(t.changes) == 0 && len(t.inbox) == 0 && len(t.mappings) == 0 && len(t.captureInserts) == 0 && len(t.captureDeletes) == 0
 }
-func (s *Store) notifyMappings() {
-	if s.mappingHook != nil {
-		s.mappingHook()
+
+// inboxInserts is every entry the transaction adds to the inbox: the entries staged by the receive
+// path and one identityMappings entry per 500 new mappings.
+func (t *txn) inboxInserts(accountID string) ([]InboxInsert, error) {
+	mappings, err := mappingPayloads(accountID, t.mappings)
+	if err != nil {
+		return nil, err
 	}
+	inserts := make([]InboxInsert, 0, len(mappings)+len(t.inbox))
+	for _, payload := range mappings {
+		inserts = append(inserts, InboxInsert{Payload: payload})
+	}
+	return append(inserts, t.inbox...), nil
+}
+
+// checkCapacity decides the inbox byte budget for what this transaction adds. A full inbox is a
+// BufferFull that pauses reception; an entry that cannot fit even an empty inbox is Oversize.
+func (s *Store) checkCapacity(inserts []InboxInsert) error {
+	if len(inserts) == 0 {
+		return nil
+	}
+	sizes := make([]int64, len(inserts))
+	var total int64
+	for i, insert := range inserts {
+		sizes[i] = EntrySize(insert.Payload)
+		total += sizes[i]
+	}
+	used, _ := s.inbox.get()
+	switch Decide(s.newRecoveryBytes, used, sizes...) {
+	case Wait:
+		return &Error{Code: BufferFull, Message: "inbox is full", Needed: total}
+	case Reject:
+		return &Error{Code: BufferFull, Message: "entries exceed the inbox", Needed: total, Oversize: true}
+	}
+	return nil
 }
 
 func (s *Store) commit(t *txn) error {
-	if len(t.changes) == 0 && len(t.pending) == 0 && len(t.updates) == 0 {
+	if t.empty() {
 		return nil
 	}
 	if s.revision == ^uint64(0) || (len(t.changes) > 0 && s.sessionRevision == ^uint64(0)) {
 		return failure(SessionFull, "revision exhausted")
+	}
+	inserts, err := t.inboxInserts(s.accountID)
+	if err != nil {
+		s.stopped = failure(StateInvalid, "invalid inbox entry")
+		return s.stopped
+	}
+	if err := s.checkCapacity(inserts); err != nil {
+		return err
 	}
 	records := make([]protocolstate.Record, 0, len(t.records))
 	for _, r := range t.records {
@@ -687,7 +505,7 @@ func (s *Store) commit(t *txn) error {
 		s.stopped = storageError(err)
 		return s.stopped
 	}
-	request := s.applyRequest(t)
+	request := s.applyRequest(t, inserts)
 	body, err := json.Marshal(request)
 	if err != nil {
 		return err
@@ -703,7 +521,7 @@ func (s *Store) commit(t *txn) error {
 		s.readbackErr = s.read()
 		return s.stopped
 	}
-	result, err := decodeResponse[applied](raw, payloadLimit(s.newRecoveryBytes))
+	result, err := decodeResponse[appliedInbox](raw, payloadLimit(s.newRecoveryBytes), ContractVersion)
 	if err != nil {
 		var e *Error
 		if errors.As(err, &e) && e.native {
@@ -725,7 +543,7 @@ func (s *Store) commit(t *txn) error {
 	if len(t.changes) > 0 {
 		expectedSR = rev
 	}
-	if e1 != nil || e2 != nil || rev <= s.revision || sr != expectedSR {
+	if e1 != nil || e2 != nil || rev <= s.revision || sr != expectedSR || result.InboxBytes < 0 {
 		s.stopped = failure(UncertainCommit, "incoherent ApplyChanges revisions; readback required")
 		s.records = nil
 		s.readbackErr = s.read()
@@ -734,17 +552,7 @@ func (s *Store) commit(t *txn) error {
 	s.records = t.records
 	s.revision = rev
 	s.sessionRevision = sr
-	// Native assigns revision and ordinal; the budget ignores them, and the next read replaces this view.
-	for _, p := range t.pending {
-		s.pending = append(s.pending, PendingRecord{PendingInsert: p})
-	}
-	for _, update := range t.updates {
-		for i := range s.pending {
-			if s.pending[i].DeliveryID == update.DeliveryID {
-				s.pending[i].IdentityState, s.pending[i].Message = update.IdentityState, update.Message
-			}
-		}
-	}
+	s.inbox.set(result.InboxBytes)
 	for _, fn := range t.afterCommit {
 		fn()
 	}
@@ -752,16 +560,19 @@ func (s *Store) commit(t *txn) error {
 }
 
 // applyRequest is the binding payload of a staged transaction.
-func (s *Store) applyRequest(t *txn) ApplyRequest {
-	request := ApplyRequest{1, s.generationID, s.accountID, strconv.FormatUint(s.sessionRevision, 10), t.changes, t.pending, t.updates}
+func (s *Store) applyRequest(t *txn, inserts []InboxInsert) ApplyRequest {
+	request := ApplyRequest{ContractVersion, s.generationID, s.accountID, strconv.FormatUint(s.sessionRevision, 10), t.changes, inserts, t.captureInserts, t.captureDeletes}
 	if request.ProtocolChanges == nil {
 		request.ProtocolChanges = []Change{}
 	}
-	if request.PendingInserts == nil {
-		request.PendingInserts = []PendingInsert{}
+	if request.InboxInserts == nil {
+		request.InboxInserts = []InboxInsert{}
 	}
-	if request.PendingIdentityUpdates == nil {
-		request.PendingIdentityUpdates = []PendingIdentityUpdate{}
+	if request.CaptureInserts == nil {
+		request.CaptureInserts = []CaptureInsert{}
+	}
+	if request.CaptureDeletes == nil {
+		request.CaptureDeletes = []string{}
 	}
 	return request
 }
@@ -894,7 +705,7 @@ func (s *Store) DoDecryptionTxn(ctx context.Context, fn func(context.Context) er
 			// instead of reporting a storage failure. The generation is still rebuilt.
 			return err
 		}
-		if len(t.changes) > 0 || len(t.pending) > 0 || len(t.updates) > 0 {
+		if !t.empty() {
 			return failure(StorageFailed, "decryption aborted after staged changes; rebuild client")
 		}
 		return err

@@ -158,11 +158,11 @@ test("applies the theme draft to the preview without changing the public checkou
     if (companyId) {
       await withTenantIsolation(companyId, async () => {
         await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-        await prisma.contact.deleteMany(); await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+        await prisma.contact.deleteMany(); await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       });
       await removeCompanyAppearance(companyId);
       await withTenantIsolation(companyId, async () => {
-        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId! } });
+        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId! } });
       });
     } else await systemPrisma.user.deleteMany({ where: { email } });
   }

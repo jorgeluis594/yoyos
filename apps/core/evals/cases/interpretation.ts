@@ -370,5 +370,11 @@ export const interpretationCases: readonly EvalCaseInput[] = [
     // Like the embedded instructions above: the product is added and the price request is reported (founder 2026-11-01).
     expected: [{ outcomes: ["added", "request_not_allowed"], notice: "not_applied", order: [after("polo-basico", M_NEGRO)] }] },
 
+  // Buyer words the names do not hold, found through the store's tags (a tagged catalog: fixtures/catalog-tags.json).
+  { id: "int-tags-synonym-dress", pass: "interpretation", criterion: 1, kind: "tag-synonym", tags: ["consistency"], input: { text: "quiero el vestido rojo largo" },
+    expected: [{ outcomes: ["added"], notice: null, stages: { product: "modelo-015" }, order: [after("modelo-015", { Color: "Rojo" })] }] },
+  { id: "int-tags-synonym-hoodie", pass: "interpretation", criterion: 1, kind: "tag-synonym", input: { text: "dame un canguro gris en M" },
+    expected: [{ outcomes: ["added"], notice: null, stages: { product: "polera-capucha" }, order: [after("polera-capucha", { Talla: "M", Color: "Gris" })] }] },
+
   ...newDevInterpretationCases,
 ];

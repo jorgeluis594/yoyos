@@ -1,6 +1,7 @@
 import { expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { productEditing } from "@core/src/features/products/product-editing";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("web creation rejects a stale rate atomically and retries the same order with the reviewed full charge", async ({ page }) => {
   const email = `rated-create-web-${crypto.randomUUID()}@example.test`;
@@ -10,7 +11,7 @@ test("web creation rejects a stale rate atomically and retries the same order wi
     const tenantId = companyId;
     const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
     const variantId = await withTenantIsolation(tenantId, async () => {
-      const product = await productEditing.create({ name: "Product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] });
+      const product = await productEditing.create({ name: "Product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Expected product");
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
     });
@@ -40,7 +41,7 @@ test("web creation rejects a stale rate atomically and retries the same order wi
     await withTenantIsolation(tenantId, async () => {
       expect(await prisma.order.count()).toBe(0);
       expect(await prisma.payment.count()).toBe(0);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity).toBe(3n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity).toBe(3n);
     });
     const fresh = await page.request.post("/api/quotations", { data: { destination: { country: "PE", districtCode: "040110" } } });
     const freshRate = (await fresh.json()).rates[0];
@@ -55,15 +56,15 @@ test("web creation rejects a stale rate atomically and retries the same order wi
     await withTenantIsolation(tenantId, async () => {
       expect(await prisma.order.count()).toBe(1);
       expect(await prisma.payment.count()).toBe(1);
-      expect((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity).toBe(2n);
+      expect((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity).toBe(2n);
     });
   } finally {
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

@@ -23,7 +23,7 @@ import { withAbort } from "@core/src/features/orders/infrastructure/reader/runti
 import { findLinkNoticeArming } from "@core/src/features/orders/infrastructure/order-review-repository";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { identifyProductsInImage } from "@core/src/features/products/application/identify-products-in-image";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -47,7 +47,7 @@ async function fixture() {
   const productId = randomUUID();
   const variantIds = [randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Message orders", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Message orders", country: "PE" } });
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
     await seedProduct({ id: productId, name: "Shirt", qrCode: productId, variants: variantIds.map((variantId, index) => ({
       id: variantId, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${variantId}`, salePrice: index ? 20 : 10, stock: 50, qrCode: variantId })) });
@@ -56,9 +56,10 @@ async function fixture() {
   });
   return { companyId, sellerId, contactId, chatId, productId, variantIds, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      for (const table of ["chatPendings", "chatMessageOutcome", "orderLinkAction", "orderItemChange", "orderReview", "messageTrace", "messageMaskedText", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "productStock", "productVariant", "productOption", "product", "image"] as const)
+      for (const table of ["chatPendings", "chatMessageOutcome", "orderLinkAction", "orderItemChange", "orderReview", "messageTrace", "messageMaskedText", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
+      await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -94,13 +95,17 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findChatPendingsForUpdate,
     findChatMemory,
     saveChatPendings,
+    findRecentPhotoProducts: async () => ok([]),
+    recordCaseResolution: async () => ok(null),
+    saveScreenshotCase: async () => ok(null),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
-    identifyProductsInImage: (image) => identifyProductsInImage(image, { visual: null,
+    identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
       findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
     loadReadingContext: (loaded, target, pendings, photoMemory) => loadReadingContext(loaded, target, pendings, photoMemory),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    findTagVocabulary: () => products.findTagVocabulary(),
     catalogSearchReadiness: async () => ok("no_searchable_photos"),
     // These tests read only label photos, which call no stage.
     stages: null,
@@ -128,7 +133,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveMessageTrace: async () => ok(null),
     shadowReader: null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, traceRetentionDays: 90, shadowWaitMs: 0 },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0 },
     ...over,
   };
 }
@@ -390,8 +395,8 @@ test("confirming a review with corrections on a deducted order settles the stock
   try {
     const order = await orderWithDoubtfulItem(f);
     const [kept, removed] = [f.variantIds[0]!, f.variantIds[1]!];
-    const stock = (variantId: string) => inTenant(f, async () => Number((await prisma.productStock.findUniqueOrThrow({ where: { variantId } })).quantity));
-    await inTenant(f, () => prisma.productStock.update({ where: { variantId: removed }, data: { quantity: 1n } }));
+    const stock = (variantId: string) => inTenant(f, async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId } })).quantity));
+    await inTenant(f, () => prisma.warehouseStock.updateMany({ where: { variantId: removed }, data: { quantity: 1n } }));
     expect(await payment(f, order.id, 30)).toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
     expect(await stock(removed)).toBe(0);
     const waiting = await inTenant(f, async () => {

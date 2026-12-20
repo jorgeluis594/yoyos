@@ -7,6 +7,7 @@ import { orderEdit, type OrderItemChanges, type OrderLineRequest, type VariantNo
 import type { OrderAggregate, OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VariantPricing } from "@shared/volume-prices";
+import type { UserId } from "@shared/identity";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
@@ -64,6 +65,8 @@ export type ItemsEditRecords<E extends AppError = AppError> = Readonly<{
   saveItemChanges: (order: OrderAggregate, changes: OrderItemChanges) => Promise<Result<null, E>>;
   /** Gives each verdict to the unverdicted, unsuperseded changes of the items; the first verdict of a change stays. */
   setVerdictsForEdit: (orderId: OrderId, companyId: CompanyId, verdicts: EditVerdicts, at: Date) => Promise<Result<null, E>>;
+  /** The right product of the order's corrected screenshot cases: the single new product of this edit. Optional like the verdict records; runs after the verdicts are set and only when a new line was added. */
+  markCorrectedCases?: (before: OrderAggregate, addedVariantIds: readonly VariantId[]) => Promise<Result<null, E>>;
   /** `Order.sellerActedAt`: the last items edit, undo or confirmed review. */
   saveSellerActedAt: (orderId: OrderId, companyId: CompanyId, at: Date) => Promise<Result<null, E>>;
   clock: () => Date;
@@ -84,6 +87,10 @@ export async function writeItemsEdit<E extends AppError>(before: OrderAggregate,
     const set = await records.setVerdictsForEdit(before.id, before.companyId, verdicts, at);
     if (!set.success) return set;
   }
+  if (records.markCorrectedCases && planned.changes.added.length > 0) {
+    const marked = await records.markCorrectedCases(before, planned.changes.added.map((item) => item.variantId));
+    if (!marked.success) return marked;
+  }
   const acted = await records.saveSellerActedAt(before.id, before.companyId, at);
   return acted;
 }
@@ -101,10 +108,10 @@ export type SettleEditStockDependencies = Readonly<{
  * undeducted order), the rollback of a deducted order whose adjustment failed, `product_stock_increased` for the returned variants, and the order's `stockDue`.
  */
 export async function settleEditStock(before: OrderAggregate, after: OrderAggregate, parts: Readonly<{ items: boolean; delivery: boolean }>,
-  returns: readonly Readonly<{ variantId: VariantId; quantity: PositiveInteger }>[], deps: SettleEditStockDependencies):
+  returns: readonly Readonly<{ variantId: VariantId; quantity: PositiveInteger }>[], actor: UserId, deps: SettleEditStockDependencies):
   Promise<Result<StockEventResult, TransactionEndingError | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   if (parts.items || (parts.delivery && !before.stockDeducted)) {
-    const outcome = await deps.publishStockEvent({ companyId: before.companyId, orderId: before.id, ...(returns.length > 0 ? { returns } : {}) });
+    const outcome = await deps.publishStockEvent({ companyId: before.companyId, orderId: before.id, userId: actor, ...(returns.length > 0 ? { returns } : {}) });
     if (!outcome.success) return outcome;
     // The adjustment must be all or nothing with the edit: a failed or contended listener rolls the edit back, so a deleted line never leaks its deducted units.
     if (before.stockDeducted && (outcome.data.kind === "failed" || outcome.data.kind === "skipped_locked"))

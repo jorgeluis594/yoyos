@@ -149,3 +149,11 @@ test('the list shows Oculto under the stock line for a hidden product only', asy
   expect(screen.getAllByText('Oculto')).toHaveLength(1);
   expect(screen.getByText('Sin variantes activas')).toBeTruthy();
 });
+
+test('the header opens the stock movements from an icon button named «Movimientos de stock»', async () => {
+  mockLoadProducts.mockResolvedValue(ok({ items: [], total: 0 }));
+  const screen = render(<CatalogScreen />);
+  await screen.findByText('Aún no hay productos');
+  fireEvent.press(screen.getByRole('button', { name: 'Movimientos de stock' }));
+  expect(mockPush).toHaveBeenCalledWith('/products/stock-movements');
+});

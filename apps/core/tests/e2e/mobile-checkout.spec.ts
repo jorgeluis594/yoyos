@@ -3,6 +3,7 @@ import { browserExpect, expect, prepareVerifiedCompany, storeUrl, subdomainOf, t
 import { startMobileWeb } from "@core/tests/e2e/mobile-web";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("mobile seller copies checkout and sees the anonymous buyer confirmation in detail and history", async ({ page }) => {
   const mobile = await startMobileWeb();
@@ -17,7 +18,7 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
       expectedVersion: 0, home: { enabled: false }, agency: { enabled: false },
       store: { enabled: true, pickupPoint: { name: "Tienda", address: "Lima", instructions: null } },
     } })).status()).toBe(200);
-    const product = await withTenantIsolation(tenant, () => productEditing.create({ name: "Producto móvil", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }));
+    const product = await withTenantIsolation(tenant, async () => productEditing.create({ name: "Producto móvil", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller()));
     if (!product.success) throw new Error("Fixture product failed");
     const variantId = await withTenantIsolation(tenant, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
     await withTenantIsolation(tenant, async () => { await prisma.company.update({ where: { id: tenant }, data: { nextOrderNumber: 9999n } }); });
@@ -72,9 +73,9 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
     await mobile.close();
     if (companyId) await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany();
-      await prisma.productStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+      await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 }, 180000);

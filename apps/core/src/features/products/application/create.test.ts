@@ -4,11 +4,11 @@ import { getProduct } from "@core/src/features/products/application/get";
 import type { ImageId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { countryCurrencies } from "@shared/country";
 import { err, ok } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { ImageLookupError } from "@core/src/shared/images/application/images";
 import type { Result } from "@shared/result";
 
-const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId };
+const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId };
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
 const base: CreateInput = { name: " Camisa ", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 20 }] };
 const row = (extra: Partial<CreateInput["variants"][number]> = {}) => ({ values: [], salePrice: 20, ...extra });
@@ -16,6 +16,7 @@ const row = (extra: Partial<CreateInput["variants"][number]> = {}) => ({ values:
 function setup(options: Readonly<{ images?: Result<ReadonlySet<ImageId>, ImageLookupError>; known?: readonly ImageId[]; publishFails?: boolean; skuOwners?: ReadonlyMap<string, VariantId>; foreign?: ReadonlySet<string>; exists?: boolean }> = {}) {
   let stored: Product | null = null;
   const published: ProductId[] = [];
+  const appearance: ProductId[] = [];
   const created: unknown[] = [];
   const rejected: CreateError[] = [];
   const skuLookups: (readonly string[])[] = [];
@@ -35,12 +36,13 @@ function setup(options: Readonly<{ images?: Result<ReadonlySet<ImageId>, ImageLo
     newId: () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`,
     clock: () => new Date("2026-09-24T00:00:00.000Z"),
     observe: { created: (summary) => created.push(summary), rejected: ({ error }) => rejected.push(error) },
+    publishProductAppearanceChanged: async (productId: ProductId) => { appearance.push(productId); return ok(undefined); },
     publishProductPhotosAdded: async (productId: ProductId) => {
       published.push(productId);
       return options.publishFails ? err({ code: "EVENT_BUS_UNAVAILABLE" as const, message: "down" }) : ok(undefined);
     },
   };
-  return { deps, published, created, rejected, skuLookups, imageLookups, get writes() { return writes; }, get stored() { return stored; } };
+  return { deps, published, appearance, created, rejected, skuLookups, imageLookups, get writes() { return writes; }, get stored() { return stored; } };
 }
 
 const detailOf = (context: ReturnType<typeof setup>) => (id: ProductId) => getProduct(id, {
@@ -287,6 +289,18 @@ describe("create product", () => {
     const withoutImage = setup();
     await createProduct(base, access, withoutImage.deps);
     expect(withoutImage.published).toEqual([]);
+  });
+
+  test("publishes the appearance event on create, with or without photos, and not when the create is rejected", async () => {
+    const withPhotos = setup();
+    const result = await createProduct({ ...base, photoIds: ["00000000-0000-4000-8000-000000000099" as ImageId] }, access, withPhotos.deps);
+    expect(withPhotos.appearance).toEqual([result.success && result.data]);
+    const withoutPhotos = setup();
+    const created = await createProduct(base, access, withoutPhotos.deps);
+    expect(withoutPhotos.appearance).toEqual([created.success && created.data]);
+    const rejected = setup();
+    await createProduct({ ...base, name: "" }, access, rejected.deps);
+    expect(rejected.appearance).toEqual([]);
   });
 
   test("returns the saved product when publishing the event fails", async () => {

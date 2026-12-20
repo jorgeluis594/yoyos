@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
-import { catalogOrderTtlDays, deleteExpiredCatalogOrdersJob, deleteExpiredMessageTracesJob, deleteExpiredWalletPaymentsJob, registerScheduledJobs, reportBlockedChatKeysJob, scheduledJobs } from "@core/src/composition/scheduled-jobs";
+import { catalogOrderTtlDays, deleteExpiredCatalogOrdersJob, deleteExpiredMessageTracesJob, deleteExpiredScreenshotCasesJob, deleteExpiredWalletPaymentsJob, registerScheduledJobs, reportBlockedChatKeysJob, scheduledJobs } from "@core/src/composition/scheduled-jobs";
 import { createInMemoryEventBus } from "@core/src/shared/events/infrastructure/in-memory-provider";
 import { log } from "@core/src/shared/infrastructure/logger";
 
@@ -103,12 +103,29 @@ test("the trace cleanup deletes what expired by now and fails for a retry when t
   error.mockRestore();
 });
 
-test("registers the receipt checks every minute only when invoicing is on", () => {
+test("the hourly screenshot case cleanup is registered, deletes up to now and logs its counts", async () => {
+  const bus = createInMemoryEventBus();
+  await registerScheduledJobs(bus, scheduledJobs(7, { reader: noBlockedKeys, handlerIds: [] }, async () => ok(undefined)));
+  expect(bus.scheduled()).toContainEqual(expect.objectContaining({ name: "delete-expired-screenshot-cases", cron: "5 * * * *", tz: "America/Lima" }));
+  const info = vi.spyOn(log, "info").mockImplementation(() => undefined);
+  const error = vi.spyOn(log, "error").mockImplementation(() => undefined);
+  const now = new Date("2026-12-10T09:00:00Z");
+  const deleteCases = vi.fn(async () => ok({ companies: 1, deleted: 7, failedCompanies: 0 }));
+  expect(await deleteExpiredScreenshotCasesJob(() => now, deleteCases)(context)).toEqual(ok(undefined));
+  expect(deleteCases).toHaveBeenCalledWith({ cutoff: now });
+  expect(info).toHaveBeenCalledWith(expect.objectContaining({ event: "screenshot_cases_deleted", deleted: 7, companies: 1 }), expect.any(String));
+  const failure = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" };
+  expect(await deleteExpiredScreenshotCasesJob(() => now, async () => err(failure))(context)).toEqual(err({ ...failure, retryable: true }));
+  info.mockRestore();
+  error.mockRestore();
+});
+
+test("registers the submission checks every minute only when invoicing is on", () => {
   const handlers = [{ reader: noBlockedKeys, handlerIds: [] as readonly string[] }, async () => ok(undefined)] as const;
   const on = scheduledJobs(7, handlers[0], handlers[1], undefined, undefined, true);
   const off = scheduledJobs(7, handlers[0], handlers[1], undefined, undefined, false);
-  expect(on).toContainEqual(expect.objectContaining({ name: "check-electronic-receipts", cron: "* * * * *" }));
-  expect(off.map((job) => job.name)).not.toContain("check-electronic-receipts");
+  expect(on).toContainEqual(expect.objectContaining({ name: "check-tax-submissions", cron: "* * * * *" }));
+  expect(off.map((job) => job.name)).not.toContain("check-tax-submissions");
   expect(off).toHaveLength(on.length - 1);
 });
 

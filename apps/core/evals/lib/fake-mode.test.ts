@@ -13,13 +13,14 @@ test("runs the whole harness in fake mode with zero model calls", () => {
   const report = buildReport(records, meta);
 
   expect(records.flatMap(({ calls }) => calls)).toEqual([]);
-  expect(report.usage.systemCalls + report.usage.claudeCalls).toBe(0);
+  expect(report.usage.systemCalls + report.usage.judgeCalls).toBe(0);
   expect(report.runs.count).toBe(3);
   // Every case of every pass ran in each of the 3 runs, and the scripted answers equal the expectations.
   expect(new Set(records.map(({ repeat }) => repeat))).toEqual(new Set([0, 1, 2]));
   expect(records.filter(({ repeat }) => repeat === 0)).toHaveLength(cases.reduce((total, testCase) => total + (testCase.pass === "conversation" ? testCase.steps.filter((step) => !("event" in step)).length : 1), 0));
   expect(report.overall.accuracy).toBe(1);
-  for (const name of metricNames) {
+  // The fake mode reads no candidates, so it measures no mention recall.
+  for (const name of metricNames.filter((metric) => metric !== "mentionCandidateRecall")) {
     const range = report.runs.metrics[name];
     expect(range, name).not.toBeNull();
     expect(range!.runs).toBe(3);
@@ -36,7 +37,7 @@ test("runs the whole harness in fake mode with zero model calls", () => {
 });
 
 test("fake mode needs no provider key and a real run needs EVAL_PAID", () => {
-  const keys = { OPENAI_API_KEY: "k", CLAUDE_API_KEY: "k" };
+  const keys = { OPENAI_API_KEY: "k" };
   expect(modelSuitesBlocker(readEvalEnv({ EVAL_MODELS: "fake" }))).toBeNull();
   expect(modelSuitesBlocker(readEvalEnv(keys))).toContain("EVAL_PAID=1");
   expect(modelSuitesBlocker(readEvalEnv({ ...keys, EVAL_PAID: "1" }))).toBeNull();
@@ -46,7 +47,7 @@ test("fake mode needs no provider key and a real run needs EVAL_PAID", () => {
 
 const suites = ["interpretation", "end_to_end", "conversation", "image"] as const;
 /** Fields and product are stated by the cases of the seed-bank families only, so a suite may measure neither. */
-const alwaysMeasured = metricNames.filter((name) => name !== "fieldsAccuracy" && name !== "resolutionAccuracy" && name !== "urgentPrecision" && name !== "urgentRecall" && name !== "costPhotoUsd");
+const alwaysMeasured = metricNames.filter((name) => name !== "fieldsAccuracy" && name !== "resolutionAccuracy" && name !== "mentionCandidateRecall" && name !== "urgentPrecision" && name !== "urgentRecall" && name !== "costPhotoUsd");
 
 test.each(suites)("a fake-mode run of the %s suite reports its stage metrics with zero model calls", (pass) => {
   const cases = selectCases(allCases, { skipParaphrases: true }).filter((testCase) => testCase.pass === pass);
@@ -55,7 +56,7 @@ test.each(suites)("a fake-mode run of the %s suite reports its stage metrics wit
 
   expect(cases.length).toBeGreaterThan(0);
   expect(records.flatMap(({ calls }) => calls)).toEqual([]);
-  expect(report.usage.systemCalls + report.usage.claudeCalls).toBe(0);
+  expect(report.usage.systemCalls + report.usage.judgeCalls).toBe(0);
   expect(report.overall.accuracy).toBe(1);
   // The image pass has no reader: it carries no stage facts and no stage metric.
   for (const name of pass === "image" ? [] : alwaysMeasured) expect(report.runs.metrics[name], `${pass} ${name}`).not.toBeNull();

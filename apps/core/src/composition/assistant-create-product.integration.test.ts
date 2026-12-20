@@ -11,7 +11,7 @@ import { readWriteAudits } from "@core/src/features/assistants/infrastructure/wr
 import { touchConnection } from "@core/src/features/assistants/infrastructure/connection-access-repository";
 import { createCreateProductTool, type CreateProductToolInput } from "@core/src/features/assistants/presentation/tools/create-product-tool";
 import { createCreateProductCapabilities, createProductCapabilityPorts, type CreateProductCapabilityPorts } from "@core/src/composition/assistant-create-product-capabilities";
-import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { CreateProductInput } from "@core/src/features/assistants/application/create-product-by-assistant";
 
 const suffix = randomUUID();
@@ -55,9 +55,9 @@ const audits = () => count(() => prisma.assistantWriteAudit.count());
 
 beforeAll(async () => {
   expect(process.env.DATABASE_URL, "run sh scripts/run-tests.sh integration").toBeTruthy();
-  await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test` } });
   await withTenantIsolation(companyId, async () => {
-    await prisma.company.create({ data: { id: companyId, name: "Tienda Rosa", country: "PE" } });
+    await createTestCompany({ data: { id: companyId, name: "Tienda Rosa", country: "PE" } });
+    await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test`, companyId } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId: clientId, returnKind: "web", returnDomain: "claude.ai", scopes: access.scopes as string[], authorizedAt: new Date("2026-12-01T00:00:00Z") } });
     await prisma.productCategory.create({ data: { id: randomUUID(), name: "Blusas", normalizedName: "blusas" } });
   });
@@ -72,9 +72,10 @@ afterAll(async () => {
     await prisma.productCategory.deleteMany({});
     await prisma.image.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
+    await prisma.warehouse.deleteMany();
+    await systemPrisma.user.deleteMany({ where: { id: userId } });
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
-  await systemPrisma.user.deleteMany({ where: { id: userId } });
   await systemPrisma.$disconnect();
 });
 
@@ -131,7 +132,7 @@ describe("crear_producto with a real database", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const { deps } = toolWith({
-      create: async (input) => { const created = await createProductCapabilityPorts.create(input); reached(); await gate; return created; },
+      create: async (input) => { const created = await createProductCapabilityPorts.create(input, userId); reached(); await gate; return created; },
     });
     const input = { key: `key-${randomUUID()}`, name: "Blusa retenida", description: null, hidden: false, categoryNames: [], photoLinks: [], options: [], variants: [{ values: [], price: "10", stock: 1 }] } satisfies CreateProductInput;
     const creating = deps.create(input, access);

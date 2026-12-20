@@ -955,5 +955,39 @@
     "generator": "sharp SVG raster",
     "prompt": "Invented payment confirmation with exact readable text",
     "derivedFrom": null
+  },
+  {
+    "file": "customer/mesa-varias-prendas-verde.jpg",
+    "folder": "customer",
+    "productKey": "polo-oversize",
+    "color": "Verde",
+    "scenario": "several-products-caption-color",
+    "expected": "match",
+    "caption": "quiero el verde",
+    "generator": "sharp composite of catalog photos (evals/scripts/compose-multi-product-fixtures.ts)",
+    "prompt": null,
+    "derivedFrom": "catalog/polo-oversize.jpg"
+  },
+  {
+    "file": "customer/mesa-varias-prendas-sin-indicacion.jpg",
+    "folder": "customer",
+    "productKey": null,
+    "color": null,
+    "scenario": "several-products",
+    "expected": "hand_off",
+    "generator": "sharp composite of catalog photos (evals/scripts/compose-multi-product-fixtures.ts)",
+    "prompt": null,
+    "derivedFrom": null
+  },
+  {
+    "file": "customer/dos-prendas-marcadas.jpg",
+    "folder": "customer",
+    "productKey": null,
+    "color": null,
+    "scenario": "two-products-circled",
+    "expected": "hand_off",
+    "generator": "sharp composite of catalog photos (evals/scripts/compose-multi-product-fixtures.ts)",
+    "prompt": null,
+    "derivedFrom": null
   }
 ]
