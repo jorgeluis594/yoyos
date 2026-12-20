@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { BuyerDeliveryRateContract, QuotedAgencyContract } from "@shared/contracts/quotations";
-import { agencyChoices, buyerAgencyLabel, chosenAgency } from "@core/app/checkout-agency-choices";
+import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
 
 const places = {
   cayma: { districtCode: "040103", district: "CAYMA", province: "AREQUIPA", department: "AREQUIPA" },
@@ -93,13 +93,6 @@ test("a chosen agency missing from the requoted list leaves no choice", () => {
 test("a chosen agency keeps the buyer choice with the requoted price", () => {
   const requoted = [rate(10, "Shalom", 14, [cayma, yanahuara]), rates[1]];
   expect(chosenAgency(agencyChoices(requoted, "040103"), cayma.id)).toMatchObject({ agency: { id: cayma.id }, price: { amount: 14 } });
-});
-
-test("buyer label shows agency, courier, address, district, province and price, with zero as free", () => {
-  const choice = (amount: number) => { const result = agencyChoices([rate(10, "Shalom", amount, [cayma])], "040103"); if (result.level === "none") throw new Error("expected"); return result.choices[0]; };
-  const amount = (price: { amount: number } | null) => price === null ? "Se paga en destino" : price.amount === 0 ? "Gratis" : `S/ ${price.amount.toFixed(2)}`;
-  expect(buyerAgencyLabel(choice(12), amount)).toBe("Agencia Cayma · Shalom · Av. Ejército 1020 · CAYMA, AREQUIPA · S/ 12.00");
-  expect(buyerAgencyLabel(choice(0), amount)).toMatch(/ · Gratis$/);
 });
 
 const unpricedRate = (n: number, name: string, agencies: QuotedAgencyContract[]): BuyerDeliveryRateContract =>

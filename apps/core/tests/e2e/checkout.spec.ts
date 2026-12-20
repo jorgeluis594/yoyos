@@ -630,6 +630,9 @@ async function fillRecipient(page: Page, document?: string) {
 }
 
 const mode = (page: Page, value: string) => page.getByRole("radiogroup", { name: "Forma de entrega" }).locator(`input[value="${value}"]`);
+const agencyRadios = (page: Page) => page.getByRole("radiogroup", { name: "Agencia de destino" }).getByRole("radio");
+const agencyOptions = (page: Page) => page.getByRole("radiogroup", { name: "Agencia de destino" }).locator("label");
+const agencyRadio = (page: Page, id: string) => page.locator(`input[name="delivery-agency"][value="${id}"]`);
 
 test("buyer in Cayma chooses Envío a agencia, picks the cheaper Cayma agency and reaches payment with courier and agency in the snapshot", async ({ page }) => {
   const f = await fixture("none", true, false);
@@ -645,15 +648,15 @@ test("buyer in Cayma chooses Envío a agencia, picks the cheaper Cayma agency an
     await browserExpect(mode(page, "agency")).toBeChecked();
     await browserExpect(mode(page, "home")).toHaveCount(0);
     await pickDistrict(page, "04", "0401", "040103");
-    const agency = page.getByLabel("Agencia de destino");
-    await browserExpect(agency.locator("option")).toHaveCount(3);
-    await browserExpect(agency.locator("option").nth(1)).toContainText("Olva Cayma");
-    await browserExpect(agency.locator("option").nth(2)).toContainText("Agencia Cayma");
+    const agency = agencyRadios(page);
+    await browserExpect(agency).toHaveCount(2);
+    await browserExpect(agencyOptions(page).nth(0)).toContainText("Olva Cayma");
+    await browserExpect(agencyOptions(page).nth(1)).toContainText("Agencia Cayma");
     await browserExpect(page.getByLabel("Tarifa de envío")).toHaveCount(0);
     await browserExpect(page.getByText("No hay agencias en", { exact: false })).toHaveCount(0);
     await fillRecipient(page, "12345678");
     await browserExpect(page.getByRole("button", { name: "Confirmar pedido", exact: true })).toBeDisabled();
-    await agency.selectOption(agencies[2]);
+    await agencyRadio(page, agencies[2]).check();
     await browserExpect(page.getByLabel("Dirección de entrega", { exact: true })).toHaveCount(0);
     await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Total a pagar", { exact: true }) })).toContainText(/20[.,]00/);
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -680,13 +683,13 @@ test("buyer moves from Cayma to Characato, sees the province agencies and switch
     await page.goto(f.path);
     await mode(page, "agency").check();
     await pickDistrict(page, "04", "0401", "040103");
-    const agency = page.getByLabel("Agencia de destino");
-    await browserExpect(agency.locator("option")).toHaveCount(3);
-    await agency.selectOption(agencies[0]);
+    const agency = agencyRadios(page);
+    await browserExpect(agency).toHaveCount(2);
+    await agencyRadio(page, agencies[0]).check();
     await chooseDistrictInProvince(page, "040105");
     await browserExpect(page.getByText("No hay agencias en CHARACATO; te mostramos las de la provincia de AREQUIPA", { exact: true })).toBeVisible();
-    await browserExpect(agency.locator("option")).toHaveCount(4);
-    await browserExpect(agency).toHaveValue("");
+    await browserExpect(agency).toHaveCount(3);
+    await browserExpect(page.locator('input[name="delivery-agency"]:checked')).toHaveCount(0);
     await mode(page, "home").check();
     await expectDistrict(page, "040105");
     await browserExpect(agency).toHaveCount(0);
@@ -708,7 +711,7 @@ test("buyer without agencies in the department switches to home delivery from th
     await mode(page, "agency").check();
     await expectDistrict(page, "040701");
     await browserExpect(page.getByText("No hay agencias disponibles para envío a MOLLENDO.", { exact: true })).toBeVisible();
-    await browserExpect(page.getByLabel("Agencia de destino")).toHaveCount(0);
+    await browserExpect(agencyRadios(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Cambiar distrito" }).click();
     await browserExpect(page.getByLabel("Distrito", { exact: true })).toBeFocused();
     await page.getByRole("button", { name: "Pasar a Entrega a domicilio" }).click();
@@ -729,14 +732,14 @@ test("buyer picks another agency after the seller disables the chosen one before
     await page.goto(f.path);
     await pickDistrict(page, "04", "0401", "040103");
     await fillRecipient(page, "12345678");
-    const agency = page.getByLabel("Agencia de destino");
-    await browserExpect(agency.locator("option")).toHaveCount(3);
-    await agency.selectOption(agencies[0]);
+    const agency = agencyRadios(page);
+    await browserExpect(agency).toHaveCount(2);
+    await agencyRadio(page, agencies[0]).check();
     await withCatalogAdmin(query => query('UPDATE "DeliveryAgency" SET enabled = false WHERE id = $1', [agencies[0]]));
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("alert")).toBeVisible();
-    await browserExpect(agency.locator("option")).toHaveCount(2);
-    await browserExpect(agency).toHaveValue(agencies[1]);
+    await browserExpect(agency).toHaveCount(1);
+    await browserExpect(agencyRadio(page, agencies[1])).toBeChecked();
     await browserExpect(page.getByLabel("Nombre de quien recibe")).toHaveValue("Recipient");
     await expectDistrict(page, "040103");
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -753,7 +756,7 @@ test("buyer confirms an agency with a prepaid packaging fee and sees it in the s
     await page.goto(f.path);
     await pickDistrict(page, "04", "0401", "040103");
     await fillRecipient(page, "12345678");
-    await page.getByLabel("Agencia de destino").selectOption(agencies[0]);
+    await agencyRadio(page, agencies[0]).check();
     await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Embalaje", { exact: true }) })).toContainText(/5[.,]00/);
     await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Total a pagar", { exact: true }) })).toContainText(/27[.,]00/);
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -773,7 +776,7 @@ test("a buyer picks a paid-at-destination agency and the total excludes the fee"
     await page.goto(f.path);
     await pickDistrict(page, "04", "0401", "040103");
     await fillRecipient(page, "12345678");
-    await page.getByLabel("Agencia de destino").selectOption(agencies[0]);
+    await agencyRadio(page, agencies[0]).check();
     const delivery = page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) });
     await browserExpect(delivery).toContainText(/12[.,]00/);
     await browserExpect(delivery).toContainText("Pago en destino");
@@ -795,7 +798,7 @@ test("buyer confirms an agency without price, pays and sees La entrega se paga e
     await page.goto(f.path);
     await pickDistrict(page, "04", "0401", "040103");
     await fillRecipient(page, "12345678");
-    await page.getByLabel("Agencia de destino").selectOption(agencies[0]);
+    await agencyRadio(page, agencies[0]).check();
     const delivery = page.locator("dl > div").filter({ has: page.locator("dt", { hasText: /^Entrega/ }) });
     await browserExpect(delivery).toContainText("Se paga en destino");
     await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Total a pagar", { exact: true }) })).toContainText(/10[.,]00/);
@@ -837,7 +840,7 @@ test("mobile buyer at 390 px confirms Envío a agencia with a province agency", 
     await pickDistrict(page, "04", "0401", "040105");
     await browserExpect(page.getByText("No hay agencias en CHARACATO; te mostramos las de la provincia de AREQUIPA", { exact: true })).toBeVisible();
     await fillRecipient(page, "12345678");
-    await browserExpect(page.getByLabel("Agencia de destino")).toHaveValue(agencies[0]);
+    await browserExpect(agencyRadio(page, agencies[0])).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
