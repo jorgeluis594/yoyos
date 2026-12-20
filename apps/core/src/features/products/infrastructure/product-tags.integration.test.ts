@@ -182,10 +182,13 @@ test("the mention search with tags stays within its time budget on 10,000 produc
   const company = await freshCompany();
   await withTenantIsolation(company, async () => {
     const ids = await insertProductNames(Array.from({ length: 10_000 }, (_, index) => `Producto ${index} modelo ${index % 97}`));
-    const tagging = ids.map((productId) => ({ productId, taxonomyVersion: "t", outcome: "tagged" as const, categoryId: sweaters, sourceHash: "h", taggedAt: new Date() }));
-    await prisma.productTagging.createMany({ data: tagging });
-    await prisma.productTag.createMany({ data: ids.flatMap((productId, index) => [{ productId, taxonomyId: sweaters, kind: "category" as const },
-      { productId, taxonomyId: index % 10 === 0 ? red : `v${1_000 + (index % 50)}`, kind: "value" as const }]) });
+    // Seeded in chunks, each its own transaction, so a slow runner never hits Prisma's 5 s interactive timeout (the measured search budget is untouched).
+    for (let from = 0; from < ids.length; from += 2_000) {
+      const chunk = ids.slice(from, from + 2_000);
+      await prisma.productTagging.createMany({ data: chunk.map((productId) => ({ productId, taxonomyVersion: "t", outcome: "tagged" as const, categoryId: sweaters, sourceHash: "h", taggedAt: new Date() })) });
+      await prisma.productTag.createMany({ data: chunk.flatMap((productId, offset) => [{ productId, taxonomyId: sweaters, kind: "category" as const },
+        { productId, taxonomyId: (from + offset) % 10 === 0 ? red : `v${1_000 + ((from + offset) % 50)}`, kind: "value" as const }]) });
+    }
   });
   // Freshly bulk-loaded tables have no statistics (a production store has them from autovacuum), so the plan is measured after ANALYZE as the table owner.
   const admin = new Client({ connectionString: process.env.MIGRATION_TEST_DATABASE_URL });
