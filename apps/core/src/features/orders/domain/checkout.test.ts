@@ -59,3 +59,14 @@ test("the checkout view shows nothing of a tax submission lock", () => {
     expect(JSON.stringify(view)).not.toMatch(/receipt|deliveryLocked|00000000-0000-4000-8000-000000000003/i);
   }
 });
+
+test("a pending checkout fills the buyer's missing data from the order's customer", () => {
+  const total = { amount: 10, currency: "PEN" as const };
+  const order = { id: "00000000-0000-4000-8000-000000000001", companyId: "00000000-0000-4000-8000-000000000002", companyName: "Store", number: 1001,
+    buyer: { contactId: null, name: null, phone: "+51977909427" }, customer: { name: "Jorge Gonzalez", phone: "+51911111111", document: { type: "national_id", number: "12345678" } },
+    items: [], itemsTotal: total, total, delivery: null, deliveryCost: null, cancelled: false,
+    checkoutEnabledAt: new Date("2026-01-01T00:00:00Z"), checkoutConfirmedAt: null, fromCatalog: false, taxSubmissionLock: null, billing: null } as unknown as Parameters<typeof checkoutView>[0];
+  expect(checkoutView(order)).toMatchObject({ success: true,
+    data: { buyer: { name: "Jorge Gonzalez", phone: "+51977909427", document: { type: "national_id", number: "12345678" } } } });
+  expect(checkoutView({ ...order, buyer: null })).toMatchObject({ data: { buyer: { name: "Jorge Gonzalez", phone: "+51911111111" } } });
+});

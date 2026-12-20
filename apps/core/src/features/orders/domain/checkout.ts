@@ -20,6 +20,8 @@ export type CheckoutAccess = Readonly<{ companyId: CompanyId; orderId: OrderId }
 export type CheckoutInvoiceData = Readonly<{ taxId: DocumentNumber; name: string; address: string | null }>;
 /** The buyer's own data: name, phone and the optional personal document. */
 export type CheckoutBuyer = BuyerData & Readonly<{ document?: CustomerDocument | null }>;
+/** The order's customer as it is now: name, phone and personal document, each null when unknown. */
+export type CheckoutCustomerData = Readonly<{ name: string | null; phone: string | null; document: CustomerDocument | null }>;
 export type CheckoutField = "buyer.name" | "buyer.document.number" | "invoice.taxId" | "invoice.name";
 /** The customer write that failed, so the caller logs `customer_write_failed` with the order number (never the order id). */
 export type CustomerWriteStep = "settle_customer" | "set_order_customer" | "move_contact" | "save_billing" | "remember_details" | "set_favorite_payment_method";
@@ -39,6 +41,8 @@ export type CheckoutOrder = Readonly<{
   buyer: OrderBuyer | null;
   /** The order's customer and billing data, as the seller left them. */
   customerId?: CustomerId | null;
+  /** The current data of the order's customer, the checkout's prefill when the order's own buyer data is missing. */
+  customer?: CheckoutCustomerData | null;
   billing: OrderBilling | null;
   items: readonly OrderItem[];
   itemsTotal: Money;
@@ -137,10 +141,14 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
   if (!state.success) return state;
   if (!order.checkoutEnabledAt || state.data.kind === "not_enabled") return err({ code: "CHECKOUT_UNAVAILABLE", message: "Checkout is unavailable" });
   const delivery = order.delivery ? publicDelivery(order.delivery) : null;
-  const prefill = state.data.kind === "pending" ? billingPrefill(order.billing) : {};
+  const pending = state.data.kind === "pending";
+  const prefill = pending ? billingPrefill(order.billing) : {};
+  const customer = pending ? order.customer ?? null : null;
+  const name = order.buyer?.name ?? customer?.name ?? null;
+  const phone = order.buyer?.phone ?? customer?.phone ?? null;
+  const document = prefill.document ?? customer?.document ?? undefined;
   return ok({ companyName: order.companyName, number: order.number,
-    buyer: order.buyer ? { name: order.buyer.name, phone: order.buyer.phone, ...prefill.document ? { document: prefill.document } : {} }
-      : prefill.document ? { name: null, phone: null, document: prefill.document } : null,
+    buyer: order.buyer || name || phone || document ? { name, phone, ...document ? { document } : {} } : null,
     ...prefill.invoice ? { invoice: prefill.invoice } : {},
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal })),
     itemsTotal: order.itemsTotal, delivery, deliveryCost: order.deliveryCost, total: order.total, state: state.data });
