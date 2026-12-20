@@ -29,7 +29,8 @@ import { createFakeProductTagger } from "@core/src/features/products/infrastruct
 import { productEditing, productSaveDependencies } from "@core/src/features/products/product-editing";
 import { saveProduct } from "@core/src/features/products/application/save-product";
 import { productRepository } from "@core/src/features/products/infrastructure/repository";
-import { deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { createTestCompanyWithSeller, deleteTestSeller, testSeller, testSellerOf } from "@core/tests/support/test-seller";
 import { log } from "@core/src/shared/infrastructure/logger";
 
 const dress = ["aa", "aa-1", "aa-1-4"];
@@ -60,7 +61,7 @@ test("the tag-product handler tags a saved product end to end with the fake tagg
     const deps = { ...productSaveDependencies(companyId, productId), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
     return await saveProduct({ productId, structureVersion: product.structureVersion, name: change.name ?? product.name, description: product.description ?? null, photoIds: change.photoIds ?? [...product.photoIds],
       options: [], variants: product.variants.map((variant) => ({ id: variant.id, sku: variant.sku ?? null, salePrice: change.price ?? variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null })),
-      newVariants: [], deletedVariantIds: [] }, { companyId: companyId as CompanyId }, deps);
+      newVariants: [], deletedVariantIds: [] }, { companyId: companyId as CompanyId, userId: testSellerOf(companyId) }, deps);
   });
   try {
     await producer.start();
@@ -69,10 +70,10 @@ test("the tag-product handler tags a saved product end to end with the fake tagg
     global.__yoyosEvents = { provider: producer, publishEvent: createPublishEvent(producer) };
     const [red, blue] = [randomUUID() as ImageId, randomUUID() as ImageId];
     await withTenantIsolation(companyId, async () => {
-      await createTestCompany({ data: { id: companyId, name: "Tagging", country: "PE" } });
+      await createTestCompanyWithSeller({ data: { id: companyId, name: "Tagging", country: "PE" } });
       for (const id of [red, blue]) await prisma.image.create({ data: { id, storageKey: `images/${id}` } });
     });
-    const created = await withTenantIsolation(companyId, () => productEditing.create({ name: "Modelo 015", currency: "PEN", photoIds: [red], options: [], variants: [{ values: [], salePrice: 10 }] }));
+    const created = await withTenantIsolation(companyId, () => productEditing.create({ name: "Modelo 015", currency: "PEN", photoIds: [red], options: [], variants: [{ values: [], salePrice: 10 }] }, testSeller()));
     expect(created.success).toBe(true);
     const productId = (created.success ? created.data : "") as ProductId;
     await vi.waitFor(async () => expect(await jobs(productId)).toMatchObject([{ state: "completed" }]), { timeout: 20_000, interval: 100 });
@@ -112,6 +113,7 @@ test("the tag-product handler tags a saved product end to end with the fake tagg
       await deleteSeededProducts();
       await prisma.image.deleteMany();
       await prisma.warehouse.deleteMany();
+      await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id: companyId } });
     });
   }
