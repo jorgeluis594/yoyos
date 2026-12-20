@@ -11,6 +11,8 @@ import { Input } from "@core/app/components/ui/input";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
 import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { formatCurrency } from "@core/app/format-currency";
+import { splitAgencyAddress } from "@core/app/agency-address";
+import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
 import { deliveryAmountText } from "@core/app/delivery-amount";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
@@ -148,19 +150,44 @@ export function CheckoutConfirmAction({ form, type, disabled, pending }: Readonl
   </div>;
 }
 
-/** Where the order goes, in one line: the delivery mode and its address. */
-function deliverySummary(delivery: NonNullable<PublicCheckoutResponse["delivery"]>, mode: string): string {
-  const where = delivery.method === "home" ? `${delivery.destination.address}, ${delivery.destination.district}`
-    : delivery.method === "store" ? delivery.pickupPoint.address : `${delivery.agency.name} · ${delivery.agency.address}`;
-  return `${mode} · ${where}`;
+type Delivery = NonNullable<PublicCheckoutResponse["delivery"]>;
+/** A place as the buyer reads it, as lines: the name first when it has one, then the street, the district line and any reference or instructions (muted). */
+type PlaceLines = Readonly<{ label: "agency" | "address" | "pickupPoint"; name: string | null; lines: readonly string[]; notes: readonly string[] }>;
+
+const areaLine = (place: Readonly<{ districtCode: string; district: string; province: string; department: string }>) =>
+  [titleCase(place.district), provinceLabel(place.districtCode.slice(0, 4), place.province), titleCase(place.department)].join(", ");
+
+/** Where the order goes: the agency, the home address or the pickup point, split into the lines the summary shows. */
+function placeLines(delivery: Delivery, reference: (text: string) => string): PlaceLines {
+  if (delivery.method === "agency") {
+    const { street, reference: agencyReference } = splitAgencyAddress(delivery.agency.address);
+    return { label: "agency", name: delivery.agency.name, lines: [street, areaLine(delivery.agency.location)], notes: agencyReference ? [reference(agencyReference)] : [] };
+  }
+  if (delivery.method === "home") return { label: "address", name: null, lines: [delivery.destination.address, areaLine(delivery.destination)], notes: delivery.destination.instructions ? [delivery.destination.instructions] : [] };
+  return { label: "pickupPoint", name: delivery.pickupPoint.name, lines: [delivery.pickupPoint.address], notes: delivery.pickupPoint.instructions ? [delivery.pickupPoint.instructions] : [] };
 }
 
-/** «Datos del comprador» in two lines: name and phone, then how and where the order is delivered. */
+/** One label/value pair; the label takes the theme's field-label style, so the five themes keep one structure. */
+function DetailRow({ label, children }: Readonly<{ label: string; children: ReactNode }>) {
+  return <><dt data-slot="label" className="text-xs font-medium text-muted-foreground sm:pt-0.5">{label}</dt><dd className="mb-3 min-w-0 break-words last:mb-0 sm:mb-0">{children}</dd></>;
+}
+
+/** «Datos del comprador» as a label/value list: name, phone, delivery mode and, when there is one, where it goes. */
 export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: PublicCheckoutResponse["buyer"]; delivery: PublicCheckoutResponse["delivery"] }>) {
   const { t } = useTranslation();
-  return buyer && <section data-store-part="card" className={checkoutCard}><h2 data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.buyerDetails")}</h2>
-    <div><p className="font-medium">{buyer.name} <span className="font-normal text-muted-foreground tabular-nums">· {buyer.phone}</span></p>
-      {delivery && <p className="text-muted-foreground">{deliverySummary(delivery, t(`checkoutDelivery.method.${delivery.method}`))}</p>}</div></section>;
+  if (!buyer) return null;
+  const place = delivery ? placeLines(delivery, reference => t("checkoutSections.reference", { reference })) : null;
+  return <section data-store-part="card" className={checkoutCard}><h2 data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.buyerDetails")}</h2>
+    <dl data-testid="buyer-details" className="grid grid-cols-1 gap-y-1 sm:grid-cols-[minmax(6rem,max-content)_1fr] sm:gap-x-8 sm:gap-y-4">
+      <DetailRow label={t("checkoutSections.name")}>{buyer.name}</DetailRow>
+      <DetailRow label={t("checkoutSections.phone")}><span className="tabular-nums">{buyer.phone}</span></DetailRow>
+      {delivery && <DetailRow label={t("checkoutSections.delivery")}>{t(`checkoutDelivery.method.${delivery.method}`)}</DetailRow>}
+      {place && <DetailRow label={t(`checkoutSections.${place.label}`)}>
+        {place.name && <span className="block font-medium">{place.name}</span>}
+        {place.lines.map((line, index) => <span key={index} className={`block ${place.name ? "text-muted-foreground" : ""}`}>{line}</span>)}
+        {place.notes.map((note, index) => <span key={index} className="mt-1 block text-sm text-muted-foreground">{note}</span>)}
+      </DetailRow>}
+    </dl></section>;
 }
 
 export function CheckoutPayment({ view, notice, onReportSettled, destinationDelivery, destinationExtraFee }: Readonly<{ view: BuyerPaymentView; notice?: ReactNode; onReportSettled?: () => void; destinationDelivery?: DestinationDelivery | null; destinationExtraFee?: DestinationExtraFee | null }>) {
