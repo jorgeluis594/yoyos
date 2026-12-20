@@ -103,7 +103,7 @@ The server instructions, shown to the agent once, say: Yoyos is the store's sale
 | --- | --- |
 | Store | Always the authorized store. No tool accepts a store. |
 | Order identity | The visible number; «1001» and «#1001» are the same. Reason: it is what owner and customer say in the chat. |
-| Customer | The buyer's name. A buyer without a usable name: «Cliente que termina en 427». No buyer, or neither name nor phone: «Público general». Phone only as «termina en 789». Never an identity document. |
+| Customer | The buyer's name. A buyer without a usable name: «Cliente que termina en 427». No buyer, or neither name nor phone: «Público general»; a chat order whose buyer data has neither name nor phone but whose contact has a number reads «Cliente que termina en 321» from that number. Phone only as «termina en 789». Never an identity document, and never a contact's username or full number. |
 | Destination | Home delivery: district, province and department only («Miraflores, Lima, Lima»). Agency: courier, agency and the agency's own address, which is business data. Store pickup: «Recojo en tienda» and the pickup point with its address. No delivery: «Entrega por definir». |
 | Amounts | In the order's currency, or the store currency for products, as the web formats them: «S/ 120.00». |
 | Date inputs | `AAAA-MM-DD`, whole inclusive days in America/Lima; any other format is refused with the remedy. |
