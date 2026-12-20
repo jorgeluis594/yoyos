@@ -308,6 +308,8 @@ type txn struct {
 	inbox          []InboxInsert
 	mappings       []MappingPair
 	mappingIndex   map[string]int
+	profiles       []ContactProfile
+	profileIndex   map[string]int
 	captureInserts []CaptureInsert
 	captureDeletes []string
 	afterCommit    []func()
@@ -435,18 +437,22 @@ func (s *Store) stage(ctx context.Context, mutate func(*txn) error) error {
 func (s *Store) AccountID() string { return s.accountID }
 
 func (t *txn) empty() bool {
-	return len(t.changes) == 0 && len(t.inbox) == 0 && len(t.mappings) == 0 && len(t.captureInserts) == 0 && len(t.captureDeletes) == 0
+	return len(t.changes) == 0 && len(t.inbox) == 0 && len(t.mappings) == 0 && len(t.profiles) == 0 && len(t.captureInserts) == 0 && len(t.captureDeletes) == 0
 }
 
 // inboxInserts is every entry the transaction adds to the inbox: the entries staged by the receive
-// path and one identityMappings entry per 500 new mappings.
+// path and one identityMappings entry per 500 new mappings and one contactProfiles entry per 500 profiles.
 func (t *txn) inboxInserts(accountID string) ([]InboxInsert, error) {
 	mappings, err := mappingPayloads(accountID, t.mappings)
 	if err != nil {
 		return nil, err
 	}
-	inserts := make([]InboxInsert, 0, len(mappings)+len(t.inbox))
-	for _, payload := range mappings {
+	profiles, err := profilePayloads(accountID, t.profiles)
+	if err != nil {
+		return nil, err
+	}
+	inserts := make([]InboxInsert, 0, len(mappings)+len(profiles)+len(t.inbox))
+	for _, payload := range append(mappings, profiles...) {
 		inserts = append(inserts, InboxInsert{Payload: payload})
 	}
 	return append(inserts, t.inbox...), nil

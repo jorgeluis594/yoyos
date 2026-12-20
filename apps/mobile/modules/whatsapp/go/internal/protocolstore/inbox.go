@@ -5,13 +5,19 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"sync"
+	"unicode"
+	"unicode/utf8"
 
 	"yoyos-whatsapp/internal/normalization"
 )
 
 // MaxMappingsPerEntry bounds one identityMappings inbox entry.
 const MaxMappingsPerEntry = 500
+
+// MaxProfilesPerEntry bounds one contactProfiles inbox entry.
+const MaxProfilesPerEntry = 500
 
 // InboxContractVersion versions the JSON payloads Go writes into the inbox.
 const InboxContractVersion = 2
@@ -20,6 +26,12 @@ const InboxContractVersion = 2
 type MappingPair struct {
 	PhoneID string `json:"phoneId"`
 	LID     string `json:"lid"`
+}
+
+// ContactProfile is the username WhatsApp's history reports for one chat, keyed by the chat's LID.
+type ContactProfile struct {
+	ChatID   string `json:"chatId"`
+	Username string `json:"username"`
 }
 
 var phoneIDPattern = regexp.MustCompile(`^[0-9]+@s\.whatsapp\.net$`)
@@ -34,6 +46,12 @@ type mappingsEnvelope struct {
 	Kind            string        `json:"kind"`
 	AccountID       string        `json:"accountId"`
 	Mappings        []MappingPair `json:"mappings"`
+}
+type profilesEnvelope struct {
+	ContractVersion int              `json:"contractVersion"`
+	Kind            string           `json:"kind"`
+	AccountID       string           `json:"accountId"`
+	Profiles        []ContactProfile `json:"profiles"`
 }
 
 // MessagePayload wraps the JSON the identity classifier produced: a public message when the chat
@@ -69,6 +87,45 @@ func mappingPayloads(accountID string, pairs []MappingPair) ([]string, error) {
 		out = append(out, string(raw))
 	}
 	return out, nil
+}
+
+// profilePayloads encodes profiles as contactProfiles entries of at most 500 profiles each.
+func profilePayloads(accountID string, profiles []ContactProfile) ([]string, error) {
+	var out []string
+	for start := 0; start < len(profiles); start += MaxProfilesPerEntry {
+		end := min(start+MaxProfilesPerEntry, len(profiles))
+		raw, err := json.Marshal(profilesEnvelope{InboxContractVersion, "contactProfiles", accountID, profiles[start:end]})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, string(raw))
+	}
+	return out, nil
+}
+
+// ValidProfile reports whether a profile is one TypeScript can store: a canonical LID and a username of 1 to 64
+// bytes without whitespace, control characters or a leading «@».
+func ValidProfile(chatID, username string) bool {
+	if !normalization.ValidLID(chatID) || len(username) < 1 || len(username) > 64 || !utf8.ValidString(username) || strings.HasPrefix(username, "@") {
+		return false
+	}
+	return !strings.ContainsFunc(username, func(r rune) bool { return unicode.IsSpace(r) || r == 0 })
+}
+
+// addProfile records a profile committed by this transaction; a later one for the same chat wins.
+func (t *txn) addProfile(chatID, username string) {
+	if !ValidProfile(chatID, username) {
+		return
+	}
+	if t.profileIndex == nil {
+		t.profileIndex = map[string]int{}
+	}
+	if at, ok := t.profileIndex[chatID]; ok {
+		t.profiles[at].Username = username
+		return
+	}
+	t.profileIndex[chatID] = len(t.profiles)
+	t.profiles = append(t.profiles, ContactProfile{ChatID: chatID, Username: username})
 }
 
 // ValidPair reports whether a pair is one TypeScript can store.

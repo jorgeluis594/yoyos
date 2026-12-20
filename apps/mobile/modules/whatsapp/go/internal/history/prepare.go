@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sort"
+	"strings"
 
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
@@ -38,6 +39,7 @@ type Env struct {
 // Prepared is a batch ready to publish: every supported message, in chronological order.
 type Prepared struct {
 	Inserts  []protocolstore.InboxInsert
+	Profiles []protocolstore.ContactProfile
 	Excluded int
 }
 
@@ -57,7 +59,7 @@ func Prepare(ctx context.Context, batch *waHistorySync.HistorySync, env Env) (Pr
 	if err != nil {
 		return Prepared{}, err
 	}
-	var prepared Prepared
+	prepared := Prepared{Profiles: batchProfiles(batch)}
 	seen := map[string]bool{}
 	var times []sortKey
 	var used int64
@@ -195,6 +197,30 @@ func individualChats(batch *waHistorySync.HistorySync) []types.JID {
 		}
 	}
 	return phones
+}
+
+// batchProfiles reads the usernames of the batch's conversations, keyed by the chat's LID: the conversation ID
+// when it is a LID, otherwise its lidJID when that is a valid LID. A conversation without a known LID or with a
+// username the contract refuses is skipped. The username is trimmed.
+func batchProfiles(batch *waHistorySync.HistorySync) []protocolstore.ContactProfile {
+	var profiles []protocolstore.ContactProfile
+	for _, conversation := range batch.GetConversations() {
+		username := strings.TrimSpace(conversation.GetUsername())
+		if username == "" {
+			continue
+		}
+		lid := ""
+		for _, candidate := range []string{conversation.GetID(), conversation.GetLidJID()} {
+			if jid, err := types.ParseJID(candidate); err == nil && jid.Server == types.HiddenUserServer && normalization.ValidLID(jid.ToNonAD().String()) {
+				lid = jid.ToNonAD().String()
+				break
+			}
+		}
+		if lid != "" && protocolstore.ValidProfile(lid, username) {
+			profiles = append(profiles, protocolstore.ContactProfile{ChatID: lid, Username: username})
+		}
+	}
+	return profiles
 }
 
 // batchMappings reads the batch's PN-to-LID pairs like whatsmeow does: a pair that does not parse is
