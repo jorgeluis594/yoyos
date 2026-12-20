@@ -145,6 +145,10 @@ export default function CatalogScreen() {
           style={({ pressed }) => [styles.iconButton, pressed ? { backgroundColor: theme.backgroundSelected } : null]}>
           <SymbolView name={{ ios: "printer", android: "print" }} size={24} tintColor={theme.text} />
         </Pressable> : null}
+        <Pressable accessibilityRole="button" accessibilityLabel={t('stockMovementsTitle')} onPress={() => router.push("/products/stock-movements")}
+          style={({ pressed }) => [styles.iconButton, pressed ? { backgroundColor: theme.backgroundSelected } : null]}>
+          <SymbolView name={{ ios: "clock.arrow.circlepath", android: "history" }} size={24} tintColor={theme.text} />
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel={t('addProduct')} onPress={() => router.push("/products/new")}
           style={({ pressed }) => [styles.newButton, { backgroundColor: pressed ? theme.primaryPressed : theme.primary }]}>
           <SymbolView name={{ ios: "plus", android: "add" }} size={22} tintColor={theme.primaryForeground} />

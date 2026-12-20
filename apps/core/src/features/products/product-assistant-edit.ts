@@ -1,5 +1,5 @@
 import { ok } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import { getCompanyId, joinActiveTransaction, withinReadSnapshot } from "@core/src/shared/infrastructure/persistance";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { editProductForAssistant, precheckEditForAssistant, readProductForWrite, type AssistantEditDependencies, type AssistantEditPrecheckDependencies, type AssistantEditRequest, type ReadProductForWriteDependencies } from "@core/src/features/products/application/edit-product-for-assistant";
@@ -28,12 +28,12 @@ const reload: SaveProductDependencies["reload"] = async (id) => {
 };
 
 /** The edit wiring, exported so integration tests can replace single dependencies. The form's save joins the caller's transaction and opens none. */
-export function productAssistantEditDependencies(productId: ProductId): AssistantEditDependencies {
+export function productAssistantEditDependencies(productId: ProductId, userId: UserId): AssistantEditDependencies {
   const companyId = getCompanyId();
   const form: SaveProductDependencies = { ...productSaveDependencies(companyId, productId), transaction: (id, work) => joinActiveTransaction(id, work), reload, publishProductPhotosAdded: publishPhotosAfterCommit };
   return {
     lockProduct, listCategories: listStoreCategories, readProductCategories: categoryNames,
-    saveProduct: (input) => saveProduct(input, { companyId: companyId as CompanyId }, form),
+    saveProduct: (input) => saveProduct(input, { companyId: companyId as CompanyId, userId }, form),
   };
 }
 
@@ -42,7 +42,7 @@ const readDependencies: ReadProductForWriteDependencies = { productExists, readP
 
 /** The edit operations an assistant needs. `edit` runs inside the caller's transaction (it opens none): the caller wraps it and takes the audit in the same one. */
 export const productAssistantEdit = {
-  edit: (request: AssistantEditRequest) => editProductForAssistant(request, productAssistantEditDependencies(request.productId)),
+  edit: (request: AssistantEditRequest, userId: UserId) => editProductForAssistant(request, productAssistantEditDependencies(request.productId, userId)),
   precheck: (request: AssistantEditRequest) => precheckEditForAssistant(request, precheckDependencies),
   readForWrite: (productId: ProductId) => readProductForWrite(productId, readDependencies),
 };

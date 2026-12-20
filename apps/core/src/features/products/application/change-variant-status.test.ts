@@ -5,7 +5,7 @@ import { changeVariantStatus, type ChangeVariantStatusDependencies } from "@core
 import type { Product, VariantStatus } from "@core/src/features/products/domain/product";
 import { lAzul, mNegro, newId, productId, shirts, simple } from "@core/src/features/products/application/variant-action-fixtures";
 
-const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never };
+const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never, userId: "00000000-0000-4000-8000-0000000000b1" as never };
 
 function setup(stored: Product = shirts()) {
   const writes: { variantId: string; status: VariantStatus }[] = [];

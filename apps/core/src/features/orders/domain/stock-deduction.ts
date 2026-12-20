@@ -8,9 +8,10 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 export type NonNegativeInteger = number & { readonly __brand: "NonNegativeInteger" };
 /** A variant missing from the map counts as 0. */
 export type VariantStock = ReadonlyMap<VariantId, NonNegativeInteger>;
-export type StockLine = Readonly<{ variantId: VariantId; quantity: PositiveInteger }>;
+/** Units of one variant for one order: the movement it records points at the order. */
+export type StockLine = Readonly<{ variantId: VariantId; quantity: PositiveInteger; orderId: OrderId }>;
 /** A line with the units of it already taken out of the variant's stock (`deducted` never above `quantity` once an edit is settled). */
-export type StockOrderLine = StockLine & Readonly<{ deducted: NonNegativeInteger }>;
+export type StockOrderLine = Readonly<{ variantId: VariantId; quantity: PositiveInteger; deducted: NonNegativeInteger }>;
 export type ShortItem = Readonly<{ variantId: VariantId; available: NonNegativeInteger }>;
 /** What deduction needs from an order; OrderAggregate satisfies it through toStockOrder. */
 export type StockOrder = Readonly<{ id: OrderId; createdAt: Date; cancelled: boolean; stockDeducted: boolean;
@@ -61,7 +62,7 @@ function shortItemsOf(order: StockOrder, stock: VariantStock): ShortItem[] {
   });
 }
 
-const needed = (order: StockOrder): StockLine[] => order.items.flatMap((item) => pendingOf(item) > 0 ? [{ variantId: item.variantId, quantity: pendingOf(item) as PositiveInteger }] : []);
+const needed = (order: StockOrder): StockLine[] => order.items.flatMap((item) => pendingOf(item) > 0 ? [{ variantId: item.variantId, quantity: pendingOf(item) as PositiveInteger, orderId: order.id }] : []);
 
 export function planDueStockDeduction(order: StockOrder, stock: VariantStock): DueStockDeductionPlan {
   if (!isStockDeductionDue(order)) return { kind: "not_due" };

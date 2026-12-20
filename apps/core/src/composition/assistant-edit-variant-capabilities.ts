@@ -32,7 +32,7 @@ type ReadError = Readonly<{ code: string; message: string }>;
 /** What the capability needs of products, catalog and the write framework; the real bindings are below, tests bind fakes. */
 export type EditVariantCapabilityPorts = Readonly<{
   /** The products feature's variant edit; runs inside the caller's transaction. */
-  edit: (input: AssistantVariantEdit) => Promise<Result<AssistantVariantEdited, EditVariantForAssistantError>>;
+  edit: (input: AssistantVariantEdit, userId: AssistantAccess["userId"]) => Promise<Result<AssistantVariantEdited, EditVariantForAssistantError>>;
   describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<StorefrontState, ReadError>>;
   transaction: WriteTransaction;
   recordWrite: RecordWrite;
@@ -208,7 +208,7 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
               ...sent.price === undefined ? {} : { priceCents: sent.price }, ...sent.purchasePrice === undefined ? {} : { purchasePriceCents: sent.purchasePrice },
               ...changes.newSku === undefined ? {} : { sku: changes.newSku }, ...changes.stock === undefined ? {} : { stock: changes.stock }, ...changes.active === undefined ? {} : { active: changes.active },
             },
-          });
+          }, access.userId);
           if (!written.success) return err(failureOf(written.error, refusal));
           edited = editedOf(written.data);
           return ok(edited);
@@ -235,7 +235,7 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
 }
 
 export const editVariantToolDependencies: EditVariantToolDependencies = createEditVariantToolDependencies({
-  edit: (input) => productAssistantVariant.edit(input),
+  edit: (input, userId) => productAssistantVariant.edit(input, userId),
   describe: (companyId) => catalogStorefront.describe(companyId),
   transaction: assistantWriteTransaction, recordWrite,
   storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),

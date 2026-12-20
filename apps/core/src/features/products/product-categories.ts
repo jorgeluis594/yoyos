@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { err } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { AppError, Result } from "@shared/result";
 import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -53,24 +53,24 @@ function renameCategoryDependencies(companyId: string, categoryId: string): Rena
 /** Product category management of the current tenant, for the web routes. */
 export const productCategories = {
   list: () => listCategories({ readCategories }),
-  create: async (input: Readonly<{ name: string }>) => {
+  create: async (input: Readonly<{ name: string }>, userId: UserId) => {
     const companyId = getCompanyId();
     const started = performance.now();
-    const result = await createCategory(input, { companyId: companyId as CompanyId }, createCategoryDependencies(companyId));
+    const result = await createCategory(input, { companyId: companyId as CompanyId, userId }, createCategoryDependencies(companyId));
     if (result.success) log.info({ event: "product_category_created", companyId, categoryId: result.data.category.id, outcome: result.data.kind, durationMs: Math.round(performance.now() - started) }, "product_category_created");
     return result;
   },
-  rename: async (input: Readonly<{ categoryId: string; name: string }>) => {
+  rename: async (input: Readonly<{ categoryId: string; name: string }>, userId: UserId) => {
     const companyId = getCompanyId();
     const started = performance.now();
-    const result = await renameCategory(input, { companyId: companyId as CompanyId }, renameCategoryDependencies(companyId, input.categoryId));
+    const result = await renameCategory(input, { companyId: companyId as CompanyId, userId }, renameCategoryDependencies(companyId, input.categoryId));
     if (result.success) log.info({ event: "product_category_renamed", companyId, categoryId: input.categoryId, durationMs: Math.round(performance.now() - started) }, "product_category_renamed");
     return result;
   },
-  delete: async (input: Readonly<{ categoryId: string }>) => {
+  delete: async (input: Readonly<{ categoryId: string }>, userId: UserId) => {
     const companyId = getCompanyId();
     const started = performance.now();
-    const result = await deleteCategory(input, { companyId: companyId as CompanyId }, {
+    const result = await deleteCategory(input, { companyId: companyId as CompanyId, userId }, {
       transaction: (id, work) => categoryTransaction("delete", id, work),
       deleteCategory: deleteCategoryWithAssignments,
     });

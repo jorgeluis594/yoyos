@@ -30,7 +30,7 @@ type ReadError = Readonly<{ code: string; message: string }>;
 
 /** What the capability needs of products, catalog and the write framework; the real bindings are below, tests bind fakes. */
 export type CreateProductCapabilityPorts = Readonly<{
-  create: (input: AssistantCreateInput) => Promise<Result<AssistantCreated, AssistantCreateError>>;
+  create: (input: AssistantCreateInput, userId: AssistantAccess["userId"]) => Promise<Result<AssistantCreated, AssistantCreateError>>;
   precheck: (request: AssistantCreateRequest) => Promise<Result<readonly AssistantWriteIssue[], ProductReadError>>;
   findRecentTwin: (request: TwinRequest, since: Date) => Promise<Result<Readonly<{ productId: string; productName: string }> | null, ProductReadError>>;
   describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<Readonly<{ currency: string }>, ReadError>>;
@@ -82,8 +82,8 @@ export function createCreateProductCapabilities(ports: CreateProductCapabilityPo
       const issues = await ports.precheck(productsRequest(request, currency));
       return issues.success ? ok(toWriteIssues(issues.data, issueContext(request, currency, ports.display))) : err(unavailable);
     },
-    async createProduct(request, photos, currency): Promise<Result<CreatedProduct, CreateInvalid | WriteFailure>> {
-      const created = await ports.create({ ...productsRequest(request, currency), photoIds: photos.map((photo) => photo.imageId as ImageId) });
+    async createProduct(request, photos, currency, userId): Promise<Result<CreatedProduct, CreateInvalid | WriteFailure>> {
+      const created = await ports.create({ ...productsRequest(request, currency), photoIds: photos.map((photo) => photo.imageId as ImageId) }, userId);
       if (created.success) {
         const { product, categories } = created.data;
         return ok({ productId: product.id, audit: { name: product.name, variantCount: product.variants.length, categories, hidden: product.hidden, photoIds: [...product.photoIds] } });
@@ -110,7 +110,7 @@ export function createCreateProductCapabilities(ports: CreateProductCapabilityPo
 
 /** The real bindings; the integration tests spread them and replace one port. */
 export const createProductCapabilityPorts: CreateProductCapabilityPorts = {
-  create: (input) => productAssistantCreate.create(input),
+  create: (input, userId) => productAssistantCreate.create(input, userId),
   precheck: (request) => productAssistantCreate.precheck(request),
   findRecentTwin: (request, since) => productAssistantCreate.findRecentTwin(request, since),
   describe: (companyId) => catalogStorefront.describe(companyId),

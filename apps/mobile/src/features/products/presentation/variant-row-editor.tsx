@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { combinationLabel, type EditorRow, type EditorTier } from "@shared/product-variants";
@@ -24,6 +24,7 @@ import { InlineNotice } from "./inline-notice";
 import { VariantQr } from "./variant-qr";
 import { variantIssueText } from "./variant-row-issues";
 import { checkVariantForm, sameTiers, type FieldErrors, type VariantForm } from "./variant-fields";
+import { StockMovementsLink } from "./stock-movements-link";
 import { VolumePricesLink } from "./volume-prices-link";
 import { moneyText, saleConflictText } from "./volume-price-texts";
 import { isOnline } from "./is-online";
@@ -246,7 +247,7 @@ export function VariantRowEditor({ product, row, form, onChange, tiers, onOpenTi
     {notice ? notice.error
       ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.error }}>{notice.text}</ThemedText>
       : confirmed ? <InlineNotice tone="success">{notice.text}</InlineNotice> : null : null}
-    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} />
+    <VariantFields form={form} errors={shownErrors} working={working} firstField={firstField} onEdit={edit} tiers={tiers} onOpenTiers={onOpenTiers} tiersReview={tiersReview || tierMark.salePrice !== undefined} onLeave={(field) => setLeft((current) => ({ ...current, [field]: true }))} stockLink={<StockMovementsLink variantId={row.id} disabled={working} />} />
     <Button onPress={save} disabled={working || !differs || priceBlocked}>{busy === "save" ? t("variantSaving") : t("saveVariant")}</Button>
     <Button variant="secondary" onPress={onCancel} disabled={working}>{confirmed ? t("closeVariantEditor") : t("cancel")}</Button>
     <View style={styles.qr}>
@@ -270,10 +271,12 @@ type FieldsProps = Readonly<{
   tiers: readonly EditorTier[]; onOpenTiers: () => void; tiersReview?: boolean;
   /** The seller left a price field. */
   onLeave?: (field: "salePrice" | "purchasePrice") => void;
+  /** Only a saved variant has movements, so «Nueva» rows pass nothing. */
+  stockLink?: ReactNode;
 }>;
 
 /** The four fields of a variant row, the same in a saved row and a «Nueva» one. */
-function VariantFields({ form, errors, working, firstField, onEdit, tiers, onOpenTiers, tiersReview = false, onLeave }: FieldsProps) {
+function VariantFields({ form, errors, working, firstField, onEdit, tiers, onOpenTiers, tiersReview = false, onLeave, stockLink }: FieldsProps) {
   const { t } = useTranslation();
   return <>
     <Field required invalid={!!errors.salePrice} disabled={working}>
@@ -291,6 +294,7 @@ function VariantFields({ form, errors, working, firstField, onEdit, tiers, onOpe
       <FieldLabel>{t("stock")}</FieldLabel>
       <QuantityStepper value={form.stock} onChange={(value) => onEdit("stock", value)} disabled={working} accessibilityLabel={t("stock")} decreaseLabel={t("decreaseStock")} increaseLabel={t("increaseStock")} />
       {errors.stock ? <FieldError>{errors.stock}</FieldError> : null}
+      {stockLink}
     </Field>
     <Field invalid={!!errors.sku} disabled={working}>
       <FieldLabel>SKU</FieldLabel>

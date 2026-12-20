@@ -1,3 +1,4 @@
+import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { formatCurrency } from "@core/app/format-currency";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -156,6 +157,8 @@ test("create products from the private form, validate input, and reload detail",
   } finally {
     for (const accountEmail of [email, otherEmail]) {
       const user = await systemPrisma.user.findUnique({ where: { email: accountEmail }, select: { companyId: true } });
+      // The seller's stock movements keep the user: they go first.
+      if (user?.companyId) await resetCompanyStock(user.companyId);
       await systemPrisma.user.deleteMany({ where: { email: accountEmail } });
       if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
         await prisma.warehouseStock.deleteMany({ where: { companyId: user.companyId! } });

@@ -1,4 +1,4 @@
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -7,7 +7,7 @@ import { findOrderedVariantIds } from "@core/src/features/products/infrastructur
 import { changeVariantStatus, type ChangeVariantStatusInput } from "@core/src/features/products/application/change-variant-status";
 import { deleteVariant, type DeleteVariantInput } from "@core/src/features/products/application/delete-variant";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
-import { writeStock } from "@core/src/features/products/infrastructure/stock-repository";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import { updateVariant, type UpdateVariantInput } from "@core/src/features/products/application/update-variant";
 import type { VariantActionDependencies, VariantActionName } from "@core/src/features/products/application/variant-action";
 import { findSkuOwners, productRepository } from "@core/src/features/products/infrastructure/repository";
@@ -51,7 +51,7 @@ function base<Done extends object>(ids: Ids, action: VariantActionName, started:
   };
 }
 
-const access = () => ({ companyId: getCompanyId() as CompanyId });
+const access = (userId: UserId) => ({ companyId: getCompanyId() as CompanyId, userId });
 const context = (ids: Ids, action: VariantActionName, started: number): VariantActionContext => ({ ...ids, action, started });
 
 /** Every action answers with the product read again, so `hasOrders` and the order of options and variants are never stale. */
@@ -72,30 +72,30 @@ export async function withDetail(written: Result<ProductId, { code: string; mess
 
 /** Per-variant actions of the current tenant (§5.3 to §5.6). The routes call them; each answers the refreshed product detail. */
 export const productVariantActions = {
-  update: (input: UpdateVariantInput) => {
+  update: (input: UpdateVariantInput, userId: UserId) => {
     const started = performance.now();
     const ids = { productId: input.productId, variantId: input.variantId };
-    return updateVariant(input, access(), {
+    return updateVariant(input, access(userId), {
       ...base(ids, "update", started, (done, companyId, durationMs) => log.info({ event: "product_variant_updated", companyId, ...ids, fields: done.fields, durationMs }, "product_variant_updated")),
       findSkuOwners,
-      setVariantStock: (stock) => setVariantStock(stock, access(), { writeStock }),
+      setVariantStock: (stock) => setVariantStock(stock, access(userId), setVariantStockDependencies),
       updateVariantFields: (variantId, changes) => updateVariantFields(variantId, changes, context(ids, "update", started)),
       replaceVolumePrices: (replace) => replaceVariantVolumePrices(ids.productId, replace, context(ids, "update", started)),
     }).then(withDetail);
   },
-  changeStatus: (input: ChangeVariantStatusInput) => {
+  changeStatus: (input: ChangeVariantStatusInput, userId: UserId) => {
     const started = performance.now();
     const ids = { productId: input.productId, variantId: input.variantId };
-    return changeVariantStatus(input, access(), {
+    return changeVariantStatus(input, access(userId), {
       ...base(ids, "change_status", started, (done, companyId, durationMs) => log.info({ event: "product_variant_status_changed", companyId, ...ids,
         status: done.status, activeVariantCount: done.activeVariantCount, durationMs }, "product_variant_status_changed")),
       setVariantStatus: (variantId, status) => setVariantStatus(variantId, status, context(ids, "change_status", started)),
     }).then(withDetail);
   },
-  delete: (input: DeleteVariantInput) => {
+  delete: (input: DeleteVariantInput, userId: UserId) => {
     const started = performance.now();
     const ids = { productId: input.productId, variantId: input.variantId };
-    return deleteVariant(input, access(), {
+    return deleteVariant(input, access(userId), {
       ...base(ids, "delete", started, (done, companyId, durationMs) => log.info({ event: "product_variant_deleted", companyId, ...ids,
         removedValues: done.removedValues, removedOptions: done.removedOptions, durationMs }, "product_variant_deleted")),
       findOrderedVariantIds,

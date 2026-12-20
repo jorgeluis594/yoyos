@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import type { UserId } from "@shared/identity";
 import type { Result } from "@shared/result";
 import { isEmptyChange, planProductSave, type ProductStructureChange, type SaveRequest } from "@core/src/features/products/domain/product-structure";
 import { parseProductPhotos, samePhotos } from "@core/src/features/products/domain/photos";
@@ -16,7 +17,7 @@ import type { EventBusError } from "@core/src/shared/events/application/contract
 
 /** `categories` omitted = untouched; present = the whole ordered list, which replaces the stored one. */
 export type SaveProductInput = SaveRequest & Readonly<{ productId: ProductId; categories?: CategoryDraft }>;
-export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION_ERROR" | "PRODUCT_NOT_FOUND" | "PRODUCT_CHANGED" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "ID_CONFLICT" | "VARIANT_HAS_ORDERS" }>
+export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION_ERROR" | "PRODUCT_NOT_FOUND" | "PRODUCT_CHANGED" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "ID_CONFLICT" | "VARIANT_HAS_ORDERS" | "VARIANT_HAS_STOCK" }>
   | DetailError
   | ProductReadError
   | ImageLookupError;
@@ -44,9 +45,9 @@ export type SaveProductDependencies = AssignCategoriesDependencies & Readonly<{
   /** Whether another product of the company (RLS) is offered in this currency: active, not hidden, with an active variant. */
   hasOtherOfferedProduct: (productId: ProductId, currency: Currency) => Promise<Result<boolean, ProductReadError>>;
   /** Bulk writes in the fixed order of the design; translates constraint violations into typed errors. */
-  applyStructureChange: (change: ProductStructureChange) => Promise<Result<null, SaveProductError>>;
+  applyStructureChange: (change: ProductStructureChange, actor: UserId) => Promise<Result<null, SaveProductError>>;
   /** The one stock write, bound to the company; runs after `applyStructureChange` in the same transaction. */
-  setVariantStock: (input: Parameters<typeof setVariantStock>[0]) => Promise<Result<void, ProductReadError>>;
+  setVariantStock: (input: Parameters<typeof setVariantStock>[0], access: ProductAccess) => Promise<Result<void, ProductReadError>>;
   /** The editing read, inside the same transaction. */
   reload: (id: ProductId) => Promise<Result<Detail | null, DetailError>>;
   newId: () => string;
@@ -119,7 +120,7 @@ function variantPhotoCounts(input: SaveProductInput, change: ProductStructureCha
   };
 }
 
-async function saveInTransaction(input: SaveProductInput, deps: SaveProductDependencies): Promise<Result<Saved, SaveProductError>> {
+async function saveInTransaction(input: SaveProductInput, access: ProductAccess, deps: SaveProductDependencies): Promise<Result<Saved, SaveProductError>> {
   const locked = await deps.lockProduct(input.productId);
   if (!locked.success) return locked;
   const current = locked.data;
@@ -143,9 +144,9 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
   const change = plan.data;
   const changed = !isEmptyChange(change);
   if (changed) {
-    const applied = await deps.applyStructureChange(change);
+    const applied = await deps.applyStructureChange(change, access.userId);
     if (!applied.success) return applied;
-    const stock = await deps.setVariantStock({ counts: change.stockCounts });
+    const stock = await deps.setVariantStock({ counts: change.stockCounts }, access);
     if (!stock.success) return stock;
   }
   let createdCategories = 0;
@@ -182,7 +183,7 @@ async function saveInTransaction(input: SaveProductInput, deps: SaveProductDepen
 }
 
 export async function saveProduct(input: SaveProductInput, access: ProductAccess, deps: SaveProductDependencies): Promise<Result<SavedProduct, SaveProductError>> {
-  const saved = await deps.transaction(access.companyId, () => saveInTransaction(input, deps));
+  const saved = await deps.transaction(access.companyId, () => saveInTransaction(input, access, deps));
   if (!saved.success) {
     deps.observe?.rejected?.({ productId: input.productId, error: saved.error });
     return saved;

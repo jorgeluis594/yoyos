@@ -177,7 +177,7 @@ function emitStockEvent(event: StockEvent) {
   }
 }
 
-export const deductDueStockDependencies: DeductDueStockDependencies = { loadStockOrders, lockOrdersSkipLocked, lockVariantStock, deductStockBulk, restoreStock: restoreStockBulk, saveLineDeductions, saveStockDeductions, listWaitingOrderIds,
+export const deductDueStockDependencies: DeductDueStockDependencies = { loadStockOrders, lockOrdersSkipLocked, lockVariantStock, deductStockBulk, restoreStock: (lines, editor) => restoreStockBulk(lines, { kind: "order_edit", userId: editor }), saveLineDeductions, saveStockDeductions, listWaitingOrderIds,
   limitStatementsToMs: (ms) => setLocalTimeouts({ statementTimeout: `${ms}ms`, lockTimeout: `${ms}ms` }),
   emit: emitStockEvent, waitingOrdersBatchSize: WAITING_ORDERS_BATCH_SIZE, waitingOrdersBudgetMs: WAITING_ORDERS_BUDGET_MS, clock: () => new Date() };
 
@@ -1322,3 +1322,5 @@ export function reportConfiguredVerdictLabels(input: ReportVerdictLabelsInput) {
   const timeoutMs = readVerdictReportTimeoutMs(process.env);
   return reportVerdictLabels(input, { countVerdicts: (since, until) => countVerdicts(since, until, timeoutMs) });
 }
+
+export { findOrderReferences } from "@core/src/features/orders/infrastructure/order-references";

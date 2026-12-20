@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("mobile creation screen integrates with real order API, database and persisted recovery", async ({ page }) => {
   const email = `mobile-creation-${crypto.randomUUID()}@example.test`;
@@ -14,7 +15,7 @@ test("mobile creation screen integrates with real order API, database and persis
     companyId = await prepareVerifiedCompany(page, { email, name: "Mobile seller", companyName: "Journey company", country: "PE" });
     const tenantId = companyId;
     const variantId = await withTenantIsolation(tenantId, async () => {
-      const product = await productEditing.create({ name: "Journey product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 5 }] });
+      const product = await productEditing.create({ name: "Journey product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 5 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Product setup failed");
       return (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id;
     });

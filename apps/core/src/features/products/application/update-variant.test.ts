@@ -5,7 +5,7 @@ import { updateVariant, type UpdateVariantDependencies } from "@core/src/feature
 import type { Product, VariantId } from "@core/src/features/products/domain/product";
 import { lAzul, mNegro, productId, shirts } from "@core/src/features/products/application/variant-action-fixtures";
 
-const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never };
+const access = { companyId: "00000000-0000-4000-8000-0000000000aa" as never, userId: "00000000-0000-4000-8000-0000000000b1" as never };
 
 function setup(owners: Record<string, VariantId> = {}, product: Product = shirts()) {
   const writes: unknown[] = [];

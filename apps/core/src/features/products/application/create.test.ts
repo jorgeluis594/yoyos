@@ -4,11 +4,11 @@ import { getProduct } from "@core/src/features/products/application/get";
 import type { ImageId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { countryCurrencies } from "@shared/country";
 import { err, ok } from "@shared/functional";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import type { ImageLookupError } from "@core/src/shared/images/application/images";
 import type { Result } from "@shared/result";
 
-const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId };
+const access = { companyId: "00000000-0000-4000-8000-0000000000c1" as CompanyId, userId: "00000000-0000-4000-8000-0000000000b1" as UserId };
 const image = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}` as ImageId;
 const base: CreateInput = { name: " Camisa ", currency: "PEN", photoIds: [], options: [], variants: [{ values: [], salePrice: 20 }] };
 const row = (extra: Partial<CreateInput["variants"][number]> = {}) => ({ values: [], salePrice: 20, ...extra });

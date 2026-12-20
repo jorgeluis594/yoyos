@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { UserId } from "@shared/identity";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
@@ -6,14 +7,14 @@ import type { ChatMessageProcessed, OrderCancelled, PaymentReported } from "@cor
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { isCompanyId, isOrderId, type CompanyId, type OrderId, type PaymentId } from "@core/src/features/orders/domain/order";
 
-const schema = z.strictObject({ orderId: z.uuid(), companyId: z.uuid() });
+const schema = z.strictObject({ orderId: z.uuid(), companyId: z.uuid(), userId: z.string().min(1) });
 export function parseOrderCancelled(input: unknown): Result<OrderCancelled, EventBusError> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) return err({ code: "INVALID_EVENT", message: "Invalid order cancellation payload" });
-  const { orderId, companyId } = parsed.data;
+  const { orderId, companyId, userId } = parsed.data;
   if (!isOrderId(orderId) || !isCompanyId(companyId))
     return err({ code: "INVALID_EVENT", message: "Invalid order cancellation payload" });
-  return ok({ orderId, companyId });
+  return ok({ orderId, companyId, userId: userId as UserId });
 }
 
 const chatMessageProcessedSchema = z.strictObject({ companyId: z.uuid(), messageId: z.uuid() });

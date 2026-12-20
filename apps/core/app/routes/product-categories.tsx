@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { privateUserContext } from "@core/app/private-user-context";
+import type { UserId } from "@shared/identity";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { Button } from "@core/app/components/ui/button";
 import { productCategories } from "@core/src/features/products/product-categories";
@@ -27,7 +29,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
 
 const reply = (body: CategoryActionResult, status = 200) => data(body, { status });
 
-export async function action({ request }: ActionFunctionArgs) {
+export async function action({ request, context }: ActionFunctionArgs) {
+  const userId = context.get(privateUserContext).user.id as UserId;
   let raw: unknown;
   try { raw = await request.json(); } catch { return reply({ ok: false, code: "INVALID_INPUT" }, 400); }
   const body = categoryActionSchema.safeParse(raw);
@@ -35,7 +38,7 @@ export async function action({ request }: ActionFunctionArgs) {
   try {
     switch (body.data.intent) {
       case "create": {
-        const result = await productCategories.create({ name: body.data.name });
+        const result = await productCategories.create({ name: body.data.name }, userId);
         if (result.success) return reply({ ok: true, intent: "create", kind: result.data.kind, category: result.data.category });
         const error = result.error;
         if (error.code === "INVALID_CATEGORY_NAME") return reply({ ok: false, code: error.code, reason: error.reason, ...(error.maxLength ? { maxLength: error.maxLength } : {}) }, 400);
@@ -43,7 +46,7 @@ export async function action({ request }: ActionFunctionArgs) {
         return reply({ ok: false, code: "PERSISTENCE_UNAVAILABLE" }, 503);
       }
       case "rename": {
-        const result = await productCategories.rename({ categoryId: body.data.categoryId, name: body.data.name });
+        const result = await productCategories.rename({ categoryId: body.data.categoryId, name: body.data.name }, userId);
         if (result.success) return reply({ ok: true, intent: "rename", category: result.data });
         const error = result.error;
         if (error.code === "INVALID_CATEGORY_NAME") return reply({ ok: false, code: error.code, reason: error.reason, ...(error.maxLength ? { maxLength: error.maxLength } : {}) }, 400);
@@ -52,7 +55,7 @@ export async function action({ request }: ActionFunctionArgs) {
         return reply({ ok: false, code: "PERSISTENCE_UNAVAILABLE" }, 503);
       }
       case "delete": {
-        const result = await productCategories.delete({ categoryId: body.data.categoryId });
+        const result = await productCategories.delete({ categoryId: body.data.categoryId }, userId);
         return result.success ? reply({ ok: true, intent: "delete" }) : reply({ ok: false, code: "PERSISTENCE_UNAVAILABLE" }, 503);
       }
     }

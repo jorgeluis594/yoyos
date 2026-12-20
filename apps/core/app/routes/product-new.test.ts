@@ -5,7 +5,7 @@ import { action, clientAction } from "@core/app/routes/product-new";
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
-const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" } }) } as unknown as ActionFunctionArgs["context"];
+const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" } }) } as unknown as ActionFunctionArgs["context"];
 const valid = {
   id: "00000000-0000-4000-8000-000000000001", name: "Cuaderno", description: null, photoIds: [], hidden: false, currency: "PEN", options: [],
   variants: [{ values: [], sku: null, salePrice: 12.5, purchasePrice: null, initialStock: 0 }],
@@ -66,6 +66,6 @@ test("creating a hidden product stores it hidden and redirects to its page with 
   const create = vi.spyOn(productEditing, "create").mockResolvedValue({ success: true, data: "00000000-0000-4000-8000-000000000002" as ProductId });
   const request = new Request("http://localhost/es-PE/products/new", { method: "POST", body: JSON.stringify({ ...valid, hidden: true }) });
   const response = await action({ request, context } as ActionFunctionArgs) as Response;
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }), "user-1");
   expect(response.headers.get("Location")).toMatch(/\/es-PE\/products\/[0-9a-f-]+\?saved=1&created=1$/);
 });
