@@ -3,7 +3,8 @@ import type { Clock, GatewayConfigurationError, Session, WhatsAppGateway } from 
 import { linkAccount, unlinkAccount } from "@mobile/features/whatsapp/application/link-account";
 import { createReceptionLifecycle } from "@mobile/features/whatsapp/application/reception-lifecycle";
 import { createMessageChanges, withChangeNotifications } from "@mobile/features/whatsapp/application/message-changes";
-import { receiveMessage } from "@mobile/features/whatsapp/application/receive-message";
+import { drainInbox } from "@mobile/features/whatsapp/application/drain-inbox";
+import { resolvePendingIdentities } from "@mobile/features/whatsapp/application/resolve-pending-identities";
 import { createSyncWorker } from "@mobile/features/whatsapp/application/sync-messages";
 import { releaseImage, viewImage } from "@mobile/features/whatsapp/application/view-image";
 import type { CompanyId, UserId } from "@mobile/features/whatsapp/domain/ids";
@@ -44,8 +45,9 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   };
 
   const sync = createSyncWorker({ store, api: createMessageApi(deps.request), images: deps.gateway, uploadImage: (uri, mimeType) => uploadImage(deps.request, uri, mimeType), session, now: deps.now, random: deps.random, schedule: deps.schedule, debug: deps.debug });
-  const receive = receiveMessage({ store, links, whatsapp: deps.gateway, now: deps.now, wakeSync: sync.wake });
-  const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, receive, sync, debug: deps.debug });
+  const resolveIdentities = resolvePendingIdentities({ store, links, whatsapp: deps.gateway, now: deps.now, wakeSync: sync.wake });
+  const drain = () => drainInbox({ inbox: deps.gateway, links, store, resolveIdentities, now: deps.now, wakeSync: sync.wake });
+  const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, drain, resolveIdentities, now: deps.now, schedule: deps.schedule, sync, debug: deps.debug });
   // Lives as long as the runtime: the QR is shown in Yoyos web too, so it can be scanned from a computer.
   shareLinkQrChanges({ subscribe: reception.subscribe, share: createLinkQrApi(deps.request).share });
 

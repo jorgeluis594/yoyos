@@ -158,19 +158,6 @@ func TestITIMG17CompleteFilesSurviveLogoutAndDownloadsDoNotBlockConfirmations(t 
 	finished := make(chan *ImageDownloadResult, 1)
 	go func() { finished <- imageSession.Download(stalled, stalledRef) }()
 	<-started
-	storage := &pendingStorage{}
-	storage.add(1)
-	delivery, _ := openDelivery(t, storage)
-	confirmed := make(chan string, 1)
-	go func() { confirmed <- delivery.Confirm(deliveryID(1)) }()
-	select {
-	case code := <-confirmed:
-		if code != "" || storage.count() != 0 {
-			t.Fatalf("confirmation: %q", code)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("confirmation waited for the image download")
-	}
 	session.Disconnect() // retires the generation: the stalled transfer is cancelled
 	if result := <-finished; result.Code != "IMAGE_DOWNLOAD_FAILED" {
 		t.Fatalf("cancelled download: %+v", result)
@@ -297,22 +284,10 @@ func TestB1DisconnectAndLogoutDoNotWaitForADownload(t *testing.T) {
 		return ctx.Err()
 	}}
 	session := connectedImageSession(t, transport, imageSession)
-	storage := &pendingStorage{}
-	storage.add(1)
-	delivery, _ := openDelivery(t, storage)
 	result := make(chan *ImageDownloadResult, 1)
 	go func() { result <- imageSession.Download(id, ref) }()
 	<-started
 	done := make(chan string, 2)
-	go func() { done <- "confirm:" + delivery.Confirm(deliveryID(1)) }()
-	select {
-	case got := <-done:
-		if got != "confirm:" {
-			t.Fatal(got)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("confirm waited for the download")
-	}
 	go func() { session.Disconnect(); done <- "disconnect" }()
 	select {
 	case <-done:
@@ -376,19 +351,6 @@ func TestITCFG08LimitChangeWaitsForACancelledDownloadWithoutBlockingConfirmation
 	case code := <-applied:
 		t.Fatalf("the limit changed before the cancelled download finished its cleanup: %q", code)
 	case <-time.After(80 * time.Millisecond):
-	}
-	storage := &pendingStorage{}
-	storage.add(1)
-	delivery, _ := openDelivery(t, storage)
-	confirmed := make(chan string, 1)
-	go func() { confirmed <- delivery.Confirm(deliveryID(1)) }()
-	select {
-	case code := <-confirmed:
-		if code != "" || storage.count() != 0 {
-			t.Fatalf("confirmation: %q", code)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("the pending limit change blocked the writer")
 	}
 
 	close(release)
@@ -489,30 +451,5 @@ func TestITIOS01SuspendResumeOnAnUnopenedSession(t *testing.T) {
 	session.Suspend()
 	if got := session.Resume(); got != "NOT_INITIALIZED" {
 		t.Fatal(got)
-	}
-}
-
-// IT-IOS-01: suspending and resuming keep pending entries intact and confirmable, and a stopped
-// connection does not need a consumer or a session to confirm.
-func TestITIOS01PendingEntriesSurviveSuspendAndResume(t *testing.T) {
-	storage := &pendingStorage{}
-	storage.add(1)
-	delivery, _ := openDelivery(t, storage)
-	session := &ConnectionSession{device: &store.Device{LID: types.JID{User: "123", Device: 1, Server: types.HiddenUserServer}}}
-	session.controller = connection.New(func() (connection.Transport, error) { return &mediaTransport{}, nil }, func(connection.Event) {}, nil)
-	session.controller.Prepare(true)
-	t.Cleanup(func() { session.Close() })
-	if code := session.Connect(); code != "" {
-		t.Fatal(code)
-	}
-	session.Suspend()
-	if storage.count() != 1 {
-		t.Fatalf("suspension changed the pending entries: %d", storage.count())
-	}
-	if code := session.Resume(); code != "" {
-		t.Fatal(code)
-	}
-	if code := delivery.Confirm(deliveryID(1)); code != "" || storage.count() != 0 {
-		t.Fatalf("confirmation after resuming: %q pending=%d", code, storage.count())
 	}
 }

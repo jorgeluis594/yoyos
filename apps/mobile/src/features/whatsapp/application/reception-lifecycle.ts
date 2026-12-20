@@ -1,8 +1,9 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { ConnectionState, WhatsAppError, WhatsAppErrorCode, WhatsAppEvents } from "@mobile/modules/whatsapp/types";
-import type { GatewayConfigurationError, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
-import type { ReceiveError, ReceiveOutcome } from "@mobile/features/whatsapp/application/receive-message";
+import type { ConnectionState, WhatsAppError, WhatsAppErrorCode } from "@mobile/modules/whatsapp/types";
+import type { Clock, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
+import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
 
 export type ReceptionHandle = Readonly<{ stop(): void }>;
 export type StartError =
@@ -10,7 +11,9 @@ export type StartError =
   | WhatsAppError | GatewayConfigurationError | StoreError;
 
 /** Errors the library reports without cutting the connection; shown as a non-blocking notice. */
-export const informationalErrorCodes: readonly WhatsAppErrorCode[] = ["RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "IDENTITY_UNAVAILABLE"];
+const libraryNoticeCodes: readonly WhatsAppErrorCode[] = ["RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED"];
+/** Every code the presentation may show as a notice. IDENTITY_UNAVAILABLE is derived here from the pending identities, never reported by the library. */
+export const informationalErrorCodes: readonly WhatsAppErrorCode[] = [...libraryNoticeCodes, "IDENTITY_UNAVAILABLE"];
 
 export type ReceptionStatus = Readonly<{
   connection: ConnectionState;
@@ -23,7 +26,13 @@ export type ReceptionDeps = Readonly<{
   whatsapp: Pick<WhatsAppGateway, "initialize" | "connect" | "disconnect" | "logout" | "addListener">;
   links: LinkStore;
   session: () => Session | null;
-  receive: (event: WhatsAppEvents["messageReceived"]) => Promise<Result<ReceiveOutcome, ReceiveError>>;
+  /** Reads one inbox batch, stores it and deletes it (`drainInbox` with its dependencies bound). */
+  drain: () => Promise<Result<DrainInboxOutcome, DrainInboxError>>;
+  /** Resolves pending identities of the given pairs, or of every pair when `null` (`resolvePendingIdentities`). */
+  resolveIdentities: (lookups: readonly IdentityLookup[] | null) => Promise<Result<ResolveIdentitiesOutcome, ResolveIdentitiesError>>;
+  now: Clock;
+  /** Same port as sync: the JavaScript thread yields between batches. */
+  schedule: (ms: number, run: () => void) => () => void;
   sync: Readonly<{ wake(): void; stop(): void }>;
   /** Development diagnostics: event names and codes only, never message content, ids or LIDs. */
   debug?: (event: string, detail?: Readonly<Record<string, string | number | boolean | null>>) => void;
@@ -44,6 +53,74 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
   let starting: Promise<Result<ReceptionHandle, StartError>> | null = null;
   let generation = 0;
 
+  // One drain at a time. An `inboxChanged` during a run sets `again`; `more` or `again` schedule the next run so the
+  // JavaScript thread yields between batches.
+  let draining = false;
+  let again = false;
+  let resolveAll = false;
+  let cancelNext: (() => void) | null = null;
+
+  const identityNotice: WhatsAppErrorCode = "IDENTITY_UNAVAILABLE";
+  /** `remaining` counts the pending identities of the active link's account only. */
+  const applyRemaining = (remaining: number) => {
+    if (remaining > 0 && status.notice === null) publish({ notice: identityNotice });
+    else if (remaining === 0 && status.notice === identityNotice) publish({ notice: null });
+  };
+  const reportFailure = (stage: string, error: Readonly<{ code: string; message: string }>) => {
+    debug("inbox_drain_failed", { stage, errorCode: error.code });
+    publish({ lastError: { code: error.code, message: error.message } });
+  };
+
+  async function runDrain(): Promise<void> {
+    draining = true;
+    again = false;
+    const startedGeneration = generation;
+    const isStale = () => startedGeneration !== generation;
+    let more = false;
+    try {
+      if (resolveAll) {
+        resolveAll = false;
+        const begun = deps.now().getTime();
+        const resolved = await deps.resolveIdentities(null);
+        if (!isStale()) {
+          if (resolved.success) {
+            debug("identities_resolved", { ...resolved.data, durationMs: deps.now().getTime() - begun });
+            applyRemaining(resolved.data.remaining);
+          } else reportFailure("resolve", resolved.error);
+        }
+      }
+      const begun = deps.now().getTime();
+      const result = await deps.drain();
+      if (!isStale()) {
+        if (!result.success) {
+          reportFailure(result.error.stage, result.error);
+          more = result.error.more === true;
+        } else {
+          const { resolution, ...counts } = result.data;
+          debug("inbox_batch_stored", { ...counts, durationMs: deps.now().getTime() - begun });
+          if (resolution) {
+            debug("identities_resolved", { ...resolution, durationMs: deps.now().getTime() - begun });
+            applyRemaining(resolution.remaining);
+          }
+          if (status.lastError !== null) publish({ lastError: null });
+          more = result.data.more;
+        }
+      }
+    } finally {
+      draining = false;
+    }
+    // An `again` set by a newer generation while a stale run finished still needs its run.
+    if ((more && !isStale()) || again) {
+      cancelNext = deps.schedule(0, () => { cancelNext = null; void runDrain(); });
+    }
+  }
+
+  function requestDrain() {
+    if (draining) { again = true; return; }
+    if (cancelNext !== null) return;
+    void runDrain();
+  }
+
   const removeSubscriptions = () => {
     subscriptions.forEach((subscription) => subscription.remove());
     subscriptions = [];
@@ -51,20 +128,17 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
 
   const stop = () => {
     generation += 1;
+    cancelNext?.();
+    cancelNext = null;
+    again = false;
+    resolveAll = false;
     starting = null; // an attempt in flight is cancelled; a start() right after must begin its own
     removeSubscriptions();
     publish({ connection: "disconnected", qr: null, notice: null, lastError: null });
   };
 
   const listen = () => [
-    deps.whatsapp.addListener("messageReceived", (event) => {
-      debug("message_received", { direction: event.message.direction, hasText: event.message.text !== undefined, hasImage: event.message.image !== undefined, hasTimestamp: event.message.timestamp !== undefined });
-      void deps.receive(event).then((result) => {
-        debug("message_processed", result.success ? { status: result.data.status } : { errorCode: result.error.code });
-        if (!result.success) publish({ lastError: { code: result.error.code, message: result.error.message } });
-        else if (status.lastError !== null) publish({ lastError: null });
-      });
-    }),
+    deps.whatsapp.addListener("inboxChanged", () => { requestDrain(); }),
     deps.whatsapp.addListener("qr", (qr) => { debug("qr", { expiresAt: qr.expiresAt }); publish({ qr }); }),
     deps.whatsapp.addListener("connectionChanged", ({ state }) => {
       debug("connection_changed", { state });
@@ -72,7 +146,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     }),
     deps.whatsapp.addListener("error", (error) => {
       debug("library_error", { code: error.code });
-      if (informationalErrorCodes.includes(error.code)) publish({ notice: error.code });
+      if (libraryNoticeCodes.includes(error.code)) publish({ notice: error.code });
       else publish({ lastError: { code: error.code, message: error.message } });
     }),
   ];
@@ -92,7 +166,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     if (!active.data) return err({ code: "NO_ACTIVE_LINK", message: "No active WhatsApp link" });
     if (active.data.companyId !== session.companyId) return err({ code: "LINK_OF_OTHER_COMPANY", message: "WhatsApp is linked to another company" });
 
-    // The consumer goes first so recovered pending deliveries find it.
+    // The inbox listener goes first so entries inserted while starting are not missed.
     const mine = listen();
     subscriptions = mine;
     // A stop() that ran meanwhile already removed its subscriptions; only this attempt's own are dropped.
@@ -104,6 +178,9 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     debug("initialize", { ok: initialized.success, errorCode: initialized.success ? null : initialized.error.code });
     if (isStale()) { abandon(); return cancelled(); }
     if (!initialized.success) { abandon(); return initialized; }
+    // Entries left while JavaScript was not running, and identities pending since before a crash.
+    resolveAll = true;
+    requestDrain();
     const connected = await deps.whatsapp.connect();
     debug("connect", { ok: connected.success, errorCode: connected.success ? null : connected.error.code });
     if (isStale()) { abandon(); return cancelled(); }

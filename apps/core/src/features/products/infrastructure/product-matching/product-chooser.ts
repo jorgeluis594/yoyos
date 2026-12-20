@@ -20,11 +20,13 @@ export const MAX_CANDIDATES = 26;
 export const BETWEEN_MIN_PROBABILITY = 0.5;
 const MAX_SIDE = 1024;
 
+// A match is added to the order without review, so the chooser must see the candidate's own design, not only its colour or kind.
 export const chooserInstructions = "The customer image is a screenshot or photo sent by a customer; the located product is the item the customer means, cut out of it. "
-  + "Decide which candidate product image shows the same product as the located product "
-  + "(same item, design and colour; ignore background, lighting, angle, overlays and text). The caption, when there is one, says what the customer wants. "
+  + "Choose the candidate that is the exact same product as the located product. "
+  + "Same type, colour or material is not enough: the visible design (pattern, print, knit, logo, cut, shape) must agree, with nothing visible contradicting the candidate. "
+  + "Details hidden by wear, a hand, darkness, size or a screenshot do not count against it. The caption, when there is one, says what the customer wants. "
   + `Answer with the candidate label, "${BETWEEN}" if two to four candidates could be the product and the image cannot tell them apart, `
-  + `or "${NONE}" if no candidate is clearly the same product.`;
+  + `or "${NONE}" if the design differs from every candidate. Confidence is high when the design clearly agrees, lower when only type or colour does.`;
 
 export const brightenedInstructions = "The located product is dark or washed out; a brightened copy follows it. Use both to see the product; the copy's colours may be shifted.";
 

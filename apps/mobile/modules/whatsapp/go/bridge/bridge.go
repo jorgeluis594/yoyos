@@ -37,6 +37,7 @@ type Storage interface {
 type ProtocolStorage interface {
 	ReadState(request string) (string, error)
 	ApplyChanges(request string) (string, error)
+	ReadHistoryCaptures(request string) (string, error)
 	BeginFreshSession(request string) (string, error)
 }
 

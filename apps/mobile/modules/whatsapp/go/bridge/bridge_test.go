@@ -33,13 +33,16 @@ type protocolStorage struct {
 
 func (s protocolStorage) ReadState(string) (string, error)    { return s.response, s.err }
 func (s protocolStorage) ApplyChanges(string) (string, error) { return "", errors.New("not called") }
+func (s protocolStorage) ReadHistoryCaptures(string) (string, error) {
+	return "", errors.New("not called")
+}
 func (s protocolStorage) BeginFreshSession(string) (string, error) {
 	return "", errors.New("not called")
 }
 
 func TestOpenProtocolStoreUsesNativeRead(t *testing.T) {
 	account := "123@lid"
-	storage := protocolStorage{response: `{"contractVersion":1,"success":true,"data":{"revision":"0","sessionRevision":"0","session":null,"pending":[]}}`}
+	storage := protocolStorage{response: `{"contractVersion":2,"success":true,"data":{"revision":"0","sessionRevision":"0","session":null,"inboxBytes":0}}`}
 	opened := OpenProtocolStore(storage, "registered", account, 1024, 1024)
 	if opened.Code != "" || opened.Session == nil || opened.Session.StopReason() != "" {
 		t.Fatalf("native read did not open Go store: %+v", opened)

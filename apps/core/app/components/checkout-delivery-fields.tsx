@@ -32,10 +32,11 @@ type ExtraFee = BuyerQuotationResponse["rates"][number]["extraFee"];
 /** The extra fee of the delivery being chosen travels with its price: the summary shows it in its own row, the total already includes it. */
 export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDeliveryRequest["delivery"]; price: Money | null; orderTotal: Money; deliveryPayment: DeliveryPayment | null; extraFee: ExtraFee }>;
 
-/** The first method on the page, and the form's location and notice for it; the saved delivery's district is the starting point. */
-function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"]) {
-  const mode: Draft["mode"] = saved ? "keep" : options.home.offered ? "home" : options.agency.offered ? "agency" : options.store.enabled ? "store" : "";
-  const savedCode = saved && "destination" in saved && "districtCode" in saved.destination ? saved.destination.districtCode : null;
+/** The first method on the page, and the form's location and notice for it; the saved delivery, else the customer's last one, is the starting point. */
+function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"], last: PublicCheckoutResponse["lastDelivery"]) {
+  const lastMode = last && options[last.method].offered ? last.method : null;
+  const mode: Draft["mode"] = saved ? "keep" : lastMode ?? (options.home.offered ? "home" : options.agency.offered ? "agency" : options.store.enabled ? "store" : "");
+  const savedCode = saved && "destination" in saved && "districtCode" in saved.destination ? saved.destination.districtCode : last?.districtCode ?? null;
   const start: PeruArea | null = savedCode && getPeruDistrict(savedCode) ? { kind: "district", code: getPeruDistrict(savedCode)!.code } : null;
   const places = mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : null;
   const step: LocationStep = places ? enterLocationMethod(places, start) : { location: start, notice: { kind: "none" } };
@@ -55,15 +56,17 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const agencyEnabled = options.agency.offered;
   const districtRef = useRef<HTMLDivElement>(null);
   // Computed once: the server render already shows the preselected levels, and `defaultValues` would otherwise be evaluated on every render.
-  const [initial] = useState(() => initialLocation(options, saved));
+  const [initial] = useState(() => initialLocation(options, saved, checkout.lastDelivery));
+  const last = saved ? undefined : checkout.lastDelivery;
+  const lastDocument = last?.recipientDocument ?? null;
   const [notice, setNotice] = useState<LocationNotice>(initial.notice);
   const [inFlight, setInFlight] = useState(false);
   const form = useForm<Draft>({ resolver: zodResolver(draftSchema), defaultValues: {
     mode: initial.mode, location: initial.location, districtSource: "automatic",
-    rateId: "", agencyId: "",
-    address: saved?.method === "home" ? saved.destination.address : "", instructions: saved?.method === "home" ? saved.destination.instructions ?? "" : "",
-    documentType: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.documentType : "national_id",
-    document: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.document : "",
+    rateId: "", agencyId: last?.method === "agency" ? last.agencyId : "",
+    address: saved?.method === "home" ? saved.destination.address : last?.method === "home" ? last.address : "", instructions: saved?.method === "home" ? saved.destination.instructions ?? "" : "",
+    documentType: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.documentType : lastDocument?.documentType ?? "national_id",
+    document: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.document : lastDocument?.document ?? "",
   } });
   const draft = useWatch({ control: form.control });
   const [revision, setRevision] = useState(0);

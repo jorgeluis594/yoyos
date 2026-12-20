@@ -350,21 +350,57 @@ func TestMessageIDRejectsLossyIdentity(t *testing.T) {
 	}
 }
 
-func TestDeliveryIDCollisionAndFailures(t *testing.T) {
-	zero := bytes.Repeat([]byte{0}, 16)
-	one := bytes.Repeat([]byte{1}, 16)
-	pendingID := "wa-delivery:v1:" + strings.Repeat("00", 16)
-	n := 0
-	id, err := NewDeliveryID(bytes.NewReader(append(zero, one...)), func(candidate string) (bool, error) { n++; return candidate == pendingID, nil })
-	if err != nil || n != 2 || id == pendingID || id != "wa-delivery:v1:"+strings.Repeat("01", 16) {
-		t.Fatalf("id=%s checks=%d err=%v", id, n, err)
+func TestCompleteBuildsWhatLiveNormalizationBuilds(t *testing.T) {
+	img := &waE2E.ImageMessage{Mimetype: proto.String("image/jpeg"), DirectPath: proto.String("/v/t62/x?ccb=1"), MediaKey: bytes.Repeat([]byte{1}, 32), FileSHA256: bytes.Repeat([]byte{2}, 32), FileEncSHA256: bytes.Repeat([]byte{3}, 32), FileLength: proto.Uint64(2048), Caption: proto.String("hi")}
+	pn := types.NewJID("51999", types.DefaultUserServer)
+	lid := types.NewJID("777", types.HiddenUserServer)
+	for name, message := range map[string]*waE2E.Message{"text": {Conversation: proto.String("hola")}, "image": {ImageMessage: img}} {
+		t.Run(name, func(t *testing.T) {
+			evt := fixture(message, false)
+			evt.Info.Chat = pn
+			evt.Info.Sender = pn
+			evt.Info.SenderAlt = types.EmptyJID
+			unresolved, err := Normalize(evt, own, types.JID{}, nil)
+			if err != nil || unresolved.Unresolved == nil {
+				t.Fatalf("unresolved: %+v %v", unresolved, err)
+			}
+			known, err := Normalize(evt, own, types.JID{}, VerifiedLIDs{pn: lid})
+			if err != nil || known.Message == nil {
+				t.Fatalf("known: %+v %v", known, err)
+			}
+			draft, err := DecodeDraft(unresolved.Unresolved.Draft)
+			if err != nil {
+				t.Fatal(err)
+			}
+			completed, err := Complete(draft, lid.String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, _ := json.Marshal(known.Message)
+			got, _ := json.Marshal(completed)
+			if string(want) != string(got) {
+				t.Fatalf("completed differs\n%s\n%s", got, want)
+			}
+		})
 	}
-	if _, err := NewDeliveryID(bytes.NewReader(nil), func(string) (bool, error) { return false, nil }); err == nil {
-		t.Fatal("short random source accepted")
+}
+
+func TestDraftIsStrictAndBounded(t *testing.T) {
+	for name, draft := range map[string]string{
+		"prefix":   "wa-draft:v2:e30",
+		"base64":   "wa-draft:v1:***",
+		"not json": "wa-draft:v1:" + base64.RawURLEncoding.EncodeToString([]byte("nope")),
+		"unknown":  "wa-draft:v1:" + base64.RawURLEncoding.EncodeToString([]byte(`{"x":1}`)),
+		"empty":    "wa-draft:v1:" + base64.RawURLEncoding.EncodeToString([]byte(`{"accountId":"1@lid","whatsappMessageId":"a","direction":"incoming"}`)),
+		"huge":     "wa-draft:v1:" + strings.Repeat("A", MaxDraftBytes),
+	} {
+		if _, err := DecodeDraft(draft); !errors.Is(err, ErrInvalidIdentity) {
+			t.Errorf("%s accepted: %v", name, err)
+		}
 	}
-	marker := errors.New("lookup failed")
-	if _, err := NewDeliveryID(bytes.NewReader(zero), func(string) (bool, error) { return false, marker }); !errors.Is(err, marker) {
-		t.Fatal(err)
+	text := strings.Repeat("a", MaxDraftBytes)
+	if _, err := EncodeDraft(Draft{AccountID: "1@lid", WhatsAppMessageID: "a", Direction: "incoming", Text: &text}); err == nil {
+		t.Fatal("oversize draft encoded")
 	}
 }
 

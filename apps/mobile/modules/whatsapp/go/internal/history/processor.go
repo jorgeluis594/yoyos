@@ -2,7 +2,6 @@ package history
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -38,17 +37,10 @@ type Store interface {
 	GetManyLIDsForPNs(context.Context, []types.JID) (map[types.JID]types.JID, error)
 	CheckLIDMappings(context.Context, []store.LIDMapping) error
 	RecoveryBudget() int64
-}
-
-type Ledger interface {
-	Pending() ([]protocolstore.PendingRecord, error)
-	Retire(string) (bool, error)
-}
-
-// Capacity blocks until a rejected admission of the given size would fit; it never polls.
-type Capacity interface {
+	ReadHistoryCaptures(limit int) ([]protocolstore.Capture, error)
+	DeleteCaptures(ctx context.Context, ids []string) error
+	// AwaitCapacity blocks until an admission of the given size fits the inbox; it never polls.
 	AwaitCapacity(ctx context.Context, needed int64) error
-	CapacityFreed()
 }
 
 // Code is the public code of a rejected batch.
@@ -63,30 +55,27 @@ const (
 type Hooks struct {
 	// Rejected reports a batch that was refused for good. The connection keeps running.
 	Rejected func(Code)
-	// Admitted runs after a batch was published; identityPending says it holds pendingLid entries.
-	Admitted func(identityPending bool)
 	// Failure reports a local storage failure that must stop reception.
 	Failure func(error)
 }
 
 // Processor admits captured history notifications, one batch at a time. The durable
-// captures in the ledger are its queue: nothing waits in memory but the batch in hand.
+// captures in native storage are its queue: nothing waits in memory but the batch in hand.
 type Processor struct {
-	account  func() string
-	env      func() Env
-	limits   Limits
-	remote   Remote
-	store    Store
-	ledger   Ledger
-	capacity Capacity
-	hooks    Hooks
+	account func() string
+	env     func() Env
+	limits  Limits
+	remote  Remote
+	store   Store
+	hooks   Hooks
 
 	run  sync.Mutex // one batch at a time, whoever asks
 	wake chan struct{}
+	owed []owedReceipt
 }
 
-func NewProcessor(account func() string, env func() Env, limits Limits, remote Remote, store Store, ledger Ledger, capacity Capacity, hooks Hooks) *Processor {
-	return &Processor{account: account, env: env, limits: limits, remote: remote, store: store, ledger: ledger, capacity: capacity, hooks: hooks, wake: make(chan struct{}, 1)}
+func NewProcessor(account func() string, env func() Env, limits Limits, remote Remote, store Store, hooks Hooks) *Processor {
+	return &Processor{account: account, env: env, limits: limits, remote: remote, store: store, hooks: hooks, wake: make(chan struct{}, 1)}
 }
 
 // Trigger asks for a pass without waiting; repeated triggers coalesce.
@@ -111,24 +100,19 @@ func (p *Processor) Run(ctx context.Context) {
 
 // Drain processes the captured notifications of the account oldest first, stopping at the
 // first one that could not finish: it stays captured and is retried by the next trigger.
-// Captures left by another account are retired first (RetireCaptures): they cannot be completed
-// without that account's credentials and would hold the recovery budget for good.
+// Captures left by another account are deleted first: they cannot be completed without that
+// account's credentials.
 func (p *Processor) Drain(ctx context.Context) error {
 	p.run.Lock()
 	defer p.run.Unlock()
-	// The purge already read the ledger; the first search reuses that read instead of decoding the
-	// whole snapshot a second time (it is the costly part of every pass).
-	known, err := p.retireForeign()
-	if err != nil {
-		p.fail(err)
+	if err := p.settleOwed(ctx); err != nil {
 		return err
 	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		capture, found, err := p.next(known)
-		known = nil
+		capture, found, err := p.next()
 		if err != nil {
 			p.fail(err)
 			return err
@@ -142,33 +126,36 @@ func (p *Processor) Drain(ctx context.Context) error {
 	}
 }
 
-// retireForeign drops the captures of every account but the current one. Without a known
-// account nothing is retired: a capture is never judged against an unlinked session.
-// It returns the entries that remain (nil when it did not read the ledger).
-func (p *Processor) retireForeign() ([]protocolstore.PendingRecord, error) {
+// next returns the oldest capture of the account. Captures of other accounts met on the way are
+// deleted in one commit; without a known account nothing is deleted, since a capture is never
+// judged against an unlinked session.
+func (p *Processor) next() (protocolstore.Capture, bool, error) {
 	current := p.account()
 	if current == "" {
-		return nil, nil
+		return protocolstore.Capture{}, false, nil
 	}
-	_, remaining, err := retireCaptures(p.ledger, p.capacity, func(account string) bool { return account != current })
-	return remaining, err
-}
-
-// next finds the oldest capture of the account in known, or in a fresh read when known is nil.
-func (p *Processor) next(known []protocolstore.PendingRecord) (protocolstore.PendingRecord, bool, error) {
-	pending := known
-	if pending == nil {
-		var err error
-		if pending, err = p.ledger.Pending(); err != nil {
-			return protocolstore.PendingRecord{}, false, err
+	for {
+		captures, err := p.store.ReadHistoryCaptures(protocolstore.CaptureLimit)
+		if err != nil {
+			return protocolstore.Capture{}, false, err
 		}
-	}
-	for _, record := range pending {
-		if record.AccountID == p.account() && protocolstore.IsHistoryNotification(record.PendingInsert) {
-			return record, true, nil
+		var foreign []string
+		for _, capture := range captures {
+			if capture.AccountID != current {
+				foreign = append(foreign, capture.CaptureID)
+			}
 		}
+		if len(foreign) > 0 {
+			if err := p.store.DeleteCaptures(context.Background(), foreign); err != nil {
+				return protocolstore.Capture{}, false, err
+			}
+			continue
+		}
+		if len(captures) == 0 {
+			return protocolstore.Capture{}, false, nil
+		}
+		return captures[0], true, nil
 	}
-	return protocolstore.PendingRecord{}, false, nil
 }
 
 func (p *Processor) fail(err error) {
@@ -177,7 +164,7 @@ func (p *Processor) fail(err error) {
 	}
 }
 
-func (p *Processor) process(ctx context.Context, capture protocolstore.PendingRecord) error {
+func (p *Processor) process(ctx context.Context, capture protocolstore.Capture) error {
 	notification, id, err := decodeCapture(capture)
 	if err != nil {
 		return p.reject(capture, CodeInvalid)
@@ -188,18 +175,46 @@ func (p *Processor) process(ctx context.Context, capture protocolstore.PendingRe
 		p.fail(err)
 		return err
 	}
-	if !admitted {
+	if admitted {
+		// A redelivered notification of a batch already published: nothing is written but the capture goes.
+		if err := p.store.DeleteCaptures(ctx, []string{capture.CaptureID}); err != nil {
+			p.fail(err)
+			return err
+		}
+	} else {
 		rejected, err := p.admit(ctx, capture, notification, marker)
 		if err != nil || rejected {
 			return err
 		}
 	}
-	return p.finish(ctx, capture, notification, id)
+	if err := p.finish(ctx, notification, id); err != nil {
+		p.owed = append(p.owed, owedReceipt{notification, id})
+		return err
+	}
+	return nil
+}
+
+// owedReceipt is a batch that is already published whose receipt or remote deletion failed. The
+// capture left with the batch, so the retry lives in memory only: if the process dies first, the
+// remote batch simply stays unacknowledged and its marker stops it from being admitted twice.
+type owedReceipt struct {
+	notification *waE2E.HistorySyncNotification
+	id           types.MessageID
+}
+
+func (p *Processor) settleOwed(ctx context.Context) error {
+	for len(p.owed) > 0 {
+		if err := p.finish(ctx, p.owed[0].notification, p.owed[0].id); err != nil {
+			return err
+		}
+		p.owed = p.owed[1:]
+	}
+	return nil
 }
 
 // admit publishes the batch of a notification. rejected means the batch was refused for good
 // and its capture retired; a non-nil error means it stays captured for a later attempt.
-func (p *Processor) admit(ctx context.Context, capture protocolstore.PendingRecord, notification *waE2E.HistorySyncNotification, marker [32]byte) (rejected bool, err error) {
+func (p *Processor) admit(ctx context.Context, capture protocolstore.Capture, notification *waE2E.HistorySyncNotification, marker [32]byte) (rejected bool, err error) {
 	history, prepared, err := p.build(ctx, notification)
 	if err != nil {
 		if code, refused := classify(err); refused {
@@ -211,7 +226,7 @@ func (p *Processor) admit(ctx context.Context, capture protocolstore.PendingReco
 		return false, err
 	}
 	batch := protocolstore.HistoryBatch{
-		Marker: marker, Capture: capture.DeliveryID, Inserts: prepared.Inserts,
+		Marker: marker, Capture: capture.CaptureID, Inserts: prepared.Inserts,
 		Stage: func(ctx context.Context) error { return p.remote.Stage(ctx, history) },
 		Rollback: func() {
 			if r, ok := p.remote.(interface{ Rollback() }); ok {
@@ -227,14 +242,13 @@ func (p *Processor) admit(ctx context.Context, capture protocolstore.PendingReco
 		var typed *protocolstore.Error
 		switch {
 		case err == nil:
-			p.admitted(prepared)
 			return false, nil
 		case errors.Is(err, protocolstore.ErrHistoryAdmitted):
-			return false, nil
+			return false, p.store.DeleteCaptures(ctx, []string{capture.CaptureID})
 		case errors.As(err, &typed) && typed.Code == protocolstore.BufferFull && typed.Oversize:
 			return true, p.reject(capture, CodeBufferFull)
 		case errors.As(err, &typed) && typed.Code == protocolstore.BufferFull:
-			if err := p.capacity.AwaitCapacity(ctx, typed.Needed); err != nil {
+			if err := p.store.AwaitCapacity(ctx, typed.Needed); err != nil {
 				return false, err
 			}
 		case errors.Is(err, protocolstore.ErrHistoryTooLarge):
@@ -248,17 +262,6 @@ func (p *Processor) admit(ctx context.Context, capture protocolstore.PendingReco
 			return false, err
 		}
 	}
-}
-
-func (p *Processor) admitted(prepared Prepared) {
-	if p.hooks.Admitted == nil {
-		return
-	}
-	pendingLID := false
-	for _, insert := range prepared.Inserts {
-		pendingLID = pendingLID || insert.IdentityState == "pendingLid"
-	}
-	p.hooks.Admitted(pendingLID)
 }
 
 // build downloads, parses and prepares one batch; the raw bytes are released before it returns.
@@ -281,11 +284,12 @@ func (p *Processor) build(ctx context.Context, notification *waE2E.HistorySyncNo
 	return history, prepared, err
 }
 
-// finish runs after the batch is durable: receipt, then remote deletion, then the capture's
-// retirement. The receipt and the deletion are the steps that give up the remote source, so
-// neither may run before publication; a failure of either leaves the capture, and the marker
-// keeps the retry from admitting the batch twice.
-func (p *Processor) finish(ctx context.Context, capture protocolstore.PendingRecord, notification *waE2E.HistorySyncNotification, id types.MessageID) error {
+// finish runs after the batch is durable: receipt, then remote deletion. The receipt and the
+// deletion are the steps that give up the remote source, so neither may run before publication;
+// a failure of either leaves the capture already deleted by the batch's commit, and the marker keeps
+// a redelivered notification from admitting the batch twice. The capture went with the batch, so a
+// retry of the receipt happens through the redelivery of the notification (already processed).
+func (p *Processor) finish(ctx context.Context, notification *waE2E.HistorySyncNotification, id types.MessageID) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -293,22 +297,16 @@ func (p *Processor) finish(ctx context.Context, capture protocolstore.PendingRec
 		return err
 	}
 	_ = p.remote.Delete(ctx, notification) // best effort: the batch is already local
-	if _, err := p.ledger.Retire(capture.DeliveryID); err != nil {
-		p.fail(err)
-		return err
-	}
-	p.capacity.CapacityFreed()
 	return nil
 }
 
 // reject drops the capture of a batch that can never be admitted. No receipt and no deletion
 // are sent: the remote batch is left as it was and is not retried by this process.
-func (p *Processor) reject(capture protocolstore.PendingRecord, code Code) error {
-	if _, err := p.ledger.Retire(capture.DeliveryID); err != nil {
+func (p *Processor) reject(capture protocolstore.Capture, code Code) error {
+	if err := p.store.DeleteCaptures(context.Background(), []string{capture.CaptureID}); err != nil {
 		p.fail(err)
 		return err
 	}
-	p.capacity.CapacityFreed()
 	if p.hooks.Rejected != nil {
 		p.hooks.Rejected(code)
 	}
@@ -338,16 +336,16 @@ func isNetwork(err error) bool {
 	return !errors.As(err, &typed) && !errors.Is(err, store.ErrLocalStorage)
 }
 
-// decodeCapture reads the notification and the message ID back from a captured entry.
-func decodeCapture(capture protocolstore.PendingRecord) (*waE2E.HistorySyncNotification, types.MessageID, error) {
+// decodeCapture reads the notification and the message ID back from a captured notification.
+func decodeCapture(capture protocolstore.Capture) (*waE2E.HistorySyncNotification, types.MessageID, error) {
+	infoJSON, plaintext, err := protocolstore.DecodeCapture(capture)
+	if err != nil {
+		return nil, "", ErrInvalid
+	}
 	var head struct {
 		ID string `json:"id"`
 	}
-	if len(capture.Recovery.Items) != 1 || json.Unmarshal([]byte(capture.Recovery.MessageInfoJSON), &head) != nil || head.ID == "" {
-		return nil, "", ErrInvalid
-	}
-	plaintext, err := base64.StdEncoding.DecodeString(capture.Recovery.Items[0].PlaintextBase64)
-	if err != nil {
+	if json.Unmarshal([]byte(infoJSON), &head) != nil || head.ID == "" {
 		return nil, "", ErrInvalid
 	}
 	var message waE2E.Message
@@ -365,43 +363,4 @@ func decodeCapture(capture protocolstore.PendingRecord) (*waE2E.HistorySyncNotif
 // carried it: the same remote batch announced again is recognized as already admitted.
 func markerOf(account string, notification *waE2E.HistorySyncNotification) [32]byte {
 	return protocolstore.HistoryMarker(account, notification)
-}
-
-// RetireCaptures retires the captured history notifications whose account is selected and returns
-// how many it removed. It is the only exit for a capture that can no longer be processed: the
-// download needs the account's connection and the batch its store, both gone after a logout or an
-// account change. Entries are matched by their own account, so captures of other accounts and
-// every real message, whatever its account, are never touched. A capture that cannot be retired
-// stays captured and the error is returned; the next pass tries again.
-func RetireCaptures(ledger Ledger, capacity Capacity, selected func(account string) bool) (int, error) {
-	retired, _, err := retireCaptures(ledger, capacity, selected)
-	return retired, err
-}
-
-// retireCaptures also returns the entries that were read and not retired, in ledger order, so a
-// caller that goes on to search them does not read the ledger again. The slice is non-nil.
-func retireCaptures(ledger Ledger, capacity Capacity, selected func(account string) bool) (int, []protocolstore.PendingRecord, error) {
-	pending, err := ledger.Pending()
-	if err != nil {
-		return 0, nil, err
-	}
-	retired := 0
-	remaining := make([]protocolstore.PendingRecord, 0, len(pending))
-	for _, record := range pending {
-		if !protocolstore.IsHistoryNotification(record.PendingInsert) || !selected(record.AccountID) {
-			remaining = append(remaining, record)
-			continue
-		}
-		removed, err := ledger.Retire(record.DeliveryID)
-		if err != nil {
-			return retired, nil, err
-		}
-		if removed {
-			retired++
-		}
-	}
-	if retired > 0 && capacity != nil {
-		capacity.CapacityFreed()
-	}
-	return retired, remaining, nil
 }

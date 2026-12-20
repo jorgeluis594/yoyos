@@ -86,12 +86,17 @@ class ReceiveServicePolicyTest {
     assertTrue(ReceiveServicePolicy.endsRequest(requestActive = false))  // ended, FailLocal during a pause included
   }
 
-  // WA-12 s1: informational errors can arrive with requestActive=false (IDENTITY_UNAVAILABLE after initialize()
-  // without connect()); they never settle the request, so a restored or armed intent is not withdrawn.
+  // Informational errors can arrive with requestActive=false; they never settle the request, so a restored or armed
+  // intent is not withdrawn.
   @Test fun informationalErrorsNeverSettleTheRequest() {
-    for (code in listOf("RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "IDENTITY_UNAVAILABLE")) {
+    for (code in listOf("RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED")) {
       assertEquals(ReceiveServicePolicy.EventEffect.NONE, ReceiveServicePolicy.eventEffect("error", null, code))
     }
     assertEquals(ReceiveServicePolicy.EventEffect.END, ReceiveServicePolicy.eventEffect("connectionChanged", "sessionExpired", null)) // revoked
+  }
+
+  // TypeScript derives IDENTITY_UNAVAILABLE now; Go never publishes it, so the service has no special case for it.
+  @Test fun identityUnavailableIsNoLongerAnInformationalCodeOfTheService() {
+    assertFalse("IDENTITY_UNAVAILABLE" in ReceiveServicePolicy.INFORMATIONAL_ERRORS)
   }
 }

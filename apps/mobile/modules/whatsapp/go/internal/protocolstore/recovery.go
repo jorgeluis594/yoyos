@@ -161,34 +161,20 @@ func (s *Store) PutBufferedEvent(ctx context.Context, hash [32]byte, plaintext [
 	}
 	return s.prepareBufferedEvent(ctx, hash, plaintext, serverTime)
 }
+
+// GetBufferedEvent is one keyed lookup. The inbox entry of a message that was committed is
+// already durable and the protocol ACK no longer waits for the app, so a hash that is found is
+// always «already processed»: whatsmeow acknowledges the redelivery without a second entry.
 func (s *Store) GetBufferedEvent(ctx context.Context, hash [32]byte) (*store.BufferedEvent, error) {
 	v, _, err := s.get(ctx, "retry-hash", base64.StdEncoding.EncodeToString(hash[:]))
 	if err != nil || v == nil {
 		return nil, err
 	}
 	marker := v.(*protocolstate.RetryHash)
-	result := &store.BufferedEvent{InsertTime: time.UnixMilli(marker.InsertTimeMS), ServerTime: time.Unix(marker.ServerTimeSeconds, 0)}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.read(); err != nil {
-		return nil, err
-	}
-	encoded := base64.StdEncoding.EncodeToString(hash[:])
-	for _, pending := range s.pending {
-		if pending.AccountID != s.accountID {
-			continue
-		}
-		for _, item := range pending.Recovery.Items {
-			if item.CiphertextHashBase64 == encoded {
-				result.Pending = true
-				return result, nil
-			}
-		}
-	}
-	return result, nil
+	return &store.BufferedEvent{InsertTime: time.UnixMilli(marker.InsertTimeMS), ServerTime: time.Unix(marker.ServerTimeSeconds, 0)}, nil
 }
 func (s *Store) ClearBufferedEventPlaintext(ctx context.Context, hash [32]byte) error {
-	// The only plaintext copy is in native pending; this verifies its durable marker.
+	// The only plaintext copy is in the native inbox or capture; this verifies its durable marker.
 	v, err := s.GetBufferedEvent(ctx, hash)
 	if err != nil {
 		return err
@@ -203,29 +189,23 @@ func (s *Store) DeleteOldBufferedHashes(ctx context.Context) error {
 		return malformed("retry hash cleanup inside transaction")
 	}
 	s.mu.Lock()
-	if s.stopped != nil {
-		defer s.mu.Unlock()
-		return s.stopped
+	stopped := s.stopped
+	s.mu.Unlock()
+	if stopped != nil {
+		return stopped
 	}
-	if err := s.read(); err != nil {
-		s.stopped = err
-		s.mu.Unlock()
+	// Only the batch markers that captures of this account still need are kept past the usual
+	// retention. Captures are few and short-lived; the read is bounded and never touches the inbox.
+	captures, err := s.ReadHistoryCaptures(CaptureLimit)
+	if err != nil {
 		return err
 	}
 	protected := map[string]bool{}
-	for _, pending := range s.pending {
-		// Only the batch markers that live captures of this account still need are kept past the
-		// usual retention; captures of other accounts and everything else age out normally.
-		if marker, ok := s.captureMarker(pending.PendingInsert); ok {
+	for _, capture := range captures {
+		if marker, ok := s.captureMarker(capture); ok {
 			protected[marker] = true
 		}
-		for _, item := range pending.Recovery.Items {
-			if item.CiphertextHashBase64 != "" {
-				protected[item.CiphertextHashBase64] = true
-			}
-		}
 	}
-	s.mu.Unlock()
 	cutoff := time.Now().Add(-14 * 24 * time.Hour).UnixMilli()
 	return s.stage(ctx, func(t *txn) error {
 		for _, record := range scanMap(t.records, "retry-hash") {

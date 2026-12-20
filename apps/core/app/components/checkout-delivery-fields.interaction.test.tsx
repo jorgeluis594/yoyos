@@ -416,6 +416,28 @@ test("a store covering the whole department Lima lists its 10 provinces with non
   expect(rates.textContent).toMatch(/10[.,]00/);
 });
 
+test("without a delivery, the form starts home from the customer's last delivery district and address", async () => {
+  requests.mockResolvedValue(ok({ rates: [motorizado] } as never));
+  await mount(optionsOf(lima, null), { ...checkout, lastDelivery: { method: "home", districtCode: "150122", address: "Av. Larco 123", recipientDocument: null } });
+  expect(values()).toEqual(["Lima", "Lima", "Miraflores"]);
+  expect(calls()).toEqual([["150122", "automatic"]]);
+  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
+  await act(async () => { rates.value = motorizado.id; rates.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(document.querySelector<HTMLInputElement>("#delivery-address")!.value).toBe("Av. Larco 123");
+});
+
+test("without a delivery, the form starts at the agency of the customer's last agency delivery, with the recipient's document", async () => {
+  const agencyOf = (id: string, name: string) => ({ id, name, address: `${name} 229`, courier: { id: "00000000-0000-4000-8000-0000000000c1", name: "Shalom" },
+    location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } });
+  const lastAgency = agencyOf("00000000-0000-4000-8000-0000000000b2", "Miraflores Larco");
+  requests.mockResolvedValue(ok({ rates: [{ ...motorizado, method: "agency", agencies: [agencyOf("00000000-0000-4000-8000-0000000000b1", "Miraflores Arequipa"), lastAgency] }] } as never));
+  await mount(optionsOf(lima, lima), { ...checkout, lastDelivery: { method: "agency", districtCode: "150122", agencyId: lastAgency.id, recipientDocument: { documentType: "national_id", document: "73210567" } } });
+  expect(document.querySelector<HTMLInputElement>("input[type=radio][value=agency]")!.checked).toBe(true);
+  expect(values()).toEqual(["Lima", "Lima", "Miraflores"]);
+  expect(document.querySelector<HTMLSelectElement>("#delivery-agency")!.value).toBe(lastAgency.id);
+  expect(document.querySelector<HTMLInputElement>("#delivery-document")!.value).toBe("73210567");
+});
+
 test("a catalog order whose buyer is outside the covered place has no saved delivery, no contact control and no confirmable delivery until a covered place is picked", async () => {
   const onChange = vi.fn();
   const container = document.createElement("div");

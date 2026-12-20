@@ -23,3 +23,27 @@ export function assignLink(links: readonly WhatsAppLink[], accountId: WhatsAppAc
   const claimable = links.find((link) => link.endedAt === null && link.accountId === null);
   return claimable ? { kind: "claim", link: claimable } : { kind: "orphan" };
 }
+
+/** Where a message is stored: under a link (claiming it for the account when it has none yet) or orphaned. */
+export type Placement =
+  | Readonly<{ kind: "linked"; link: WhatsAppLink; claim: boolean }>
+  | Readonly<{ kind: "orphan" }>;
+
+/**
+ * One placement per account of a batch. Only the first account that would claim the active link gets `claim: true`;
+ * any other account without a link of its own is an orphan, so the link is claimed once per batch.
+ */
+export function placementsByAccount(links: readonly WhatsAppLink[], accountIds: readonly WhatsAppAccountId[]): ReadonlyMap<WhatsAppAccountId, Placement> {
+  const placements = new Map<WhatsAppAccountId, Placement>();
+  let claimed = false;
+  for (const accountId of accountIds) {
+    if (placements.has(accountId)) continue;
+    const assignment = assignLink(links, accountId);
+    if (assignment.kind === "existing") placements.set(accountId, { kind: "linked", link: assignment.link, claim: false });
+    else if (assignment.kind === "claim" && !claimed) {
+      claimed = true;
+      placements.set(accountId, { kind: "linked", link: assignment.link, claim: true });
+    } else placements.set(accountId, { kind: "orphan" });
+  }
+  return placements;
+}

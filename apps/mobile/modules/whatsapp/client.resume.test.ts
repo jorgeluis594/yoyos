@@ -9,9 +9,9 @@ function fakeNative() {
     connect: jest.fn().mockResolvedValue({ success: true }),
     disconnect: jest.fn().mockResolvedValue({ success: true }),
     logout: jest.fn().mockResolvedValue({ success: true }),
-    confirmMessageStored: jest.fn().mockResolvedValue({ success: true }),
-    setMessageConsumer: jest.fn().mockResolvedValue({ success: true }),
-    removeMessageConsumer: jest.fn().mockResolvedValue({ success: true }),
+    readInbox: jest.fn().mockResolvedValue({ success: true, data: { entries: [] } }),
+    deleteInboxEntries: jest.fn().mockResolvedValue({ success: true }),
+    completeMessages: jest.fn().mockResolvedValue({ success: true, data: "{}" }),
     downloadImage: jest.fn(),
     deleteDownloadedImage: jest.fn().mockResolvedValue({ success: true }),
   };
@@ -71,18 +71,18 @@ describe("IT-IOS-01 suspension and resumption", () => {
     expect(await client.downloadImage(reference)).toMatchObject({ success: true, data: { size: 10 } });
   });
 
-  test("a message consumer stays registered across suspension and a native session refusal is explicit", async () => {
+  test("the inbox listener survives suspension and a native session refusal is explicit", async () => {
     const native = fakeNative();
     const client = createWhatsAppClient(() => native);
     await client.initialize();
     const errors: string[] = [];
     client.addListener("error", (e) => errors.push(e.code));
-    client.addListener("messageReceived", () => {});
-    await Promise.resolve();
+    const changes = jest.fn();
+    client.addListener("inboxChanged", changes);
     emit(native, "connectionChanged", { state: "disconnected" });
     emit(native, "error", { code: "SESSION_EXPIRED", message: "secret" });
-    expect(native.setMessageConsumer).toHaveBeenCalledTimes(1);
-    expect(native.removeMessageConsumer).not.toHaveBeenCalled();
+    emit(native, "inboxChanged", {});
+    expect(changes).toHaveBeenCalledTimes(1);
     expect(errors).toEqual(["SESSION_EXPIRED"]);
   });
 });

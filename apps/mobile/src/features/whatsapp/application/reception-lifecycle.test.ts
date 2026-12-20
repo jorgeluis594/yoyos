@@ -3,7 +3,8 @@ import { createReceptionLifecycle } from "@mobile/features/whatsapp/application/
 import type { LinkStore, Session } from "@mobile/features/whatsapp/application/ports";
 import type { CompanyId, LinkId, UserId } from "@mobile/features/whatsapp/domain/ids";
 import type { WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
-import type { WhatsAppErrorCode, WhatsAppEvents } from "@mobile/modules/whatsapp/types";
+import type { WhatsAppErrorCode } from "@mobile/modules/whatsapp/types";
+import type { DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 
 const session: Session = { companyId: "c1" as CompanyId, userId: "u1" as UserId, generation: 1 };
 const link = (companyId: string): WhatsAppLink => ({ id: "l1" as LinkId, companyId: companyId as CompanyId, linkedByUserId: "u1" as UserId, accountId: null, startedAt: new Date(0), endedAt: null });
@@ -26,16 +27,25 @@ function setup(options: { active?: WhatsAppLink | null; session?: Session | null
   const activeLink = "active" in options ? options.active ?? null : link("c1");
   const links = { active: async () => { await options.activeGate; return ok(activeLink); } } as unknown as LinkStore;
   const sync = { wake: jest.fn(() => { calls.push("wake"); }), stop: jest.fn(() => { calls.push("stop-sync"); }) };
-  const receive = jest.fn(async (_event: WhatsAppEvents["messageReceived"]) => ok({ status: "stored" as const }));
-  const lifecycle = createReceptionLifecycle({ whatsapp, links, session: () => "session" in options ? options.session ?? null : session, receive, sync });
+  const empty: DrainInboxOutcome = { read: 0, stored: 0, duplicates: 0, unresolved: 0, skipped: 0, more: false, resolution: null };
+  const drain = jest.fn(async (): Promise<Awaited<ReturnType<Parameters<typeof createReceptionLifecycle>[0]["drain"]>>> => { calls.push("drain"); return ok(empty); });
+  const resolveIdentities = jest.fn(async (_lookups: unknown) => { calls.push("resolve"); return ok({ resolved: 0, dropped: 0, remaining: 0 }); });
+  const timers: (() => void)[] = [];
+  const schedule = jest.fn((_ms: number, run: () => void) => { timers.push(run); return () => { timers.splice(timers.indexOf(run), 1); }; });
+  const lifecycle = createReceptionLifecycle({
+    whatsapp, links, session: () => "session" in options ? options.session ?? null : session, drain, resolveIdentities,
+    now: () => new Date(0), schedule, sync,
+  });
   const emit = (name: string, payload: unknown) => (listeners[name] ?? []).forEach((l) => l(payload as never));
-  return { lifecycle, calls, emit, receive, sync, listenerCount: (name: string) => (listeners[name] ?? []).length, removed: () => removed };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  return { lifecycle, calls, emit, drain, resolveIdentities, schedule, timers, settle, empty, sync, listenerCount: (name: string) => (listeners[name] ?? []).length, removed: () => removed };
 }
 
-test("registers the message consumer before initialize and connect", async () => {
+test("listens to the inbox before initialize and connect", async () => {
   const { lifecycle, calls } = setup();
   expect(await lifecycle.start()).toMatchObject({ success: true });
-  expect(calls.indexOf("listen:messageReceived")).toBeLessThan(calls.indexOf("initialize"));
+  expect(calls).toContain("listen:inboxChanged");
+  expect(calls.indexOf("listen:inboxChanged")).toBeLessThan(calls.indexOf("initialize"));
   expect(calls.indexOf("initialize")).toBeLessThan(calls.indexOf("connect"));
 });
 
@@ -57,25 +67,17 @@ test("does not connect without a Yoyos session", async () => {
   expect(calls).toEqual([]);
 });
 
-test("registers the message consumer only once per runtime across restarts", async () => {
+test("registers the listeners only once per runtime across restarts", async () => {
   const { lifecycle, listenerCount } = setup();
   await lifecycle.start();
   await lifecycle.start();
-  expect(listenerCount("messageReceived")).toBe(1);
+  expect(listenerCount("inboxChanged")).toBe(1);
 });
 
-test("removes the consumer when connecting fails so it can be retried", async () => {
+test("removes the listeners when connecting fails so it can be retried", async () => {
   const { lifecycle, listenerCount } = setup({ connectFails: true });
   expect(await lifecycle.start()).toMatchObject({ success: false, error: { code: "CONNECTION_FAILED" } });
-  expect(listenerCount("messageReceived")).toBe(0);
-});
-
-test("delivers received messages to the receive use case", async () => {
-  const { lifecycle, emit, receive } = setup();
-  await lifecycle.start();
-  const event = { deliveryId: "d", message: {} };
-  emit("messageReceived", event);
-  expect(receive).toHaveBeenCalledWith(event);
+  expect(listenerCount("inboxChanged")).toBe(0);
 });
 
 test("publishes connectionChanged and error events as status", async () => {
@@ -93,27 +95,17 @@ test("keeps the connection for informational errors", async () => {
   const { lifecycle, emit } = setup();
   await lifecycle.start();
   emit("connectionChanged", { state: "connected" });
-  for (const code of ["RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "IDENTITY_UNAVAILABLE"] as WhatsAppErrorCode[]) {
+  for (const code of ["RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED"] as WhatsAppErrorCode[]) {
     emit("error", { code, message: "m" });
     expect(lifecycle.status()).toMatchObject({ connection: "connected", notice: code, lastError: null });
   }
 });
 
-test("publishes a local storage failure while receiving as the last error", async () => {
-  const { lifecycle, emit, receive } = setup();
-  receive.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED", message: "Local storage failed" }) as never);
-  await lifecycle.start();
-  emit("messageReceived", { deliveryId: "d", message: { direction: "incoming", text: "x" } });
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(lifecycle.status().lastError).toEqual({ code: "LOCAL_STORAGE_FAILED", message: "Local storage failed" });
-});
-
-test("sign-out stops sync, removes the consumer and disconnects without logout or local deletion", async () => {
+test("sign-out stops sync, removes the listeners and disconnects without logout or local deletion", async () => {
   const { lifecycle, calls, listenerCount } = setup();
   await lifecycle.start();
   expect(await lifecycle.signedOut()).toEqual({ success: true, data: undefined });
-  expect(listenerCount("messageReceived")).toBe(0);
+  expect(listenerCount("inboxChanged")).toBe(0);
   expect(calls).toContain("stop-sync");
   expect(calls[calls.length - 1]).toBe("disconnect");
   expect(calls).not.toContain("logout");
@@ -147,7 +139,7 @@ test("concurrent starts share one attempt and register listeners once", async ()
   const [first, second] = await Promise.all([lifecycle.start(), lifecycle.start()]);
   expect(first).toMatchObject({ success: true });
   expect(second).toMatchObject({ success: true });
-  for (const name of ["messageReceived", "qr", "connectionChanged", "error"]) expect(listenerCount(name)).toBe(1);
+  for (const name of ["inboxChanged", "qr", "connectionChanged", "error"]) expect(listenerCount(name)).toBe(1);
   expect(calls.filter((call) => call === "initialize")).toHaveLength(1);
   expect(calls.filter((call) => call === "connect")).toHaveLength(1);
 });
@@ -160,7 +152,7 @@ test("sign-out while start waits for the active link cancels it", async () => {
   await lifecycle.signedOut();
   open();
   expect(await starting).toMatchObject({ success: false, error: { code: "CANCELLED" } });
-  expect(listenerCount("messageReceived")).toBe(0);
+  expect(listenerCount("inboxChanged")).toBe(0);
   expect(calls).not.toContain("connect");
   expect(calls).not.toContain("initialize");
 });
@@ -170,7 +162,7 @@ test("logout after start stops reception, initializes and logs out", async () =>
   await lifecycle.start();
   calls.length = 0;
   expect(await lifecycle.logout()).toEqual({ success: true, data: undefined });
-  expect(listenerCount("messageReceived")).toBe(0);
+  expect(listenerCount("inboxChanged")).toBe(0);
   expect(calls).toEqual(["initialize", "logout"]);
   expect(sync.stop).not.toHaveBeenCalled();
 });
@@ -200,18 +192,6 @@ test("clears the last error when the connection is established again", async () 
   expect(lifecycle.status().lastError).toBeNull();
 });
 
-test("clears the last error after a message is received successfully", async () => {
-  const { lifecycle, emit, receive } = setup();
-  receive.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED", message: "x" }) as never);
-  await lifecycle.start();
-  emit("messageReceived", { deliveryId: "d", message: { direction: "incoming" } });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(lifecycle.status().lastError).not.toBeNull();
-  emit("messageReceived", { deliveryId: "d2", message: { direction: "incoming" } });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(lifecycle.status().lastError).toBeNull();
-});
-
 test("a start right after stop runs its own attempt while the cancelled one gives up", async () => {
   let open = () => undefined as void;
   const activeGate = new Promise<void>((resolve) => { open = resolve; });
@@ -223,5 +203,158 @@ test("a start right after stop runs its own attempt while the cancelled one give
   expect(await first).toMatchObject({ success: false, error: { code: "CANCELLED" } });
   expect(await second).toMatchObject({ success: true });
   expect(calls.filter((call) => call === "initialize" || call === "connect")).toEqual(["initialize", "connect"]);
-  for (const name of ["messageReceived", "qr", "connectionChanged", "error"]) expect(listenerCount(name)).toBe(1);
+  for (const name of ["inboxChanged", "qr", "connectionChanged", "error"]) expect(listenerCount(name)).toBe(1);
+});
+
+const sevenEntries = (overrides: Partial<DrainInboxOutcome> = {}): DrainInboxOutcome => ({ read: 7, stored: 7, duplicates: 0, unresolved: 0, skipped: 0, more: false, resolution: null, ...overrides });
+
+test("the lifecycle drains on start and on inboxChanged, one drain at a time", async () => {
+  const { lifecycle, calls, emit, drain, settle } = setup();
+  await lifecycle.start();
+  await settle();
+  expect(calls.indexOf("resolve")).toBeLessThan(calls.indexOf("drain"));
+  expect(drain).toHaveBeenCalledTimes(1);
+  expect(calls.filter((call) => call === "resolve")).toHaveLength(1);
+  emit("inboxChanged", {});
+  await settle();
+  expect(drain).toHaveBeenCalledTimes(2);
+
+  let finish: () => void = () => undefined;
+  drain.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(ok(sevenEntries())); }));
+  emit("inboxChanged", {});
+  emit("inboxChanged", {});
+  await settle();
+  expect(drain).toHaveBeenCalledTimes(3);
+  finish();
+});
+
+test("the lifecycle runs another drain when inboxChanged arrives during a drain", async () => {
+  const { lifecycle, emit, drain, timers, schedule, settle } = setup();
+  await lifecycle.start();
+  await settle();
+  drain.mockClear();
+  let finish: () => void = () => undefined;
+  drain.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve(ok(sevenEntries())); }));
+  emit("inboxChanged", {});
+  emit("inboxChanged", {});
+  expect(drain).toHaveBeenCalledTimes(1);
+  finish();
+  await settle();
+  expect(schedule).toHaveBeenLastCalledWith(0, expect.any(Function));
+  expect(drain).toHaveBeenCalledTimes(1); // the next run waits for the scheduler: the JavaScript thread yields
+  timers.splice(0).forEach((run) => run());
+  await settle();
+  expect(drain).toHaveBeenCalledTimes(2);
+});
+
+test("a full batch schedules the next drain and stop cancels it", async () => {
+  const { lifecycle, drain, timers, settle } = setup();
+  drain.mockResolvedValueOnce(ok(sevenEntries({ read: 100, more: true })));
+  await lifecycle.start();
+  await settle();
+  expect(timers).toHaveLength(1);
+  lifecycle.stop();
+  expect(timers).toHaveLength(0);
+});
+
+test("a failed drain is published as the last error with its stage and retried by the next inboxChanged", async () => {
+  const { lifecycle, drain, emit, settle } = setup();
+  drain.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "Local storage failed", stage: "store" as const }));
+  await lifecycle.start();
+  await settle();
+  expect(lifecycle.status().lastError).toEqual({ code: "LOCAL_STORAGE_FAILED", message: "Local storage failed" });
+  emit("inboxChanged", {});
+  await settle();
+  expect(lifecycle.status().lastError).toBeNull();
+});
+
+const resolution = (remaining: number) => ok(sevenEntries({ unresolved: 1, resolution: { resolved: 0, dropped: 0, remaining } }));
+
+test("the lifecycle shows IDENTITY_UNAVAILABLE while pending identities of the active link's account remain and clears it when they are resolved", async () => {
+  const { lifecycle, drain, emit, settle } = setup();
+  await lifecycle.start();
+  await settle();
+  drain.mockResolvedValueOnce(resolution(2));
+  emit("inboxChanged", {});
+  await settle();
+  expect(lifecycle.status().notice).toBe("IDENTITY_UNAVAILABLE");
+  drain.mockResolvedValueOnce(resolution(1));
+  emit("inboxChanged", {});
+  await settle();
+  expect(lifecycle.status().notice).toBe("IDENTITY_UNAVAILABLE");
+  drain.mockResolvedValueOnce(resolution(0));
+  emit("inboxChanged", {});
+  await settle();
+  expect(lifecycle.status().notice).toBeNull();
+});
+
+test("no remaining pending identities for the active link never shows IDENTITY_UNAVAILABLE", async () => {
+  // `remaining` is counted per account of the active link by resolvePendingIdentities: another account, no active link
+  // and a link without account all report 0.
+  const { lifecycle, drain, emit, settle } = setup();
+  await lifecycle.start();
+  await settle();
+  drain.mockResolvedValueOnce(resolution(0));
+  emit("inboxChanged", {});
+  await settle();
+  expect(lifecycle.status().notice).toBeNull();
+});
+
+test("starting recounts at start: the notice of an unlinked account does not survive", async () => {
+  const { lifecycle, drain, emit, resolveIdentities, settle } = setup();
+  await lifecycle.start();
+  await settle();
+  drain.mockResolvedValueOnce(resolution(1));
+  emit("inboxChanged", {});
+  await settle();
+  expect(lifecycle.status().notice).toBe("IDENTITY_UNAVAILABLE");
+  lifecycle.stop(); // unlinkAccount -> logout -> stop() publishes notice: null
+  expect(lifecycle.status().notice).toBeNull();
+  await lifecycle.start(); // linkAccount -> start(): resolves once and recounts for the new active link
+  await settle();
+  expect(resolveIdentities).toHaveBeenLastCalledWith(null);
+  expect(lifecycle.status().notice).toBeNull();
+});
+
+test("the startup resolution publishes the notice when pending identities remain", async () => {
+  const { lifecycle, resolveIdentities, settle } = setup();
+  resolveIdentities.mockResolvedValueOnce(ok({ resolved: 1, dropped: 0, remaining: 3 }));
+  await lifecycle.start();
+  await settle();
+  expect(lifecycle.status().notice).toBe("IDENTITY_UNAVAILABLE");
+});
+
+test("a library notice is kept and not replaced by the identity notice", async () => {
+  const { lifecycle, drain, emit, settle } = setup();
+  await lifecycle.start();
+  await settle();
+  emit("error", { code: "RECOVERY_BUFFER_FULL", message: "m" });
+  drain.mockResolvedValueOnce(resolution(0));
+  emit("inboxChanged", {});
+  await settle();
+  expect(lifecycle.status().notice).toBe("RECOVERY_BUFFER_FULL");
+});
+
+test("a native IDENTITY_UNAVAILABLE error is not a notice: the notice is derived from pending identities", async () => {
+  const { lifecycle, emit } = setup();
+  await lifecycle.start();
+  emit("error", { code: "IDENTITY_UNAVAILABLE", message: "m" });
+  expect(lifecycle.status().notice).toBeNull();
+});
+
+test("a resolve-stage failure after a full batch still schedules the next drain", async () => {
+  const { lifecycle, drain, timers, settle } = setup();
+  drain.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x", stage: "resolve" as const, more: true }) as never);
+  await lifecycle.start();
+  await settle();
+  expect(lifecycle.status().lastError).toMatchObject({ code: "LOCAL_STORAGE_FAILED" });
+  expect(timers).toHaveLength(1);
+});
+
+test("a store-stage failure does not schedule another drain", async () => {
+  const { lifecycle, drain, timers, settle } = setup();
+  drain.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x", stage: "store" as const }) as never);
+  await lifecycle.start();
+  await settle();
+  expect(timers).toHaveLength(0);
 });

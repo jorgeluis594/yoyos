@@ -14,11 +14,13 @@ import (
 type fullStorage struct{ code string }
 
 func (fullStorage) ReadState(string) (string, error) {
-	return `{"contractVersion":1,"success":true,"data":{"revision":"0","sessionRevision":"0","session":null,"pending":[]}}`, nil
+	return `{"contractVersion":2,"success":true,"data":{"revision":"0","sessionRevision":"0","session":null,"inboxBytes":0}}`, nil
 }
 func (f fullStorage) ApplyChanges(string) (string, error) {
-	return `{"contractVersion":1,"success":false,"error":{"code":"` + f.code + `","message":"rejected"}}`, nil
+	return `{"contractVersion":2,"success":false,"error":{"code":"` + f.code + `","message":"rejected"}}`, nil
 }
+
+func (fullStorage) ReadHistoryCaptures(string) (string, error) { panic("unused") }
 
 // latched returns a ConnectionSession whose store stopped with the given native code.
 func latched(t *testing.T, code string, reopened *int) *ConnectionSession {
