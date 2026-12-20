@@ -5,7 +5,7 @@ import type { Result } from "@shared/result";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 import { findOrderAggregate, findOrderForUpdate } from "@core/src/features/orders/infrastructure/order-repository";
-import type { CheckoutAccess, CheckoutCustomerData, CheckoutError, CheckoutOrder, ConfirmedBuyer, OrderNumber } from "@core/src/features/orders/domain/checkout";
+import type { CheckoutAccess, CheckoutCustomerData, CheckoutLastDelivery, CheckoutError, CheckoutOrder, ConfirmedBuyer, OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { ContactId } from "@core/src/features/orders/domain/order";
 import type { CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
@@ -30,19 +30,36 @@ async function readCheckout(access: CheckoutAccess, lock: boolean): Promise<Resu
   try {
     const company = await prisma.company.findUniqueOrThrow({ where: { id: order.companyId }, select: { name: true } });
     const customer = order.customerId ? await prisma.customer.findFirst({ where: { id: order.customerId, companyId: order.companyId },
-      select: { name: true, phone: true, documentType: true, documentNumber: true, lastDelivery: true } }) : null;
-    return ok({ ...order, companyName: company.name, customer: customer ? checkoutCustomer(customer) : null });
+      select: { name: true, phone: true, documentType: true, documentNumber: true } }) : null;
+    // The customer's latest other order with a delivery: its home or agency delivery is the checkout's starting point.
+    const previous = customer && order.customerId ? await prisma.order.findFirst({
+      where: { companyId: order.companyId, customerId: order.customerId, id: { not: order.id }, cancelledAt: null, delivery: { not: Prisma.DbNull } },
+      orderBy: { number: "desc" }, select: { delivery: true } }) : null;
+    return ok({ ...order, companyName: company.name, customer: customer ? checkoutCustomer(customer, previous?.delivery ?? null) : null });
   } catch (cause) { return failure(cause, "unable_to_load_order_aggregate"); }
 }
 
-const lastDeliverySchema = z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) });
+const recipientSchema = z.object({ identity: z.union([z.object({ kind: z.literal("document"), documentType: z.enum(customerDocumentTypes), document: z.string().min(1) }), z.object({ kind: z.string() })]) });
+const previousDeliverySchema = z.discriminatedUnion("method", [
+  z.object({ method: z.literal("home"), recipient: recipientSchema, destination: z.object({ districtCode: z.string().min(1), address: z.string().min(1) }) }),
+  z.object({ method: z.literal("agency"), recipient: recipientSchema, destination: z.object({ districtCode: z.string().min(1) }), agency: z.object({ id: z.string().min(1) }) }),
+]);
 
-function checkoutCustomer(row: Readonly<{ name: string | null; phone: string | null; documentType: string | null; documentNumber: string | null; lastDelivery: unknown }>): CheckoutCustomerData {
+/** A store pickup, or a delivery that does not parse, leaves no starting point. */
+function lastDelivery(stored: unknown): CheckoutLastDelivery | null {
+  const parsed = previousDeliverySchema.safeParse(stored);
+  if (!parsed.success) return null;
+  const { identity } = parsed.data.recipient;
+  const recipientDocument = "documentType" in identity ? { documentType: identity.documentType, document: identity.document } : null;
+  return parsed.data.method === "home"
+    ? { method: "home", districtCode: parsed.data.destination.districtCode, address: parsed.data.destination.address, recipientDocument }
+    : { method: "agency", districtCode: parsed.data.destination.districtCode, agencyId: parsed.data.agency.id, recipientDocument };
+}
+
+function checkoutCustomer(row: Readonly<{ name: string | null; phone: string | null; documentType: string | null; documentNumber: string | null }>, previousDelivery: unknown): CheckoutCustomerData {
   const type = customerDocumentTypes.find((known) => known === row.documentType);
   const document = type && row.documentNumber ? { type, number: row.documentNumber as DocumentNumber } : null;
-  // A malformed stored delivery only loses the prefill.
-  const lastDelivery = lastDeliverySchema.safeParse(row.lastDelivery);
-  return { name: row.name, phone: row.phone, document, lastDelivery: lastDelivery.success ? lastDelivery.data : null };
+  return { name: row.name, phone: row.phone, document, lastDelivery: lastDelivery(previousDelivery) };
 }
 
 export const findCheckoutOrder = (access: CheckoutAccess) => readCheckout(access, false);
