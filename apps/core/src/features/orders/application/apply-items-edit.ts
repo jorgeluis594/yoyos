@@ -7,6 +7,7 @@ import { orderEdit, type OrderItemChanges, type OrderLineRequest, type VariantNo
 import type { OrderAggregate, OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VariantPricing } from "@shared/volume-prices";
+import type { UserId } from "@shared/identity";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
@@ -107,10 +108,10 @@ export type SettleEditStockDependencies = Readonly<{
  * undeducted order), the rollback of a deducted order whose adjustment failed, `product_stock_increased` for the returned variants, and the order's `stockDue`.
  */
 export async function settleEditStock(before: OrderAggregate, after: OrderAggregate, parts: Readonly<{ items: boolean; delivery: boolean }>,
-  returns: readonly Readonly<{ variantId: VariantId; quantity: PositiveInteger }>[], deps: SettleEditStockDependencies):
+  returns: readonly Readonly<{ variantId: VariantId; quantity: PositiveInteger }>[], actor: UserId, deps: SettleEditStockDependencies):
   Promise<Result<StockEventResult, TransactionEndingError | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   if (parts.items || (parts.delivery && !before.stockDeducted)) {
-    const outcome = await deps.publishStockEvent({ companyId: before.companyId, orderId: before.id, ...(returns.length > 0 ? { returns } : {}) });
+    const outcome = await deps.publishStockEvent({ companyId: before.companyId, orderId: before.id, userId: actor, ...(returns.length > 0 ? { returns } : {}) });
     if (!outcome.success) return outcome;
     // The adjustment must be all or nothing with the edit: a failed or contended listener rolls the edit back, so a deleted line never leaks its deducted units.
     if (before.stockDeducted && (outcome.data.kind === "failed" || outcome.data.kind === "skipped_locked"))

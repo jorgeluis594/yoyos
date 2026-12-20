@@ -1,3 +1,4 @@
+import type { UserId } from "@shared/identity";
 import { companyPath, languageForLocale } from "@core/app/locale";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { data, redirect, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
@@ -36,7 +37,7 @@ async function currentProduct(productId: ProductId) {
   } catch { return null; }
 }
 
-export async function action({ request, params }: ActionFunctionArgs): Promise<Response | VariantOutcome> {
+export async function action({ request, params, context }: ActionFunctionArgs): Promise<Response | VariantOutcome> {
   const language = languageForLocale(new URL(request.url).pathname.split("/")[1]);
   if (!params.productId || !uuid.test(params.productId) || !params.variantId || !uuid.test(params.variantId)) throw new Response("Not found", { status: 404 });
   const body = await request.text();
@@ -44,10 +45,11 @@ export async function action({ request, params }: ActionFunctionArgs): Promise<R
   if (!parsed.success) return { intent: namedIntent(body), failed: true, errors: saveErrors(parsed.error, language) };
   const ids = { productId: params.productId as ProductId, variantId: params.variantId as VariantId };
   const { intent } = parsed.data;
+  const userId = context.get(privateUserContext).user.id as UserId;
   try {
-    const result = parsed.data.intent === "update" ? await productVariantActions.update({ ...ids, ...parsed.data.request })
-      : parsed.data.intent === "status" ? await productVariantActions.changeStatus({ ...ids, status: parsed.data.request.status })
-      : await productVariantActions.delete(ids);
+    const result = parsed.data.intent === "update" ? await productVariantActions.update({ ...ids, ...parsed.data.request }, userId)
+      : parsed.data.intent === "status" ? await productVariantActions.changeStatus({ ...ids, status: parsed.data.request.status }, userId)
+      : await productVariantActions.delete(ids, userId);
     // A deleted variant answers no detail: the page reloads the product itself.
     if (result.success && intent === "delete") return { intent: "delete", deleted: true };
     const needsProduct = !result.success && (result.error.code === "VARIANT_HAS_STOCK"

@@ -9,6 +9,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { formatCurrency } from "@core/app/format-currency";
 import { startFakeS3 } from "@core/tests/e2e/fake-s3";
 import { copyOrderLink } from "@core/tests/e2e/order-view-helpers";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
 
@@ -27,8 +28,8 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
     const brand = brandHostHeaders(subdomain);
     // The checkout lives on the store's brand host, whatever the catalog publication.
     await withTenantIsolation(tenantId, async () => { await prisma.company.update({ where: { id: tenantId }, data: { catalogSubdomain: subdomain } }); });
-    const product = await withTenantIsolation(tenantId, () => productEditing.create({ name: "Cuaderno", currency: "PEN",
-      options: [], variants: [{ values: [], sku: `PAY-${crypto.randomUUID()}`, salePrice: 12.5, initialStock: 2 }] }));
+    const product = await withTenantIsolation(tenantId, async () => productEditing.create({ name: "Cuaderno", currency: "PEN",
+      options: [], variants: [{ values: [], sku: `PAY-${crypto.randomUUID()}`, salePrice: 12.5, initialStock: 2 }] }, await signedUpSeller()));
     expect(product.success).toBe(true);
     if (!product.success) return;
     const variantId = await withTenantIsolation(tenantId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
@@ -210,8 +211,8 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
     const subdomain = subdomainOf(tenantId);
     const brand = brandHostHeaders(subdomain);
     await withTenantIsolation(tenantId, async () => { await prisma.company.update({ where: { id: tenantId }, data: { catalogSubdomain: subdomain } }); });
-    const product = await withTenantIsolation(tenantId, () => productEditing.create({ name: "Cuaderno", currency: "PEN",
-      options: [], variants: [{ values: [], sku: `REJ-${crypto.randomUUID()}`, salePrice: 12.5, initialStock: 2 }] }));
+    const product = await withTenantIsolation(tenantId, async () => productEditing.create({ name: "Cuaderno", currency: "PEN",
+      options: [], variants: [{ values: [], sku: `REJ-${crypto.randomUUID()}`, salePrice: 12.5, initialStock: 2 }] }, await signedUpSeller()));
     expect(product.success).toBe(true);
     if (!product.success) return;
     const variantId = await withTenantIsolation(tenantId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);
@@ -352,8 +353,8 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
     const tenantId = await prepareVerifiedCompany(page, { email, name: "Vendedora", companyName: "Tienda", country: "PE" });
     const subdomain = subdomainOf(tenantId);
     await withTenantIsolation(tenantId, async () => { await prisma.company.update({ where: { id: tenantId }, data: { catalogSubdomain: subdomain } }); });
-    const product = await withTenantIsolation(tenantId, () => productEditing.create({ name: "Cuaderno", currency: "PEN",
-      options: [], variants: [{ values: [], sku: `CLO-${crypto.randomUUID()}`, salePrice: 30, initialStock: 2 }] }));
+    const product = await withTenantIsolation(tenantId, async () => productEditing.create({ name: "Cuaderno", currency: "PEN",
+      options: [], variants: [{ values: [], sku: `CLO-${crypto.randomUUID()}`, salePrice: 30, initialStock: 2 }] }, await signedUpSeller()));
     expect(product.success).toBe(true);
     if (!product.success) return;
     const variantId = await withTenantIsolation(tenantId, async () => (await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } })).id);

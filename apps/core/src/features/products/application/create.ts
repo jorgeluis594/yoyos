@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import type { UserId } from "@shared/identity";
 import type { Currency } from "@shared/money";
 import type { Result } from "@shared/result";
 import { validateCreate, type RawVariant } from "@core/src/features/products/domain/rules";
@@ -47,7 +48,7 @@ export type CreateDependencies = AssignCategoriesDependencies & Readonly<{
   /** Option and value ids that already exist in the database. */
   findForeignOptionIds: (ids: readonly string[]) => Promise<Result<ReadonlySet<string>, ProductReadError>>;
   /** Bulk insert of the whole aggregate; translates constraint violations into typed errors. */
-  insertProduct: (product: Product) => Promise<Result<ProductId, CreateError>>;
+  insertProduct: (product: Product, actor: UserId) => Promise<Result<ProductId, CreateError>>;
   newId: () => string;
   clock: () => Date;
   observe?: CreateObserver;
@@ -109,7 +110,7 @@ function chosenPhotoIssues(input: CreateInput, photos: ProductPhotos | null): re
   return variantPhotoIssues(photos, input.variants.flatMap((variant, index) => typeof variant?.photoId === "string" ? [{ ref: { scope: "newVariant", index } as const, photoId: variant.photoId }] : []));
 }
 
-async function createInTransaction(input: CreateInput, deps: CreateDependencies): Promise<Result<ProductId, CreateError>> {
+async function createInTransaction(input: CreateInput, actor: UserId, deps: CreateDependencies): Promise<Result<ProductId, CreateError>> {
   const id = input.id ?? deps.newId() as ProductId;
   if (input.id !== undefined) {
     const existing = await deps.productExists(input.id);
@@ -146,7 +147,7 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
     currency: value.currency, qrCode: deps.newId(), status: "active",
     hidden: input.hidden ?? false, createdAt: new Date(now), updatedAt: new Date(now), structureVersion: 1, options: value.options, variants,
   };
-  const inserted = await deps.insertProduct(product);
+  const inserted = await deps.insertProduct(product, actor);
   if (!inserted.success) return inserted;
   let categoryIds: readonly CategoryId[] = [];
   let createdCategories = 0;
@@ -166,7 +167,7 @@ async function createInTransaction(input: CreateInput, deps: CreateDependencies)
 }
 
 export async function createProduct(input: CreateInput, access: ProductAccess, deps: CreateDependencies): Promise<Result<ProductId, CreateError>> {
-  const created = await deps.transaction(access.companyId, () => createInTransaction(input, deps));
+  const created = await deps.transaction(access.companyId, () => createInTransaction(input, access.userId, deps));
   if (!created.success) {
     deps.observe?.rejected?.({ productId: input.id as ProductId, error: created.error });
     return created;

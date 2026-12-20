@@ -6,6 +6,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { editDelivery } from "@core/tests/e2e/order-view-helpers";
+import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("save_changes rejects an obsolete price without writes, answers the saved order and replaces a pickup from the open card", async ({ page }) => {
   const email = `rated-web-${crypto.randomUUID()}@example.test`;
@@ -16,7 +17,7 @@ test("save_changes rejects an obsolete price without writes, answers the saved o
     const userId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
     const orderId = crypto.randomUUID();
     await withTenantIsolation(tenantId, async () => {
-      const product = await productEditing.create({ name: "Rated product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] });
+      const product = await productEditing.create({ name: "Rated product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } });
       expect(await orders.create({ id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },

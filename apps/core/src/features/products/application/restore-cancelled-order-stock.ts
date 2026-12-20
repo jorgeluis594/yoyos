@@ -1,5 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import type { UserId } from "@shared/identity";
 import type { CompanyId, OrderId, OrderCancelled } from "@core/src/features/orders";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { EventHandlerError } from "@core/src/shared/events/application/contracts";
@@ -11,7 +12,8 @@ type StockOrder = Readonly<{ cancelled: boolean; stockDeducted: boolean; items: 
 export type RestoreCancelledOrderStockDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, RestorationError>>) => Promise<Result<T, RestorationError>>;
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<StockOrder | null, RestorationError>>;
-  restoreProductStock: (variantId: VariantId, quantity: number) => Promise<Result<null, RestorationError>>;
+  /** All the lines in one guarded bulk change, inside this transaction: each adds its units back and records a `cancellation` movement of the order for the cancelling user. */
+  restoreStock: (lines: readonly Readonly<{ variantId: VariantId; quantity: number; orderId: OrderId }>[], userId: UserId) => Promise<Result<null, RestorationError>>;
   /** Runs inside this transaction after the increments; only a transaction-ending failure comes back, everything else is contained and reported in the outcome. */
   publishStockIncreased: (event: ProductStockIncreased) => Promise<Result<unknown, TransactionEndingError>>;
   saveStockRestoration: (id: OrderId, companyId: CompanyId) => Promise<Result<null, RestorationError>>;
@@ -24,12 +26,11 @@ export async function restoreCancelledOrderStock(payload: OrderCancelled, deps: 
     if (!found.data.stockDeducted) return ok(null);
     const items = [...found.data.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
     // Exactly what was taken out: a line with units still pending (short edit) gives back less than its quantity.
-    for (const item of items) {
-      if (item.stockDeductedQuantity === 0) continue;
-      const restored = await deps.restoreProductStock(item.variantId, item.stockDeductedQuantity);
+    const [first, ...rest] = items.filter((item) => item.stockDeductedQuantity > 0);
+    if (first) {
+      const restored = await deps.restoreStock([first, ...rest].map((item) => ({ variantId: item.variantId, quantity: item.stockDeductedQuantity, orderId: payload.orderId })), payload.userId);
       if (!restored.success) return restored;
     }
-    const [first, ...rest] = items.filter((item) => item.stockDeductedQuantity > 0);
     if (first) {
       const published = await deps.publishStockIncreased({ companyId: payload.companyId, variantIds: [first.variantId, ...rest.map((item) => item.variantId)] });
       if (!published.success) return err({ code: "PERSISTENCE_UNAVAILABLE", message: published.error.message });

@@ -71,7 +71,7 @@ export type CreateProductDependencies = Readonly<{
   /** Every problem that needs no write, together. */
   precheckCreate: (companyId: CompanyId, request: CreateRequest, currency: string) => Promise<Result<readonly WriteIssue[], WriteFailure>>;
   /** The products rules, authoritative; joins the transaction. May still refuse (a SKU taken meanwhile). */
-  createProduct: (request: CreateRequest, photos: readonly ImageRef[], currency: string) => Promise<Result<CreatedProduct, CreateInvalid | WriteFailure>>;
+  createProduct: (request: CreateRequest, photos: readonly ImageRef[], currency: string, userId: AssistantAccess["userId"]) => Promise<Result<CreatedProduct, CreateInvalid | WriteFailure>>;
   /** A snapshot read of the product with the storefront; `null` when it does not exist. */
   readCreated: (access: AssistantAccess, productId: string) => Promise<Result<CreateAnswerSource | null, WriteFailure>>;
   fingerprint: (input: CreateProductInput) => string;
@@ -213,7 +213,7 @@ export async function createProductByAssistant(
       if (!twin.success) return twin;
       if (twin.data) return conflict(twin.data.productId, "assistant_create_twin_refused", twin.data.productName, images.length);
     }
-    const created = await deps.createProduct(request, images, currency.data);
+    const created = await deps.createProduct(request, images, currency.data, access.userId);
     if (!created.success) return created;
     const at = deps.clock();
     const expired = await deps.deleteExpiredKeys(connectionId, since);

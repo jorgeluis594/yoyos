@@ -2270,7 +2270,7 @@ test("an existing order with an inactive variant is paid with stock deduction an
         .toMatchObject({ success: true, data: { order: { stockDeducted: true } } });
       expect(await stock()).toBe(1n);
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true, data: { cancelled: true, stockDeducted: true } });
-      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId, userId: context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
       expect(await stock()).toBe(3n);
     });
   } finally { await f.cleanup(); }
@@ -2309,7 +2309,7 @@ test("a cancelled order whose stock was restored still parses and keeps its dedu
       const { orderId, context } = await paidOrderWithDeductedStock(f);
       const deductedAt = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt;
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true });
-      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId, userId: context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
       expect(await findOrderAggregate(orderId, context.companyId)).toMatchObject({ success: true,
         data: { cancelled: true, stockDeducted: false, stockDeductedAt: deductedAt } });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt).toEqual(deductedAt);
@@ -2324,7 +2324,7 @@ test("deducting a restored order again keeps the first deduction time", async ()
       const { orderId, context } = await paidOrderWithDeductedStock(f);
       const first = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt;
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true });
-      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId } as never, {} as never, {} as never)).toMatchObject({ success: true });
+      expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId, userId: context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
       expect(await withinTransaction(() => saveStockDeductions([orderId], context.companyId, new Date(Date.now() + 60_000)))).toMatchObject({ success: true, data: 1 });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt).toEqual(first);
     });

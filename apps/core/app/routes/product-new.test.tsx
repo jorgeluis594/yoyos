@@ -22,7 +22,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 
 const createdId = "00000000-0000-4000-8000-000000000002" as ProductId;
-const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" } }) } as unknown as ActionFunctionArgs["context"];
+const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" } }) } as unknown as ActionFunctionArgs["context"];
 
 let container: HTMLDivElement;
 let root: Root;
@@ -59,7 +59,7 @@ test("creating a hidden product opens its page with the switch on and no last-vi
   await act(async () => { container.querySelector("form")!.requestSubmit(); });
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/es-PE/products/${createdId}`));
 
-  expect(create).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ hidden: true }), "user-1");
   expect(router.state.location.search).toBe("?saved=1&created=1");
   expect(document.querySelector('[data-slot="toast-message"]')?.textContent).toBe("Producto guardado correctamente.");
   expect(document.querySelector('[data-slot="toast"] a')?.textContent).toBe("Crear otro producto");
