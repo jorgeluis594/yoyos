@@ -415,8 +415,7 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
     expect(approved.status()).toBe(200);
     await page.reload();
     await browserExpect(page.getByRole("heading", { name: "Pedido pagado" })).toBeVisible();
-    await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Saldo pendiente", { exact: true }) })).toContainText(/0[.,]00/);
-    await browserExpect(page.locator("dl > div").filter({ has: page.getByText("Pagado", { exact: true }) })).toContainText(/30[.,]00/);
+    for (const gone of ["Saldo pendiente", "Pagado"]) await browserExpect(page.getByText(gone, { exact: true })).toHaveCount(0);
   } finally {
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     if (user?.companyId) await withTenantIsolation(user.companyId, async () => {
