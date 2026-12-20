@@ -58,6 +58,8 @@ export const publicCheckoutSchema = z.strictObject({
   buyer: z.strictObject({ name: z.string().nullable(), phone: z.string().nullable(), document: customerDocumentSchema.nullable().optional() }).nullable(),
   /** The seller-entered prefill: a tax billing on the order, as the factura the buyer would ask for. */
   invoice: checkoutInvoiceSchema.nullable().optional(),
+  /** The customer's last home delivery, the starting district and address when the order has no delivery. */
+  lastDelivery: z.strictObject({ districtCode: z.string(), address: z.string() }).optional(),
   items: z.array(z.strictObject({ productName: z.string(), variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(),
     // `z.httpUrl()` rejects IP and localhost hosts, which local storage endpoints use.
     imageUrl: z.url({ protocol: /^https?$/ }).nullable(),
