@@ -23,7 +23,7 @@ const enabled = { cancelled: false, checkoutEnabledAt: new Date("2026-10-01T12:0
 
 test("checkoutLinkOf gives ready, subdomain_required or unknown", () => {
   const url = "https://fantasio.yoyos.lat/checkout/x";
-  expect(checkoutLinkOf(enabled, { success: true, data: url })).toEqual({ kind: "ready", url });
+  expect(checkoutLinkOf(enabled, { success: true, data: url })).toEqual({ kind: "ready", url, sendUrl: null });
   expect(checkoutLinkOf(enabled, buildCheckoutUrl(new URL("https://yoyos.lat"), null, orderId))).toEqual({ kind: "subdomain_required" });
   expect(checkoutLinkOf(enabled, { success: false, error: { code: "SERVICE_UNAVAILABLE", message: "x" } })).toEqual({ kind: "unknown" });
 });

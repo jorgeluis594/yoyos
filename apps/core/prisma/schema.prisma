@@ -1276,6 +1276,7 @@ enum OrderLinkActionKind {
   copy
   share
   open
+  send
 }
 
 enum MessageTraceTextState {

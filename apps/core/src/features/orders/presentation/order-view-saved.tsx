@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from "rea
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Check, Copy, Ellipsis, Printer } from "lucide-react";
+import { Check, Copy, Ellipsis, Printer, Send } from "lucide-react";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { savedCustomerName } from "@core/src/features/orders/presentation/saved-customer-name";
 import { formatCurrency } from "@core/app/format-currency";
@@ -13,6 +13,7 @@ import { Button } from "@core/app/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { textLinkClass } from "@core/app/components/ui/text-link";
+import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { cn } from "@core/app/lib/utils";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 
@@ -68,6 +69,29 @@ function CopyLink({ link, review }: Readonly<{ link: OrderLink; review: OrderLin
   </>;
 }
 
+/**
+ * **Enviar enlace**: opens the chat of the order's contact with the message written. A WhatsApp order with something to review asks for the review first.
+ * Nothing is recorded when the browser blocks the new tab; `noopener` is not passed to `window.open` because it would make it return `null` and hide that case.
+ */
+function SendLink({ link, phone, review }: Readonly<{ link: OrderLink; phone: string; review: OrderLinkReview | null }>) {
+  const { t } = useTranslation();
+  if (link.kind !== "ready" || link.sendUrl === null) return null;
+  const sendUrl = link.sendUrl;
+  const blocked = review?.gated && review.blocked;
+  function send() {
+    if (blocked) return;
+    if (review?.gated) { review.onRequest("send"); return; }
+    const tab = window.open(sendUrl, "_blank");
+    if (tab === null) return;
+    tab.opener = null;
+    review?.onTaken("send");
+  }
+  return <button id="order-link-send" type="button" data-slot="inline-action" aria-label={t("orderSaved.header.sendLinkLabel", { phone: spacedPhone(phone) })} aria-disabled={blocked || undefined}
+    aria-haspopup={review?.gated ? "dialog" : undefined} aria-describedby={blocked ? "order-link-blocked" : undefined}
+    className={cn(textLinkClass, "inline-flex items-center gap-1 font-normal no-underline hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50")} onClick={send}>
+    <Send className="size-3.5" aria-hidden="true" />{t("orderSaved.header.sendLink")}</button>;
+}
+
 /** What the route's sale document actions give the header (the invoicing feature builds it): the button, the items of **Más acciones**, the number, notices and overlays. */
 export type HeaderSaleDocument = Readonly<{
   button: ReactNode;
@@ -97,7 +121,8 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
   const facts = [customer, format.date(order.createdAt), t(`orderSaved.header.from.${order.source}`)];
   const parts: ReactNode[] = [...facts,
     ...(saleDocument?.number ? [<span key="sale-document" className="text-foreground" data-testid="header-sale-document-number">{saleDocument.number}</span>] : []),
-    ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />] : [])];
+    ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />,
+      ...(order.buyerContact?.phone ? [<SendLink key="send" link={link} phone={order.buyerContact.phone} review={linkReview} />] : [])] : [])];
   const pending = unsaved && !order.cancelled;
   const canCancel = !order.cancelled && order.status === "active" && order.deliveryStatus === "pending";
   const menuItems = [

@@ -19,3 +19,9 @@ test("answers not found for an order of another company", async () => {
   expect(await recordLinkAction(input, access, { orderExists: async () => ok(false), saveLinkAction, clock: () => at })).toMatchObject({ success: false, error: { code: "ORDER_NOT_FOUND" } });
   expect(saveLinkAction).not.toHaveBeenCalled();
 });
+
+test("records a send link action", async () => {
+  const saveLinkAction = vi.fn(async () => ok(null));
+  expect(await recordLinkAction({ ...input, action: "send" }, access, { orderExists: async () => ok(true), saveLinkAction, clock: () => at })).toEqual(ok(null));
+  expect(saveLinkAction).toHaveBeenCalledWith(expect.objectContaining({ action: "send" }));
+});

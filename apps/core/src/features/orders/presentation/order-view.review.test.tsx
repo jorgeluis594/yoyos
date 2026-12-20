@@ -29,7 +29,7 @@ let writeText: ReturnType<typeof vi.fn>;
 beforeEach(() => { writeText = vi.fn(async () => undefined); Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true }); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
 
-type Over = Readonly<{ review: OrderReviewResponse; api: ReturnType<typeof fakeApi>; order: ReturnType<typeof order1042>; state: OrderViewState; onChanged: () => void; afterChange: OrderReviewResponse; retryDelaysMs: readonly number[]}>;
+type Over = Readonly<{ review: OrderReviewResponse; api: ReturnType<typeof fakeApi>; order: ReturnType<typeof order1042>; state: OrderViewState; onChanged: () => void; afterChange: OrderReviewResponse; retryDelaysMs: readonly number[]; sendUrl: string }>;
 async function mount(over: Partial<Over> = {}) {
   const review = over.review ?? reviewJson();
   const api = over.api ?? fakeApi();
@@ -39,7 +39,7 @@ async function mount(over: Partial<Over> = {}) {
     settings: null, paymentMethods: emptyPaymentMethods, links: { sales: "/es-PE/orders", deliverySettings: "/es-PE/settings/delivery", paymentSettings: "/es-PE/settings/payments", createProduct: "/es-PE/products/new" }, catalogEpoch: 0,
     guard: { blocked: false, mode: "changes", stay: vi.fn(), leave: vi.fn() }, saving: false, notice: null, attempts: 0, unavailableVariantId: null, coverRequired: false,
     format: { amount: (money) => `S/ ${money.amount.toFixed(2)}`, date: (iso) => iso }, newPaymentId: () => "00000000-0000-4000-8000-0000000000f1", onSave: vi.fn(), onCheckAgain: vi.fn(),
-    saved: { link: { kind: "ready", url }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined, actionBusy: false, underHeader: null, onFulfill: () => {},
+    saved: { link: { kind: "ready", url, sendUrl: over.sendUrl ?? null }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined, actionBusy: false, underHeader: null, onFulfill: () => {},
       onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onCancel: vi.fn(),
       review: { review: current, api, onChanged: changed, retryDelaysMs: over.retryDelaysMs ?? [], now: () => new Date("2026-10-30T22:00:00.000Z") } } });
   function Harness() {
@@ -68,6 +68,8 @@ async function type(element: HTMLInputElement | null, value: string) {
 /** **Copiar enlace** asks for the review first (it opens a dialog) until the order is reviewed. */
 const linkGated = () => button("Copiar enlace")?.getAttribute("aria-haspopup") === "dialog";
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+const sendUrl = "https://wa.me/51987654321?text=Hola";
+const withContact = () => whatsappOrder({ buyerContact: { phone: "+51987654321", username: null } });
 const quantityLabel = "Cantidad de Disfraz de Deadpool M";
 
 describe("web review on the order view", () => {
@@ -99,6 +101,33 @@ describe("web review on the order view", () => {
     expect(writeText).toHaveBeenCalledWith(url);
     expect(api.recordLinkAction).toHaveBeenCalledWith("00000000-0000-4000-8000-000000001042", { id: expect.any(String), action: "copy" });
     expect(container.textContent).toContain("Enlace copiado");
+  });
+
+  test("Enviar enlace asks for the review first when the order has something to review", async () => {
+    const { api } = await mount({ order: withContact(), state: savedState({ order: withContact() }), sendUrl });
+    const open = vi.fn(() => ({ opener: "x" }));
+    vi.stubGlobal("open", open);
+    expect(button("Enviar enlace")?.getAttribute("aria-haspopup")).toBe("dialog");
+    await click(button("Enviar enlace"));
+    expect(open).not.toHaveBeenCalled();
+    expect(dialog()?.textContent).toContain("Revisa el pedido #1042");
+    await click(button("Confirmar revisión"));
+    await gone();
+    await vi.waitFor(() => expect(document.activeElement?.id).toBe("order-link-send"));
+    expect(api.recordLinkAction).not.toHaveBeenCalled();
+  });
+
+  test("Enviar enlace does not record when the browser blocks the new tab, and records a send when it opens", async () => {
+    const reviewed = reviewJson({ doubtful: [], status: { ...reviewJson().status, toReview: false, doubtfulCount: 0 } });
+    const { api } = await mount({ review: reviewed, order: withContact(), state: savedState({ order: withContact() }), sendUrl });
+    const open = vi.fn(() => null);
+    vi.stubGlobal("open", open);
+    await click(button("Enviar enlace"));
+    expect(open).toHaveBeenCalledWith(sendUrl, "_blank");
+    expect(api.recordLinkAction).not.toHaveBeenCalled();
+    open.mockImplementation(() => ({ opener: "x" }) as never);
+    await click(button("Enviar enlace"));
+    expect(api.recordLinkAction).toHaveBeenCalledWith("00000000-0000-4000-8000-000000001042", { id: expect.any(String), action: "send" });
   });
 
   test("Cambios por mensajes rows show Deshacer or the refusal reason", async () => {
