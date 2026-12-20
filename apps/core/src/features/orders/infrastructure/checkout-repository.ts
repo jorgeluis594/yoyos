@@ -4,10 +4,11 @@ import type { Result } from "@shared/result";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 import { findOrderAggregate, findOrderForUpdate } from "@core/src/features/orders/infrastructure/order-repository";
-import type { CheckoutAccess, CheckoutError, CheckoutOrder, ConfirmedBuyer, OrderNumber } from "@core/src/features/orders/domain/checkout";
+import type { CheckoutAccess, CheckoutCustomerData, CheckoutError, CheckoutOrder, ConfirmedBuyer, OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { ContactId } from "@core/src/features/orders/domain/order";
-import type { CustomerId } from "@core/src/features/customers/domain/customer";
+import type { CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
+import { customerDocumentTypes } from "@shared/customer-identity";
 import type { OrderBilling } from "@shared/orders-billing";
 
 const failure = (cause: unknown, event: string): Result<never, CheckoutError> => {
@@ -27,8 +28,16 @@ async function readCheckout(access: CheckoutAccess, lock: boolean): Promise<Resu
   }
   try {
     const company = await prisma.company.findUniqueOrThrow({ where: { id: order.companyId }, select: { name: true } });
-    return ok({ ...order, companyName: company.name });
+    const customer = order.customerId ? await prisma.customer.findFirst({ where: { id: order.customerId, companyId: order.companyId },
+      select: { name: true, phone: true, documentType: true, documentNumber: true } }) : null;
+    return ok({ ...order, companyName: company.name, customer: customer ? checkoutCustomer(customer) : null });
   } catch (cause) { return failure(cause, "unable_to_load_order_aggregate"); }
+}
+
+function checkoutCustomer(row: Readonly<{ name: string | null; phone: string | null; documentType: string | null; documentNumber: string | null }>): CheckoutCustomerData {
+  const type = customerDocumentTypes.find((known) => known === row.documentType);
+  const document = type && row.documentNumber ? { type, number: row.documentNumber as DocumentNumber } : null;
+  return { name: row.name, phone: row.phone, document };
 }
 
 export const findCheckoutOrder = (access: CheckoutAccess) => readCheckout(access, false);
