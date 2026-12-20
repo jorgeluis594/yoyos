@@ -17,7 +17,7 @@ async function setup() {
     connect: async () => { calls.push("connect"); return ok(undefined); },
     disconnect: async () => { calls.push("disconnect"); return ok(undefined); },
     logout: async () => { calls.push("logout"); return ok(undefined); },
-    confirmMessageStored: async () => ok(undefined),
+    readInbox: async () => ok([]), deleteInboxEntries: async () => ok(undefined), completeMessages: async () => ok([]),
     downloadImage: async () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 }), deleteDownloadedImage: async () => ok(undefined),
     addListener: (name: string, listener: Handler) => {
       const set = listeners.get(name) ?? new Set<Handler>();
@@ -46,7 +46,7 @@ test("linking again after unlinking initializes, connects and shows a fresh QR",
   expect(await ctx.runtime.unlinkAccount()).toEqual({ success: true, data: { remoteLogoutConfirmed: true } });
   expect(ctx.calls).toEqual(["initialize", "connect", "initialize", "logout"]);
   expect(await ctx.runtime.links.active()).toEqual({ success: true, data: null });
-  expect(ctx.listenerCount("messageReceived")).toBe(0);
+  expect(ctx.listenerCount("inboxChanged")).toBe(0);
   expect(ctx.runtime.reception.status().qr).toBeNull();
 
   expect(await ctx.runtime.linkAccount()).toMatchObject({ success: true });
@@ -54,7 +54,7 @@ test("linking again after unlinking initializes, connects and shows a fresh QR",
   expect(ctx.count("connect")).toBe(2);
   ctx.emit("qr", { value: "qr-2", expiresAt: 200 });
   expect(ctx.runtime.reception.status().qr).toEqual({ value: "qr-2", expiresAt: 200 });
-  expect(ctx.listenerCount("messageReceived")).toBe(1);
+  expect(ctx.listenerCount("inboxChanged")).toBe(1);
   ctx.database.close();
 });
 

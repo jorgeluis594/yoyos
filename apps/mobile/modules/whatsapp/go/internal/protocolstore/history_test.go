@@ -18,19 +18,13 @@ import (
 	"yoyos-whatsapp/internal/protocolstate"
 )
 
-func historyInsert(n int, body string) PendingInsert {
-	return PendingInsert{
-		DeliveryID: fmt.Sprintf("wa-delivery:v1:%032x", n), AccountID: "123@lid", Source: "history", IdentityState: "resolved",
-		Message:  json.RawMessage(`{"id":"` + body + `","accountId":"123@lid"}`),
-		Recovery: Recovery{MessageInfoJSON: `{"version":1}`, Items: []RecoveryItem{{Format: "history", PlaintextBase64: "AA=="}}},
-	}
+func historyInsert(body string) InboxInsert {
+	return InboxInsert{Payload: `{"contractVersion":2,"kind":"message","message":{"id":"` + body + `","accountId":"123@lid"}}`}
 }
 
-func captureInsert(n int) PendingInsert {
-	return PendingInsert{
-		DeliveryID: fmt.Sprintf("wa-delivery:v1:%032x", n), AccountID: "123@lid", Source: "history", IdentityState: "pendingLid",
-		Recovery: Recovery{MessageInfoJSON: `{"version":1,"messageType":"history-notification"}`, Items: []RecoveryItem{{Format: "history", PlaintextBase64: "AA=="}}},
-	}
+func captureOf(n int, account, path string) Capture {
+	payload, _ := EncodeCapturePayload(`{"version":1,"id":"n`+fmt.Sprint(n)+`","messageType":"history-notification"}`, notificationFor(path))
+	return Capture{CaptureID: fmt.Sprintf("wa-capture:v1:%032x", n), AccountID: account, Payload: payload}
 }
 
 func openLimited(t *testing.T, n *controlledStorage, limit int64) *Store {
@@ -47,12 +41,12 @@ func TestAdmitHistoryBatchPublishesChangesInsertsAndMarkerTogether(t *testing.T)
 	native := &controlledStorage{}
 	s := openTest(t, native)
 	marker := [32]byte{7}
-	batch := HistoryBatch{Marker: marker, Inserts: []PendingInsert{historyInsert(1, "a"), historyInsert(2, "b")},
+	batch := HistoryBatch{Marker: marker, Inserts: []InboxInsert{historyInsert("a"), historyInsert("b")},
 		Stage: func(ctx context.Context) error { return s.PutNCTSalt(ctx, []byte("salt")) }}
 	if err := s.AdmitHistoryBatch(context.Background(), batch); err != nil {
 		t.Fatal(err)
 	}
-	if len(native.calls) != 1 || len(native.calls[0].PendingInserts) != 2 || len(native.calls[0].ProtocolChanges) != 2 {
+	if len(native.calls) != 1 || len(native.calls[0].InboxInserts) != 2 || len(native.calls[0].ProtocolChanges) != 2 {
 		t.Fatalf("one publication carries the salt, the marker and both inserts: %+v", native.calls)
 	}
 	kinds := map[string]bool{}
@@ -82,111 +76,116 @@ func TestAdmitHistoryBatchStageFailureIsAllOrNothing(t *testing.T) {
 	native := &controlledStorage{}
 	s := openTest(t, native)
 	boom := errors.New("staging failed")
-	err := s.AdmitHistoryBatch(context.Background(), HistoryBatch{Marker: [32]byte{1}, Inserts: []PendingInsert{historyInsert(1, "a")},
+	err := s.AdmitHistoryBatch(context.Background(), HistoryBatch{Marker: [32]byte{1}, Inserts: []InboxInsert{historyInsert("a")},
 		Stage: func(ctx context.Context) error {
 			if e := s.PutNCTSalt(ctx, []byte("salt")); e != nil {
 				return e
 			}
 			return boom
 		}})
-	if err == nil || len(native.calls) != 0 || len(native.pending) != 0 {
-		t.Fatalf("nothing is published after a failed stage: %v %d %d", err, len(native.calls), len(native.pending))
+	if err == nil || len(native.calls) != 0 || len(native.inbox) != 0 {
+		t.Fatalf("nothing is published after a failed stage: %v %d %d", err, len(native.calls), len(native.inbox))
 	}
 	if done, _ := s.HistoryAdmitted([32]byte{1}); done {
 		t.Fatal("no marker without a publication")
 	}
 }
 
-func TestAdmitHistoryBatchRefusesWhatIsNotAHistoricalMessage(t *testing.T) {
+func TestAdmitHistoryBatchRefusesAnEmptyEntry(t *testing.T) {
 	native := &controlledStorage{}
 	s := openTest(t, native)
-	live := historyInsert(1, "a")
-	live.Source = "live"
-	live.Recovery.Items[0].Format = "v2"
-	wrongAccount := historyInsert(2, "b")
-	wrongAccount.AccountID = "999@lid"
-	for name, inserts := range map[string][]PendingInsert{
-		"live source":     {live},
-		"another account": {wrongAccount},
-		"a capture":       {captureInsert(3)},
-		"duplicate IDs":   {historyInsert(4, "a"), historyInsert(4, "b")},
-		"provisional text": {func() PendingInsert {
-			p := captureInsert(5)
-			p.Message = json.RawMessage(`{}`)
-			p.Recovery.MessageInfoJSON = `{"version":1}`
-			return p
-		}()},
-	} {
-		t.Run(name, func(t *testing.T) {
-			err := s.AdmitHistoryBatch(context.Background(), HistoryBatch{Marker: [32]byte{9}, Inserts: inserts})
-			codeIs(t, err, InvalidRequest)
-			if len(native.calls) != 0 {
-				t.Fatal("rejected before any publication")
-			}
-		})
+	err := s.AdmitHistoryBatch(context.Background(), HistoryBatch{Marker: [32]byte{9}, Inserts: []InboxInsert{{}}})
+	codeIs(t, err, InvalidRequest)
+	if len(native.calls) != 0 {
+		t.Fatal("rejected before any publication")
 	}
 }
 
-// IT-HIS-03 / IT-HIS-06: the whole batch is decided together beside its own capture entry.
+// IT-HIS-03 / IT-HIS-06: the whole batch is decided together beside the entries already in the inbox.
 func TestAdmitHistoryBatchCapacityRules(t *testing.T) {
-	capture, live := captureInsert(1), historyInsert(2, strings.Repeat("l", 500))
-	batch := []PendingInsert{historyInsert(10, "a"), historyInsert(11, "b"), historyInsert(12, "c")}
-	size := func(p PendingInsert) int64 { v, _ := EntrySize(p); return v }
+	live := historyInsert(strings.Repeat("l", 500))
+	batch := []InboxInsert{historyInsert("a"), historyInsert("b"), historyInsert("c")}
 	var total int64
 	for _, p := range batch {
-		total += size(p)
+		total += EntrySize(p.Payload)
 	}
-	seed := func(native *controlledStorage, entries ...PendingInsert) {
-		for i, p := range entries {
-			ordinal := uint32(i)
-			native.pending = append(native.pending, PendingRecord{PendingInsert: p, CreatedRevision: "1", CreatedOrdinal: &ordinal})
+	capture := captureOf(1, "123@lid", "/v/live")
+	seed := func(native *controlledStorage, entries ...InboxInsert) {
+		for _, entry := range entries {
+			native.nextSequence++
+			native.inbox = append(native.inbox, nativeEntry{native.nextSequence, entry.Payload})
 		}
+		native.captures = []Capture{capture}
 		native.revision = 1
 	}
 	admit := func(s *Store) error {
-		return s.AdmitHistoryBatch(context.Background(), HistoryBatch{Marker: [32]byte{3}, Capture: capture.DeliveryID, Inserts: batch})
+		return s.AdmitHistoryBatch(context.Background(), HistoryBatch{Marker: [32]byte{3}, Capture: capture.CaptureID, Inserts: batch})
 	}
-	t.Run("exactly the limit beside the capture is admitted", func(t *testing.T) {
+	t.Run("exactly the limit is admitted and its capture goes in the same commit", func(t *testing.T) {
 		native := &controlledStorage{}
-		seed(native, capture)
-		if err := admit(openLimited(t, native, size(capture)+total)); err != nil {
+		seed(native)
+		if err := admit(openLimited(t, native, total)); err != nil {
 			t.Fatal(err)
 		}
+		if len(native.calls) != 1 || len(native.calls[0].CaptureDeletes) != 1 || len(native.captures) != 0 || len(native.inbox) != 3 {
+			t.Fatalf("batch, marker and capture deletion are one commit: %+v captures=%d", native.calls, len(native.captures))
+		}
 	})
-	t.Run("one byte more can never fit beside its capture", func(t *testing.T) {
+	t.Run("one byte more can never fit an empty inbox", func(t *testing.T) {
 		native := &controlledStorage{}
-		seed(native, capture)
-		err := admit(openLimited(t, native, size(capture)+total-1))
+		seed(native)
+		err := admit(openLimited(t, native, total-1))
 		var typed *Error
 		if !errors.As(err, &typed) || typed.Code != BufferFull || !typed.Oversize || typed.Needed != total {
 			t.Fatalf("want an oversize refusal, got %v", err)
 		}
-		if len(native.calls) != 0 {
-			t.Fatal("no partial admission")
+		if len(native.calls) != 0 || len(native.captures) != 1 {
+			t.Fatal("no partial admission and the capture stays")
 		}
 	})
-	t.Run("other pending entries make it wait, and confirmations free it without a latched store", func(t *testing.T) {
+	t.Run("entries already in the inbox make it wait until InboxBytesChanged", func(t *testing.T) {
 		native := &controlledStorage{}
-		seed(native, capture, live)
-		s := openLimited(t, native, size(capture)+total+size(live)/2)
+		seed(native, live)
+		s := openLimited(t, native, total+EntrySize(live.Payload)/2)
 		err := admit(s)
 		var typed *Error
 		if !errors.As(err, &typed) || typed.Code != BufferFull || typed.Oversize || typed.Needed != total {
 			t.Fatalf("want a waiting refusal, got %v", err)
 		}
-		if s.StopReason() != nil {
-			t.Fatal("waiting must not stop the store")
+		if s.StopReason() != nil || len(native.calls) != 0 {
+			t.Fatal("waiting must not stop the store nor write")
 		}
-		// the ledger retires the live entry behind the store's back; the next attempt sees it
-		native.mu.Lock()
-		native.pending = native.pending[:1]
-		native.revision++
-		native.mu.Unlock()
+		waiting := make(chan error, 1)
+		go func() { waiting <- s.AwaitCapacity(context.Background(), typed.Needed) }()
+		select {
+		case <-waiting:
+			t.Fatal("it must wait for the app to drain the inbox")
+		case <-time.After(20 * time.Millisecond):
+		}
+		s.InboxBytesChanged(native.deleteInbox(1))
+		if err := <-waiting; err != nil {
+			t.Fatal(err)
+		}
 		if err := admit(s); err != nil {
 			t.Fatalf("the freed space admits the batch: %v", err)
 		}
-		if len(native.calls) != 1 || len(native.calls[0].PendingInserts) != 3 {
-			t.Fatal("admitted whole")
+		if len(native.calls) != 1 || len(native.calls[0].InboxInserts) != 3 || len(native.captures) != 0 {
+			t.Fatal("admitted whole, capture gone")
+		}
+	})
+	t.Run("the mappings its stage adds count too", func(t *testing.T) {
+		native := &controlledStorage{}
+		seed(native)
+		pn, lid := types.NewJID("51999", types.DefaultUserServer), types.NewJID("777", types.HiddenUserServer)
+		s := openLimited(t, native, total+10)
+		err := s.AdmitHistoryBatch(context.Background(), HistoryBatch{Marker: [32]byte{4}, Capture: capture.CaptureID, Inserts: batch,
+			Stage: func(ctx context.Context) error { return s.PutLIDMapping(ctx, lid, pn) }})
+		var typed *Error
+		if !errors.As(err, &typed) || typed.Code != BufferFull || !typed.Oversize {
+			t.Fatalf("the mapping entry does not fit: %v", err)
+		}
+		if s.StopReason() != nil || len(native.calls) != 0 {
+			t.Fatal("a refusal neither latches nor writes")
 		}
 	})
 }
@@ -207,38 +206,49 @@ func captureThrough(t *testing.T, s *Store, builder ReceiveBuilder) {
 	}
 }
 
-// A history notification is captured with the Signal state that consumed it, as an entry nobody delivers.
-func TestHistoryNotificationIsCapturedAsAnUndeliverableEntry(t *testing.T) {
+// A history notification is captured with the Signal state that consumed it, in the capture table and not in the inbox.
+func TestHistoryNotificationIsCapturedAndNeverEntersTheInbox(t *testing.T) {
 	native := &controlledStorage{}
 	s := openTest(t, native)
 	captureThrough(t, s, func(CapturedReceive, CapturedChild, []byte) (string, json.RawMessage, error) {
 		return HistoryNotificationState, nil, nil
 	})
-	if len(native.calls) != 1 || len(native.pending) != 1 {
-		t.Fatalf("captured in the decryption transaction: %d calls, %d entries", len(native.calls), len(native.pending))
+	if len(native.calls) != 1 || len(native.captures) != 1 || len(native.inbox) != 0 {
+		t.Fatalf("captured in the decryption transaction: %d calls, %d captures, %d inbox", len(native.calls), len(native.captures), len(native.inbox))
 	}
-	entry := native.pending[0]
-	if !IsHistoryNotification(entry.PendingInsert) || entry.Source != "history" || entry.IdentityState != "pendingLid" || len(entry.Message) != 0 {
-		t.Fatalf("not an undeliverable capture: %+v", entry)
+	capture := native.captures[0]
+	if capture.AccountID != "123@lid" || !strings.HasPrefix(capture.CaptureID, "wa-capture:v1:") {
+		t.Fatalf("capture row: %+v", capture)
 	}
-	info, err := ParseReceiveInfo(CapturedReceive{AccountID: "123@lid", MessageInfoJSON: entry.Recovery.MessageInfoJSON})
+	infoJSON, plaintext, err := DecodeCapture(capture)
+	if err != nil || string(plaintext) != "plain" {
+		t.Fatalf("capture payload: %v %q", err, plaintext)
+	}
+	info, err := ParseReceiveInfo(CapturedReceive{AccountID: "123@lid", MessageInfoJSON: infoJSON})
 	if err != nil || info.ID != "message" || !info.IsFromMe {
 		t.Fatalf("the capture keeps the replay metadata: %v %+v", err, info)
 	}
-	if entry.Recovery.Items[0].Format != "history" || entry.Recovery.Items[0].CiphertextHashBase64 != "" {
-		t.Fatalf("history recovery format: %+v", entry.Recovery.Items[0])
+	if buffered, err := s.GetBufferedEvent(context.Background(), [32]byte{5}); err != nil || buffered == nil || buffered.Pending || buffered.Plaintext != nil {
+		t.Fatalf("a redelivery is recognized as already processed: %v %v", buffered, err)
 	}
-	// a redelivery of the same ciphertext is recognized: the capture is the recoverable source
-	if buffered, err := s.GetBufferedEvent(context.Background(), [32]byte{5}); err != nil || buffered == nil {
-		t.Fatalf("retry marker %v %v", buffered, err)
+}
+
+// The captures a store reads back are the ones it wrote, oldest first, and deleting is one commit.
+func TestReadAndDeleteHistoryCaptures(t *testing.T) {
+	native := &controlledStorage{captures: []Capture{captureOf(1, "123@lid", "/a"), captureOf(2, "999@lid", "/b")}}
+	s := openTest(t, native)
+	got, err := s.ReadHistoryCaptures(CaptureLimit)
+	if err != nil || len(got) != 2 || got[0].CaptureID != native.captures[0].CaptureID {
+		t.Fatalf("%v %v", got, err)
 	}
-	// and it costs no identity reserve: it will never become a message
-	plain := entry.PendingInsert
-	plain.Recovery.MessageInfoJSON = `{"version":1}`
-	withReserve, _ := EntrySize(plain)
-	without, _ := EntrySize(entry.PendingInsert)
-	if withReserve-without < IdentityReserveBytes/2 {
-		t.Fatalf("the capture must not reserve identity budget: %d vs %d", withReserve, without)
+	if _, err := s.ReadHistoryCaptures(CaptureLimit + 1); err == nil {
+		t.Fatal("a limit above 16 is refused")
+	}
+	if err := s.DeleteCaptures(context.Background(), []string{got[1].CaptureID}); err != nil {
+		t.Fatal(err)
+	}
+	if len(native.calls) != 1 || len(native.calls[0].CaptureDeletes) != 1 || len(native.captures) != 1 {
+		t.Fatalf("one commit removes it: %+v", native.calls)
 	}
 }
 
@@ -272,13 +282,6 @@ func notificationFor(path string) []byte {
 	return raw
 }
 
-func captureWith(n int, account, path string) PendingInsert {
-	p := captureInsert(n)
-	p.AccountID = account
-	p.Recovery.Items[0].PlaintextBase64 = base64.StdEncoding.EncodeToString(notificationFor(path))
-	return p
-}
-
 func markerKey(account, path string) string {
 	m := HistoryMarker(account, &waE2E.HistorySyncNotification{DirectPath: proto.String(path)})
 	return base64.StdEncoding.EncodeToString(m[:])
@@ -303,19 +306,13 @@ func TestPurgeKeepsOnlyTheMarkersOfLiveCapturesOfTheCurrentAccount(t *testing.T)
 	put(markerKey("123@lid", "/v/live"))
 	put(markerKey("123@lid", "/v/other-batch"))
 	put(markerKey("999@lid", "/v/live")) // the marker an unreleased capture of another account would have had
-	ordinal := uint32(0)
-	other := captureWith(2, "999@lid", "/v/live")
 	native.mu.Lock()
-	native.pending = []PendingRecord{
-		{PendingInsert: captureWith(1, "123@lid", "/v/live"), CreatedRevision: "1", CreatedOrdinal: &ordinal},
-		{PendingInsert: other, CreatedRevision: "1", CreatedOrdinal: func() *uint32 { o := uint32(1); return &o }()},
-	}
+	native.captures = []Capture{captureOf(1, "123@lid", "/v/live"), captureOf(2, "999@lid", "/v/live")}
 	native.mu.Unlock()
-	reopened := openTest(t, native)
-	if err := reopened.DeleteOldBufferedHashes(context.Background()); err != nil {
+	if err := s.DeleteOldBufferedHashes(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	kept := scanMap(reopened.records, "retry-hash")
+	kept := scanMap(s.records, "retry-hash")
 	if len(kept) != 1 {
 		t.Fatalf("only the live capture's marker survives, %d records remain", len(kept))
 	}
@@ -331,15 +328,14 @@ func TestRollbackRunsWheneverAStagedBatchIsNotPublished(t *testing.T) {
 	s := openTest(t, native)
 	rolled := 0
 	batch := func(stage func(context.Context) error) HistoryBatch {
-		return HistoryBatch{Marker: [32]byte{byte(rolled + 1)}, Inserts: []PendingInsert{historyInsert(1, "a")}, Stage: stage, Rollback: func() { rolled++ }}
+		return HistoryBatch{Marker: [32]byte{byte(rolled + 1)}, Inserts: []InboxInsert{historyInsert("a")}, Stage: stage, Rollback: func() { rolled++ }}
 	}
 	if err := s.AdmitHistoryBatch(context.Background(), batch(func(context.Context) error { return errors.New("refused") })); !errors.Is(err, ErrHistoryContent) || rolled != 1 {
 		t.Fatalf("a refused stage rolls back: %v %d", err, rolled)
 	}
 	oversize := func(ctx context.Context) error { return s.PutNCTSalt(ctx, make([]byte, 1)) }
 	large := batch(oversize)
-	large.Inserts[0].Message = json.RawMessage(`{"id":"` + strings.Repeat("x", 11<<20) + `","accountId":"123@lid"}`)
-	large.Inserts[0].Recovery.Items[0].PlaintextBase64 = "AA=="
+	large.Inserts[0].Payload = `{"id":"` + strings.Repeat("x", 11<<20) + `"}`
 	if err := s.AdmitHistoryBatch(context.Background(), large); err == nil || rolled != 1 {
 		t.Fatalf("a batch refused before Stage never ran it, so nothing to roll back: %v %d", err, rolled)
 	}

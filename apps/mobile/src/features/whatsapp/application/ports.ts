@@ -1,22 +1,42 @@
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { WhatsAppClient, WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Result } from "@shared/result";
-import type { CompanyId, CoreMessageId, LinkId, NativeMessageId, UserId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
-import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
-import type { WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
+import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, PhoneId, ProtocolMessageId, UserId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import type { IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
+import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
+import type { Placement, WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
 import type { ConversationSummary, Page, StoredImage, StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
 import type { RejectCode } from "@mobile/features/whatsapp/domain/sync-policy";
 
 export type StoreError = Readonly<{ code: "LOCAL_STORAGE_FAILED"; message: string }>;
 
-export type Placement =
-  | Readonly<{ kind: "linked"; link: WhatsAppLink; claim: boolean }>
-  | Readonly<{ kind: "orphan" }>;
+export type { Placement };
 
-export type SaveOutcome = Readonly<{ status: "stored" | "duplicate"; message: StoredMessage }>;
+/** The write of one drain: everything the inbox batch brought. */
+export type InboxBatch = Readonly<{
+  messages: readonly InboundMessage[];
+  unresolved: readonly UnresolvedInboundMessage[];
+  mappings: readonly IdentityMapping[];
+}>;
+
+/** `stored` counts new messages; `pendingSync` those of them placed under a link (they wait for sync). */
+export type SaveBatchOutcome = Readonly<{ stored: number; duplicates: number; pendingSync: number }>;
+
+/** An unresolved message is identified by its account, phone and protocol message id. */
+export type PendingIdentityKey = Readonly<{ accountId: WhatsAppAccountId; phoneId: PhoneId; whatsappMessageId: ProtocolMessageId }>;
+/** The (account, phone) pairs a batch touched; `nextResolvable` looks only at these. */
+export type IdentityLookup = Readonly<{ accountId: WhatsAppAccountId; phoneId: PhoneId }>;
+export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: MessageDraft; chatId: WhatsAppChatId }>;
+export type ResolvedIdentity = Readonly<{ key: PendingIdentityKey; message: InboundMessage }>;
 
 export type MessageStore = Readonly<{
-  saveOnce(message: InboundMessage, placement: Placement, now: Date): Promise<Result<SaveOutcome, StoreError>>;
+  /** One local transaction: mappings, messages (once by id) and pending identities. */
+  saveInboxBatch(batch: InboxBatch, placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
+  /** Pending identities that have a mapping of the same account and phone: of the given pairs, or of all when `null`. */
+  nextResolvable(lookups: readonly IdentityLookup[] | null, limit: number): Promise<Result<readonly ResolvableIdentity[], StoreError>>;
+  /** One transaction: stores each resolved message once and deletes the resolved and dropped pending rows. */
+  saveResolved(resolved: readonly ResolvedIdentity[], dropped: readonly PendingIdentityKey[], placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
+  countPendingIdentities(accountId: WhatsAppAccountId): Promise<Result<number, StoreError>>;
   nextPending(companyId: CompanyId, now: Date, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** Earliest `next_attempt_at` among the company pending messages, or null when none is pending. */
   nextRetryAt(companyId: CompanyId): Promise<Result<Date | null, StoreError>>;
@@ -46,7 +66,7 @@ export type Clock = () => Date;
 
 /** The native client operations the feature needs, supplied by composition so use cases run against fakes. */
 export type WhatsAppGateway = Pick<WhatsAppClient,
-  "connect" | "disconnect" | "logout" | "confirmMessageStored" | "downloadImage" | "deleteDownloadedImage" | "addListener"> & Readonly<{
+  "connect" | "disconnect" | "logout" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage" | "addListener"> & Readonly<{
   initialize(): Promise<Result<void, WhatsAppError | GatewayConfigurationError>>;
 }>;
 

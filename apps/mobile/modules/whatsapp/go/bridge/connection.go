@@ -9,7 +9,6 @@ import (
 	"go.mau.fi/whatsmeow/store"
 	"yoyos-whatsapp/internal/connection"
 	"yoyos-whatsapp/internal/history"
-	"yoyos-whatsapp/internal/identity"
 	"yoyos-whatsapp/internal/protocolstore"
 	"yoyos-whatsapp/internal/receive"
 )
@@ -26,9 +25,9 @@ type ConnectionSession struct {
 	mu         sync.Mutex
 	store      *protocolstore.Store
 	device     *store.Device
-	delivery   *DeliverySession
-	identity   *identity.Service
 	firstLink  firstLink
+	ctx        context.Context // ends when the session closes; capacity waits stop with it
+	cancel     context.CancelFunc
 	reopen     func() (*protocolstore.Store, *store.Device, error)
 	images     *ImageSession
 }
@@ -36,20 +35,15 @@ type ConnectionSession struct {
 // firstLink is the container of a device that is not paired yet; it hands out the store pairing creates.
 type firstLink interface {
 	LinkedStore() *protocolstore.Store
-	SetMappingHook(func())
 }
 type ConnectionOpenResult struct {
 	Session *ConnectionSession
 	Code    string
 }
 
+// OpenConnection opens a session that receives messages: each one is committed with its Signal
+// changes into the native inbox and acknowledged right after.
 func OpenConnection(storage ProtocolStorage, sink ConnectionEvents, generationID, accountID string, readRecoveryBytes, newRecoveryBytes int64) *ConnectionOpenResult {
-	return OpenConnectionWithDelivery(storage, sink, nil, generationID, accountID, readRecoveryBytes, newRecoveryBytes)
-}
-
-// OpenConnectionWithDelivery also receives messages: their durable admission and
-// confirmable delivery go through the shared delivery coordinator.
-func OpenConnectionWithDelivery(storage ProtocolStorage, sink ConnectionEvents, delivery *DeliverySession, generationID, accountID string, readRecoveryBytes, newRecoveryBytes int64) *ConnectionOpenResult {
 	if storage == nil || sink == nil {
 		return &ConnectionOpenResult{Code: "INVALID_INPUT"}
 	}
@@ -70,7 +64,8 @@ func OpenConnectionWithDelivery(storage ProtocolStorage, sink ConnectionEvents, 
 	if err != nil {
 		return &ConnectionOpenResult{Code: publicCode(err)}
 	}
-	session := &ConnectionSession{store: protocol, device: device, delivery: delivery}
+	session := &ConnectionSession{store: protocol, device: device}
+	session.ctx, session.cancel = context.WithCancel(context.Background())
 	if protocol == nil {
 		session.firstLink, _ = device.Container.(firstLink)
 	}
@@ -107,10 +102,6 @@ func OpenConnectionWithDelivery(storage ProtocolStorage, sink ConnectionEvents, 
 	}, nil)
 	session.controller.SetUnlinkTransport(session.newUnlinkTransport)
 	session.controller.Prepare(accountID != "")
-	if delivery != nil {
-		delivery.attach(session)
-		session.startIdentity(delivery)
-	}
 	return &ConnectionOpenResult{Session: session}
 }
 
@@ -134,25 +125,13 @@ func (s *ConnectionSession) newTransport() (connection.Transport, error) {
 	device := s.device
 	s.mu.Unlock()
 	stopReason := func() connection.Code { return connection.Code(s.StopReason()) }
-	if s.delivery == nil {
-		return connection.NewWhatsmeowTransport(device, stopReason), nil
-	}
-	if s.identity != nil {
-		s.watchMappings()
-	}
-	receiver := receive.New(device, s.delivery.ledger, s.delivery.coordinator, receive.Hooks{
-		Capacity:        s.controller.PauseForCapacity,
-		Oversize:        func() { s.controller.FailLocal(connection.RecoveryBufferFull) },
-		IdentityPending: s.identityTrigger,
-		LocalFailure:    func(err error) { s.controller.FailLocal(connection.Code(publicCode(err))) },
+	receiver := receive.New(device, receive.Hooks{
+		Capacity:     s.pauseUntilRoom,
+		Oversize:     func() { s.controller.FailLocal(connection.RecoveryBufferFull) },
+		LocalFailure: func(err error) { s.controller.FailLocal(connection.Code(publicCode(err))) },
 		// A refused history batch is reported and the connection keeps receiving: the
 		// notification was acknowledged once it was durable, and nothing retries the batch.
 		HistoryRejected: func(code history.Code) { s.controller.Notify(connection.Code(code)) },
-		HistoryAdmitted: func(identityPending bool) {
-			if identityPending {
-				s.identityTrigger()
-			}
-		},
 	})
 	return connection.NewWhatsmeowTransport(device, stopReason, receiver), nil
 }
@@ -169,9 +148,39 @@ func (s *ConnectionSession) newUnlinkTransport() (connection.Transport, error) {
 	return connection.NewUnlinkTransport(device, func() connection.Code { return connection.Code(s.StopReason()) }), nil
 }
 
-func (s *ConnectionSession) resumeCapacity() {
-	if s != nil && s.controller != nil {
+// pauseUntilRoom pauses reception for an admission that did not fit and resumes it once the app
+// has deleted enough inbox entries. Pausing comes first: room freed in between would otherwise ask
+// to resume a connection that is not paused yet and be lost.
+func (s *ConnectionSession) pauseUntilRoom(needed int64) {
+	s.controller.PauseForCapacity()
+	protocol, _ := s.accountStore()
+	if protocol == nil {
+		return
+	}
+	if err := protocol.AwaitCapacity(s.ctx, needed); err == nil {
 		s.controller.ResumeCapacity()
+	}
+}
+
+// accountStore is the protocol store that holds this account's state: the opened one, or the one
+// pairing created. It never reads device.Container, which pairing reassigns.
+func (s *ConnectionSession) accountStore() (*protocolstore.Store, *store.Device) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.store == nil && s.firstLink != nil {
+		return s.firstLink.LinkedStore(), s.device
+	}
+	return s.store, s.device
+}
+
+// InboxBytesChanged is called by native after it deleted inbox entries: it only records the new
+// size and wakes a reception or a history batch that waits for room.
+func (s *ConnectionSession) InboxBytesChanged(inboxBytes int64) {
+	if s == nil {
+		return
+	}
+	if protocol, _ := s.accountStore(); protocol != nil {
+		protocol.InboxBytesChanged(inboxBytes)
 	}
 }
 
@@ -218,11 +227,6 @@ func (s *ConnectionSession) Connect() string {
 	if s == nil || s.controller == nil {
 		return "NOT_INITIALIZED"
 	}
-	if s.identity != nil {
-		// A new request is a new listener scope: unresolved content is reported again, once.
-		s.identity.Rearm()
-		s.identity.Trigger()
-	}
 	return publicConnectCode(s.controller.Connect())
 }
 
@@ -259,20 +263,16 @@ func (s *ConnectionSession) Resume() string {
 	return publicConnectCode(s.controller.Resume())
 }
 
-// Logout stops reception and generation, completes the identity mappings that are still
-// verifiable and asks WhatsApp to unlink within 15 seconds. It returns "" only when the
-// remote unlink was confirmed, "REMOTE_LOGOUT_UNCONFIRMED" when it was not, and a public
-// error code when the mappings could not be made durable; then nothing was retired. A repeat
-// after a finished logout is a local success that certifies nothing remote. Native
-// retires the session and its key afterwards, in every case but the last.
+// Logout stops reception and generation and asks WhatsApp to unlink within 15 seconds. It returns
+// "" only when the remote unlink was confirmed and "REMOTE_LOGOUT_UNCONFIRMED" when it was not.
+// A repeat after a finished logout is a local success that certifies nothing remote. Native
+// retires the session and its key afterwards. Inbox entries and history captures stay: the app
+// drains the entries, and the next session deletes captures of another account.
 func (s *ConnectionSession) Logout() string {
 	if s == nil || s.controller == nil {
 		return "NOT_INITIALIZED"
 	}
-	result := s.controller.Logout(s.resolveBeforeLogout)
-	if result.Err == nil {
-		s.retireHistoryCaptures()
-	}
+	result := s.controller.Logout(func() error { return nil })
 	switch {
 	case result.Err != nil:
 		return publicCode(result.Err)
@@ -280,18 +280,6 @@ func (s *ConnectionSession) Logout() string {
 		return "REMOTE_LOGOUT_UNCONFIRMED"
 	}
 	return ""
-}
-
-// retireHistoryCaptures drops the history captures of the account being unlinked. The credentials
-// that could process them go with the session, so they would hold the recovery budget forever.
-// Failing to retire is not a logout failure: the next session purges every capture that is not its
-// own account's (history.Processor.Drain). Real messages are never touched.
-func (s *ConnectionSession) retireHistoryCaptures() {
-	account := s.account()
-	if s.delivery == nil || account == "" {
-		return
-	}
-	_, _ = history.RetireCaptures(s.delivery.ledger, s.delivery.coordinator, func(owner string) bool { return owner == account })
 }
 
 // MarkRevoked tells a session reopened only to log out that the server already revoked it, so
@@ -302,23 +290,12 @@ func (s *ConnectionSession) MarkRevoked() {
 	}
 }
 
-func (s *ConnectionSession) resolveBeforeLogout() error {
-	if s.identity == nil {
-		return nil
-	}
-	_, err := s.identity.Resolve(context.Background())
-	return err
-}
-
 func (s *ConnectionSession) Close() bool {
 	if s != nil {
 		s.detachImages()
 	}
-	if s != nil && s.identity != nil {
-		s.identity.Close()
-	}
-	if s != nil && s.delivery != nil {
-		s.delivery.detach(s)
+	if s != nil && s.cancel != nil {
+		s.cancel()
 	}
 	if s != nil && s.controller != nil {
 		return s.controller.Close()
@@ -334,6 +311,7 @@ func (s *ConnectionSession) State() string {
 func (s *ConnectionSession) CanUpdateOptions() bool {
 	return s != nil && s.controller != nil && s.controller.CanUpdateOptions()
 }
+
 // RequestActive tells native whether Go still holds the connection request, so a transient `disconnected`
 // (capacity pause) is told apart from an ended request.
 func (s *ConnectionSession) RequestActive() bool {

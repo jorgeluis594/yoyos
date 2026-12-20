@@ -22,9 +22,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	"go.mau.fi/whatsmeow/util/keys"
 	"google.golang.org/protobuf/proto"
-	"yoyos-whatsapp/internal/delivery"
 	"yoyos-whatsapp/internal/history"
-	"yoyos-whatsapp/internal/protocolstore"
 )
 
 // remoteStub is the server and the client network calls of a history sync: what the phone
@@ -127,25 +125,26 @@ type historyLife struct {
 	*life
 	remote   *remoteStub
 	rejected chan history.Code
-	admitted chan bool
 	failures chan error
 }
+
+const bigBuffer = 4 << 20
+
+func defaultRemote(n *native) *remoteStub { return newRemote(n.log, history.DefaultLimits()) }
 
 // newHistoryLife builds a life over a shared container; remote is shared too, like the server.
 func newHistoryLife(t *testing.T, n *native, bufferLimit int64, remote *remoteStub) *historyLife {
 	t.Helper()
 	l := newLife(t, n, bufferLimit)
-	h := &historyLife{life: l, remote: remote, rejected: make(chan history.Code, 8), admitted: make(chan bool, 8), failures: make(chan error, 8)}
+	h := &historyLife{life: l, remote: remote, rejected: make(chan history.Code, 8), failures: make(chan error, 8)}
 	device := linkedDevice()
 	l.store.AttachDevice(device)
 	remote.mu.Lock()
 	remote.client = whatsmeow.NewClient(device, nil)
 	remote.mu.Unlock()
 	l.recv.hooks.HistoryRejected = func(c history.Code) { h.rejected <- c }
-	l.recv.hooks.HistoryAdmitted = func(pending bool) { h.admitted <- pending }
 	l.recv.hooks.LocalFailure = func(err error) { h.failures <- err }
 	l.recv.EnableHistory(remote, l.store, remote.limits)
-	l.coord.Start()
 	return h
 }
 
@@ -204,7 +203,7 @@ func (r *remoteStub) serveRaw(t testing.TB, path string, raw []byte) *waE2E.Hist
 }
 
 // capture takes a history notification through the whole receive path up to and including
-// the handler: it returns the handler's grant and the capture's delivery ID.
+// the handler: it returns the handler's grant and the capture's ID.
 func (l *life) capture(id string, n *waE2E.HistorySyncNotification) (*received, string) {
 	l.t.Helper()
 	chat := types.JID{User: "123", Server: types.HiddenUserServer}
@@ -216,60 +215,25 @@ func (l *life) capture(id string, n *waE2E.HistorySyncNotification) (*received, 
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	ctx, err := l.recv.PreDecrypt(context.Background(), info, node)
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	r := &received{ctx: ctx, info: info, acked: make(chan bool, 1)}
-	hash := [32]byte{}
-	copy(hash[:], id)
-	if _, err := l.store.GetBufferedEvent(ctx, hash); err != nil {
-		l.t.Fatal(err)
-	}
-	r.err = l.store.DoDecryptionTxn(store.WithBufferedEventChild(ctx, 0), func(tx context.Context) error {
-		return l.store.PutBufferedEvent(tx, hash, plain, time.Unix(1700000001, 0))
-	})
-	if r.err != nil {
-		l.recv.Finished(ctx, info, r.err)
-		return r, ""
-	}
-	go func() {
-		granted := l.recv.Handle(ctx, &events.Message{Info: *info})
-		if granted {
-			l.native.log.add("ack")
-		}
-		r.acked <- granted
-		l.recv.Finished(ctx, info, nil)
-	}()
+	r := l.through(info, node, plain)
 	return r, l.captureID()
 }
 
-// captureID is the delivery ID of the newest captured notification in the container.
+// captureID is the ID of the newest captured notification in the container.
 func (l *life) captureID() string {
 	l.native.mu.Lock()
 	defer l.native.mu.Unlock()
-	for i := len(l.native.pending) - 1; i >= 0; i-- {
-		if l.native.pending[i].Source == "history" && len(l.native.pending[i].Message) == 0 {
-			return l.native.pending[i].DeliveryID
-		}
+	if len(l.native.captures) == 0 {
+		return ""
 	}
-	return ""
+	return l.native.captures[len(l.native.captures)-1].CaptureID
 }
 
+// historyEntries counts the inbox entries and the captures waiting in the container.
 func (n *native) historyEntries() (messages, captures int) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for _, p := range n.pending {
-		if p.Source != "history" {
-			continue
-		}
-		if len(p.Message) == 0 && p.IdentityState == "pendingLid" && bytes.Contains([]byte(p.Recovery.MessageInfoJSON), []byte("history-notification")) {
-			captures++
-		} else {
-			messages++
-		}
-	}
-	return
+	return len(n.inbox), len(n.captures)
 }
 
 func (n *native) hasRecord(recordType string) bool {
@@ -289,38 +253,6 @@ func (l *historyLife) mustDrain() {
 	l.t.Helper()
 	if err := l.drain(context.Background()); err != nil {
 		l.t.Fatalf("drain: %v", err)
-	}
-}
-
-// emitSnapshot is a consumer that records how many entries were durable at each emission.
-type emitSnapshot struct {
-	mu      sync.Mutex
-	durable []int
-	ids     chan delivery.Delivery
-}
-
-func (l *historyLife) snapshotConsumer(token string) *emitSnapshot {
-	s := &emitSnapshot{ids: make(chan delivery.Delivery, 64)}
-	l.coord.SetConsumer(delivery.Consumer{Token: token, Emit: func(d delivery.Delivery) error {
-		messages, _ := l.native.historyEntries()
-		s.mu.Lock()
-		s.durable = append(s.durable, messages)
-		s.mu.Unlock()
-		l.native.log.add("emit")
-		s.ids <- d
-		return nil
-	}})
-	return s
-}
-
-func (s *emitSnapshot) take(t *testing.T) delivery.Delivery {
-	t.Helper()
-	select {
-	case d := <-s.ids:
-		return d
-	case <-time.After(3 * time.Second):
-		t.Fatal("no delivery emitted")
-		return delivery.Delivery{}
 	}
 }
 
@@ -359,13 +291,4 @@ func indexOf(steps []string, step string, from int) int {
 		}
 	}
 	return -1
-}
-
-func sizeOf(t *testing.T, p protocolstore.PendingRecord) int64 {
-	t.Helper()
-	size, err := protocolstore.EntrySize(p.PendingInsert)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return size
 }

@@ -13,16 +13,15 @@ import type { ImageReference, WhatsAppClient, WhatsAppEvents } from "@mobile/mod
 const moduleDir = __dirname;
 const read = (path: string) => readFileSync(join(moduleDir, path), "utf8");
 const CANARY = "canary-3f9a7c1e-private";
-const deliveryId = (n: number) => `wa-delivery:v1:${n.toString(16).padStart(32, "0")}`;
 const messageId = (n: number) => `wa-message:v1:m${n}`;
 
 /** Every method the public client may have. A missing or extra key is a type error. */
 const PUBLIC_CLIENT_METHODS = {
-  initialize: true, connect: true, disconnect: true, logout: true, confirmMessageStored: true,
+  initialize: true, connect: true, disconnect: true, logout: true, readInbox: true, deleteInboxEntries: true, completeMessages: true,
   downloadImage: true, deleteDownloadedImage: true, addListener: true,
 } satisfies Record<keyof WhatsAppClient, true>;
 /** Native methods the client may call; none sends, lists the core queue or uploads. */
-const ALLOWED_NATIVE_CALLS = ["initialize", "connect", "disconnect", "logout", "confirmMessageStored", "setMessageConsumer", "removeMessageConsumer", "downloadImage", "deleteDownloadedImage", "addListener"];
+const ALLOWED_NATIVE_CALLS = ["initialize", "connect", "disconnect", "logout", "readInbox", "deleteInboxEntries", "completeMessages", "downloadImage", "deleteDownloadedImage", "addListener"];
 
 type Handlers = Map<string, (value: unknown) => void>;
 
@@ -36,9 +35,9 @@ function recordingNative(overrides: Record<string, unknown> = {}) {
     connect: async () => ({ success: true }),
     disconnect: async () => ({ success: true }),
     logout: async () => ({ success: true }),
-    confirmMessageStored: async () => ({ success: true }),
-    setMessageConsumer: async () => ({ success: true }),
-    removeMessageConsumer: async () => ({ success: true }),
+    readInbox: async () => ({ success: true, data: { entries: [] } }),
+    deleteInboxEntries: async () => ({ success: true }),
+    completeMessages: async () => ({ success: true, data: JSON.stringify({ contractVersion: 2, messages: [] }) }),
     downloadImage: async () => ({ success: true, data: { uri: "file:///private/wa/m1.jpg", mimeType: "image/jpeg", size: 10 } }),
     deleteDownloadedImage: async () => ({ success: true }),
     ...overrides,
@@ -61,10 +60,11 @@ describe("IT-API-07 the API keeps to the agreed public responsibilities", () => 
   test("a full use of the API only reaches the agreed native methods", async () => {
     const { native, touched } = recordingNative();
     const client = createWhatsAppClient(() => native);
-    const subscription = client.addListener("messageReceived", () => {});
+    const subscription = client.addListener("inboxChanged", () => {});
     await client.initialize();
     await client.connect();
-    await client.confirmMessageStored(deliveryId(1));
+    await client.readInbox(1);
+    await client.deleteInboxEntries([1]);
     await client.downloadImage({ messageId: messageId(1), downloadReference: "wa-image:v1:YWJj" });
     await client.deleteDownloadedImage(messageId(1));
     await client.disconnect();
@@ -73,14 +73,14 @@ describe("IT-API-07 the API keeps to the agreed public responsibilities", () => 
     expect([...touched].filter((name) => !ALLOWED_NATIVE_CALLS.includes(name))).toEqual([]);
   });
 
-  test("confirming local persistence is not an upload to core and does not delete an image", async () => {
+  test("deleting inbox entries is not an upload to core and does not delete an image", async () => {
     const calls: string[] = [];
     const log = (name: string) => async () => { calls.push(name); return { success: true }; };
-    const { native } = recordingNative({ confirmMessageStored: log("confirmMessageStored"), deleteDownloadedImage: log("deleteDownloadedImage"), downloadImage: log("downloadImage") });
+    const { native } = recordingNative({ deleteInboxEntries: log("deleteInboxEntries"), deleteDownloadedImage: log("deleteDownloadedImage"), downloadImage: log("downloadImage") });
     const client = createWhatsAppClient(() => native);
     await client.initialize();
-    expect(await client.confirmMessageStored(deliveryId(2))).toEqual({ success: true, data: undefined });
-    expect(calls).toEqual(["confirmMessageStored"]);
+    expect(await client.deleteInboxEntries([2])).toEqual({ success: true, data: undefined });
+    expect(calls).toEqual(["deleteInboxEntries"]);
   });
 
   test("the public types name no send, list or upload operation", () => {
@@ -139,7 +139,7 @@ describe("IT-SEG-01 diagnostics carry no secret, query or message content", () =
     handlers.get("error")?.({ code: "CONNECTION_FAILED", message: CANARY });
     handlers.get("error")?.({ code: CANARY, message: CANARY });
     handlers.get("connectionChanged")?.({ state: CANARY });
-    handlers.get("messageReceived")?.({ deliveryId: CANARY, message: { text: CANARY } });
+    handlers.get("inboxChanged")?.({ message: { text: CANARY } });
     expect(seen.length).toBeGreaterThan(0);
     expect(JSON.stringify(seen)).not.toContain(CANARY);
     expect(seen).toContainEqual({ code: "INVALID_NATIVE_RESPONSE", message: "Invalid WhatsApp native response" });
@@ -151,10 +151,10 @@ describe("IT-SEG-01 diagnostics carry no secret, query or message content", () =
     const survivors: unknown[] = [];
     client.addListener("error", () => { throw new Error(CANARY); });
     client.addListener("error", (payload) => survivors.push(payload));
-    client.addListener("messageReceived", () => { throw new Error(CANARY); });
+    client.addListener("inboxChanged", () => { throw new Error(CANARY); });
     await client.initialize();
     handlers.get("error")?.({ code: "CONNECTION_FAILED", message: "x" });
-    handlers.get("messageReceived")?.({ deliveryId: deliveryId(3), message: { id: messageId(3), accountId: "1@lid", whatsappMessageId: "w", chatId: "2@lid", direction: "incoming", timestamp: 1, text: CANARY } });
+    handlers.get("inboxChanged")?.({});
     expect(survivors).toHaveLength(1);
     for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled();
   });
@@ -261,15 +261,15 @@ describe("IT-SEG-02 credentials and reception stay on the phone", () => {
   });
 });
 
-describe("controlled journey with a durable, idempotent consumer", () => {
-  /** The phone: what survives an app restart (session, pending entries) lives here, outside any client. */
+describe("controlled journey with a durable, idempotent drain", () => {
+  type Message = Record<string, unknown>;
+  /** The phone: what survives an app restart (session, inbox) lives here, outside any client. */
   class Phone {
     session: string | null = null;
-    pending = new Map<string, { deliveryId: string; message: Record<string, unknown> }>();
-    awaitingIdentity = new Map<string, { deliveryId: string; message: Record<string, unknown> }>();
-    failNextConfirm = false;
+    sequence = 0;
+    inbox = new Map<number, string>();
+    failNextDelete = false;
     handlers: Handlers = new Map();
-    consumer: string | null = null;
     downloaded = new Set<string>();
     qrCount = 0;
 
@@ -277,8 +277,6 @@ describe("controlled journey with a durable, idempotent consumer", () => {
       return {
         addListener: (event: string, callback: (value: unknown) => void) => { this.handlers.set(event, callback); return { remove() {} }; },
         initialize: async () => ({ success: true, data: { state: "disconnected" } }),
-        setMessageConsumer: async (token: string) => { this.consumer = token; this.replay(); return { success: true }; },
-        removeMessageConsumer: async () => ({ success: true }),
         connect: async () => {
           if (this.session) { this.emit("connectionChanged", { state: "connected" }); return { success: true }; }
           this.emit("connectionChanged", { state: "awaitingQr" });
@@ -286,11 +284,17 @@ describe("controlled journey with a durable, idempotent consumer", () => {
           return { success: true };
         },
         disconnect: async () => { this.emit("connectionChanged", { state: "disconnected" }); return { success: true }; },
-        logout: async () => { this.session = null; this.emit("connectionChanged", { state: "disconnected" }); return { success: true }; }, // pending entries stay
-        confirmMessageStored: async (id: string) => {
-          if (this.failNextConfirm) { this.failNextConfirm = false; return { success: false, error: { code: "NATIVE_CALL_FAILED" } }; }
-          this.pending.delete(id); // idempotent: an unknown delivery is already confirmed
+        logout: async () => { this.session = null; this.emit("connectionChanged", { state: "disconnected" }); return { success: true }; }, // the inbox stays
+        readInbox: async (limit: number) => ({ success: true, data: { entries: [...this.inbox].sort(([a], [b]) => a - b).slice(0, limit).map(([sequence, payload]) => ({ sequence, payload })) } }),
+        deleteInboxEntries: async (sequences: number[]) => {
+          if (this.failNextDelete) { this.failNextDelete = false; return { success: false, error: { code: "NATIVE_CALL_FAILED" } }; }
+          for (const sequence of sequences) this.inbox.delete(sequence); // idempotent: an absent sequence succeeds
           return { success: true };
+        },
+        completeMessages: async (request: string) => {
+          const { items } = JSON.parse(request) as { items: { draft: string; chatId: string }[] };
+          const messages = items.map(({ draft, chatId }) => { const n = Number(draft.split(":").pop()); return Number.isNaN(n) ? null : { ...this.message(n, "111@lid"), chatId, text: `late ${n}` }; });
+          return { success: true, data: JSON.stringify({ contractVersion: 2, messages }) };
         },
         downloadImage: async (reference: ImageReference) => { this.downloaded.add(reference.messageId); return { success: true, data: { uri: `file:///private/wa/${this.downloaded.size}.jpg`, mimeType: "image/jpeg", size: 100 } }; },
         deleteDownloadedImage: async (id: string) => { this.downloaded.delete(id); return { success: true }; },
@@ -298,53 +302,55 @@ describe("controlled journey with a durable, idempotent consumer", () => {
     }
     emit(event: string, payload: unknown) { this.handlers.get(event)?.(payload); }
     pair(accountId: string) { this.session = accountId; this.emit("connectionChanged", { state: "connected" }); }
-    receive(n: number, accountId: string, extra: Record<string, unknown> = {}) {
-      const entry = { deliveryId: deliveryId(n), message: { id: messageId(n), accountId, whatsappMessageId: `W${n}`, chatId: "555@lid", direction: "incoming", timestamp: 1_700_000_000 + n, text: `hello ${n}`, ...extra } };
-      this.pending.set(entry.deliveryId, entry);
-      this.push(entry);
+    message(n: number, accountId: string): Message {
+      return { id: messageId(n), accountId, whatsappMessageId: `W${n}`, chatId: "555@lid", direction: "incoming", timestamp: 1_700_000_000 + n, text: `hello ${n}` };
     }
-    /** A message from a chat known only by phone number: held back until its LID mapping arrives. */
+    private add(payload: unknown) {
+      this.inbox.set(++this.sequence, JSON.stringify({ contractVersion: 2, ...(payload as object) }));
+      this.emit("inboxChanged", {});
+    }
+    receive(n: number, accountId: string) { this.add({ kind: "message", message: this.message(n, accountId) }); }
+    /** A message from a chat known only by phone number: it waits as an unresolved entry. */
     receiveUnresolved(n: number, accountId: string) {
-      this.awaitingIdentity.set(deliveryId(n), { deliveryId: deliveryId(n), message: { id: messageId(n), accountId, whatsappMessageId: `W${n}`, chatId: "555@lid", direction: "incoming", timestamp: 1_700_000_000 + n, text: `late ${n}` } });
+      this.add({ kind: "unresolvedMessage", message: { accountId, phoneId: "51999@s.whatsapp.net", whatsappMessageId: `W${n}`, draft: `wa-draft:v1:${n}` } });
     }
-    resolveIdentity(n: number) {
-      const entry = this.awaitingIdentity.get(deliveryId(n));
-      if (!entry) return;
-      this.awaitingIdentity.delete(deliveryId(n));
-      this.pending.set(entry.deliveryId, entry);
-      this.push(entry);
-    }
-    private push(entry: { deliveryId: string; message: Record<string, unknown> }) {
-      if (this.consumer) this.emit("messageReceived", { ...entry, consumer: this.consumer });
-    }
-    private replay() { for (const entry of this.pending.values()) this.push(entry); }
   }
 
   /** The app's own durable store: persisting twice the same message id has one effect. */
-  class Consumer {
+  class Drainer {
     stored = new Map<string, string>();
+    pendingDrafts: { draft: string }[] = [];
     effects = 0;
-    attempts = 0;
+    batches = 0;
     constructor(readonly client: WhatsAppClient) {
-      client.addListener("messageReceived", ({ deliveryId: id, message }) => { this.attempts++; void this.persistThenConfirm(id, message.id, message.text ?? ""); });
+      client.addListener("inboxChanged", () => { void this.drain(); });
     }
-    private async persistThenConfirm(id: string, message: string, text: string) {
-      if (!this.stored.has(message)) { this.stored.set(message, text); this.effects++; }
-      await this.client.confirmMessageStored(id);
+    async drain() {
+      const read = await this.client.readInbox(100);
+      if (!read.success || read.data.length === 0) return;
+      this.batches++;
+      for (const entry of read.data) {
+        if (entry.kind === "message" && !this.stored.has(entry.message.id)) { this.stored.set(entry.message.id, entry.message.text ?? ""); this.effects++; }
+        if (entry.kind === "unresolvedMessage") {
+          const answer = await this.client.completeMessages([{ draft: entry.message.draft, chatId: "555@lid" }]);
+          const completed = answer.success ? answer.data[0] : null;
+          if (completed && !this.stored.has(completed.id)) { this.stored.set(completed.id, completed.text ?? ""); this.effects++; }
+        }
+      }
+      await this.client.deleteInboxEntries(read.data.map((entry) => entry.sequence));
     }
   }
   const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-  test("link, receive live, lose a confirmation, restart, receive late identity, download, log out, link a new account", async () => {
+  test("link, receive live, lose a delete, restart, resolve a late identity, download, log out, link a new account", async () => {
     const phone = new Phone();
     let client = createWhatsAppClient(() => phone.native() as never);
     const states: string[] = [];
     client.addListener("connectionChanged", ({ state }) => states.push(state));
     const qrs: string[] = [];
     client.addListener("qr", ({ value }) => qrs.push(value));
-    let consumer = new Consumer(client);
+    let drainer = new Drainer(client);
 
-    // Linking: no session, so connect() offers a QR and pairing connects.
     expect(await client.initialize()).toMatchObject({ success: true });
     expect(await client.connect()).toMatchObject({ success: true });
     await settle();
@@ -352,94 +358,88 @@ describe("controlled journey with a durable, idempotent consumer", () => {
     expect(qrs).toEqual(["qr-1"]);
     phone.pair("111@lid");
 
-    // Live message: persisted once, confirmed, no longer pending.
+    // Live message: persisted once and deleted from the inbox.
     phone.receive(1, "111@lid");
     await settle();
-    expect(consumer.effects).toBe(1);
-    expect(phone.pending.size).toBe(0);
+    expect(drainer.effects).toBe(1);
+    expect(phone.inbox.size).toBe(0);
 
-    // Lost confirmation: the entry stays pending and returns after a restart without a second effect.
-    phone.failNextConfirm = true;
+    // Lost delete: the entry stays in the inbox and a drain after a restart finds it without a second effect.
+    phone.failNextDelete = true;
     phone.receive(2, "111@lid");
     await settle();
-    expect(consumer.effects).toBe(2);
-    expect([...phone.pending.keys()]).toEqual([deliveryId(2)]);
-    const before = consumer.attempts;
+    expect(drainer.effects).toBe(2);
+    expect(phone.inbox.size).toBe(1);
     client = createWhatsAppClient(() => phone.native() as never); // restart: a new client over the same phone
-    consumer = Object.assign(new Consumer(client), { stored: consumer.stored, effects: consumer.effects });
+    drainer = Object.assign(new Drainer(client), { stored: drainer.stored, effects: drainer.effects });
     client.addListener("connectionChanged", ({ state }) => states.push(state));
     client.addListener("qr", ({ value }) => qrs.push(value));
     await client.initialize();
-    await settle();
-    expect(consumer.attempts + before).toBeGreaterThan(before);
-    expect(consumer.effects).toBe(2);
-    expect(phone.pending.size).toBe(0);
+    await drainer.drain();
+    expect(drainer.effects).toBe(2);
+    expect(phone.inbox.size).toBe(0);
 
-    // A message whose PN/LID mapping is late is not delivered until it resolves, and then only once.
+    // A message whose LID was late is completed by Go's pure function and stored once.
     phone.receiveUnresolved(3, "111@lid");
     await settle();
-    expect(consumer.stored.has(messageId(3))).toBe(false);
-    phone.resolveIdentity(3);
-    await settle();
-    expect(consumer.stored.get(messageId(3))).toBe("late 3");
-    expect(consumer.effects).toBe(3);
+    expect(drainer.stored.get(messageId(3))).toBe("late 3");
+    expect(drainer.effects).toBe(3);
 
-    // Image: downloaded to a private file URI, deleted on request; confirmation did neither.
+    // Image: downloaded to a private file URI, deleted on request; the inbox did neither.
     const reference = { messageId: messageId(1), downloadReference: "wa-image:v1:YWJj" };
-    const downloaded = await client.downloadImage(reference);
-    expect(downloaded).toMatchObject({ success: true, data: { uri: expect.stringMatching(/^file:\/\//) } });
+    expect(await client.downloadImage(reference)).toMatchObject({ success: true, data: { uri: expect.stringMatching(/^file:\/\//) } });
     expect(phone.downloaded.has(messageId(1))).toBe(true);
     expect(await client.deleteDownloadedImage(messageId(1))).toMatchObject({ success: true });
     expect(phone.downloaded.size).toBe(0);
 
-    // Logout keeps what is still pending confirmable and a new account links through a new QR.
-    phone.failNextConfirm = true;
+    // Logout keeps the inbox readable and a new account links through a new QR.
+    phone.failNextDelete = true;
     phone.receive(4, "111@lid");
     await settle();
     expect(await client.logout()).toMatchObject({ success: true });
     expect(phone.session).toBeNull();
-    expect(await client.confirmMessageStored(deliveryId(4))).toMatchObject({ success: true });
-    expect(phone.pending.size).toBe(0);
+    expect(await client.deleteInboxEntries([...phone.inbox.keys()])).toMatchObject({ success: true });
+    expect(phone.inbox.size).toBe(0);
     expect(await client.connect()).toMatchObject({ success: true });
     await settle();
     expect(qrs).toEqual(["qr-1", "qr-2"]);
     phone.pair("222@lid");
     phone.receive(5, "222@lid");
     await settle();
-    expect(consumer.stored.get(messageId(5))).toBe("hello 5");
-    expect(consumer.effects).toBe(5);
-    expect([...consumer.stored.keys()].sort()).toEqual([1, 2, 3, 4, 5].map(messageId).sort());
+    expect(drainer.stored.get(messageId(5))).toBe("hello 5");
+    expect(drainer.effects).toBe(5);
+    expect([...drainer.stored.keys()].sort()).toEqual([1, 2, 3, 4, 5].map(messageId).sort());
   });
 
-  test("a delivery repeated by native has no second logical effect", async () => {
+  test("an entry read twice has no second logical effect", async () => {
     const phone = new Phone();
     const client = createWhatsAppClient(() => phone.native() as never);
-    const consumer = new Consumer(client);
+    const drainer = new Drainer(client);
     await client.initialize();
     phone.pair("111@lid");
+    phone.failNextDelete = true;
     phone.receive(7, "111@lid");
-    const repeated = { deliveryId: deliveryId(7), message: { id: messageId(7), accountId: "111@lid", whatsappMessageId: "W7", chatId: "555@lid", direction: "incoming", timestamp: 1_700_000_007, text: "hello 7" }, consumer: phone.consumer };
-    phone.emit("messageReceived", repeated);
-    phone.emit("messageReceived", repeated);
     await settle();
-    expect(consumer.attempts).toBe(3);
-    expect(consumer.effects).toBe(1);
+    await drainer.drain();
+    expect(drainer.effects).toBe(1);
+    expect(phone.inbox.size).toBe(0);
   });
 
   test("events keep the documented shape through the journey", () => {
-    const shape: (keyof WhatsAppEvents)[] = ["qr", "connectionChanged", "messageReceived", "error"];
+    const shape: (keyof WhatsAppEvents)[] = ["qr", "connectionChanged", "inboxChanged", "error"];
     expect(shape).toHaveLength(4);
   });
 });
 
-// IT-MSG-07 (decision 2026-10-10), read only: the Kotlin and Swift stores validate the delivered message with an
-// optional `timestamp` (absent = unknown date) and never accept 0 as a date. Neither was compiled or run here.
+// IT-MSG-07 (decision 2026-10-10): a message may have no `timestamp`, and 0 is never a date. The Kotlin store no longer
+// validates messages at all: the inbox payload is opaque to native, and `client.ts` (Zod) is the one place that checks it.
+// Neither native store was compiled or run here.
 describe("IT-MSG-07 the native stores accept a message with no timestamp", () => {
-  test("Kotlin lists the key only when present and requires a positive integer when it is", () => {
+  test("Kotlin does not parse inbox payloads, so a message with no timestamp is stored as any other", () => {
     const kotlin = read("android/src/main/java/expo/modules/whatsapp/NativeStateStore.kt");
-    expect(kotlin).toContain('mutableListOf("id", "accountId", "whatsappMessageId", "chatId", "direction")');
-    expect(kotlin).toContain('if (message.has("timestamp")) fields.add("timestamp")');
-    expect(kotlin).toContain('Regex("[1-9][0-9]*").matches(timestamp.toString())');
+    expect(kotlin).not.toContain("validateMessage");
+    expect(kotlin).not.toContain("validatePendingEntry");
+    expect(kotlin).toContain("// The payloads are opaque: native checks only their shape, never their content.");
   });
   test("Swift lists the key only when present and requires a positive integer when it is", () => {
     const swift = read("ios/Storage/NativeStateStore.swift");
