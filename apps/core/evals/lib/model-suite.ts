@@ -8,7 +8,7 @@ import { runsOf } from "@core/evals/lib/runs";
 import { labelledRuns, redacted, summaryOf } from "@core/evals/lib/suite-output";
 import type { EvalCase, EvalPass } from "@core/evals/cases/schema";
 import type { CaseRecord } from "@core/evals/lib/case-record";
-import { createClaude } from "@core/evals/lib/claude";
+import { createJudgeModel } from "@core/evals/lib/judge";
 import { modelSuitesBlocker, readEvalEnv } from "@core/evals/lib/eval-env";
 import { evalCompanyId, privateCompanyId, seedEvalCatalog } from "@core/evals/lib/eval-catalog";
 import { installModelMeter } from "@core/evals/lib/model-meter";
@@ -17,7 +17,7 @@ import { runLegacyMessageCase, type RunCaseContext } from "@core/evals/lib/run-c
 
 type RunCase<Case extends EvalCase> = (context: RunCaseContext, testCase: Case, repeat: number) => Promise<CaseRecord | readonly CaseRecord[]>;
 
-/** Shows each case's verdict in the vitest-evals report: the share of exact-match fields that passed, and Claude's reason when it judged. */
+/** Shows each case's verdict in the vitest-evals report: the share of exact-match fields that passed, and the judge's reason when it judged. */
 const CaseJudge = createJudge("CaseJudge", ({ output }) => {
   const record = output as unknown as CaseRecord;
   // A private run's judge reason is empty here (redacted): it stays in the records under `<dir>/runs/`.
@@ -25,7 +25,7 @@ const CaseJudge = createJudge("CaseJudge", ({ output }) => {
   const failed = fields.filter(([, value]) => value === false).map(([name]) => name);
   const exact = record.error ? `Error: ${record.error}` : failed.length ? `Wrong: ${failed.join(", ")}` : "All fields match";
   return { score: record.passed ? 1 : fields.length ? (fields.length - failed.length) / fields.length : 0,
-    metadata: { rationale: record.judge?.reason ? `${exact}. Claude judge: ${record.judge.pass ? "pass" : "fail"} (${record.judge.score}) ${record.judge.reason}` : exact } };
+    metadata: { rationale: record.judge?.reason ? `${exact}. Judge: ${record.judge.pass ? "pass" : "fail"} (${record.judge.score}) ${record.judge.reason}` : exact } };
 });
 
 /**
@@ -77,7 +77,7 @@ export function defineModelSuite<Pass extends EvalPass>(name: string, pass: Pass
       const path = createProductionPath(process.env, env.EVAL_READER);
       if (privateData) await seedEvalCatalog(privateData.catalog, privateCompanyId, null);
       else await seedEvalCatalog(committedCatalog, evalCompanyId, options.indexPhotos ? path.embedder : null);
-      context = { runId: inject("evalRunId"), path, scope: privateData ? "private" : "eval", claude: createClaude({ apiKey: env.CLAUDE_API_KEY!, model: env.EVAL_CLAUDE_MODEL }) };
+      context = { runId: inject("evalRunId"), path, scope: privateData ? "private" : "eval", judge: createJudgeModel({ apiKey: env.OPENAI_API_KEY!, model: env.EVAL_JUDGE_MODEL }) };
     }, 600_000);
 
     it.for(runs)("$label", async (caseRun, { run }) => {

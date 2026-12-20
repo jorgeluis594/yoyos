@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { DecisionKind, EvalPass, MessageExpectation } from "@core/evals/cases/schema";
-import type { JudgeVerdict } from "@core/evals/lib/claude";
+import type { JudgeVerdict } from "@core/evals/lib/judge";
 import type { ModelCall } from "@core/evals/lib/model-meter";
 import type { FieldScores } from "@core/evals/lib/scorers";
 import { privateDirOf } from "@core/evals/cases/private";

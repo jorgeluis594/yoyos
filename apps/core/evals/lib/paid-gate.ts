@@ -7,11 +7,11 @@ import { isMessageStep, needsJudge, type EvalCase } from "@core/evals/cases/sche
 
 /** Reference cost of one text message through the three stages (technical design 6.9, before caching). */
 export const referenceCostPerMessageUsd = 0.0012;
-/** Reference cost of one Claude judge call (about 2k tokens in and 300 out at the Sonnet price in lib/model-meter.ts). */
+/** Reference cost of one judge call (about 2k tokens in and 300 out at the default judge price in lib/model-meter.ts). */
 export const judgeReferenceCostUsd = 0.009;
 /** Extra cost of a photo message: the cascade (QR, then visual identification with its chooser) beside the stages (technical design 6.9). */
 export const photoReferenceCostUsd = 0.001;
-/** Ceiling of the one error-classifier call at the end of a run: 150 failures (global-setup `maxClassifiedFailures`), about 15k tokens in and 2k out at the Sonnet price. */
+/** Ceiling of the one error-classifier call at the end of a run: 150 failures (global-setup `maxClassifiedFailures`), about 15k tokens in and 2k out at the default judge price. */
 export const classifierReferenceCostUsd = 0.1;
 
 export type RunEstimate = Readonly<{ messages: number; photos: number; judged: number; runs: number; systemUsd: number; judgeUsd: number; classifierUsd: number; totalUsd: number }>;

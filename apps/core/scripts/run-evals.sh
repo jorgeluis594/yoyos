@@ -23,7 +23,7 @@ has_key() {
   fi
 }
 
-if [ "${EVAL_MODELS:-}" != fake ] && has_key OPENAI_API_KEY && has_key CLAUDE_API_KEY; then
+if [ "${EVAL_MODELS:-}" != fake ] && has_key OPENAI_API_KEY; then
   core_test_port=${CORE_TEST_PORT:-55433}
   admin_database_url=postgresql://core:core@127.0.0.1:${core_test_port}/core_test
   log=$(mktemp)

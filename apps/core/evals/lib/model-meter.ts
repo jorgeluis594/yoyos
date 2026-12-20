@@ -1,12 +1,13 @@
 /**
  * Counts every model call of an eval run by wrapping `fetch`, so the production clients (OpenAI, created inside the compositions)
- * and the Claude client are measured without changing their code. Installed before any client is created.
+ * and the judge client are measured without changing their code. Installed before any client is created.
  */
 
+import { defaultJudgeModel } from "@core/evals/lib/eval-env";
 import { priceOf } from "@core/src/shared/infrastructure/model-prices";
 
-export type ModelProvider = "openai" | "anthropic";
-/** What a call was for: the system under test, or one of Claude's eval roles. */
+export type ModelProvider = "openai";
+/** What a call was for: the system under test, or one of the judge model's eval roles. */
 export type CallRole = "system" | "judge" | "classifier" | "generator";
 
 export type ModelCall = Readonly<{
@@ -24,19 +25,19 @@ export type ModelCall = Readonly<{
 }>;
 
 /**
- * USD per million tokens of Claude, the eval's judge, classifier and paraphrase generator, checked on 2026-10-23 from Anthropic's model table.
+ * USD per million tokens of the eval's judge, classifier and paraphrase generator, which the shared table does not price. UNVERIFIED: check
+ * developers.openai.com/api/docs/pricing before trusting the cost of a paid run.
  * The models of the system under test (gpt-6-luna, text-embedding-3-small) are priced in `src/shared/infrastructure/model-prices.ts`, the one
  * table production reads too. Embeddings by the local SigLIP model cost nothing. A model missing from both is reported with an unknown cost,
  * never as free.
  */
-export const claudePrices: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = {
-  "claude-sonnet-5-5": { input: 2, output: 10 },
-  "claude-opus-5-5": { input: 4, output: 20 },
+export const judgePrices: Readonly<Record<string, Readonly<{ input: number; output: number }>>> = {
+  [defaultJudgeModel]: { input: 1.25, output: 10 },
 };
 
 /** Estimated cost of a call in USD, or null when the model has no configured price. */
 export function costOf(call: Pick<ModelCall, "model" | "inputTokens" | "outputTokens">): number | null {
-  const price = priceOf(call.model) ?? (Object.hasOwn(claudePrices, call.model) ? claudePrices[call.model]! : null);
+  const price = priceOf(call.model) ?? (Object.hasOwn(judgePrices, call.model) ? judgePrices[call.model]! : null);
   return price ? (call.inputTokens * price.input + call.outputTokens * price.output) / 1_000_000 : null;
 }
 
@@ -57,7 +58,7 @@ export async function metered<T>(role: CallRole, work: () => Promise<T>): Promis
 export const recordedCalls = (): readonly ModelCall[] => allCalls;
 
 const providerOf = (url: string): ModelProvider | null =>
-  url.startsWith("https://api.openai.com/") ? "openai" : url.startsWith("https://api.anthropic.com/") ? "anthropic" : null;
+  url.startsWith("https://api.openai.com/") ? "openai" : null;
 
 function requestModel(body: unknown): string {
   if (typeof body !== "string") return "unknown";

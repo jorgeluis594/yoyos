@@ -13,8 +13,8 @@ const record: CaseRecord = messageRecord({
 });
 
 test("rebuilds a saved report under the new scoring", () => {
-  const meta = { runId: "run", startedAt: "2026-10-24T00:00:00.000Z", finishedAt: "2026-10-24T00:10:00.000Z", settings: { claudeModel: "claude-sonnet-5-5" } };
-  const classifier = { provider: "anthropic" as const, role: "classifier" as const, endpoint: "/v1/messages", model: "claude-sonnet-5-5", inputTokens: 2000, outputTokens: 300, durationMs: 1, status: 200 };
+  const meta = { runId: "run", startedAt: "2026-10-24T00:00:00.000Z", finishedAt: "2026-10-24T00:10:00.000Z", settings: { judgeModel: "gpt-6" } };
+  const classifier = { provider: "openai" as const, role: "classifier" as const, endpoint: "/v1/responses", model: "gpt-6", inputTokens: 2000, outputTokens: 300, durationMs: 1, status: 200 };
   const groups = [{ cause: "lost notice", explanation: "x", caseIds: [record.caseId] }];
   const old = buildReport([record], meta, [classifier], groups);
 
@@ -63,7 +63,7 @@ test("a split's part of a run keeps its records and their error groups, without 
   const meta = { runId: "run", startedAt: "", finishedAt: "", settings: {} };
   const other = ["int-greeting", "int-thanks", "int-ready", "hold-v1-a", "hold-plin"].find((id) => splitOf(id) !== splitOf(record.baseId))!;
   const second: CaseRecord = { ...record, caseId: other, baseId: other };
-  const classifier = { provider: "anthropic" as const, role: "classifier" as const, endpoint: "/v1/messages", model: "claude-sonnet-5-5", inputTokens: 2000, outputTokens: 300, durationMs: 1, status: 200 };
+  const classifier = { provider: "openai" as const, role: "classifier" as const, endpoint: "/v1/responses", model: "gpt-6", inputTokens: 2000, outputTokens: 300, durationMs: 1, status: 200 };
   const groups = [{ cause: "low action", explanation: "x", caseIds: [record.caseId, other] }, { cause: "other", explanation: "y", caseIds: [other] }];
 
   const part = rebuildResult(splitResult({ report: buildReport([record, second], meta, [classifier], groups), records: [record, second], extraCalls: [classifier] }, splitOf(record.baseId)));

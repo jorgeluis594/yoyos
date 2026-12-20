@@ -31,9 +31,8 @@ and only `smoke.eval.ts` runs. It refuses to run when `CI` is set, and it is not
 
 | Variable | Use |
 | --- | --- |
-| `OPENAI_API_KEY` | The system under test: the message reading and the vision chooser. Plus the `AI_*`, `PRODUCT_MATCH*`, `TEXT_MATCH_*` and `*_MIN_CONFIDENCE` settings the app reads. |
-| `CLAUDE_API_KEY` | Claude as judge and error classifier (and paraphrase generator, offline). Passed explicitly to the client; never logged. |
-| `EVAL_CLAUDE_MODEL` | Claude model, default `claude-sonnet-5-5`. |
+| `OPENAI_API_KEY` | The system under test (the message reading and the vision chooser) and the judge model (judge, error classifier and, offline, paraphrase generator). Passed explicitly to the client; never logged. Plus the `AI_*`, `PRODUCT_MATCH*`, `TEXT_MATCH_*` and `*_MIN_CONFIDENCE` settings the app reads. |
+| `EVAL_JUDGE_MODEL` | OpenAI model of the judge, classifier and paraphrase generator, default `gpt-6`: stronger than the reader stages' `gpt-6-luna`, so the judge does not grade the model it judges. Its price is in `lib/model-meter.ts` and must be verified. |
 | `EVAL_MAX_CASES` | Hard cap of cases per run, taken round-robin over the passes; unset runs all. |
 | `EVAL_CASES` | Comma-separated case ids; a base id also selects its paraphrases. |
 | `EVAL_REPEATS` | Times the whole selected set runs (1–5, default 3). Every run is scored; the report gives mean, min and max per metric, and flips are read from the runs. |
@@ -52,8 +51,8 @@ The local image embedder needs its model files: `pnpm --dir apps/core models:fet
 
 ## Cost
 
-Every model eval calls OpenAI and, for judged cases and the failure grouping, Anthropic; both are billed to the keys' accounts.
-The run summary prints the number of model calls by the system and to Claude, tokens and an estimated cost per model. Prices
+Every model eval calls OpenAI and, for judged cases and the failure grouping, the judge model; all of it is billed to the one `OPENAI_API_KEY` account.
+The run summary prints the number of model calls by the system and to the judge model, tokens and an estimated cost per model. Prices
 are constants in `lib/model-meter.ts` with the date they were checked; a model without a price is reported as unknown, never
 as free. Run evals on purpose, never in a loop.
 
@@ -99,7 +98,7 @@ State only what must happen: an omitted `order` means the open order stays as it
 that field unscored (conversation steps always state the notice; `null` means silent). Mark a case `ambiguous` with the reason when a reasonable reader could accept another answer.
 
 `cases/paraphrases.ts` holds Peruvian-chat rewrites of the message cases, generated once by
-`pnpm exec tsx evals/scripts/generate-paraphrases.ts` with Claude, reviewed by hand and committed. Evals never regenerate them,
+`pnpm exec tsx evals/scripts/generate-paraphrases.ts` with the judge model, reviewed by hand and committed. Evals never regenerate them,
 so runs stay comparable. Conversations are not paraphrased. Prompt injection cases are not paraphrased.
 
 ## Dev and test splits
@@ -165,7 +164,7 @@ and an event that then cannot act: the message is own, the event and every later
 
 Notice kind, outcomes (as a multiset), product, variant, quantity and mentioned price are exact matches; every message also checks
 that unit prices are the catalog prices. A case passes when it matches one acceptable expectation. A doubt is always a notice, so no
-outcome stands in for `no_intent` when the reader is unsure. Claude judges only message cases with several acceptable expectations or marked `ambiguous`, with a `{pass, score,
+outcome stands in for `no_intent` when the reader is unsure. The judge model judges only message cases with several acceptable expectations or marked `ambiguous`, with a `{pass, score,
 reason}` verdict; for an `ambiguous` case the judge's pass also counts. Price integrity can never be overruled by the judge.
 Besides pass or fail, each message is counted for the acceptance gate of the product draft:
 
@@ -216,11 +215,11 @@ certainties with their gate, the counts above, latency, retries, model calls wit
 - prompt injection outcomes, judge rescues and disagreements;
 - p50/p95 latency of the scored model step only (no chat creation or retried attempts; retries are counted apart), model calls,
   tokens and estimated cost per model and role;
-- Claude's grouping of the failed cases by cause, from the records: hypotheses, not verified causes.
+- The judge model's grouping of the failed cases by cause, from the records: hypotheses, not verified causes.
 
 `pnpm --dir apps/core eval:report eval-results/<run>.json [...]` rebuilds a saved run's report from its records with no model call: it makes
 the **same full recomputation as `eval:rescore`** (`rebuildSavedRun` in `lib/rescore.ts`; the facts of every message under the current rules, then the report, the visual calibration
-regraded and the current `known-limitation` tags applied), so both commands give the same numbers on the same file. Claude's error groups and cost are kept. The first rebuild keeps the
+regraded and the current `known-limitation` tags applied), so both commands give the same numbers on the same file. The error groups and cost are kept. The first rebuild keeps the
 original file as `<run>.orig.json` and **rewrites the file in place**, so never run it on a private run: run it on a copy, or use `eval:rescore`.
 
 ### Rescoring a saved run

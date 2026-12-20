@@ -1,33 +1,35 @@
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import OpenAI from "openai";
 import { z } from "zod";
 import { metered, type CallRole } from "@core/evals/lib/model-meter";
 
 /**
- * Claude's three eval roles: paraphrase generator (offline), judge of ambiguous cases, and classifier of a run's failures.
- * The key comes from CLAUDE_API_KEY (not ANTHROPIC_API_KEY) and is passed explicitly. Every answer is structured output.
- * Server-side refusal fallback is on («default» routing), so a declined verdict is answered by another model instead of failing the run.
+ * The three eval roles of the judge model: paraphrase generator (offline), judge of ambiguous cases, and classifier of a run's failures.
+ * The key comes from OPENAI_API_KEY and is passed explicitly. Every answer is structured output (strict `json_schema`, `store: false`)
+ * parsed with the role's Zod schema.
  */
 
-export type ClaudeConfig = Readonly<{ apiKey: string; model: string }>;
+export type JudgeConfig = Readonly<{ apiKey: string; model: string }>;
 
-export function createClaude(config: ClaudeConfig) {
-  const client = new Anthropic({ apiKey: config.apiKey, maxRetries: 2 });
+export function createJudgeModel(config: JudgeConfig) {
+  const client = new OpenAI({ apiKey: config.apiKey, maxRetries: 2 });
 
   async function ask<Schema extends z.ZodType>(role: CallRole, system: string, prompt: string, schema: Schema, effort: "low" | "medium" | "high"): Promise<z.output<Schema>> {
     const { value } = await metered(role, async () => {
-      const response = await client.beta.messages.parse({
+      const response = await client.responses.create({
         model: config.model,
-        max_tokens: 16_000,
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-        output_config: { effort, format: betaZodOutputFormat(schema) },
-        system,
-        messages: [{ role: "user", content: prompt }],
+        instructions: system,
+        input: prompt,
+        store: false,
+        reasoning: { effort },
+        max_output_tokens: 16_000,
+        text: { format: { type: "json_schema", name: `${role}_output`, strict: true, schema: z.toJSONSchema(schema) as Record<string, unknown> } },
       });
-      if (response.stop_reason === "refusal") throw new Error(`Claude declined the ${role} request (${response.stop_details?.category ?? "no category"})`);
-      if (!response.parsed_output) throw new Error(`Claude returned no ${role} output (stop reason ${response.stop_reason})`);
-      return response.parsed_output as z.output<Schema>;
+      if (response.status === "incomplete") throw new Error(`The judge model left the ${role} answer incomplete (${response.incomplete_details?.reason ?? "no reason"})`);
+      const parts = response.output.flatMap((item) => (item.type === "message" ? item.content : []));
+      if (parts.some(({ type }) => type === "refusal")) throw new Error(`The judge model declined the ${role} request`);
+      const text = parts.flatMap((part) => (part.type === "output_text" ? [part.text] : [])).join("");
+      if (!text) throw new Error(`The judge model returned no ${role} output (status ${response.status ?? "unknown"})`);
+      return schema.parse(JSON.parse(text)) as z.output<Schema>;
     });
     return value;
   }
@@ -40,7 +42,7 @@ export function createClaude(config: ClaudeConfig) {
   };
 }
 
-export type Claude = ReturnType<typeof createClaude>;
+export type JudgeModel = ReturnType<typeof createJudgeModel>;
 
 export const judgeVerdict = z.object({
   pass: z.boolean(),
