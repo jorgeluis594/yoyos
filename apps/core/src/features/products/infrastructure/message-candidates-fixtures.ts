@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { ok } from "@shared/functional";
-import { prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
+import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 
 /** Test and benchmark support. Realistic store names built from type, connector, feature, color and style. */
@@ -38,4 +38,22 @@ export async function insertProductNames(names: readonly string[], hidden: (inde
     if (!result.success) throw new Error("Unable to insert products");
   }
   return ids;
+}
+
+/** Occupies every connection of the pool with an open transaction until `release` is called; resolves once all are held. */
+export async function holdEveryConnection(company: string, connections = 10) {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let acquired!: () => void;
+  const allHeld = new Promise<void>((resolve) => { acquired = resolve; });
+  let count = 0;
+  const done = Promise.all(Array.from({ length: connections }, () => withTenantIsolation(company, () => withinTransaction(async () => {
+    await prisma.$queryRaw`SELECT 1`;
+    count += 1;
+    if (count === connections) acquired();
+    await gate;
+    return { success: true as const, data: null };
+  }, { timeout: 60_000, maxWait: 10_000 }))));
+  await allHeld;
+  return { release, done };
 }

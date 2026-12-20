@@ -4,7 +4,7 @@ import { getCompanyId, joinActiveTransaction, withinReadSnapshot } from "@core/s
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { editProductForAssistant, precheckEditForAssistant, readProductForWrite, type AssistantEditDependencies, type AssistantEditPrecheckDependencies, type AssistantEditRequest, type ReadProductForWriteDependencies } from "@core/src/features/products/application/edit-product-for-assistant";
 import { saveProduct, type SaveProductDependencies } from "@core/src/features/products/application/save-product";
-import { listStoreCategories, productSaveDependencies, publishPhotosAfterCommit } from "@core/src/features/products/product-editing";
+import { listStoreCategories, productSaveDependencies, publishAppearanceAfterCommit, publishPhotosAfterCommit } from "@core/src/features/products/product-editing";
 import { lockProduct, productExists, productRepository } from "@core/src/features/products/infrastructure/repository";
 import { readProductCategories } from "@core/src/features/products/infrastructure/product-category-assignments";
 import { readWritePhotos } from "@core/src/features/products/infrastructure/write-photos";
@@ -30,7 +30,7 @@ const reload: SaveProductDependencies["reload"] = async (id) => {
 /** The edit wiring, exported so integration tests can replace single dependencies. The form's save joins the caller's transaction and opens none. */
 export function productAssistantEditDependencies(productId: ProductId, userId: UserId): AssistantEditDependencies {
   const companyId = getCompanyId();
-  const form: SaveProductDependencies = { ...productSaveDependencies(companyId, productId), transaction: (id, work) => joinActiveTransaction(id, work), reload, publishProductPhotosAdded: publishPhotosAfterCommit };
+  const form: SaveProductDependencies = { ...productSaveDependencies(companyId, productId), transaction: (id, work) => joinActiveTransaction(id, work), reload, publishProductPhotosAdded: publishPhotosAfterCommit, publishProductAppearanceChanged: publishAppearanceAfterCommit };
   return {
     lockProduct, listCategories: listStoreCategories, readProductCategories: categoryNames,
     saveProduct: (input) => saveProduct(input, { companyId: companyId as CompanyId, userId }, form),

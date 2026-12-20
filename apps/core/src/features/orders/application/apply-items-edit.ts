@@ -65,6 +65,8 @@ export type ItemsEditRecords<E extends AppError = AppError> = Readonly<{
   saveItemChanges: (order: OrderAggregate, changes: OrderItemChanges) => Promise<Result<null, E>>;
   /** Gives each verdict to the unverdicted, unsuperseded changes of the items; the first verdict of a change stays. */
   setVerdictsForEdit: (orderId: OrderId, companyId: CompanyId, verdicts: EditVerdicts, at: Date) => Promise<Result<null, E>>;
+  /** The right product of the order's corrected screenshot cases: the single new product of this edit. Optional like the verdict records; runs after the verdicts are set and only when a new line was added. */
+  markCorrectedCases?: (before: OrderAggregate, addedVariantIds: readonly VariantId[]) => Promise<Result<null, E>>;
   /** `Order.sellerActedAt`: the last items edit, undo or confirmed review. */
   saveSellerActedAt: (orderId: OrderId, companyId: CompanyId, at: Date) => Promise<Result<null, E>>;
   clock: () => Date;
@@ -84,6 +86,10 @@ export async function writeItemsEdit<E extends AppError>(before: OrderAggregate,
   if (verdicts.length > 0) {
     const set = await records.setVerdictsForEdit(before.id, before.companyId, verdicts, at);
     if (!set.success) return set;
+  }
+  if (records.markCorrectedCases && planned.changes.added.length > 0) {
+    const marked = await records.markCorrectedCases(before, planned.changes.added.map((item) => item.variantId));
+    if (!marked.success) return marked;
   }
   const acted = await records.saveSellerActedAt(before.id, before.companyId, at);
   return acted;

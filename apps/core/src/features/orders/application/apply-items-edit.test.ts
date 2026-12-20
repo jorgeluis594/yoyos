@@ -77,6 +77,23 @@ test("sets no verdict for an edit that only adds lines", async () => {
   expect(calls).toEqual(["items", "acted"]);
 });
 
+test("marks the corrected cases with the added variants after the verdicts are set and only when a line was added", async () => {
+  const stored = order([item(3, 1), item(4, 1)]);
+  const planned = await planItemsEdit(stored, [line(3, 1), line(9, 1)], planDeps());
+  if (!planned.success) throw new Error("plan failed");
+  const { calls, records } = recordsOf();
+  const mark = vi.fn(async () => { calls.push("cases"); return ok(null); });
+  await writeItemsEdit(stored, planned.data, { ...records, markCorrectedCases: mark });
+  expect(calls).toEqual(["items", "verdicts", "cases", "acted"]);
+  expect(mark).toHaveBeenCalledWith(stored, [variantOf(9)]);
+
+  const removedOnly = await planItemsEdit(stored, [line(3, 1)], planDeps());
+  if (!removedOnly.success) throw new Error("plan failed");
+  mark.mockClear();
+  await writeItemsEdit(stored, removedOnly.data, { ...records, markCorrectedCases: mark });
+  expect(mark).not.toHaveBeenCalled();
+});
+
 test("stops at the first write that fails", async () => {
   const stored = order([item(3, 2), item(4, 1)]);
   const planned = await planItemsEdit(stored, [line(3, 1)], planDeps());

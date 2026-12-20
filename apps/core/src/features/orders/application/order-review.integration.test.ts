@@ -95,13 +95,17 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     findChatPendingsForUpdate,
     findChatMemory,
     saveChatPendings,
+    findRecentPhotoProducts: async () => ok([]),
+    recordCaseResolution: async () => ok(null),
+    saveScreenshotCase: async () => ok(null),
     readImage: async (imageId) => ok({ bytes: new TextEncoder().encode(imageId), contentType: "image/jpeg" }),
-    identifyProductsInImage: (image) => identifyProductsInImage(image, { visual: null,
+    identifyProductsInImage: (input) => identifyProductsInImage(input, { visual: null,
       readQrCodes: async ({ bytes }) => ok(photos.get(new TextDecoder().decode(bytes)) ?? []),
       findVariantsByCodes: async (codes) => { const found = await findSellableVariantsByQrCodes(codes); return found.success ? ok(found.data.map((item) => ({ ...item, qrCode: item.qrCode as VariantQrCode, productId: item.productId as ProductId }))) : found; } }),
     loadReadingContext: (loaded, target, pendings, photoMemory) => loadReadingContext(loaded, target, pendings, photoMemory),
     findMentionCandidates: (mentions) => products.findMentionCandidates(mentions),
     findProductsForReading: (productIds) => products.findProductsForReading(productIds),
+    findTagVocabulary: () => products.findTagVocabulary(),
     catalogSearchReadiness: async () => ok("no_searchable_photos"),
     // These tests read only label photos, which call no stage.
     stages: null,
@@ -129,7 +133,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     saveMessageTrace: async () => ok(null),
     shadowReader: null,
     limits: { maxItemQuantity: 99 as PositiveInteger, pendingTtlMs: 7 * 86_400_000, maxReaderProducts: 24, maxReaderItems: 40, maxReaderTextChars: 2000,
-      readingBudgetMs: 60_000, candidatesPerMention: 5, traceRetentionDays: 90, shadowWaitMs: 0 },
+      readingBudgetMs: 60_000, candidatesPerMention: 5, recentPhotoMinutes: 10, traceRetentionDays: 90, shadowWaitMs: 0 },
     ...over,
   };
 }

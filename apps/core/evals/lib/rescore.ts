@@ -241,6 +241,7 @@ export function comparisonOf(before: EvalReport, after: EvalReport, records?: Co
     orderRow("final order variant", "variant"),
     orderRow("final order quantity", "quantity"),
     metricRow("resolution accuracy", "resolutionAccuracy", before, after, percent, stored),
+    metricRow("mention candidate recall (the expected product was among the resolution's candidates)", "mentionCandidateRecall", before, after, percent, stored),
     metricRow("decision accuracy", "decisionAccuracy", before, after, percent, stored),
     metricRow("cost per message, mean of the stored stage costs", "costPerMessageUsd", before, after, dollars, stored),
     ...overallRows,

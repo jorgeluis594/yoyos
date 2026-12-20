@@ -17,6 +17,7 @@ const staticImageCases: readonly EvalCaseInput[] = [
 /** What the cascade must answer for each kind of manifest photo; a QR label is found by its code. */
 const expectationOf = (entry: ManifestEntry): ImageExpectation => entry.expected === "not_product" ? { kind: "not_product" }
   : entry.expected === "no_match" ? { kind: "not_found" }
+    : entry.expected === "hand_off" ? { kind: "not_found" }
     : entry.expected === "label" && entry.color !== null ? { kind: "found", product: entry.productKey!, color: entry.color }
       : { kind: "found", product: entry.productKey! };
 
@@ -56,7 +57,8 @@ export function imageCasesFrom(manifest: ImageManifest | null): readonly EvalCas
     id: caseIdOf(entry), pass: "image", criterion: criterionOf(entry), kind: entry.scenario,
     tags: [`folder:${entry.folder}`, ...(entry.local ? ["local"] : []), ...(inPair(entry) ? ["indistinguishable-pair"] : []),
       ...(secondColor(entry) ? ["known-limitation"] : []), ...(repeated.has(entry) ? ["consistency"] : [])],
-    input: { file: entry.file }, expected: inPair(entry) ? [expectationOf(entry), { kind: "not_found" }] : [expectationOf(entry)],
+    input: { file: entry.file, ...(entry.caption !== undefined && { caption: entry.caption }) },
+    expected: inPair(entry) ? [expectationOf(entry), { kind: "not_found" }] : entry.expected === "hand_off" ? [{ kind: "not_found" }, { kind: "between" }] : [expectationOf(entry)],
   }));
   return [...fromManifest, ...staticImageCases];
 }

@@ -36,7 +36,7 @@ const combinations = (attributes: Attributes): readonly Readonly<Record<string, 
 
 const buildProduct = (key: ProductKey, index: number): ReadingProduct => {
   const spec: ProductSpec = specs[key];
-  return { ref: `P${index + 1}`, shown: false, shownVariantId: null, identification: null, productId: id(100 + index) as ProductId, name: spec.name, hidden: false, sellable: true,
+  return { ref: `P${index + 1}`, shown: false, shownVariantId: null, identification: null, productId: id(100 + index) as ProductId, name: spec.name, hidden: false, sellable: true, tags: [],
     attributes: Object.entries(spec.attributes).map(([name, values]) => ({ name, values })),
     variants: combinations(spec.attributes).map((variantAttributes, variant) => ({ variantId: id(1000 + index * 20 + variant) as VariantId, productName: spec.name,
       variantAttributes, sku: null, unitPrice: money(spec.price) })) };

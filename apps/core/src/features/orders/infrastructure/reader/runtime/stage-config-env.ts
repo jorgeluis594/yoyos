@@ -23,6 +23,9 @@ export type ReaderStageConfig = Readonly<{
 export type StageConfigError = Readonly<{ code: "INVALID_STAGE_ENV" | "FAKE_IN_PRODUCTION" | "UNKNOWN_PROMPT_VERSION" | "UNPRICED_MODEL"; message: string }>;
 
 const DEFAULT_MODEL = "gpt-6-luna";
+
+/** The version each stage runs with when `READER_<STAGE>_PROMPT` is not set: the extraction and the resolution read the store tags (v2). */
+const defaultPromptOf = (stage: ReaderStage): string => (stage === "intent" ? "intent-v1" : `${stage}-v2`);
 const valueOf = (env: Env, key: string) => (env[key] === "" ? undefined : env[key]);
 const prefixOf = (stage: ReaderStage, reading: Reading) => `READER_${stage.toUpperCase()}${reading === "confirming" ? "_CONFIRM" : ""}`;
 
@@ -60,7 +63,7 @@ export function readStageConfig(env: Env, stage: ReaderStage, reading: Reading, 
   }
   const { provider, timeoutMs } = settings.data;
   if (provider === "fake" && env.NODE_ENV === "production") return err({ code: "FAKE_IN_PRODUCTION", message: `The ${stage} stage cannot use the fake provider in production` });
-  const promptVersion = parsePromptVersion(stage, pick("PROMPT") ?? `${stage}-v1`, registry);
+  const promptVersion = parsePromptVersion(stage, pick("PROMPT") ?? defaultPromptOf(stage), registry);
   if (!promptVersion.success) return promptVersion;
   const model = pick("MODEL") ?? DEFAULT_MODEL;
   if (provider === "openai" && priceOf(model) === null) return err({ code: "UNPRICED_MODEL", message: `The ${stage} stage names the model ${model}, which has no price in model-prices.ts` });

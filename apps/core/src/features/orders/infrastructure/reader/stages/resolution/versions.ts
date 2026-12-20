@@ -1,6 +1,7 @@
 import type { PromptRegistry, ResolutionInput } from "@core/src/features/orders/infrastructure/reader/runtime/stage-version";
 import { parseResolution, resolutionFallback } from "@core/src/features/orders/infrastructure/reader/stages/resolution/resolution-parser";
 import { planResolution } from "@core/src/features/orders/infrastructure/reader/stages/resolution/resolution-plan";
+import { resolutionInstructionsV2 } from "@core/src/features/orders/infrastructure/reader/stages/resolution/resolution.v2";
 import { resolutionInstructions, resolutionJsonSchema, type ResolutionVersion } from "@core/src/features/orders/infrastructure/reader/stages/resolution/resolution.v1";
 
 /** `resolution-v1` with the stage input budget it renders and parses under (technical design 6.8). */
@@ -14,5 +15,15 @@ export function createResolutionV1(maxChars: number): ResolutionVersion {
   };
 }
 
+/** `resolution-v2`: the same stage showing each candidate's tags next to its name. */
+export function createResolutionV2(maxChars: number): ResolutionVersion {
+  return {
+    ...createResolutionV1(maxChars), version: "resolution-v2", instructions: resolutionInstructionsV2,
+    renderInput: (input: ResolutionInput) => planResolution(input, maxChars, true).text,
+    parse: (answer, input) => parseResolution(answer, input, maxChars, true),
+    fallback: (input, lastAnswer) => resolutionFallback(lastAnswer, input, maxChars, true),
+  };
+}
+
 /** The prompt versions of the resolution stage, keyed by version («resolution-v1»). */
-export const createResolutionVersions = (maxChars: number): PromptRegistry["resolution"] => ({ "resolution-v1": createResolutionV1(maxChars) });
+export const createResolutionVersions = (maxChars: number): PromptRegistry["resolution"] => ({ "resolution-v1": createResolutionV1(maxChars), "resolution-v2": createResolutionV2(maxChars) });

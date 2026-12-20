@@ -233,7 +233,7 @@ export async function runConversationCase(context: RunCaseContext, testCase: Con
 export function runImageCase(context: RunCaseContext, testCase: ImageCase, repeat: number): Promise<CaseRecord> {
   return record(context, testCase, repeat, async () => {
     const image = await readFixtureImage(testCase.input.file);
-    const { value: identified, latencyMs } = await timed(() => context.path.identifyImage(image));
+    const { value: identified, latencyMs } = await timed(() => context.path.identifyImage(image, testCase.input.caption ?? null));
     const data = identified.success ? identified.data : null;
     const labelled = (variantIds: readonly string[]): ImageActual => {
       const read = variantIds.map(describeVariantId);
@@ -241,7 +241,7 @@ export function runImageCase(context: RunCaseContext, testCase: ImageCase, repea
     };
     const actual: ImageActual = !data ? { kind: "error", code: identified.success ? "NO_RESULT" : identified.error.code }
       : data.kind === "found" ? (data.method === "qr" ? labelled(data.items.map(({ variantId }) => variantId)) : { kind: "found", products: [keyOf(data.productId)], colors: [null] })
-        : data.kind === "not_found" ? { kind: "not_found", reason: data.reason } : { kind: "not_product" };
+        : data.kind === "not_found" ? { kind: "not_found", reason: data.reason } : data.kind === "between" ? { kind: "between" } : { kind: "not_product" };
     const scored = scoreImage(actual, testCase.expected);
     const signature = actual.kind === "found" ? `found:${actual.products.join("+")}` : actual.kind;
     const method = data?.kind === "found" ? data.method : null;

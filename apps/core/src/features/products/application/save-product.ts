@@ -55,6 +55,8 @@ export type SaveProductDependencies = AssignCategoriesDependencies & Readonly<{
   observe?: SaveObserver;
   /** Failures are logged by the adapter and recovered by products:index-images; the product stays saved. */
   publishProductPhotosAdded: (productId: ProductId) => Promise<Result<void, EventBusError>>;
+  /** Published when the name or the ordered photo list changed; failures are logged by the adapter and recovered by products:tag. */
+  publishProductAppearanceChanged: (productId: ProductId) => Promise<Result<void, EventBusError>>;
 }>;
 
 const normalizeSku = (sku: string) => sku.trim().toLowerCase();
@@ -97,7 +99,7 @@ async function foreignIds(current: Product, input: SaveProductInput, deps: SaveP
 
 /** The saved product and whether this save hid the company's last offered product of its currency. */
 export type SavedProduct = Readonly<{ detail: Detail; hidLastOffered: boolean }>;
-type Saved = SavedProduct & Readonly<{ addedPhotos: boolean }>;
+type Saved = SavedProduct & Readonly<{ addedPhotos: boolean; appearanceChanged: boolean }>;
 
 /** Ids the product does not already have must exist for the company; the ones it has are guaranteed by the foreign key. */
 async function missingPhotos(current: Product, photos: ProductPhotos, deps: SaveProductDependencies): Promise<Result<readonly ValidationIssue[], ImageLookupError>> {
@@ -179,7 +181,8 @@ async function saveInTransaction(input: SaveProductInput, access: ProductAccess,
     categoriesChanged: categoryPlan?.data.plan != null, categoryCount: detail.data.categories.length, createdCategories,
   });
   const stored = new Set<ImageId>(current.photoIds);
-  return ok({ detail: detail.data, hidLastOffered, addedPhotos: change.photos?.some((id) => !stored.has(id)) ?? false });
+  const appearanceChanged = (change.product.name !== undefined && change.product.name !== current.name) || (change.photos !== undefined && !samePhotos(change.photos, current.photoIds));
+  return ok({ detail: detail.data, hidLastOffered, addedPhotos: change.photos?.some((id) => !stored.has(id)) ?? false, appearanceChanged });
 }
 
 export async function saveProduct(input: SaveProductInput, access: ProductAccess, deps: SaveProductDependencies): Promise<Result<SavedProduct, SaveProductError>> {
@@ -190,5 +193,6 @@ export async function saveProduct(input: SaveProductInput, access: ProductAccess
   }
   // Removing photos publishes nothing: searches join the current photos only.
   if (saved.data.addedPhotos) await deps.publishProductPhotosAdded(input.productId);
+  if (saved.data.appearanceChanged) await deps.publishProductAppearanceChanged(input.productId);
   return ok({ detail: saved.data.detail, hidLastOffered: saved.data.hidLastOffered });
 }

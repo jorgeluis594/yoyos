@@ -11,6 +11,8 @@ export type ProductForReading = Readonly<{
   sellable: boolean;
   /** Values of active variants, in stored option order. */
   attributes: readonly Readonly<{ name: string; values: readonly string[] }>[];
+  /** Labels of the product's tags: the category path and each attribute value (`Prendas de vestir › Vestidos`, `Color: Rojo`). Empty when untagged, and for a hidden product like its attributes. */
+  tags: readonly string[];
   /** Active variants only. */
   variants: readonly CatalogItem[];
 }>;

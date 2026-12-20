@@ -10,12 +10,12 @@ import type { ProductForReading } from "@core/src/features/products/domain/readi
 import type { ResolutionInput } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import { parseResolution, resolutionFallback } from "@core/src/features/orders/infrastructure/reader/stages/resolution/resolution-parser";
 import { planResolution } from "@core/src/features/orders/infrastructure/reader/stages/resolution/resolution-plan";
-import { promptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
+import { modelTextOf, promptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 
 const quote = (text: string): Quote => ({ source: "current", text });
 const request = (n: number) => `R${n}` as RequestRef;
 const productId = (n: number) => `product-${n}` as ProductId;
-const product = (n: number, name: string, attributes: ProductForReading["attributes"] = [], sellable = true): ProductForReading => ({ productId: productId(n), name, hidden: false, sellable, attributes, variants: [] });
+const product = (n: number, name: string, attributes: ProductForReading["attributes"] = [], sellable = true): ProductForReading => ({ productId: productId(n), name, hidden: false, sellable, tags: [], attributes, variants: [] });
 const mention = (n: number, words: string, values: ProductMention["values"] = [], candidateIds?: readonly ProductId[]): ProductMention =>
   ({ request: request(n), words: quote(words), values, ...candidateIds ? { candidateIds } : {} });
 const value = (valueWords: string, attributeWords: string | null = null) => ({ attributeWords: attributeWords ? quote(attributeWords) : null, valueWords: quote(valueWords) });
@@ -244,5 +244,37 @@ describe("resolution stage", () => {
     const { result } = await run(["bad", "worse"]);
 
     expect(result).toMatchObject({ success: false, error: { code: "INVALID_AI_RESPONSE" } });
+  });
+});
+
+describe("resolution-v2", () => {
+  const v2 = promptRegistry.resolution["resolution-v2"]!;
+  const tagged = { ...product(1, "Modelo 015"), tags: ["Ropa › Vestidos", "Color: Rojo"] };
+  const tagInput: ResolutionInput = { mentions: [mention(1, "el vestido rojo largo", [], [productId(1)])], candidates: [tagged, product(2, "Suéter tejido")] };
+
+  test("the resolution input shows each candidate's tags and pins its model text for v2", async () => {
+    expect(v2.renderInput(tagInput)).toContain("P1 (sellable) Modelo 015 [tags: Ropa › Vestidos; Color: Rojo]");
+    expect(promptRegistry.resolution["resolution-v1"]!.renderInput(tagInput)).not.toContain("[tags:");
+    expect(v2.instructions.startsWith(promptRegistry.resolution["resolution-v1"]!.instructions)).toBe(true);
+    await expect(`${JSON.stringify(modelTextOf(v2), null, 2)}\n`).toMatchFileSnapshot("resolution.v2.model-text.json");
+  });
+
+  test("marks the candidates whose name matched in the «may be» line, in v2 only", () => {
+    const polos = [product(1, "Polo básico"), product(2, "Polo premium"), product(3, "Polo rayas")];
+    const named: ResolutionInput = { mentions: [{ ...mention(1, "polo basico", [], polos.map(({ productId }) => productId)), nameMatchedIds: [productId(1)] }], candidates: polos };
+
+    expect(v2.renderInput(named)).toContain("R1 may be: P1 (named), P2, P3");
+    expect(promptRegistry.resolution["resolution-v1"]!.renderInput(named)).toContain("R1 may be: P1, P2, P3");
+    expect(v2.renderInput({ mentions: [mention(1, "polo", [], polos.map(({ productId }) => productId))], candidates: polos })).toContain("R1 may be: P1, P2, P3");
+  });
+
+  test("a candidate with no tags renders as in v1", () => {
+    expect(v2.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra] })).toBe(promptRegistry.resolution["resolution-v1"]!.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra] }));
+  });
+
+  test("a product found only by tags is applied plain like a name match", () => {
+    const parsed = v2.parse({ results: [{ request: "R1", kind: "chosen", names: "yes", products: ["P1"], values: [], unmatched: [] }] }, tagInput);
+
+    expect(parsed).toMatchObject({ success: true, data: [{ request: "R1", kind: "chosen", productId: productId(1), values: [] }] });
   });
 });

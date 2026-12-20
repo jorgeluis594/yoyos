@@ -152,13 +152,16 @@ export const imageExpectation = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("found"), product: productKey, color: z.string().optional() }),
   z.strictObject({ kind: z.literal("not_product") }),
   z.strictObject({ kind: z.literal("not_found") }),
+  /** A doubt between two to four products: the seller picks. */
+  z.strictObject({ kind: z.literal("between") }),
 ]);
 export type ImageExpectation = z.output<typeof imageExpectation>;
 
 const imageCase = z.strictObject({
   ...base,
   pass: z.literal("image"),
-  input: photoFile,
+  /** `caption` is the text the customer sent with the photo; it says where to look. */
+  input: z.strictObject({ file: z.string(), caption: z.string().optional() }),
   expected: z.array(imageExpectation).min(1),
 });
 

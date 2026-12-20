@@ -151,6 +151,9 @@ model Company {
   orderReviews               OrderReview[]
   orderLinkActions           OrderLinkAction[]
   messageTraces              MessageTrace[]
+  productTaggings            ProductTagging[]
+  productTags                ProductTag[]
+  screenshotCases            ScreenshotCase[]
   messageMaskedTexts         MessageMaskedText[]
   messageTraceReads          MessageTraceRead[]
   orderBuyers OrderBuyer[]
@@ -485,11 +488,52 @@ model Product {
   categoryAssignments ProductCategoryAssignment[]
   socialPublicationProducts SocialPublicationProduct[]
   assistantCreateKeys AssistantCreateKey[]
+  tagging ProductTagging?
 
   @@unique([companyId, id])
   @@index([companyId])
   @@index([companyId, createdAt])
   @@index([name(ops: raw("gin_trgm_ops"))], type: Gin)
+}
+
+enum ProductTaggingOutcome {
+  tagged
+  other
+}
+
+enum ProductTagKind {
+  category
+  value
+}
+
+/// What the model chose for a product from the taxonomy; the label of every id is read from the taxonomy file, never stored. The CHECK `categoryId` null iff `other` lives in the migration SQL.
+model ProductTagging {
+  companyId       String                @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company         Company               @relation(fields: [companyId], references: [id])
+  productId       String                @db.Uuid
+  product         Product               @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+  taxonomyVersion String
+  outcome         ProductTaggingOutcome
+  categoryId      String?
+  /// sha256 of the name and the ordered photo ids the tags were computed from.
+  sourceHash      String
+  taggedAt        DateTime              @db.Timestamptz(3)
+  tags            ProductTag[]
+
+  @@id([companyId, productId])
+}
+
+/// One per category on the path of the chosen category (below its vertical) and per attribute value; an `other` tagging has none. Ids are validated in code against the loaded taxonomy.
+model ProductTag {
+  companyId  String         @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company    Company        @relation(fields: [companyId], references: [id])
+  productId  String         @db.Uuid
+  tagging    ProductTagging @relation(fields: [companyId, productId], references: [companyId, productId], onDelete: Cascade)
+  taxonomyId String
+  kind       ProductTagKind
+
+  @@id([companyId, productId, taxonomyId])
+  @@index([companyId, taxonomyId])
 }
 
 // Ordered photos of a product; position 0 is the primary. Positions are contiguous by construction of the write.
@@ -789,6 +833,7 @@ model ChatMessage {
   outcome             ChatMessageOutcome?
   orderItemChanges      OrderItemChange[]
   trace                 MessageTrace?
+  screenshotCase        ScreenshotCase?
   maskedText            MessageMaskedText?
 
   @@unique([companyId, id])
@@ -913,6 +958,7 @@ model ChatMessageOutcome {
   createdAt    DateTime    @default(now()) @db.Timestamptz(3)
 
   @@id([companyId, messageId])
+  @@index([companyId, createdAt])
 }
 
 model ChatPendings {
@@ -1326,6 +1372,50 @@ model MessageTrace {
 
   @@id([companyId, messageId])
   @@index([companyId, expiresAt])
+}
+
+enum ScreenshotCaseDecision {
+  chosen
+  between
+  none
+  several
+  not_product
+}
+
+/// One per screenshot read, written after commit (best effort). It references the message's image and caption instead of copying them. Deleted once `expiresAt` passes.
+model ScreenshotCase {
+  companyId          String                   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company            Company                  @relation(fields: [companyId], references: [id])
+  messageId          String                   @db.Uuid
+  message            ChatMessage              @relation(fields: [companyId, messageId], references: [companyId, id], onDelete: Cascade, onUpdate: NoAction)
+  chatId             String                   @db.Uuid
+  /// No foreign key: a historical reference, like the outcomes.
+  orderId            String?                  @db.Uuid
+  pendingId          String?                  @db.Uuid
+  decision           ScreenshotCaseDecision
+  /// No foreign key: a deleted product leaves the case readable.
+  chosenProductId    String?                  @db.Uuid
+  confidence         Decimal?                 @db.Decimal(4, 3)
+  /// The model's answer as it came: a product with its confidence even under the threshold, the ids of a doubt, or none. Null without a choose call.
+  choice             Json?
+  box                Json?
+  locatedTags        String[]                 @default([])
+  candidates         Json
+  calls              Json
+  costUsd            Decimal?                 @db.Decimal(12, 8)
+  durationMs         Int
+  taxonomyVersion    String
+  resolvedProductId  String?                  @db.Uuid
+  correctedProductId String?                  @db.Uuid
+  messageAt          DateTime                 @db.Timestamptz(3)
+  expiresAt          DateTime                 @db.Timestamptz(3)
+  createdAt          DateTime                 @default(now()) @db.Timestamptz(3)
+
+  @@id([companyId, messageId])
+  @@index([companyId, expiresAt])
+  @@index([companyId, messageAt])
+  @@index([companyId, orderId])
+  @@index([companyId, pendingId])
 }
 
 model MessageMaskedText {

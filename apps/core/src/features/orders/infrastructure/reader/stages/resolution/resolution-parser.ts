@@ -101,8 +101,8 @@ function withOmitted(plan: ResolutionPlan, input: ResolutionInput, resolved: Rea
 }
 
 /** Parses an answer into one resolution per mention. A mention that was not rendered resolves to `none`. */
-export function parseResolution(answer: unknown, input: ResolutionInput, maxChars: number): Result<readonly ProductResolution[]> {
-  const plan = planResolution(input, maxChars);
+export function parseResolution(answer: unknown, input: ResolutionInput, maxChars: number, withTags: boolean = false): Result<readonly ProductResolution[]> {
+  const plan = planResolution(input, maxChars, withTags);
   const outcomes = resolveAnswer(answer, plan);
   if (!outcomes.success) return outcomes;
   const resolved = new Map<string, ProductResolution>();
@@ -117,9 +117,9 @@ export function parseResolution(answer: unknown, input: ResolutionInput, maxChar
  * After the second invalid answer: every mention whose choice fell outside its candidates is `none`. An answer that was not
  * JSON of the expected shape is not repaired (null: the stage fails).
  */
-export function resolutionFallback(lastAnswer: unknown, input: ResolutionInput, maxChars: number): readonly ProductResolution[] | null {
+export function resolutionFallback(lastAnswer: unknown, input: ResolutionInput, maxChars: number, withTags: boolean = false): readonly ProductResolution[] | null {
   if (lastAnswer === undefined) return null;
-  const plan = planResolution(input, maxChars);
+  const plan = planResolution(input, maxChars, withTags);
   const outcomes = resolveAnswer(lastAnswer, plan);
   if (!outcomes.success) return null;
   const resolved = new Map<string, ProductResolution>();
