@@ -22,8 +22,12 @@ export type CheckoutInvoiceData = Readonly<{ taxId: DocumentNumber; name: string
 export type CheckoutBuyer = BuyerData & Readonly<{ document?: CustomerDocument | null }>;
 /** The order's customer as it is now: name, phone and personal document, each null when unknown. */
 export type CheckoutCustomerData = Readonly<{ name: string | null; phone: string | null; document: CustomerDocument | null; lastDelivery: CheckoutLastDelivery | null }>;
-/** The customer's last home delivery: the district and address the checkout starts from when the order has no delivery. */
-export type CheckoutLastDelivery = Readonly<{ districtCode: string; address: string }>;
+/** The recipient's document of the customer's last delivery, when it had one. */
+type LastRecipientDocument = Readonly<{ documentType: CustomerDocument["type"]; document: string }>;
+/** The customer's last home or agency delivery: what the checkout starts from when the order has no delivery. */
+export type CheckoutLastDelivery =
+  | Readonly<{ method: "home"; districtCode: string; address: string; recipientDocument: LastRecipientDocument | null }>
+  | Readonly<{ method: "agency"; districtCode: string; agencyId: string; recipientDocument: LastRecipientDocument | null }>;
 export type CheckoutField = "buyer.name" | "buyer.document.number" | "invoice.taxId" | "invoice.name";
 /** The customer write that failed, so the caller logs `customer_write_failed` with the order number (never the order id). */
 export type CustomerWriteStep = "settle_customer" | "set_order_customer" | "move_contact" | "save_billing" | "remember_details" | "set_favorite_payment_method";
@@ -68,7 +72,7 @@ export type CheckoutView = Readonly<{
   /** `document` and `invoice` are the seller's prefill, only while pending: a personal billing document and a tax billing. */
   buyer: Readonly<{ name: string | null; phone: string | null; document?: CustomerDocument }> | null;
   invoice?: CheckoutInvoiceData;
-  /** The customer's last home delivery, only while pending and when the order has no delivery of its own. */
+  /** The customer's last home or agency delivery, only while pending and when the order has no delivery of its own. */
   lastDelivery?: CheckoutLastDelivery;
   items: readonly Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "quantity" | "unitPrice" | "subtotal">[];
   itemsTotal: Money;
