@@ -1,18 +1,29 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { registerWhatsAppMessageRequestSchema, registerWhatsAppMessageResponseSchema, type RegisterWhatsAppMessageRequest } from "@shared/contracts/whatsapp-messages";
+import { internationalPhonePattern } from "@shared/phone";
+import { contactUsernameSchema, registerWhatsAppMessageRequestSchema, registerWhatsAppMessageResponseSchema, type RegisterWhatsAppMessageRequest } from "@shared/contracts/whatsapp-messages";
 import type { MessageApi } from "@mobile/features/whatsapp/application/ports";
 import { parseCoreMessageId } from "@mobile/features/whatsapp/domain/ids";
+import type { ContactData } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
 
+/** Only what the contract accepts: an invalid field is left out, the message is still sent. */
+function contactOf(contact: ContactData | undefined): RegisterWhatsAppMessageRequest["message"]["contact"] {
+  if (contact === undefined) return undefined;
+  const phone = contact.phone !== null && internationalPhonePattern.test(contact.phone) ? contact.phone : null;
+  const username = contact.username !== null && contactUsernameSchema.safeParse(contact.username).success ? contact.username : null;
+  if (phone === null && username === null) return undefined;
+  return { ...(phone === null ? {} : { phone }), ...(username === null ? {} : { username }) };
+}
+
 /**
  * Builds the exact contract body field by field. The image download reference, the delivery id and local URIs
  * are never part of it.
  */
-export function toRegisterRequest(message: InboundMessage & Readonly<{ coreImageId: string | null }>): RegisterWhatsAppMessageRequest {
+export function toRegisterRequest(message: InboundMessage & Readonly<{ coreImageId: string | null; contact?: ContactData }>): RegisterWhatsAppMessageRequest {
   const content = message.content;
   return {
     version: 1,
@@ -24,6 +35,7 @@ export function toRegisterRequest(message: InboundMessage & Readonly<{ coreImage
       direction: message.direction,
       // An unknown date is sent as no timestamp; the reception time is never substituted.
       ...(message.sentAt === null ? {} : { timestamp: message.sentAt.getTime() }),
+      ...(contactOf(message.contact) === undefined ? {} : { contact: contactOf(message.contact) }),
       content: content.type === "text"
         ? { type: "text", text: content.text }
         : {

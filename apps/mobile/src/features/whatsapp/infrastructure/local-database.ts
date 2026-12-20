@@ -111,6 +111,16 @@ const upgradeToV5 = `
   PRAGMA user_version = 5;
 `;
 
+const upgradeToV6 = `
+  CREATE TABLE whatsapp_contact_profiles (
+    account_id TEXT NOT NULL, chat_id TEXT NOT NULL, username TEXT NOT NULL,
+    PRIMARY KEY (account_id, chat_id)
+  );
+  ALTER TABLE whatsapp_identity_mappings ADD COLUMN mapped_at INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX whatsapp_identity_mappings_chat ON whatsapp_identity_mappings (account_id, chat_id);
+  PRAGMA user_version = 6;
+`;
+
 /** Runs one upgrade atomically: a failure rolls back and leaves `user_version` untouched. */
 async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: string): Promise<void> {
   await database.execAsync("BEGIN IMMEDIATE");
@@ -123,13 +133,14 @@ async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: str
   }
 }
 
-/** Brings the schema to v5 one version at a time, each step in its own transaction. */
+/** Brings the schema to v6 one version at a time, each step in its own transaction. */
 export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execAsync" | "getFirstAsync">): Promise<void> {
   const version = await database.getFirstAsync<{ user_version: number }>("PRAGMA user_version", []);
-  if (!version || ![0, 1, 2, 3, 4, 5].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
+  if (!version || ![0, 1, 2, 3, 4, 5, 6].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
   // v1 was designed for another stack and never written, so its tables are dropped rather than migrated.
   if (version.user_version < 2) await upgrade(database, `${dropSchemaV1}${schemaV2}PRAGMA user_version = 2;`);
   if (version.user_version < 3) await upgrade(database, upgradeToV3);
   if (version.user_version < 4) await upgrade(database, upgradeToV4);
   if (version.user_version < 5) await upgrade(database, upgradeToV5);
+  if (version.user_version < 6) await upgrade(database, upgradeToV6);
 }

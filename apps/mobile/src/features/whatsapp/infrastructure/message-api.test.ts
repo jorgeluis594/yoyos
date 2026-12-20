@@ -85,3 +85,20 @@ test("returns INVALID_MESSAGE without a request for an image without coreImageId
   expect(await createMessageApi(request).register({ ...image, coreImageId: null })).toMatchObject({ success: false, error: { code: "INVALID_MESSAGE" } });
   expect(request).not.toHaveBeenCalled();
 });
+
+test("toRegisterRequest omits contact when neither number nor username is known", () => {
+  expect("contact" in toRegisterRequest({ ...textMessage, contact: { phone: null, username: null } }).message).toBe(false);
+  expect("contact" in toRegisterRequest(textMessage).message).toBe(false);
+});
+
+test("toRegisterRequest sends the known contact fields", () => {
+  const request = toRegisterRequest({ ...textMessage, contact: { phone: "+51987654321", username: "carla.rios" } });
+  expect(request.message.contact).toEqual({ phone: "+51987654321", username: "carla.rios" });
+  expect(registerWhatsAppMessageRequestSchema.safeParse(request).success).toBe(true);
+});
+
+test("toRegisterRequest omits a username that fails the contract and keeps the number", () => {
+  const request = toRegisterRequest({ ...textMessage, contact: { phone: "+51987654321", username: "two words" } });
+  expect(request.message.contact).toEqual({ phone: "+51987654321" });
+  expect(toRegisterRequest({ ...textMessage, contact: { phone: "987654321", username: "carla" } }).message.contact).toEqual({ username: "carla" });
+});

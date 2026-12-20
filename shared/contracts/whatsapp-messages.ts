@@ -23,7 +23,7 @@ function decodedIdentity(id: string): unknown {
   } catch { return null; }
 }
 
-const contactUsernameSchema = limitedText(64).refine((value) => !/\s/u.test(value) && !value.startsWith("@"));
+export const contactUsernameSchema = limitedText(64).refine((value) => !/\s/u.test(value) && !value.startsWith("@"));
 const contactReportSchema = z.strictObject({
   phone: z.string().regex(internationalPhonePattern).optional(),
   username: contactUsernameSchema.optional(),
