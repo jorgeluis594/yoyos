@@ -1,6 +1,6 @@
 import { err } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { ensureWhatsAppContact } from "@core/src/features/contacts";
+import { ensureWhatsAppContact, recordContactDetails } from "@core/src/features/contacts";
 import { storeMobileMessage } from "@core/src/features/chats/application/store-mobile-message";
 import { chatRepository } from "@core/src/features/chats/infrastructure/chat-repository";
 import { mobileMessageRepository } from "@core/src/features/chats/infrastructure/mobile-message-repository";
@@ -19,6 +19,10 @@ export async function storeOnce(input: NewMobileMessage): Promise<Result<StoreOu
         ensureContact: async (identity) => {
           const result = await ensureWhatsAppContact(identity);
           return result.success ? result : err(result.error.code === "PERSISTENCE_UNAVAILABLE" ? unavailable : invalidStoredData);
+        },
+        recordContactDetails: async (contactId, report) => {
+          const result = await recordContactDetails(contactId, report);
+          return result.success ? result : err(unavailable);
         },
         ensureChat: async (contactId) => {
           const result = await chatRepository.ensureChat(contactId);
