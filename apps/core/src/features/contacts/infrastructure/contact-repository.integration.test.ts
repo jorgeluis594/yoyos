@@ -158,3 +158,31 @@ test("moveContactToCustomer moves a contact only while it is still tied to the e
     });
   } finally { await f.cleanup(); }
 });
+
+async function insertContact(data: { phone?: string; username?: string }) {
+  const companyId = randomUUID();
+  await withTenantIsolation(companyId, async () => {
+    await prisma.company.create({ data: { id: companyId, name: "Contact details", country: "PE" } });
+  });
+  try {
+    return await withTenantIsolation(companyId, async () => await prisma.contact.create({ data: { whatsappAccountId: "9@lid", whatsappLid: `${randomUUID().slice(0, 8)}@lid`, ...data } }));
+  } finally {
+    await withTenantIsolation(companyId, async () => {
+      await prisma.contact.deleteMany({ where: { companyId } });
+      await prisma.company.deleteMany({ where: { id: companyId } });
+    });
+  }
+}
+
+test("the database rejects a contact phone without plus sign", async () => {
+  await expect(insertContact({ phone: "51987654321" })).rejects.toThrow(/Contact_phone_check/);
+  await expect(insertContact({ phone: "+51987654321" })).resolves.toMatchObject({ phone: "+51987654321" });
+});
+
+test("the database rejects a username longer than 64 bytes", async () => {
+  await expect(insertContact({ username: "a".repeat(65) })).rejects.toThrow();
+  await expect(insertContact({ username: "ñ".repeat(33) })).rejects.toThrow(/Contact_username_check/);
+  await expect(insertContact({ username: "@carla" })).rejects.toThrow(/Contact_username_check/);
+  await expect(insertContact({ username: "carla rios" })).rejects.toThrow(/Contact_username_check/);
+  await expect(insertContact({ username: "a".repeat(64) })).resolves.toMatchObject({ username: "a".repeat(64) });
+});
