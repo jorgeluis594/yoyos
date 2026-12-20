@@ -2048,3 +2048,16 @@ test("the send address uses the contact number when the order's buyer phone is a
   expect(order.buyer?.phone).toBe("+51999999999");
   expect((order.checkoutLink as { sendUrl: string }).sendUrl).toContain("wa.me/51987654321");
 });
+
+test("the order was moved to a customer with another phone: Enviar enlace still opens the contact's number", async () => {
+  const seller = await fixture("PE");
+  const id = await readyChatOrder(seller, { phone: "+51987654321" });
+  const customerId = randomUUID();
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.customer.create({ data: { id: customerId, createdAt: new Date(), name: "Rosa Díaz", phone: "+51977000111" } });
+    await prisma.order.update({ where: { id }, data: { customerId } });
+  });
+  const order = await aggregateOf(seller, id);
+  expect((order.checkoutLink as { sendUrl: string }).sendUrl).toMatch(/^https:\/\/wa\.me\/51987654321\?text=/u);
+  expect((order.checkoutLink as { sendUrl: string }).sendUrl).not.toContain("51977000111");
+});
