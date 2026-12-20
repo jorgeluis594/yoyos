@@ -444,3 +444,21 @@ test("nextPending returns the chat's latest mapped number and its username", asy
   expect(last.success && last.data.at(-1)?.contact).toEqual({ phone: null, username: "later" });
   database.close();
 });
+
+test("saveInboxBatch keeps every statement under SQLite's 999 bound-parameter limit", async () => {
+  const { database, links } = await setup();
+  const limited = {
+    ...database,
+    runAsync: async (sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.runAsync(sql, params); },
+    getAllAsync: async <T,>(sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.getAllAsync<T>(sql, params); },
+    getFirstAsync: async <T,>(sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.getFirstAsync<T>(sql, params); },
+  };
+  const store = createSqliteMessageStore(createLocalSql(limited));
+  void links;
+  const mappings = Array.from({ length: 600 }, (_, i) => mapping(1, i + 1, i + 1000));
+  const profiles = Array.from({ length: 600 }, (_, i) => ({ accountId: lid(1), chatId: lid(i + 1000), username: `user${i}` }));
+  expect(await store.saveInboxBatch({ messages: [], unresolved: [], mappings, profiles }, noPlacements, now)).toMatchObject({ success: true });
+  expect(await database.getAllAsync("SELECT 1 FROM whatsapp_identity_mappings", [])).toHaveLength(600);
+  expect(await database.getAllAsync("SELECT 1 FROM whatsapp_contact_profiles", [])).toHaveLength(600);
+  database.close();
+});
