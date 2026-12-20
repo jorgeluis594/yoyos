@@ -32,7 +32,16 @@ const mappingsPayload = z.strictObject({
   contractVersion, kind: z.literal("identityMappings"), accountId: lid,
   mappings: z.array(z.strictObject({ phoneId: phone, lid })).min(1).max(500),
 });
-const inboxPayload = z.discriminatedUnion("kind", [messagePayload, unresolvedPayload, mappingsPayload]);
+// The same rule as the message contract: 1 to 64 bytes, no whitespace, no leading «@».
+const profileUsername = z.string().refine((value) => {
+  const bytes = new TextEncoder().encode(value).length;
+  return bytes >= 1 && bytes <= 64 && !/\s/u.test(value) && !value.startsWith("@");
+});
+const profilesPayload = z.strictObject({
+  contractVersion, kind: z.literal("contactProfiles"), accountId: lid,
+  profiles: z.array(z.strictObject({ chatId: lid, username: profileUsername })).min(1).max(500),
+});
+const inboxPayload = z.discriminatedUnion("kind", [messagePayload, unresolvedPayload, mappingsPayload, profilesPayload]);
 const completedResponse = z.strictObject({ contractVersion, messages: z.array(message.nullable()) });
 const inboxResponse = z.strictObject({ entries: z.array(z.strictObject({ sequence: z.number().int().positive().safe(), payload: z.string() })) });
 const INBOX_LIMIT = 100;

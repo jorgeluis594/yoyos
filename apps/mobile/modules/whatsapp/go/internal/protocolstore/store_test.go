@@ -730,3 +730,28 @@ func TestInboxBytesChangedNeverBlocks(t *testing.T) {
 	}
 	s.mu.Unlock()
 }
+
+func TestProfilePayloadsSplitAt500(t *testing.T) {
+	var profiles []ContactProfile
+	for i := 1; i <= 1001; i++ {
+		profiles = append(profiles, ContactProfile{ChatID: fmt.Sprintf("%d@lid", 7000+i), Username: "user"})
+	}
+	payloads, err := profilePayloads("123@lid", profiles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := []int{}
+	for _, payload := range payloads {
+		var entry struct {
+			Kind     string           `json:"kind"`
+			Profiles []ContactProfile `json:"profiles"`
+		}
+		if err := json.Unmarshal([]byte(payload), &entry); err != nil || entry.Kind != "contactProfiles" {
+			t.Fatalf("entry %v %+v", err, entry)
+		}
+		counts = append(counts, len(entry.Profiles))
+	}
+	if len(counts) != 3 || counts[0] != 500 || counts[1] != 500 || counts[2] != 1 {
+		t.Fatalf("entry sizes %v", counts)
+	}
+}

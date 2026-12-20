@@ -142,3 +142,16 @@ test("accepts a request without timestamp as an unknown date and still rejects a
   expect(parsed).toMatchObject({ sentAt: null });
   expect(parseMobileMessage({ version: 1, message: { ...withoutTimestamp, timestamp: -1 } })).toBeNull();
 });
+
+test("accepts a contact report with a number, a username or both and maps it", () => {
+  const withContact = (contact: unknown) => ({ ...request(), message: { ...request().message, contact } });
+  expect(parseMobileMessage(request())).toMatchObject({ contact: {} });
+  expect(parseMobileMessage(withContact({ phone: "+51987654321" }))).toMatchObject({ contact: { phone: "+51987654321" } });
+  expect(parseMobileMessage(withContact({ phone: "+51987654321", username: "carla.rios" }))).toMatchObject({ contact: { phone: "+51987654321", username: "carla.rios" } });
+});
+
+test("rejects an empty contact report, a phone without plus sign and an invalid username", () => {
+  const withContact = (contact: unknown) => ({ ...request(), message: { ...request().message, contact } });
+  for (const contact of [{}, { phone: "987654321" }, { username: "@carla" }, { username: "carla rios" }, { username: "a".repeat(65) }, { phone: "+51987654321", extra: 1 }])
+    expect(valid(withContact(contact))).toBe(false);
+});

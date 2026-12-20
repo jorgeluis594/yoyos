@@ -1,5 +1,6 @@
 import type { CoreMessageId, ImageDownloadReference, LinkId, CompanyId, NativeMessageId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
 import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
+import type { ContactData } from "@mobile/features/whatsapp/domain/identity";
 import type { RejectCode } from "@mobile/features/whatsapp/domain/sync-policy";
 
 export type SyncState =
@@ -18,6 +19,11 @@ export type StoredMessage = InboundMessage & Readonly<{
   arrivalSeq: number;
   storedAt: Date;
   sync: SyncState;
+  /**
+   * The chat's current number (its latest mapping) and username. Only `nextPending` fills it; every other read leaves
+   * both null, because only registration sends it.
+   */
+  contact: ContactData;
 }>;
 
 export type ConversationSummary = Readonly<{

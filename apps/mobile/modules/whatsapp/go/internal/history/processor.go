@@ -226,7 +226,7 @@ func (p *Processor) admit(ctx context.Context, capture protocolstore.Capture, no
 		return false, err
 	}
 	batch := protocolstore.HistoryBatch{
-		Marker: marker, Capture: capture.CaptureID, Inserts: prepared.Inserts,
+		Marker: marker, Capture: capture.CaptureID, Inserts: prepared.Inserts, Profiles: prepared.Profiles,
 		Stage: func(ctx context.Context) error { return p.remote.Stage(ctx, history) },
 		Rollback: func() {
 			if r, ok := p.remote.(interface{ Rollback() }); ok {

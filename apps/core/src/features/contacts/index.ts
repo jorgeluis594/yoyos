@@ -6,6 +6,6 @@ export function ensureWhatsAppContact(input: EnsureWhatsAppContactInput) {
 }
 export type { ContactError } from "@core/src/features/contacts/application/ensure-whatsapp-contact";
 export type { WhatsAppContact } from "@core/src/features/contacts/domain/contact";
-export { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
+export { ensureCustomerForContact, lockContact, recordContactDetails } from "@core/src/features/contacts/infrastructure/contact-repository";
 export type { ContactDetails, ContactReport, ContactUsername } from "@core/src/features/contacts/domain/contact";
 export { parseContactPhone, parseContactUsername } from "@core/src/features/contacts/domain/contact";

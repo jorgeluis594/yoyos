@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { InboxEntry, WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Clock, IdentityLookup, InboxBatch, LinkStore, MessageStore, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
-import { fromIdentityMappings, type IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
+import { fromContactProfiles, fromIdentityMappings, type ContactProfile, type IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import { fromReceivedMessage, fromUnresolvedMessage, type InboundMessage, type UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import { placementsByAccount } from "@mobile/features/whatsapp/domain/link";
 
@@ -38,6 +38,7 @@ function mapEntries(entries: readonly InboxEntry[]): Mapped {
   const messages: InboundMessage[] = [];
   const unresolved: UnresolvedInboundMessage[] = [];
   const mappings: IdentityMapping[] = [];
+  const profiles: ContactProfile[] = [];
   let skipped = 0;
   for (const entry of entries) {
     if (entry.kind === "message") {
@@ -49,9 +50,12 @@ function mapEntries(entries: readonly InboxEntry[]): Mapped {
     } else if (entry.kind === "identityMappings") {
       const parsed = fromIdentityMappings(entry.accountId, entry.mappings);
       if (parsed.success) mappings.push(...parsed.data); else skipped += 1;
+    } else if (entry.kind === "contactProfiles") {
+      const parsed = fromContactProfiles(entry.accountId, entry.profiles);
+      if (parsed.success) profiles.push(...parsed.data); else skipped += 1;
     } else skipped += 1;
   }
-  return { batch: { messages, unresolved, mappings }, skipped };
+  return { batch: { messages, unresolved, mappings, profiles }, skipped };
 }
 
 function lookupsOf(batch: InboxBatch): IdentityLookup[] {

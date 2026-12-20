@@ -528,3 +528,12 @@ describe("IT-MSG-07 a message with an unknown date", () => {
     expect(entryFor(value).kind).toBe("unreadable");
   });
 });
+
+test("client parses a contactProfiles inbox entry", () => {
+  const entry = (profiles: unknown) => JSON.stringify({ contractVersion: 2, kind: "contactProfiles", accountId: "1@lid", profiles });
+  expect(parseInboxEntry(5, entry([{ chatId: "2@lid", username: "carla.rios" }])))
+    .toEqual({ sequence: 5, kind: "contactProfiles", accountId: "1@lid", profiles: [{ chatId: "2@lid", username: "carla.rios" }] });
+  expect(parseInboxEntry(6, entry([]))).toEqual({ sequence: 6, kind: "unreadable" });
+  expect(parseInboxEntry(7, entry([{ chatId: "2@lid", username: "@carla" }]))).toEqual({ sequence: 7, kind: "unreadable" });
+  expect(parseInboxEntry(8, entry([{ chatId: "2@lid", username: "carla rios" }]))).toEqual({ sequence: 8, kind: "unreadable" });
+});
