@@ -112,8 +112,8 @@ async function searchVisually(image: ImageBytes, visual: VisualSearch, signal?: 
   const chosen = available.find(({ candidate }) => candidate.productId === chosenId);
   const distances: VisualDistances = { topDistance: Math.min(...available.map(({ candidate }) => candidate.distance)),
     ...(chosen && { chosenDistance: chosen.candidate.distance, chosenPhotoPosition: chosen.candidate.position }) };
-  // A photo that is not a product is no purchase intent, whatever the match said: a selfie in a knitted sweater can still resemble one.
+  if (match.kind === "accepted") return ok({ kind: "found", method: "visual", productId: match.productId, confidence: match.confidence, candidates: available.length, ...distances, ...choice.data.usage && { usage: choice.data.usage } });
+  // Without a match, a photo that is not a product (a selfie, a payment, a meme) is no purchase intent and stays silent.
   if (!showsProduct(choice.data)) return ok({ kind: "not_product", ...distances, ...choice.data.usage && { usage: choice.data.usage } });
-  if (match.kind === "rejected") return notFound(match.reason, distances, choice.data.usage);
-  return ok({ kind: "found", method: "visual", productId: match.productId, confidence: match.confidence, candidates: available.length, ...distances, ...choice.data.usage && { usage: choice.data.usage } });
+  return notFound(match.reason, distances, choice.data.usage);
 }
