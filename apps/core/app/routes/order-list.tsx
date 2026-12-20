@@ -5,6 +5,8 @@ import { formatCurrency } from "@core/app/format-currency";
 import { useEffect, useState, type ReactNode } from "react";
 import { isRouteErrorResponse, Link, useFetcher, useLoaderData, useNavigate, type LoaderFunctionArgs } from "react-router";
 import { Check, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
+import { orderBuyerLabel } from "@shared/order-buyer-label";
+import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { orderListCountSchema, orderListLoaderSchema, type OrderListFilters } from "@shared/contracts/orders";
 import { limaCalendarDay } from "@shared/orders-date";
 import { DeliveryState, listDateTime, listDay, PaymentState } from "@core/app/components/order-list-cells";
@@ -64,7 +66,10 @@ type LoaderData = Awaited<ReturnType<typeof loader>>;
 type Sale = LoaderData["list"]["items"][number];
 
 function customerName(sale: Sale) {
-  return sale.buyer?.name ?? sale.buyer?.phone ?? null;
+  const label = orderBuyerLabel(sale.buyer, sale.buyerContact);
+  if (label.kind === "name") return label.name;
+  if (label.kind === "phone") return spacedPhone(label.phone);
+  return label.kind === "username" ? `@${label.username}` : null;
 }
 
 function OrderLink({ sale, base }: { sale: Sale; base: string }) {

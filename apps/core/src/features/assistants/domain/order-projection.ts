@@ -24,6 +24,8 @@ export type ProjectableOrder = Readonly<{
   number: number; id: string; createdAt: Date; scheduledDispatchDate: string | null; shippedAt: Date | null; deliveredAt: Date | null;
   completedAt: Date | null; cancelled: boolean; fromCatalog: boolean; chatId?: string | null;
   buyer: Contact | null;
+  /** The chat contact's number, which names a buyer with no data of its own; the username never enters the projection. */
+  buyerContact?: Readonly<{ phone: string | null }> | null;
   items: readonly Readonly<{ variantId: string; productName: string; variantAttributes: Readonly<Record<string, string>>; quantity: number;
     unitPrice: Money; subtotal: Money; mentionedPrice?: Readonly<{ amount: Money; units: number }> | null }>[];
   payments: readonly ProjectablePayment[];
@@ -113,12 +115,12 @@ export function displayName(name: string | null): string | null {
   return masked === "" ? null : masked;
 }
 
-/** The buyer's name; else «Cliente que termina en 427»; else «Público general». */
-export function customerLabel(buyer: Contact | null): string {
+/** The buyer's name; else «Cliente que termina en 427» from the buyer's phone or the chat contact's; else «Público general». */
+export function customerLabel(buyer: Contact | null, contactPhone: string | null = null): string {
   if (buyer === null) return "Público general";
   const name = displayName(buyer.name);
   if (name !== null) return name;
-  const masked = maskPhone(buyer.phone) ?? (buyer.name !== null && isPhoneLikeName(buyer.name) ? maskPhone(buyer.name) : null);
+  const masked = maskPhone(buyer.phone) ?? (buyer.name !== null && isPhoneLikeName(buyer.name) ? maskPhone(buyer.name) : null) ?? maskPhone(contactPhone);
   return masked === null ? "Público general" : `Cliente que ${masked}`;
 }
 
@@ -186,7 +188,7 @@ export function toAssistantOrderSummary(order: ProjectableOrder, context: Projec
   const owes = !order.cancelled && !paid;
   const courier = courierOf(order.delivery);
   return {
-    numero: `#${order.number}`, creado: display.date(order.createdAt), cliente: customerLabel(order.buyer), origen: sourceOf(order),
+    numero: `#${order.number}`, creado: display.date(order.createdAt), cliente: customerLabel(order.buyer, order.buyerContact?.phone ?? null), origen: sourceOf(order),
     total: display.money(order.total), recibido: display.money(moneyOfCents(received, order.total.currency)),
     estado_pago: paid ? "Pagado" : "Pago pendiente",
     ...(owes ? { por_cobrar: display.money(moneyOfCents(balance, order.total.currency)) } : {}),

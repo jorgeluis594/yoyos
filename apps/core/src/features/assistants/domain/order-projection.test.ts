@@ -47,6 +47,15 @@ describe("masking", () => {
     expect(customerLabel({ name: "987654427", phone: "987654123" })).toBe("Cliente que termina en 123");
   });
 
+  test("customerLabel masks the contact number when the buyer data has neither name nor phone", () => {
+    expect(customerLabel({ name: null, phone: null }, "+51987654321")).toBe("Cliente que termina en 321");
+    expect(customerLabel({ name: null, phone: "987654427" }, "+51987654321")).toBe("Cliente que termina en 427");
+  });
+
+  test("customerLabel keeps Público general without buyer data and without contact number", () => {
+    expect(customerLabel({ name: null, phone: null }, null)).toBe("Público general");
+  });
+
   test("labels an order without buyer, or a buyer without name and phone, as Público general", () => {
     expect(customerLabel(null)).toBe("Público general");
     expect(customerLabel({ name: null, phone: null })).toBe("Público general");

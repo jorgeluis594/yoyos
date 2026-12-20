@@ -185,7 +185,7 @@ function harness(options: Options = {}) {
       return result;
     },
     lockContact: async () => called("lockContact", ok(null)),
-    ensureCustomerForContact: async () => { calls.push("ensureCustomerForContact"); store.customers.add("customer"); return ok({ customerId: id(400) as CustomerId }); },
+    ensureCustomerForContact: async () => { calls.push("ensureCustomerForContact"); store.customers.add("customer"); return ok({ customerId: id(400) as CustomerId, buyer: { kind: "none" as const } }); },
     findChatOrderTargetForUpdate: async () => called("findChatOrderTargetForUpdate", ok(target.kind === "open" ? { ...target, order: store.orders.get(target.order.id)! } : target)),
     allocateNumber: async () => called("allocateNumber", ok(1008 as OrderNumber)),
     saveNewOrder: async (order) => { calls.push("saveNewOrder"); store.orders.set(order.id, order); return ok(null); },

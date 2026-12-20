@@ -42,7 +42,7 @@ export const whatsappContactRepository: WhatsAppContactRepository = {
   },
 };
 
-export type MessageCustomer = Readonly<{ customerId: CustomerId; contactId: string }>;
+export type MessageCustomer = Readonly<{ customerId: CustomerId; contactId: string; customer: Readonly<{ name: string | null; phone: string | null }> }>;
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type ContactNotFound = Readonly<{ code: "CONTACT_NOT_FOUND"; message: string }>;
@@ -57,12 +57,15 @@ export async function ensureCustomerForContact(contactId: string): Promise<Resul
       Prisma.sql`SELECT "id", "customerId" FROM "Contact" WHERE "id" = ${contactId}::uuid`,
       async (contact) => {
         if (!contact) return err({ code: "CONTACT_NOT_FOUND" as const, message: "Contact not found" });
-        const customerId = contact.customerId ?? randomUUID();
         if (!contact.customerId) {
+          const customerId = randomUUID();
           await prisma.customer.create({ data: { id: customerId, createdAt: new Date() } });
           await prisma.contact.update({ where: { id: contact.id }, data: { customerId } });
+          return ok({ customerId: customerId as CustomerId, contactId: contact.id, customer: { name: null, phone: null } });
         }
-        return ok({ customerId: customerId as CustomerId, contactId: contact.id });
+        // The contact row is the one locked: the customer is read by primary key afterwards, unlocked.
+        const customer = await prisma.customer.findFirst({ where: { id: contact.customerId, companyId: getCompanyId() }, select: { name: true, phone: true } });
+        return ok({ customerId: contact.customerId as CustomerId, contactId: contact.id, customer: { name: customer?.name ?? null, phone: customer?.phone ?? null } });
       },
     );
   } catch (cause) {

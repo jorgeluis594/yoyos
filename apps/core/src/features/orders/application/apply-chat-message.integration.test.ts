@@ -1,3 +1,4 @@
+import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
@@ -118,7 +119,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     withAbort,
     transaction: (_company, work) => withinTransaction(work),
     lockContact,
-    ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : ensured; },
+    ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured; },
     findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
     allocateNumber: () => allocateOrderNumber(companyId),
     saveNewOrder: savePendingOrder,

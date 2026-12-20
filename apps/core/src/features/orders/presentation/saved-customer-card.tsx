@@ -3,7 +3,7 @@ import { useFetcher, useRevalidator } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CustomerDocumentJson, CustomerSummaryJson } from "@shared/contracts/customers";
-import { savedCustomerName } from "@core/src/features/orders/presentation/saved-customer-name";
+import { savedCustomerCardName } from "@core/src/features/orders/presentation/saved-customer-name";
 import { billingDocumentTypes, type BillingDocumentType } from "@shared/orders-billing";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -334,7 +334,7 @@ export function SavedCustomerCard({ state, current: loaded = null, customersPath
   };
   // Only a customer the section shows: one with a name. Cancelled orders keep the link, since it changes nothing.
   const view = customersPath && hasCustomer(current) && current.name ? { href: `${customersPath}/${current.id}`, label: t("orderSaved.customer.viewNamed", { name: current.name }) } : null;
-  return <CustomerSummaryCard view={view} whatsapp={order.source === "whatsapp"} onEdit={order.cancelled ? null : open} name={savedCustomerName(order, t)} phone={phone} billing={billing}
+  return <CustomerSummaryCard view={view} whatsapp={order.source === "whatsapp"} onEdit={order.cancelled ? null : open} name={savedCustomerCardName(order, t)} phone={phone} billing={billing}
     onAddBilling={order.cancelled ? undefined : open}
     notices={said === "cancelled" && <Alert variant="destructive"><AlertDescription role="alert">{t("orderSaved.customer.cancelledMeanwhile")}</AlertDescription></Alert>}
     details={data && <p className="text-muted-foreground break-words" data-testid="current-customer">
