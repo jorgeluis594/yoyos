@@ -48,7 +48,7 @@ const sell = (shop: SalesStore, at: Date) => shop.sell({ number: orderNumber++, 
 
 const message = (companyId: string, contact: string, key: string, sentAt: Date | null, receivedAt: Date, direction: "incoming" | "outgoing" = "incoming") => ({
   id: randomUUID(), companyId, uploadedByUserId: "uploader", registeredBySessionId: "session", externalId: `wa-message:v1:${Buffer.from(JSON.stringify(["999@lid", `${contact}@lid`, key])).toString("base64url")}`, accountId: "999@lid", remoteChatId: `${contact}@lid`,
-  whatsappMessageId: key, direction, sentAt, receivedAt, content: { type: "text", text: key },
+  whatsappMessageId: key, direction, sentAt, receivedAt, contact: {}, content: { type: "text", text: key },
 }) as unknown as NewMobileMessage;
 
 type WeekRow = { label: { week: string; withYear: boolean }; publications: { total: number; byKind: Record<string, number> }; views: number | null; newChats: number; sales: number; salesPerChat: number | null };

@@ -207,7 +207,7 @@ describe("OrderView (new sale)", () => {
 // ---------------------------------------------------------------------------------------------------------------------
 
 const savedExtras = (over: Partial<SavedViewProps> = {}): SavedViewProps => ({
-  link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/1042" }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined,
+  link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/1042", sendUrl: null }, receiptUrls: {}, manualPaymentId: "00000000-0000-4000-8000-0000000000f2", voidResult: undefined,
   actionBusy: false, underHeader: null, onFulfill: () => {},
   onPrint: vi.fn(), onDiscardChanges: vi.fn(), onReload: vi.fn(), onCancel: vi.fn(), ...over });
 const mountSaved = (start: OrderViewState = savedState(), over: Partial<OrderViewProps> = {}, extras: Partial<SavedViewProps> = {}) => mount(start, { saved: savedExtras(extras), ...over });
@@ -262,6 +262,23 @@ describe("OrderView (saved order)", () => {
     await click(button("Copiar enlace"));
     expect(writeText).toHaveBeenCalledWith("https://fantasio.yoyos.lat/checkout/1042");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Enlace copiado.");
+  });
+
+  test("the saved header shows Enviar enlace after Copiar enlace with the number in its accessible name", async () => {
+    const open = vi.fn(() => ({ opener: "x" }));
+    vi.stubGlobal("open", open);
+    const sendUrl = "https://wa.me/51987654321?text=Hola";
+    await mountSaved(savedState({ order: order1042({ source: "catalog", buyerContact: { phone: "+51987654321", username: null } }) }), {}, { link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/1042", sendUrl } });
+    expect(infoLine()).toMatch(/Copiar enlace·Enviar enlace$/);
+    const send = button("Enviar enlace por WhatsApp a +51 987 654 321");
+    expect(send).toBeDefined();
+    await click(send);
+    expect(open).toHaveBeenCalledWith(sendUrl, "_blank");
+  });
+
+  test("Enviar enlace is not offered without a send address", async () => {
+    await mountSaved(savedState({ order: order1042({ source: "catalog", buyerContact: { phone: "+51987654321", username: null } }) }));
+    expect(button("Enviar enlace")).toBeUndefined();
   });
 
   test("says when the link could not be copied, points to the store link when there is none, and hides it on a cancelled order", async () => {

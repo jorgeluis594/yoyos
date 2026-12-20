@@ -2,7 +2,7 @@
 export const orderSavedTextsEs = {
   header: {
     more: "Más acciones", printShort: "Rótulo", unsaved: "Cambios sin guardar", discard: "Descartar", info: "Datos del pedido",
-    copyLink: "Copiar enlace", copied: "Enlace copiado.", copyFailed: "No se pudo copiar el enlace.", chooseStoreLink: "Elegir link de la tienda",
+    copyLink: "Copiar enlace", sendLink: "Enviar enlace", sendLinkLabel: "Enviar enlace por WhatsApp a {{phone}}", copied: "Enlace copiado.", copyFailed: "No se pudo copiar el enlace.", chooseStoreLink: "Elegir link de la tienda",
     generalPublic: "Público general", whatsappCustomer: "Cliente del chat de WhatsApp",
     from: { manual: "Registrado por el vendedor", catalog: "Desde el catálogo", whatsapp: "Desde WhatsApp" },
   },
@@ -39,7 +39,7 @@ export const orderSavedTextsEs = {
 export const orderSavedTextsPt = {
   header: {
     more: "Mais ações", printShort: "Etiqueta", unsaved: "Alterações não salvas", discard: "Descartar", info: "Dados do pedido",
-    copyLink: "Copiar link", copied: "Link copiado.", copyFailed: "Não foi possível copiar o link.", chooseStoreLink: "Escolher link da loja",
+    copyLink: "Copiar link", sendLink: "Enviar link", sendLinkLabel: "Enviar link por WhatsApp para {{phone}}", copied: "Link copiado.", copyFailed: "Não foi possível copiar o link.", chooseStoreLink: "Escolher link da loja",
     generalPublic: "Público geral", whatsappCustomer: "Cliente do chat do WhatsApp",
     from: { manual: "Registrado pelo vendedor", catalog: "Pelo catálogo", whatsapp: "Pelo WhatsApp" },
   },

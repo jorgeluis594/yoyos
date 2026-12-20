@@ -22,6 +22,10 @@ const mappings = (sequence: number, pairs: [number, number][], accountId = lidOf
   sequence, kind: "identityMappings", accountId, mappings: pairs.map(([phone, lid]) => ({ phoneId: phoneOf(phone), lid: lidOf(lid) })),
 });
 
+const profiles = (sequence: number, chats: [number, string][], accountId = lidOf(1)): InboxEntry => ({
+  sequence, kind: "contactProfiles", accountId, profiles: chats.map(([chat, username]) => ({ chatId: lidOf(chat), username })),
+});
+
 /** A fake native inbox: entries stay until deleted, exactly like the real one. */
 function fakeGateway() {
   let inbox: InboxEntry[] = [];
@@ -271,5 +275,18 @@ test("a local transaction failure leaves the fake inbox unchanged and publishes 
   expect(ctx.fake.size()).toBe(2);
   expect(ctx.fake.deletes).toEqual([]);
   expect(ctx.runtime.reception.status().lastError).toEqual({ code: "LOCAL_STORAGE_FAILED", message: "Local storage failed" });
+  ctx.database.close();
+});
+
+test("drainInbox stores contact profiles in the same transaction as the batch messages", async () => {
+  const ctx = await setup();
+  await ctx.runtime.links.start(company as never, "u1" as never, new Date(0));
+  await ctx.runtime.reception.start();
+  ctx.fake.put([message(1), profiles(2, [[2, "carla.rios"], [3, "otro"]]), profiles(3, [[2, "carla.rios2"]])]);
+  ctx.fake.announce();
+  await ctx.idle();
+  expect(await ctx.count("SELECT COUNT(*) AS n FROM whatsapp_messages")).toBe(1);
+  expect(await ctx.database.getAllAsync("SELECT chat_id, username FROM whatsapp_contact_profiles ORDER BY chat_id", []))
+    .toEqual([{ chat_id: "2@lid", username: "carla.rios2" }, { chat_id: "3@lid", username: "otro" }]);
   ctx.database.close();
 });

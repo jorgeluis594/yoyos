@@ -8,7 +8,7 @@ import type { ReviewRequestError } from "@mobile/features/orders/application/ord
 
 import type { VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
 
-export type LinkActionKind = "copy" | "share" | "open";
+export type LinkActionKind = "copy" | "share" | "open" | "send";
 export type UndoRefusalReason = "order_moved_on" | "later_change" | "would_empty" | "not_sold";
 export type UndoOutcome =
   | Readonly<{ kind: "done"; order: OrderAggregateResponse; review: OrderReviewResponse }>

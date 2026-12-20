@@ -256,3 +256,41 @@ func TestITMSG07UnknownDateKeepsItsProtocolPositionInTheBatchAndDeduplicatesByID
 		t.Fatalf("u1 must stay right after a: %v", ids)
 	}
 }
+
+func profiled(chat, lidJID, username string) *waHistorySync.Conversation {
+	c := conversation(chat)
+	if lidJID != "" {
+		c.LidJID = proto.String(lidJID)
+	}
+	if username != "" {
+		c.Username = proto.String(username)
+	}
+	return c
+}
+
+func TestHistoryProfilesUseTheLidConversationID(t *testing.T) {
+	got := batchProfiles(batch(profiled("123@lid", "", "  carla.rios ")))
+	if len(got) != 1 || got[0].ChatID != "123@lid" || got[0].Username != "carla.rios" {
+		t.Fatalf("profiles %+v", got)
+	}
+}
+
+func TestHistoryProfilesUseLidJIDForAPhoneConversation(t *testing.T) {
+	got := batchProfiles(batch(profiled("51987654321@s.whatsapp.net", "456@lid", "carla")))
+	if len(got) != 1 || got[0].ChatID != "456@lid" || got[0].Username != "carla" {
+		t.Fatalf("profiles %+v", got)
+	}
+}
+
+func TestHistoryProfilesSkipConversationsWithoutLidOrUsername(t *testing.T) {
+	got := batchProfiles(batch(
+		profiled("51987654321@s.whatsapp.net", "", "carla"),
+		profiled("123@lid", "", ""),
+		profiled("124@lid", "", "@carla"),
+		profiled("125@lid", "", "two words"),
+		profiled("126@lid", "", strings.Repeat("a", 65)),
+	))
+	if len(got) != 0 {
+		t.Fatalf("profiles %+v", got)
+	}
+}

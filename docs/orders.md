@@ -382,7 +382,7 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 | --- | --- |
 | Select | Checkbox. |
 | «Pedido» | «#1126», the row's only link, and under it the creation date in Lima time: «11 dic · 3:05 p. m.», with the year only when it is not the current one. |
-| «Cliente» | The customer's name, or the phone when there is no name; «Sin cliente» in muted text without a customer. |
+| «Cliente» | The buyer label of [Order view · Buyer label](order-view.md#buyer-label) in normal text: the name, else the buyer phone, else, for a chat order, the contact's number or username; «Sin cliente» in muted text when there is nothing to show. |
 | «Pago» | «Por cobrar» (nothing confirmed) or «Falta S/ 65.00» (partial), as warning badges; «Pagado» muted with a check. |
 | «Entrega» | «Por entregar» (neutral badge), «Enviado» (info badge), «Entregado» muted with a check, then the district in muted text. |
 | «Total» | Right-aligned, bold. |
@@ -409,6 +409,7 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 | «Cliente» | «Todos los clientes», «Sin cliente» | One |
 
 - Options of one filter add up (OR); filters, toggles and search narrow each other (AND).
+- «Sin cliente» returns only orders without an `OrderBuyer` row. A chat order always has one (even empty, tied to its contact), so it is never listed under «Sin cliente», including one whose row shows the contact's number or username. Search matches the buyer's phone, not the contact's number or username (finding a chat order by its contact number is not offered).
 - «Pago» counts confirmed payments only: «Sin pago» nothing confirmed, «Pago parcial» above zero and below the total, «Pagado» covering it (completed sales included). «Entrega» matches the delivery state (completed sales are «Entregado»). Cancelled sales never match a toggle or a «Pago» or «Entrega» option; they match the rest.
 - «Modalidad» is the delivery chosen for the sale; one with no delivery yet matches none. «Origen»: registered in Yoyos by any user of the store (point of sale included), created from a chat, or placed from the catalog. «Categoría» matches a sale with any product currently in that category.
 - Dates are whole Lima days on the creation date, relative to the day the list is opened; «Últimos 7 días» is today and the six days before, «Este mes» from the 1st to today, and a range includes both days, either may be empty.

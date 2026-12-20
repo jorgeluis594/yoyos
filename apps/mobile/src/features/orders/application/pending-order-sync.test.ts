@@ -63,7 +63,7 @@ test("a trigger during a running sync runs once more after it", async () => {
 // A queued sale is sent as stored: these two check what its customer looks like on the wire.
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const company = id(1);
-const completedOrder = () => ({ revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: id(3), companyId: company, sellerId: "seller", buyer: null, source: "manual",
+const completedOrder = () => ({ revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: id(3), companyId: company, sellerId: "seller", buyerContact: null, buyer: null, source: "manual",
   checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: null, completedAt: null,
   cancelledAt: null, stockDeductedAt: null, status: "active", paymentStatus: "pending", paidAmount: { amount: 0, currency: "PEN" }, balanceDue: { amount: 10, currency: "PEN" },
   overpaidAmount: { amount: 0, currency: "PEN" }, cancelled: false, delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDue: null,

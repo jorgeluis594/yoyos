@@ -1,3 +1,4 @@
+import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
 import type { OrderLinkActionId } from "@core/src/features/orders/domain/order-review";
@@ -114,7 +115,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     withAbort,
     transaction: (_company, work) => withinTransaction(work),
     lockContact,
-    ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : ensured; },
+    ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured; },
     findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
     allocateNumber: () => allocateOrderNumber(companyId),
     saveNewOrder: savePendingOrder,
@@ -291,6 +292,28 @@ test("link actions with a repeated id are stored once", async () => {
     expect(await inTenant(f, () => orders.recordLinkAction(input, access(f)))).toMatchObject({ success: true });
     expect(await inTenant(f, () => prisma.orderLinkAction.count())).toBe(1);
     expect(await inTenant(f, () => orders.recordLinkAction({ ...input, id: randomUUID() as OrderLinkActionId, orderId: randomUUID() as OrderId }, access(f)))).toMatchObject({ success: false, error: { code: "ORDER_NOT_FOUND" } });
+  } finally { await f.cleanup(); }
+});
+
+test("a send link action is stored and arms the order changed notice", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: false });
+    const input = { id: randomUUID() as OrderLinkActionId, orderId: order.id as OrderId, action: "send" as const };
+    expect(await inTenant(f, () => orders.recordLinkAction(input, access(f)))).toMatchObject({ success: true });
+    expect(await inTenant(f, () => prisma.orderLinkAction.findMany({ select: { action: true } }))).toEqual([{ action: "send" }]);
+    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: true });
+  } finally { await f.cleanup(); }
+});
+
+test("confirming a review with a send link action records it", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    expect(await confirm(f, review, order.id, { linkAction: { id: randomUUID() as OrderLinkActionId, action: "send" } })).toMatchObject({ success: true });
+    expect(await inTenant(f, () => prisma.orderLinkAction.findMany({ select: { action: true, reviewId: true } }))).toEqual([{ action: "send", reviewId: expect.any(String) }]);
   } finally { await f.cleanup(); }
 });
 

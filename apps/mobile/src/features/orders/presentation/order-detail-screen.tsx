@@ -18,7 +18,7 @@ import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { mentionedPriceNote } from "@shared/mentioned-price";
 import { PaymentFields, type PaymentFieldsValue } from "@mobile/features/orders/presentation/payment-fields";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";
 import { SymbolView } from "expo-symbols";
 import * as Crypto from "expo-crypto";
@@ -81,7 +81,7 @@ export type CancellationUiState =
 
 type CheckoutLinkState =
   | Readonly<{ kind: "loading" }>
-  | Readonly<{ kind: "ready"; url: string }>
+  | Readonly<{ kind: "ready"; url: string; sendUrl: string | null }>
   | Readonly<{ kind: "subdomain_required" }>
   | Readonly<{ kind: "error" }>;
 
@@ -171,6 +171,7 @@ export default function OrderDetailScreen() {
   // A result belongs to the order it was read for, so another order never shows this one's link while its own loads.
   const carried = order?.checkoutLink ?? null;
   const checkoutLink: CheckoutLinkState = carried ?? (linkResult && linkResult.orderId === order?.id ? linkResult.link : { kind: "loading" });
+  const [sendFailed, setSendFailed] = useState(false);
   const { copied, copy: copyLink, open: openLink } = useCopyLink(checkoutLink.kind === "ready" ? checkoutLink.url : null);
   const writeBusy = cancellationBlocked || !!savingPayment || doubtPaymentId !== null || !!fulfilling || rescheduling || savingItems;
   /** The order and the names of its payments in one parallel read; a names failure keeps the names on screen and never fails the read. */
@@ -440,7 +441,7 @@ export default function OrderDetailScreen() {
       try {
         const result = await orders.enableOrderCheckout(linkOrderId);
         if (request !== linkRequest.current) return;
-        setLinkResult({ orderId: linkOrderId, link: result.success ? { kind: "ready", url: result.data.url }
+        setLinkResult({ orderId: linkOrderId, link: result.success ? { kind: "ready", url: result.data.url, sendUrl: null }
           : result.error.code === "SUBDOMAIN_REQUIRED" ? { kind: "subdomain_required" } : { kind: "error" } });
       } catch { if (request === linkRequest.current) setLinkResult({ orderId: linkOrderId, link: { kind: "error" } }); }
     })();
@@ -487,6 +488,12 @@ export default function OrderDetailScreen() {
       confirmLabel: t("orderCancellation.cancel"), cancelLabel: t("orderCancellation.keep"), destructive: true,
       onConfirm: () => { if (generation === checkoutGeneration.current && requestScope === currentScope.current) void runCancellation(false); } });
   }
+  /** Opens the buyer's chat with the message written; a phone that cannot open it shows the notice and records nothing. */
+  async function sendLink(sendUrl: string | null): Promise<boolean> {
+    if (sendUrl === null) return false;
+    setSendFailed(false);
+    try { await Linking.openURL(sendUrl); return true; } catch { setSendFailed(true); return false; }
+  }
   /** Takes the checkout link and records it, when the action really happened (a dismissed share sheet is not a link taken). */
   async function takeLink(action: LinkActionKind) {
     if (!order || checkoutLink.kind !== "ready") return;
@@ -494,6 +501,7 @@ export default function OrderDetailScreen() {
     let taken = false;
     if (action === "copy") taken = await copyLink();
     else if (action === "open") taken = await openLink();
+    else if (action === "send") taken = await sendLink(checkoutLink.sendUrl);
     else {
       const shared = await Share.share({ message: url }).catch(() => null);
       taken = shared !== null && shared.action !== Share.dismissedAction;
@@ -620,7 +628,7 @@ export default function OrderDetailScreen() {
             <StatusBadge label={title} tone={order.status === "cancelled" ? "neutral" : "success"} />
           </View>
           {order.source === "catalog" ? <ThemedText type="small" themeColor="textSecondary">{t('fromCatalog')}</ThemedText> : null}
-          <OrderBuyerName buyer={order.buyer} source={order.source} labelled />
+          <OrderBuyerName buyer={order.buyer} buyerContact={order.buyerContact} source={order.source} labelled />
           {order.buyer?.name && order.buyer.phone ? <ThemedText type="small" themeColor="textSecondary" selectable>{formatPhone(order.buyer.phone)}</ThemedText> : null}
           <CurrentCustomerLine orderId={order.id} buyer={order.buyer} />
         </View>
@@ -814,6 +822,9 @@ export default function OrderDetailScreen() {
               <ThemedText>{t("orderReview.beforeLink")}</ThemedText>
               {counts ? <ThemedText type="small" themeColor="textSecondary">{counts}</ThemedText> : null}
             </> : <ThemedText type="small" selectable>{checkoutLink.url}</ThemedText>}
+            {checkoutLink.sendUrl !== null && order.buyerContact?.phone ? <Button variant="secondary" disabled={!!itemsDraft} accessibilityLabel={t('sendLinkLabel', { phone: formatPhone(order.buyerContact.phone) })}
+              onPress={() => requestLink("send")}>{t('sendLink')}</Button> : null}
+            {sendFailed ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t('sendLinkFailed')}</ThemedText> : null}
             <Button variant="secondary" disabled={!!itemsDraft} onPress={() => requestLink("copy")}>{t('copyCheckoutLink')}</Button>
             <Button variant="secondary" disabled={!!itemsDraft} onPress={() => requestLink("share")}>{t('shareCheckoutLink')}</Button>
             <Button variant="secondary" disabled={!!itemsDraft} onPress={() => requestLink("open")}>{t('openCheckoutLink')}</Button>

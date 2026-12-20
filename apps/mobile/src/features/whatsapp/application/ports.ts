@@ -2,7 +2,7 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 import type { WhatsAppClient, WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, PhoneId, ProtocolMessageId, UserId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
-import type { IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
+import type { ContactProfile, IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { Placement, WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
 import type { ConversationSummary, Page, StoredImage, StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
@@ -17,6 +17,7 @@ export type InboxBatch = Readonly<{
   messages: readonly InboundMessage[];
   unresolved: readonly UnresolvedInboundMessage[];
   mappings: readonly IdentityMapping[];
+  profiles: readonly ContactProfile[];
 }>;
 
 /** `stored` counts new messages; `pendingSync` those of them placed under a link (they wait for sync). */
@@ -30,7 +31,7 @@ export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: Mess
 export type ResolvedIdentity = Readonly<{ key: PendingIdentityKey; message: InboundMessage }>;
 
 export type MessageStore = Readonly<{
-  /** One local transaction: mappings, messages (once by id) and pending identities. */
+  /** One local transaction: mappings, contact profiles, messages (once by id) and pending identities. */
   saveInboxBatch(batch: InboxBatch, placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
   /** Pending identities that have a mapping of the same account and phone: of the given pairs, or of all when `null`. */
   nextResolvable(lookups: readonly IdentityLookup[] | null, limit: number): Promise<Result<readonly ResolvableIdentity[], StoreError>>;
@@ -78,5 +79,5 @@ export type RegistrationOutcome = Readonly<{ status: "stored" | "duplicate"; mes
 /** INVALID_MESSAGE: the local message does not satisfy the core contract, so no request was made. */
 export type MessageApiError = TransportError | Readonly<{ code: "INVALID_MESSAGE"; message: string }>;
 export type MessageApi = Readonly<{
-  register(message: InboundMessage & Pick<StoredMessage, "coreImageId">): Promise<Result<RegistrationOutcome, MessageApiError>>;
+  register(message: InboundMessage & Pick<StoredMessage, "coreImageId"> & Partial<Pick<StoredMessage, "contact">>): Promise<Result<RegistrationOutcome, MessageApiError>>;
 }>;

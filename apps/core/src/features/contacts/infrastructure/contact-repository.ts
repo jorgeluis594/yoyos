@@ -4,7 +4,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { getCompanyId, prisma, withLockedForUpdate } from "@core/src/shared/infrastructure/persistance";
 import type { WhatsAppContactRepository } from "@core/src/features/contacts/application/ensure-whatsapp-contact";
-import { type CustomerId, validWhatsAppLid, type WhatsAppContact } from "@core/src/features/contacts/domain/contact";
+import { type ContactReport, type CustomerId, validWhatsAppLid, type WhatsAppContact } from "@core/src/features/contacts/domain/contact";
 import { Prisma } from "@prisma/client";
 
 function isPersistenceFailure(cause: unknown) {
@@ -42,7 +42,7 @@ export const whatsappContactRepository: WhatsAppContactRepository = {
   },
 };
 
-export type MessageCustomer = Readonly<{ customerId: CustomerId; contactId: string }>;
+export type MessageCustomer = Readonly<{ customerId: CustomerId; contactId: string; customer: Readonly<{ name: string | null; phone: string | null }> }>;
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type ContactNotFound = Readonly<{ code: "CONTACT_NOT_FOUND"; message: string }>;
@@ -57,12 +57,15 @@ export async function ensureCustomerForContact(contactId: string): Promise<Resul
       Prisma.sql`SELECT "id", "customerId" FROM "Contact" WHERE "id" = ${contactId}::uuid`,
       async (contact) => {
         if (!contact) return err({ code: "CONTACT_NOT_FOUND" as const, message: "Contact not found" });
-        const customerId = contact.customerId ?? randomUUID();
         if (!contact.customerId) {
+          const customerId = randomUUID();
           await prisma.customer.create({ data: { id: customerId, createdAt: new Date() } });
           await prisma.contact.update({ where: { id: contact.id }, data: { customerId } });
+          return ok({ customerId: customerId as CustomerId, contactId: contact.id, customer: { name: null, phone: null } });
         }
-        return ok({ customerId: customerId as CustomerId, contactId: contact.id });
+        // The contact row is the one locked: the customer is read by primary key afterwards, unlocked.
+        const customer = await prisma.customer.findFirst({ where: { id: contact.customerId, companyId: getCompanyId() }, select: { name: true, phone: true } });
+        return ok({ customerId: contact.customerId as CustomerId, contactId: contact.id, customer: { name: customer?.name ?? null, phone: customer?.phone ?? null } });
       },
     );
   } catch (cause) {
@@ -96,5 +99,29 @@ export async function moveContactToCustomer(input: Readonly<{ contactId: string;
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_move_contact_to_customer", err: cause }, "unable_to_move_contact_to_customer");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to move contact" });
+  }
+}
+
+/**
+ * Requires the caller's transaction. One guarded UPDATE: a reported value replaces the stored one and an absent value never erases it.
+ * An unchanged report writes nothing and takes no row lock. Never logs the number or the username.
+ */
+export async function recordContactDetails(contactId: string, report: ContactReport): Promise<Result<Readonly<{ changed: boolean }>, PersistenceError>> {
+  const phone = report.phone ?? null;
+  const username = report.username ?? null;
+  try {
+    const rows = await prisma.$executeRaw`
+      UPDATE "Contact"
+      SET "phone" = COALESCE(${phone}, "phone"), "username" = COALESCE(${username}, "username"), "updatedAt" = now()
+      WHERE "id" = ${contactId}::uuid
+        AND ("phone" IS DISTINCT FROM COALESCE(${phone}, "phone") OR "username" IS DISTINCT FROM COALESCE(${username}, "username"))
+    `;
+    const changed = rows > 0;
+    if (changed) log.debug({ event: "contact_details_recorded", companyId: getCompanyId(), contactId, phoneReported: phone !== null, usernameReported: username !== null }, "contact_details_recorded");
+    return ok({ changed });
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_record_contact_details", companyId: getCompanyId(), contactId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_record_contact_details");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to record contact details" });
   }
 }

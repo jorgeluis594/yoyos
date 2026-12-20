@@ -26,7 +26,7 @@ afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new 
 
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-10-31T12:00:00Z");
-const order = { number: 1042, id: orderId, companyId: "00000000-0000-4000-8000-000000000002", sellerId: "seller", fromCatalog: false, chatId: "00000000-0000-4000-8000-000000000009", buyer: null,
+const order = { number: 1042, id: orderId, companyId: "00000000-0000-4000-8000-000000000002", sellerId: "seller", fromCatalog: false, chatId: "00000000-0000-4000-8000-000000000009", buyer: null, buyerContact: null,
   checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [{ id: "00000000-0000-4000-8000-000000000003", variantId: "00000000-0000-4000-8000-000000000103", productName: "Polo", variantAttributes: {}, sku: null, quantity: 2,
     unitPrice: money(35), subtotal: money(70), mentionedPrice: null, stockDeductedQuantity: 0 }],

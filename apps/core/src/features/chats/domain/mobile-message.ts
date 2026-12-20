@@ -1,3 +1,5 @@
+import type { ContactReport } from "@core/src/features/contacts";
+
 export type ChatMessageId = string & { readonly __brand: "ChatMessageId" };
 export type NativeMessageId = string & { readonly __brand: "NativeMessageId" };
 export type WhatsAppAccountId = string & { readonly __brand: "WhatsAppAccountId" };
@@ -19,13 +21,15 @@ export type MobileMessageInput = Readonly<{
   direction: "incoming" | "outgoing";
   /** null = unknown date. */
   sentAt: Date | null;
+  /** What the phone reported about the chat's other party; empty when it reported nothing. */
+  contact: ContactReport;
   content: MobileMessageContent;
 }>;
 
 export type RegistrationContext = Readonly<{ companyId: CompanyId; uploadedByUserId: string; registeredBySessionId: string }>;
 export type NewMobileMessage = MobileMessageInput & RegistrationContext & Readonly<{ id: ChatMessageId; receivedAt: Date }>;
 /** Rows stored before the session was recorded have none. */
-export type MobileMessage = Omit<NewMobileMessage, "registeredBySessionId"> & Readonly<{ registeredBySessionId: string | null; chatId: string; eventDispatchedAt: Date | null }>;
+export type MobileMessage = Omit<NewMobileMessage, "registeredBySessionId" | "contact"> & Readonly<{ registeredBySessionId: string | null; chatId: string; eventDispatchedAt: Date | null }>;
 export type StoreOutcome = Readonly<{ created: boolean; message: MobileMessage }>;
 export type RegisterOutcome = Readonly<{ status: "stored" | "duplicate"; messageId: ChatMessageId; eventId: ChatMessageId; receivedAt: Date }>;
 export type RegisterMobileMessageError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "EVENT_BUS_UNAVAILABLE" | "INVALID_STORED_DATA" | "INVALID_EVENT" | "IMAGE_NOT_FOUND"; message: string }>;

@@ -31,8 +31,9 @@ import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import { parseContactPhone, parseContactUsername, type ContactDetails } from "@core/src/features/contacts";
 
-const aggregateInclude = { buyer: true, items: { orderBy: [{ position: "asc" as const }, { id: "asc" as const }] }, payments: { orderBy: { id: "asc" as const } } };
+const aggregateInclude = { buyer: { include: { contact: { select: { phone: true, username: true } } } }, items: { orderBy: [{ position: "asc" as const }, { id: "asc" as const }] }, payments: { orderBy: { id: "asc" as const } } };
 type DbAggregate = Prisma.OrderGetPayload<{ include: typeof aggregateInclude }>;
 class InvalidStoredOrderError extends Error {}
 class InvalidStoredDeliveryError extends InvalidStoredOrderError {}
@@ -83,6 +84,18 @@ function knownFailure(cause: unknown) {
   return cause instanceof Prisma.PrismaClientKnownRequestError || cause instanceof Prisma.PrismaClientUnknownRequestError || cause instanceof Prisma.PrismaClientInitializationError;
 }
 
+function mapBuyerContact(row: DbAggregate): ContactDetails | null {
+  const contact = row.buyer?.contact;
+  if (!contact) return null;
+  const phone = contact.phone === null ? null : parseContactPhone(contact.phone);
+  const username = contact.username === null ? null : parseContactUsername(contact.username);
+  if (phone?.success === false || username?.success === false) {
+    log.error({ event: "order_contact_details_stored_data_invalid", orderId: row.id, errorCode: "INVALID_STORED_DATA", reason: "invalid_contact_details" }, "Stored contact details are invalid");
+    throw new InvalidStoredOrderError("Invalid stored contact details");
+  }
+  return { phone: phone?.data ?? null, username: username?.data ?? null };
+}
+
 function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): OrderAggregate {
   if (!isCurrency(row.currency) || !row.items.length ||
     row.items.some((item) => item.quantity <= 0n || item.quantity > BigInt(Number.MAX_SAFE_INTEGER) || item.stockDeductedQuantity < 0n || item.stockDeductedQuantity > BigInt(Number.MAX_SAFE_INTEGER)))
@@ -122,8 +135,9 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   const scheduledDispatchDate = parsedDate ? parsedDate.data : null;
   const number = parseOrderNumber(Number(row.number));
   if (!number.success) throw new InvalidStoredOrderError("Invalid stored order number");
+  const buyerContact = mapBuyerContact(row);
   const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
-    buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null,
+    buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
     ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
     checkoutEnabledAt: row.checkoutEnabledAt, checkoutConfirmedAt: row.checkoutConfirmedAt,

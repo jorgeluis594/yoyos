@@ -150,6 +150,8 @@ type HistoryBatch struct {
 	// ends up not being published (a refusal after Stage, or a failed commit).
 	Rollback func()
 	Inserts  []InboxInsert
+	// Profiles are the usernames the batch reports; they publish as contactProfiles entries with it.
+	Profiles []ContactProfile
 }
 
 // AdmitHistoryBatch publishes protocol changes, every inbox insert, the batch marker and the
@@ -196,6 +198,9 @@ func (s *Store) AdmitHistoryBatch(ctx context.Context, batch HistoryBatch) (err 
 		}
 	}
 	t.inbox = append(t.inbox, batch.Inserts...)
+	for _, profile := range batch.Profiles {
+		t.addProfile(profile.ChatID, profile.Username)
+	}
 	if batch.Capture != "" {
 		t.captureDeletes = append(t.captureDeletes, batch.Capture)
 	}

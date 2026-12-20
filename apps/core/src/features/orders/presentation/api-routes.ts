@@ -12,6 +12,7 @@ import { toLegacyOrderJson, toOrderAggregateJson, toOrderAggregateListJson, toOr
 import type { CreateOrderInput, OrderAccess } from "@core/src/features/orders/application/create-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import { withSendUrl } from "@core/src/features/orders/presentation/checkout-link-json";
 import { checkoutLinkOf, type CheckoutLinkState } from "@core/src/features/orders/application/checkout-url";
 import { parseScheduledDispatchFilter } from "@core/src/features/orders/application/list-order-aggregates";
 import type { DispatchDate } from "@shared/dispatch-date";
@@ -194,7 +195,8 @@ orderRoutes.get("/:id/aggregate", async (request, response: Response<unknown, Pr
         return null;
       })]);
     if (url && !url.success && url.error.code !== "SUBDOMAIN_REQUIRED") log.warn({ event: "order_checkout_link_read_failed", errorCode: url.error.code }, "order_checkout_link_read_failed");
-    return result.success ? sendOrder(response, result.data, { checkoutLink: checkoutLinkOf(result.data, url) }) : operationError(response, result.error);
+    return result.success ? sendOrder(response, result.data, { checkoutLink: withSendUrl(checkoutLinkOf(result.data, url), result.data,
+      { name: response.locals.auth.company.name, language: orders.buyerLanguageOf(response.locals.auth.company.country) }) }) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 

@@ -8,50 +8,50 @@ const version = async (database: ReturnType<typeof openTestDatabase>) =>
 
 const v1 = `CREATE TABLE whatsapp_auth_entries (tenant_id TEXT); CREATE TABLE whatsapp_outbox (event_id TEXT); PRAGMA user_version = 1;`;
 
-test("upgrades a v1 database to v5 and drops the unused v1 tables", async () => {
+test("upgrades a v1 database to v6 and drops the unused v1 tables", async () => {
   const database = openTestDatabase();
   await database.execAsync(v1);
   await migrateWhatsAppDatabase(database);
-  expect(await tables(database)).toEqual(["whatsapp_identity_mappings", "whatsapp_links", "whatsapp_messages", "whatsapp_pending_identities"]);
-  expect(await version(database)).toBe(5);
+  expect(await tables(database)).toEqual(["whatsapp_contact_profiles", "whatsapp_identity_mappings", "whatsapp_links", "whatsapp_messages", "whatsapp_pending_identities"]);
+  expect(await version(database)).toBe(6);
   database.close();
 });
 
 test("creates the v2 schema on a new database", async () => {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
-  expect(await tables(database)).toEqual(["whatsapp_identity_mappings", "whatsapp_links", "whatsapp_messages", "whatsapp_pending_identities"]);
+  expect(await tables(database)).toEqual(["whatsapp_contact_profiles", "whatsapp_identity_mappings", "whatsapp_links", "whatsapp_messages", "whatsapp_pending_identities"]);
   database.close();
 });
 
-test("opens an existing v5 database without changes", async () => {
+test("opens an existing v6 database without changes", async () => {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
   await database.runAsync("INSERT INTO whatsapp_links (id, company_id, linked_by_user_id, started_at) VALUES ('l', 'c', 'u', 1)", []);
   await migrateWhatsAppDatabase(database);
   expect(await database.getFirstAsync("SELECT id FROM whatsapp_links", [])).toMatchObject({ id: "l" });
-  expect(await version(database)).toBe(5);
+  expect(await version(database)).toBe(6);
   database.close();
 });
 
-test("schema v4 upgrades to v5 keeping every message", async () => {
+test("schema v4 upgrades to v6 keeping every message", async () => {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
-  await database.execAsync("DROP TABLE whatsapp_pending_identities; DROP TABLE whatsapp_identity_mappings; PRAGMA user_version = 4;");
+  await database.execAsync("DROP TABLE whatsapp_pending_identities; DROP TABLE whatsapp_identity_mappings; DROP TABLE whatsapp_contact_profiles; PRAGMA user_version = 4;");
   await database.runAsync("INSERT INTO whatsapp_links (id, company_id, linked_by_user_id, started_at) VALUES ('l', 'c', 'u', 1)", []);
   for (const n of [1, 2, 3]) await database.runAsync(
     `INSERT INTO whatsapp_messages (id, link_id, company_id, account_id, chat_id, whatsapp_message_id, direction, arrival_seq, stored_at, content_type, text, sync_state, next_attempt_at)
      VALUES (?, 'l', 'c', '1@lid', '2@lid', ?, 'incoming', ?, 1, 'text', 'hi', 'pending', 1)`, [`m${n}`, `W${n}`, n]);
   await migrateWhatsAppDatabase(database);
-  expect(await version(database)).toBe(5);
-  expect(await tables(database)).toEqual(["whatsapp_identity_mappings", "whatsapp_links", "whatsapp_messages", "whatsapp_pending_identities"]);
+  expect(await version(database)).toBe(6);
+  expect(await tables(database)).toEqual(["whatsapp_contact_profiles", "whatsapp_identity_mappings", "whatsapp_links", "whatsapp_messages", "whatsapp_pending_identities"]);
   expect((await database.getAllAsync<{ id: string }>("SELECT id FROM whatsapp_messages ORDER BY arrival_seq", [])).map((row) => row.id)).toEqual(["m1", "m2", "m3"]);
   database.close();
 });
 
 test("refuses to open a database with an unknown user_version", async () => {
   const database = openTestDatabase();
-  await database.execAsync("PRAGMA user_version = 7");
+  await database.execAsync("PRAGMA user_version = 8");
   await expect(migrateWhatsAppDatabase(database)).rejects.toThrow("Unsupported WhatsApp database schema");
   database.close();
 });
@@ -66,17 +66,30 @@ test("rolls back a failed upgrade and leaves user_version at 1", async () => {
   database.close();
 });
 
-test("a v2 database with pending messages opens as v5 without losing them", async () => {
+test("a v2 database with pending messages opens as v6 without losing them", async () => {
   const database = openTestDatabase();
   await migrateWhatsAppDatabase(database);
-  await database.execAsync("DROP TABLE whatsapp_pending_identities; DROP TABLE whatsapp_identity_mappings; ALTER TABLE whatsapp_messages DROP COLUMN core_image_id; PRAGMA user_version = 2;");
+  await database.execAsync("DROP TABLE whatsapp_pending_identities; DROP TABLE whatsapp_identity_mappings; DROP TABLE whatsapp_contact_profiles; ALTER TABLE whatsapp_messages DROP COLUMN core_image_id; PRAGMA user_version = 2;");
   await database.runAsync("INSERT INTO whatsapp_links (id, company_id, linked_by_user_id, started_at) VALUES ('l', 'c', 'u', 1)", []);
   for (const n of [1, 2]) await database.runAsync(
     `INSERT INTO whatsapp_messages (id, link_id, company_id, account_id, chat_id, whatsapp_message_id, direction, arrival_seq, stored_at, content_type, text, sync_state, next_attempt_at)
      VALUES (?, 'l', 'c', '1@lid', '2@lid', ?, 'incoming', ?, 1, 'text', 'hi', 'pending', 1)`, [`m${n}`, `W${n}`, n]);
   await migrateWhatsAppDatabase(database);
-  expect(await version(database)).toBe(5);
+  expect(await version(database)).toBe(6);
   expect(await database.getAllAsync("SELECT id, sync_state, core_image_id FROM whatsapp_messages ORDER BY arrival_seq", []))
     .toEqual([{ id: "m1", sync_state: "pending", core_image_id: null }, { id: "m2", sync_state: "pending", core_image_id: null }]);
+  database.close();
+});
+
+test("the local database upgrades from schema 5 to 6 keeping mappings", async () => {
+  const database = openTestDatabase();
+  await migrateWhatsAppDatabase(database);
+  await database.execAsync("DROP TABLE whatsapp_contact_profiles; DROP INDEX whatsapp_identity_mappings_chat; ALTER TABLE whatsapp_identity_mappings DROP COLUMN mapped_at; PRAGMA user_version = 5;");
+  await database.runAsync("INSERT INTO whatsapp_identity_mappings (account_id, phone_id, chat_id) VALUES ('1@lid', '51999@s.whatsapp.net', '2@lid')", []);
+  await migrateWhatsAppDatabase(database);
+  expect(await version(database)).toBe(6);
+  expect(await database.getAllAsync("SELECT account_id, phone_id, chat_id, mapped_at FROM whatsapp_identity_mappings", []))
+    .toEqual([{ account_id: "1@lid", phone_id: "51999@s.whatsapp.net", chat_id: "2@lid", mapped_at: 0 }]);
+  expect(await tables(database)).toContain("whatsapp_contact_profiles");
   database.close();
 });

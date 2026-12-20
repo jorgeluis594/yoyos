@@ -24,7 +24,7 @@ export type ReviewViewProps = Readonly<{
 type Opened = Readonly<{ origin: ReviewOrigin; opener: string }>;
 type Focus = Readonly<{ id: string; nonce: number }>;
 export const reviewButtonId = "order-review-open";
-export const linkIconId = { copy: "order-link-copy", open: "order-link-open" } as const;
+export const linkIconId = { copy: "order-link-copy", open: "order-link-open", send: "order-link-send" } as const;
 
 export type ReviewSession = Readonly<{
   /** The reasons of the doubtful changes still on the order, by item id: the marks of the products. */

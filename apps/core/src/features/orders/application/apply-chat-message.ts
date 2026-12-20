@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { applyChatActions, linesToPrice, needsNewChatOrder, priceAppliedLines, type AppliedChatActions, type PricedChatActions, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
+import { applyChatActions, type ChatOrderBuyerCopy, linesToPrice, needsNewChatOrder, priceAppliedLines, type AppliedChatActions, type PricedChatActions, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import { resolveVariant } from "@core/src/features/orders/domain/pending-transitions";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import { pendingLife, type ChatPending, type ChatPendingId, type ChatPendings, type LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
@@ -160,7 +160,7 @@ export type ApplyChatMessageDependencies = Readonly<{
   findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, PersistenceError | InvalidStoredData>>;
   transaction: <T, E extends Readonly<{ code: string; message: string }>>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | PersistenceError>>;
   lockContact: (contactId: ContactId) => Promise<Result<null, PersistenceError | ContactNotFound>>;
-  ensureCustomerForContact: (contactId: ContactId) => Promise<Result<Readonly<{ customerId: CustomerId }>, PersistenceError | ContactNotFound>>;
+  ensureCustomerForContact: (contactId: ContactId) => Promise<Result<Readonly<{ customerId: CustomerId; buyer: ChatOrderBuyerCopy }>, PersistenceError | ContactNotFound>>;
   findChatOrderTargetForUpdate: (chatId: ChatId) => Promise<Result<ChatOrderTarget, PersistenceError | InvalidStoredData>>;
   allocateNumber: () => Promise<Result<OrderNumber, PersistenceError>>;
   saveNewOrder: (order: OrderAggregate, link: OrderChatSource) => Promise<Result<null, PersistenceError | SellerUnavailable>>;
@@ -658,7 +658,7 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   const number = customer ? await deps.allocateNumber() : ok(unusedNumber);
   if (!number.success) return number;
   const actionsApplied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
-    { number: number.data, companyId: message.companyId, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id });
+    { number: number.data, companyId: message.companyId, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } });
   if (!actionsApplied.success) return actionsApplied;
   const priced = await priceTouchedLines(target.data, actionsApplied.data, deps);
   if (!priced.success) return priced;

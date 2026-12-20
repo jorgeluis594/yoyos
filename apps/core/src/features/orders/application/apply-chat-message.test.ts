@@ -65,7 +65,7 @@ const visual = (productId: ProductId, confidence = 0.92): ImageIdentification =>
 
 const existingOrder = (items: OrderAggregate["items"] = [{ id: id(60) as OrderItemId, variantId: cap.variantId, productName: "Gorra", variantAttributes: {}, sku: null,
   quantity: 1 as PositiveInteger, unitPrice: money(25), subtotal: money(25), mentionedPrice: null, stockDeductedQuantity: 0 }]): OrderAggregate => ({
-  number: 1007 as OrderNumber, id: id(9) as OrderId, companyId, sellerId, chatId, buyer: { contactId, name: null, phone: null },
+  number: 1007 as OrderNumber, id: id(9) as OrderId, companyId, sellerId, chatId, buyerContact: null, buyer: { contactId, name: null, phone: null },
   fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: hourBefore, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
   itemsTotal: money(25), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(25), taxSubmissionLock: null, billing: null });
@@ -185,7 +185,7 @@ function harness(options: Options = {}) {
       return result;
     },
     lockContact: async () => called("lockContact", ok(null)),
-    ensureCustomerForContact: async () => { calls.push("ensureCustomerForContact"); store.customers.add("customer"); return ok({ customerId: id(400) as CustomerId }); },
+    ensureCustomerForContact: async () => { calls.push("ensureCustomerForContact"); store.customers.add("customer"); return ok({ customerId: id(400) as CustomerId, buyer: { kind: "none" as const } }); },
     findChatOrderTargetForUpdate: async () => called("findChatOrderTargetForUpdate", ok(target.kind === "open" ? { ...target, order: store.orders.get(target.order.id)! } : target)),
     allocateNumber: async () => called("allocateNumber", ok(1008 as OrderNumber)),
     saveNewOrder: async (order) => { calls.push("saveNewOrder"); store.orders.set(order.id, order); return ok(null); },

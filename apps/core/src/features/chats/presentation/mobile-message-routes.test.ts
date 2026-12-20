@@ -158,3 +158,15 @@ test("full app parses WhatsApp JSON before authentication without enabling the r
   expect(response.status).toBe(400);
   expect(response.headers.get("cache-control")).toBe("no-store");
 });
+
+test("rejects a message whose contact phone is not in international format and passes a valid report on", async () => {
+  const register = vi.fn<RegisterMobileMessage>().mockResolvedValue({ success: true, data: { status: "stored", messageId: id as never, eventId: id as never, receivedAt: new Date(0) } });
+  const url = await serve(register);
+  const post = (contact: unknown) => fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...body, message: { ...body.message, contact } }) });
+  const rejected = await post({ phone: "987654321" });
+  expect(rejected.status).toBe(400);
+  expect(((await rejected.json()) as { code: string }).code).toBe("INVALID_INPUT");
+  expect(register).not.toHaveBeenCalled();
+  expect((await post({ phone: "+51987654321", username: "carla.rios" })).status).toBe(201);
+  expect(register).toHaveBeenCalledWith(expect.objectContaining({ contact: { phone: "+51987654321", username: "carla.rios" } }), expect.anything());
+});

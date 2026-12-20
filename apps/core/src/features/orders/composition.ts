@@ -1,4 +1,5 @@
 import { applicationEventBus } from "@core/src/composition/event-bus";
+import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import type { EventBusError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
 import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
@@ -22,6 +23,7 @@ import { summarizeUnpaidOrders } from "@core/src/features/orders/application/sum
 import { describeDispatchStock, listDispatchQueue, type ListDispatchQueueDependencies, type ListDispatchQueueError, type ListDispatchQueueInput } from "@core/src/features/orders/application/list-dispatch-queue";
 import { readDispatchQueueMax } from "@core/src/features/orders/infrastructure/dispatch-queue-env";
 import { readWalletMatchLimits } from "@core/src/features/orders/infrastructure/wallet-match-env";
+import { buyerLanguageForCountry } from "@core/src/features/orders/infrastructure/countries/buyer-language";
 import { peruNameMatchRules } from "@core/src/features/orders/infrastructure/countries/peru/name-match-rules";
 import type { Country } from "@shared/country";
 import type { NameMatchRules } from "@core/src/features/orders/domain/name-match";
@@ -1014,6 +1016,8 @@ export const orders = {
   readCatalogOrderConfirmation: (companyId: CompanyId, orderId: OrderId) => withTenantIsolation(companyId, () => readConfirmation(companyId, orderId)),
   checkoutUrl,
   checkoutUrlFor,
+  /** The language of what the business writes to its buyers, by the company's country. */
+  buyerLanguageOf: buyerLanguageForCountry,
   resolveBuyerAccess,
   getBuyerPaymentView,
   enableCheckout: async (orderId: OrderId, access: OrderAccess) => {
@@ -1233,7 +1237,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   lockContact,
   ensureCustomerForContact: async (contactId) => {
     const ensured = await ensureCustomerForContact(contactId);
-    return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : ensured;
+    return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
   },
   findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
   allocateNumber: () => allocateOrderNumber(getCompanyId() as CompanyId),
