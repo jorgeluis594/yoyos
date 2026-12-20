@@ -23,10 +23,12 @@ export type DownloadedImage = { uri: string; mimeType: string; size: number };
 /** Content whose chat LID is not known yet: `ReceivedMessage` needs `id` and `chatId`, which do not exist until then. */
 export type UnresolvedMessage = { accountId: string; phoneId: string; whatsappMessageId: string; draft: string };
 export type IdentityMappingPair = { phoneId: string; lid: string };
+export type ContactProfilePair = { chatId: string; username: string };
 export type InboxEntry =
   | { sequence: number; kind: "message"; message: ReceivedMessage }
   | { sequence: number; kind: "unresolvedMessage"; message: UnresolvedMessage }
   | { sequence: number; kind: "identityMappings"; accountId: string; mappings: readonly IdentityMappingPair[] }
+  | { sequence: number; kind: "contactProfiles"; accountId: string; profiles: readonly ContactProfilePair[] }
   | { sequence: number; kind: "unreadable" };
 export type WhatsAppEvents = {
   qr: { value: string; expiresAt: number };

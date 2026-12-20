@@ -42,7 +42,7 @@ const now = new Date(10_000);
 
 /** One message through the batch write, placed as given. */
 const saveOnce = (store: MessageStore, message: InboundMessage, placement: Placement, at: Date) =>
-  store.saveInboxBatch({ messages: [message], unresolved: [], mappings: [] }, new Map([[message.accountId, placement]]), at);
+  store.saveInboxBatch({ messages: [message], unresolved: [], mappings: [], profiles: [] }, new Map([[message.accountId, placement]]), at);
 const rowOf = (database: ReturnType<typeof openTestDatabase>, id: string) => database.getFirstAsync<Record<string, unknown>>("SELECT * FROM whatsapp_messages WHERE id = ?", [id]);
 
 test("saveInboxBatch stores a new message and counts it as pending sync", async () => {
@@ -90,7 +90,7 @@ test("assigns increasing arrival sequences", async () => {
   expect(await rowOf(database, text(3).id)).toMatchObject({ arrival_seq: 1 });
   expect(await rowOf(database, text(1).id)).toMatchObject({ arrival_seq: 2 });
   expect(await rowOf(database, text(2).id)).toMatchObject({ arrival_seq: 3 });
-  await store.saveInboxBatch({ messages: [text(4), text(5), text(4)], unresolved: [], mappings: [] }, new Map([["1@lid" as never, placement]]), now);
+  await store.saveInboxBatch({ messages: [text(4), text(5), text(4)], unresolved: [], mappings: [], profiles: [] }, new Map([["1@lid" as never, placement]]), now);
   expect(await database.getAllAsync("SELECT id, arrival_seq FROM whatsapp_messages WHERE arrival_seq > 3 ORDER BY arrival_seq", [])).toEqual([
     { id: text(4).id, arrival_seq: 4 }, { id: text(5).id, arrival_seq: 5 },
   ]);
@@ -305,13 +305,13 @@ const noPlacements = new Map<never, Placement>();
 test("saveInboxBatch writes mappings, messages and pending identities atomically", async () => {
   const { database, store, linked } = await setup();
   const placement = await linked(company, true);
-  const batch = { messages: [text(1), text(2)], unresolved: [pending(1, 9, "P1"), pending(1, 9, "P1")], mappings: [mapping(1, 8, 20), mapping(1, 8, 21)] };
+  const batch = { messages: [text(1), text(2)], unresolved: [pending(1, 9, "P1"), pending(1, 9, "P1")], mappings: [mapping(1, 8, 20), mapping(1, 8, 21)], profiles: [] };
   expect(await store.saveInboxBatch(batch, new Map([["1@lid" as never, placement]]), now)).toEqual({ success: true, data: { stored: 2, duplicates: 0, pendingSync: 2 } });
   expect(await database.getAllAsync("SELECT account_id, phone_id, chat_id FROM whatsapp_identity_mappings", [])).toEqual([{ account_id: "1@lid", phone_id: "8@s.whatsapp.net", chat_id: "21@lid" }]);
   expect(await database.getAllAsync("SELECT whatsapp_message_id, received_at FROM whatsapp_pending_identities", [])).toEqual([{ whatsapp_message_id: "P1", received_at: now.getTime() }]);
   // One broken message rolls the mapping, the other messages and the pending identity back together.
   const broken = { ...text(3), content: { type: "text", text: null as never } } as InboundMessage;
-  const failed = await store.saveInboxBatch({ messages: [text(4), broken], unresolved: [pending(1, 7, "P2")], mappings: [mapping(1, 6, 30)] }, new Map([["1@lid" as never, placement]]), now);
+  const failed = await store.saveInboxBatch({ messages: [text(4), broken], unresolved: [pending(1, 7, "P2")], mappings: [mapping(1, 6, 30)], profiles: [] }, new Map([["1@lid" as never, placement]]), now);
   expect(failed).toMatchObject({ success: false, error: { code: "LOCAL_STORAGE_FAILED" } });
   expect(await database.getAllAsync("SELECT id FROM whatsapp_messages", [])).toHaveLength(2);
   expect(await database.getAllAsync("SELECT 1 FROM whatsapp_identity_mappings", [])).toHaveLength(1);
@@ -337,7 +337,7 @@ test("saveInboxBatch issues the same number of statements for a batch of 10 and 
     if (!started.success) throw new Error("link not started");
     const placement: Placement = { kind: "linked", link: started.data, claim: false };
     const messages = Array.from({ length: size }, (_, i) => text(i + 1));
-    await store.saveInboxBatch({ messages, unresolved: [], mappings: [] }, new Map([["1@lid" as never, placement]]), now);
+    await store.saveInboxBatch({ messages, unresolved: [], mappings: [], profiles: [] }, new Map([["1@lid" as never, placement]]), now);
     counts.push(statements);
     raw.close();
   }
@@ -346,7 +346,7 @@ test("saveInboxBatch issues the same number of statements for a batch of 10 and 
 
 test("nextResolvable returns only pending identities with a mapping of the same account", async () => {
   const { database, store } = await setup();
-  await store.saveInboxBatch({ messages: [], unresolved: [pending(1, 9, "A"), pending(1, 8, "B"), pending(2, 9, "C")], mappings: [mapping(1, 9, 20), mapping(3, 8, 21)] }, noPlacements, now);
+  await store.saveInboxBatch({ messages: [], unresolved: [pending(1, 9, "A"), pending(1, 8, "B"), pending(2, 9, "C")], mappings: [mapping(1, 9, 20), mapping(3, 8, 21)], profiles: [] }, noPlacements, now);
   const all = await store.nextResolvable(null, 10);
   expect(all).toEqual({ success: true, data: [{ key: { accountId: "1@lid", phoneId: "9@s.whatsapp.net", whatsappMessageId: "A" }, draft: "wa-draft:v1:A", chatId: "20@lid" }] });
   const keyed = await store.nextResolvable([{ accountId: lid(1), phoneId: phone(9) }, { accountId: lid(2), phoneId: phone(9) }], 10);
@@ -361,7 +361,7 @@ test("nextResolvable honors the limit across chunks of lookups and uses the prim
   const count = 450;
   const unresolved = Array.from({ length: count }, (_, i) => pending(1, i + 1, `M${i}`));
   const mappings = Array.from({ length: count }, (_, i) => mapping(1, i + 1, i + 1000));
-  await store.saveInboxBatch({ messages: [], unresolved, mappings }, noPlacements, now);
+  await store.saveInboxBatch({ messages: [], unresolved, mappings, profiles: [] }, noPlacements, now);
   const lookups = Array.from({ length: count }, (_, i) => ({ accountId: lid(1), phoneId: phone(i + 1) }));
   const page = await store.nextResolvable(lookups, 100);
   expect(page.success && page.data).toHaveLength(100);
@@ -375,7 +375,7 @@ test("nextResolvable honors the limit across chunks of lookups and uses the prim
 
 test("countPendingIdentities counts only the given account", async () => {
   const { database, store } = await setup();
-  await store.saveInboxBatch({ messages: [], unresolved: [pending(1, 9, "A"), pending(1, 8, "B"), pending(2, 9, "C")], mappings: [] }, noPlacements, now);
+  await store.saveInboxBatch({ messages: [], unresolved: [pending(1, 9, "A"), pending(1, 8, "B"), pending(2, 9, "C")], mappings: [], profiles: [] }, noPlacements, now);
   expect(await store.countPendingIdentities(lid(1))).toEqual({ success: true, data: 2 });
   expect(await store.countPendingIdentities(lid(2))).toEqual({ success: true, data: 1 });
   expect(await store.countPendingIdentities(lid(3))).toEqual({ success: true, data: 0 });
@@ -386,7 +386,7 @@ test("saveResolved stores each message once and deletes its pending row", async 
   const { database, store, linked } = await setup();
   const placement = await linked(company, true);
   const placements = new Map([["1@lid" as never, placement]]);
-  await store.saveInboxBatch({ messages: [], unresolved: [pending(1, 9, "A"), pending(1, 8, "B"), pending(1, 7, "C")], mappings: [] }, placements, now);
+  await store.saveInboxBatch({ messages: [], unresolved: [pending(1, 9, "A"), pending(1, 8, "B"), pending(1, 7, "C")], mappings: [], profiles: [] }, placements, now);
   const message = { ...text(1), whatsappMessageId: "A" as never };
   const resolved = [{ key: pending(1, 9, "A") as never, message }];
   const dropped = [pending(1, 8, "B")];
@@ -406,9 +406,59 @@ test("the link claim goes to the first account with a new message when the claim
   const claimant = { ...placement, claim: true } as Placement;
   const other = { ...text(2), accountId: "9@lid" as never };
   const placements = new Map<never, Placement>([["1@lid" as never, claimant], ["9@lid" as never, { kind: "orphan" }]]);
-  expect(await store.saveInboxBatch({ messages: [text(1), other], unresolved: [], mappings: [] }, placements, now))
+  expect(await store.saveInboxBatch({ messages: [text(1), other], unresolved: [], mappings: [], profiles: [] }, placements, now))
     .toEqual({ success: true, data: { stored: 1, duplicates: 1, pendingSync: 1 } });
   expect(await links.active()).toMatchObject({ data: { accountId: "9@lid" } });
   expect(await rowOf(database, other.id)).toMatchObject({ sync_state: "pending" });
+  database.close();
+});
+
+test("nextPending returns the chat's latest mapped number and its username", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked(company, true);
+  const placements = new Map([["1@lid" as never, placement]]);
+  const phoneId = (digits: string) => `${digits}@s.whatsapp.net` as never;
+  const old = new Date(1_000);
+  const recent = new Date(2_000);
+  await store.saveInboxBatch({ messages: [text(1)], unresolved: [], mappings: [{ accountId: lid(1), phoneId: phoneId("51900000001"), chatId: lid(2) }], profiles: [] }, placements, old);
+  await store.saveInboxBatch({
+    messages: [text(2, "3@lid")], unresolved: [], profiles: [{ accountId: lid(1), chatId: lid(2), username: "carla.rios" }],
+    mappings: [{ accountId: lid(1), phoneId: phoneId("51911222333"), chatId: lid(2) }],
+  }, placements, recent);
+  const pending = await store.nextPending(company, new Date(99_999), 10);
+  if (!pending.success) throw new Error("read failed");
+  expect(pending.data.map((message) => [message.chatId, message.contact])).toEqual([
+    ["2@lid", { phone: "+51911222333", username: "carla.rios" }],
+    ["3@lid", { phone: null, username: null }],
+  ]);
+  // Two phones for one chat: the one mapped last wins, then the greatest phone id.
+  await store.saveInboxBatch({ messages: [], unresolved: [], profiles: [], mappings: [
+    { accountId: lid(1), phoneId: phoneId("51922000000"), chatId: lid(2) }, { accountId: lid(1), phoneId: phoneId("51933000000"), chatId: lid(2) },
+  ] }, placements, recent);
+  const again = await store.nextPending(company, new Date(99_999), 10);
+  expect(again.success && again.data[0]?.contact.phone).toBe("+51933000000");
+  // A profile for a chat without messages is kept and used by its first message.
+  await store.saveInboxBatch({ messages: [], unresolved: [], mappings: [], profiles: [{ accountId: lid(1), chatId: lid(4), username: "later" }] }, placements, recent);
+  await store.saveInboxBatch({ messages: [text(5, "4@lid")], unresolved: [], mappings: [], profiles: [] }, placements, recent);
+  const last = await store.nextPending(company, new Date(99_999), 10);
+  expect(last.success && last.data.at(-1)?.contact).toEqual({ phone: null, username: "later" });
+  database.close();
+});
+
+test("saveInboxBatch keeps every statement under SQLite's 999 bound-parameter limit", async () => {
+  const { database, links } = await setup();
+  const limited = {
+    ...database,
+    runAsync: async (sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.runAsync(sql, params); },
+    getAllAsync: async <T,>(sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.getAllAsync<T>(sql, params); },
+    getFirstAsync: async <T,>(sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.getFirstAsync<T>(sql, params); },
+  };
+  const store = createSqliteMessageStore(createLocalSql(limited));
+  void links;
+  const mappings = Array.from({ length: 600 }, (_, i) => mapping(1, i + 1, i + 1000));
+  const profiles = Array.from({ length: 600 }, (_, i) => ({ accountId: lid(1), chatId: lid(i + 1000), username: `user${i}` }));
+  expect(await store.saveInboxBatch({ messages: [], unresolved: [], mappings, profiles }, noPlacements, now)).toMatchObject({ success: true });
+  expect(await database.getAllAsync("SELECT 1 FROM whatsapp_identity_mappings", [])).toHaveLength(600);
+  expect(await database.getAllAsync("SELECT 1 FROM whatsapp_contact_profiles", [])).toHaveLength(600);
   database.close();
 });

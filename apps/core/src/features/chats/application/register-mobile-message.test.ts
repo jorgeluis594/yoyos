@@ -12,7 +12,7 @@ const context = { companyId, uploadedByUserId: "uploader", registeredBySessionId
 const chatId = randomUUID();
 const input = { externalId: "native" as MobileMessageInput["externalId"], accountId: "account" as MobileMessageInput["accountId"],
   remoteChatId: "chat" as MobileMessageInput["remoteChatId"], whatsappMessageId: "protocol" as MobileMessageInput["whatsappMessageId"],
-  direction: "incoming" as const, sentAt: new Date(0), content: { type: "text" as const, text: "original" } };
+  direction: "incoming" as const, sentAt: new Date(0), contact: {}, content: { type: "text" as const, text: "original" } };
 const message: MobileMessage = { ...input, ...context, id: messageId, chatId, receivedAt, eventDispatchedAt: null };
 const failure = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unavailable" };
 

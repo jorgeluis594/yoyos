@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { internationalPhonePattern } from "@shared/phone";
 
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
 const validUnicode = (value: string) => !/\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
@@ -22,6 +23,12 @@ function decodedIdentity(id: string): unknown {
   } catch { return null; }
 }
 
+export const contactUsernameSchema = limitedText(64).refine((value) => !/\s/u.test(value) && !value.startsWith("@"));
+const contactReportSchema = z.strictObject({
+  phone: z.string().regex(internationalPhonePattern).optional(),
+  username: contactUsernameSchema.optional(),
+}).refine((value) => value.phone !== undefined || value.username !== undefined);
+
 const messageEnvelope = z.strictObject({
   id: nativeMessageIdSchema,
   accountId: lidSchema,
@@ -44,6 +51,7 @@ export const whatsAppMessageIdentitySchema = messageEnvelope.superRefine(checkId
 export const registerWhatsAppMessageRequestSchema = z.strictObject({
   version: z.literal(1),
   message: messageEnvelope.extend({
+    contact: contactReportSchema.optional(),
     content: z.discriminatedUnion("type", [
       z.strictObject({ type: z.literal("text"), text: messageTextSchema }),
       z.strictObject({ type: z.literal("image"), imageId: z.uuid(), caption: messageTextSchema.optional() }),

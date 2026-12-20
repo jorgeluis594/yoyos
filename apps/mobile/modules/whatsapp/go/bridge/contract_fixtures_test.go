@@ -77,6 +77,12 @@ func fixtureFiles(t *testing.T) map[string]string {
 	}
 	files["identity-mappings.json"] = mappings[0]
 
+	profiles, err := protocolstore.ProfilePayloads(fixtureAccount, []protocolstore.ContactProfile{{ChatID: fixtureChat, Username: "carla.rios"}, {ChatID: "9007199254740997@lid", Username: "otro.cliente"}})
+	if err != nil || len(profiles) != 1 {
+		t.Fatalf("profiles: %v %d", err, len(profiles))
+	}
+	files["contact-profiles.json"] = profiles[0]
+
 	var unresolved struct {
 		Message struct {
 			Draft string `json:"draft"`

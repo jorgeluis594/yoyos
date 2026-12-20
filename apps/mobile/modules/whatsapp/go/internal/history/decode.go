@@ -36,7 +36,7 @@ var historyFields = func() (f struct {
 		f.keep[number(history, name)] = true
 	}
 	f.keepConversation = map[protowire.Number]bool{}
-	for _, name := range []string{"ID", "messages", "tcToken", "tcTokenTimestamp", "tcTokenSenderTimestamp"} {
+	for _, name := range []string{"ID", "username", "lidJID", "messages", "tcToken", "tcTokenTimestamp", "tcTokenSenderTimestamp"} {
 		f.keepConversation[number(conversation, name)] = true
 	}
 	return

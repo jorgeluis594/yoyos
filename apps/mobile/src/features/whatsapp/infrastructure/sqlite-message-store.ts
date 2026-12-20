@@ -8,6 +8,7 @@ import {
   parseAccountId, parseChatId, parseCompanyId, parseCoreMessageId, parseImageReference, parseLinkId, parseMessageDraft, parseNativeMessageId, parsePhoneId, parseProtocolMessageId,
   type WhatsAppAccountId,
 } from "@mobile/features/whatsapp/domain/ids";
+import { phoneOfPhoneId } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundContent, InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { ConversationSummary, StoredMessage, SyncState } from "@mobile/features/whatsapp/domain/stored-message";
 import type { RejectCode } from "@mobile/features/whatsapp/domain/sync-policy";
@@ -19,6 +20,8 @@ type MessageRow = Readonly<{
   content_type: "text" | "image"; text: string | null; image_mime_type: string | null; image_size: number | null; image_reference: string | null;
   sync_state: SyncState["state"]; sync_attempts: number; next_attempt_at: number | null; core_message_id: string | null;
   core_image_id: string | null; sync_error_code: string | null; synced_at: number | null; rejected_at: number | null;
+  /** Only `nextPending` selects these two. */
+  contact_phone_id?: string | null; contact_username?: string | null;
 }>;
 
 const storageFailure: StoreError = { code: "LOCAL_STORAGE_FAILED", message: "Local storage failed" };
@@ -68,6 +71,7 @@ function toStored(row: MessageRow): StoredMessage {
     arrivalSeq: row.arrival_seq,
     storedAt: new Date(row.stored_at),
     sync: toSync(row),
+    contact: { phone: row.contact_phone_id == null ? null : phoneOfPhoneId(row.contact_phone_id), username: row.contact_username ?? null },
   };
 }
 
@@ -85,7 +89,8 @@ const selectMessage = "SELECT * FROM whatsapp_messages";
 const messageColumns = 17;
 const messagesPerInsert = 50;
 const idsPerLookup = 500;
-const mappingsPerInsert = 300;
+const mappingsPerInsert = 200;
+const profilesPerInsert = 300;
 const pendingPerInsert = 150;
 const lookupsPerQuery = 400;
 
@@ -211,9 +216,16 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
     saveInboxBatch: (batch: InboxBatch, placements, now) => guarded(() => sql.transaction(async (tx) => {
       for (const rows of chunks(batch.mappings, mappingsPerInsert)) {
         await tx.run(
-          `INSERT INTO whatsapp_identity_mappings (account_id, phone_id, chat_id) VALUES ${placeholders(rows.length, 3)}
-           ON CONFLICT (account_id, phone_id) DO UPDATE SET chat_id = excluded.chat_id`,
-          ...rows.flatMap((mapping) => [mapping.accountId, mapping.phoneId, mapping.chatId]),
+          `INSERT INTO whatsapp_identity_mappings (account_id, phone_id, chat_id, mapped_at) VALUES ${placeholders(rows.length, 4)}
+           ON CONFLICT (account_id, phone_id) DO UPDATE SET chat_id = excluded.chat_id, mapped_at = excluded.mapped_at`,
+          ...rows.flatMap((mapping) => [mapping.accountId, mapping.phoneId, mapping.chatId, now.getTime()]),
+        );
+      }
+      for (const rows of chunks(batch.profiles, profilesPerInsert)) {
+        await tx.run(
+          `INSERT INTO whatsapp_contact_profiles (account_id, chat_id, username) VALUES ${placeholders(rows.length, 3)}
+           ON CONFLICT (account_id, chat_id) DO UPDATE SET username = excluded.username`,
+          ...rows.flatMap((profile) => [profile.accountId, profile.chatId, profile.username]),
         );
       }
       const outcome = await insertNewMessages(tx, batch.messages, placements, now);
@@ -251,8 +263,14 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
       return row?.total ?? 0;
     }),
 
+    // One statement: the profile by its primary key and the chat's latest mapping through `whatsapp_identity_mappings_chat`.
     nextPending: (companyId, now, limit) => guarded(async () => (await sql.all<MessageRow>(
-      `${selectMessage} WHERE company_id = ? AND sync_state = 'pending' AND COALESCE(next_attempt_at, 0) <= ? ORDER BY arrival_seq LIMIT ?`,
+      `SELECT m.*, p.username AS contact_username,
+         (SELECT x.phone_id FROM whatsapp_identity_mappings x WHERE x.account_id = m.account_id AND x.chat_id = m.chat_id
+          ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id
+       FROM whatsapp_messages m
+       LEFT JOIN whatsapp_contact_profiles p ON p.account_id = m.account_id AND p.chat_id = m.chat_id
+       WHERE m.company_id = ? AND m.sync_state = 'pending' AND COALESCE(m.next_attempt_at, 0) <= ? ORDER BY m.arrival_seq LIMIT ?`,
       companyId, now.getTime(), limit,
     )).map(toStored)),
 
