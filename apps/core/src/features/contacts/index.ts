@@ -8,4 +8,4 @@ export type { ContactError } from "@core/src/features/contacts/application/ensur
 export type { WhatsAppContact } from "@core/src/features/contacts/domain/contact";
 export { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 export type { ContactDetails, ContactReport, ContactUsername } from "@core/src/features/contacts/domain/contact";
-export { parseContactUsername } from "@core/src/features/contacts/domain/contact";
+export { parseContactPhone, parseContactUsername } from "@core/src/features/contacts/domain/contact";

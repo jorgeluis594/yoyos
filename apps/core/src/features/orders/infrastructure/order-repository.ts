@@ -31,8 +31,7 @@ import { isOpenForMessageItems, type ChatId, type OrderChatSource } from "@core/
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { parseContactUsername, type ContactDetails } from "@core/src/features/contacts";
-import { parseCustomerPhone } from "@core/src/features/customers/domain/customer";
+import { parseContactPhone, parseContactUsername, type ContactDetails } from "@core/src/features/contacts";
 
 const aggregateInclude = { buyer: { include: { contact: { select: { phone: true, username: true } } } }, items: { orderBy: [{ position: "asc" as const }, { id: "asc" as const }] }, payments: { orderBy: { id: "asc" as const } } };
 type DbAggregate = Prisma.OrderGetPayload<{ include: typeof aggregateInclude }>;
@@ -88,7 +87,7 @@ function knownFailure(cause: unknown) {
 function mapBuyerContact(row: DbAggregate): ContactDetails | null {
   const contact = row.buyer?.contact;
   if (!contact) return null;
-  const phone = contact.phone === null ? null : parseCustomerPhone(contact.phone);
+  const phone = contact.phone === null ? null : parseContactPhone(contact.phone);
   const username = contact.username === null ? null : parseContactUsername(contact.username);
   if (phone?.success === false || username?.success === false) {
     log.error({ event: "order_contact_details_stored_data_invalid", orderId: row.id, errorCode: "INVALID_STORED_DATA", reason: "invalid_contact_details" }, "Stored contact details are invalid");

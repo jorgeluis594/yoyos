@@ -1,5 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { internationalPhonePattern } from "@shared/phone";
 import type { PhoneNumber } from "@core/src/features/customers/domain/customer";
 export type { CustomerId } from "@core/src/features/customers/domain/customer";
 
@@ -19,4 +20,9 @@ export function parseContactUsername(raw: string): Result<ContactUsername, Reado
   const bytes = new TextEncoder().encode(raw).length;
   return bytes >= 1 && bytes <= 64 && !/\s/u.test(raw) && !raw.startsWith("@")
     ? ok(raw as ContactUsername) : err({ code: "INVALID_CONTACT", message: "Invalid contact username" });
+}
+
+/** International format: «+», then 8 to 15 digits, the first not zero. */
+export function parseContactPhone(raw: string): Result<PhoneNumber, Readonly<{ code: "INVALID_CONTACT"; message: string }>> {
+  return internationalPhonePattern.test(raw) ? ok(raw as PhoneNumber) : err({ code: "INVALID_CONTACT", message: "Invalid contact phone" });
 }
