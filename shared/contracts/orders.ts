@@ -169,7 +169,7 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
   /** The items revision, the base a mobile edit sends back. */
   revisions: z.strictObject({ items: orderRevisionSchema }),
   /** Only sent by GET /api/orders/:id/aggregate. Missing means unknown, never "no link": the client falls back to POST /checkout-link. */
-  checkoutLink: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("ready"), url: z.url() }), z.strictObject({ kind: z.literal("subdomain_required") })]).optional() });
+  checkoutLink: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("ready"), url: z.url(), sendUrl: z.url().nullable() }), z.strictObject({ kind: z.literal("subdomain_required") })]).optional() });
 export type OrderAggregateResponse = z.infer<typeof orderAggregateSchema>;
 export const listOrderAggregatesSchema = z.strictObject({
   search: z.string().max(120).optional(),

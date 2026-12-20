@@ -6,7 +6,7 @@ import type { OrderReviewId } from "@core/src/features/orders/domain/message-cha
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import type { UserId } from "@core/src/features/orders/domain/order";
 
-export type LinkActionKind = "copy" | "share" | "open";
+export type LinkActionKind = "copy" | "share" | "open" | "send";
 export type RecordLinkActionInput = Readonly<{ id: OrderLinkActionId; orderId: OrderId; action: LinkActionKind }>;
 export type RecordLinkActionError = Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
 

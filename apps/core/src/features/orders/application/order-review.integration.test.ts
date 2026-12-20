@@ -294,6 +294,28 @@ test("link actions with a repeated id are stored once", async () => {
   } finally { await f.cleanup(); }
 });
 
+test("a send link action is stored and arms the order changed notice", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: false });
+    const input = { id: randomUUID() as OrderLinkActionId, orderId: order.id as OrderId, action: "send" as const };
+    expect(await inTenant(f, () => orders.recordLinkAction(input, access(f)))).toMatchObject({ success: true });
+    expect(await inTenant(f, () => prisma.orderLinkAction.findMany({ select: { action: true } }))).toEqual([{ action: "send" }]);
+    expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: true });
+  } finally { await f.cleanup(); }
+});
+
+test("confirming a review with a send link action records it", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const review = await load(f, order.id);
+    expect(await confirm(f, review, order.id, { linkAction: { id: randomUUID() as OrderLinkActionId, action: "send" } })).toMatchObject({ success: true });
+    expect(await inTenant(f, () => prisma.orderLinkAction.findMany({ select: { action: true, reviewId: true } }))).toEqual([{ action: "send", reviewId: expect.any(String) }]);
+  } finally { await f.cleanup(); }
+});
+
 test("GET review returns quotes while the trace exists and only reasons after it is deleted", async () => {
   const f = await fixture();
   try {

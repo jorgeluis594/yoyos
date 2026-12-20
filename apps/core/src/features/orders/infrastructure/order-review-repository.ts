@@ -12,6 +12,7 @@ import type { ChangeSeq, OrderItemChange, OrderItemChangeId, OrderReviewId } fro
 import type { OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { MessageRowSource, OrderLinkActionId, PointKey } from "@core/src/features/orders/domain/order-review";
 import type { StoredReview } from "@core/src/features/orders/application/confirm-order-review";
+import type { LinkActionKind } from "@core/src/features/orders/application/record-link-action";
 import type { OrderChanges } from "@core/src/features/orders/application/load-order-review";
 import { parseChangeRow } from "@core/src/features/orders/infrastructure/message-change-repository";
 
@@ -193,7 +194,7 @@ export async function settleUnreviewedChanges(orderId: OrderId, at: Date): Promi
 }
 
 /** A repeated id succeeds without writing. It takes no order lock: the window is accepted (design section 11). */
-export async function saveLinkAction(action: Readonly<{ id: OrderLinkActionId; orderId: OrderId; userId: UserId; action: "copy" | "share" | "open"; reviewId: OrderReviewId | null; takenAt: Date }>):
+export async function saveLinkAction(action: Readonly<{ id: OrderLinkActionId; orderId: OrderId; userId: UserId; action: LinkActionKind; reviewId: OrderReviewId | null; takenAt: Date }>):
   Promise<Result<null, PersistenceError>> {
   const companyId = getCompanyId();
   try {

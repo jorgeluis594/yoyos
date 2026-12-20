@@ -1538,7 +1538,7 @@ const noLinkCopy = "Para compartir este pedido, elige primero el link de tu tien
 
 test("shows the link from the order without requesting checkout-link", async () => {
   activeOrder();
-  mockOrder = { ...mockOrder, checkoutLink: { kind: "ready", url: linkUrl } };
+  mockOrder = { ...mockOrder, checkoutLink: { kind: "ready", url: linkUrl, sendUrl: null } };
   const screen = render(<OrderDetailScreen />);
   expect(await screen.findByText(linkUrl)).toBeTruthy();
   expect(mockEnableCheckout).not.toHaveBeenCalled();
@@ -1560,7 +1560,7 @@ test("after the store chooses its link in Apariencia, returning to the order sho
   mockOrder = { ...mockOrder, checkoutLink: { kind: "subdomain_required" } };
   const screen = render(<OrderDetailScreen />);
   await screen.findByText(noLinkCopy);
-  mockOrder = { ...mockOrder, checkoutLink: { kind: "ready", url: linkUrl } };
+  mockOrder = { ...mockOrder, checkoutLink: { kind: "ready", url: linkUrl, sendUrl: null } };
   await act(async () => { mockFocus(); });
   expect(await screen.findByText(linkUrl)).toBeTruthy();
   expect(screen.queryByText(noLinkCopy)).toBeNull();
@@ -1569,7 +1569,7 @@ test("after the store chooses its link in Apariencia, returning to the order sho
 
 test("a write answer without the link keeps the last known one", async () => {
   activeOrder();
-  mockOrder = { ...mockOrder, paymentStatus: "pending", balanceDue: { amount: 12, currency: "PEN" }, paidAmount: { amount: 0, currency: "PEN" }, payments: [], checkoutLink: { kind: "ready", url: linkUrl } };
+  mockOrder = { ...mockOrder, paymentStatus: "pending", balanceDue: { amount: 12, currency: "PEN" }, paidAmount: { amount: 0, currency: "PEN" }, payments: [], checkoutLink: { kind: "ready", url: linkUrl, sendUrl: null } };
   mockRegisterPayment.mockResolvedValue({ success: true, data: { order: { ...initialOrder, checkoutLink: undefined, status: "active", completedAt: null } } });
   const screen = render(<OrderDetailScreen />);
   await screen.findByText(linkUrl);

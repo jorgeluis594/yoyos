@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { mentionedPriceSchema, moneySchema, orderAggregateSchema, orderStockDueSchema } from "@shared/contracts/orders";
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
+import { linkActionSchema } from "@shared/contracts/order-link-actions";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 
 /** A review shows at most this many changes and as many points as a chat keeps pendings. */
@@ -81,7 +82,7 @@ export const confirmOrderReviewRequestSchema = z.strictObject({
   version: z.literal(1),
   id: z.uuid(),
   origin: z.enum(["link", "detail"]),
-  linkAction: z.strictObject({ id: z.uuid(), action: z.enum(["copy", "share", "open"]) }).nullable(),
+  linkAction: z.strictObject({ id: z.uuid(), action: linkActionSchema }).nullable(),
   loaded: reviewLoadedSchema,
   corrections: z.array(z.strictObject({ itemId: z.uuid(), quantity: z.number().int().min(0).max(maxOrderLineQuantity) })).max(maxOrderLines)
     .refine((corrections) => new Set(corrections.map((correction) => correction.itemId)).size === corrections.length, { message: "An item is corrected once" }),

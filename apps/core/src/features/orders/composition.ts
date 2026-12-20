@@ -22,6 +22,7 @@ import { summarizeUnpaidOrders } from "@core/src/features/orders/application/sum
 import { describeDispatchStock, listDispatchQueue, type ListDispatchQueueDependencies, type ListDispatchQueueError, type ListDispatchQueueInput } from "@core/src/features/orders/application/list-dispatch-queue";
 import { readDispatchQueueMax } from "@core/src/features/orders/infrastructure/dispatch-queue-env";
 import { readWalletMatchLimits } from "@core/src/features/orders/infrastructure/wallet-match-env";
+import { buyerLanguageForCountry } from "@core/src/features/orders/infrastructure/countries/buyer-language";
 import { peruNameMatchRules } from "@core/src/features/orders/infrastructure/countries/peru/name-match-rules";
 import type { Country } from "@shared/country";
 import type { NameMatchRules } from "@core/src/features/orders/domain/name-match";
@@ -1014,6 +1015,8 @@ export const orders = {
   readCatalogOrderConfirmation: (companyId: CompanyId, orderId: OrderId) => withTenantIsolation(companyId, () => readConfirmation(companyId, orderId)),
   checkoutUrl,
   checkoutUrlFor,
+  /** The language of what the business writes to its buyers, by the company's country. */
+  buyerLanguageOf: buyerLanguageForCountry,
   resolveBuyerAccess,
   getBuyerPaymentView,
   enableCheckout: async (orderId: OrderId, access: OrderAccess) => {

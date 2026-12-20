@@ -1,4 +1,4 @@
-import { AccessibilityInfo, Alert, Share } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Share } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { act, configure, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -81,6 +81,10 @@ beforeEach(() => {
 afterEach(() => { jest.restoreAllMocks(); });
 
 const noPendings = { back: [], end: [] };
+const sendUrl = "https://wa.me/51987654321?text=Hola";
+const withSendLink = () => { mockOrder = { ...baseOrder, source: "whatsapp", buyerContact: { phone: "+51987654321", username: null }, checkoutLink: { kind: "ready", url: linkUrl, sendUrl } }; };
+const sendLabel = "Enviar enlace por WhatsApp a +51 987 654 321";
+const reviewedStatus = { openForMessages: true, toReview: false, doubtfulCount: 0, pointCount: 0, entry: "link" as const, hasPreviousReview: true };
 const showReview = (review: OrderReviewResponse) => { mockLoadReview.mockResolvedValue({ success: true, data: review }); };
 const openScreen = async (copyLabel = "Copiar enlace") => { const screen = render(<OrderDetailScreen />); await screen.findByRole("button", { name: copyLabel }); return screen; };
 
@@ -240,6 +244,67 @@ test("a dismissed share is not recorded as a link action", async () => {
   expect(mockRecord).not.toHaveBeenCalled();
   fireEvent.press(screen.getByRole("button", { name: "Compartir enlace" }));
   await waitFor(() => expect(mockRecord).toHaveBeenCalledWith(orderId, { id: expect.any(String), action: "share" }));
+});
+
+test("the order card shows Enviar enlace first when the link has a send address", async () => {
+  withSendLink();
+  showReview(emptyReview({ status: reviewedStatus }));
+  const screen = await openScreen();
+  const names = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel).filter((name: string) => /enlace/i.test(name));
+  expect(names).toEqual([sendLabel, "Copiar enlace", "Compartir enlace", "Abrir enlace"]);
+});
+
+test("Enviar enlace opens the send address and records a send link action", async () => {
+  withSendLink();
+  showReview(emptyReview({ status: reviewedStatus }));
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  open.mockClear();
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: sendLabel }));
+  await waitFor(() => expect(mockRecord).toHaveBeenCalledWith(orderId, { id: expect.any(String), action: "send" }));
+  expect(open).toHaveBeenCalledWith(sendUrl);
+});
+
+test("Enviar enlace shows an error in the interface language and records nothing when the phone cannot open it", async () => {
+  withSendLink();
+  showReview(emptyReview({ status: reviewedStatus }));
+  jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no app"));
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: sendLabel }));
+  expect(await screen.findByText("No se pudo abrir WhatsApp.")).toBeTruthy();
+  expect(mockRecord).not.toHaveBeenCalled();
+});
+
+test("Enviar enlace asks for the review first and opens WhatsApp after Confirmar revisión", async () => {
+  withSendLink();
+  showReview(doubtfulReview());
+  mockConfirm.mockResolvedValue(confirmed());
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  open.mockClear();
+  const screen = await openScreen();
+  await screen.findByText("Revisa el pedido antes de enviar el enlace.");
+  fireEvent.press(screen.getByRole("button", { name: sendLabel }));
+  await screen.findByText("Revisa el pedido #1001");
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.press(screen.getByRole("button", { name: "Confirmar revisión" }));
+  await waitFor(() => expect(open).toHaveBeenCalledWith(sendUrl));
+  await waitFor(() => expect(mockRecord).toHaveBeenCalledWith(orderId, { id: expect.any(String), action: "send" }));
+});
+
+test("Enviar enlace is disabled while items are being edited", async () => {
+  withSendLink();
+  mockOrder = { ...mockOrder, paymentStatus: "paid", paidAmount: pen(119), balanceDue: pen(0) };
+  showReview(emptyReview({ status: reviewedStatus }));
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: "Editar productos" }));
+  expect(screen.getByRole("button", { name: sendLabel }).props.accessibilityState.disabled).toBe(true);
+});
+
+test("Enviar enlace is not offered without a send address, a cancelled order or a contact without number", async () => {
+  mockOrder = { ...baseOrder, buyerContact: { phone: "+51987654321", username: null } };
+  showReview(emptyReview({ status: reviewedStatus }));
+  const screen = await openScreen();
+  expect(screen.queryByRole("button", { name: sendLabel })).toBeNull();
 });
 
 test("Cambios por mensajes shows the refusal reason instead of Deshacer", async () => {
