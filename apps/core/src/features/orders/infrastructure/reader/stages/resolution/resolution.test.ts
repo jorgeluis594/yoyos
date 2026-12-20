@@ -259,6 +259,15 @@ describe("resolution-v2", () => {
     await expect(`${JSON.stringify(modelTextOf(v2), null, 2)}\n`).toMatchFileSnapshot("resolution.v2.model-text.json");
   });
 
+  test("marks the candidates whose name matched in the «may be» line, in v2 only", () => {
+    const polos = [product(1, "Polo básico"), product(2, "Polo premium"), product(3, "Polo rayas")];
+    const named: ResolutionInput = { mentions: [{ ...mention(1, "polo basico", [], polos.map(({ productId }) => productId)), nameMatchedIds: [productId(1)] }], candidates: polos };
+
+    expect(v2.renderInput(named)).toContain("R1 may be: P1 (named), P2, P3");
+    expect(promptRegistry.resolution["resolution-v1"]!.renderInput(named)).toContain("R1 may be: P1, P2, P3");
+    expect(v2.renderInput({ mentions: [mention(1, "polo", [], polos.map(({ productId }) => productId))], candidates: polos })).toContain("R1 may be: P1, P2, P3");
+  });
+
   test("a candidate with no tags renders as in v1", () => {
     expect(v2.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra] })).toBe(promptRegistry.resolution["resolution-v1"]!.renderInput({ mentions: [mention(1, "gorra")], candidates: [gorra] }));
   });

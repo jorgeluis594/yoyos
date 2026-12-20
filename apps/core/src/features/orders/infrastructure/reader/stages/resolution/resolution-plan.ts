@@ -62,7 +62,7 @@ function compose(entries: readonly Entry[], byId: ReadonlyMap<ProductId, Product
     const values = mention.values.map((value) => `${value.attributeWords ? `${value.attributeWords.text} ` : ""}«${value.valueWords.text}»`);
     const subject = mention.valuesOnly ? "(product already known)" : `«${mention.words.text}»`;
     return [`${mention.request}: ${subject}${values.length ? ` — values: ${values.join("; ")}` : ""}${mention.price ? ` — stated price: ${priceText(mention.price)}` : ""}`,
-      ...withCandidateLines ? [`${mention.request} may be: ${ids.map((id) => refs.get(id)).join(", ")}`] : []];
+      ...withCandidateLines ? [`${mention.request} may be: ${ids.map((id) => `${refs.get(id)}${withTags && mention.nameMatchedIds?.includes(id) ? " (named)" : ""}`).join(", ")}`] : []];
   }), "Products (answer with these labels):", ...order.map((id) => {
     const product = byId.get(id)!;
     const named = new Set(entries.filter(({ ids }) => ids.includes(id)).flatMap(({ mention }) => [...namedAttributes(product, mention)]));

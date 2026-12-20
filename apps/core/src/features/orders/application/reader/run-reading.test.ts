@@ -252,6 +252,19 @@ describe("runReading with the store's tags", () => {
     expect(log.calls).toContain("resolution:primary");
   });
 
+  test("gives the resolution the candidates whose name matched, not the ones that came only by tags", async () => {
+    const { deps } = fakes({ intent: addIntent, extraction: [tagged([sweaters])], confirms: false });
+    const other = "other" as ProductId;
+    let seen: unknown = null;
+    const stages: ReaderStages = { ...deps.stages, chooseProducts: async (mentions, ...rest) => { seen = mentions.map(({ candidateIds, nameMatchedIds }) => ({ candidateIds, nameMatchedIds })); return deps.stages.chooseProducts(mentions, ...rest); } };
+    const run = await runReading({ ...deps, stages, findTagVocabulary: async () => ok(vocabulary),
+      findMentionCandidates: async () => ok({ mentions: [{ productIds: [productId, other], unavailableProductIds: [], matchCount: 1, tagMatchCount: 1, wordsSearched: 2,
+        reasons: [{ productId, nameScore: 0.8, tagIds: [sweaters] }, { productId: other, nameScore: null, tagIds: [sweaters] }] }], durationMs: 3, timedOut: false }) }, context, [], signal());
+
+    expect(run.success).toBe(true);
+    expect(seen).toEqual([{ candidateIds: [productId, other], nameMatchedIds: [productId] }]);
+  });
+
   test("stores the name score and matched tags of each text candidate on the resolution stage record of the trace", async () => {
     const { deps } = fakes({ intent: addIntent, extraction: [tagged([sweaters])], confirms: false });
     const run = await runReading({ ...deps, findTagVocabulary: async () => ok(vocabulary),

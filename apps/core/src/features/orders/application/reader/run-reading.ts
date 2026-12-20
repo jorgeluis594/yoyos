@@ -148,8 +148,14 @@ async function searchMentions(deps: RunReadingDependencies, mentions: readonly P
   const loaded = await loadProducts(deps, [...assembled.productIds, ...photoProductIds, ...itemProductIds, ...pendingProductIds, ...valuesOnlyIds]);
   if (!loaded.success) return loaded;
   const reasons = reasonsOf(found?.data.mentions ?? [], new Set([...assembled.byMention.values()].flat()));
-  return ok({ reasons, mentions: mentions.map((mention) => (mention.valuesOnly || mention.fixed ? mention : { ...mention, candidateIds: assembled.byMention.get(mention.request) ?? [] })), products: loaded.data,
+  return ok({ reasons, mentions: mentions.map((mention) => (mention.valuesOnly || mention.fixed ? mention : withCandidates(mention, assembled.byMention.get(mention.request) ?? [], found?.data.mentions[named.indexOf(mention)]))), products: loaded.data,
     catalog: { searchMs: found?.data.durationMs ?? null, matchCount: found ? found.data.mentions.reduce((sum, entry) => sum + entry.matchCount, 0) : null, timedOut: found?.data.timedOut ?? false } });
+}
+
+/** The mention with its candidates, and which of them its name matched (the others came only by tags). */
+function withCandidates(mention: ProductMention, candidateIds: readonly ProductId[], matches: MentionMatches | undefined): ProductMention {
+  const byName = new Set((matches?.reasons ?? []).filter(({ nameScore }) => nameScore !== null).map(({ productId }) => productId));
+  return { ...mention, candidateIds, nameMatchedIds: candidateIds.filter((id) => byName.has(id)) };
 }
 
 /** A store with no tags (or no read): the message is searched by name alone. The domain constant lives in products; orders application code may only import its type. */
