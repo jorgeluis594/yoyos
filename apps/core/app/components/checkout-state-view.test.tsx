@@ -106,6 +106,10 @@ describe("CheckoutStateView", () => {
     expect(inBox("Total del pedido")).toContain("30.00");
     expect(inBox("Pagado")).toContain("20.00");
     expect(inBox("Saldo pendiente")).toContain("10.00");
+    const balance = box.querySelector("[data-testid=balance-due]")!;
+    expect(balance.className).toContain("font-semibold");
+    expect(balance.className).not.toMatch(/text-(lg|xl|2xl)/);
+    expect(balance.querySelector("[data-store-part]")).toBeNull();
     expect(labels(container)).not.toContain("Monto a pagar");
     expect(container.querySelector("input[type=file]")).not.toBeNull();
   });
@@ -230,22 +234,20 @@ describe("CheckoutStateView", () => {
     expect(container.querySelector("input[type=file]")).not.toBeNull();
   });
 
-  test("paid order shows «Pedido pagado» with total, «Pagado» and «Saldo pendiente S/ 0.00» and keeps a pending receipt as «Pendiente»", async () => {
+  test("paid order shows «Pedido pagado» with no «Pagado» or «Saldo pendiente» rows and keeps a pending receipt as «Pendiente»", async () => {
     const { container } = await mount({ checkout: checkoutOf(confirmedState), payment: view({ paymentStatus: "paid", paidAmount: pen(30), balanceDue: pen(0),
       payments: [confirmedPayment(2, 30), reportedPayment(3, "2026-10-30T23:42:00.000Z")] }) });
     expect(container.querySelector("h2#checkout-paid-title")?.textContent).toBe("Pedido pagado");
     expect(container.querySelector("#checkout-paid-title")?.parentElement?.getAttribute("role")).toBeNull();
-    expect(rowValue(container, "Total del pedido")).toContain("30.00");
-    expect(rowValue(container, "Pagado")).toContain("30.00");
-    expect(rowValue(container, "Saldo pendiente")).toContain("0.00");
+    for (const label of ["Pagado", "Saldo pendiente"]) expect(labels(container)).not.toContain(label);
+    expect(container.querySelector("section[aria-label='Resumen del pedido']")).toBeNull();
     expect(container.querySelector("#checkout-closing-title")).toBeNull();
     expect(container.querySelector("a[href='https://cdn.example/r3.png']")?.textContent).toBe("Ver captura · Pendiente");
   });
 
-  test("overpaid order shows «Pagado S/ 35.00» and «Saldo pendiente S/ 0.00» with no notice", async () => {
+  test("overpaid order shows no «Pagado» or «Saldo pendiente» rows and no notice", async () => {
     const { container } = await mount({ checkout: checkoutOf(confirmedState), payment: view({ paymentStatus: "paid", paidAmount: pen(35), balanceDue: pen(0), payments: [confirmedPayment(2, 35)] }) });
-    expect(rowValue(container, "Pagado")).toContain("35.00");
-    expect(rowValue(container, "Saldo pendiente")).toContain("0.00");
+    for (const label of ["Pagado", "Saldo pendiente"]) expect(labels(container)).not.toContain(label);
     expect(container.textContent).not.toMatch(/exceso|de más|sobrepag/i);
   });
 

@@ -160,11 +160,11 @@ describe("BuyerPaymentContent", () => {
     expect(container.textContent?.match(/hasta 10 MB/g)).toHaveLength(1);
   });
 
-  test("keeps the amounts card and no payment form when the order is paid or unavailable", async () => {
+  test("shows no amounts card once paid, keeps it while unavailable, and never a payment form", async () => {
     for (const view of [{ ...base, paymentStatus: "paid" as const, paidAmount: pen(70), balanceDue: pen(0) }, { ...base, availability: "checkout_pending" as const }]) {
       const container = await mount(view);
       const summary = container.querySelector("section[aria-label='Resumen del pedido']")?.textContent;
-      expect(summary).toContain(view.paymentStatus === "paid" ? "Saldo pendiente" : "Total del pedido");
+      if (view.paymentStatus === "paid") expect(summary).toBeUndefined(); else expect(summary).toContain("Total del pedido");
       expect(container.querySelector("input[type=file]")).toBeNull();
       act(() => root?.unmount());
     }

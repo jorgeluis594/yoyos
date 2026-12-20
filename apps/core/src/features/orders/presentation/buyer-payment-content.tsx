@@ -18,13 +18,16 @@ type PaymentScreen = Extract<CheckoutScreen, { kind: "payment" | "paid" | "payme
 
 const row = "flex items-center justify-between gap-3";
 const lastRow = (label: string, amount: string) => <div data-store-part="total" className={`${row} border-t pt-2`}><dt data-store-part="total-label" className="font-medium">{label}</dt><dd data-store-part="total-amount" className="text-lg font-semibold tabular-nums">{amount}</dd></div>;
-const plainRow = (label: string, amount: string) => <div className={row}><dt className="text-muted-foreground">{label}</dt><dd className="tabular-nums">{amount}</dd></div>;
+const plainRow = (label: string, amount: string, amountClass = "") => <div className={row}><dt className="text-muted-foreground">{label}</dt><dd className={`tabular-nums ${amountClass}`}>{amount}</dd></div>;
+/** The pending balance stands out by weight only: same size as the rows above it, so it never reads as a second order total. */
+const balanceRow = (label: string, amount: string) => <div data-testid="balance-due" className={`${row} mt-1 border-t border-foreground/80 pt-2 font-semibold`}><dt>{label}</dt><dd className="tabular-nums">{amount}</dd></div>;
 
 function AmountRows({ rows, money }: Readonly<{ rows: AmountRowsData; money: (value: Money) => string }>) {
   const { t } = useTranslation();
+  if (rows.kind === "none") return null;
   return <dl className="flex flex-col gap-1 text-sm">{rows.kind === "single"
     ? lastRow(t(rows.label === "amountToPay" ? "buyerPaymentContent.amountToPay" : "buyerPaymentContent.total"), money(rows.amount))
-    : <>{plainRow(t("buyerPaymentContent.total"), money(rows.total))}{plainRow(t("buyerPaymentContent.paidAmount"), money(rows.paid))}{lastRow(t("buyerPaymentContent.balanceDue"), money(rows.balance))}</>}</dl>;
+    : <>{plainRow(t("buyerPaymentContent.total"), money(rows.total))}{plainRow(t("buyerPaymentContent.paidAmount"), money(rows.paid), "text-muted-foreground")}{balanceRow(t("buyerPaymentContent.balanceDue"), money(rows.balance))}</>}</dl>;
 }
 
 function Field({ label, children, className = "" }: Readonly<{ label: string; children: ReactNode; className?: string }>) {
@@ -55,6 +58,7 @@ export function BuyerPaymentContent({ screen, onReportSettled, destinationDelive
   const paymentId = useRef<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const money = (value: typeof view.total) => formatCurrency(value.amount, value.currency, "es-PE");
+  const cardRows = amountRows(view, "amounts_card");
   useEffect(() => { if (recorded) recordedMessage.current?.focus(); }, [recorded]);
 
   async function copy(value: string, label: string) {
@@ -123,7 +127,7 @@ export function BuyerPaymentContent({ screen, onReportSettled, destinationDelive
     <Button size="sm" variant="ghost" className="h-7 px-2 text-[var(--link)]" onClick={() => void copy(value, label)}>{text}</Button>;
 
   return <div className="flex flex-col gap-4">
-    {screen.kind !== "payment" && <section data-store-part="card" aria-label={t("buyerPaymentContent.summary")} className={card}><AmountRows rows={amountRows(view, "amounts_card")} money={money} /></section>}
+    {screen.kind !== "payment" && cardRows.kind !== "none" && <section data-store-part="card" aria-label={t("buyerPaymentContent.summary")} className={card}><AmountRows rows={cardRows} money={money} /></section>}
     {screen.kind === "payment_unavailable" ? <section data-store-part="card" role="status" className={card}><h2 data-store-part="section-title" className={sectionTitle}>{t(view.availability === "delivery_quote_pending" ? "buyerPaymentContent.quotePendingTitle" : "buyerPaymentContent.confirmTitle")}</h2><p className="mt-2 text-muted-foreground">{t(view.availability === "delivery_quote_pending" ? "buyerPaymentContent.quotePendingBody" : "buyerPaymentContent.contactStore")}</p></section> : screen.kind === "paid" ? <section data-store-part="card" className={card}><h2 id="checkout-paid-title" tabIndex={-1} data-store-part="section-title" className={sectionTitle}>{t("buyerPaymentContent.paidTitle")}</h2><p className="text-muted-foreground">{t("buyerPaymentContent.paidBody")}</p>{(destinationDelivery || destinationExtraFee) && <div className="mt-2 text-muted-foreground"><DestinationFeeSentence delivery={destinationDelivery} extraFee={destinationExtraFee} /></div>}</section> : <>
       <section data-store-part="card" className={`flex flex-col gap-3 ${card}`}><h2 data-store-part="section-title" className={sectionTitle}>{t("buyerPaymentContent.howToPay")}</h2>
         {view.methods.length === 0 ? <><p className="text-muted-foreground">{t("buyerPaymentContent.noSettings")}</p><AmountRows rows={amountRows(view, "payment_box")} money={money} /></> :

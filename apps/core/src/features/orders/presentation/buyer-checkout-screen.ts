@@ -36,13 +36,14 @@ export function checkoutScreen(input: CheckoutScreenInput): CheckoutScreen {
   return { kind: "payment", view, rejection: view.rejectedReport };
 }
 
-/** Why: the row rule depends on whether anything was confirmed, not on the delivery charge. */
+/** Why: the row rule depends on whether anything was confirmed, not on the delivery charge; a settled balance needs no rows at all. */
 export type AmountRows =
+  | Readonly<{ kind: "none" }>
   | Readonly<{ kind: "single"; label: "amountToPay" | "orderTotal"; amount: Money }>
   | Readonly<{ kind: "breakdown"; total: Money; paid: Money; balance: Money }>;
 
 export function amountRows(view: BuyerPaymentView, place: "payment_box" | "amounts_card"): AmountRows {
-  if (view.paidAmount.amount > 0) return { kind: "breakdown", total: view.total, paid: view.paidAmount, balance: view.balanceDue };
+  if (view.paidAmount.amount > 0) return view.balanceDue.amount > 0 ? { kind: "breakdown", total: view.total, paid: view.paidAmount, balance: view.balanceDue } : { kind: "none" };
   return place === "payment_box" ? { kind: "single", label: "amountToPay", amount: view.balanceDue } : { kind: "single", label: "orderTotal", amount: view.total };
 }
 
