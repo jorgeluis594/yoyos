@@ -27,6 +27,8 @@ model User {
   assistantConnections AssistantConnection[]
   orderReviews         OrderReview[]
   orderLinkActions     OrderLinkAction[]
+  stockAdjustments     StockAdjustment[]
+  stockMovements       StockMovement[]
 
   @@unique([companyId, id])
   @@map("user")
@@ -125,6 +127,8 @@ model Company {
   productVariants ProductVariant[]
   warehouseStocks WarehouseStock[]
   warehouses Warehouse[]
+  stockAdjustments StockAdjustment[]
+  stockMovements StockMovement[]
   productOptions ProductOption[]
   productPhotos ProductPhoto[]
   productCategories ProductCategory[]
@@ -558,6 +562,7 @@ model ProductVariant {
   qrCode String @unique
   status String
   stocks WarehouseStock[]
+  stockMovements StockMovement[]
   orderItems OrderItem[]
   optionValues ProductVariantOptionValue[]
   volumePrices ProductVariantVolumePrice[]
@@ -636,6 +641,7 @@ model Warehouse {
   isMain    Boolean
   createdAt DateTime @default(now())
   stocks    WarehouseStock[]
+  stockMovements StockMovement[]
 
   @@unique([companyId, id])
 }
@@ -651,6 +657,47 @@ model WarehouseStock {
 
   @@id([warehouseId, variantId])
   @@index([companyId, variantId])
+}
+
+/// One seller's adjustment of several variants, written once by `recordStockAdjustment`; immutable (the app role has no UPDATE or DELETE).
+model StockAdjustment {
+  id        String   @id @db.Uuid
+  companyId String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company  @relation(fields: [companyId], references: [id])
+  userId    String
+  user      User     @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  note      String?  @db.VarChar(500)
+  createdAt DateTime
+  movements StockMovement[]
+
+  @@unique([companyId, id])
+}
+
+/// One immutable signed change of one variant's main-warehouse stock; only `products/infrastructure/stock-movements.ts` writes it.
+model StockMovement {
+  id             String   @id @db.Uuid
+  position       BigInt   @default(autoincrement())
+  companyId      String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company        Company  @relation(fields: [companyId], references: [id])
+  warehouseId    String   @db.Uuid
+  warehouse      Warehouse @relation(fields: [companyId, warehouseId], references: [companyId, id], onDelete: Restrict)
+  variantId      String   @db.Uuid
+  variant        ProductVariant @relation(fields: [companyId, variantId], references: [companyId, id], onDelete: Cascade)
+  kind           String
+  quantity       BigInt
+  resultingStock BigInt
+  orderId        String?  @db.Uuid
+  adjustmentId   String?  @db.Uuid
+  adjustment     StockAdjustment? @relation(fields: [companyId, adjustmentId], references: [companyId, id], onDelete: Restrict)
+  userId         String?
+  user           User?    @relation(fields: [companyId, userId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  createdAt      DateTime @default(dbgenerated("clock_timestamp()"))
+
+  @@unique([companyId, id])
+  @@index([companyId, position(sort: Desc)])
+  @@index([companyId, variantId, position(sort: Desc)])
+  @@index([companyId, kind, position(sort: Desc)])
+  @@index([companyId, adjustmentId])
 }
 
 model Contact {

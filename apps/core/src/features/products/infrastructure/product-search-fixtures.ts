@@ -4,7 +4,8 @@ import { prisma, withinTransaction } from "@core/src/shared/infrastructure/persi
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
 import { seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
-import { findMainWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import type { VariantId } from "@core/src/features/products/domain/product";
+import { insertStockRows } from "@core/src/features/products/stock-writer";
 
 /** Performance seed of the assistant product search (technical design, section 7.3). Call inside withTenantIsolation. */
 export type SearchStoreShape = Readonly<{
@@ -40,7 +41,7 @@ function specOf(kind: "plain" | "wide" | "hundred", index: number): Spec {
   }
 }
 
-type Rows = { products: object[]; options: object[]; values: object[]; variants: object[]; stocks: object[]; links: object[] };
+type Rows = { products: object[]; options: object[]; values: object[]; variants: object[]; stocks: { variantId: string; quantity: bigint }[]; links: object[] };
 
 function rowsOf(spec: Spec, ordinal: number, now: Date, rows: Rows) {
   const productId = randomUUID();
@@ -69,13 +70,12 @@ const seedChunkTimeoutMs = 120_000;
 async function insertRows(rows: Rows) {
   const result = await withinTransaction(async () => {
     await seedMainWarehouse();
-    const warehouseId = await findMainWarehouseId("create_product");
-    if (!warehouseId) throw new Error("The main warehouse is missing");
     await prisma.product.createMany({ data: rows.products as never });
     await prisma.productOption.createMany({ data: rows.options as never });
     await prisma.productOptionValue.createMany({ data: rows.values as never });
     await prisma.productVariant.createMany({ data: rows.variants as never });
-    await prisma.warehouseStock.createMany({ data: rows.stocks.map((stock) => ({ ...stock, warehouseId })) as never });
+    const stocked = await insertStockRows(rows.stocks.map((stock) => ({ variantId: stock.variantId as VariantId, quantity: Number(stock.quantity) })), null);
+    if (!stocked.success) throw new Error("Unable to seed stock");
     await prisma.productVariantOptionValue.createMany({ data: rows.links as never });
     return ok(null);
   }, { timeout: seedChunkTimeoutMs });

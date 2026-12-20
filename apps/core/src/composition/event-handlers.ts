@@ -1,5 +1,5 @@
 import { err } from "@shared/functional";
-import { restoreCancelledOrderStock, restoreProductStock } from "@core/src/features/products";
+import { restoreCancelledOrderStock, restoreStockBulk } from "@core/src/features/products";
 import { parseMessageCreated } from "@core/src/features/chats/infrastructure/event-payloads";
 import { applyChatMessageDeadLetterId, applyChatMessageQueueId, chatMessageDeadLetterPolicy, chatMessagePolicy } from "@core/src/features/orders/application/chat-message-policy";
 import { orders, publishStockEvent, applyChatMessageHandler, chatMessageDeadLetterHandler, matchReportedPaymentHandler, matchReceivedWalletPaymentHandler } from "@core/src/features/orders/composition";
@@ -49,6 +49,13 @@ export function defineEventHandler<Events extends object, Name extends EventName
 /** The restoration also serves the waiting orders it covers, inside its own transaction; its limits keep that bounded (initial values, adjustable). */
 const restorationTransaction = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 } as const;
 
+/** Gives the cancelled order's units back in one stock write; a missing stock row or a failed statement is retried like any other restoration failure. */
+async function restoreCancelledLines(lines: Parameters<typeof restoreStockBulk>[0], userId: Parameters<typeof restoreStockBulk>[1]["userId"]) {
+  const restored = await restoreStockBulk(lines, { kind: "cancellation", userId });
+  if (restored.success && restored.data === lines.length) return ok(null);
+  return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
+}
+
 /** Feature exports are added here when their first event is introduced. */
 export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancelled">("order_cancelled",
   (payload) => withTenantIsolation(payload.companyId, () => restoreCancelledOrderStock(payload, {
@@ -60,7 +67,7 @@ export const restoreCancelledStock = defineEventHandler<AppEvents, "order_cancel
         return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to commit stock restoration" });
       }
     },
-    findOrderForUpdate, restoreProductStock, saveStockRestoration,
+    findOrderForUpdate, restoreStock: restoreCancelledLines, saveStockRestoration,
     publishStockIncreased: (event) => publishStockEvent("product_stock_increased", event),
   })), { id: "restore-cancelled-order-stock", parsePayload: parseOrderCancelled });
 // The parser comes from event-payloads, not chats/index. The cycle orders/composition → chats → mobile-message-dispatch

@@ -3,6 +3,8 @@ import { createVariantOperations } from "@mobile/features/products/application/v
 import { createProductApi } from "@mobile/features/products/infrastructure/product-api";
 import { createProductPrintingOperations } from "@mobile/features/products/application/product-printing";
 import { renderProductLabel } from "@mobile/features/products/infrastructure/product-label-renderer";
+import { createStockOperations } from "@mobile/features/products/application/stock-operations";
+import { createStockApi } from "@mobile/features/products/infrastructure/stock-api";
 import { printing } from "@mobile/features/printing/composition";
 import { request, sessionGeneration } from "@mobile/composition/auth";
 
@@ -17,3 +19,5 @@ export const productPrinting = createProductPrintingOperations({
     return reserved.success ? reserved.data : reserved;
   },
 });
+
+export const stock = createStockOperations(createStockApi(request));

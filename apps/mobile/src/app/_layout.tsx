@@ -11,6 +11,7 @@ import { PrintProvider } from '@mobile/features/printing/presentation/print-prov
 import { ProductDraftProvider } from '@/features/products/presentation/draft-guard';
 import { OrderDraftProvider } from '@mobile/features/orders/presentation/order-draft-guard';
 import { PendingOrderSyncProvider } from '@mobile/features/orders/presentation/pending-order-sync-provider';
+import { ToastProvider } from '@mobile/components/ui/toast';
 import { AccessGate } from '@/composition/access-gate';
 import * as auth from '@/composition/auth';
 import { installForegroundNoticeHandler } from '@/composition/notifications';
@@ -39,7 +40,7 @@ export default function TabLayout() {
   return (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
       <AnimatedSplashOverlay />
-      <ProductDraftProvider><OrderDraftProvider><AccessProvider operations={auth}><PrintProvider><DispatchPrintProvider><PendingOrderSyncProvider><AccessGate /></PendingOrderSyncProvider></DispatchPrintProvider></PrintProvider></AccessProvider></OrderDraftProvider></ProductDraftProvider>
+      <ToastProvider><ProductDraftProvider><OrderDraftProvider><AccessProvider operations={auth}><PrintProvider><DispatchPrintProvider><PendingOrderSyncProvider><AccessGate /></PendingOrderSyncProvider></DispatchPrintProvider></PrintProvider></AccessProvider></OrderDraftProvider></ProductDraftProvider></ToastProvider>
     </ThemeProvider>
   );
 }

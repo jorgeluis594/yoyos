@@ -1,3 +1,4 @@
+import type { UserId } from "@shared/identity";
 import express from "express";
 import type { Request, Response } from "express";
 import { changeVariantStatusRequestSchema, updateVariantRequestSchema } from "@shared/contracts/products";
@@ -31,11 +32,11 @@ function answer(response: Response, result: Outcome) {
   return sendOperationError(response, result.error);
 }
 
-async function run(request: Request, response: Response, action: (target: { productId: ProductId; variantId: VariantId }) => Promise<Outcome>) {
+async function run(request: Request, response: Response, action: (target: { productId: ProductId; variantId: VariantId }, userId: UserId) => Promise<Outcome>) {
   const target = ids(request, response);
   if (!target) return;
   try {
-    return answer(response, await action(target));
+    return answer(response, await action(target, response.locals.auth.user.id as UserId));
   } catch (error) {
     return handleUnexpected(response, error);
   }
@@ -45,14 +46,14 @@ variantRoutes.patch("/:variantId", async (request, response) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = updateVariantRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid variant input", zodIssues(parsed.error));
-  return run(request, response, (target) => productVariantActions.update({ ...target, ...parsed.data }));
+  return run(request, response, (target, userId) => productVariantActions.update({ ...target, ...parsed.data }, userId));
 });
 
 variantRoutes.put("/:variantId/status", async (request, response) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = changeVariantStatusRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid status input", zodIssues(parsed.error));
-  return run(request, response, (target) => productVariantActions.changeStatus({ ...target, status: parsed.data.status }));
+  return run(request, response, (target, userId) => productVariantActions.changeStatus({ ...target, status: parsed.data.status }, userId));
 });
 
-variantRoutes.delete("/:variantId", (request, response) => run(request, response, (target) => productVariantActions.delete(target)));
+variantRoutes.delete("/:variantId", (request, response) => run(request, response, (target, userId) => productVariantActions.delete(target, userId)));

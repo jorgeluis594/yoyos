@@ -16,7 +16,7 @@ import { saveProductRequestSchema } from "@shared/contracts/products";
 import { buildSaveProductBody, draftFromProduct } from "@shared/product-variants";
 import { visibilityToSave } from "@shared/product-visibility";
 import { catalogStorefront } from "@core/src/features/catalog";
-import type { CompanyId } from "@shared/identity";
+import type { CompanyId, UserId } from "@shared/identity";
 import { resolveCatalogEmptied } from "@core/src/features/products/presentation/catalog-emptied";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { toProductDetailResponse } from "@core/src/features/products/presentation/product-presenter";
@@ -69,7 +69,7 @@ export async function action({ request, context, params }: ActionFunctionArgs): 
   if (!parsed.success) return saveFeedback(parsed.error, language);
   const company = context.get(privateUserContext).company;
   try {
-    const result = await productEditing.save(toSaveInput(params.productId as ProductId, parsed.data));
+    const result = await productEditing.save(toSaveInput(params.productId as ProductId, parsed.data), context.get(privateUserContext).user.id as UserId);
     if (!result.success) return saveFeedback(result.error, language, await currencyOfRefusedSalePrice(result.error, params.productId as ProductId));
     const catalogEmptied = await resolveCatalogEmptied(result.data, { companyId: company.id as CompanyId }, catalogStorefront.describe);
     return redirect(`${companyPath(new URL(request.url).pathname, company.country, `/products/${result.data.detail.product.id}`)}?saved=1${catalogEmptied ? "&catalogEmptied=1" : ""}`);

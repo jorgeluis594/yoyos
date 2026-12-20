@@ -2,6 +2,7 @@ import { variantEditorTranslations } from "./variant-editor-translations";
 import { photoStripTranslations } from "./photo-strip-translations";
 import { volumePricesTranslations } from "./volume-prices-translations";
 import { categoryTranslations } from "./category-translations";
+import { stockTranslations } from "./stock-translations";
 
 export const translations = {
   es: {
@@ -9,6 +10,7 @@ export const translations = {
     ...photoStripTranslations.es,
     ...volumePricesTranslations.es,
     ...categoryTranslations.es,
+    ...stockTranslations.es,
     catalogLoadError: 'No se pudieron cargar los productos. Revisa tu conexión e inténtalo otra vez.',
     catalogMoreError: 'No se pudieron cargar más productos. Revisa tu conexión e inténtalo otra vez.',
     configurePrinter: 'Configurar impresora',
@@ -126,6 +128,7 @@ export const translations = {
     ...photoStripTranslations['pt-BR'],
     ...volumePricesTranslations['pt-BR'],
     ...categoryTranslations['pt-BR'],
+    ...stockTranslations['pt-BR'],
     catalogLoadError: 'Não foi possível carregar os produtos. Verifique sua conexão e tente novamente.',
     catalogMoreError: 'Não foi possível carregar mais produtos. Verifique sua conexão e tente novamente.',
     configurePrinter: 'Configurar impressora',

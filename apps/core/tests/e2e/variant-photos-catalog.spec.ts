@@ -1,3 +1,4 @@
+import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { randomUUID } from "node:crypto";
 import { browserExpect, expect, prepareVerifiedCompany, publishCatalog, test } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -54,13 +55,14 @@ test("buyer picks Rojo, sees its photo large and the cart line shows it", async 
   } finally {
     await buyer.close();
     if (companyId) {
+      // The seller's stock movements keep the user: they go first.
       const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
+      if (user?.companyId) await resetCompanyStock(user.companyId);
       await systemPrisma.user.deleteMany({ where: { email } });
       if (user?.companyId) {
         const id = user.companyId;
         await withTenantIsolation(id, async () => {
           await prisma.productPhoto.deleteMany({ where: { companyId: id } });
-          await prisma.warehouseStock.deleteMany({ where: { companyId: id } });
           await prisma.productVariant.deleteMany({ where: { companyId: id } });
           await prisma.productOption.deleteMany({ where: { companyId: id } });
           await prisma.product.deleteMany({ where: { companyId: id } });

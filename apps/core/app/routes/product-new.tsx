@@ -1,3 +1,4 @@
+import type { UserId } from "@shared/identity";
 import { useTranslation } from "react-i18next";
 import { companyPath, languageForLocale } from "@core/app/locale";
 import resources from "@core/app/locales";
@@ -27,7 +28,7 @@ export async function action({ request, context }: ActionFunctionArgs): Promise<
   if (!parsed.success) return createFeedback(parsed.error, language);
   const company = context.get(privateUserContext).company;
   try {
-    const result = await productEditing.create(toCreateInput(parsed.data));
+    const result = await productEditing.create(toCreateInput(parsed.data), context.get(privateUserContext).user.id as UserId);
     if (!result.success) return createFeedback(result.error, language, countryCurrencies[company.country as Country]);
     return redirect(companyPath(new URL(request.url).pathname, company.country, `/products/${result.data}`) + "?saved=1&created=1");
   } catch (cause) {
