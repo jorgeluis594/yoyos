@@ -119,6 +119,7 @@ export const translations = {
 
     orderNumber: "Pedido #{{number}}",
     checkoutTitle: "Enlace del pedido", checkoutPending: "Pendiente de confirmación", checkoutConfirmed: "Confirmado por el comprador", checkoutCancelled: "Pedido cancelado",
+    sendLink: "Enviar enlace", sendLinkLabel: "Enviar enlace por WhatsApp a {{phone}}", sendLinkFailed: "No se pudo abrir WhatsApp.",
     copyCheckoutLink: "Copiar enlace", checkoutCopied: "Enlace copiado", shareCheckoutLink: "Compartir enlace", openCheckoutLink: "Abrir enlace",
     checkoutLoading: "Cargando enlace…", checkoutHelp: "Comparte este enlace con el comprador para que confirme y pague.", checkoutSubdomainRequired: "Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.", checkoutLinkError: "No se pudo obtener el enlace. Inténtalo de nuevo.",
     filterCreationDate: "Filtrar por fecha de creación",
@@ -356,6 +357,7 @@ export const translations = {
 
     orderNumber: "Pedido #{{number}}",
     checkoutTitle: "Link do pedido", checkoutPending: "Aguardando confirmação", checkoutConfirmed: "Confirmado pelo comprador", checkoutCancelled: "Pedido cancelado",
+    sendLink: "Enviar link", sendLinkLabel: "Enviar link por WhatsApp para {{phone}}", sendLinkFailed: "Não foi possível abrir o WhatsApp.",
     copyCheckoutLink: "Copiar link", checkoutCopied: "Link copiado", shareCheckoutLink: "Compartilhar link", openCheckoutLink: "Abrir link",
     checkoutLoading: "Carregando link…", checkoutHelp: "Compartilhe este link com o comprador para que ele confirme e pague.", checkoutSubdomainRequired: "Para compartilhar este pedido, escolha primeiro o link da sua loja em Aparência da loja.", checkoutLinkError: "Não foi possível obter o link. Tente novamente.",
     filterCreationDate: "Filtrar por data de criação",
