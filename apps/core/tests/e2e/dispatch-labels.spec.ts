@@ -93,7 +93,8 @@ test("seller prints one label from the order detail, switches to A4 and sees why
     expect(a4.size).toBe("a4");
     await browserExpect(dialog.getByText("Vista previa del PDF · A4, vertical · 6 rótulos por hoja")).toBeVisible();
 
-    const download = page.waitForEvent("download");
+    // Headless Chromium has no PDF viewer, so the preview iframe itself "downloads" the blob under its UUID name; only the button's download is the file the seller gets.
+    const download = page.waitForEvent("download", (candidate) => candidate.suggestedFilename().startsWith("rotulo-"));
     await dialog.getByRole("button", { name: "Descargar PDF" }).click();
     expect((await download).suggestedFilename()).toBe(`rotulo-pedido-${homeOrder.number}.pdf`);
 
