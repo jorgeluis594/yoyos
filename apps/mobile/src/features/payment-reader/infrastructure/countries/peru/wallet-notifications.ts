@@ -10,12 +10,13 @@ import type {
 
 /** Published package names of Yape and of the BCP, Interbank and BBVA apps (Plin); verify on a device before release. */
 const yapePackage = "com.bcp.innovacxion.yapeapp";
-const plinPackages = ["com.bcp.bank.bcp", "pe.com.interbank.mobilebanking", "pe.com.bbva.net"] as const;
+const interbankPackage = "pe.com.interbank.mobilebanking";
+const plinPackages = ["com.bcp.bank.bcp", interbankPackage, "pe.com.bbva.net"] as const;
 
 /** `title`, when present, must equal the notification title (compared after NFC and trimming). */
 type Pattern = Readonly<{ provider: WalletProvider; packages: readonly string[]; title?: string; regex: RegExp }>;
 
-// One pattern per known text. Yape is the real notification; Plin is provisional until re-recorded.
+// One pattern per known text. Yape and Interbank's Plin are the real notifications; the other Plin text is provisional until re-recorded.
 const patterns: readonly Pattern[] = [
   {
     provider: "yape",
@@ -23,6 +24,13 @@ const patterns: readonly Pattern[] = [
     title: "Confirmación de Pago",
     // The real text has no code and no trailing period; a greedy amount group would swallow one.
     regex: /^Yape! (?<sender>.+?) te envió un pago por S\/\s?(?<amount>[\d.,]+)$/u,
+  },
+  {
+    provider: "plin",
+    packages: [interbankPackage],
+    title: "Interbank",
+    // Interbank cuts long sender names without marking the cut.
+    regex: /^(?<sender>.+?) te plineó S\/\s?(?<amount>[\d.,]+)$/u,
   },
   {
     provider: "plin",

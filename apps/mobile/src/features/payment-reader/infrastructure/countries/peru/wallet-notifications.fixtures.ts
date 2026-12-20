@@ -1,8 +1,8 @@
 import type { CapturedNotification } from "@mobile/features/payment-reader/domain/read-payment";
 
 /**
- * The Yape fixtures follow the real notification (title and text, invented names). The Plin
- * and old Yape texts are provisional and must be re-recorded before release; changing a
+ * The Yape and Interbank Plin fixtures follow the real notifications (title and text, invented
+ * names). The other Plin and old Yape texts are provisional and must be re-recorded before release; changing a
  * pattern touches only this country module.
  */
 const base = { id: "11111111-1111-4111-8111-111111111111", postedAt: Date.UTC(2026, 11, 7, 15, 42) };
@@ -20,6 +20,21 @@ export const yapeOldText: CapturedNotification = {
   packageName: "com.bcp.innovacxion.yapeapp",
   title: "Yape",
   text: "Llegó tu Yape de S/25.00 de Lucía Quispe. Cód: 482",
+};
+
+export const plinInterbankReceived: CapturedNotification = {
+  ...base,
+  packageName: "pe.com.interbank.mobilebanking",
+  title: "Interbank",
+  text: "Rosa Elena Huamán Torres Cab te plineó S/20.00",
+};
+
+/** A non-payment notice of the Interbank app. */
+export const interbankAtmOperation: CapturedNotification = {
+  ...base,
+  packageName: "pe.com.interbank.mobilebanking",
+  title: "Interbank",
+  text: "Realizaste una operación en cajero.",
 };
 
 export const plinWithoutCode: CapturedNotification = {
