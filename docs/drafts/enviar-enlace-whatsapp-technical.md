@@ -1,6 +1,6 @@
 # Enviar enlace por WhatsApp: technical design
 
-**Status:** draft with one open question (section 17); every other decision is closed. 2026-12-20. Based on [enviar-enlace-whatsapp.md](enviar-enlace-whatsapp.md). Base: branch `enviar-enlace-whatsapp` at `90764389`.
+**Status:** design closed, pending implementation; the architecture review gate approved it in round 1 with no blockers, its five suggestions are applied and its answer is in section 17 (the founder confirms it in the pull request). 2026-12-20. Based on [enviar-enlace-whatsapp.md](enviar-enlace-whatsapp.md). Base: branch `enviar-enlace-whatsapp` at `90764389`.
 
 ## 1. Technical goal
 
@@ -83,7 +83,7 @@ orders: aggregateInclude reads OrderBuyer → Contact ──▶ OrderAggregate.b
 
 ### 5.1 `recordContactDetails` (new capability, `contacts`)
 
-Not a use case of its own: a single conditional write exposed by `contacts/composition.ts` and injected into `storeMobileMessage`.
+Not a use case of its own: a single conditional write exported by `contacts/index.ts` (where `ensureWhatsAppContact` and `ensureCustomerForContact` are) and injected into `storeMobileMessage`.
 
 ```ts
 // contacts/domain/contact.ts
@@ -109,7 +109,7 @@ Flow: one `UPDATE "Contact" SET "phone" = COALESCE($phone, "phone"), "username" 
 
 ### 5.3 Chat order buyer copy (modified, `orders` + `contacts`)
 
-- `ensureCustomerForContact(contactId)` returns `{ customerId, contactId, customer: Readonly<{ name: string | null; phone: string | null }> }`, reading the customer row in the same locked statement (`LEFT JOIN "Customer"`). A freshly created empty customer returns `{ name: null, phone: null }`.
+- `ensureCustomerForContact(contactId)` returns `{ customerId, contactId, customer: Readonly<{ name: string | null; phone: string | null }> }`, locking the `Contact` row alone (no join under `FOR UPDATE`) and then reading the existing customer's `name` and `phone` with one primary-key `SELECT`. A freshly created empty customer returns `{ name: null, phone: null }` with no read.
 - `ApplyChatMessageDependencies.ensureCustomerForContact` returns `{ customerId, buyer: ChatOrderBuyerCopy }`, where the composition applies the pure rule:
 
 ```ts
@@ -135,7 +135,7 @@ export function orderBuyerLabel(buyer: Readonly<{ name: string | null; phone: st
   buyerContact: Readonly<{ phone: string | null; username: string | null }> | null): OrderBuyerLabel;
 ```
 
-Order: trimmed buyer name, buyer phone, contact phone, contact username, `none`. Each surface maps `none` to its current text (`saved-customer-name.ts`: «Cliente del chat de WhatsApp» / «Público general»; web list: «Sin cliente»; mobile: only the mark, or «Público general» when there is no `OrderBuyer`), and formats `phone` with its platform display and `username` as `@username`.
+Order: trimmed buyer name, buyer phone, contact phone, contact username, `none`. The saved «Cliente» card (`saved-customer-card.tsx`, which also uses `savedCustomerName`) does not repeat a phone-only buyer: when the label is the buyer phone, the card shows it once, on its phone line. Each surface maps `none` to its current text (`saved-customer-name.ts`: «Cliente del chat de WhatsApp» / «Público general»; web list: «Sin cliente»; mobile: only the mark, or «Público general» when there is no `OrderBuyer`), and formats `phone` with its platform display and `username` as `@username`.
 
 ### 5.5 Send address and `send` link action (`orders`)
 
@@ -184,7 +184,7 @@ export function withSendUrl(state: CheckoutLinkState, order: Pick<OrderAggregate
 ```sql
 ALTER TABLE "Contact" ADD COLUMN "phone" VARCHAR(16), ADD COLUMN "username" VARCHAR(64);
 ALTER TABLE "Contact" ADD CONSTRAINT "Contact_phone_check" CHECK ("phone" IS NULL OR "phone" ~ '^\+[1-9][0-9]{7,14}$');
-ALTER TABLE "Contact" ADD CONSTRAINT "Contact_username_check" CHECK ("username" IS NULL OR (char_length("username") BETWEEN 1 AND 64 AND "username" !~ '\s' AND left("username", 1) <> '@'));
+ALTER TABLE "Contact" ADD CONSTRAINT "Contact_username_check" CHECK ("username" IS NULL OR (octet_length("username") BETWEEN 1 AND 64 AND "username" !~ '\s' AND left("username", 1) <> '@'));
 ```
 
 Prisma: `phone String? @db.VarChar(16)`, `username String? @db.VarChar(64)` with doc comments ("current, reported by the linked phone; never identity, never logged"). No index: nothing searches by them in this version. RLS: unchanged (`Contact` already has its company policy; the columns inherit it). Nullable columns without default: no table rewrite.
@@ -234,7 +234,7 @@ No new event. `message_created` keeps its payload; consumers do not read contact
 
 | Capability | Owner | Consumer |
 | --- | --- | --- |
-| `recordContactDetails` | `contacts/composition.ts` | `chats/store-mobile-message.ts` |
+| `recordContactDetails` | `contacts/index.ts` (exported next to `ensureWhatsAppContact`) | `chats/store-mobile-message.ts` |
 | `ensureCustomerForContact` (returns the customer's name and phone) | `contacts` (existing export) | `orders/composition.ts` (both existing call sites) |
 | `buyerLanguageOf` | `orders/composition.ts` | `orders/presentation/api-routes.ts`, `app/routes/order-detail.tsx` |
 | `orderBuyerLabel` | `shared/order-buyer-label.ts` | web view and list, mobile detail and history |
@@ -256,7 +256,7 @@ No new event. `message_created` keeps its payload; consumers do not read contact
 | `src/features/orders/presentation/order-buyer.tsx` | `OrderBuyerName` takes `buyerContact` and applies `orderBuyerLabel`; phone through `formatPhone` |
 | `order-detail-screen.tsx`, `order-history-screen.tsx` | Pass `buyerContact`; «Enlace del pedido» card gets **Enviar enlace** first; `takeLink("send")` opens `sendUrl` with `Linking.openURL` |
 | `order-review-actions.ts` | `LinkActionKind` gains `"send"` |
-| `translations.ts` (orders) | `sendLink`, `sendLinkLabel` («Enviar enlace por WhatsApp a {{phone}}»), `sendLinkFailed`, es and pt |
+| `translations.ts` (orders) | `sendLink`, `sendLinkLabel` («Enviar enlace por WhatsApp a {{phone}}»), `sendLinkFailed`, es and pt; the error follows the seller's interface language like every notice on the phone |
 
 **Local schema v6:**
 
@@ -289,7 +289,7 @@ PRAGMA user_version = 6;
 
 Lock order stays Contact → Chat, the same order `apply-chat-message` takes (`lockContact`/`ensureCustomerForContact` before chat writes), so the two transactions serialize on the contact row and never deadlock. Two concurrent messages of the same contact with different numbers: the later commit wins; the phone sends in arrival order, one request at a time, so the latest local value is the last one sent.
 
-**Chat order creation (T2):** unchanged transaction; the customer's name and phone are read under the contact row lock `ensureCustomerForContact` already takes. A concurrent customer edit commits before or after; the order copies what it reads.
+**Chat order creation (T2):** unchanged transaction; `ensureCustomerForContact` locks the `Contact` row alone (a bare `FOR UPDATE` cannot sit on an outer join) and then reads the customer by primary key, without locking it. A concurrent customer edit commits before or after; the order copies what it reads.
 
 **Link action (T3):** unchanged: no order lock, idempotent by client UUID (`skipDuplicates`).
 
@@ -297,7 +297,7 @@ Lock order stays Contact → Chat, the same order `apply-chat-message` takes (`l
 
 | Feature | Change |
 | --- | --- |
-| `contacts` | domain: `ContactUsername`, `ContactDetails`, `ContactReport`, parser; infrastructure: `recordContactDetails`, `ensureCustomerForContact` returns the customer data; composition: exports `recordContactDetails` |
+| `contacts` | domain: `ContactUsername`, `ContactDetails`, `ContactReport`, parser; infrastructure: `recordContactDetails`, `ensureCustomerForContact` returns the customer data; `index.ts`: exports `recordContactDetails`, `ContactDetails` and `parseContactUsername` |
 | `chats` | domain: `MobileMessageInput.contact`; application: `storeMobileMessage` dep; presentation: `mobile-message-schemas.ts` maps `contact` with the brands; `store-mobile-message.ts` wires the dep |
 | `orders` | domain: `OrderAggregate.buyerContact`, `ChatOrderBuyerCopy`, `chatOrderBuyerCopy`, builders set `buyerContact: null`; application: `apply-chat-message.ts` seed, `checkout-url.ts` `sendUrl`, `record-link-action.ts` kind; infrastructure: `aggregateInclude`, `mapAggregate`, `saveLinkAction` kind, `countries/buyer-language.ts`; presentation: `order-json.ts` (`buyerContact`), `chat-send-link.ts`, `order-send-message-texts.ts`, `checkout-link-json.ts`, `api-routes.ts`, `order-link.ts`, `order-view-saved.tsx` (`SendLink`), `order-review-session.tsx` (`linkIconId.send`), `saved-customer-name.ts`; composition: `buyerLanguageOf`, `ensureCustomerForContact` mapping |
 | `assistants` | `order-projection.ts`: `ProjectableOrder.buyerContact?: Readonly<{ phone: string \| null }> \| null`, `customerLabel(buyer, contactPhone)` |
@@ -355,13 +355,17 @@ Never logged: the number, the username, the `sendUrl`, the message text, phone I
 - `test("a duplicate message post refreshes the contact details")`
 - `test("rejects a message whose contact phone is not in international format")`
 - `test("the database rejects a contact phone without plus sign")`
+- `test("the database rejects a username longer than 64 bytes")`
 - `test("the order aggregate carries the current contact number and username of its buyer")`
 - `test("the mixed order list carries buyerContact for each chat order")`
 - `test("buyerContact is null for an order without a contact")`
 - `test("a write response keeps the buyer contact of the order")`
 - `test("a chat order created from a message copies the contact customer's name and phone into the buyer data")`
+- `test("renaming the customer after the chat order was created keeps the order's buyer name")`
+- `test("the Sin cliente filter returns a chat order with empty buyer data whose contact has a number, and searching that number does not return it")`
 - `test("GET aggregate returns a send address for a chat order whose contact has a number")`
 - `test("GET aggregate returns no send address for a cancelled order")`
+- `test("the send address uses the contact number when the order's buyer phone is another number")`
 - `test("POST link-actions with send arms the order changed notice for the next message")`
 - `test("confirming a review with a send link action records it")`
 - `test("a seller of another company cannot read the contact details of an order")`
@@ -379,7 +383,7 @@ Never logged: the number, the username, the `sendUrl`, the message text, phone I
 - `test("OrderBuyerName shows only the WhatsApp mark when there is nothing to show")`
 - `test("the order card shows Enviar enlace first when the link has a send address")`
 - `test("Enviar enlace opens the send address and records a send link action")`
-- `test("Enviar enlace shows an error and records nothing when the phone cannot open it")`
+- `test("Enviar enlace shows an error in the interface language and records nothing when the phone cannot open it")`
 - `test("Enviar enlace asks for the review first and opens WhatsApp after Confirmar revisión")`
 - `test("Enviar enlace is disabled while items are being edited")`
 
@@ -396,6 +400,7 @@ Never logged: the number, the username, the `sendUrl`, the message text, phone I
 - `test("Enviar enlace does not record when the browser blocks the new tab")`
 - `test("Enviar enlace asks for the review first when the order has something to review")`
 - `test("the order list shows the contact number for a chat order without buyer data")`
+- `test("the saved Cliente card shows a phone-only buyer phone once")`
 
 ### E2E, web (happy path)
 
@@ -415,6 +420,7 @@ Never logged: the number, the username, the `sendUrl`, the message text, phone I
 - Verify that every write use case that returns an aggregate starts from a read with `aggregateInclude` (or `findOrderForUpdate` with the same include) and that state-machine transitions spread the aggregate, so `buyerContact` is not dropped.
 - `window.open` with `noopener` returns `null`; do not use it for **Enviar enlace**.
 - `Linking.openURL` on Android rejects when no app handles the URL; `wa.me` is https, so a browser usually handles it (product accepted).
+- Deferred items with real risk of loss, duplication or blocking: none. The out-of-scope items below are improvements.
 - Out of scope: iOS native module, search by contact number, the «Sin cliente» filter, the WhatsApp chat list, backfilling existing contacts, sending from Yoyos.
 - On merge, the PR promotes the drafts: `docs/whatsapp.md` (Identities: the number and username are synced as contact data; local schema v6; `contactProfiles` entry), `docs/order-view.md`, `docs/order-review.md` (link action kinds), `docs/checkout.md` (order link), `docs/customers.md` and `docs/assistants.md`, and `apps/mobile/modules/whatsapp/README.md`.
 
@@ -429,7 +435,7 @@ Wave 2:  T1  Contact number and username sync        (after T0)
          T3  Enviar enlace                           (after T0)
 ```
 
-4 tasks, and why not fewer: T0 is a blocker of its own because three tasks depend on its columns and on `buyerContact` and run in parallel; T1 lives in another area (Go, native client, mobile WhatsApp feature, core chats and contacts); T2 and T3 both touch order presentation on web and mobile but different files, and together they exceed some 1,500 lines (display rule on four surfaces, assistants and chat order creation, versus migration, link building, two buttons with review gate and their tests), so they are split by flow and gain from running in parallel. Shared files touched by more than one task: `shared/contracts/orders.ts` (T0 `buyerContact`, T3 `sendUrl`), `apps/core/prisma/schema.prisma` (T0 `Contact`, T3 enum), `apps/mobile/src/features/orders/presentation/order-detail-screen.tsx` (T2 buyer name line, T3 link card), `apps/core/app/locales.ts` and mobile `orders/presentation/translations.ts` (T3 only adds keys).
+4 tasks, and why not fewer: T0 is a blocker of its own because three tasks depend on its columns and on `buyerContact` and run in parallel; T1 lives in another area (Go, native client, mobile WhatsApp feature, core chats and contacts); T2 and T3 both touch order presentation on web and mobile but different files, and together they exceed some 1,500 lines (display rule on four surfaces, assistants and chat order creation, versus migration, link building, two buttons with review gate and their tests), so they are split by flow and gain from running in parallel. Shared files touched by more than one task: `shared/contracts/orders.ts` (T0 `buyerContact`, T3 `sendUrl`), `apps/core/prisma/schema.prisma` (T0 `Contact`, T3 enum), `apps/mobile/src/features/orders/presentation/order-detail-screen.tsx` (T2 buyer name line, T3 link card), `apps/core/src/features/contacts/infrastructure/contact-repository.ts` (T1 adds `recordContactDetails`, T2 changes `ensureCustomerForContact`), `apps/core/src/features/orders/composition.ts` (T2 `ensureCustomerForContact` mappings, T3 `buyerLanguageOf`), `apps/core/src/features/contacts/index.ts` (T0 exports `ContactDetails` and the username parser, T1 exports `recordContactDetails`; cross-feature imports go through it), `apps/core/app/locales.ts` and mobile `orders/presentation/translations.ts` (T3 only adds keys). Each task edits different functions in them.
 
 ### T0. Contact details schema and order read contract
 
@@ -440,8 +446,8 @@ Wave 2:  T1  Contact number and username sync        (after T0)
 2. A manual order without buyer returns `buyerContact: null`; a manual order with typed buyer (no contact) returns `buyerContact: null`.
 3. Inserting `phone = '51987654321'` fails with `Contact_phone_check`.
 4. A shipping update on that chat order returns the same `buyerContact`.
-**Tests:** «parses a username…», «the database rejects a contact phone without plus sign», «the order aggregate carries the current contact number…», «the mixed order list carries buyerContact…», «buyerContact is null for an order without a contact», «a write response keeps the buyer contact of the order», «a seller of another company cannot read the contact details of an order».
-**Files:** modifies `apps/core/prisma/schema.prisma`, `contacts/domain/contact.ts`, `orders/domain/order-state-machine.ts`, `orders/domain/chat-order.ts` and the other aggregate builders the compiler flags, `orders/infrastructure/order-repository.ts`, `orders/presentation/order-json.ts`, `shared/contracts/orders.ts`, test fixtures that build aggregates; creates `apps/core/prisma/migrations/<timestamp>_add_contact_details/migration.sql`; pattern to follow: `customerId` on `OrderAggregate` and `mapAggregate` in `order-repository.ts`, migration `20261219170659_product_tags`.
+**Tests:** «parses a username…», «the database rejects a username longer than 64 bytes», «the database rejects a contact phone without plus sign», «the order aggregate carries the current contact number…», «the mixed order list carries buyerContact…», «buyerContact is null for an order without a contact», «a write response keeps the buyer contact of the order», «a seller of another company cannot read the contact details of an order».
+**Files:** modifies `apps/core/prisma/schema.prisma`, `contacts/domain/contact.ts`, `contacts/index.ts`, `orders/domain/order-state-machine.ts`, `orders/domain/chat-order.ts` and the other aggregate builders the compiler flags, `orders/infrastructure/order-repository.ts`, `orders/presentation/order-json.ts`, `shared/contracts/orders.ts`, test fixtures that build aggregates; creates `apps/core/prisma/migrations/<timestamp>_add_contact_details/migration.sql`; pattern to follow: `customerId` on `OrderAggregate` and `mapAggregate` in `order-repository.ts`, migration `20261219170659_product_tags`.
 **Implementation notes:** keep `aggregateInclude.buyer.include.contact` as a `select` of `phone` and `username` only (not `contact: true`): Prisma resolves it as one batched `IN` query per `findFirst`/`findMany` (one per page of 20 in `findOrderAggregates`), never per row, and the join uses the existing `Contact` unique `(companyId, id)`; do not add the contact to the raw SQL page of ids. In `add_contact_details`, set `SET LOCAL lock_timeout` as earlier migrations do; the two `CHECK`s on columns that are all null scan `Contact` once under a short lock, so `NOT VALID` is not needed.
 **Review:** own — migration and a contract read by web and mobile; company isolation of the new read.
 **Depends on:** nothing.
@@ -458,7 +464,7 @@ Wave 2:  T1  Contact number and username sync        (after T0)
 5. A message posted with `contact: { phone: "987654321" }` gets 400 `INVALID_INPUT`; the phone never builds such a body.
 6. No log line on the phone or in core contains the number or the username.
 **Tests:** every title of section 14 under «Unit, Go», the mobile titles about drain, mapping, `nextPending`, `toRegisterRequest`, schema upgrade and client; the core unit titles for `storeMobileMessage`; the core integration titles about messages and contact details.
-**Files:** modifies `apps/mobile/modules/whatsapp/go/internal/history/decode.go`, `go/internal/history/prepare.go`, `go/internal/protocolstore/inbox.go`, `go/internal/protocolstore/store.go`, `apps/mobile/modules/whatsapp/types.ts`, `modules/whatsapp/client.ts`, `apps/mobile/src/features/whatsapp/domain/identity.ts`, `domain/stored-message.ts`, `application/drain-inbox.ts`, `application/ports.ts`, `infrastructure/local-database.ts`, `infrastructure/sqlite-message-store.ts`, `infrastructure/message-api.ts`, `shared/contracts/whatsapp-messages.ts`, `apps/core/src/features/chats/domain/mobile-message.ts`, `chats/presentation/mobile-message-schemas.ts`, `chats/application/store-mobile-message.ts`, `chats/store-mobile-message.ts`, `contacts/infrastructure/contact-repository.ts`, `contacts/composition.ts`; pattern to follow: `mappingPayloads` and `addMapping` in `inbox.go`, `saveInboxBatch` mappings in `sqlite-message-store.ts`, `upgradeToV5` in `local-database.ts`, `recordIncomingTime` in `store-mobile-message.ts`.
+**Files:** modifies `apps/mobile/modules/whatsapp/go/internal/history/decode.go`, `go/internal/history/prepare.go`, `go/internal/protocolstore/inbox.go`, `go/internal/protocolstore/store.go`, `apps/mobile/modules/whatsapp/types.ts`, `modules/whatsapp/client.ts`, `apps/mobile/src/features/whatsapp/domain/identity.ts`, `domain/stored-message.ts`, `application/drain-inbox.ts`, `application/ports.ts`, `infrastructure/local-database.ts`, `infrastructure/sqlite-message-store.ts`, `infrastructure/message-api.ts`, `shared/contracts/whatsapp-messages.ts`, `apps/core/src/features/chats/domain/mobile-message.ts`, `chats/presentation/mobile-message-schemas.ts`, `chats/application/store-mobile-message.ts`, `chats/store-mobile-message.ts`, `contacts/infrastructure/contact-repository.ts`, `contacts/index.ts`; pattern to follow: `mappingPayloads` and `addMapping` in `inbox.go`, `saveInboxBatch` mappings in `sqlite-message-store.ts`, `upgradeToV5` in `local-database.ts`, `recordIncomingTime` in `store-mobile-message.ts`.
 **Implementation notes:** `nextPending` resolves `contact` for its ≤20 rows inside the same `SELECT` (`LEFT JOIN whatsapp_contact_profiles` on its primary key, and a correlated `SELECT phone_id … WHERE account_id = ? AND chat_id = ? ORDER BY mapped_at DESC, phone_id DESC LIMIT 1` served by the new `whatsapp_identity_mappings_chat` index); no per-message lookup from TypeScript. The mapping upsert in `saveInboxBatch` writes `mapped_at` on insert and in `DO UPDATE SET chat_id = excluded.chat_id, mapped_at = excluded.mapped_at`, and profiles are upserted in chunks like the mappings (`mappingsPerInsert`). In core, `recordContactDetails` is the single guarded `UPDATE` (no read before or after; `changed` from the row count), so an unchanged report neither writes nor takes the `Contact` row lock, and it is not called when the report is empty.
 **Review:** own — contract between mobile and core, external integration (WhatsApp library), a write inside the message transaction (lock order), personal data.
 **Depends on:** T0.
@@ -466,7 +472,7 @@ Wave 2:  T1  Contact number and username sync        (after T0)
 ### T2. Chat order buyer identification
 
 **Scope:** `ensureCustomerForContact` returns the customer's name and phone; `chatOrderBuyerCopy` and the seed in `apply-chat-message.ts`; `shared/order-buyer-label.ts`; web header and «Cliente» name (`saved-customer-name.ts`), web list «Cliente» column; mobile `OrderBuyerName` in detail and history; assistants `customerLabel` with the masked contact number.
-**Out of scope:** **Enviar enlace**, the «Sin cliente» filter and search, the WhatsApp chat list, the «Cliente» card phone and «Datos actuales del cliente» (unchanged).
+**Out of scope:** **Enviar enlace**, changing the «Sin cliente» filter and search, the WhatsApp chat list, «Datos actuales del cliente» (unchanged).
 **Acceptance criteria:**
 1. Contact customer «Carla Ríos · +51988111222»: the chat order created from her message has buyer data «Carla Ríos · +51988111222» and shows «Carla Ríos» in the web list, web view, mobile history and mobile detail.
 2. Then the customer is renamed «Carla R. Ríos»: the order keeps «Carla Ríos».
@@ -474,8 +480,10 @@ Wave 2:  T1  Contact number and username sync        (after T0)
 4. No customer data, username `carla.rios` only: «@carla.rios»; nothing at all: «Cliente del chat de WhatsApp» (view), «Sin cliente» (list), only the mark (mobile history).
 5. Buyer data with only phone `+51977000111`: shows «+51 977 000 111», not the contact number.
 6. An assistant listing that order with empty buyer data and contact `+51987654321` says «Cliente que termina en 321»; never the full number or the username.
-**Tests:** the core unit titles about `chatOrderBuyerCopy`, new chat orders and `customerLabel`; the shared titles; «a chat order created from a message copies…»; the mobile `OrderBuyerName` titles; «the order list shows the contact number…».
-**Files:** modifies `apps/core/src/features/contacts/infrastructure/contact-repository.ts` (`ensureCustomerForContact`), `orders/domain/chat-order.ts`, `orders/application/apply-chat-message.ts`, `orders/composition.ts` (both `ensureCustomerForContact` mappings), `orders/presentation/saved-customer-name.ts`, `apps/core/app/routes/order-list.tsx`, `assistants/domain/order-projection.ts`, `apps/mobile/src/features/orders/presentation/order-buyer.tsx`, `order-detail-screen.tsx` (buyer line only), `order-history-screen.tsx`; creates `shared/order-buyer-label.ts` and its test; pattern to follow: `savedCustomerName`, `customerLabel` and `maskPhone`, `shared/orders-payment.ts` with `orders-payment.spec.mjs`.
+7. The web «Sin cliente» filter returns a chat order with empty buyer data whose row shows «+51 987 654 321», and searching «987654321» does not return it.
+8. A buyer with only phone `+51977000111`: the saved «Cliente» card shows that phone once (phone line), not also as the name.
+**Tests:** the core unit titles about `chatOrderBuyerCopy`, new chat orders and `customerLabel`; the shared titles; «a chat order created from a message copies…», «renaming the customer after the chat order was created…», «the Sin cliente filter returns a chat order…»; the mobile `OrderBuyerName` titles; «the order list shows the contact number…», «the saved Cliente card shows a phone-only buyer phone once».
+**Files:** modifies `apps/core/src/features/contacts/infrastructure/contact-repository.ts` (`ensureCustomerForContact`), `orders/domain/chat-order.ts`, `orders/application/apply-chat-message.ts`, `orders/composition.ts` (both `ensureCustomerForContact` mappings), `orders/presentation/saved-customer-name.ts`, `orders/presentation/saved-customer-card.tsx`, `apps/core/app/routes/order-list.tsx`, `assistants/domain/order-projection.ts`, `apps/mobile/src/features/orders/presentation/order-buyer.tsx`, `order-detail-screen.tsx` (buyer line only), `order-history-screen.tsx`; creates `shared/order-buyer-label.ts` and its test; pattern to follow: `savedCustomerName`, `customerLabel` and `maskPhone`, `shared/orders-payment.ts` with `orders-payment.spec.mjs`.
 **Implementation notes:** do not put `LEFT JOIN "Customer"` in the statement `withLockedForUpdate` runs: the helper appends a bare `FOR UPDATE`, which PostgreSQL rejects on the nullable side of an outer join and which would also lock the `Customer` row. Keep the lock on `Contact` alone and, after it, read `name` and `phone` with one primary-key `SELECT` on `Customer` (`companyId`, `id`) only when `customerId` already existed; a freshly created customer returns nulls with no read. The read runs only on the new-chat-order path, inside the existing transaction.
 **Review:** own — order creation inside the contact lock and personal data reaching the assistants.
 **Depends on:** T0.
@@ -491,8 +499,8 @@ Wave 2:  T1  Contact number and username sync        (after T0)
 4. Two items «Con duda»: **Enviar enlace** opens the review; after **Confirmar revisión** mobile opens WhatsApp and web focuses **Enviar enlace**.
 5. After a `send`, a buyer message that changes the order produces «Pedido #1042 cambió».
 6. A contact without number, a cancelled order or a store without link: no **Enviar enlace**. The order moved to a customer with phone `+51977000111` still sends to `+51987654321`.
-7. Mobile with `openURL` rejecting: «No se pudo abrir WhatsApp.» and nothing stored.
-**Tests:** the core unit titles about the send address, language, null send address and `send` action; the core integration titles about `GET aggregate`, `POST link-actions` and review confirmation; the mobile **Enviar enlace** titles; the web `SendLink` titles; the web E2E.
+7. Mobile with `openURL` rejecting: «No se pudo abrir WhatsApp.» in the seller's interface language («Não foi possível abrir o WhatsApp.» with the phone in Portuguese) and nothing stored.
+**Tests:** the core unit titles about the send address, language, null send address and `send` action; the core integration titles about `GET aggregate` (including «the send address uses the contact number when the order's buyer phone is another number»), `POST link-actions` and review confirmation; the mobile **Enviar enlace** titles; the web `SendLink` titles; the web E2E.
 **Files:** modifies `apps/core/prisma/schema.prisma`, `shared/contracts/order-link-actions.ts`, `shared/contracts/order-review.ts`, `shared/contracts/orders.ts` (`checkoutLink`), `orders/application/checkout-url.ts`, `orders/application/record-link-action.ts`, `orders/application/confirm-order-review.ts` (type only), `orders/infrastructure/order-review-repository.ts`, `orders/composition.ts`, `orders/presentation/api-routes.ts`, `orders/presentation/order-link.ts`, `orders/presentation/order-view-saved.tsx`, `orders/presentation/order-review-session.tsx`, `apps/core/app/routes/order-detail.tsx`, `apps/core/app/locales.ts`, `apps/mobile/src/features/orders/presentation/order-detail-screen.tsx` (link card only), `order-review-actions.ts`, `translations.ts`; creates `apps/core/prisma/migrations/<timestamp>_add_send_link_action/migration.sql`, `orders/infrastructure/countries/buyer-language.ts`, `orders/presentation/chat-send-link.ts`, `orders/presentation/order-send-message-texts.ts`, `orders/presentation/checkout-link-json.ts`, `apps/core/tests/e2e/send-order-link.spec.ts`; pattern to follow: `app/storefront/chat-link.ts`, `suggested-question-texts.ts`, `CopyLink` in `order-view-saved.tsx`, `takeLink` in `order-detail-screen.tsx`.
 **Implementation notes:** `withSendUrl` takes the company name and country from `response.locals.auth.company` (API) and the loader access (web) and the contact number from the aggregate already read, so `sendUrl` adds no query to `GET /:id/aggregate` or the web loader. In `add_send_link_action`, set `SET LOCAL lock_timeout` as earlier migrations do; `ADD VALUE` takes a short lock on the type only.
 **Review:** own — enum migration and contracts read by web and mobile.
@@ -502,10 +510,8 @@ Wave 2:  T1  Contact number and username sync        (after T0)
 
 The pending manual checks of section 14 on an Android device with WhatsApp Business linked and on desktop web; results in the pull request description.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-Questions (answer with the option number):
+To be confirmed by the founder in the final pull request.
 
-1. In which language does mobile show «No se pudo abrir WhatsApp.» when the phone cannot open the link? The product table gives the Spanish and Portuguese texts and acceptance criterion 16 says «(store in Peru)», which can be read as the business country.
-   (1) The seller's interface language, like every other notice on the phone. Recommended: it is a notice for the seller, not text for the buyer; it uses the existing translations with no extra data.
-   (2) The business's country, like the buyer message. Mobile would need the company country or core would send the text; one more field or rule for a rare error.
+1. **In which language does mobile show «No se pudo abrir WhatsApp.» when the phone cannot open the link?** Decided: the seller's interface language, like every other notice on the phone. Decided by the design reviewer (architecture review gate, round 1), accepted by the coordinator. Reason: it is a notice for the seller, not text for the buyer; the product's language rule («Message language») covers only the buyer message, «(store in Peru)» in acceptance criterion 16 is an example, and the phone's existing translations cover it with no new field. Discarded: the business's country, which would bring the company country to mobile (or a core-built text) for a rare error.
