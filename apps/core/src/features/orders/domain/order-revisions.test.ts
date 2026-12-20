@@ -18,7 +18,7 @@ const item = (n: number, quantity: number, unit: number) => ({ id: id(n) as Orde
   variantAttributes: { Talla: "S" }, sku: null, quantity: quantity as PositiveInteger, unitPrice: money(unit), subtotal: money(unit * quantity), mentionedPrice: null, stockDeductedQuantity: 0 });
 const order = (): OrderAggregate => ({
   number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, fromCatalog: false,
-  buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
+  buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, 1, 89), item(4, 2, 30)], payments: [], delivery: home, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
   itemsTotal: money(149), deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(159), taxSubmissionLock: null, billing: null,

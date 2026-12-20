@@ -1946,3 +1946,60 @@ test("database refuses a null cost on store pickup or a prepaid snapshot", async
     await expect(prisma.order.update({ where: { id: orderId }, data: { deliveryCost: null } })).rejects.toThrow();
   });
 });
+
+async function chatOrderOf(seller: Awaited<ReturnType<typeof fixture>>, contact: { phone?: string | null; username?: string | null } = {}) {
+  const id = randomUUID();
+  expect((await call("/api/orders", seller.cookie, { id, items: [{ variantId: seller.variantId, quantity: 1 }] }, "POST")).status).toBe(201);
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.contact.update({ where: { id: seller.contactId }, data: contact });
+    await prisma.orderBuyer.create({ data: { orderId: id, contactId: seller.contactId, phone: "+51999999999" } });
+  });
+  return id;
+}
+
+test("the order aggregate carries the current contact number and username of its chat buyer", async () => {
+  const seller = await fixture("PE");
+  const id = await chatOrderOf(seller, { phone: "+51987654321", username: "carla.rios" });
+  const body = orderAggregateSchema.parse(await (await call(`/api/orders/${id}/aggregate`, seller.cookie)).json());
+  expect(body.buyerContact).toEqual({ phone: "+51987654321", username: "carla.rios" });
+  await withTenantIsolation(seller.companyId, async () => { await prisma.contact.update({ where: { id: seller.contactId }, data: { phone: "+51911222333" } }); });
+  expect((await (await call(`/api/orders/${id}/aggregate`, seller.cookie)).json()).buyerContact).toEqual({ phone: "+51911222333", username: "carla.rios" });
+});
+
+test("the mixed order list carries buyerContact on each row", async () => {
+  const seller = await fixture("PE");
+  const id = await chatOrderOf(seller, { phone: "+51987654321", username: "carla.rios" });
+  const body = await (await call("/api/orders/mixed", seller.cookie)).json();
+  expect(body.items).toEqual([expect.objectContaining({ id, buyerContact: { phone: "+51987654321", username: "carla.rios" } })]);
+});
+
+test("buyerContact is null for an order without a contact", async () => {
+  const seller = await fixture("PE");
+  const bare = randomUUID();
+  const typed = randomUUID();
+  expect((await call("/api/orders", seller.cookie, { id: bare, items: [{ variantId: seller.variantId, quantity: 1 }] }, "POST")).status).toBe(201);
+  expect((await call("/api/orders", seller.cookie, { id: typed, items: [{ variantId: seller.variantId, quantity: 1 }], customer: { name: "Luis", phone: "+51999111222" } }, "POST")).status).toBe(201);
+  for (const id of [bare, typed]) expect((await (await call(`/api/orders/${id}/aggregate`, seller.cookie)).json()).buyerContact).toBeNull();
+  const list = await (await call("/api/orders/mixed", seller.cookie)).json();
+  expect(list.items.map((item: { buyerContact: unknown }) => item.buyerContact)).toEqual([null, null]);
+});
+
+test("a write response keeps the buyer contact of the order", async () => {
+  const seller = await fixture("PE");
+  const id = await chatOrderOf(seller, { phone: "+51987654321", username: "carla.rios" });
+  const payment = { paymentId: randomUUID(), amount: { amount: 10, currency: "PEN" }, method: "digital_wallet", deductStockIfPartial: false };
+  expect((await call(`/api/orders/${id}/payments`, seller.cookie, payment, "POST")).status).toBe(200);
+  const shipped = await call(`/api/orders/${id}/ship`, seller.cookie, undefined, "POST");
+  expect(shipped.status).toBe(200);
+  expect((await shipped.json()).buyerContact).toEqual({ phone: "+51987654321", username: "carla.rios" });
+});
+
+test("a seller of another company cannot read the contact details of an order", async () => {
+  const seller = await fixture("PE");
+  const other = await fixture("CL");
+  const id = await chatOrderOf(seller, { phone: "+51987654321", username: "carla.rios" });
+  const response = await call(`/api/orders/${id}/aggregate`, other.cookie);
+  expect(response.status).toBe(404);
+  expect(JSON.stringify(await response.json())).not.toContain("carla.rios");
+  expect(JSON.stringify(await (await call("/api/orders/mixed", other.cookie)).json())).not.toContain("51987654321");
+});

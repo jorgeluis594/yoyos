@@ -12,6 +12,7 @@ import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, De
 import type { PickupPoint } from "@core/src/features/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
+import type { ContactDetails } from "@core/src/features/contacts";
 
 export type OrderStatus = "active" | "cancelled" | "completed";
 export type PaymentStatus = "pending" | "paid";
@@ -56,6 +57,8 @@ export type OrderAggregate = Readonly<{
   sellerId: UserId | null;
   fromCatalog: boolean;
   buyer: OrderBuyer | null;
+  /** The current number and username of the buyer's contact; null when the order has no buyer contact. */
+  buyerContact: ContactDetails | null;
   /** Chat que originó la orden; ausente o null en órdenes manuales. */
   chatId?: ChatId | null;
   /** The customer of the order's buyer, read from `Order.customerId`. Internal: the order JSON never exposes it. Absent or null while the order has none. */
@@ -141,7 +144,7 @@ function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "
     fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
     createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
     payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
-    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, taxSubmissionLock: null, billing: null });
+    itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, taxSubmissionLock: null, billing: null, buyerContact: null });
 }
 
 const maxCents = 999999999999999n;
