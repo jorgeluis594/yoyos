@@ -434,7 +434,7 @@ test("without a delivery, the form starts at the agency of the customer's last a
   await mount(optionsOf(lima, lima), { ...checkout, lastDelivery: { method: "agency", districtCode: "150122", agencyId: lastAgency.id, recipientDocument: { documentType: "national_id", document: "73210567" } } });
   expect(document.querySelector<HTMLInputElement>("input[type=radio][value=agency]")!.checked).toBe(true);
   expect(values()).toEqual(["Lima", "Lima", "Miraflores"]);
-  expect(document.querySelector<HTMLSelectElement>("#delivery-agency")!.value).toBe(lastAgency.id);
+  expect(document.querySelector<HTMLInputElement>("input[name=delivery-agency]:checked")?.value).toBe(lastAgency.id);
   expect(document.querySelector<HTMLInputElement>("#delivery-document")!.value).toBe("73210567");
 });
 

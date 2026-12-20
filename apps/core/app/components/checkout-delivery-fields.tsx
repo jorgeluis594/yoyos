@@ -177,7 +177,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
       {draft.mode === "home" && homeRates.length > 0 && <Controller name="rateId" control={form.control} render={({ field }) => <div data-store-part="field-group" className="flex flex-col gap-4"><Field data-store-part="field"><FieldLabel htmlFor="delivery-rate">{t("checkoutDelivery.rate")}</FieldLabel><select id="delivery-rate" data-slot="select" className={controlClass} value={field.value} onBlur={field.onBlur} onChange={field.onChange}>
         <option value="">{t("checkoutDelivery.selectRate")}</option>{homeRates.map(item => <option key={item.id} value={item.id}>{rateLabel(item, homeRates)} · {amount(item.price, item.deliveryPayment)}</option>)}</select></Field></div>} />}
       {draft.mode === "agency" && current?.success && buyerDistrict && <CheckoutAgencyDestination choices={choices} buyerDistrict={buyerDistrict} value={draft.agencyId ?? ""} homeOffered={homeEnabled} disabled={disabled}
-        onChange={agencyId => form.setValue("agencyId", agencyId)} onChangeDistrict={changeDistrict} onSwitchToHome={() => changeMode("home")} amount={amount} />}
+        onChange={agencyId => form.setValue("agencyId", agencyId)} onChangeDistrict={changeDistrict} onSwitchToHome={() => changeMode("home")} />}
     </>}
     {draft.mode && draft.mode !== "keep" && <div data-store-part="field-group" className="flex flex-col gap-4">
       {rate && <>{input("address", t("checkoutDelivery.address"), true)}{input("instructions", t("checkoutDelivery.instructions"))}</>}

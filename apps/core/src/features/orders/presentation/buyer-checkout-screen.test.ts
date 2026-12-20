@@ -65,9 +65,14 @@ describe("amountRows", () => {
     expect(amountRows(view(), "payment_box")).toEqual({ kind: "single", label: "amountToPay", amount: pen(30) });
   });
 
-  test("gives total, paid and balance once a payment is confirmed, with an overpayment as paid 35 and balance 0", () => {
+  test("gives total, paid and balance once a payment is confirmed and a balance is still pending", () => {
     expect(amountRows(view({ paidAmount: pen(20), balanceDue: pen(10) }), "payment_box")).toEqual({ kind: "breakdown", total: pen(30), paid: pen(20), balance: pen(10) });
-    expect(amountRows(view({ paidAmount: pen(35), balanceDue: pen(0), paymentStatus: "paid" }), "amounts_card")).toEqual({ kind: "breakdown", total: pen(30), paid: pen(35), balance: pen(0) });
+    expect(amountRows(view({ paidAmount: pen(20), balanceDue: pen(10), availability: "checkout_pending" }), "amounts_card")).toEqual({ kind: "breakdown", total: pen(30), paid: pen(20), balance: pen(10) });
+  });
+
+  test("gives no rows once the balance is 0, also for an overpayment of 35 on 30", () => {
+    expect(amountRows(view({ paidAmount: pen(30), balanceDue: pen(0), paymentStatus: "paid" }), "amounts_card")).toEqual({ kind: "none" });
+    expect(amountRows(view({ paidAmount: pen(35), balanceDue: pen(0), paymentStatus: "paid" }), "amounts_card")).toEqual({ kind: "none" });
   });
 
   test("gives «Total del pedido» as the single row of the amounts card when nothing is confirmed", () => {

@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -9,24 +10,48 @@ import type { AgencyChoice, AgencyChoices } from "@core/app/checkout-agency-choi
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 
-const choice = (id: string, name: string, price: number, districtCode: string, district: string): AgencyChoice => ({
-  rateId: `rate-${id}`, optionName: "Agencia", price: { amount: price, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: price + 100, currency: "PEN" },
-  agency: { id, name, address: "Av. Test 1", courier: { id: "courier", name: "Shalom" }, location: { country: "PE" as const, districtCode, district, province: "AREQUIPA", department: "AREQUIPA" } },
+const choice = (id: string, name: string, price: number | null, districtCode: string, district: string, deliveryPayment: AgencyChoice["deliveryPayment"] = "prepaid", address = "Av. Test 1"): AgencyChoice => ({
+  rateId: `rate-${id}`, optionName: "Agencia", price: price === null ? null : { amount: price, currency: "PEN" }, deliveryPayment, extraFee: null, orderTotal: { amount: (price ?? 0) + 100, currency: "PEN" },
+  agency: { id, name, address, courier: { id: "courier", name: "Shalom" }, location: { country: "PE" as const, districtCode, district, province: "AREQUIPA", department: "AREQUIPA" } },
 });
 const olva = choice("a1", "Olva Cayma", 10, "040103", "CAYMA");
 const cayma = choice("a2", "Agencia Cayma", 12, "040103", "CAYMA");
 const buyerDistrict = { district: "CHARACATO", province: "AREQUIPA", department: "AREQUIPA" };
-const amount = (price: { amount: number } | null) => price === null ? "Se paga en destino" : `S/ ${price.amount.toFixed(2)}`;
 const render = (choices: AgencyChoices, props: { value?: string; homeOffered?: boolean } = {}) => renderToStaticMarkup(<I18nextProvider i18n={i18n}>
   <CheckoutAgencyDestination choices={choices} buyerDistrict={buyerDistrict} value={props.value ?? ""} homeOffered={props.homeOffered ?? true}
-    onChange={() => undefined} onChangeDistrict={() => undefined} onSwitchToHome={() => undefined} amount={amount} /></I18nextProvider>);
+    onChange={() => undefined} onChangeDistrict={() => undefined} onSwitchToHome={() => undefined} /></I18nextProvider>);
 
-test("district level shows the destination agency list without a notice", () => {
+const host = (html: string) => { const element = document.createElement("div"); element.innerHTML = html; return element; };
+const options = (html: string) => [...host(html).querySelectorAll("[data-store-part=option]")];
+
+test("district level shows the destination agencies as radios with name, street and district, courier and price, without a notice or a select", () => {
   const html = render({ level: "district", choices: [olva, cayma] });
-  expect(html).toContain("Agencia de destino");
-  expect(html).toContain("Selecciona una agencia");
-  expect(html).toContain("Olva Cayma · Shalom · Av. Test 1 · CAYMA, AREQUIPA · S/ 10.00");
+  const group = host(html).querySelector("[role=radiogroup]")!;
+  expect(group.querySelector("#delivery-agency-label")?.textContent).toBe("Agencia de destino");
+  expect(group.getAttribute("aria-labelledby")).toBe("delivery-agency-label");
+  expect(html).not.toContain("<select");
+  const [first, second] = options(html);
+  expect(first.querySelector("input[type=radio][name=delivery-agency]")?.getAttribute("value")).toBe("a1");
+  expect([...first.querySelectorAll("span")].map(span => span.children.length === 0 ? span.textContent : null).filter(Boolean).map(text => text!.replace(/\s/g, " "))).toEqual(["Olva Cayma", "Av. Test 1 · Cayma", "Shalom", "S/ 10.00"]);
+  expect(second.textContent).toContain("Agencia Cayma");
   expect(html).not.toContain('role="status"');
+});
+
+test("an agency shows its street without the catalog reference, and the whole address when there is none", () => {
+  const withReference = choice("a3", "CALLERIA AV SAENZ PEÑA", 5, "250101", "CALLERIA", "prepaid", "AV. SAENZ PEÑA 229, CALLERIA - CORONEL PORTILLO - UCAYALI, REF. A DOS CUADRAS DEL OVALO");
+  const [option] = options(render({ level: "district", choices: [withReference, olva] }));
+  expect(option.textContent).toContain("AV. SAENZ PEÑA 229, CALLERIA - CORONEL PORTILLO - UCAYALI · Calleria");
+  expect(option.textContent).not.toContain("REF.");
+});
+
+test("an unpriced agency reads «Se paga en destino» and a priced one paid at destination keeps its amount with the mark, never «Gratis»", () => {
+  const unpriced = choice("a4", "Pucallpa Centro", null, "040103", "CAYMA", "at_destination");
+  const atDestination = choice("a5", "Agencia Zero", 0, "040103", "CAYMA", "at_destination");
+  const [zero, none] = options(render({ level: "district", choices: [atDestination, unpriced] }));
+  expect(none.querySelector("[data-store-part=option-cost]")?.textContent).toBe("Se paga en destino");
+  expect(zero.querySelector("[data-store-part=option-cost]")?.textContent).toMatch(/S\/\s0\.00/);
+  expect(zero.textContent).toContain("Pago en destino");
+  expect(zero.textContent).not.toContain("Gratis");
 });
 
 test("province level shows the province notice above the list with catalog names", () => {
@@ -53,5 +78,5 @@ test("no agencies offers Cambiar distrito and Pasar a Entrega a domicilio only w
 
 test("a single agency renders selected", () => {
   const html = render({ level: "district", choices: [olva] }, { value: "a1" });
-  expect(html).toMatch(/<option value="a1" selected=""/);
+  expect(host(html).querySelector<HTMLInputElement>("input[value=a1]")?.checked).toBe(true);
 });

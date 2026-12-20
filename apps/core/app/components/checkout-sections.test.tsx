@@ -183,7 +183,7 @@ describe("CheckoutOrderSummary", () => {
 
   const sameText = [
       "Lima Studio", "Pedido #1001", "Revisa los productos y el total de tu pedido.", "Tus datos", "Nombre", "Celular",
-      "Datos del comprador", "Ana Pérez · +51987654321", "Productos",
+      "Datos del comprador", "Nombre", "Ana Pérez", "Celular", "+51987654321", "Productos",
       "Polo básico", "M", "2 × S/ 49.00", "S/ 98.00", "Taza blanca", "1 × S/ 20.00", "S/ 20.00", "Subtotal de productos", "S/ 118.00",
       "Entrega", "Selecciona una opción", "Total a pagar", "Selecciona entrega",
     ].join("");
@@ -267,23 +267,50 @@ describe("CheckoutReviewFields recipient", () => {
 
 describe("CheckoutBuyerDetails", () => {
   const buyer = { name: "Ana Pérez", phone: "+51987654321" };
+  const recipient = { name: "Ana", phone: "+51987654321", identity: { kind: "absent" } };
+  const pricing = { deliveryPayment: "prepaid", extraFee: null };
   const render = (delivery: Parameters<typeof CheckoutBuyerDetails>[0]["delivery"]) => {
     const container = document.createElement("div");
     const root = createRoot(container);
     void act(() => root.render(withI18n(<CheckoutBuyerDetails buyer={buyer} delivery={delivery} />)));
-    return { lines: [...container.querySelectorAll("section div p")].map(line => line.textContent), unmount: () => root.unmount() };
+    const list = container.querySelector("dl")!;
+    const rows = [...list.querySelectorAll("dt")].map(term => [term.textContent, [...term.nextElementSibling!.querySelectorAll("span.block, :scope > span")].map(line => line.textContent).filter(Boolean).join(" | ") || term.nextElementSibling!.textContent]);
+    return { rows, list, unmount: () => root.unmount() };
   };
+  const agencyAt = (address: string) => ({ method: "agency", recipient: { ...recipient, identity: { kind: "document", documentType: "national_id", document: "12345678" } }, pricing,
+    destination: { country: "PE", districtCode: "250101", district: "CALLERIA", province: "CORONEL PORTILLO", department: "UCAYALI" },
+    courier: { id: "c1", name: "Shalom" }, agency: { id: "a1", name: "CALLERIA AV SAENZ PEÑA", address,
+      location: { country: "PE", districtCode: "250101", district: "CALLERIA", province: "CORONEL PORTILLO", department: "UCAYALI" } } }) as never;
 
-  test("shows the name and phone on the first line and the delivery mode and address on the second", () => {
-    const { lines, unmount } = render({ method: "store", recipient: { name: "Ana", phone: "+51987654321", identity: { kind: "absent" } },
-      pickupPoint: { name: "Tienda", address: "Av. Lima 123", instructions: null }, settingsVersion: 1 } as never);
-    expect(lines).toEqual(["Ana Pérez · +51987654321", "Recojo en tienda · Av. Lima 123"]);
+  test("lists name, phone, delivery and the agency in lines: name, street, area and the catalog reference", () => {
+    const { rows, list, unmount } = render(agencyAt("AV. SAENZ PEÑA 229, CALLERIA - CORONEL PORTILLO - UCAYALI, REF. A DOS CUADRAS DEL OVALO"));
+    expect(rows).toEqual([["Nombre", "Ana Pérez"], ["Celular", "+51987654321"], ["Entrega", "Envío a agencia"],
+      ["Agencia", "CALLERIA AV SAENZ PEÑA | AV. SAENZ PEÑA 229, CALLERIA - CORONEL PORTILLO - UCAYALI | Calleria, Coronel Portillo, Ucayali | Ref.: A DOS CUADRAS DEL OVALO"]]);
+    expect(list.querySelector("dt")?.getAttribute("data-slot")).toBe("label");
     unmount();
   });
 
-  test("shows a single line while no delivery is saved", () => {
-    const { lines, unmount } = render(null);
-    expect(lines).toEqual(["Ana Pérez · +51987654321"]);
+  test("shows the whole agency address and no reference line when the catalog address has no «REF.»", () => {
+    const { rows, unmount } = render(agencyAt("Av. Ejército 1020"));
+    expect(rows[3]).toEqual(["Agencia", "CALLERIA AV SAENZ PEÑA | Av. Ejército 1020 | Calleria, Coronel Portillo, Ucayali"]);
+    unmount();
+  });
+
+  test("lists a home delivery address with its area and instructions", () => {
+    const { rows, unmount } = render({ method: "home", recipient, pricing, destination: { address: "Av. Larco 345", instructions: "Portón negro", country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA", department: "LIMA" } } as never);
+    expect(rows.slice(2)).toEqual([["Entrega", "Entrega a domicilio"], ["Dirección", "Av. Larco 345 | Miraflores, Lima, Lima | Portón negro"]]);
+    unmount();
+  });
+
+  test("lists the pickup point with its name and address for store pickup", () => {
+    const { rows, unmount } = render({ method: "store", recipient, pickupPoint: { name: "Tienda", address: "Av. Lima 123", instructions: null }, settingsVersion: 1 } as never);
+    expect(rows.slice(2)).toEqual([["Entrega", "Recojo en tienda"], ["Recojo", "Tienda | Av. Lima 123"]]);
+    unmount();
+  });
+
+  test("lists only name and phone while no delivery is saved", () => {
+    const { rows, unmount } = render(null);
+    expect(rows).toEqual([["Nombre", "Ana Pérez"], ["Celular", "+51987654321"]]);
     unmount();
   });
 });

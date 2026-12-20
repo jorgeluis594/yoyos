@@ -44,8 +44,3 @@ export function chosenAgency(choices: AgencyChoices, agencyId: string): AgencyCh
   if (choices.choices.length === 1) return choices.choices[0];
   return choices.choices.find(choice => choice.agency.id === agencyId) ?? null;
 }
-
-export function buyerAgencyLabel(choice: AgencyChoice, amount: (price: Money | null, deliveryPayment: DeliveryPayment) => string): string {
-  const { agency } = choice;
-  return `${agency.name} · ${agency.courier.name} · ${agency.address} · ${agency.location.district}, ${agency.location.province} · ${amount(choice.price, choice.deliveryPayment)}`;
-}
