@@ -16,6 +16,7 @@ describe("every golden fixture of the inbox contract parses to its declared kind
     ["message-unknown-date.json", "message"],
     ["unresolved-message.json", "unresolvedMessage"],
     ["identity-mappings.json", "identityMappings"],
+    ["contact-profiles.json", "contactProfiles"],
   ] as const)("%s is a %s entry", (name, kind) => {
     expect(parseInboxEntry(1, fixture(name)).kind).toBe(kind);
   });
@@ -30,6 +31,12 @@ describe("every golden fixture of the inbox contract parses to its declared kind
   test("the mappings fixture carries its two pairs", () => {
     const entry = parseInboxEntry(1, fixture("identity-mappings.json"));
     expect(entry.kind === "identityMappings" && entry.mappings).toHaveLength(2);
+  });
+
+  test("the profiles fixture carries its two profiles", () => {
+    const entry = parseInboxEntry(1, fixture("contact-profiles.json"));
+    expect(entry.kind === "contactProfiles" && entry.profiles).toHaveLength(2);
+    expect(entry.kind === "contactProfiles" && entry.profiles[0]).toEqual({ chatId: "9007199254740995@lid", username: "carla.rios" });
   });
 
   test("the completeMessages response parses to one message and one null, in order of the request", () => {

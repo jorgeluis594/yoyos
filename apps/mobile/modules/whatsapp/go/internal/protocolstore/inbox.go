@@ -103,6 +103,11 @@ func profilePayloads(accountID string, profiles []ContactProfile) ([]string, err
 	return out, nil
 }
 
+// ProfilePayloads encodes profiles as contactProfiles entries of at most 500 profiles each.
+func ProfilePayloads(accountID string, profiles []ContactProfile) ([]string, error) {
+	return profilePayloads(accountID, profiles)
+}
+
 // ValidProfile reports whether a profile is one TypeScript can store: a canonical LID and a username of 1 to 64
 // bytes without whitespace, control characters or a leading «@».
 func ValidProfile(chatID, username string) bool {
