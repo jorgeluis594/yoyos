@@ -628,7 +628,7 @@ export default function OrderDetailScreen() {
             <StatusBadge label={title} tone={order.status === "cancelled" ? "neutral" : "success"} />
           </View>
           {order.source === "catalog" ? <ThemedText type="small" themeColor="textSecondary">{t('fromCatalog')}</ThemedText> : null}
-          <OrderBuyerName buyer={order.buyer} source={order.source} labelled />
+          <OrderBuyerName buyer={order.buyer} buyerContact={order.buyerContact} source={order.source} labelled />
           {order.buyer?.name && order.buyer.phone ? <ThemedText type="small" themeColor="textSecondary" selectable>{formatPhone(order.buyer.phone)}</ThemedText> : null}
           <CurrentCustomerLine orderId={order.id} buyer={order.buyer} />
         </View>

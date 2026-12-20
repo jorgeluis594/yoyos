@@ -879,6 +879,24 @@ test("allocates permanent company numbers atomically across concurrent orders an
   } finally { errorLog.mockRestore(); await a.cleanup(); await b.cleanup(); }
 });
 
+test("searching a contact number does not return a chat order with empty buyer data, and the Sin cliente filter keeps meaning no buyer row", async () => {
+  const f = await fixture();
+  try {
+    const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+    const created = await withTenantIsolation(f.companyId, () => orders.create({ id: randomUUID() as OrderId,
+      items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context));
+    if (!created.success) throw new Error("Fixture creation failed");
+    await withTenantIsolation(f.companyId, async () => {
+      await prisma.contact.update({ where: { id: f.contactId }, data: { phone: "+51987654321" } });
+      await prisma.orderBuyer.create({ data: { orderId: created.data.id, contactId: f.contactId } });
+    });
+    const listed = (criteria: Record<string, unknown>) => withTenantIsolation(f.companyId, () => orders.listAggregates({ page: 1, customer: { kind: "all" }, ...criteria } as never, context));
+    expect(await listed({ search: "987654321" })).toMatchObject({ data: { total: 0 } });
+    expect(await listed({ customer: { kind: "general_public" } })).toMatchObject({ data: { total: 0 } });
+    expect(await listed({})).toMatchObject({ data: { items: [{ id: created.data.id, buyerContact: { phone: "+51987654321" } }] } });
+  } finally { await f.cleanup(); }
+});
+
 test("buyer snapshots stay independent of contacts and preserve guest buyers in reads and filters", async () => {
   const a = await fixture();
   const b = await fixture();
@@ -1931,7 +1949,7 @@ test("saves removed items, changed quantities and mentioned prices and recalcula
         { kind: "set_quantity", target: { kind: "variant", variantId: f.variantIds[0] as VariantId }, quantity: 4 },
       ];
       const applied = applyChatActions(target.data, noPendings, actions, { newOrderId: () => randomUUID() as OrderId, newItemId: () => randomUUID() as never, newPendingId: () => randomUUID() as never }, new Date(), { maxItemQuantity: 99 as PositiveInteger },
-        { number: 1 as OrderNumber, companyId: f.companyId as CompanyId, sellerId: f.sellerId as UserId, chatId: chat.chatId, contactId: f.contactId as ContactId, messageId: randomUUID() as never });
+        { number: 1 as OrderNumber, companyId: f.companyId as CompanyId, sellerId: f.sellerId as UserId, chatId: chat.chatId, contactId: f.contactId as ContactId, buyer: { kind: "none" }, messageId: randomUUID() as never });
       if (!applied.success || applied.data.target.kind !== "open") throw new Error("Expected applied actions");
       expect(await withinTransaction(() => saveItemChanges(applied.data.target.kind === "open" ? applied.data.target.order : order, applied.data.changes))).toEqual(ok(null));
       const stored = await findOrderAggregate(order.id, f.companyId as CompanyId);
@@ -1942,7 +1960,7 @@ test("saves removed items, changed quantities and mentioned prices and recalcula
       const removal = applyChatActions(applied.data.target, noPendings, [{ kind: "remove", target: { kind: "variant", variantId: f.variantIds[0] as VariantId }, amount: "all" },
         { kind: "set_mentioned_price", target: { kind: "variant", variantId: f.variantIds[1] as VariantId }, price: null }],
       { newOrderId: () => randomUUID() as OrderId, newItemId: () => randomUUID() as never, newPendingId: () => randomUUID() as never }, new Date(), { maxItemQuantity: 99 as PositiveInteger },
-      { number: 1 as OrderNumber, companyId: f.companyId as CompanyId, sellerId: f.sellerId as UserId, chatId: chat.chatId, contactId: f.contactId as ContactId, messageId: randomUUID() as never });
+      { number: 1 as OrderNumber, companyId: f.companyId as CompanyId, sellerId: f.sellerId as UserId, chatId: chat.chatId, contactId: f.contactId as ContactId, buyer: { kind: "none" }, messageId: randomUUID() as never });
       if (!removal.success || removal.data.target.kind !== "open") throw new Error("Expected removal");
       expect(await withinTransaction(() => saveItemChanges(removal.data.target.kind === "open" ? removal.data.target.order : order, removal.data.changes))).toEqual(ok(null));
       const after = await findOrderAggregate(order.id, f.companyId as CompanyId);

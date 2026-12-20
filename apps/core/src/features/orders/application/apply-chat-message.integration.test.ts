@@ -1,3 +1,4 @@
+import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { randomUUID } from "node:crypto";
@@ -118,7 +119,7 @@ function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = 
     withAbort,
     transaction: (_company, work) => withinTransaction(work),
     lockContact,
-    ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : ensured; },
+    ensureCustomerForContact: async (contactId) => { const ensured = await ensureCustomerForContact(contactId); return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured; },
     findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
     allocateNumber: () => allocateOrderNumber(companyId),
     saveNewOrder: savePendingOrder,
@@ -161,6 +162,47 @@ test("an incoming label photo creates an order for the contact's new customer li
     expect(quantities(order!)).toEqual({ [f.variantIds[0]!]: 1 });
     expect(await inTenant(f, () => prisma.orderMessage.count())).toBe(1);
     expect(await inTenant(f, () => prisma.chatMessageOutcome.findFirstOrThrow({ where: { messageId } }))).toMatchObject({ outcomes: [{ kind: "added", variantId: f.variantIds[0], quantity: 1 }], noticeSentAt: null });
+  } finally { await f.cleanup(); }
+});
+
+async function giveContactCustomer(f: Fixture, data: { name: string | null; phone: string | null }) {
+  const customerId = randomUUID();
+  await inTenant(f, async () => {
+    await prisma.customer.create({ data: { id: customerId, createdAt: new Date(), ...data } });
+    await prisma.contact.update({ where: { id: f.contactId }, data: { customerId } });
+  });
+  return customerId;
+}
+
+test("a chat order created from a message copies the contact customer's name and phone into the buyer data", async () => {
+  const f = await fixture();
+  try {
+    await giveContactCustomer(f, { name: "Carla Ríos", phone: "+51988111222" });
+    expect(await apply(f, await message(f, { codes: [f.variantIds[0]!] }))).toMatchObject({ success: true, data: { kind: "applied", createdOrder: true } });
+    const [order] = await chatOrders(f);
+    expect(order?.buyer).toMatchObject({ contactId: f.contactId, name: "Carla Ríos", phone: "+51988111222" });
+  } finally { await f.cleanup(); }
+});
+
+test("renaming the customer after the chat order was created keeps the order's buyer name", async () => {
+  const f = await fixture();
+  try {
+    const customerId = await giveContactCustomer(f, { name: "Carla Ríos", phone: "+51988111222" });
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    await inTenant(f, () => prisma.customer.update({ where: { id: customerId }, data: { name: "Carla R. Ríos" } }));
+    await apply(f, await message(f, { codes: [f.variantIds[1]!] }));
+    const [order] = await chatOrders(f);
+    expect(order?.buyer).toMatchObject({ name: "Carla Ríos", phone: "+51988111222" });
+  } finally { await f.cleanup(); }
+});
+
+test("a contact customer without a phone leaves the buyer data empty", async () => {
+  const f = await fixture();
+  try {
+    await giveContactCustomer(f, { name: "Carla Ríos", phone: null });
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [order] = await chatOrders(f);
+    expect(order?.buyer).toMatchObject({ contactId: f.contactId, name: null, phone: null });
   } finally { await f.cleanup(); }
 });
 

@@ -1,4 +1,5 @@
 import { applicationEventBus } from "@core/src/composition/event-bus";
+import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import type { EventBusError, ScheduledJobHandler } from "@core/src/shared/events/application/contracts";
 import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
 import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
@@ -1236,7 +1237,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   lockContact,
   ensureCustomerForContact: async (contactId) => {
     const ensured = await ensureCustomerForContact(contactId);
-    return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : ensured;
+    return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
   },
   findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
   allocateNumber: () => allocateOrderNumber(getCompanyId() as CompanyId),

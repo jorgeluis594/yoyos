@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createChat, doubtfulPendingOf, pendingOf, reader, productId as scenarioProductId } from "@core/src/features/orders/domain/chat-reading-fixtures";
-import { applyChatActions, linesToPrice, needsNewChatOrder, priceAppliedLines, type ChatOrderCatalogItem, type ChatOrderTarget, type ItemTarget, type NewChatOrderSeed, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
+import { applyChatActions, chatOrderBuyerCopy, linesToPrice, needsNewChatOrder, priceAppliedLines, type ChatOrderCatalogItem, type ChatOrderTarget, type ItemTarget, type NewChatOrderSeed, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -14,7 +14,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-10-22T12:00:00Z");
 const limits = { maxItemQuantity: 99 as PositiveInteger };
-const seed: NewChatOrderSeed = { number: 1024 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId: id(50) as ChatId, contactId: id(60) as ContactId, messageId: id(70) as ChatMessageId };
+const seed: NewChatOrderSeed = { number: 1024 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId: id(50) as ChatId, contactId: id(60) as ContactId, messageId: id(70) as ChatMessageId, buyer: { kind: "none" } };
 let counter = 200;
 let pendingCounter = 300;
 const ids = { newOrderId: () => id(900) as OrderId, newItemId: () => id(counter++) as OrderItemId, newPendingId: () => id(pendingCounter++) as ChatPendingId };
@@ -50,6 +50,40 @@ const run = (target: ChatOrderTarget, ...actions: ResolvedChatAction[]) => {
 const lines = (order: OrderAggregate | null | undefined) => order?.items.map((item) => [item.productName + (item.variantAttributes["Talla"] ? ` ${item.variantAttributes["Talla"]}` : ""), item.quantity]);
 const finalOrder = (result: ReturnType<typeof run>) => result.createdOrder ?? (result.target.kind === "open" ? result.target.order : null);
 const kinds = (result: ReturnType<typeof run>) => result.outcomes.map((outcome) => outcome.kind);
+
+describe("chatOrderBuyerCopy", () => {
+  test("chatOrderBuyerCopy copies name and phone only when the customer has both", () => {
+    expect(chatOrderBuyerCopy({ name: "Carla Ríos", phone: "+51988111222" })).toEqual({ kind: "copy", name: "Carla Ríos", phone: "+51988111222" });
+  });
+
+  test("chatOrderBuyerCopy copies nothing for a customer with a name and no phone", () => {
+    expect(chatOrderBuyerCopy({ name: "Carla Ríos", phone: null })).toEqual({ kind: "none" });
+    expect(chatOrderBuyerCopy({ name: null, phone: "+51988111222" })).toEqual({ kind: "none" });
+    expect(chatOrderBuyerCopy({ name: null, phone: null })).toEqual({ kind: "none" });
+  });
+});
+
+describe("new chat orders", () => {
+  const seeded = (buyer: NewChatOrderSeed["buyer"]) => {
+    const result = applyChatActions({ kind: "none" }, noPendings, [add(gorra)], ids, at, limits, { ...seed, buyer });
+    if (!result.success) throw new Error(result.error.message);
+    return result.data.createdOrder;
+  };
+
+  test("a new chat order starts with the contact customer's name and phone", () => {
+    expect(seeded({ kind: "copy", name: "Carla Ríos", phone: "+51988111222" })?.buyer).toEqual({ contactId: seed.contactId, name: "Carla Ríos", phone: "+51988111222" });
+  });
+
+  test("a new chat order after a closed one copies the customer's current name and phone", () => {
+    const result = applyChatActions(closed, noPendings, [add(gorra)], ids, at, limits, { ...seed, buyer: { kind: "copy", name: "Carla R. Ríos", phone: "+51988111222" } });
+    if (!result.success) throw new Error(result.error.message);
+    expect(result.data.createdOrder?.buyer).toMatchObject({ name: "Carla R. Ríos", phone: "+51988111222" });
+  });
+
+  test("a chat order whose customer has no phone keeps empty buyer data tied to the contact", () => {
+    expect(seeded({ kind: "none" })?.buyer).toEqual({ contactId: seed.contactId, name: null, phone: null });
+  });
+});
 
 describe("applyChatActions", () => {
   test("adds a new item with the interpreted quantity and the current catalog price", () => {

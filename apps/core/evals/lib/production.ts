@@ -46,6 +46,7 @@ import { readChatMessageLimits } from "@core/src/features/orders/infrastructure/
 import type { ChatPending, ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts";
+import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findOrderSourceMessage } from "@core/src/features/chats";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
@@ -234,7 +235,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
     lockContact,
     ensureCustomerForContact: async (contactId) => {
       const ensured = await ensureCustomerForContact(contactId);
-      return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId }) : ensured;
+      return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
     },
     findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
     allocateNumber: () => allocateOrderNumber(company.companyId as CompanyId),

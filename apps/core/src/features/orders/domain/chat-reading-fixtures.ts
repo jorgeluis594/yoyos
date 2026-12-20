@@ -55,7 +55,7 @@ export const pendingTtlMs = 7 * 24 * 3600_000;
 export const limits: ChatOrderLimits = { maxItemQuantity: 99 as PositiveInteger };
 export const t0 = new Date("2026-10-28T12:00:00Z");
 export const chatId = id(50) as ChatId;
-const seed = { number: 1023 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId, contactId: id(60) as ContactId };
+const seed = { number: 1023 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId, contactId: id(60) as ContactId, buyer: { kind: "none" as const } };
 
 export type ReaderAdd = Readonly<{ product: ProductKey; attributes?: Readonly<Record<string, string>>; quantity?: number | null; price?: StatedPrice | null }>;
 const choices = (attributes: Readonly<Record<string, string>> = {}): readonly AttributeChoice[] => Object.entries(attributes).map(([name, value]) => ({ name, value }));
