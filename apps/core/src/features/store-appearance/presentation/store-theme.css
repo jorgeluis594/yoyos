@@ -264,6 +264,12 @@
   overflow: hidden;
 }
 
+/* A long list (destination agencies) scrolls inside the group; its height is set by the component. */
+[data-store-theme] [data-store-part="option-group"][data-scrollable] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 [data-store-theme] [data-store-part="option"] {
   padding: var(--store-option-padding);
   border: var(--store-option-border);
