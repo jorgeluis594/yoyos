@@ -1,8 +1,9 @@
-import { AccessibilityInfo, Alert, Linking, Share, StyleSheet } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Platform, ScrollView, Share, StyleSheet } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { act, configure, fireEvent, render, waitFor } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { cashMethod, loadedChoices, paymentNames, resetPaymentChoices, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
+import { MenuView as mockMenuView } from "@mobile/features/orders/testing/menu-mock";
 import OrderDetailScreen from "@mobile/features/orders/presentation/order-detail-screen";
 import i18n from "@mobile/i18n";
 
@@ -20,6 +21,8 @@ const mockUsePreventRemove = jest.fn();
 let mockFocus: () => void;
 let mockLoadFailed = false;
 let mockLoads = 0;
+/** The order of the link, when it is not `mockId`. */
+let mockOpenId: string | null = null;
 let mockNoticeAt: string | null = null;
 let mockArrival: (destination: unknown) => void = () => undefined;
 const mockStopArrivals = jest.fn();
@@ -36,6 +39,8 @@ const mockEditItems = jest.fn();
 const mockFindPrices = jest.fn();
 const mockCheckCancellation = jest.fn();
 let mockUserId = "seller";
+const mockPrint = { open: jest.fn(), active: false, show: jest.fn() };
+jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43) }, taxSubmissionLock: null, number: 1001, id: mockId, companyId: "00000000-0000-4000-8000-000000000001", sellerId: "seller",
   buyerContact: null, buyer: null, source: "manual", checkoutEnabledAt: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, shippedAt: null, createdAt: "2026-09-29T11:00:00.000Z", deliveredAt: "2026-09-29T12:00:00.000Z", completedAt: "2026-09-29T12:00:00.000Z", cancelledAt: null, stockDeductedAt: null,
@@ -49,11 +54,11 @@ const initialOrder: OrderAggregateResponse = { revisions: { items: "A".repeat(43
     productName: "Camisa", variantAttributes: { Talla: "M" }, sku: null, quantity: 1,
     unitPrice: { amount: 12, currency: "PEN" }, subtotal: { amount: 12, currency: "PEN" }, mentionedPrice: null }] };
 let mockOrder = initialOrder;
-beforeEach(() => { paymentNames.current = null; resetPaymentChoices(); mockLoadCustomer.mockReset(); mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: null } }); mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() }); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
+beforeEach(() => { mockPrint.open.mockReset(); mockPrint.show.mockReset(); mockPrint.active = false; paymentNames.current = null; resetPaymentChoices(); mockLoadCustomer.mockReset(); mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: null } }); mockEditItems.mockReset(); mockFindPrices.mockReset(); mockFindPrices.mockResolvedValue({ success: true, data: new Map() }); mockUserId = "seller"; mockCancel.mockReset(); mockCheckCancellation.mockReset(); mockOrder = initialOrder; mockNotice = null; mockCountry = "PE"; mockPush.mockReset(); mockLoadFailed = false; mockLoads = 0; mockNoticeAt = null; mockStopArrivals.mockReset(); mockEnableCheckout.mockReset(); mockEnableCheckout.mockResolvedValue({ success: true, data: { url: linkUrl } }); mockShip.mockReset(); mockDeliver.mockReset(); mockRegisterPayment.mockReset(); mockRejectPayment.mockReset(); mockVoidPayment.mockReset(); jest.mocked(Clipboard.setStringAsync).mockResolvedValue(true); });
 
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: mockPush }), useNavigation: () => ({ dispatch: mockDispatch }),
-  useLocalSearchParams: () => ({ id: mockId, ...(mockNoticeAt === null ? {} : { noticeAt: mockNoticeAt }) }),
+  useLocalSearchParams: () => ({ id: mockOpenId ?? mockId, ...(mockNoticeAt === null ? {} : { noticeAt: mockNoticeAt }) }),
   useFocusEffect: (callback: () => void) => { mockFocus = callback; jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
@@ -83,7 +88,7 @@ jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAcc
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({
   useNotices: () => ({ watchArrivals: (listener: (destination: unknown) => void) => { mockArrival = listener; return mockStopArrivals; } }),
 }));
-jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => ({ open: jest.fn(), active: false, show: jest.fn() }) }));
+jest.mock("@mobile/features/orders/presentation/dispatch-print-review", () => ({ useDispatchPrint: () => mockPrint }));
 jest.mock("@mobile/features/orders/presentation/order-result", () => ({ useOrderResult: () => ({ notice: mockNotice, clear: mockClear }) }));
 jest.mock("@mobile/features/orders/presentation/order-day-field", () => ({ OrderDayField: ({ value, onChange }: { value: string; onChange: (day: string) => void }) => {
   const { Text } = jest.requireActual("react-native");
@@ -100,7 +105,7 @@ test("immediate result shows the amount difference; history detail shows only th
   immediate.unmount();
   mockNotice = null;
   const history = render(<OrderDetailScreen />);
-  await history.findByText("Venta completada");
+  await history.findByText("Completado");
   expect(history.queryByText("Revisa el importe cobrado")).toBeNull();
 });
 
@@ -110,11 +115,34 @@ test("pending detail shows the actual balance, stock and creation date", async (
     deliveryStatus: "pending", stockDeducted: false };
   mockNotice = null;
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   expect(screen.getByText("Saldo")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Detalles internos" }));
   expect(screen.getByText("Stock pendiente")).toBeTruthy();
   expect(screen.queryByText(/Completada el/)).toBeNull();
+});
+
+test("only opening the internal details moves the page, not a later change of the content above them", async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: () => void }, "scrollTo").mockImplementation(() => undefined);
+  const frame = jest.spyOn(globalThis, "requestAnimationFrame").mockImplementation(run => { run(0); return 0; });
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Detalles internos" }));
+  const layout = (y: number) => fireEvent(screen.getByRole("header", { name: "Detalles internos" }), "layout", { nativeEvent: { layout: { y } } });
+  layout(700); layout(900);
+  expect(scrollTo.mock.calls).toEqual([[{ y: 700, animated: true }]]);
+  scrollTo.mockRestore(); frame.mockRestore();
+});
+
+test("opening another order drops the product edit of the one before", async () => {
+  mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending" };
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Editar productos" }));
+  expect(screen.getByText("Editando productos")).toBeTruthy();
+  mockOpenId = "00000000-0000-4000-8000-000000000077";
+  screen.rerender(<OrderDetailScreen />);
+  await screen.findByRole("button", { name: "Editar productos" });
+  expect(screen.queryByText("Editando productos")).toBeNull();
+  mockOpenId = null;
 });
 
 test("catalog order detail shows «Desde el catálogo» and no seller", async () => {
@@ -135,10 +163,9 @@ test("seller confirms a reported partial amount from the mobile order", async ()
       data: { receiptImageId: "00000000-0000-4000-8000-000000000098", reportedAt: "2026-09-29T11:30:00.000Z", amountMismatch: null } }] };
   mockRegisterPayment.mockResolvedValue({ success: true, data: { order: { ...mockOrder, paidAmount: { amount: 4.5, currency: "PEN" } } } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
+  await screen.findByText("Pago por revisar");
   expect(screen.queryByLabelText(/Importe recibido/)).toBeNull();
-  fireEvent.press(screen.getByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   const inputs = screen.getAllByLabelText(/Importe recibido/);
   fireEvent.changeText(inputs[0], "4.50");
   fireEvent.press(screen.getAllByRole("button", { name: "Confirmar pago" })[0]);
@@ -161,7 +188,7 @@ test("never labels a rejected payment as confirmed", async () => {
   const screen = render(<OrderDetailScreen />);
   await screen.findByText("Total");
   expect(screen.getByText(/Rechazado/)).toBeTruthy();
-  expect(screen.queryByText(/confirmado/i)).toBeNull();
+  expect(screen.queryByText(/Pago confirmado/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Anular pago" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Revisar comprobante" })).toBeNull();
 });
@@ -171,7 +198,7 @@ test("voiding a payment asks for confirmation and cancelling keeps it", async ()
   mockOrder = { ...initialOrder, number: 1006, buyer: { name: "Ana Pérez", phone: "+51987654321", contactId: null } };
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Venta completada");
+  await screen.findByText("Completado");
   fireEvent.press(screen.getByRole("button", { name: "Anular pago" }));
   const [title, description, buttons] = alert.mock.calls[0];
   expect((title as string).replace(/\s/g, " ")).toBe("¿Anular el pago de S/ 12.00?");
@@ -179,7 +206,7 @@ test("voiding a payment asks for confirmation and cancelling keeps it", async ()
   expect(buttons?.map(button => [button.text, button.style])).toEqual([["Mantener pago", "cancel"], ["Anular pago", "destructive"]]);
   act(() => buttons?.[0]?.onPress?.());
   expect(mockVoidPayment).not.toHaveBeenCalled();
-  expect(screen.getByText("Venta completada")).toBeTruthy();
+  expect(screen.getByText("Completado")).toBeTruthy();
   act(() => buttons?.[1]?.onPress?.());
   await waitFor(() => expect(mockVoidPayment).toHaveBeenCalledWith(mockId, initialOrder.payments[0].id));
   alert.mockRestore();
@@ -188,7 +215,7 @@ test("voiding a payment asks for confirmation and cancelling keeps it", async ()
 test("the void confirmation of an order without buyer names only the order", async () => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Venta completada");
+  await screen.findByText("Completado");
   fireEvent.press(screen.getByRole("button", { name: "Anular pago" }));
   expect(alert.mock.calls[0][1]).toBe("Pedido #1001. El monto vuelve al saldo pendiente.");
   alert.mockRestore();
@@ -210,10 +237,10 @@ test("manual payment opens on demand, validates input and updates the summary af
   mockRegisterPayment.mockResolvedValue({ success: true, data: { order: initialOrder } });
   fireEvent.press(screen.getByRole("radio", { name: /Pago completo/ }));
   fireEvent.press(screen.getByRole("button", { name: /^Registrar S/ }));
-  await screen.findByLabelText("Pagado");
+  await screen.findByText(/^(Pagado|Completado)$/);
   expect(screen.queryByRole("radio", { name: /Pago completo/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Registrar pago" })).toBeNull();
-  expect(screen.getByText(/confirmado/i)).toBeTruthy();
+  expect(screen.getByLabelText(/Pago confirmado/)).toBeTruthy();
   expect(mockRegisterPayment).toHaveBeenCalledWith(mockId, expect.objectContaining({
     source: "manual", amount: { amount: 12, currency: "PEN" },
   }));
@@ -231,7 +258,7 @@ test("closing the payment form does not register a payment and cancelled orders 
   screen.unmount();
   mockOrder = { ...mockOrder, cancelled: true, status: "cancelled" };
   const cancelled = render(<OrderDetailScreen />);
-  await cancelled.findByText("Orden cancelada");
+  await cancelled.findByText("Cancelado");
   expect(cancelled.queryByRole("button", { name: "Registrar pago" })).toBeNull();
 });
 
@@ -245,7 +272,7 @@ test('order detail translates amounts and labels to Portuguese', async () => {
     await detail.findByText('Confira o valor cobrado');
     expect(detail.getByText(/Diferença:/)).toBeTruthy();
     expect(detail.getByText('Público geral')).toBeTruthy();
-    expect(detail.getByText('Pedido ativo')).toBeTruthy();
+    expect(detail.getByText('A entregar')).toBeTruthy();
     expect(detail.getByText('Saldo')).toBeTruthy();
     fireEvent.press(detail.getByRole('button', { name: 'Detalhes internos' }));
     expect(detail.getByText('Estoque pendente')).toBeTruthy();
@@ -259,58 +286,52 @@ test('order detail translates amounts and labels to Portuguese', async () => {
  test("pending details open assignment, while immediate sales keep null delivery presentation", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending" };
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Entrega por definir");
+  await screen.findByText("Por definir");
   fireEvent.press(screen.getByText("Asignar datos"));
   expect(mockPush).toHaveBeenCalledWith({ pathname: "/orders/delivery", params: { id: mockId } });
   screen.unmount(); mockOrder = initialOrder;
   const completed = render(<OrderDetailScreen />);
-  await completed.findByText("Venta completada");
-  expect(completed.queryByText("Entrega por definir")).toBeNull();
+  await completed.findByText("Completado");
+  expect(completed.queryByText("Por definir")).toBeNull();
   expect(completed.queryByText("Asignar datos")).toBeNull();
  });
  test("saved pickup detail shows historic destination, author and absorbed delivery cost", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: { amount: 3, currency: "PEN" },
     delivery: { method: "store", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, pickupPoint: { name: "Historic store", address: "Historic address", instructions: "Historic instructions" }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
-  await screen.findByRole("button", { name: /^Envío: / });
-  fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.press(screen.getByRole("button", { name: "Detalles internos" }));
+  fireEvent.press(await screen.findByRole("button", { name: "Detalles internos" }));
   expect(screen.getByText("Historic instructions")).toBeTruthy();
   expect(screen.getByText(/Registrada por vendedor: second-seller/)).toBeTruthy();
   expect(screen.getByText(/Costo de entrega:/)).toBeTruthy();
-  expect(screen.getByText(/Cargo al cliente:/)).toBeTruthy();
-  expect(screen.getByText("Editar datos")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Editar entrega" })).toBeTruthy();
  });
  test.each(["shipped", "delivered"] as const)("%s details hide assignment", async deliveryStatus => {
    mockOrder = { ...initialOrder, status: "active", deliveryStatus };
-   const screen = render(<OrderDetailScreen />); await screen.findByText("Orden activa");
+   const screen = render(<OrderDetailScreen />); await screen.findByText("Productos");
    expect(screen.queryByText("Asignar datos")).toBeNull();
  });
 
 test("a failed refetch after returning hides obsolete details and offers retry", async () => {
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Venta completada");
+  await screen.findByText("Completado");
   mockLoadFailed = true;
   await act(async () => { mockFocus(); });
   await screen.findByText("No se pudo abrir la venta");
-  expect(screen.queryByText("Venta completada")).toBeNull();
+  expect(screen.queryByText("Completado")).toBeNull();
   mockLoadFailed = false;
   fireEvent.press(screen.getByText("Reintentar"));
-  await screen.findByText("Venta completada");
+  await screen.findByText("Completado");
 });
 
 test("home details show historical address, district, instructions and seller alongside cost and charge", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending", deliveryCost: { amount: 3, currency: "PEN" },
     delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Historic destination", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Historic district", instructions: "Historic instructions" }, pricing: { quotationId: "00000000-0000-4000-8000-000000000020", rateId: "00000000-0000-4000-8000-000000000021", optionId: "00000000-0000-4000-8000-000000000022", settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
-  await screen.findByRole("button", { name: /^Envío: / });
-  fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.press(screen.getByRole("button", { name: "Detalles internos" }));
-  expect(screen.getByText("Historic district")).toBeTruthy();
+  fireEvent.press(await screen.findByRole("button", { name: "Detalles internos" }));
+  expect(screen.getByText("Historic district, Lima")).toBeTruthy();
   expect(screen.getByText("Historic instructions")).toBeTruthy();
   expect(screen.getByText(/Registrada por vendedor: second-seller/)).toBeTruthy();
   expect(screen.getByText(/Costo de entrega:/)).toBeTruthy();
-  expect(screen.getByText(/Cargo al cliente:/)).toBeTruthy();
 });
 
 test("order detail shows Entrega: Se paga en destino", async () => {
@@ -318,9 +339,9 @@ test("order detail shows Entrega: Se paga en destino", async () => {
     delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Street", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Lima", instructions: null },
       pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "at_destination" as const, extraFee: null }, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
-  expect((await screen.findAllByText("Se paga en destino")).length).toBeGreaterThan(0);
-  fireEvent.press(await screen.findByRole("button", { name: /^Envío: / }));
-  expect(screen.getByText("Entrega: Se paga en destino")).toBeTruthy();
+  // The cost row of Pago and Costo interno of Entrega; neither shows an amount.
+  expect(await screen.findAllByText("Se paga en destino")).toHaveLength(2);
+  expect(screen.getByLabelText("Costo interno: Se paga en destino")).toBeTruthy();
 });
 
 test("a delivery paid at destination shows its cost with the paid-at-destination label and does not charge it", async () => {
@@ -328,11 +349,9 @@ test("a delivery paid at destination shows its cost with the paid-at-destination
     delivery: { method: "home", recipient: { name: "Recipient", phone: "555", identity: { kind: "absent" } }, destination: { address: "Street", country: "PE" as const, districtCode: "150101", province: "Lima", department: "Lima", district: "Lima", instructions: null },
       pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 3, deliveryPayment: "at_destination" as const, extraFee: null }, recordedBy: { kind: "seller", userId: "second-seller" } } };
   const screen = render(<OrderDetailScreen />);
-  expect(await screen.findByText("Pago en destino")).toBeTruthy();
-  expect(screen.queryByText("Envío al cliente")).toBeNull();
-  fireEvent.press(await screen.findByRole("button", { name: /^Envío: / }));
-  expect(screen.getByText(/Pago en destino: .*12\.00/)).toBeTruthy();
-  expect(screen.queryByText(/Cargo al cliente:/)).toBeNull();
+  expect(await screen.findAllByText("Pago en destino")).toHaveLength(2);
+  expect(screen.getByLabelText(/^Costo interno: S\/\s*12\.00, Pago en destino$/)).toBeTruthy();
+  expect(screen.getByText(/^Total$/)).toBeTruthy();
 });
 
 test("shows the fee line in the order detail after the delivery row, with its mark when paid at destination", async () => {
@@ -355,35 +374,33 @@ test("shows the fee line in the order detail after the delivery row, with its ma
 
 const linkUrl = `https://fantasio.yoyos.lat/checkout/${mockId}`;
 
-test("the order link shows when the screen opens, without a get-link step or a disclosure", async () => {
+test("the link actions show when the screen opens, without the URL or a card", async () => {
   mockOrder = { ...initialOrder, status: "active", deliveryStatus: "pending", completedAt: null, deliveredAt: null };
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Pendiente de confirmación");
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
-  expect(screen.getByText(linkUrl).props.selectable).toBe(true);
+  await screen.findByText("Pendiente de confirmación del comprador");
+  await screen.findByRole("button", { name: "Copiar enlace" });
+  expect(screen.queryByText(linkUrl)).toBeNull();
+  expect(screen.queryByText("Enlace del pedido")).toBeNull();
   expect(mockEnableCheckout).toHaveBeenCalledTimes(1);
   expect(mockEnableCheckout).toHaveBeenCalledWith(mockId);
-  expect(screen.getByText("Enlace del pedido")).toBeTruthy();
-  expect(screen.getByText("Comparte este enlace con el comprador para que confirme y pague.")).toBeTruthy();
-  expect(screen.queryByText("Obtener enlace")).toBeNull();
-  expect(screen.queryByText("Ver enlace")).toBeNull();
-  expect(screen.queryByText("Confirmación del comprador")).toBeNull();
-  expect(screen.getByLabelText("Pagado")).toBeTruthy();
 });
 
-test("copy announces politely, share and open use the link, and a refused copy fails silently", async () => {
+test("copy announces politely, share and open use the link, and a refused copy shows the link to select by hand", async () => {
   const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction" });
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText(linkUrl);
+  await screen.findByRole("button", { name: "Copiar enlace" });
   jest.mocked(Clipboard.setStringAsync).mockResolvedValueOnce(false);
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" })));
   expect(screen.queryByText("Enlace copiado")).toBeNull();
+  expect(screen.getByRole("alert", { name: "No se pudo copiar. Mantén presionado el enlace para copiarlo." })).toBeTruthy();
+  expect(screen.getByText(linkUrl).props.selectable).toBe(true);
   jest.mocked(Clipboard.setStringAsync).mockRejectedValueOnce(new Error("denied"));
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" })));
   expect(screen.queryByText("Enlace copiado")).toBeNull();
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" })));
   expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(linkUrl);
+  expect(screen.queryByText(linkUrl)).toBeNull();
   expect(screen.getByText("Enlace copiado").props.accessibilityLiveRegion).toBe("polite");
   fireEvent.press(screen.getByRole("button", { name: "Compartir enlace" }));
   fireEvent.press(screen.getByRole("button", { name: "Abrir enlace" }));
@@ -392,12 +409,12 @@ test("copy announces politely, share and open use the link, and a refused copy f
   share.mockRestore(); open.mockRestore();
 });
 
-test("the link actions are at least 44 points tall", async () => {
+test("the two buttons are at least 48 points tall", async () => {
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText(linkUrl);
-  for (const name of ["Copiar enlace", "Compartir enlace", "Abrir enlace"]) {
+  await screen.findByRole("button", { name: "Copiar enlace" });
+  for (const name of ["Copiar enlace", "Compartir enlace"]) {
     const style = StyleSheet.flatten(screen.getByRole("button", { name }).props.style);
-    expect(style.minHeight).toBeGreaterThanOrEqual(44);
+    expect(style.minHeight).toBeGreaterThanOrEqual(48);
   }
 });
 
@@ -405,7 +422,7 @@ test("a confirmed order says so and still shows its link", async () => {
   mockOrder = { ...initialOrder, number: 10000, checkoutEnabledAt: "2026-10-05T00:00:00.000Z", checkoutConfirmedAt: "2026-10-05T01:00:00.000Z", buyer: { name: "Ana", phone: "+51987654321", contactId: null } };
   const screen = render(<OrderDetailScreen />);
   await screen.findByText("Confirmado por el comprador");
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
 });
 
 test("without a subdomain the screen explains and leads to Apariencia de la tienda", async () => {
@@ -426,7 +443,7 @@ test("other failures keep the retryable error and show no link", async () => {
   expect(screen.queryByText(linkUrl)).toBeNull();
   expect(screen.queryByRole("button", { name: "Copiar enlace" })).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "Reintentar" }));
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
   expect(mockEnableCheckout).toHaveBeenCalledTimes(2);
 });
 
@@ -439,7 +456,7 @@ test("a rejected request shows the same error", async () => {
 test("a cancelled order offers no link action and never asks for the link", async () => {
   mockOrder = { ...initialOrder, cancelled: true, status: "cancelled", checkoutEnabledAt: "2026-10-05T00:00:00.000Z" };
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Pedido cancelado");
+  await screen.findByText("Cancelado");
   expect(mockEnableCheckout).not.toHaveBeenCalled();
   expect(screen.queryByText(linkUrl)).toBeNull();
   for (const name of ["Copiar enlace", "Compartir enlace", "Abrir enlace", "Ir a Apariencia de la tienda"]) expect(screen.queryByRole("button", { name })).toBeNull();
@@ -450,7 +467,7 @@ test("returning to the screen asks for the link again so a new subdomain shows",
   const screen = render(<OrderDetailScreen />);
   await screen.findByText("Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.");
   await act(async () => { mockFocus(); });
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
 });
 
 
@@ -460,13 +477,13 @@ test.each([null, "store"] as const)("seller delivers a shipped order with %s del
       pickupPoint: { name: "Tienda", address: "Lima", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "seller" } } : null };
   mockDeliver.mockResolvedValue({ success: true, data: { ...mockOrder, status: "completed", deliveryStatus: "delivered", completedAt: initialOrder.completedAt, deliveredAt: initialOrder.deliveredAt } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   fireEvent.press(screen.getByRole("button", { name: "Marcar como entregado" }));
   await screen.findByText("Pedido marcado como entregado.");
-  expect(screen.getByText("Venta completada")).toBeTruthy();
+  expect(screen.getByText("Completado")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Detalles internos" }));
   expect(screen.getByText(/Completada el/)).toBeTruthy();
-  expect(screen.getByLabelText("Pagado")).toBeTruthy();
+  expect(screen.getAllByText(/^(Pagado|Completado)$/).length).toBeTruthy();
   expect(mockDeliver).toHaveBeenCalledWith(mockId);
   expect(mockShip).not.toHaveBeenCalled();
   expect(mockRegisterPayment).not.toHaveBeenCalled();
@@ -479,11 +496,11 @@ test("a partial confirmed payment enables delivering a store pickup that still h
     delivery: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, pickupPoint: { name: "Store", address: "Lima", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "seller" } } };
   mockDeliver.mockResolvedValue({ success: true, data: { ...mockOrder, status: "active", deliveryStatus: "delivered", stockDeducted: true, deliveredAt: initialOrder.deliveredAt, completedAt: null } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   fireEvent.press(screen.getByRole("button", { name: "Marcar como entregado" }));
   await screen.findByText("Pedido marcado como entregado.");
   expect(mockDeliver).toHaveBeenCalledWith(mockId);
-  expect(screen.queryByText("Venta completada")).toBeNull();
+  expect(screen.queryByText("Completado")).toBeNull();
 });
 
 test("reloads the order when delivering meets short stock and names delivering", async () => {
@@ -492,7 +509,7 @@ test("reloads the order when delivering meets short stock and names delivering",
     delivery: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, pickupPoint: { name: "Store", address: "Lima", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "seller" } } };
   mockDeliver.mockResolvedValue({ success: false, error: { code: "INSUFFICIENT_STOCK" } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   const loads = mockLoads;
   fireEvent.press(screen.getByRole("button", { name: "Marcar como entregado" }));
   await screen.findByText("No hay stock suficiente para entregar este pedido.");
@@ -504,22 +521,22 @@ test("seller ships then delivers and sees an updated state after each operation"
   mockShip.mockResolvedValue({ success: true, data: { ...mockOrder, deliveryStatus: "shipped" } });
   mockDeliver.mockResolvedValue({ success: true, data: initialOrder });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   fireEvent.press(screen.getByRole("button", { name: "Marcar como enviado" }));
   await screen.findByText("Pedido marcado como enviado.");
-  expect(screen.getByLabelText("Pagado")).toBeTruthy();
+  expect(screen.getAllByText(/^(Pagado|Completado)$/).length).toBeTruthy();
   expect(screen.getByText("Enviado")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Marcar como enviado" })).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "Marcar como entregado" }));
   await screen.findByText("Pedido marcado como entregado.");
-  expect(screen.getByText("Venta completada")).toBeTruthy();
+  expect(screen.getByText("Completado")).toBeTruthy();
   expect(mockShip).toHaveBeenCalledWith(mockId);
   expect(mockRegisterPayment).not.toHaveBeenCalled();
   expect(mockVoidPayment).not.toHaveBeenCalled();
 });
 
 test.each([
-  { paymentStatus: "pending", paidAmount: { amount: 0, currency: "PEN" }, stockDeducted: true, cancelled: false, deliveryStatus: "pending", reason: "Se requiere al menos un pago para enviar." },
+  { paymentStatus: "pending", paidAmount: { amount: 0, currency: "PEN" }, stockDeducted: true, cancelled: false, deliveryStatus: "pending", reason: "Se puede enviar cuando haya un pago confirmado." },
   { paymentStatus: "paid", stockDeducted: true, cancelled: true, deliveryStatus: "pending", reason: "El pedido está cancelado; no se puede enviar ni entregar." },
   { paymentStatus: "paid", stockDeducted: true, cancelled: false, deliveryStatus: "delivered", reason: "Solo se puede enviar desde pendiente y entregar desde pendiente o enviado." },
 ] as const)("fulfillment is blocked and explained: $reason", async ({ reason, ...state }) => {
@@ -532,7 +549,7 @@ test.each([
     return;
   }
   if (state.deliveryStatus === "delivered") {
-    await screen.findByText("Entregado");
+    await screen.findByText("Completado");
     expect(screen.queryByText(reason)).toBeNull();
   } else {
     await screen.findByText(reason);
@@ -550,12 +567,12 @@ test("fulfillment errors remain visible and requests can be retried without chan
   let resolve: (result: unknown) => void = () => {};
   mockShip.mockImplementationOnce(() => new Promise(result => { resolve = result; }));
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   fireEvent.press(screen.getByRole("button", { name: "Marcar como enviado" }));
   expect(screen.getByRole("button", { name: "Marcar como enviado" })).toBeDisabled();
   await act(async () => resolve({ success: false, error: { code: "PAYMENT_REQUIRED" } }));
   await screen.findByText("Se requiere al menos un pago para enviar.");
-  expect(screen.getByText("Orden activa")).toBeTruthy();
+  expect(screen.getByText("Productos")).toBeTruthy();
   mockShip.mockRejectedValueOnce(new Error("Network failure"));
   fireEvent.press(screen.getByRole("button", { name: "Marcar como enviado" }));
   await screen.findByText("No se pudo actualizar el pedido. Inténtalo de nuevo.");
@@ -576,11 +593,10 @@ test('rated agency delivery shows its courier and catalog agency', async () => {
     agency: { id: mockId, name: 'Sucursal Miraflores', address: 'Av. Test 123', location: { country: 'PE', districtCode: '150122', district: 'Miraflores', province: 'Lima', department: 'Lima' } },
     recordedBy: { kind: 'buyer' } } };
   const screen = render(<OrderDetailScreen />);
-  fireEvent.press(await screen.findByRole('button', { name: /Agencia/ }));
-  expect(screen.getByText('Shalom')).toBeTruthy();
-  expect(screen.getByText('Sucursal Miraflores')).toBeTruthy();
-  expect(screen.getByText('Av. Test 123')).toBeTruthy();
-  expect(screen.getByText('Miraflores, Lima')).toBeTruthy();
+  expect(await screen.findByText('Shalom · Sucursal Miraflores')).toBeTruthy();
+  expect(screen.getByText('Av. Test 123, Miraflores, Lima')).toBeTruthy();
+  expect(screen.getByLabelText('Modalidad: Agencia')).toBeTruthy();
+  expect(screen.getByLabelText('Recibe: Ana, 999, Documento de identidad 12345678')).toBeTruthy();
 });
 
 function pendingCancellationOrder() {
@@ -599,7 +615,7 @@ test("native confirmation preserves the order on dismissal and only accepts an e
   pendingCancellationOrder();
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
   const [title, description, buttons, options] = alert.mock.calls[0];
   expect(title).toBe("¿Cancelar este pedido?");
@@ -607,7 +623,7 @@ test("native confirmation preserves the order on dismissal and only accepts an e
   expect(options?.cancelable).toBe(true);
   act(() => buttons?.[0]?.onPress?.());
   expect(mockCancel).not.toHaveBeenCalled();
-  expect(screen.getByText("Orden activa")).toBeTruthy();
+  expect(screen.getByText("Productos")).toBeTruthy();
   alert.mockRestore();
 });
 
@@ -617,12 +633,12 @@ test("confirmation survives detail refresh failure and keeps recorded payments v
     id: mockId, status: "cancelled", cancelled: true, deliveryStatus: "pending", stockDeducted: true, deliveredAt: null, completedAt: null,
   } } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   mockLoadFailed = true;
   acceptCancellation(screen);
   await screen.findByText("No pudimos actualizar el detalle. El estado confirmado se conserva.");
   expect(screen.getByText(/Pedido cancelado. Los pagos se conservan/)).toBeTruthy();
-  expect(screen.queryByText("Entrega pendiente")).toBeNull();
+  expect(screen.queryByText("Por entregar")).toBeNull();
   expect(screen.queryByRole("button", { name: "Cancelar pedido" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Marcar como enviado" })).toBeNull();
   expect(screen.getAllByText(/Adelanto|confirmado/i).length).toBeGreaterThan(0);
@@ -641,10 +657,11 @@ test.each(["NETWORK_ERROR", "RATE_LIMITED"])("%s uncertainty blocks writes and m
   pendingCancellationOrder();
   mockCancel.mockResolvedValue({ success: true, data: { kind: "uncertain", orderId: mockId, cause: { code, message: "Unable to verify" } } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   acceptCancellation(screen);
   await screen.findByText(/No pudimos confirmar si se canceló/);
-  for (const name of ["Cancelar pedido", "Anular pago", "Marcar como enviado", "Asignar datos"]) {
+  for (const name of ["Cancelar pedido", "Anular pago"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  for (const name of ["Marcar como enviado", "Asignar datos"]) {
     expect(screen.getByRole("button", { name })).toBeDisabled();
     fireEvent.press(screen.getByRole("button", { name }));
   }
@@ -663,7 +680,7 @@ test("repeated acceptance writes once and a response from the previous session i
   let resolve!: (value: unknown) => void;
   mockCancel.mockReturnValue(new Promise(done => { resolve = done; }));
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
   const accept = alert.mock.calls[0][2]?.[1]?.onPress;
@@ -672,10 +689,10 @@ test("repeated acceptance writes once and a response from the previous session i
   expect(screen.getByRole("button", { name: "Marcar como enviado" })).toBeDisabled();
   mockUserId = "another-seller";
   screen.rerender(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   await act(async () => resolve({ success: true, data: { kind: "cancelled", order: { id: mockId, status: "cancelled", cancelled: true, deliveryStatus: "pending", stockDeducted: true, deliveredAt: null, completedAt: null } } }));
   expect(screen.queryByText(/Pedido cancelado. Los pagos se conservan/)).toBeNull();
-  expect(screen.getByText("Orden activa")).toBeTruthy();
+  expect(screen.getByText("Productos")).toBeTruthy();
   alert.mockRestore();
 });
 
@@ -689,11 +706,12 @@ test.each([0, 4, 12])("mobile cancellation retains received amount %s after refr
     return { success: true, data: { kind: "cancelled", order: mockOrder } };
   });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   acceptCancellation(screen);
-  await screen.findByText("Orden cancelada");
-  expect(screen.getAllByText(new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(received)).length).toBeGreaterThan(0);
-  expect(screen.queryByText("Entrega pendiente")).toBeNull();
+  await screen.findByText("Cancelado");
+  if (received) expect(screen.getAllByText(new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" }).format(received)).length).toBeGreaterThan(0);
+  else expect(screen.queryByText("Recibido")).toBeNull();
+  expect(screen.queryByText("Por entregar")).toBeNull();
   expect(mockCancel).toHaveBeenCalledTimes(1);
 });
 
@@ -703,7 +721,7 @@ test("Portuguese cancellation explains preservation and offers a safe exit", asy
     pendingCancellationOrder();
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const screen = render(<OrderDetailScreen />);
-    await screen.findByText("Pedido ativo");
+    await screen.findByText("Produtos");
     fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
     expect(alert.mock.calls[0][1]).toContain("não realiza um reembolso");
     expect(alert.mock.calls[0][2]?.[0].text).toBe("Manter pedido");
@@ -723,7 +741,7 @@ test("a known cancellation failure restores the permitted interaction and transl
     pendingCancellationOrder();
     mockCancel.mockResolvedValue({ success: false, error: { code: "UNAUTHENTICATED", message: "Expired" } });
     const screen = render(<OrderDetailScreen />);
-    await screen.findByText("Pedido ativo");
+    await screen.findByText("Produtos");
     acceptCancellation(screen);
     await screen.findByText("Entre na sua conta para continuar.");
     expect(screen.getByRole("button", { name: "Cancelar pedido" })).not.toBeDisabled();
@@ -750,7 +768,7 @@ test("pending order reschedules and clears the dispatch date; shipped order has 
   const shipped = render(<OrderDetailScreen />);
   await shipped.findByText(/Enviado el/);
   expect(shipped.queryByText("pick")).toBeNull();
-  expect(shipped.getByText(/2026-10-15/)).toBeTruthy();
+  expect(shipped.getByLabelText(/^Despacho: 15 oct/)).toBeTruthy();
 });
 
 describe("WhatsApp orders", () => {
@@ -766,12 +784,13 @@ describe("WhatsApp orders", () => {
   test("shows the buyer as name or phone and hides a missing phone", async () => {
     withBuyer({ contactId: null, name: null, phone: "999111222" });
     const screen = render(<OrderDetailScreen />);
-    await screen.findByText("999111222");
-    expect(screen.getAllByText("999111222")).toHaveLength(1);
+    await screen.findByLabelText("Comprador: 999111222");
+    expect(screen.getByRole("link", { name: "Llamar a 999111222" })).toBeTruthy();
     screen.unmount();
     withBuyer({ contactId: null, name: "Ana", phone: null });
     const named = render(<OrderDetailScreen />);
-    await named.findByText("Ana");
+    await named.findByLabelText("Comprador: Ana");
+    expect(named.queryByRole("link")).toBeNull();
     expect(named.queryByText("—")).toBeNull();
   });
 
@@ -912,7 +931,7 @@ test("labels a rejected payment as Pago rechazado with its reason and Ver captur
   expect(screen.getByText(/Rechazado/)).toBeTruthy();
   expect(screen.getByText("El monto no coincide")).toBeTruthy();
   expect(screen.getByRole("button", { name: /Ver captura/ })).toBeTruthy();
-  expect(screen.queryByText(/confirmado/i)).toBeNull();
+  expect(screen.queryByText(/Pago confirmado/)).toBeNull();
   expect(screen.queryByText("Pago por revisar")).toBeNull();
 });
 
@@ -922,9 +941,8 @@ test("rejects a report from the review sheet with an optional reason", async () 
   mockRejectPayment.mockResolvedValueOnce({ kind: "already_reviewed" }).mockResolvedValueOnce({ kind: "rejected", order: rejected });
   mockOrder = reportedOrder();
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
-  fireEvent.press(screen.getByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  await screen.findByText("Pago por revisar");
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   fireEvent.press(screen.getByRole("button", { name: "Rechazar" }));
   expect(screen.getByText("¿Rechazar este comprobante?")).toBeTruthy();
   expect(screen.getByText("El saldo seguirá pendiente y el comprador podrá enviar otro comprobante.")).toBeTruthy();
@@ -945,9 +963,8 @@ test("rejecting without a reason sends null and Volver returns to the review ste
   mockRejectPayment.mockResolvedValue({ kind: "unknown" });
   mockOrder = reportedOrder();
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
-  fireEvent.press(screen.getByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  await screen.findByText("Pago por revisar");
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   fireEvent.press(screen.getByRole("button", { name: "Rechazar" }));
   fireEvent.press(screen.getByRole("button", { name: "Volver" }));
   expect(screen.getByRole("button", { name: "Confirmar pago" })).toBeTruthy();
@@ -960,9 +977,8 @@ test("rejecting without a reason sends null and Volver returns to the review ste
 test("shows the partial stock box only when the amount is below the balance", async () => {
   mockOrder = reportedOrder();
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
-  fireEvent.press(screen.getByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  await screen.findByText("Pago por revisar");
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   expect(screen.queryByLabelText("Descontar stock con abono parcial")).toBeNull();
   fireEvent.changeText(screen.getByLabelText(/Importe recibido/), "4.50");
   expect(screen.getByLabelText("Descontar stock con abono parcial")).toBeTruthy();
@@ -973,9 +989,8 @@ test("shows the partial stock box only when the amount is below the balance", as
 test("hides the partial stock box when stock was already deducted", async () => {
   mockOrder = reportedOrder({ stockDeducted: true });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
-  fireEvent.press(screen.getByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  await screen.findByText("Pago por revisar");
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   fireEvent.changeText(screen.getByLabelText(/Importe recibido/), "4.50");
   expect(screen.queryByLabelText("Descontar stock con abono parcial")).toBeNull();
 });
@@ -1003,9 +1018,8 @@ test.each([
   mockRegisterPayment.mockImplementation(async () => { mockOrder = decided; return { success: false, error: { code } }; });
   mockOrder = reportedOrder();
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
-  fireEvent.press(screen.getByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  await screen.findByText("Pago por revisar");
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   fireEvent.press(screen.getByRole("button", { name: "Confirmar pago" }));
   await screen.findByText(message);
   await screen.findByText(/Rechazado/);
@@ -1017,25 +1031,24 @@ test("while the link loads the card says so instead of looking empty", async () 
   mockEnableCheckout.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
   const screen = render(<OrderDetailScreen />);
   expect(await screen.findByText("Cargando enlace…")).toBeTruthy();
-  expect(screen.getByText("Enlace del pedido")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Copiar enlace" })).toBeNull();
   await act(async () => release({ success: true, data: { url: linkUrl } }));
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
   expect(screen.queryByText("Cargando enlace…")).toBeNull();
 });
 
 test("a completed order the buyer never confirmed shows no pending state, like the history", async () => {
   mockOrder = { ...initialOrder, checkoutEnabledAt: "2026-10-05T00:00:00.000Z" };
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText(linkUrl);
-  expect(screen.queryByText("Pendiente de confirmación")).toBeNull();
+  await screen.findByRole("button", { name: "Copiar enlace" });
+  expect(screen.queryByText("Pendiente de confirmación del comprador")).toBeNull();
   expect(screen.queryByText("Confirmado por el comprador")).toBeNull();
 });
 
 test("the copy confirmation is also announced for VoiceOver", async () => {
   const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText(linkUrl);
+  await screen.findByRole("button", { name: "Copiar enlace" });
   await act(async () => fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" })));
   expect(announce).toHaveBeenCalledWith("Enlace copiado");
   announce.mockRestore();
@@ -1101,13 +1114,13 @@ test("shows the deducting notice when every item fits", async () => {
 test("shows no notice for deducted or not due orders", async () => {
   mockOrder = waitingOrder({ stockDue: null, stockDeducted: true });
   const deducted = render(<OrderDetailScreen />);
-  await deducted.findByText("Orden activa");
+  await deducted.findByText("Productos");
   expect(deducted.queryByRole("header", { name: "Esperando stock" })).toBeNull();
   expect(deducted.queryByRole("header", { name: "Descontando stock" })).toBeNull();
   deducted.unmount();
   mockOrder = waitingOrder({ stockDue: null, paidAmount: { amount: 0, currency: "PEN" }, paymentStatus: "pending" });
   const notDue = render(<OrderDetailScreen />);
-  await notDue.findByText("Orden activa");
+  await notDue.findByText("Productos");
   expect(notDue.queryByRole("header", { name: "Esperando stock" })).toBeNull();
 });
 
@@ -1121,7 +1134,7 @@ test("shows the four internal stock line values", async () => {
   for (const [overrides, label] of cases) {
     mockOrder = waitingOrder(overrides);
     const screen = render(<OrderDetailScreen />);
-    await screen.findByText("Orden activa");
+    await screen.findByText("Productos");
     fireEvent.press(screen.getByRole("button", { name: "Detalles internos" }));
     expect(screen.getAllByText(label).filter(node => node.props.accessibilityRole !== "header").length).toBeGreaterThan(0);
     screen.unmount();
@@ -1131,7 +1144,7 @@ test("shows the four internal stock line values", async () => {
 test("disables the next fulfillment action with the short items", async () => {
   mockOrder = waitingOrder();
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   expect(screen.getByRole("button", { name: "Marcar como enviado" })).toBeDisabled();
   expect(screen.getByText("Para enviar falta stock de Camisa (Talla: M) y Polo (Talla: L · Color: Azul).")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Marcar como enviado" }));
@@ -1149,7 +1162,7 @@ test("joins three short items as a list", async () => {
 test("a store-pickup order being deducted can still be delivered, because delivering deducts the stock itself", async () => {
   mockOrder = waitingOrder({ delivery: storePickup, stockDue: { kind: "deducting" } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   expect(screen.getByRole("button", { name: "Marcar como entregado" })).not.toBeDisabled();
   expect(screen.queryByText(/podrás entregarlo en menos de un minuto/)).toBeNull();
 });
@@ -1158,7 +1171,7 @@ test("a waiting store-pickup order explains the short item for delivering", asyn
   mockOrder = waitingOrder({ delivery: storePickup, items: [{ ...initialOrder.items[0]!, quantity: 4 }],
     stockDue: { kind: "waiting", shortItems: [{ variantId: camisaId, available: 3 }] } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   expect(screen.getByRole("button", { name: "Marcar como entregado" })).toBeDisabled();
   expect(screen.getByText("Para entregar falta stock de Camisa (Talla: M).")).toBeTruthy();
 });
@@ -1167,7 +1180,7 @@ test("an order being deducted keeps shipping enabled", async () => {
   mockOrder = waitingOrder({ stockDue: { kind: "deducting" } });
   mockShip.mockResolvedValue({ success: true, data: { ...mockOrder, deliveryStatus: "shipped", stockDeducted: true, stockDue: null } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   expect(screen.getByRole("button", { name: "Marcar como enviado" })).toBeEnabled();
   fireEvent.press(screen.getByRole("button", { name: "Marcar como enviado" }));
   await waitFor(() => expect(mockShip).toHaveBeenCalledWith(mockId));
@@ -1177,7 +1190,7 @@ test("reloads the order when dispatching meets short stock", async () => {
   mockOrder = waitingOrder({ stockDue: null, paymentStatus: "pending", paidAmount: { amount: 4, currency: "PEN" }, balanceDue: { amount: 8, currency: "PEN" } });
   mockShip.mockResolvedValue({ success: false, error: { code: "INSUFFICIENT_STOCK" } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   const loads = mockLoads;
   fireEvent.press(screen.getByRole("button", { name: "Marcar como enviado" }));
   await screen.findByText("No hay stock suficiente para enviar este pedido.");
@@ -1187,7 +1200,7 @@ test("reloads the order when dispatching meets short stock", async () => {
 test("a partially paid order with short stock shows no notice and ships as before", async () => {
   mockOrder = waitingOrder({ stockDue: null, paymentStatus: "pending", paidAmount: { amount: 4, currency: "PEN" }, balanceDue: { amount: 8, currency: "PEN" } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   expect(screen.queryByRole("header", { name: "Esperando stock" })).toBeNull();
   expect(screen.getByRole("button", { name: "Marcar como enviado" })).toBeEnabled();
 });
@@ -1220,15 +1233,15 @@ test("announces the payment status line once and clears it on the next action", 
   mockRegisterPayment.mockResolvedValue({ success: true, data: { order: covered } });
   const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  await screen.findByText("Pago por revisar");
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   fireEvent.press(screen.getByRole("button", { name: "Confirmar pago" }));
   const line = await screen.findByText("Pago registrado. El pedido queda esperando stock.");
   expect(line.props.accessibilityLiveRegion).toBe("polite");
   expect(announce).toHaveBeenCalledTimes(1);
   expect(announce).toHaveBeenCalledWith("Pago registrado. El pedido queda esperando stock.");
   // The waiting variant is not painted as a success.
-  const plain = StyleSheet.flatten(screen.getByText("Pagos").props.style)?.color;
+  const plain = StyleSheet.flatten(screen.getByText("Pago").props.style)?.color;
   expect(StyleSheet.flatten(line.props.style)?.color).toBe(plain);
   // A refreshed order does not clear it; only leaving the screen or another action does.
   mockOrder = covered;
@@ -1252,8 +1265,8 @@ test("says only «Pago registrado.» when the order ends deducted", async () => 
   mockRegisterPayment.mockResolvedValue({ success: true, data: { order: { ...mockOrder, paymentStatus: "paid", paidAmount: { amount: 12, currency: "PEN" },
     balanceDue: { amount: 0, currency: "PEN" }, stockDeducted: true, stockDue: null } } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("1 comprobante por revisar");
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  await screen.findByText("Pago por revisar");
+  fireEvent.press(screen.getByRole("button", { name: "Revisar pago" }));
   fireEvent.press(screen.getByRole("button", { name: "Confirmar pago" }));
   await screen.findByText("Pago registrado.");
   expect(screen.queryByText(/esperando stock\./)).toBeNull();
@@ -1262,7 +1275,7 @@ test("says only «Pago registrado.» when the order ends deducted", async () => 
 test("labels the partial deduction box «Descontar stock con abono parcial» in the register sheet", async () => {
   mockOrder = reportedOrder({ payments: [] });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Orden activa");
+  await screen.findByText("Productos");
   fireEvent.press(screen.getByRole("button", { name: "Registrar pago" }));
   fireEvent.press(screen.getByRole("radio", { name: /Otro monto/ }));
   fireEvent.changeText(screen.getByLabelText(/Monto/), "4.50");
@@ -1384,8 +1397,8 @@ test("a refusal that is not about the connection does not blame it", async () =>
 
 test("link actions, Revisar pedido and Deshacer are disabled with their reason while editing", async () => {
   const screen = await startEditing();
-  await screen.findByText(linkUrl);
-  for (const name of ["Copiar enlace", "Compartir enlace", "Abrir enlace"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+  await screen.findByRole("button", { name: "Copiar enlace" });
+  for (const name of ["Copiar enlace", "Compartir enlace"]) expect(screen.getByRole("button", { name })).toBeDisabled();
   expect(screen.getAllByText("Guarda o descarta los cambios primero.").length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: "Revisar pedido" })).toBeNull();
   fireEvent.press(screen.getByRole("button", { name: "Descartar cambios" }));
@@ -1516,7 +1529,7 @@ const reportOn = (balance: number) => { const reportId = "00000000-0000-4000-800
 test("approving a report above the balance shows the balance and disables «Confirmar pago»", async () => {
   reportOn(60);
   const screen = render(<OrderDetailScreen />);
-  fireEvent.press(await screen.findByRole("button", { name: "Revisar comprobante" }));
+  fireEvent.press(await screen.findByRole("button", { name: "Revisar pago" }));
   fireEvent.changeText(screen.getAllByLabelText(/Importe recibido/)[0], "999");
   expect(screen.getByText("Supera el saldo pendiente de S/ 60.00")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Confirmar pago" })[0]).toBeDisabled();
@@ -1527,7 +1540,7 @@ test("approving a report above the balance shows the balance and disables «Conf
 test("a report on a paid order cannot be approved, says to reject a repeated receipt, and can still be rejected", async () => {
   reportOn(0);
   const screen = render(<OrderDetailScreen />);
-  fireEvent.press(await screen.findByRole("button", { name: "Revisar comprobante" }));
+  fireEvent.press(await screen.findByRole("button", { name: "Revisar pago" }));
   expect(screen.getByText("Este pedido ya está pagado. Si el comprobante repite un pago que ya registraste, recházalo: el motivo que escribas lo verá el comprador.")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Confirmar pago" })[0]).toBeDisabled();
   expect(screen.getByRole("button", { name: "Rechazar" })).toBeEnabled();
@@ -1540,7 +1553,7 @@ test("shows the link from the order without requesting checkout-link", async () 
   activeOrder();
   mockOrder = { ...mockOrder, checkoutLink: { kind: "ready", url: linkUrl, sendUrl: null } };
   const screen = render(<OrderDetailScreen />);
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
   expect(mockEnableCheckout).not.toHaveBeenCalled();
 });
 
@@ -1549,7 +1562,7 @@ test("without a store link shows the one-sentence copy and no checkout-link requ
   mockOrder = { ...mockOrder, checkoutLink: { kind: "subdomain_required" } };
   const screen = render(<OrderDetailScreen />);
   expect(await screen.findByText(noLinkCopy)).toBeTruthy();
-  expect(screen.queryByText("Pendiente de confirmación")).toBeNull();
+  expect(screen.queryByText("Pendiente de confirmación del comprador")).toBeNull();
   expect(screen.getByRole("button", { name: "Ir a Apariencia de la tienda" })).toBeTruthy();
   for (let open = 0; open < 4; open++) await act(async () => { mockFocus(); });
   expect(mockEnableCheckout).not.toHaveBeenCalled();
@@ -1562,7 +1575,7 @@ test("after the store chooses its link in Apariencia, returning to the order sho
   await screen.findByText(noLinkCopy);
   mockOrder = { ...mockOrder, checkoutLink: { kind: "ready", url: linkUrl, sendUrl: null } };
   await act(async () => { mockFocus(); });
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
   expect(screen.queryByText(noLinkCopy)).toBeNull();
   expect(mockEnableCheckout).not.toHaveBeenCalled();
 });
@@ -1572,18 +1585,18 @@ test("a write answer without the link keeps the last known one", async () => {
   mockOrder = { ...mockOrder, paymentStatus: "pending", balanceDue: { amount: 12, currency: "PEN" }, paidAmount: { amount: 0, currency: "PEN" }, payments: [], checkoutLink: { kind: "ready", url: linkUrl, sendUrl: null } };
   mockRegisterPayment.mockResolvedValue({ success: true, data: { order: { ...initialOrder, checkoutLink: undefined, status: "active", completedAt: null } } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText(linkUrl);
+  await screen.findByRole("button", { name: "Copiar enlace" });
   fireEvent.press(screen.getByRole("button", { name: "Registrar pago" }));
   fireEvent.press(screen.getByRole("button", { name: /^Registrar S/ }));
   await screen.findByText("Pago registrado.");
-  expect(screen.getByText(linkUrl)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Copiar enlace" })).toBeTruthy();
   expect(mockEnableCheckout).not.toHaveBeenCalled();
 });
 
 test("requests checkout-link only when the order does not say whether there is a link", async () => {
   activeOrder();
   const screen = render(<OrderDetailScreen />);
-  expect(await screen.findByText(linkUrl)).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Copiar enlace" })).toBeTruthy();
   expect(mockEnableCheckout).toHaveBeenCalledTimes(1);
 });
 
@@ -1596,23 +1609,146 @@ test("shows «Venta guardada.» after a new sale opens its detail", async () => 
   screen.unmount();
   mockNotice = null;
   const history = render(<OrderDetailScreen />);
-  await history.findByText("Venta completada");
+  await history.findByText("Completado");
   expect(history.queryByText("Venta guardada.")).toBeNull();
   announce.mockRestore();
 });
 
-test("a paid order reads «Pagado» in the badge", async () => {
-  const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Venta completada");
-  expect(screen.getByLabelText("Pagado")).toBeTruthy();
-});
-
-test("the detail badge reads «Pago parcial · falta S/ 60.00»", async () => {
+test("a partly paid order reads «Por cobrar S/ 60.00» with what was received and the balance", async () => {
   mockOrder = { ...initialOrder, status: "active", completedAt: null, paymentStatus: "pending", total: { amount: 90, currency: "PEN" },
     paidAmount: { amount: 30, currency: "PEN" }, balanceDue: { amount: 60, currency: "PEN" }, deliveryStatus: "pending", stockDeducted: false };
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Total");
-  expect(screen.getByLabelText(/^Pago parcial · falta S\/\s*60\.00$/)).toBeTruthy();
+  expect(await screen.findByLabelText(/^Estado del pedido: Por cobrar S\/\s*60\.00, Por entregar$/)).toBeTruthy();
+  expect(screen.getByText("Recibido")).toBeTruthy();
+  expect(screen.getByText("Saldo")).toBeTruthy();
+});
+
+describe("state labels", () => {
+  test.each([
+    ["paid and pending", { status: "active", deliveryStatus: "pending" }, "Pagado, Por entregar"],
+    ["paid and shipped", { status: "active", deliveryStatus: "shipped" }, "Pagado, Enviado"],
+    ["completed alone", {}, "Completado"],
+    ["cancelled alone", { status: "cancelled", cancelled: true, deliveryStatus: "pending" }, "Cancelado"],
+  ] as const)("%s", async (_name, change, labels) => {
+    mockOrder = { ...initialOrder, ...change };
+    const screen = render(<OrderDetailScreen />);
+    expect(await screen.findByLabelText(`Estado del pedido: ${labels}`)).toBeTruthy();
+  });
+});
+
+describe("the fixed bar", () => {
+  const paidHome = (change: Partial<OrderAggregateResponse> = {}): OrderAggregateResponse => ({ ...initialOrder, status: "active", completedAt: null, deliveredAt: null, deliveryStatus: "pending", ...change });
+
+  test("a paid order marks the shipment next to what was paid", async () => {
+    mockOrder = paidHome();
+    const screen = render(<OrderDetailScreen />);
+    expect(await screen.findByLabelText(/^Pagado: S\/\s*12\.00$/)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Marcar como enviado" })).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "Cobrar saldo" })).toBeNull();
+  });
+
+  test("a partly paid order ships from the bar and collects the balance from the Pago card", async () => {
+    mockOrder = paidHome({ paymentStatus: "pending", paidAmount: { amount: 4, currency: "PEN" }, balanceDue: { amount: 8, currency: "PEN" }, stockDeducted: false });
+    const screen = render(<OrderDetailScreen />);
+    expect(await screen.findByLabelText(/^Falta cobrar: S\/\s*8\.00$/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Marcar como enviado" })).toBeEnabled();
+    fireEvent.press(screen.getByRole("button", { name: "Cobrar saldo" }));
+    expect(screen.getByRole("radio", { name: /Otro monto/ })).toBeTruthy();
+  });
+
+  test("with two reports the bar reviews the oldest and the other keeps its action in its row", async () => {
+    const newer = "00000000-0000-4000-8000-000000000096";
+    const pending = (paymentId: string, reportedAt: string) => ({ id: paymentId, orderId: mockId, status: "reported" as const, currency: "PEN" as const, amount: null, method: null,
+      data: { receiptImageId: saleDocumentId, reportedAt, amountMismatch: null } });
+    mockOrder = reportedOrder({ payments: [pending(newer, "2026-09-29T12:30:00.000Z"), pending(reportId, "2026-09-29T11:30:00.000Z")] });
+    mockRejectPayment.mockResolvedValue({ kind: "unknown" });
+    const screen = render(<OrderDetailScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: "Revisar pago" }));
+    fireEvent.press(screen.getByRole("button", { name: "Rechazar" }));
+    fireEvent.press(screen.getByRole("button", { name: "Rechazar comprobante" }));
+    await waitFor(() => expect(mockRejectPayment).toHaveBeenCalledWith(mockId, reportId, null));
+    screen.unmount();
+    const again = render(<OrderDetailScreen />);
+    await again.findByRole("button", { name: "Revisar pago" });
+    fireEvent.press(again.getByRole("button", { name: "Revisar comprobante" }));
+    fireEvent.press(again.getByRole("button", { name: "Rechazar" }));
+    fireEvent.press(again.getByRole("button", { name: "Rechazar comprobante" }));
+    await waitFor(() => expect(mockRejectPayment).toHaveBeenLastCalledWith(mockId, newer, null));
+  });
+
+  test("completed and cancelled orders have no bar", async () => {
+    const completed = render(<OrderDetailScreen />);
+    await completed.findByText("Completado");
+    expect(completed.queryByLabelText(/^(Pagado|Falta cobrar|Por revisar): /)).toBeNull();
+    completed.unmount();
+    mockOrder = reportedOrder({ cancelled: true, status: "cancelled" });
+    const cancelled = render(<OrderDetailScreen />);
+    await cancelled.findByText("Cancelado");
+    expect(cancelled.queryByLabelText(/^(Pagado|Falta cobrar|Por revisar): /)).toBeNull();
+    expect(cancelled.queryByRole("button", { name: /^Revisar/ })).toBeNull();
+  });
+
+  test("editing the products replaces the bar and shows the estimate in Pago", async () => {
+    const screen = await startEditing();
+    expect(screen.queryByLabelText(/^Falta cobrar: /)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Registrar pago" })).toBeNull();
+    fireEvent.press(screen.getByRole("button", { name: "Quitar Gorra trucker" }));
+    expect(screen.getByText("Subtotal · 3 unidades")).toBeTruthy();
+    expect(screen.getByText("El total final se calcula al guardar con los precios vigentes.")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Descartar cambios" }));
+  });
+});
+
+describe("the ⋮ menu and the two buttons", () => {
+  const ready = { kind: "ready" as const, url: linkUrl, sendUrl: "https://wa.me/51987654321?text=x" };
+  const labelled = { method: "home", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { address: "Av. 1", country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima", instructions: null },
+    pricing: { quotationId: mockId, rateId: mockId, optionId: mockId, settingsVersion: 1, deliveryPayment: "prepaid", extraFee: null }, recordedBy: { kind: "buyer" } } as unknown as OrderAggregateResponse["delivery"];
+  const active = { ...initialOrder, status: "active" as const, completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, checkoutLink: ready, buyerContact: { phone: "+51987654321", username: null } };
+  const linkNames = (screen: ReturnType<typeof render>) => screen.getAllByRole("button").map(button => String(button.props.accessibilityLabel)).filter(name => /enlace|rótulo|internos|Cancelar/i.test(name));
+  const platform = Platform.OS;
+  afterEach(() => { Platform.OS = platform; });
+
+  test("the menu adds share, open, internal details and cancel to Enviar and Copiar", async () => {
+    mockOrder = active;
+    const screen = render(<OrderDetailScreen />);
+    await screen.findByRole("button", { name: "Copiar enlace" });
+    expect(linkNames(screen)).toEqual(["Compartir enlace", "Abrir enlace", "Detalles internos", "Cancelar pedido", "Enviar enlace por WhatsApp a +51 987 654 321", "Copiar enlace"]);
+  });
+
+  test("on Android a home delivery prints the label first and Copiar moves to the menu", async () => {
+    Platform.OS = "android";
+    mockOrder = { ...active, delivery: labelled };
+    const screen = render(<OrderDetailScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: "Imprimir rótulo" }));
+    expect(mockPrint.open).toHaveBeenCalledWith([{ id: mockId, number: 1001 }]);
+    expect(linkNames(screen)).toEqual(["Copiar enlace", "Compartir enlace", "Abrir enlace", "Detalles internos", "Cancelar pedido", "Imprimir rótulo", "Enviar enlace por WhatsApp a +51 987 654 321"]);
+  });
+
+  test("a batch being printed reopens from the same button", async () => {
+    Platform.OS = "android";
+    mockPrint.active = true;
+    mockOrder = { ...active, delivery: labelled };
+    const screen = render(<OrderDetailScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: "Ver tanda de rótulos" }));
+    expect(mockPrint.show).toHaveBeenCalled();
+    expect(mockPrint.open).not.toHaveBeenCalled();
+  });
+
+  test("a shipped order cannot be cancelled from the menu", async () => {
+    mockOrder = { ...active, deliveryStatus: "shipped" };
+    const screen = render(<OrderDetailScreen />);
+    await screen.findByRole("button", { name: "Detalles internos" });
+    expect(screen.queryByRole("button", { name: "Cancelar pedido" })).toBeNull();
+  });
+});
+
+test("the customer's phone calls them", async () => {
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  mockOrder = { ...initialOrder, buyer: { name: "Ana", phone: "+51987654321", contactId: null } };
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("link", { name: "Llamar a +51 987 654 321" }));
+  expect(open).toHaveBeenCalledWith("tel:+51987654321");
+  open.mockRestore();
 });
 
 describe("an order with a live sale document", () => {
@@ -1634,7 +1770,7 @@ describe("an order with a live sale document", () => {
     mockOrder = { ...pendingCancellationOrder(), taxSubmissionLock: { status } };
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const screen = render(<OrderDetailScreen />);
-    await screen.findByText("Orden activa");
+    await screen.findByText("Productos");
     fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
     expect(alert.mock.calls.at(-1)?.[1]).toContain(`reabrir este pedido.\n\n${line}`);
     alert.mockRestore();
@@ -1643,7 +1779,7 @@ describe("an order with a live sale document", () => {
     pendingCancellationOrder();
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const screen = render(<OrderDetailScreen />);
-    await screen.findByText("Orden activa");
+    await screen.findByText("Productos");
     fireEvent.press(screen.getByRole("button", { name: "Cancelar pedido" }));
     expect(alert.mock.calls.at(-1)?.[1]).not.toContain("Factpro");
     alert.mockRestore();
@@ -1721,7 +1857,7 @@ test("shows Datos actuales del cliente when the current phone differs and sin ce
   missing.unmount();
   mockLoadCustomer.mockResolvedValue({ success: true, data: { customer: { ...customer, name: "Rosa Díaz" } } });
   const same = render(<OrderDetailScreen />);
-  await same.findByText("Rosa Díaz");
+  await same.findByLabelText("Comprador: Rosa Díaz");
   await waitFor(() => expect(mockLoadCustomer).toHaveBeenCalledTimes(3));
   expect(same.queryByText(/Datos actuales del cliente/)).toBeNull();
 });
@@ -1737,7 +1873,7 @@ test("a failed current customer request leaves the detail without the line", asy
   mockOrder = { ...initialOrder, buyer: { name: "Rosa Díaz", phone: "+51977909427", contactId: null } };
   mockLoadCustomer.mockResolvedValue({ success: false, error: { code: "NETWORK_ERROR" } });
   const screen = render(<OrderDetailScreen />);
-  await screen.findByText("Rosa Díaz");
+  await screen.findByLabelText("Comprador: Rosa Díaz");
   await waitFor(() => expect(mockLoadCustomer).toHaveBeenCalled());
   expect(screen.queryByText(/Datos actuales del cliente/)).toBeNull();
 });

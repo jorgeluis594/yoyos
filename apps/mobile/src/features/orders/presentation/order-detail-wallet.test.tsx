@@ -1,5 +1,6 @@
 import { configure, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { MenuView as mockMenuView } from "@mobile/features/orders/testing/menu-mock";
 import OrderDetailScreen from "@mobile/features/orders/presentation/order-detail-screen";
 import { fixtureId } from "@mobile/features/orders/testing/order-review-fixtures";
 import { cashMethod, loadedChoices, paymentNames, resetPaymentChoices, transferMethod, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
@@ -14,6 +15,7 @@ const mockRegister = jest.fn();
 const mockReject = jest.fn();
 const mockLoadOrder = jest.fn();
 const mockClear = jest.fn();
+jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => "00000000-0000-4000-8000-000000001000" }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
@@ -66,8 +68,7 @@ beforeEach(() => {
 });
 
 async function openReview(screen: ReturnType<typeof render>) {
-  fireEvent.press(await screen.findByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  fireEvent.press(await screen.findByRole("button", { name: "Revisar pago" }));
 }
 const pickButton = (screen: ReturnType<typeof render>, name: RegExp) => screen.getByRole("button", { name });
 

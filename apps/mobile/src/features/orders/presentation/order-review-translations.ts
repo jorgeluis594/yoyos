@@ -49,6 +49,9 @@ export const orderReviewTranslations = {
         added: 'agregó {{line}}', removed: 'quitó {{line}}', quantity_changed: 'cambió {{name}} a ×{{quantity}}',
         variant_changed: 'cambió {{name}} a {{attribute}} {{value}}', mentioned_price_set: 'anotó el precio mencionado de {{name}}',
       },
+      shortFragments: { quantity_changed: 'cambió a ×{{quantity}}', variant_changed: 'cambió a {{attribute}} {{value}}', mentioned_price_set: 'anotó el precio mencionado' },
+      latest: '{{summary}} por mensaje', seeChanges_one: 'Ver {{count}} cambio', seeChanges_other: 'Ver {{count}} cambios', hideChanges: 'Ocultar cambios',
+      latestOf: 'Último cambio por mensaje: {{summary}}, {{time}}',
       undoLines: {
         added: 'Quitar {{line}}', removed: 'Volver a poner {{line}}', quantity_changed: 'Volver {{name}} a ×{{quantity}}',
         variant_changed: 'Volver {{name}} a {{attribute}} {{value}}', mentioned_price_set: 'Quitar el precio mencionado de {{name}}',
@@ -106,6 +109,9 @@ export const orderReviewTranslations = {
         added: 'adicionou {{line}}', removed: 'removeu {{line}}', quantity_changed: 'mudou {{name}} para ×{{quantity}}',
         variant_changed: 'mudou {{name}} para {{attribute}} {{value}}', mentioned_price_set: 'anotou o preço mencionado de {{name}}',
       },
+      shortFragments: { quantity_changed: 'mudou para ×{{quantity}}', variant_changed: 'mudou para {{attribute}} {{value}}', mentioned_price_set: 'anotou o preço mencionado' },
+      latest: '{{summary}} por mensagem', seeChanges_one: 'Ver {{count}} mudança', seeChanges_other: 'Ver {{count}} mudanças', hideChanges: 'Ocultar mudanças',
+      latestOf: 'Última mudança por mensagem: {{summary}}, {{time}}',
       undoLines: {
         added: 'Remover {{line}}', removed: 'Recolocar {{line}}', quantity_changed: 'Voltar {{name}} para ×{{quantity}}',
         variant_changed: 'Voltar {{name}} para {{attribute}} {{value}}', mentioned_price_set: 'Remover o preço mencionado de {{name}}',

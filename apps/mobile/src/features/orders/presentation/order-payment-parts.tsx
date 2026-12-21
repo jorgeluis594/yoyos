@@ -1,3 +1,5 @@
+/** @jsxImportSource react */
+// Preserve native Pressable style callbacks outside NativeWind interop.
 import { useState } from "react";
 import type { Money } from "@shared/money";
 import { checkPaymentAmount, type PaymentAmountProblem, type PaymentProgress } from "@shared/orders-payment";
