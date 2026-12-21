@@ -63,6 +63,8 @@ export default function ConversationScreen() {
   // The message to bring into view once, right after the notice's range is first laid out.
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
 
+  useEffect(() => { anchor.listed(new Set(messages.map((message) => message.id))); }, [anchor, messages]);
+
   const chatId = chat.success ? chat.data : null;
   // Null until it is read; the header shows the abbreviated identifier meanwhile.
   const [contact, setContact] = useState<ConversationContact | null>(null);

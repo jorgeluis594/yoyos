@@ -103,4 +103,79 @@ describe("reading anchor", () => {
     addMark(anchor, "m3", 78);
     expect(anchor.settle()).toBe(178);
   });
+
+  describe("fully scrolled up", () => {
+    /** Six cells of 100 dp after 12 dp of padding, in a viewport of 250 dp. */
+    function padded(footer = 0) {
+      const anchor = createReadingAnchor();
+      anchor.viewportLayout(250);
+      ids.forEach((id, index) => { anchor.cellLayout(id, 12 + index * 100, 100); anchor.underLayout(id, 0); });
+      return { anchor, footer };
+    }
+    const markOnM4 = (anchor: ReturnType<typeof createReadingAnchor>) => {
+      anchor.underLayout("m4", 48);
+      anchor.cellLayout("m4", 412, 148);
+      anchor.cellLayout("m5", 560, 100);
+      anchor.contentChanged();
+    };
+
+    test("the padding above the oldest message anchors on it", () => {
+      const { anchor } = padded();
+      anchor.scrolled(374); // 12 + 600 + 12 = 624 is the top edge, past the oldest cell
+      markOnM4(anchor);
+      expect(anchor.settle()).toBe(422);
+    });
+
+    test("the footer above the oldest message anchors on it", () => {
+      const { anchor } = padded();
+      anchor.scrolled(422); // the viewport also shows a 48 dp footer
+      markOnM4(anchor);
+      expect(anchor.settle()).toBe(470);
+    });
+
+    test("a button partly visible above the oldest message anchors on it", () => {
+      const { anchor } = padded();
+      anchor.scrolled(392);
+      markOnM4(anchor);
+      expect(anchor.settle()).toBe(440);
+    });
+
+    test("messages that left the list are never the anchor", () => {
+      const anchor = createReadingAnchor();
+      anchor.viewportLayout(250);
+      ids.forEach((id, index) => { anchor.cellLayout(id, index * 100, 100); anchor.underLayout(id, 0); });
+      anchor.cellLayout("m6", 600, 100);
+      anchor.cellLayout("m7", 700, 100);
+      anchor.listed(new Set(ids));
+      anchor.scrolled(374);
+      anchor.underLayout("m4", 48);
+      anchor.cellLayout("m4", 400, 148);
+      anchor.cellLayout("m5", 548, 100);
+      anchor.contentChanged();
+      expect(anchor.settle()).toBe(422);
+    });
+  });
+
+  describe("a scroll that arrives while settling", () => {
+    test("the notice's placement gets its anchor from the scroll that arrived before the correction", () => {
+      const anchor = chat();
+      anchor.pin("m1");
+      anchor.contentChanged();
+      anchor.scrolled(120);
+      expect(anchor.settle()).toBeNull();
+      addMark(anchor, "m0", 48);
+      expect(anchor.settle()).toBe(168);
+    });
+
+    test("the same after an older anchor", () => {
+      const anchor = chat();
+      anchor.scrolled(300);
+      anchor.pin("m1");
+      anchor.contentChanged();
+      anchor.scrolled(120);
+      expect(anchor.settle()).toBeNull();
+      addMark(anchor, "m0", 48);
+      expect(anchor.settle()).toBe(168);
+    });
+  });
 });

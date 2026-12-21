@@ -26,10 +26,14 @@ export function createReadingAnchor() {
     const cell = cells.get(id);
     return cell === undefined ? null : cell.y + (under.get(id) ?? 0);
   };
+  // The cell the top edge of the viewport falls in. Past the oldest cell (the list's padding or its footer, when scrolled fully up)
+  // it is the oldest loaded message: the greatest `y` at or before the top edge.
   const topVisible = (): string | null => {
     const top = offset + viewport;
-    for (const [id, cell] of cells) if (cell.y <= top && top < cell.y + cell.height) return id;
-    return null;
+    let found: string | null = null;
+    let foundY = -Infinity;
+    for (const [id, cell] of cells) if (cell.y <= top && cell.y > foundY) { found = id; foundY = cell.y; }
+    return found;
   };
   const reanchor = () => {
     if (offset <= bottomThreshold) { anchor = null; return; }
@@ -41,6 +45,11 @@ export function createReadingAnchor() {
   return {
     cellLayout(id: string, y: number, height: number) { cells.set(id, { y, height }); },
     underLayout(id: string, height: number) { under.set(id, height); },
+    /** The messages now in the list: the positions of the ones that left it must not be picked as the anchor. */
+    listed(ids: ReadonlySet<string>) {
+      for (const id of [...cells.keys()]) if (!ids.has(id)) cells.delete(id);
+      for (const id of [...under.keys()]) if (!ids.has(id)) under.delete(id);
+    },
     viewportLayout(height: number) { viewport = height; },
     scrolled(next: number) {
       offset = next;
@@ -50,15 +59,17 @@ export function createReadingAnchor() {
     dragStarted() { moving = true; pinned = null; settling = false; },
     scrollEnded() { moving = false; },
     /** The notice's message was just placed; it stays the anchor until the seller drags. */
-    pin(id: string) { pinned = id; },
+    pin(id: string) { pinned = id; anchor = null; },
     contentChanged() { settling = true; },
     /** One frame after `contentChanged`: the offset that puts the anchor back where it was, or null when nothing has to move. */
     settle(): number | null {
       settling = false;
-      if (moving || anchor === null) return null;
-      const edge = edgeOf(anchor.id);
-      if (edge === null) return null;
-      const target = Math.max(0, edge - anchor.distance);
+      // A scroll that arrived while settling (the notice's placement) only moved the offset: renew the anchor from it.
+      const held = anchor;
+      if (moving || held === null) { if (!moving) reanchor(); return null; }
+      const edge = edgeOf(held.id);
+      if (edge === null) { reanchor(); return null; }
+      const target = Math.max(0, edge - held.distance);
       return Math.abs(target - offset) < 1 ? null : target;
     },
   } as const;
