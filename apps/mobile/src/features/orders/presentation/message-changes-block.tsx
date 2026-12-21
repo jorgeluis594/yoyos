@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
+import { DetailNote } from "@mobile/features/orders/presentation/order-detail-card";
 import { latestChangeText, messageRowSummary, rowTimeLabel, undoRefusalText } from "@mobile/features/orders/presentation/order-review-model";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -38,11 +39,11 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
   const now = new Date();
   const count = rows.length + moreRows;
   const undo = (row: Row, time: string, summary: string) => <>
-    {row.undo.kind === "available" ? <Button variant="ghost" disabled={busy || disabledReason !== null}
+    {row.undo.kind === "available" ? <Button variant="link" disabled={busy || disabledReason !== null}
       accessibilityLabel={t("orderReview.undoOf", { time, summary })} accessibilityHint={disabledReason ?? undefined} onPress={() => onUndo(row)}>{t("orderReview.undo")}</Button> : null}
     {row.undo.kind === "undone" ? <View style={styles.undone}>
       <SymbolView name={{ ios: "arrow.uturn.backward", android: "undo" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
-      <ThemedText type="small" themeColor="textSecondary">{t("orderReview.undone")}</ThemedText>
+      <DetailNote>{t("orderReview.undone")}</DetailNote>
     </View> : null}
   </>;
   if (open) return <View style={[styles.foot, { borderColor: theme.border }]}>
@@ -53,11 +54,11 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
     {rows.map((row, index) => {
       const time = rowTimeLabel(row.at, now, locale);
       const summary = messageRowSummary(row.changes, t);
-      return <View key={row.messageId} style={[styles.listRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }]}>
+      return <View key={row.messageId} style={[styles.listRow, index > 0 && { borderTopWidth: tokens.sizing.borderWidth, borderColor: theme.border }]}>
         <View style={styles.flex}>
-          <ThemedText type="small">{summary}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">{time}</ThemedText>
-          {row.undo.kind === "refused" ? <ThemedText type="small" themeColor="textSecondary">{undoRefusalText(row.undo.reason, row.changes, t)}</ThemedText> : null}
+          <ThemedText type="small" style={styles.regular}>{summary}</ThemedText>
+          <DetailNote>{time}</DetailNote>
+          {row.undo.kind === "refused" ? <DetailNote>{undoRefusalText(row.undo.reason, row.changes, t)}</DetailNote> : null}
         </View>
         {undo(row, time, summary)}
       </View>;
@@ -69,9 +70,9 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
   const text = <>
     <SymbolView name={{ ios: "bubble.left", android: "chat" }} size={tokens.sizing.iconAction} tintColor={theme.textSecondary} />
     <View style={styles.flex}>
-      <ThemedText type="small">{summary}</ThemedText>
-      <ThemedText type="small" themeColor="textSecondary">{count > 1 ? `${time} · ${t("orderReview.seeChanges", { count })}` : time}</ThemedText>
-      {latest.undo.kind === "refused" ? <ThemedText type="small" themeColor="textSecondary">{undoRefusalText(latest.undo.reason, latest.changes, t)}</ThemedText> : null}
+      <ThemedText type="small" style={styles.regular}>{summary}</ThemedText>
+      <DetailNote>{count > 1 ? `${time} · ${t("orderReview.seeChanges", { count })}` : time}</DetailNote>
+      {latest.undo.kind === "refused" ? <DetailNote>{undoRefusalText(latest.undo.reason, latest.changes, t)}</DetailNote> : null}
     </View>
   </>;
   return <View style={[styles.foot, styles.latest, { borderColor: theme.border }]}>
@@ -84,11 +85,11 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
 }
 
 const styles = StyleSheet.create({
-  foot: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: tokens.spacing["1"], gap: tokens.spacing["1"] },
+  foot: { marginBottom: -tokens.spacing["3"], borderTopWidth: tokens.sizing.borderWidth, paddingTop: tokens.spacing["1"], gap: tokens.spacing["1"] },
   latest: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"] },
   latestText: { flex: 1, flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], minHeight: 56, borderRadius: tokens.radius.control },
   header: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"] },
   listRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], paddingVertical: tokens.spacing["2"] },
   undone: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: tokens.sizing.touchTargetMinSize },
-  flex: { flex: 1 }, semibold: { fontWeight: "600" },
+  flex: { flex: 1 }, semibold: { fontWeight: "600" }, regular: { fontWeight: "400" },
 });

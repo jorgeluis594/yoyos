@@ -5,7 +5,7 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
 import { mentionedPriceNote } from "@shared/mentioned-price";
 import { ThemedText } from "@mobile/components/themed-text";
-import { Button } from "@mobile/components/ui/button";
+import { DetailCard, DetailNote } from "@mobile/features/orders/presentation/order-detail-card";
 import { DoubtBadge } from "@mobile/features/orders/presentation/doubt-badge";
 import { lowerFirst, reasonText, type ReasonContext } from "@mobile/features/orders/presentation/order-review-model";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -39,12 +39,8 @@ type Props = Readonly<{
 export function OrderDetailProductsCard({ order, format, reasonContext, doubts, onEdit, editDisabled, lockedText, notice, editor, foot }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
-  return <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-    <View style={styles.header}>
-      <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{t("orderDetail.products")}</ThemedText>
-      {onEdit ? <Button variant="ghost" disabled={editDisabled} accessibilityLabel={t("itemsEdit.edit")} onPress={onEdit}>{t("orderDetail.edit")}</Button> : null}
-    </View>
-    {lockedText ? <ThemedText type="small" themeColor="textSecondary">{lockedText}</ThemedText> : null}
+  return <DetailCard title={t("orderDetail.products")} action={onEdit ? { label: t("orderDetail.edit"), accessibilityLabel: t("itemsEdit.edit"), disabled: editDisabled, onPress: onEdit } : undefined}>
+    {lockedText ? <DetailNote>{lockedText}</DetailNote> : null}
     {notice ? <ThemedText accessibilityLiveRegion="polite">{notice}</ThemedText> : null}
     {editor ?? order.items.map((item, index) => {
       const note = mentionedPriceNote(item);
@@ -59,26 +55,24 @@ export function OrderDetailProductsCard({ order, format, reasonContext, doubts, 
           <ThemedText type="smallBold" themeColor="textSecondary">{productInitials(item.productName)}</ThemedText>
         </View>
         <View style={styles.identity}>
-          <ThemedText style={styles.semibold}>{item.productName}</ThemedText>
-          {variant ? <ThemedText type="small" themeColor="textSecondary">{variant}</ThemedText> : null}
-          {item.sku ? <ThemedText type="small" themeColor="textSecondary">SKU {item.sku}</ThemedText> : null}
-          <ThemedText type="small" themeColor="textSecondary">{t("orderDetail.quantityPrice", { quantity: item.quantity, price: format(item.unitPrice) })}</ThemedText>
-          {noteText ? <ThemedText type="small" themeColor="textSecondary">{noteText}</ThemedText> : null}
-          {doubtReason ? <><DoubtBadge /><ThemedText type="small" themeColor="textSecondary">{doubtReason}</ThemedText></> : null}
+          <ThemedText style={styles.name}>{item.productName}</ThemedText>
+          {variant ? <DetailNote>{variant}</DetailNote> : null}
+          {item.sku ? <DetailNote>SKU {item.sku}</DetailNote> : null}
+          <DetailNote>{t("orderDetail.quantityPrice", { quantity: item.quantity, price: format(item.unitPrice) })}</DetailNote>
+          {noteText ? <DetailNote>{noteText}</DetailNote> : null}
+          {doubtReason ? <><DoubtBadge /><DetailNote>{doubtReason}</DetailNote></> : null}
         </View>
         <ThemedText style={styles.amount}>{format(item.subtotal)}</ThemedText>
       </View>;
     })}
     {foot}
-  </View>;
+  </DetailCard>;
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: tokens.radius.card, paddingHorizontal: tokens.spacing["4"], paddingTop: tokens.spacing["1"], paddingBottom: tokens.spacing["3"], gap: tokens.spacing["1"] },
-  header: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], minHeight: tokens.sizing.touchTargetMinSize },
-  product: { flexDirection: "row", alignItems: "flex-start", gap: tokens.spacing["3"], paddingVertical: tokens.spacing["3"] },
+  product: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], paddingVertical: tokens.spacing["3"] },
   tile: { width: 40, height: 40, borderRadius: tokens.radius.control, alignItems: "center", justifyContent: "center" },
   identity: { flex: 1, gap: 2 },
-  amount: { fontVariant: ["tabular-nums"], textAlign: "right", flexShrink: 0 },
-  flex: { flex: 1 }, semibold: { fontWeight: "600" },
+  amount: { fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right", flexShrink: 0 },
+  name: { fontWeight: "500" },
 });

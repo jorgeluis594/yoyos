@@ -177,20 +177,20 @@ Transitions: `reported → confirmed`, `reported → rejected`, `confirmed → v
 - The amount of «Otro monto» in the register sheet and of «Confirmar pago» in the review sheet is checked with `checkPaymentAmount` before sending: under the field, «Escribe el importe del pago.», «Escribe solo números, con hasta dos decimales.», «El importe debe ser mayor que cero.» or «Supera el saldo pendiente de S/ 40.00», and the button stays disabled (its accessibility hint says the same). Core remains the authority: a `PAYMENT_EXCEEDS_BALANCE` answer shows «El pago supera el saldo pendiente de S/ 40.00. Se actualizó el pedido.» with the server balance, reloads the order and closes the register sheet (it would otherwise offer «Registrar S/ 0.00»). Reason: the rule is [Payments](#payments); the client only explains it sooner.
 - A report on an order with no balance cannot be approved: the review sheet says «Este pedido ya está pagado. Si el comprobante repite un pago que ya registraste, recházalo: el motivo que escribas lo verá el comprador.», «Confirmar pago» stays disabled and **Rechazar** works. Reason: the common case is a transfer the seller already recorded by hand that the buyer also uploaded.
 - The register sheet exposes one «Cerrar» to screen readers (the header button); the dimmed area still closes the sheet by touch but is hidden from the accessibility tree. Reason: two controls with the same name read as a mistake.
-- The payment badge uses `paymentProgress`: «Pagado», «Pago parcial · falta S/ 60.00» or «Pendiente» (the web list says «Por cobrar» or «Falta S/ 60.00»).
-- The link card does not call `POST /checkout-link` when the screen opens: it reads `checkoutLink` from `GET /api/orders/:id/aggregate`, on every load (the screen reloads on focus), so choosing the store link in Apariencia and returning shows it with no extra request. `subdomain_required` shows «Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.» with **Ir a Apariencia de la tienda**, and hides «Pendiente de confirmación». A write answer without the field keeps the last known link. Only an order whose loads never carried the field (it says nothing about the link) falls back to `POST /checkout-link`. Reason: that endpoint answered 409 on every open for a store without a link, and a missing field means «unknown», never «no link».
+- The payment badge of the new sale and the sale list uses `paymentProgress`: «Pagado», «Pago parcial · falta S/ 60.00» or «Pendiente» (the web list says «Por cobrar» or «Falta S/ 60.00»). The order detail uses the [state labels](#mobile-order-detail) instead.
+- The order detail does not call `POST /checkout-link` when the screen opens: it reads `checkoutLink` from `GET /api/orders/:id/aggregate`, on every load (the screen reloads on focus), so choosing the store link in Apariencia and returning shows it with no extra request. `subdomain_required` shows «Para compartir este pedido, elige primero el link de tu tienda en Apariencia de la tienda.» with **Ir a Apariencia de la tienda**, and hides «Pendiente de confirmación del comprador». A write answer without the field keeps the last known link. Only an order whose loads never carried the field (it says nothing about the link) falls back to `POST /checkout-link`. Reason: that endpoint answered 409 on every open for a store without a link, and a missing field means «unknown», never «no link».
 
 ## Order detail: waiting for stock
 
 ### Notice
 
-- **Web:** a warning notice between the page header (with its labels) and the cards. **Mobile:** a warning notice in the scroll content, right after the heading block (date, status, buyer) and the pending-reports notice when there is one, before the products card.
+- **Web:** a warning notice between the page header (with its labels) and the cards. **Mobile:** a warning notice in the scroll content, right after the heading block (state labels, buyer, two buttons), before the products card.
 - Waiting: title «Esperando stock», one line per short item in the order of the products card, and «Se descontará solo cuando haya stock suficiente. Hasta entonces no se puede enviar ni entregar.». Each line shows the product name, the combination in each platform's format ([Products · Combination text](products.md#combination-text); just the name without options), the quantity and the current stock: web «Camisa (M · Azul): 4 en el pedido, hay 3.», mobile «Camisa (Talla: M · Color: Azul): 4 en el pedido, hay 3.». The wording is neutral because the buyer may have made the order (catalog, chat).
 - Deducting: title «Descontando stock» and «Ya hay stock para este pedido; se descontará en menos de un minuto.». No refresh control: the order shows the result when it reloads on focus (mobile) or navigation (web).
 - Deducted and not due orders show no notice. The notice has no action, is static (not announced as an alert on every load), has its title as a header, and uses the warning surface and text color plus an icon, never color alone.
 - The notice appears only on the order detail; there is no list filter or badge, label batches list and print waiting orders unmarked, and no notification is sent when a waiting order is deducted.
 
-The stock state of the order, in the stock line of the mobile detail (the web detail shows it only through the notice and the fulfillment reason):
+The stock state of the order, in the stock line of the mobile detail's **Detalles internos** (the web detail shows it only through the notice and the fulfillment reason):
 
 | Order | Mobile |
 | --- | --- |
@@ -203,7 +203,7 @@ A cancelled order shows no stock state, because its stock was restored or never 
 
 ### Fulfillment buttons
 
-Web shows «Marcar enviado», «Entregar directamente» and «Marcar entregado» at the foot of the «Entrega» card ([Order view](order-view.md#entrega)), with the blocking reason above them; mobile shows the single next action, «Marcar como enviado» or, for store pickup, «Marcar como entregado». Both platforms decide with `orderFulfillmentBlock` (`shared/orders-fulfillment.ts`): payment and transition reasons first, then the stock block.
+Web shows «Marcar enviado», «Entregar directamente» and «Marcar entregado» at the foot of the «Entrega» card ([Order view](order-view.md#entrega)), with the blocking reason above them; mobile shows the single next action, «Marcar como enviado» or, for store pickup, «Marcar como entregado», in the [fixed bar](#mobile-order-detail), with the blocking reason in «Entrega». Both platforms decide with `orderFulfillmentBlock` (`shared/orders-fulfillment.ts`): payment and transition reasons first, then the stock block.
 
 | Order | Ship | Deliver (store pickup included) |
 | --- | --- | --- |
@@ -211,7 +211,7 @@ Web shows «Marcar enviado», «Entregar directamente» and «Marcar entregado»
 | Deducting | Enabled: shipping deducts the stock itself | Enabled: delivering deducts the stock itself |
 
 - The reasons name only the short items, as a list («Camisa (M) y Polo (L)», «Camisa (M), Polo (L) y Short (S)»); the quantities stay in the notice. Reason: the notice and the buttons must agree, and mobile would otherwise repeat the notice a few rows below.
-- An unpaid order shows the payment reason first (web: «Se puede enviar cuando haya un pago confirmado.», or «entregar»); «Se requiere descontar el stock antes de entregar.» is only a domain guard that the clients no longer reach.
+- An unpaid order shows the payment reason first («Se puede enviar cuando haya un pago confirmado.», or «entregar»); «Se requiere descontar el stock antes de entregar.» is only a domain guard that the clients no longer reach.
 - If stock changed after the screen loaded and a tap still meets short stock, «No hay stock suficiente para enviar este pedido.» (or «…para entregar este pedido.» when delivering) is shown and the order reloads. A partially paid order with short stock and no deduction request is not waiting: it shows no notice, ship stays enabled and the tap fails with that text.
 - The [AI assistants' dispatch readiness](assistants.md#dispatch-readiness) uses these rules and sentences, and also marks a partially paid order with short stock as not ready.
 
@@ -442,3 +442,28 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 - When the result is uncertain, the sale stays queued and the seller can keep selling. The queue is sent automatically on sign-in, on returning to the app, on reconnecting and with exponential backoff with full jitter (up to 5 minutes). Each attempt first reads the ID in core and resends only on `ORDER_NOT_FOUND`.
 - A definitive rejection during sync stops retries; the sale appears in "Nueva venta" for review and is saved again with the same order and payment IDs. The queue survives restart and sign-out and is shown only in its company. An unreadable stored sale is shown as an error that can be discarded without blocking new sales.
 - If the total registered by core differs from the shown total, mobile shows both right after completing or recovering that attempt, so the seller adjusts the charge outside the app. Opening the order later shows only the registered total.
+
+### Mobile order detail
+
+The detail follows the web's saved order ([Order view](order-view.md#saved-order-header)) in texts and data, with one primary action always at hand. Reason: the seller learns one order screen, and collecting or shipping must not depend on scrolling. From top to bottom:
+
+- **App bar:** back, «Pedido #1042» and the ⋮ menu: **Copiar enlace** and **Compartir enlace** when they are not one of the two visible buttons, **Abrir enlace**, **Detalles internos** (stock state, seller, completion date, delivery cost and who recorded it) and **Cancelar pedido** while the order is active and its delivery pending. The link actions are left out without a link, on a cancelled order and while products are being edited; **Cancelar pedido**, while another write is in flight or in doubt.
+- **State labels:** «Por cobrar S/ 60.00», «Pago por revisar» (a reported payment wins over the balance) or «Pagado» with a check, plus «Por entregar», «Enviado» or «Entregado»; «Completado» or «Cancelado» alone. No card repeats them.
+- **Buyer and date:** the [buyer label](order-view.md#buyer-label) with the WhatsApp mark and the short date, «Desde el catálogo» for a catalog order, and «Pendiente de confirmación del comprador» (active orders) or «Confirmado por el comprador»; a cancelled order shows neither.
+- **Two buttons:** **Enviar enlace** and **Copiar enlace**; when the label can be printed (Android, home or agency delivery, not cancelled), **Imprimir rótulo** (**Ver tanda de rótulos** with a batch in progress) and **Enviar enlace**. Without a [sendable contact](checkout.md#send-link), **Copiar enlace** takes the place of **Enviar enlace** and **Compartir enlace** that of **Copiar enlace**. Reason: once there is something to ship, the label is the next errand, and the rest stays one tap away. The URL is not shown, except after a refused copy, so the seller can select it by hand.
+- **Order notices** go under the buttons: cancellation, [waiting for stock](#order-detail-waiting-for-stock), «Venta guardada.» and «Revisa el importe cobrado».
+- **Productos:** one row per item with its initials, variant, SKU, quantity × price and subtotal; the totals are only in **Pago**. At the foot, one row with the [latest change by message](order-review.md#screens). **Editar** starts the [edit mode](order-review.md#screens).
+- **Pago:** subtotal with the units, the delivery only when it is charged or paid at destination (its cost, with «Pago en destino» under the label), the extra fee, the total, «Recibido» and «Saldo» only when partly paid, the excess received, and every payment with its receipt, code, reason and actions. While products are edited, the subtotal and total are the estimate, with its note.
+- **Entrega:** label and value rows: Modalidad, Dirección, Agencia or Punto de recojo, Indicaciones, Recibe (phone and document), Costo interno and Despacho, which opens the day picker while the delivery can change. Without a delivery, only Modalidad «Por definir» and Despacho; a sale handed over without a delivery shows no card. Then the shipped date and the one reason why the next step is blocked. Editing needs no payment.
+- **Cliente:** name, phone as a call link and the [current customer data](customers.md#clientes-section-web) line. The customer and the billing data are corrected on the web.
+
+**Fixed bar.** Above the tab bar: the amount that matters now and one primary action, the first that applies:
+
+| Order | Amount | Action |
+| --- | --- | --- |
+| Has a reported payment | «Por revisar», the balance (a report has no amount until it is reviewed) | **Revisar pago**, the oldest report; the others keep **Revisar comprobante** in their row |
+| The next fulfillment step is allowed | «Falta cobrar» with the balance, or «Pagado» with the amount paid | **Marcar como enviado** or **Marcar como entregado**; with a balance, **Cobrar saldo** is a secondary button in **Pago** |
+| Has a balance | «Falta cobrar» | **Registrar pago**, or **Cobrar saldo** after a first payment |
+| The next step is blocked | «Pagado» | That step, disabled; **Entrega** says why |
+
+Completed and cancelled orders have no bar, and while products are edited the edit bar takes its place, so there is never more than one. Reason: a single next action; the reported payment goes first because the money may already be in.

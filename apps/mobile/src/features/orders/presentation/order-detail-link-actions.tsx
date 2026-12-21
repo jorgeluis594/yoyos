@@ -12,6 +12,11 @@ export type CheckoutLinkState =
   | Readonly<{ kind: "subdomain_required" }>
   | Readonly<{ kind: "error" }>;
 
+const icons = {
+  print: { ios: "printer", android: "print" }, send: { ios: "paperplane", android: "send" },
+  copy: { ios: "doc.on.doc", android: "content_copy" }, share: { ios: "square.and.arrow.up", android: "share" },
+} as const;
+
 type Props = Readonly<{
   /** Null on a cancelled order: it offers no link. */
   link: CheckoutLinkState | null;
@@ -43,7 +48,7 @@ export function OrderLinkActions({ link, buttons, printLabel, sendLabel, disable
   return <View style={styles.block}>
     {shown.length > 0 ? <View style={styles.row}>
       {shown.map(button => <View key={button} style={styles.flex}>
-        <Button variant="secondary" disabled={button !== "print" && disabledReason !== null} accessibilityHint={button !== "print" ? disabledReason ?? undefined : undefined}
+        <Button variant="outline" icon={icons[button]} disabled={button !== "print" && disabledReason !== null} accessibilityHint={button !== "print" ? disabledReason ?? undefined : undefined}
           accessibilityLabel={button === "send" ? sendLabel ?? undefined : undefined} onPress={() => onPress(button)}>{label(button)}</Button>
       </View>)}
     </View> : null}

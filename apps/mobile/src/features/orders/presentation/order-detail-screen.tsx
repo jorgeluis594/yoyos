@@ -65,6 +65,11 @@ import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 const date = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(value));
 
+const menuIcons = {
+  copy: { ios: "doc.on.doc", android: "content_copy" }, share: { ios: "square.and.arrow.up", android: "share" }, open: { ios: "arrow.up.right.square", android: "open_in_new" },
+  internal: { ios: "info.circle", android: "info" }, cancel: { ios: "xmark.circle", android: "cancel" },
+} as const;
+
 /** Notices that arrive in a burst refresh the open order once, this long after the first. */
 const noticeReloadWindowMs = 2000;
 
@@ -586,7 +591,7 @@ export default function OrderDetailScreen() {
   const shortLines = shortStockLines(order);
   const nextReasonText = !next?.reason ? null
     : next.reason === "STOCK_WAITING" ? t(`orderFulfillment.STOCK_WAITING_${next.operation === "ship" ? "SHIP" : "DELIVER"}${shortLines.length ? "" : "_GENERIC"}`, { items: joinLabels(shortLines.map(line => line.label), t("listAnd")) })
-    : t(`orderFulfillment.${fulfillmentKey(next.operation, next.reason)}`);
+    : t(`orderDetail.delivery.needsPayment.${next.operation}`);
   const bar = itemsDraft ? null : detailBarAction(order);
   const pressBar = () => {
     if (!bar) return;
@@ -595,6 +600,8 @@ export default function OrderDetailScreen() {
     else void fulfill(bar.operation);
   };
   const stockLine = isWaitingDue(order.stockDue) ? t("stockWaiting") : order.stockDeducted ? t("stockDeducted") : order.stockDue?.kind === "deducting" ? t("stockDeducting") : t("stockPending");
+  // A sale handed over at once has no delivery to show, only what the last fulfillment action answered.
+  const deliveryShown = order.delivery !== null || (!order.cancelled && (order.deliveryStatus !== "delivered" || !!fulfillmentError || !!fulfillmentMessage));
   const cardStyle = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
   // Cancelled and completed orders, and orders without a chat, show no marks and no review.
   const reviewShown = orderReview !== null && !order.cancelled && orderReview.status.entry !== "none" ? orderReview : null;
@@ -608,9 +615,9 @@ export default function OrderDetailScreen() {
   const shown = order.cancelled ? (canPrint ? ["print" as const] : []) : linkButtons(canPrint, canSend);
   const pressLink = (button: LinkButton) => { if (button === "print") { if (print.active) print.show(); else print.open([{ id: order.id, number: order.number }]); } else requestLink(button); };
   const menu: ActionMenuAction[] = [
-    ...(linkReady && !itemsDraft ? linkMenuActions(shown).map(action => ({ id: action, label: t(action === "copy" ? "copyCheckoutLink" : action === "share" ? "shareCheckoutLink" : "openCheckoutLink"), onSelect: () => requestLink(action) })) : []),
-    { id: "internal", label: t("detailInternal"), onSelect: () => setInternalOpen(true) },
-    ...(canCancel && !writeBusy ? [{ id: "cancel", label: t("orderCancellation.cancel"), destructive: true, onSelect: confirmCancellation }] : []),
+    ...(linkReady && !itemsDraft ? linkMenuActions(shown).map(action => ({ id: action, icon: menuIcons[action], label: t(action === "copy" ? "copyCheckoutLink" : action === "share" ? "shareCheckoutLink" : "openCheckoutLink"), onSelect: () => requestLink(action) })) : []),
+    { id: "internal", icon: menuIcons.internal, label: t("detailInternal"), onSelect: () => { if (internalOpen) scroll.current?.scrollToEnd({ animated: true }); else setInternalOpen(true); } },
+    ...(canCancel && !writeBusy ? [{ id: "cancel", icon: menuIcons.cancel, label: t("orderCancellation.cancel"), destructive: true, onSelect: confirmCancellation }] : []),
   ];
   const itemsDone = !itemsDraft && itemsNotice && ["saved", "savedWaiting", "savedTotal", "savedWaitingTotal", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice)
     ? t(`itemsEdit.${itemsNotice}`, { total: savedTotal }) : null;
@@ -622,7 +629,7 @@ export default function OrderDetailScreen() {
           <SymbolView name={{ ios: "chevron.left", android: "arrow_back" }} size={24} tintColor={theme.text} />
         </Pressable>
         <ThemedText accessibilityRole="header" style={[styles.title, styles.flex]}>{t("orderNumber", { number: order.number })}</ThemedText>
-        <ActionMenu actions={menu} />
+        <ActionMenu actions={menu} trigger="vertical" />
       </View>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         <OrderDetailSummary order={order} locale={locale} format={format} confirmation={confirmation}
@@ -672,14 +679,14 @@ export default function OrderDetailScreen() {
           error={paymentError && !editor ? paymentError : ""} busy={writeBusy} barPaymentId={bar?.kind === "review" ? bar.paymentId : null}
           onReceipt={imageId => void viewReceipt(imageId)} onReview={reviewPayment} onVoid={askVoid}
           onCollect={bar?.kind === "fulfill" && !order.cancelled && order.balanceDue.amount > 0 ? () => openEditor("manual") : undefined} />
-        {order.delivery || !order.cancelled ? <OrderDetailDeliveryCard order={order} locale={locale} language={language} format={format}
+        {deliveryShown ? <OrderDetailDeliveryCard order={order} locale={locale} language={language} format={format}
           onEdit={canEditDelivery ? () => { setPaymentLine(null); router.push({ pathname: "/orders/delivery", params: { id: order.id } }); } : undefined} editDisabled={writeBusy}
           onReschedule={canEditDelivery ? day => void reschedule(day) : undefined} blockedReason={nextReasonText}
           status={<>
             {fulfillmentError ? <ThemedText style={{ color: theme.error }} accessibilityRole="alert">{fulfillmentError}</ThemedText> : null}
             {fulfillmentMessage ? <ThemedText accessibilityRole="alert">{fulfillmentMessage}</ThemedText> : null}
           </>} /> : null}
-        {order.buyer || order.buyerContact ? <OrderDetailCustomerCard order={order} /> : null}
+        <OrderDetailCustomerCard order={order} />
         {internalOpen ? <View onLayout={event => { const y = event.nativeEvent.layout.y; requestAnimationFrame(() => scroll.current?.scrollTo({ y, animated: true })); }}
           style={[styles.card, styles.section, cardStyle]}>
           <ThemedText type="subtitle" accessibilityRole="header">{t('detailInternal')}</ThemedText>

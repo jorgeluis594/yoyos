@@ -3,6 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import { act, configure, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
+import { MenuView as mockMenuView } from "@mobile/features/orders/testing/menu-mock";
 import OrderDetailScreen from "@mobile/features/orders/presentation/order-detail-screen";
 import { emptyReview, fixtureId, reviewChange, reviewLine } from "@mobile/features/orders/testing/order-review-fixtures";
 
@@ -22,6 +23,7 @@ const mockEditItems = jest.fn();
 const mockFindPrices = jest.fn();
 const mockClear = jest.fn();
 let mockOrder: OrderAggregateResponse;
+jest.mock("@expo/ui/community/menu", () => ({ get MenuView() { return mockMenuView; } }));
 jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
 let mockUuid = 0;
 jest.mock("expo-crypto", () => ({ randomUUID: () => `00000000-0000-4000-8000-${String(1000 + ++mockUuid).padStart(12, "0")}` }));
@@ -88,7 +90,7 @@ const reviewedStatus = { openForMessages: true, toReview: false, doubtfulCount: 
 const showReview = (review: OrderReviewResponse) => { mockLoadReview.mockResolvedValue({ success: true, data: review }); };
 const openScreen = async (copyLabel = "Copiar enlace") => { const screen = render(<OrderDetailScreen />); await screen.findByRole("button", { name: copyLabel }); return screen; };
 
-test("the link card hides the URL and shows the count of doubtful changes and points", async () => {
+test("the link asks for the review first and shows the count of doubtful changes and points", async () => {
   showReview(doubtfulReview({ status: { openForMessages: true, toReview: true, doubtfulCount: 1, pointCount: 1, entry: "link", hasPreviousReview: false }, points: [pointFor] }));
   const screen = await openScreen();
   expect(screen.queryByText(linkUrl)).toBeNull();
@@ -238,7 +240,6 @@ test("a dismissed share is not recorded as a link action", async () => {
   showReview(emptyReview({ status: { openForMessages: true, toReview: false, doubtfulCount: 0, pointCount: 0, entry: "link", hasPreviousReview: true } }));
   const share = jest.spyOn(Share, "share").mockResolvedValueOnce({ action: Share.dismissedAction }).mockResolvedValueOnce({ action: Share.sharedAction });
   const screen = await openScreen();
-  expect(screen.getByText(linkUrl)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Compartir enlace" }));
   await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
   expect(mockRecord).not.toHaveBeenCalled();
@@ -246,12 +247,12 @@ test("a dismissed share is not recorded as a link action", async () => {
   await waitFor(() => expect(mockRecord).toHaveBeenCalledWith(orderId, { id: expect.any(String), action: "share" }));
 });
 
-test("the order card shows Enviar enlace first when the link has a send address", async () => {
+test("Enviar enlace is the first button when the link has a send address", async () => {
   withSendLink();
   showReview(emptyReview({ status: reviewedStatus }));
   const screen = await openScreen();
   const names = screen.getAllByRole("button").map((button) => button.props.accessibilityLabel).filter((name: string) => /enlace/i.test(name));
-  expect(names).toEqual([sendLabel, "Copiar enlace", "Compartir enlace", "Abrir enlace"]);
+  expect(names).toEqual(["Compartir enlace", "Abrir enlace", sendLabel, "Copiar enlace"]);
 });
 
 test("Enviar enlace opens the send address and records a send link action", async () => {
@@ -314,7 +315,11 @@ test("Cambios por mensajes shows the refusal reason instead of Deshacer", async 
     { messageId: fixtureId(311), at: "2026-10-31T20:50:00.000Z", changes: [removed], pendings: noPendings, undo: { kind: "refused", reason: "not_sold" } },
     { messageId: fixtureId(312), at: "2026-10-31T20:55:00.000Z", changes: [removed], pendings: noPendings, undo: { kind: "undone" } }] }));
   const screen = await openScreen();
-  expect(screen.getByText("Cambios por mensajes")).toBeTruthy();
+  // At first only the latest change, with why it cannot be undone.
+  expect(screen.getByText("Quitó Gorra trucker · Negro · ×2 por mensaje")).toBeTruthy();
+  expect(screen.queryByText("Deshecho")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: /Ver 3 cambios$/ }));
+  expect(screen.getByRole("header", { name: "Cambios por mensajes" })).toBeTruthy();
   expect(screen.getByText("Un cambio posterior tocó este producto.")).toBeTruthy();
   expect(screen.getByText("Gorra trucker · Negro ya no se vende.")).toBeTruthy();
   expect(screen.getByText("Deshecho")).toBeTruthy();
@@ -326,12 +331,30 @@ test("Cambios por mensajes shows five rows and Ver más loads all of them", asyn
     pendings: noPendings, undo: { kind: "refused" as const, reason: "later_change" as const } });
   showReview(emptyReview({ messageRows: [1, 2, 3, 4, 5].map(row), moreRows: 2 }));
   const screen = await openScreen();
+  expect(screen.getAllByText(/Producto \d/)).toHaveLength(1);
+  fireEvent.press(screen.getByRole("button", { name: /Ver 7 cambios$/ }));
   expect(screen.getAllByText(/Producto \d/)).toHaveLength(5);
   mockLoadReview.mockResolvedValue({ success: true, data: emptyReview({ messageRows: [1, 2, 3, 4, 5, 6, 7].map(row) }) });
   fireEvent.press(screen.getByRole("button", { name: "Ver más" }));
   await screen.findByText(/Producto 7/);
   expect(mockLoadReview).toHaveBeenLastCalledWith(orderId, { allRows: true });
   expect(screen.queryByRole("button", { name: "Ver más" })).toBeNull();
+});
+
+test("the latest change names the product only when the order has more than one", async () => {
+  const quantity = reviewChange(3, { kind: "quantity_changed", before: reviewLine(3, { productName: "Polera gris", quantity: 1 }), after: reviewLine(3, { productName: "Polera gris", quantity: 3 }) });
+  const rows = [{ messageId: fixtureId(340), at: "2026-10-31T20:42:00.000Z", changes: [quantity], pendings: noPendings, undo: { kind: "available" as const } }];
+  mockOrder = { ...baseOrder, items: [polera] };
+  showReview(emptyReview({ messageRows: rows }));
+  const single = await openScreen();
+  expect(single.getByText("Cambió a ×3 por mensaje")).toBeTruthy();
+  // One change has nothing more to open.
+  expect(single.queryByRole("button", { name: /Ver \d+ cambio/ })).toBeNull();
+  expect(single.getByRole("button", { name: /^Deshacer mensaje de las/ })).toBeTruthy();
+  single.unmount();
+  mockOrder = baseOrder;
+  const several = await openScreen();
+  expect(several.getByText(/^Cambió Polera gris.* a ×3 por mensaje$/)).toBeTruthy();
 });
 
 test("Deshacer on a row asks its confirmation listing changes and pendings and marks the row Deshecho", async () => {
@@ -362,8 +385,7 @@ test("a paid order with a doubtful item offers Revisar pedido with corrections a
   showReview(doubtfulReview({ status: { openForMessages: false, toReview: true, doubtfulCount: 1, pointCount: 0, entry: "detail", hasPreviousReview: false } }));
   mockConfirm.mockResolvedValue(confirmed({ review: { id: fixtureId(901), origin: "detail", correctedItems: 1, confirmedAt: "2026-10-31T16:00:00.000Z" } }));
   const screen = await openScreen();
-  // The card is today's: the URL shows and the action runs directly.
-  expect(screen.getByText(linkUrl)).toBeTruthy();
+  // The link action runs directly.
   expect(screen.getByText("1 cambio con duda")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" }));
   await waitFor(() => expect(Clipboard.setStringAsync).toHaveBeenCalledWith(linkUrl));
@@ -421,7 +443,6 @@ test("a cancelled order shows no marks and no review", async () => {
 
 test("an order without a chat shows no review, marks or Cambios por mensajes", async () => {
   const screen = await openScreen();
-  expect(screen.getByText(linkUrl)).toBeTruthy();
   expect(screen.queryByText("Con duda", { includeHiddenElements: true })).toBeNull();
   expect(screen.queryByText("Cambios por mensajes")).toBeNull();
   expect(screen.queryByRole("button", { name: "Revisar pedido" })).toBeNull();
@@ -433,7 +454,8 @@ test("link actions, Revisar pedido and Deshacer are disabled with their reason w
     messageRows: [{ messageId: doubtChange.messageId, at: "2026-10-31T20:42:00.000Z", changes: [doubtChange], pendings: noPendings, undo: { kind: "available" } }] }));
   const screen = await openScreen();
   fireEvent.press(screen.getByRole("button", { name: "Editar productos" }));
-  for (const name of ["Copiar enlace", "Compartir enlace", "Abrir enlace", "Revisar pedido"])
+  expect(screen.queryByRole("button", { name: "Abrir enlace" })).toBeNull();
+  for (const name of ["Copiar enlace", "Compartir enlace", "Revisar pedido"])
     expect(screen.getByRole("button", { name }).props.accessibilityState.disabled).toBe(true);
   expect(screen.getByRole("button", { name: "Revisar pedido" }).props.accessibilityHint).toBe("Guarda o descarta los cambios primero.");
   const undo = screen.getByRole("button", { name: /^Deshacer mensaje de las/ });

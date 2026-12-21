@@ -7,6 +7,7 @@ import type { PaymentNames } from "@mobile/features/orders/application/load-orde
 import { ThemedText } from "@mobile/components/themed-text";
 import { ActionMenu } from "@mobile/components/ui/action-menu";
 import { Button } from "@mobile/components/ui/button";
+import { DetailCard, DetailNote } from "@mobile/features/orders/presentation/order-detail-card";
 import { PaymentRow, paymentMethodLabel } from "@mobile/features/orders/presentation/order-payment-parts";
 import { walletPaymentTime } from "@mobile/features/orders/presentation/wallet-labels";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -16,6 +17,8 @@ type Order = OrderAggregateResponse;
 type Payment = Order["payments"][number];
 
 const longDate = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(value));
+
+const shortDate = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(value));
 
 /** A confirmed payment is an advance when the running total after it (oldest first, in whole cents) still leaves a balance. */
 function advancePayments(order: Order): ReadonlySet<string> {
@@ -52,13 +55,13 @@ function Row({ label, value, strong = false, mark }: { label: string; value: str
   const theme = useTheme();
   return <View style={styles.row}>
     <View style={styles.label}>
-      <ThemedText type={strong ? "default" : "small"} themeColor={strong ? "text" : "textSecondary"} style={strong ? styles.strongLabel : undefined}>{label}</ThemedText>
+      <ThemedText themeColor={strong ? "text" : "textSecondary"} style={strong ? styles.strongLabel : undefined}>{label}</ThemedText>
       {mark ? <View style={styles.mark}>
         <SymbolView name={{ ios: "banknote", android: "payments" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
-        <ThemedText type="small" themeColor="textSecondary">{mark}</ThemedText>
+        <DetailNote>{mark}</DetailNote>
       </View> : null}
     </View>
-    <ThemedText type={strong ? "default" : "small"} style={[styles.value, strong && styles.strongValue]}>{value}</ThemedText>
+    <ThemedText style={[styles.value, strong && styles.strongValue]}>{value}</ThemedText>
   </View>;
 }
 
@@ -71,24 +74,21 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
   const extraFee = pricing?.extraFee ?? null;
   const advances = advancePayments(order);
   const partly = order.paidAmount.amount > 0 && order.balanceDue.amount > 0;
-  return <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-    <View style={styles.header}><ThemedText type="subtitle" accessibilityRole="header">{t("orderDetail.payment.title")}</ThemedText></View>
+  return <DetailCard title={t("orderDetail.payment.title")}>
     <Row label={t("orderDetail.payment.subtotal", { count: units })} value={format(estimate?.items ?? order.itemsTotal)} />
     {atDestination ? order.deliveryCost === null ? <Row label={t("orderDetail.payment.delivery")} value={t("deliveryUnpriced")} />
       : <Row label={t("orderDetail.payment.delivery")} value={format(order.deliveryCost)} mark={t("detailPaidAtDestination")} />
       : order.deliveryCharge.amount > 0 ? <Row label={t("orderDetail.payment.delivery")} value={format(order.deliveryCharge)} /> : null}
     {extraFee ? extraFee.payment === "at_destination" ? <Row label={extraFee.name} value={format(extraFee.amount)} mark={t("detailPaidAtDestination")} />
       : <Row label={extraFee.name} value={format(order.extraFeeCharge)} /> : null}
-    <View style={[styles.divider, { backgroundColor: theme.border }]} />
     <Row label={t("orderDetail.payment.total")} value={format(estimate?.total ?? order.total)} strong />
-    {estimate ? <ThemedText type="small" themeColor="textSecondary">{t("itemsEdit.estimateNote")}</ThemedText> : null}
+    {estimate ? <DetailNote>{t("itemsEdit.estimateNote")}</DetailNote> : null}
     {partly ? <>
       <Row label={t("orderDetail.payment.received")} value={format(order.paidAmount)} />
       <Row label={t("orderDetail.payment.balance")} value={format(order.balanceDue)} strong />
     </> : null}
     {order.overpaidAmount.amount > 0 ? <ThemedText type="small" style={{ color: theme.warning }}>{t("overpaid", { amount: format(order.overpaidAmount) })}</ThemedText> : null}
     {line ? <ThemedText accessibilityLiveRegion="polite" style={line.success ? { color: theme.success } : undefined}>{line.text}</ThemedText> : null}
-    {order.payments.length > 0 ? <View style={[styles.divider, { backgroundColor: theme.border }]} /> : null}
     {order.payments.map(payment => {
       const receiptImageId = payment.status === "reported" ? payment.data.receiptImageId
         : payment.status === "rejected" ? payment.data.report.receiptImageId
@@ -96,7 +96,7 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
       const tag = payment.status === "reported" ? t("paymentTagReported") : payment.status === "voided" ? t("paymentTagVoided")
         : payment.status === "rejected" ? t("paymentTagRejected") : advances.has(payment.id) ? t("advancePayment") : t("detailPaymentConfirmed");
       const method = payment.method === null ? undefined : names?.get(payment.id)?.name ?? paymentMethodLabel(t, payment);
-      const when = longDate(payment.status === "reported" ? payment.data.reportedAt : payment.status === "rejected" ? payment.data.rejectedAt : payment.data.confirmedAt, locale);
+      const at = payment.status === "reported" ? payment.data.reportedAt : payment.status === "rejected" ? payment.data.rejectedAt : payment.data.confirmedAt;
       const amount = payment.amount ? format(payment.amount) : "—";
       // A payment read from a wallet notification shows its code; one confirmed by Yoyos says so, with the time of the payment.
       const wallet = payment.status === "confirmed" ? payment.data.walletPayment : undefined;
@@ -104,11 +104,11 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
       const code = wallet?.code ?? null;
       const lead = automatic ? (code ? t("walletAutoConfirmedWithCode", { code }) : t("walletAutoConfirmed")) : code ? t("walletCode", { code }) : null;
       const leadSpoken = automatic ? (code ? t("walletAutoConfirmedWithCodeSpoken", { code }) : t("walletAutoConfirmed")) : code ? t("walletCodeSpoken", { code }) : null;
-      const time = automatic && wallet ? walletPaymentTime(t, wallet.occurredAt, locale) : when;
+      const time = automatic && wallet ? walletPaymentTime(t, wallet.occurredAt, locale) : null;
       const voidable = payment.status === "confirmed" && !order.cancelled;
       return <View key={payment.id}>
-        <PaymentRow method={method} amount={amount} tag={tag} meta={[lead, time].filter(Boolean).join("\n")}
-          accessibilityLabel={[method, amount, tag, leadSpoken, time, receiptImageId ? t("viewReceipt") : null].filter(Boolean).join(", ")}
+        <PaymentRow method={method} amount={amount} tag={tag} meta={[lead, time ?? shortDate(at, locale)].filter(Boolean).join("\n")}
+          accessibilityLabel={[method, amount, tag, leadSpoken, time ?? longDate(at, locale), receiptImageId ? t("viewReceipt") : null].filter(Boolean).join(", ")}
           onPress={receiptImageId ? () => onReceipt(receiptImageId) : undefined}
           trailing={voidable && !busy ? <ActionMenu actions={[{ id: "void", label: t("voidPayment"), destructive: true, onSelect: () => onVoid(payment.id, payment.amount ? format(payment.amount) : "") }]} /> : undefined} />
         {payment.status === "rejected" && payment.data.reason ? <ThemedText type="small">{payment.data.reason}</ThemedText> : null}
@@ -118,17 +118,14 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
     })}
     {error ? <ThemedText style={{ color: theme.error }} accessibilityRole="alert">{error}</ThemedText> : null}
     {onCollect ? <Button variant="secondary" disabled={busy} onPress={onCollect}>{t("orderDetail.payment.collect")}</Button> : null}
-  </View>;
+  </DetailCard>;
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: tokens.radius.card, paddingHorizontal: tokens.spacing["4"], paddingTop: tokens.spacing["1"], paddingBottom: tokens.spacing["4"], gap: tokens.spacing["2"] },
-  header: { minHeight: tokens.sizing.touchTargetMinSize, justifyContent: "center" },
   row: { flexDirection: "row", alignItems: "flex-start", gap: tokens.spacing["3"] },
   label: { flex: 1, gap: 2 },
   mark: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["1"] },
   value: { textAlign: "right", fontVariant: ["tabular-nums"], flexShrink: 0 },
-  strongLabel: { fontWeight: "600" },
-  strongValue: { fontWeight: "700", fontSize: 18, lineHeight: 24 },
-  divider: { height: StyleSheet.hairlineWidth },
+  strongLabel: { fontWeight: "600", fontSize: 18, lineHeight: 24 },
+  strongValue: { fontWeight: "600", fontSize: 18, lineHeight: 24 },
 });

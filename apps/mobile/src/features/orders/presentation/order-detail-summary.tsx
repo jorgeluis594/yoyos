@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { ThemedText } from "@mobile/components/themed-text";
+import { DetailNote } from "@mobile/features/orders/presentation/order-detail-card";
 import { OrderBuyerName } from "@mobile/features/orders/presentation/order-buyer";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -51,10 +52,10 @@ export function OrderDetailSummary({ order, locale, format, confirmation, action
     </View>
     <View style={styles.line}>
       <OrderBuyerName buyer={order.buyer} buyerContact={order.buyerContact} source={order.source} labelled style={[styles.small, { color: theme.textSecondary }]} />
-      <ThemedText type="small" themeColor="textSecondary" accessibilityLabel={t("createdOn", { date: longDate })}>· {shortDate}</ThemedText>
+      <DetailNote accessibilityLabel={t("createdOn", { date: longDate })}>· {shortDate}</DetailNote>
     </View>
-    {order.source === "catalog" ? <ThemedText type="small" themeColor="textSecondary">{t("fromCatalog")}</ThemedText> : null}
-    {confirmation ? <ThemedText type="small" themeColor="textSecondary">{confirmation}</ThemedText> : null}
+    {order.source === "catalog" ? <DetailNote>{t("fromCatalog")}</DetailNote> : null}
+    {confirmation ? <DetailNote>{confirmation}</DetailNote> : null}
     {actions}
   </View>;
 }
@@ -65,5 +66,5 @@ const styles = StyleSheet.create({
   tag: { paddingHorizontal: tokens.spacing["2"], paddingVertical: 2, borderRadius: tokens.radius.badge },
   done: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["1"] },
   line: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: tokens.spacing["1"] },
-  small: { fontSize: 14, lineHeight: 20 },
+  small: { fontWeight: "400", fontSize: 14, lineHeight: 20 },
 });
