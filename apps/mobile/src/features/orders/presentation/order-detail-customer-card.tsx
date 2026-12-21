@@ -31,5 +31,5 @@ export function OrderDetailCustomerCard({ order }: { order: OrderAggregateRespon
 }
 
 const styles = StyleSheet.create({
-  phone: { minHeight: tokens.sizing.touchTargetMinSize, justifyContent: "center", alignSelf: "flex-start" },
+  phone: { minHeight: tokens.sizing.touchTargetMinSize, marginVertical: -tokens.spacing["2"], justifyContent: "center", alignSelf: "flex-start" },
 });

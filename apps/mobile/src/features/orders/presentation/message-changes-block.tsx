@@ -51,7 +51,7 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
   if (open) return <View style={[styles.foot, { borderColor: theme.border }]}>
     <View style={styles.header}>
       <ThemedText style={[styles.flex, styles.semibold]} accessibilityRole="header">{t("orderReview.changes")}</ThemedText>
-      <Button variant="ghost" onPress={() => setOpen(false)}>{t("orderReview.hideChanges")}</Button>
+      <Button variant="link" onPress={() => setOpen(false)}>{t("orderReview.hideChanges")}</Button>
     </View>
     {rows.map((row, index) => {
       const time = rowTimeLabel(row.at, now, locale);

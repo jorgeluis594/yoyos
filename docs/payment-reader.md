@@ -86,7 +86,7 @@ A second real risk: if a wallet changes its notification text, payments stop mat
 
 ## What sellers see
 
-On the web «Pagos» card and the mobile payments, an automatic confirmation is a «Pago confirmado» row with the amount and provider, «Confirmado automáticamente» (followed by « · Cód. 482» only when the read payment has a code, which a real Yape never has), the payment time (for example «hoy 10:42») and «Ver captura» with the buyer's receipt; the code is shown complete and screen readers read «Cód.» as «código». **Anular pago** works as for any confirmed payment. A picked confirmation reads «Pago confirmado» with the code only when there is one, and the seller as actor. The buyer sees the payment as confirmed and never learns it was automatic, nor sees the code or sender.
+On the web «Pagos» card and the mobile payments, an automatic confirmation is a confirmed payment row (labelled «Pago confirmado» on the web) with the amount and provider, «Confirmado automáticamente» (followed by « · Cód. 482» only when the read payment has a code, which a real Yape never has), the payment time (for example «hoy 10:42») and «Ver captura» with the buyer's receipt; the code is shown complete and screen readers read «Cód.» as «código». **Anular pago** works as for any confirmed payment. A picked confirmation reads «Pago confirmado» with the code only when there is one, and the seller as actor. The buyer sees the payment as confirmed and never learns it was automatic, nor sees the code or sender.
 
 **Notice «El nombre coincide, pero el monto no»** (web «Pagos» card, web «Comprobante de pago» dialog and mobile review sheet; the same texts on both). For a pending report whose buyer name matched a read payment of another amount, two lines, each fact once:
 

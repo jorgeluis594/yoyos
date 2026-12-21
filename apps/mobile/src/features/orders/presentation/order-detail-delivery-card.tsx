@@ -95,6 +95,6 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: tokens.spacing["4"] },
   label: { flexShrink: 0, maxWidth: "45%", gap: 2 },
   value: { flex: 1, alignItems: "flex-end" },
-  right: { textAlign: "right" },
+  right: { textAlign: "right", fontVariant: ["tabular-nums"] },
   mark: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["1"] },
 });

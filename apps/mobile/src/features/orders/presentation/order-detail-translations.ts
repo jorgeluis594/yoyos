@@ -71,7 +71,7 @@ export const orderDetailTranslations = {
       buyerPending: 'Pendiente de confirmación del comprador', buyerConfirmed: 'Confirmado por el comprador',
       print: 'Imprimir rótulo', copyFailed: 'No se pudo copiar. Mantén presionado el enlace para copiarlo.',
       products: 'Productos', edit: 'Editar', quantityPrice: '{{quantity}} × {{price}}',
-      payment: { title: 'Pago', subtotal_one: 'Subtotal · {{count}} unidad', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recibido', balance: 'Saldo', collect: 'Cobrar saldo' },
+      payment: { title: 'Pago', subtotal_one: 'Subtotal · {{count}} unidad', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recibido', balance: 'Saldo', collect: 'Cobrar saldo', reportedOn: 'Reportado {{date}}' },
       delivery: {
         title: 'Entrega', assign: 'Asignar datos', edit: 'Editar', modality: 'Modalidad', address: 'Dirección', agency: 'Agencia', pickupPoint: 'Punto de recojo',
         needsPayment: { ship: 'Se puede enviar cuando haya un pago confirmado.', deliver: 'Se puede entregar cuando haya un pago confirmado.' },
@@ -155,7 +155,7 @@ export const orderDetailTranslations = {
       buyerPending: 'Aguardando confirmação do comprador', buyerConfirmed: 'Confirmado pelo comprador',
       print: 'Imprimir etiqueta', copyFailed: 'Não foi possível copiar. Mantenha o link pressionado para copiá-lo.',
       products: 'Produtos', edit: 'Editar', quantityPrice: '{{quantity}} × {{price}}',
-      payment: { title: 'Pagamento', subtotal_one: 'Subtotal · {{count}} unidade', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recebido', balance: 'Saldo', collect: 'Cobrar saldo' },
+      payment: { title: 'Pagamento', subtotal_one: 'Subtotal · {{count}} unidade', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recebido', balance: 'Saldo', collect: 'Cobrar saldo', reportedOn: 'Informado {{date}}' },
       delivery: {
         title: 'Entrega', assign: 'Definir dados', edit: 'Editar', modality: 'Modalidade', address: 'Endereço', agency: 'Agência', pickupPoint: 'Ponto de retirada',
         needsPayment: { ship: 'Pode ser enviado quando houver um pagamento confirmado.', deliver: 'Pode ser entregue quando houver um pagamento confirmado.' },

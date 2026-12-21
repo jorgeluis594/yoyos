@@ -21,6 +21,8 @@ const mockUsePreventRemove = jest.fn();
 let mockFocus: () => void;
 let mockLoadFailed = false;
 let mockLoads = 0;
+/** The order of the link, when it is not `mockId`. */
+let mockOpenId: string | null = null;
 let mockNoticeAt: string | null = null;
 let mockArrival: (destination: unknown) => void = () => undefined;
 const mockStopArrivals = jest.fn();
@@ -56,7 +58,7 @@ beforeEach(() => { mockPrint.open.mockReset(); mockPrint.show.mockReset(); mockP
 
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), push: mockPush }), useNavigation: () => ({ dispatch: mockDispatch }),
-  useLocalSearchParams: () => ({ id: mockId, ...(mockNoticeAt === null ? {} : { noticeAt: mockNoticeAt }) }),
+  useLocalSearchParams: () => ({ id: mockOpenId ?? mockId, ...(mockNoticeAt === null ? {} : { noticeAt: mockNoticeAt }) }),
   useFocusEffect: (callback: () => void) => { mockFocus = callback; jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/presentation/use-payment-methods", () => jest.requireActual("@mobile/features/orders/testing/payment-methods-fixtures").usePaymentMethodsMock());
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
@@ -129,6 +131,18 @@ test("only opening the internal details moves the page, not a later change of th
   layout(700); layout(900);
   expect(scrollTo.mock.calls).toEqual([[{ y: 700, animated: true }]]);
   scrollTo.mockRestore(); frame.mockRestore();
+});
+
+test("opening another order drops the product edit of the one before", async () => {
+  mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending" };
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Editar productos" }));
+  expect(screen.getByText("Editando productos")).toBeTruthy();
+  mockOpenId = "00000000-0000-4000-8000-000000000077";
+  screen.rerender(<OrderDetailScreen />);
+  await screen.findByRole("button", { name: "Editar productos" });
+  expect(screen.queryByText("Editando productos")).toBeNull();
+  mockOpenId = null;
 });
 
 test("catalog order detail shows «Desde el catálogo» and no seller", async () => {
@@ -226,7 +240,7 @@ test("manual payment opens on demand, validates input and updates the summary af
   await screen.findByText(/^(Pagado|Completado)$/);
   expect(screen.queryByRole("radio", { name: /Pago completo/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Registrar pago" })).toBeNull();
-  expect(screen.getByText(/confirmado/i)).toBeTruthy();
+  expect(screen.getByLabelText(/Pago confirmado/)).toBeTruthy();
   expect(mockRegisterPayment).toHaveBeenCalledWith(mockId, expect.objectContaining({
     source: "manual", amount: { amount: 12, currency: "PEN" },
   }));
@@ -582,7 +596,7 @@ test('rated agency delivery shows its courier and catalog agency', async () => {
   expect(await screen.findByText('Shalom · Sucursal Miraflores')).toBeTruthy();
   expect(screen.getByText('Av. Test 123, Miraflores, Lima')).toBeTruthy();
   expect(screen.getByLabelText('Modalidad: Agencia')).toBeTruthy();
-  expect(screen.getByLabelText('Recibe: Ana, 999 · Documento de identidad 12345678')).toBeTruthy();
+  expect(screen.getByLabelText('Recibe: Ana, 999, Documento de identidad 12345678')).toBeTruthy();
 });
 
 function pendingCancellationOrder() {

@@ -90,7 +90,13 @@ type ItemsNotice = "saved" | "savedWaiting" | "savedTotal" | "savedWaitingTotal"
 /** Answers that may have been lost after the request left: the order is read to know whether the edit went through. */
 const lostAnswerCodes = new Set<string>(["NETWORK_ERROR", "SERVER_ERROR", "INTERNAL_ERROR", "INVALID_RESPONSE"]);
 
+/** Each order has its own screen state: a link to another order must not keep the edit, review or notices of the one before. */
 export default function OrderDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <OrderDetail key={id} />;
+}
+
+function OrderDetail() {
   const router = useRouter();
   const navigation = useNavigation();
   const theme = useTheme();

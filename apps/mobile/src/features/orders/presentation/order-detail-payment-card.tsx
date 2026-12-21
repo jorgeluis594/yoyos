@@ -107,10 +107,11 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
       const time = automatic && wallet ? walletPaymentTime(t, wallet.occurredAt, locale) : null;
       const voidable = payment.status === "confirmed" && !order.cancelled;
       return <View key={payment.id}>
-        <PaymentRow method={method} amount={amount} tag={tag} meta={[lead, time ?? shortDate(at, locale)].filter(Boolean).join("\n")}
+        <PaymentRow method={method} amount={amount} tag={payment.status === "confirmed" && method && !advances.has(payment.id) ? undefined : tag}
+          meta={[lead, time ?? (payment.status === "reported" ? t("orderDetail.payment.reportedOn", { date: shortDate(at, locale) }) : shortDate(at, locale))].filter(Boolean).join("\n")}
           accessibilityLabel={[method, amount, tag, leadSpoken, time ?? longDate(at, locale), receiptImageId ? t("viewReceipt") : null].filter(Boolean).join(", ")}
           onPress={receiptImageId ? () => onReceipt(receiptImageId) : undefined}
-          trailing={voidable && !busy ? <ActionMenu actions={[{ id: "void", label: t("voidPayment"), destructive: true, onSelect: () => onVoid(payment.id, payment.amount ? format(payment.amount) : "") }]} /> : undefined} />
+          trailing={voidable && !busy ? <View style={styles.menu}><ActionMenu actions={[{ id: "void", label: t("voidPayment"), destructive: true, onSelect: () => onVoid(payment.id, payment.amount ? format(payment.amount) : "") }]} /></View> : undefined} />
         {payment.status === "rejected" && payment.data.reason ? <ThemedText type="small">{payment.data.reason}</ThemedText> : null}
         {payment.status === "reported" && !order.cancelled && payment.id !== barPaymentId
           ? <Button variant="secondary" disabled={busy} onPress={() => onReview(payment)}>{t("detailReviewPayment")}</Button> : null}
@@ -124,6 +125,8 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: tokens.spacing["3"] },
   label: { flex: 1, gap: 2 },
+  /** The dots, not their touch target, reach the edge of the card. */
+  menu: { marginRight: -tokens.spacing["3"] },
   mark: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["1"] },
   value: { textAlign: "right", fontVariant: ["tabular-nums"], flexShrink: 0 },
   strongLabel: { fontWeight: "600", fontSize: 18, lineHeight: 24 },
