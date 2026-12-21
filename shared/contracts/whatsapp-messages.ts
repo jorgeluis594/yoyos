@@ -4,7 +4,7 @@ import { internationalPhonePattern } from "@shared/phone";
 const byteLength = (value: string) => new TextEncoder().encode(value).length;
 const validUnicode = (value: string) => !/\u0000|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
 const limitedText = (maximum: number) => z.string().refine((value) => validUnicode(value) && byteLength(value) >= 1 && byteLength(value) <= maximum);
-const lidSchema = z.string().regex(/^[0-9]+@lid$/).refine((value) => byteLength(value) <= 128);
+export const lidSchema = z.string().regex(/^[0-9]+@lid$/).refine((value) => byteLength(value) <= 128);
 const protocolMessageIdSchema = limitedText(512);
 const messageTextSchema = limitedText(65536);
 const nativeMessageIdSchema = z.string().startsWith("wa-message:v1:").refine((value) => byteLength(value) <= 4096);
