@@ -58,6 +58,11 @@ export const translations = {
     whatsappUnsyncedSpoken: 'sin sincronizar',
     whatsappIncoming: 'Recibido',
     whatsappOutgoing: 'Enviado',
+    whatsappOrderCreated: 'Creó el pedido #{{number}}',
+    whatsappOrderChanged: 'Cambió el pedido #{{number}}',
+    whatsappOrderStripTitle: 'Pedido #{{number}}',
+    whatsappOrderStripSpoken: 'Pedido #{{number}}, {{progress}}, {{total}}. Abrir pedido',
+    whatsappOrderOpenSpoken: '{{mark}}. Abrir pedido',
   },
   'pt-BR': {
     whatsappNav: 'WhatsApp',
@@ -118,5 +123,10 @@ export const translations = {
     whatsappUnsyncedSpoken: 'sem sincronizar',
     whatsappIncoming: 'Recebida',
     whatsappOutgoing: 'Enviada',
+    whatsappOrderCreated: 'Criou o pedido #{{number}}',
+    whatsappOrderChanged: 'Alterou o pedido #{{number}}',
+    whatsappOrderStripTitle: 'Pedido #{{number}}',
+    whatsappOrderStripSpoken: 'Pedido #{{number}}, {{progress}}, {{total}}. Abrir pedido',
+    whatsappOrderOpenSpoken: '{{mark}}. Abrir pedido',
   },
 } as const;

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from "@testing-library/react-native";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { ok } from "@shared/functional";
 import ConversationsScreen from "@mobile/features/whatsapp/presentation/conversations-screen";
 import i18n from "@mobile/i18n";
@@ -6,13 +6,15 @@ import i18n from "@mobile/i18n";
 const mockPush = jest.fn();
 const mockListConversations = jest.fn();
 let mockParams: Record<string, string> = {};
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useLocalSearchParams: () => mockParams }));
+let mockFocused = true;
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
-const mockContext = { runtime: { store: { listConversations: (...args: unknown[]) => mockListConversations(...args) } }, status: { unsynced: 0, connection: "connected" }, refresh: jest.fn(), messagesVersion: 0 };
+const mockRefreshNames = jest.fn(async () => ok(undefined));
+const mockContext = { runtime: { store: { listConversations: (...args: unknown[]) => mockListConversations(...args) }, refreshContactNames: (...args: unknown[]) => (mockRefreshNames as (...a: unknown[]) => unknown)(...args) }, status: { unsynced: 0, connection: "connected" }, refresh: jest.fn(), messagesVersion: 0 };
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => mockContext }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockContext.messagesVersion = 0; mockParams = {}; await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockContext.messagesVersion = 0; mockFocused = true; mockParams = {}; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
 const summary = (chatId: string, overrides = {}) => ({
@@ -103,4 +105,28 @@ test("the row reads an outgoing preview with «Tú:» and an image with its capt
   expect(await screen.findByRole("button", { name: "@carla.rios, Ayer, Tú: Listo, te lo mando el jueves" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "2222, 11:40, Imagen: ¿La tienes en negro?" })).toBeTruthy();
   expect(screen.getByText("Imagen")).toBeTruthy();
+});
+
+test("asks core for the customer names of the listed conversations once, not on every reload", async () => {
+  mockListConversations.mockResolvedValue(ok([summary("2@lid"), summary("3@lid")]));
+  const screen = render(<ConversationsScreen />);
+  await screen.findByText("3");
+  await waitFor(() => expect(mockRefreshNames).toHaveBeenCalledTimes(1));
+  expect(mockRefreshNames).toHaveBeenCalledWith([{ accountId: "1@lid", chatId: "2@lid" }, { accountId: "1@lid", chatId: "3@lid" }]);
+  // A stored or synced message reloads the list but does not ask core again.
+  mockContext.messagesVersion = 1;
+  screen.rerender(<ConversationsScreen />);
+  await waitFor(() => expect(mockListConversations).toHaveBeenCalledTimes(2));
+  expect(mockRefreshNames).toHaveBeenCalledTimes(1);
+});
+
+test("asks for the names again when the list regains focus", async () => {
+  mockListConversations.mockResolvedValue(ok([summary("2@lid")]));
+  mockFocused = false;
+  const screen = render(<ConversationsScreen />);
+  await screen.findByText("2");
+  expect(mockRefreshNames).not.toHaveBeenCalled();
+  mockFocused = true;
+  await act(async () => { screen.rerender(<ConversationsScreen />); });
+  expect(mockRefreshNames).toHaveBeenCalledTimes(1);
 });

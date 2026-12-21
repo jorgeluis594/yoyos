@@ -18,6 +18,9 @@ import { abbreviateLid, headerLabel } from "@mobile/features/whatsapp/presentati
 import { ChatHeader } from "@mobile/features/whatsapp/presentation/chat-header";
 import { DaySeparator } from "@mobile/features/whatsapp/presentation/day-separator";
 import { MessageBubble } from "@mobile/features/whatsapp/presentation/message-bubble";
+import { OrderMark } from "@mobile/features/whatsapp/presentation/order-mark";
+import { OrderStrip } from "@mobile/features/whatsapp/presentation/order-strip";
+import { useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
 import { MessageImage } from "@mobile/features/whatsapp/presentation/message-image";
 import { QuestionBox } from "@mobile/components/ui/question-box";
 import { useOpenQuestions } from "@mobile/features/whatsapp/presentation/use-open-questions";
@@ -64,8 +67,10 @@ export default function ConversationScreen() {
   // Bumped when a notice for this chat arrives, so the open questions load again.
   const [noticeArrivals, setNoticeArrivals] = useState(0);
   const questions = useOpenQuestions(runtime?.questions ?? null, companyId as CompanyId | null, messages, { focused, refresh: noticeArrivals });
+  const orders = useChatOrders(runtime?.loadChatOrders ?? null, companyId as CompanyId | null, messages, contact?.accountId ?? null, focused);
+  const openOrder = (id: string) => router.push({ pathname: "/whatsapp/chats/order/[id]", params: { id } });
   // What the rows show besides the messages; a new object only when it changes, so rows are not rebuilt on every render.
-  const listState = useMemo(() => ({ marked, questions }), [marked, questions]);
+  const listState = useMemo(() => ({ marked, questions, marks: orders.marks }), [marked, questions, orders.marks]);
   const announce = useRef(() => undefined as void);
   useEffect(() => { announce.current = () => { if (focused) AccessibilityInfo.announceForAccessibility(t("whatsappNoticeScreenReader")); }; });
 
@@ -126,6 +131,13 @@ export default function ConversationScreen() {
     return () => { cancelled = true; };
   }, [runtime, companyId, chatId, messagesVersion]);
 
+  // The customer name is asked once per opening of the chat; the answer reaches the header through the store change it notifies.
+  const accountId = contact?.accountId ?? null;
+  useEffect(() => {
+    if (!runtime || !companyId || chatId === null || accountId === null) return;
+    void runtime.refreshContactNames([{ accountId, chatId }]);
+  }, [runtime, companyId, chatId, accountId]);
+
   // A notice for this chat marks its message in place: the list is neither reloaded nor scrolled.
   useNoticeArrivals((destination) => {
     if (destination.target !== "message" || !runtime || !companyId || chatId === null) return;
@@ -171,6 +183,7 @@ export default function ConversationScreen() {
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
         <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
+        {orders.orderInProgress !== null ? <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)} /> : null}
         {content}
       </SafeAreaView>
     </ThemedView>
@@ -244,6 +257,7 @@ export default function ConversationScreen() {
                   notice={isNotice ? { label: t("whatsappNoticeLabel"), spoken: t("whatsappNoticeScreenReader") } : null}
                   turn={!newDay && older !== undefined && older.direction !== item.direction}
                   media={item.content.type === "image" && runtime && companyId ? <MessageImage runtime={runtime} companyId={companyId} messageId={item.id} /> : undefined} />
+                {incoming && orders.marks.get(item.id) !== undefined ? <OrderMark mark={orders.marks.get(item.id)!} onPress={() => openOrder(orders.marks.get(item.id)!.orderId)} /> : null}
                 {(questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} />)}
               </View>
             );

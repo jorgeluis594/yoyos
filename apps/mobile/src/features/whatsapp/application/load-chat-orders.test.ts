@@ -25,9 +25,11 @@ test("asks in batches of 100 and takes the strip from the first batch", async ()
   expect(loaded.success && [...loaded.data.orders.marks.keys()]).toEqual(["m0", "m100"]);
 });
 
-test("a failed first batch fails the load", async () => {
+test("a failed first batch fails the load and logs only the error code", async () => {
   const findChatOrders = jest.fn(async () => err({ code: "NETWORK_ERROR" as const, message: "offline" }));
-  expect(await loadChatOrders({ api: { findChatOrders } })(ids(3))).toEqual(err({ code: "NETWORK_ERROR", message: "offline" }));
+  const debug = jest.fn();
+  expect(await loadChatOrders({ api: { findChatOrders }, debug })(ids(3))).toEqual(err({ code: "NETWORK_ERROR", message: "offline" }));
+  expect(debug).toHaveBeenCalledWith("chat_orders_refresh_failed", { errorCode: "NETWORK_ERROR" });
 });
 
 test("a failed later batch reports its ids so the caller keeps their previous marks", async () => {

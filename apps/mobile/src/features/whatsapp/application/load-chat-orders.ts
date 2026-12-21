@@ -9,6 +9,7 @@ const batchSize = 100;
 
 export type LoadChatOrdersDeps = Readonly<{
   api: Pick<ChatOrdersApi, "findChatOrders">;
+  debug?: (event: string, detail?: Readonly<Record<string, string | number | boolean | null>>) => void;
 }>;
 
 /** `failed` holds the ids of the batches that failed after the first: the caller keeps the marks it already had for them. */
@@ -28,6 +29,7 @@ export function loadChatOrders(deps: LoadChatOrdersDeps) {
       const batch = coreMessageIds.slice(at, at + batchSize);
       const answer = await deps.api.findChatOrders(batch);
       if (!answer.success) {
+        deps.debug?.("chat_orders_refresh_failed", { errorCode: answer.error.code });
         // Without the first batch there is no strip to show, so the whole refresh failed.
         if (at === 0) return err(answer.error);
         for (const id of batch) failed.add(id);

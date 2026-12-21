@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FlatList, StyleSheet } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
@@ -34,6 +34,17 @@ export default function ConversationsScreen() {
     });
     return () => { cancelled = true; };
   }, [runtime, companyId, messagesVersion, status.connection, version]);
+
+  // The names refresh when the list is first shown and each time it regains focus, not on every reload: the list reloads after
+  // every stored batch and every sync, and a history sync would otherwise ask core once per message.
+  const focused = useIsFocused();
+  const items = useRef<readonly ConversationSummary[]>([]);
+  items.current = load.kind === "ready" ? load.items : [];
+  const listed = load.kind === "ready";
+  useEffect(() => {
+    if (!runtime || !companyId || !focused || !listed || items.current.length === 0) return;
+    void runtime.refreshContactNames(items.current.map(({ accountId, chatId }) => ({ accountId, chatId })));
+  }, [runtime, companyId, focused, listed]);
 
   if (load.kind === "loading") return <ScreenState status="loading" title={t("whatsappChats")} />;
   if (load.kind === "error") return <ScreenState status="error" title={t("whatsappLoadError")} onRetry={() => { setLoad({ kind: "loading" }); setVersion((value) => value + 1); }} />;

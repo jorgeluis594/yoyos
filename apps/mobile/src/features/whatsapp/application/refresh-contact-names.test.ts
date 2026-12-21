@@ -23,10 +23,10 @@ test("saves the names core answered, including the null that clears a name", asy
 });
 
 test("asks in batches of 500 conversations", async () => {
-  const find = jest.fn(async () => ok([]));
+  const find = jest.fn(async (_batch: readonly unknown[]) => ok([]));
   const { refresh } = setup(find);
   await refresh(Array.from({ length: 1001 }, (_, n) => identity(n + 1)));
-  expect(find.mock.calls.map(([batch]) => (batch as unknown[]).length)).toEqual([500, 500, 1]);
+  expect(find.mock.calls.map(([batch]) => batch.length)).toEqual([500, 500, 1]);
 });
 
 test("a name answer received after the session changed is not saved", async () => {

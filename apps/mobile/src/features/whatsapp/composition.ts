@@ -59,7 +59,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     store,
     changes,
     questions: createMessageQuestionsApi(deps.request),
-    loadChatOrders: loadChatOrders({ api: createChatOrdersApi(deps.request) }),
+    loadChatOrders: loadChatOrders({ api: createChatOrdersApi(deps.request), debug: deps.debug }),
     refreshContactNames: refreshContactNames({ api: createContactNamesApi(deps.request), store, session, now: deps.now, debug: deps.debug }),
     links,
     sync,
