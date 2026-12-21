@@ -1,3 +1,5 @@
+/** @jsxImportSource react */
+// Preserve native Pressable style callbacks outside NativeWind interop.
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { Image } from "expo-image";

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View, type TextProps } from "react-native";
+import { StyleSheet, View, type LayoutChangeEvent, type TextProps } from "react-native";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -8,9 +8,9 @@ import tokens from "../../../../../../docs/design-tokens.json";
 type HeadingAction = Readonly<{ label: string; accessibilityLabel?: string; disabled: boolean; onPress: () => void }>;
 
 /** One section of the order detail: its heading with an optional action («Editar») and its content. */
-export function DetailCard({ title, action, children }: { title: string; action?: HeadingAction; children: ReactNode }) {
+export function DetailCard({ title, action, onLayout, children }: { title: string; action?: HeadingAction; onLayout?: (event: LayoutChangeEvent) => void; children: ReactNode }) {
   const theme = useTheme();
-  return <View style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+  return <View onLayout={onLayout} style={[styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
     <View style={styles.header}>
       <ThemedText type="subtitle" accessibilityRole="header" style={styles.title}>{title}</ThemedText>
       {action ? <Button variant="link" disabled={action.disabled} accessibilityLabel={action.accessibilityLabel} onPress={action.onPress}>{action.label}</Button> : null}

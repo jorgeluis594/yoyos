@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -44,7 +44,7 @@ export function OrderDetailSummary({ order, locale, format, confirmation, action
   return <View style={styles.summary}>
     <View accessible accessibilityLabel={t("orderDetail.labels.name", { labels: labels.map(label => label.text).join(", ") })} style={styles.labels}>
       {labels.map(label => label.tone === "done" ? <View key={label.key} style={styles.done}>
-        <SymbolView name={{ ios: "checkmark", android: "check" }} size={tokens.sizing.iconInline} tintColor={theme.success} />
+        <ScaledSymbol name={{ ios: "checkmark", android: "check" }} size={tokens.sizing.iconInline} tintColor={theme.success} />
         <ThemedText type="small" themeColor="textSecondary">{label.text}</ThemedText>
       </View> : <View key={label.key} style={[styles.tag, { backgroundColor: label.tone === "warning" ? theme.warningSurface : label.tone === "info" ? theme.infoSurface : theme.secondary }]}>
         <ThemedText type="small" style={{ color: label.tone === "warning" ? theme.warning : label.tone === "info" ? theme.info : theme.text }}>{label.text}</ThemedText>

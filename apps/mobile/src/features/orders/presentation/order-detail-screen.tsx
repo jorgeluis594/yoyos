@@ -49,6 +49,7 @@ import { loadVariantPricing, recordLinkAction, undoMessage, type LinkActionKind,
 import { countsText, doubtsByItem, meanwhileText, undoConfirmationLines, undoRefusalText } from "@mobile/features/orders/presentation/order-review-model";
 import { ReviewPoints } from "@mobile/features/orders/presentation/review-points";
 import { ActionMenu, type ActionMenuAction } from "@mobile/components/ui/action-menu";
+import { DetailCard } from "@mobile/features/orders/presentation/order-detail-card";
 import { detailBarAction, linkButtons, linkMenuActions, nextStep, type LinkButton } from "@mobile/features/orders/presentation/order-detail-bar";
 import { OrderDetailBottomBar } from "@mobile/features/orders/presentation/order-detail-bottom-bar";
 import { OrderDetailCustomerCard } from "@mobile/features/orders/presentation/order-detail-customer-card";
@@ -61,6 +62,7 @@ import { OrderDetailSummary } from "@mobile/features/orders/presentation/order-d
 import { useTheme } from "@mobile/hooks/use-theme";
 import translations from "@mobile/i18n";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
+import tokens from "../../../../../../docs/design-tokens.json";
 
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 const date = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(value));
@@ -139,6 +141,8 @@ export default function OrderDetailScreen() {
   const loaded = useRef(false);
   const scroll = useRef<ScrollView>(null);
   const [internalOpen, setInternalOpen] = useState(false);
+  // Only opening the section moves the page; later content changes above it do not.
+  const internalToShow = useRef(false);
   const [editor, setEditor] = useState<"manual" | { paymentId: string; receiptImageId: string; notice: AmountMismatchView | null } | null>(null);
   const [rejection, setRejection] = useState<{ reason: string } | null>(null);
   const companyId = state.status === "ready" ? state.company.id : "";
@@ -616,7 +620,7 @@ export default function OrderDetailScreen() {
   const pressLink = (button: LinkButton) => { if (button === "print") { if (print.active) print.show(); else print.open([{ id: order.id, number: order.number }]); } else requestLink(button); };
   const menu: ActionMenuAction[] = [
     ...(linkReady && !itemsDraft ? linkMenuActions(shown).map(action => ({ id: action, icon: menuIcons[action], label: t(action === "copy" ? "copyCheckoutLink" : action === "share" ? "shareCheckoutLink" : "openCheckoutLink"), onSelect: () => requestLink(action) })) : []),
-    { id: "internal", icon: menuIcons.internal, label: t("detailInternal"), onSelect: () => { if (internalOpen) scroll.current?.scrollToEnd({ animated: true }); else setInternalOpen(true); } },
+    { id: "internal", icon: menuIcons.internal, label: t("detailInternal"), onSelect: () => { if (internalOpen) scroll.current?.scrollToEnd({ animated: true }); else { internalToShow.current = true; setInternalOpen(true); } } },
     ...(canCancel && !writeBusy ? [{ id: "cancel", icon: menuIcons.cancel, label: t("orderCancellation.cancel"), destructive: true, onSelect: confirmCancellation }] : []),
   ];
   const itemsDone = !itemsDraft && itemsNotice && ["saved", "savedWaiting", "savedTotal", "savedWaitingTotal", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice)
@@ -687,9 +691,12 @@ export default function OrderDetailScreen() {
             {fulfillmentMessage ? <ThemedText accessibilityRole="alert">{fulfillmentMessage}</ThemedText> : null}
           </>} /> : null}
         <OrderDetailCustomerCard order={order} />
-        {internalOpen ? <View onLayout={event => { const y = event.nativeEvent.layout.y; requestAnimationFrame(() => scroll.current?.scrollTo({ y, animated: true })); }}
-          style={[styles.card, styles.section, cardStyle]}>
-          <ThemedText type="subtitle" accessibilityRole="header">{t('detailInternal')}</ThemedText>
+        {internalOpen ? <DetailCard title={t("detailInternal")} onLayout={event => {
+          if (!internalToShow.current) return;
+          internalToShow.current = false;
+          const y = event.nativeEvent.layout.y;
+          requestAnimationFrame(() => scroll.current?.scrollTo({ y, animated: true }));
+        }}>
           <ThemedText type="small">{stockLine}</ThemedText>
           {order.sellerId ? <ThemedText type="small" themeColor="textSecondary" selectable>{t('detailSeller', { id: order.sellerId })}</ThemedText> : null}
           {order.completedAt ? <ThemedText type="small" themeColor="textSecondary">{t('completedOn', { date: date(order.completedAt, locale) })}</ThemedText> : null}
@@ -698,7 +705,7 @@ export default function OrderDetailScreen() {
             <ThemedText type="small" themeColor="textSecondary">{order.delivery.recordedBy.kind === "seller" ? t('orderDeliverySeller', { id: order.delivery.recordedBy.userId }) : t('orderDeliveryBuyer')}</ThemedText>
           </> : null}
           <Button variant="ghost" onPress={() => setInternalOpen(false)}>{t("orderDetail.internalHide")}</Button>
-        </View> : null}
+        </DetailCard> : null}
       </ScrollView>
       {itemsDraft ? <View style={[styles.editBar, cardStyle]}>
         {itemsNotice && !["saved", "savedWaiting", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice) ? <View style={styles.section}>
@@ -751,7 +758,7 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 4 },
   iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 6 },
   title: { fontSize: 20, lineHeight: 28, fontWeight: "600" },
-  card: { padding: 16, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
+  card: { padding: 16, borderRadius: tokens.radius.card, borderWidth: tokens.sizing.borderWidth },
   stockNotice: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 12, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
   section: { gap: 10 },
   semibold: { fontWeight: "600" },

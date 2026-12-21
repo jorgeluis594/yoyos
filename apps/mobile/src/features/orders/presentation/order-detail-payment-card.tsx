@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import type { Money } from "@shared/money";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -57,7 +57,7 @@ function Row({ label, value, strong = false, mark }: { label: string; value: str
     <View style={styles.label}>
       <ThemedText themeColor={strong ? "text" : "textSecondary"} style={strong ? styles.strongLabel : undefined}>{label}</ThemedText>
       {mark ? <View style={styles.mark}>
-        <SymbolView name={{ ios: "banknote", android: "payments" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
+        <ScaledSymbol name={{ ios: "banknote", android: "payments" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
         <DetailNote>{mark}</DetailNote>
       </View> : null}
     </View>

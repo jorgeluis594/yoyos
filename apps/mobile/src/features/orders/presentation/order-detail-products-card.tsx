@@ -50,7 +50,7 @@ export function OrderDetailProductsCard({ order, format, reasonContext, doubts, 
       const doubtReason = doubt?.kind === "doubtful" ? lowerFirst(reasonText(doubt.reason, reasonContext)) : null;
       const plainLabel = [[item.productName, variant, item.sku ? `SKU ${item.sku}` : null, t("orderItemDetailLabel", { quantity: item.quantity, unit: format(item.unitPrice), subtotal: format(item.subtotal) })].filter(Boolean).join(", "), noteText].filter(Boolean).join(". ");
       const label = doubtReason ? t("orderReview.doubtOf", { item: plainLabel, reason: doubtReason }) : plainLabel;
-      return <View key={item.id} accessible accessibilityLabel={label} style={[styles.product, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }]}>
+      return <View key={item.id} accessible accessibilityLabel={label} style={[styles.product, index > 0 ? { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border } : !lockedText && !notice && styles.first, index === order.items.length - 1 && styles.last]}>
         <View style={[styles.tile, { backgroundColor: theme.secondary }]}>
           <ThemedText type="smallBold" themeColor="textSecondary">{productInitials(item.productName)}</ThemedText>
         </View>
@@ -71,6 +71,8 @@ export function OrderDetailProductsCard({ order, format, reasonContext, doubts, 
 
 const styles = StyleSheet.create({
   product: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], paddingVertical: tokens.spacing["3"] },
+  first: { paddingTop: 0 },
+  last: { paddingBottom: tokens.spacing["1"] },
   tile: { width: 40, height: 40, borderRadius: tokens.radius.control, alignItems: "center", justifyContent: "center" },
   identity: { flex: 1, gap: 2 },
   amount: { fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right", flexShrink: 0 },

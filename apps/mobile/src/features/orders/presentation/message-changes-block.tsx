@@ -1,6 +1,8 @@
+/** @jsxImportSource react */
+// Preserve native Pressable style callbacks outside NativeWind interop.
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import type { OrderReviewResponse } from "@shared/contracts/order-review";
 import { ThemedText } from "@mobile/components/themed-text";
@@ -42,7 +44,7 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
     {row.undo.kind === "available" ? <Button variant="link" disabled={busy || disabledReason !== null}
       accessibilityLabel={t("orderReview.undoOf", { time, summary })} accessibilityHint={disabledReason ?? undefined} onPress={() => onUndo(row)}>{t("orderReview.undo")}</Button> : null}
     {row.undo.kind === "undone" ? <View style={styles.undone}>
-      <SymbolView name={{ ios: "arrow.uturn.backward", android: "undo" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
+      <ScaledSymbol name={{ ios: "arrow.uturn.backward", android: "undo" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
       <DetailNote>{t("orderReview.undone")}</DetailNote>
     </View> : null}
   </>;
@@ -68,7 +70,7 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
   const time = rowTimeLabel(latest.at, now, locale);
   const summary = latestChangeText(latest.changes, namesProduct, t);
   const text = <>
-    <SymbolView name={{ ios: "bubble.left", android: "chat" }} size={tokens.sizing.iconAction} tintColor={theme.textSecondary} />
+    <ScaledSymbol name={{ ios: "bubble.left", android: "chat" }} size={tokens.sizing.iconAction} tintColor={theme.textSecondary} />
     <View style={styles.flex}>
       <ThemedText type="small" style={styles.regular}>{summary}</ThemedText>
       <DetailNote>{count > 1 ? `${time} · ${t("orderReview.seeChanges", { count })}` : time}</DetailNote>
@@ -87,7 +89,7 @@ export function MessageChangesFoot({ rows, moreRows, locale, namesProduct, disab
 const styles = StyleSheet.create({
   foot: { marginBottom: -tokens.spacing["3"], borderTopWidth: tokens.sizing.borderWidth, paddingTop: tokens.spacing["1"], gap: tokens.spacing["1"] },
   latest: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"] },
-  latestText: { flex: 1, flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], minHeight: 56, borderRadius: tokens.radius.control },
+  latestText: { flex: 1, flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], minHeight: 56, paddingVertical: tokens.spacing["2"], borderRadius: tokens.radius.control },
   header: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"] },
   listRow: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], paddingVertical: tokens.spacing["2"] },
   undone: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: tokens.sizing.touchTargetMinSize },

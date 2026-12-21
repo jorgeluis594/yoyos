@@ -455,7 +455,7 @@ The detail follows the web's saved order ([Order view](order-view.md#saved-order
 - **Productos:** one row per item with its initials, variant, SKU, quantity × price and subtotal; the totals are only in **Pago**. At the foot, one row with the [latest change by message](order-review.md#screens). **Editar** starts the [edit mode](order-review.md#screens).
 - **Pago:** subtotal with the units, the delivery only when it is charged or paid at destination (its cost, with «Pago en destino» under the label), the extra fee, the total, «Recibido» and «Saldo» only when partly paid, the excess received, and every payment with its receipt, code, reason and actions. While products are edited, the subtotal and total are the estimate, with its note.
 - **Entrega:** label and value rows: Modalidad, Dirección, Agencia or Punto de recojo, Indicaciones, Recibe (phone and document), Costo interno and Despacho, which opens the day picker while the delivery can change. Without a delivery, only Modalidad «Por definir» and Despacho; a sale handed over without a delivery shows no card. Then the shipped date and the one reason why the next step is blocked. Editing needs no payment.
-- **Cliente:** name, phone as a call link and the [current customer data](customers.md#clientes-section-web) line. The customer and the billing data are corrected on the web.
+- **Cliente:** name, phone as a call link and the [current customer data](customers.md#seller-screens) line. The customer and the billing data are corrected on the web.
 
 **Fixed bar.** Above the tab bar: the amount that matters now and one primary action, the first that applies:
 

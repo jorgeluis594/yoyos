@@ -1,10 +1,11 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { useState } from 'react';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import type { SymbolViewProps } from 'expo-symbols';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { interStyle } from '@mobile/constants/typography';
+import { ScaledSymbol } from '@mobile/components/ui/scaled-symbol';
 import tokens from '../../../../../docs/design-tokens.json';
 import { useTheme } from '@mobile/hooks/use-theme';
 
@@ -56,7 +57,7 @@ export function Button({ children, onPress, variant = 'default', icon, disabled 
       ]}
     >
       {icon ? <View style={[styles.withIcon, { opacity: loading ? 0 : 1 }]}>
-        <SymbolView name={icon} size={tokens.sizing.iconAction} tintColor={foreground} />
+        <ScaledSymbol name={icon} size={tokens.sizing.iconAction} tintColor={foreground} />
         <Text style={[styles.label, styles.shrink, { color: foreground }]}>{children}</Text>
       </View> : <Text style={[styles.label, { color: foreground, opacity: loading ? 0 : 1 }]}>{children}</Text>}
       {loading && <View pointerEvents="none" style={styles.spinner}><ActivityIndicator color={foreground} /></View>}

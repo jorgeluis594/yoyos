@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import type { Money } from "@shared/money";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -13,7 +13,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Order = OrderAggregateResponse;
-type Row = Readonly<{ label: string; value: string; detail?: string; mark?: string }>;
+type Row = Readonly<{ label: string; value: string; details?: readonly string[]; mark?: string }>;
 
 /** The saved delivery as label-value rows, as on the web: modality, place, instructions, who receives and the internal cost. */
 function deliveryRows(order: Order, t: (key: string, options?: Record<string, unknown>) => string, language: Language, format: (value: Money) => string): readonly Row[] {
@@ -22,10 +22,10 @@ function deliveryRows(order: Order, t: (key: string, options?: Record<string, un
   const modality: Row = { label: t("orderDetail.delivery.modality"), value: t(`orderDetail.delivery.method.${delivery.method}`) };
   const identity = delivery.recipient.identity;
   const document = identity.kind === "document" ? `${documentTypeLabel(identity.documentType, language)} ${identity.document}` : null;
-  const receives: Row = { label: t("orderDetail.delivery.receives"), value: delivery.recipient.name, detail: [formatPhone(delivery.recipient.phone), document].filter(Boolean).join(" · ") };
+  const receives: Row = { label: t("orderDetail.delivery.receives"), value: delivery.recipient.name, details: [formatPhone(delivery.recipient.phone), ...(document ? [document] : [])] };
   if (delivery.method === "store") {
     const point = delivery.pickupPoint;
-    return [modality, { label: t("orderDetail.delivery.pickupPoint"), value: point.name, detail: point.address },
+    return [modality, { label: t("orderDetail.delivery.pickupPoint"), value: point.name, details: [point.address] },
       ...(point.instructions ? [{ label: t("orderDetail.delivery.instructions"), value: point.instructions }] : []), receives];
   }
   const atDestination = delivery.pricing.deliveryPayment === "at_destination";
@@ -33,26 +33,26 @@ function deliveryRows(order: Order, t: (key: string, options?: Record<string, un
     : { label: t("orderDetail.delivery.internalCost"), value: format(order.deliveryCost), mark: atDestination ? t("detailPaidAtDestination") : undefined };
   if (delivery.method === "agency") {
     const { agency, courier } = delivery;
-    return [modality, { label: t("orderDetail.delivery.agency"), value: `${courier.name} · ${agency.name}`, detail: `${agency.address}, ${agency.location.district}, ${agency.location.province}` }, receives, cost];
+    return [modality, { label: t("orderDetail.delivery.agency"), value: `${courier.name} · ${agency.name}`, details: [`${agency.address}, ${agency.location.district}, ${agency.location.province}`] }, receives, cost];
   }
   const destination = delivery.destination;
-  return [modality, { label: t("orderDetail.delivery.address"), value: destination.address, detail: `${destination.district}, ${destination.province}` },
+  return [modality, { label: t("orderDetail.delivery.address"), value: destination.address, details: [`${destination.district}, ${destination.province}`] },
     ...(destination.instructions ? [{ label: t("orderDetail.delivery.instructions"), value: destination.instructions }] : []), receives, cost];
 }
 
 function LabelValue({ row }: { row: Row }) {
   const theme = useTheme();
-  return <View style={styles.row} accessible accessibilityLabel={[`${row.label}: ${row.value}`, row.detail, row.mark].filter(Boolean).join(", ")}>
+  return <View style={styles.row} accessible accessibilityLabel={[`${row.label}: ${row.value}`, ...(row.details ?? []), row.mark].filter(Boolean).join(", ")}>
     <View style={styles.label}>
       <ThemedText themeColor="textSecondary">{row.label}</ThemedText>
       {row.mark ? <View style={styles.mark}>
-        <SymbolView name={{ ios: "banknote", android: "payments" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
+        <ScaledSymbol name={{ ios: "banknote", android: "payments" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
         <DetailNote>{row.mark}</DetailNote>
       </View> : null}
     </View>
     <View style={styles.value}>
       <ThemedText style={styles.right} selectable>{row.value}</ThemedText>
-      {row.detail ? <DetailNote style={styles.right} selectable>{row.detail}</DetailNote> : null}
+      {row.details?.map(line => <DetailNote key={line} style={styles.right} selectable>{line}</DetailNote>)}
     </View>
   </View>;
 }

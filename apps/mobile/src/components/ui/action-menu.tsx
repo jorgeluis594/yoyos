@@ -1,9 +1,10 @@
-import { MenuView, type MenuAction } from '@expo/ui/community/menu';
+import type { MenuAction } from '@expo/ui/community/menu';
 import { SymbolView, unstable_getMaterialSymbolSourceAsync, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
 import { useEffect, useState } from 'react';
 import { Platform, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { NativeMenu } from '@mobile/components/ui/native-menu';
 import tokens from '../../../../../docs/design-tokens.json';
 import { useTheme } from '@/hooks/use-theme';
 
@@ -49,7 +50,7 @@ export function ActionMenu({ actions, trigger = 'horizontal' }: ActionMenuProps)
   });
 
   return (
-    <MenuView
+    <NativeMenu
       actions={menuActions}
       onPressAction={({ nativeEvent }) => actions.find(({ id }) => id === nativeEvent.event)?.onSelect()}
     >
@@ -58,7 +59,7 @@ export function ActionMenu({ actions, trigger = 'horizontal' }: ActionMenuProps)
           ? <SymbolView name={{ ios: 'ellipsis', android: 'more_vert' }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
           : <Text style={[styles.label, { color: theme.text }]} accessibilityElementsHidden importantForAccessibility="no">•••</Text>}
       </View>
-    </MenuView>
+    </NativeMenu>
   );
 }
 

@@ -1,6 +1,8 @@
+/** @jsxImportSource react */
+// Preserve native Pressable style callbacks outside NativeWind interop.
 import { useState } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
@@ -21,7 +23,7 @@ export function OrderDayField({ label, value, onChange, row = false, display }: 
       style={({ pressed }) => [styles.summary, { backgroundColor: pressed ? theme.backgroundSelected : "transparent" }]}>
       <ThemedText themeColor="textSecondary" style={styles.label}>{label}</ThemedText>
       <ThemedText style={styles.value}>{shown}</ThemedText>
-      <SymbolView name={{ ios: "chevron.right", android: "chevron_right" }} size={20} tintColor={theme.textSecondary} />
+      <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={20} tintColor={theme.textSecondary} />
     </Pressable> : row ? <DeliveryRow symbol={deliveryRowSymbols.dispatch} label={label} value={value || t('chooseDay')} muted={!value} onPress={() => setOpen(true)} /> : <>
       <ThemedText type="small">{label}</ThemedText>
       <Button variant="secondary" accessibilityLabel={`${label}: ${value || t('chooseDay')}`} onPress={() => setOpen(true)}>{value || t('chooseDay')}</Button>
