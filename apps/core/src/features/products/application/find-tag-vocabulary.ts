@@ -38,6 +38,9 @@ export async function findTagVocabulary(access: Readonly<{ companyId: CompanyId 
   });
   const unknown = read.data.rows.length - entries.length;
   if (unknown > 0) log.warn({ event: "product_tag_vocabulary_unknown_ids", companyId: access.companyId, count: unknown, taxonomyVersion: deps.taxonomy.version }, "product_tag_vocabulary_unknown_ids");
-  log.debug({ event: "product_tag_vocabulary_read", companyId: access.companyId, entries: entries.length, timedOut: read.data.timedOut, durationMs: Math.round(performance.now() - started) }, "product_tag_vocabulary_read");
+  const fields = { event: "product_tag_vocabulary_read", companyId: access.companyId, entries: entries.length, timedOut: read.data.timedOut, durationMs: Math.round(performance.now() - started) };
+  // A timed-out read leaves the locator and the extraction without tags, so it is visible at warn.
+  if (read.data.timedOut) log.warn(fields, "product_tag_vocabulary_read");
+  else log.debug(fields, "product_tag_vocabulary_read");
   return ok({ entries, timedOut: read.data.timedOut });
 }

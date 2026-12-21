@@ -32,7 +32,8 @@ export type ScreenshotChoice =
 
 /** What the cascade reports to orders about one screenshot read. */
 export type ScreenshotReading = Readonly<{
-  location: ProductLocation;
+  /** Null when the locator gave no usable answer. */
+  location: ProductLocation | null;
   candidates: readonly ScreenshotCandidate[];
   /** Null when the chooser was not called. */
   choice: ScreenshotChoice | null;
