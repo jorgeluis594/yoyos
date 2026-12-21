@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const OPUS = 'claude-opus-5-6';
-const SONNET = 'claude-sonnet-5-5';
+const SONNET = 'claude-sonnet-5-6';
 const CODE_COMMON = ['common-context', 'common-constraints', 'common-questions', 'common-test-isolation'];
 // The compaction window is a setting per model and worktree (worktree-claude-settings.json), and the writers share both
 // with the coordinator. A writer holds a whole draft, so it gets a larger window through the environment of its own terminal.
