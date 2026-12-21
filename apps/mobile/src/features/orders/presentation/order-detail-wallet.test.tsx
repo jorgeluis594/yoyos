@@ -68,8 +68,7 @@ beforeEach(() => {
 });
 
 async function openReview(screen: ReturnType<typeof render>) {
-  fireEvent.press(await screen.findByRole("button", { name: "1 comprobante por revisar" }));
-  fireEvent.press(screen.getByRole("button", { name: "Revisar comprobante" }));
+  fireEvent.press(await screen.findByRole("button", { name: "Revisar pago" }));
 }
 const pickButton = (screen: ReturnType<typeof render>, name: RegExp) => screen.getByRole("button", { name });
 
