@@ -71,3 +71,6 @@ export async function editCustomer(input: EditCustomerInput, access: CustomerLis
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to edit customer" });
   }
 }
+
+/** Capability for contacts: current names by customer id (a nameless customer is null, a missing one is absent). */
+export const findCustomerNames = (ids: readonly CustomerId[]) => repository.findCustomerNames(ids);

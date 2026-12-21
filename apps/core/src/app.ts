@@ -31,6 +31,8 @@ import { catalogStorefront } from "@core/src/features/catalog";
 import { catalogRoutes } from "@core/src/features/catalog/presentation/api-routes";
 import { brandHostBuyerOwner, brandHostEdge } from "@core/src/features/catalog/presentation/brand-host-edge";
 import { buyerPaymentRoutes } from "@core/src/features/orders/presentation/buyer-payment-routes";
+import { messageOrderRoutes } from "@core/src/features/orders/presentation/message-order-routes";
+import { contactNameRoutes } from "@core/src/features/contacts/presentation/contact-name-routes";
 import { messageQuestionRoutes } from "@core/src/features/orders/presentation/message-question-routes";
 import { sellerNoticeRoutes } from "@core/src/features/orders/presentation/seller-notice-routes";
 import { orderReviewRoutes } from "@core/src/features/orders/presentation/order-review-routes";
@@ -78,6 +80,7 @@ app.use("/api/catalog", (_request, response, next) => { response.set("Cache-Cont
 app.use("/api/store-appearance", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/push-devices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/wallet-payments", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/contacts", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/seller-notices", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/whatsapp-link", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/orders", express.json({ limit: "100kb", verify: (_request, _response, body) => {
@@ -123,6 +126,8 @@ app.post("/api/company", async (request, response: Response<unknown, Authenticat
 app.use("/api", requireApiCompany);
 app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
 app.use("/api/messages", messageQuestionRoutes);
+app.use("/api/messages", messageOrderRoutes);
+app.use("/api/contacts", contactNameRoutes);
 app.use("/api/push-devices", pushDeviceRoutes);
 app.use("/api/wallet-payments", walletPaymentRoutes);
 app.use("/api/seller-notices", sellerNoticeRoutes);
@@ -151,7 +156,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
     return apiError(response, 400, "INVALID_INPUT", "Duplicate JSON key");
   if (error instanceof SyntaxError && "body" in error) return apiError(response, 400, isFeatureRequest ? "INVALID_INPUT" : "INVALID_COMPANY", "Invalid JSON", isFeatureRequest ? [{ field: "body", reason: "INVALID_JSON" }] : undefined);
