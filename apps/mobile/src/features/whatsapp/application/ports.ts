@@ -2,6 +2,7 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 import type { WhatsAppClient, WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, PhoneId, ProtocolMessageId, UserId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import type { ChatOrders } from "@mobile/features/whatsapp/domain/chat-orders";
 import type { ContactProfile, IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { Placement, WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
@@ -86,4 +87,15 @@ export type RegistrationOutcome = Readonly<{ status: "stored" | "duplicate"; mes
 export type MessageApiError = TransportError | Readonly<{ code: "INVALID_MESSAGE"; message: string }>;
 export type MessageApi = Readonly<{
   register(message: InboundMessage & Pick<StoredMessage, "coreImageId"> & Partial<Pick<StoredMessage, "contact">>): Promise<Result<RegistrationOutcome, MessageApiError>>;
+}>;
+
+/** The customer name of a contact core knows; null when its customer has no name. */
+export type ContactName = Readonly<{ accountId: string; chatId: string; customerName: string | null }>;
+export type ContactNamesApi = Readonly<{
+  /** Core accepts 1 to 500 contacts per call and leaves out the ones it does not know. */
+  findContactNames(contacts: readonly Readonly<{ accountId: string; chatId: string }>[]): Promise<Result<readonly ContactName[], TransportError>>;
+}>;
+export type ChatOrdersApi = Readonly<{
+  /** Core accepts 1 to 100 ids of one chat per call. */
+  findChatOrders(messageIds: readonly string[]): Promise<Result<ChatOrders, TransportError>>;
 }>;

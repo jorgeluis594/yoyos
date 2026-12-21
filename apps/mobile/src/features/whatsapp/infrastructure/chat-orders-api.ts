@@ -2,14 +2,13 @@ import { chatOrdersResponseSchema, type ChatOrdersRequest } from "@shared/contra
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { ChatOrders } from "@mobile/features/whatsapp/domain/chat-orders";
+import type { ChatOrdersApi } from "@mobile/features/whatsapp/application/ports";
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
 
-export function createChatOrdersApi(request: Request) {
+export function createChatOrdersApi(request: Request): ChatOrdersApi {
   return {
-    /** Core accepts 1 to 100 ids of one chat per call. */
-    async findChatOrders(messageIds: readonly string[]): Promise<Result<ChatOrders, TransportError>> {
+    async findChatOrders(messageIds) {
       if (messageIds.length === 0) return ok({ marks: new Map(), orderInProgress: null });
       const body: ChatOrdersRequest = { version: 1, messageIds: [...messageIds] };
       const raw = await request("/api/messages/orders", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -21,7 +20,5 @@ export function createChatOrdersApi(request: Request) {
         orderInProgress: parsed.data.orderInProgress,
       });
     },
-  } as const;
+  };
 }
-
-export type ChatOrdersApi = ReturnType<typeof createChatOrdersApi>;

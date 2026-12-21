@@ -1,9 +1,8 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { Clock, ContactNameUpdate, MessageStore, Session, StoreError } from "@mobile/features/whatsapp/application/ports";
+import type { Clock, ContactNameUpdate, ContactNamesApi, MessageStore, Session, StoreError } from "@mobile/features/whatsapp/application/ports";
 import { parseAccountId, parseChatId, type WhatsAppAccountId, type WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
-import type { ContactNamesApi } from "@mobile/features/whatsapp/infrastructure/contact-names-api";
 
 /** Core answers for 500 contacts per call. */
 const batchSize = 500;

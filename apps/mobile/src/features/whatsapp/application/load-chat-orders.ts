@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { ChatOrders, OrderMark } from "@mobile/features/whatsapp/domain/chat-orders";
-import type { ChatOrdersApi } from "@mobile/features/whatsapp/infrastructure/chat-orders-api";
+import type { ChatOrdersApi } from "@mobile/features/whatsapp/application/ports";
 
 /** Core answers for 100 messages per call. */
 const batchSize = 100;
