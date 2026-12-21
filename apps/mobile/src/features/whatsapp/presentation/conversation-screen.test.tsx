@@ -20,14 +20,15 @@ const mockRefreshNames = jest.fn();
 const mockPush = jest.fn();
 const runtime = { loadChatOrders: (...args: unknown[]) => mockLoadOrders(...args), refreshContactNames: (...args: unknown[]) => mockRefreshNames(...args), questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
 let mockFocused = true;
+let mockCompany = "c1";
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: mockPush, canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNoticeArrivals: (listener: (destination: unknown) => void) => { mockArrival = listener; } }));
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
-jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
+jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: mockCompany } } }) }));
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime, status: { unsynced: 0 }, refresh: jest.fn(), messagesVersion: mockVersion }) }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockLoadOrders.mockReset(); mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() })); mockRefreshNames.mockResolvedValue(ok(undefined)); mockVersion = 0; mockFocused = true; mockParams = { chatId: "123456@lid" }; await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockLoadOrders.mockReset(); mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() })); mockRefreshNames.mockResolvedValue(ok(undefined)); mockVersion = 0; mockFocused = true; mockCompany = "c1"; mockParams = { chatId: "123456@lid" }; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
 const text = (seq: number, sentAt: Date | null = new Date(1_700_000_000_000)) => ({
@@ -533,6 +534,19 @@ describe("order marks and strip", () => {
     await act(async () => { finish(loaded([], null)); });
     await waitFor(() => expect(mockLoadOrders).toHaveBeenCalledTimes(2));
     expect(mockLoadOrders).toHaveBeenLastCalledWith(["core-2", "core-1"]);
+  });
+
+  test("an answer that arrives after the company changed is not shown", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    let finish: (value: unknown) => void = () => undefined;
+    mockLoadOrders.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const screen = render(<ConversationScreen />);
+    await waitFor(() => expect(mockLoadOrders).toHaveBeenCalledTimes(1));
+    mockCompany = "c2";
+    screen.rerender(<ConversationScreen />);
+    await act(async () => { finish(loaded([["core-1", "created"]], strip())); });
+    expect(screen.queryByText("Creó el pedido #1048")).toBeNull();
+    expect(screen.queryByText("Pedido #1048")).toBeNull();
   });
 
   test("asks core for the customer name when the chat opens", async () => {
