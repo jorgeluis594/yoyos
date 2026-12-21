@@ -322,6 +322,11 @@ test("saving names deletes the name core reports as null and keeps contacts core
   expect(await names()).toEqual({ "2@lid": "Lucía P.", "3@lid": null, "4@lid": "Carla" });
   const header = await store.findConversationContact(company, "2@lid" as WhatsAppChatId);
   expect(header).toMatchObject({ data: { customerName: "Lucía P." } });
+  // The same answer again changes nothing; a rename or a deletion does.
+  expect(await store.saveContactNames(company, [nameOf("2@lid", "Lucía P.")], now)).toEqual({ success: true, data: false });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", "Lucía Paredes")], now)).toEqual({ success: true, data: true });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", null)], now)).toEqual({ success: true, data: true });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", null)], now)).toEqual({ success: true, data: false });
   database.close();
 });
 

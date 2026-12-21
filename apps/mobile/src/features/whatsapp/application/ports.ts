@@ -57,8 +57,8 @@ export type MessageStore = Readonly<{
   listFrom(companyId: CompanyId, chatId: WhatsAppChatId, from: SortCursor, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** Account, number, username and customer name of the chat's latest message, or null when the chat has no message. */
   findConversationContact(companyId: CompanyId, chatId: WhatsAppChatId): Promise<Result<ConversationContact | null, StoreError>>;
-  /** One local transaction: upserts each name and deletes the ones core reports as null. Contacts not listed are untouched. */
-  saveContactNames(companyId: CompanyId, names: readonly ContactNameUpdate[], at: Date): Promise<Result<void, StoreError>>;
+  /** One local transaction: upserts each name and deletes the ones core reports as null. Contacts not listed are untouched. True when some name changed. */
+  saveContactNames(companyId: CompanyId, names: readonly ContactNameUpdate[], at: Date): Promise<Result<boolean, StoreError>>;
   findImage(companyId: CompanyId, id: NativeMessageId): Promise<Result<StoredImage | null, StoreError>>;
 }>;
 

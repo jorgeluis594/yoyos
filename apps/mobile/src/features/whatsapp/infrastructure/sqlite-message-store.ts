@@ -376,19 +376,22 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
       };
     }),
 
-    // One transaction for the whole answer: a name upserts, a null deletes.
+    // One transaction for the whole answer: a name upserts, a null deletes. True when some name really changed.
     saveContactNames: (companyId, names, at) => guarded(() => sql.transaction(async (tx) => {
+      let changed = 0;
       for (const entry of names) {
         if (entry.customerName === null) {
-          await tx.run("DELETE FROM whatsapp_contact_names WHERE company_id = ? AND account_id = ? AND chat_id = ?", companyId, entry.accountId, entry.chatId);
+          changed += await tx.run("DELETE FROM whatsapp_contact_names WHERE company_id = ? AND account_id = ? AND chat_id = ?", companyId, entry.accountId, entry.chatId);
         } else {
-          await tx.run(
+          changed += await tx.run(
             `INSERT INTO whatsapp_contact_names (company_id, account_id, chat_id, name, updated_at) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT (company_id, account_id, chat_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at`,
+             ON CONFLICT (company_id, account_id, chat_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at
+             WHERE name <> excluded.name`,
             companyId, entry.accountId, entry.chatId, entry.customerName, at.getTime(),
           );
         }
       }
+      return changed > 0;
     })),
 
     findByCoreMessageId: (companyId, coreMessageId) => guarded(async () => {

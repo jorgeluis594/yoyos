@@ -6,7 +6,7 @@ const identity = (n: number) => ({ accountId: "1@lid", chatId: `${n}@lid` }) as 
 const session: Session = { companyId: "c1" as never, userId: "u1" as never, generation: 1 };
 
 function setup(findContactNames: jest.Mock, current: () => Session | null = () => session) {
-  const saveContactNames = jest.fn(async () => ok(undefined));
+  const saveContactNames = jest.fn(async () => ok(true));
   const debug = jest.fn();
   const refresh = refreshContactNames({ api: { findContactNames }, store: { saveContactNames }, session: current, now: () => new Date(5), debug });
   return { refresh, saveContactNames, debug };

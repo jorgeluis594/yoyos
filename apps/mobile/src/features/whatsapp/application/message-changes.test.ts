@@ -9,7 +9,7 @@ function setup(overrides: Partial<MessageStore> = {}) {
     markSynced: async () => ok(undefined),
     markRetry: async () => ok(undefined),
     markRejected: async () => ok(undefined),
-    saveContactNames: async () => ok(undefined),
+    saveContactNames: async () => ok(true),
     nextRetryAt: async () => ok(null),
     ...overrides,
   } as unknown as MessageStore;
@@ -50,10 +50,12 @@ test("passes through other store methods and stops notifying after unsubscribe",
   expect(late).not.toHaveBeenCalled();
 });
 
-test("notifies when saved names changed the list, and not for an empty answer", async () => {
-  const { store, listener } = setup();
-  await store.saveContactNames("c" as never, [], new Date());
-  expect(listener).not.toHaveBeenCalled();
-  await store.saveContactNames("c" as never, [{ accountId: "1@lid" as never, chatId: "2@lid" as never, customerName: "Lucía" }], new Date());
-  expect(listener).toHaveBeenCalledTimes(1);
+test("notifies only when a saved name really changed", async () => {
+  const names = [{ accountId: "1@lid" as never, chatId: "2@lid" as never, customerName: "Lucía" }];
+  const unchanged = setup({ saveContactNames: async () => ok(false) });
+  await unchanged.store.saveContactNames("c" as never, names, new Date());
+  expect(unchanged.listener).not.toHaveBeenCalled();
+  const changed = setup();
+  await changed.store.saveContactNames("c" as never, names, new Date());
+  expect(changed.listener).toHaveBeenCalledTimes(1);
 });
