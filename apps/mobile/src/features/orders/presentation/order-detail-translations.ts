@@ -65,6 +65,24 @@ export const orderDetailTranslations = {
     rejectReason: 'Motivo (opcional, lo verá el comprador)', rejectConfirm: 'Rechazar comprobante', rejectBack: 'Volver',
     paymentAlreadyReviewed: 'Este pago ya fue revisado.', paymentUnknownResult: 'No sabemos si se guardó. Revisa el pedido antes de repetir.',
     rejectCancelled: 'El pedido está cancelado y ya no admite revisar comprobantes.', rejectReasonTooLong: 'El motivo admite hasta 200 caracteres.',
+    orderDetail: {
+      labels: {
+        toCollect: 'Por cobrar {{amount}}', review: 'Pago por revisar', paid: 'Pagado', pending: 'Por entregar', shipped: 'Enviado', delivered: 'Entregado',
+        completed: 'Completado', cancelled: 'Cancelado', name: 'Estado del pedido: {{labels}}',
+      },
+      buyerPending: 'Pendiente de confirmación del comprador', buyerConfirmed: 'Confirmado por el comprador',
+      print: 'Imprimir rótulo', copyFailed: 'No se pudo copiar. Mantén presionado el enlace para copiarlo.',
+      products: 'Productos', edit: 'Editar', quantityPrice: '{{quantity}} × {{price}}',
+      payment: { title: 'Pago', subtotal_one: 'Subtotal · {{count}} unidad', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recibido', balance: 'Saldo', collect: 'Cobrar saldo' },
+      delivery: {
+        title: 'Entrega', assign: 'Asignar datos', edit: 'Editar', modality: 'Modalidad', address: 'Dirección', agency: 'Agencia', pickupPoint: 'Punto de recojo',
+        instructions: 'Indicaciones', receives: 'Recibe', internalCost: 'Costo interno', dispatch: 'Despacho', undefined: 'Por definir',
+        method: { home: 'Domicilio', agency: 'Agencia', store: 'Recojo en tienda' },
+      },
+      customer: { title: 'Cliente', call: 'Llamar a {{phone}}' },
+      bar: { toReview: 'Por revisar', toCollect: 'Falta cobrar', paid: 'Pagado', review: 'Revisar pago', register: 'Registrar pago', collect: 'Cobrar saldo' },
+      internalHide: 'Ocultar detalles internos',
+    },
   },
   'pt-BR': {
     itemsEdit: {
@@ -132,5 +150,23 @@ export const orderDetailTranslations = {
     rejectReason: 'Motivo (opcional, o comprador verá)', rejectConfirm: 'Rejeitar comprovante', rejectBack: 'Voltar',
     paymentAlreadyReviewed: 'Este pagamento já foi revisado.', paymentUnknownResult: 'Não sabemos se foi salvo. Revise o pedido antes de repetir.',
     rejectCancelled: 'O pedido está cancelado e não admite mais revisar comprovantes.', rejectReasonTooLong: 'O motivo admite até 200 caracteres.',
+    orderDetail: {
+      labels: {
+        toCollect: 'A receber {{amount}}', review: 'Pagamento a revisar', paid: 'Pago', pending: 'A entregar', shipped: 'Enviado', delivered: 'Entregue',
+        completed: 'Concluído', cancelled: 'Cancelado', name: 'Status do pedido: {{labels}}',
+      },
+      buyerPending: 'Aguardando confirmação do comprador', buyerConfirmed: 'Confirmado pelo comprador',
+      print: 'Imprimir etiqueta', copyFailed: 'Não foi possível copiar. Mantenha o link pressionado para copiá-lo.',
+      products: 'Produtos', edit: 'Editar', quantityPrice: '{{quantity}} × {{price}}',
+      payment: { title: 'Pagamento', subtotal_one: 'Subtotal · {{count}} unidade', subtotal_other: 'Subtotal · {{count}} unidades', delivery: 'Entrega', total: 'Total', received: 'Recebido', balance: 'Saldo', collect: 'Cobrar saldo' },
+      delivery: {
+        title: 'Entrega', assign: 'Definir dados', edit: 'Editar', modality: 'Modalidade', address: 'Endereço', agency: 'Agência', pickupPoint: 'Ponto de retirada',
+        instructions: 'Instruções', receives: 'Recebe', internalCost: 'Custo interno', dispatch: 'Despacho', undefined: 'A definir',
+        method: { home: 'Domicílio', agency: 'Agência', store: 'Retirada na loja' },
+      },
+      customer: { title: 'Cliente', call: 'Ligar para {{phone}}' },
+      bar: { toReview: 'A revisar', toCollect: 'Falta receber', paid: 'Pago', review: 'Revisar pagamento', register: 'Registrar pagamento', collect: 'Cobrar saldo' },
+      internalHide: 'Ocultar detalhes internos',
+    },
   },
 };

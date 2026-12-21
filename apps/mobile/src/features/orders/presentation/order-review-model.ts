@@ -76,6 +76,27 @@ export function changeFragment(change: ReviewChange, t: TFunction): string {
 /** «Agregó Polo básico · M · ×2 · Quitó Gorra trucker». */
 export const messageRowSummary = (changes: readonly ReviewChange[], t: TFunction) => changes.map((change) => upperFirst(changeFragment(change, t))).filter(Boolean).join(" · ");
 
+/** Single-product orders drop the name: «cambió a ×3». A change that adds or removes a line keeps it. */
+function shortFragment(change: ReviewChange, t: TFunction): string {
+  const line = change.after ?? change.before;
+  if (!line) return "";
+  switch (change.kind) {
+    case "quantity_changed": return t("orderReview.shortFragments.quantity_changed", { quantity: line.quantity });
+    case "variant_changed": {
+      const changed = changedAttribute(change);
+      return t("orderReview.shortFragments.variant_changed", { attribute: changed?.attribute ?? "", value: changed?.after ?? variantOf(line) }).replace(/\s+/g, " ");
+    }
+    case "mentioned_price_set": return t("orderReview.shortFragments.mentioned_price_set");
+    default: return changeFragment(change, t);
+  }
+}
+
+/** The latest message change at the foot of «Productos»: «Cambió a ×3 por mensaje»; the product is named when the order has more than one. */
+export function latestChangeText(changes: readonly ReviewChange[], namesProduct: boolean, t: TFunction): string {
+  const summary = changes.map((change) => upperFirst(namesProduct ? changeFragment(change, t) : shortFragment(change, t))).filter(Boolean).join(" · ");
+  return t("orderReview.latest", { summary });
+}
+
 /** «Se agregó … mientras revisabas»: the sure changes that arrived while the seller reviewed. */
 export function meanwhileText(changes: readonly ReviewChange[], total: string, t: TFunction): string {
   const summary = changes.map((change) => changeFragment(change, t)).filter(Boolean).join(` ${t("listAnd")} `);

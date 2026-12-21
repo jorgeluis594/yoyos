@@ -1,25 +1,19 @@
 /** @jsxImportSource react */
-// THESIS: understand the sale, then act on delivery beside its data; approved order-detail A.
+// THESIS: the state and the next step at a glance; approved order-detail option B (2026-12-21).
 // OWN-WORLD: Caramelo sobrio, Inter, flat token surfaces, discreet borders and native symbols.
-// STORY: inspect products and payments, consult and fulfill delivery, disclose technical details.
-// FIRST VIEWPORT: compact header, buyer, receipt notice, products then payment; actions stay contextual.
-// FORM: user-approved round2-a-resumen-conectado.png; grouped summary and compact contextual rows.
+// STORY: read the state labels, send the link or print the label, check products, payment and delivery, act from the fixed bar.
+// FIRST VIEWPORT: app bar with menu, state labels, buyer · date, two buttons, products; the bar holds the one primary action.
+// FORM: .impeccable/mocks/pedido-movil b-* mocks; label-value rows, amounts alone in the right column.
 // FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { formatPhone } from "@mobile/features/customers/ui-composition";
 import type { PaymentSelection } from "@mobile/features/orders/domain/order-draft";
 import type { PaymentNames } from "@mobile/features/orders/application/load-order-detail";
-import { paymentChoiceReady } from "@mobile/features/orders/domain/payment-method-choice";
-import { presetSelection, selectionInList } from "@mobile/features/orders/domain/payment-selection";
-import type { WalletProvider } from "@shared/wallet-providers";
-import { usePaymentMethods, type PaymentMethodChoices } from "@mobile/features/orders/presentation/use-payment-methods";
+import { usePaymentMethods } from "@mobile/features/orders/presentation/use-payment-methods";
 import type { CancellationRequestError, CancellationRecoveryError } from "@mobile/features/orders/application/cancel-order";
 import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
-import { mentionedPriceNote } from "@shared/mentioned-price";
-import { PaymentFields, type PaymentFieldsValue } from "@mobile/features/orders/presentation/payment-fields";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View, useWindowDimensions } from "react-native";
-import { Image } from "expo-image";
+import { AccessibilityInfo, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from "react-native";
 import { SymbolView } from "expo-symbols";
 import * as Crypto from "expo-crypto";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -29,7 +23,7 @@ import { useTranslation } from "react-i18next";
 import { subtract, type Money } from "@shared/money";
 import { sameMoney, type VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
 import { ok } from "@shared/functional";
-import { offersPartialStockDeduction, paymentProgress } from "@shared/orders-payment";
+import { offersPartialStockDeduction } from "@shared/orders-payment";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { ConfirmOrderReviewResponse, OrderReviewResponse } from "@shared/contracts/order-review";
 import { orders } from "@mobile/features/orders/composition";
@@ -37,32 +31,33 @@ import { confirmPaymentFailure } from "@mobile/features/orders/application/order
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
-import { Field, FieldLabel } from "@mobile/components/ui/field";
-import { Input } from "@mobile/components/ui/input";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useNotices } from "@mobile/features/notifications/composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
-import { documentTypeLabel, orderLanguage, orderStatusLabel } from "@mobile/features/orders/presentation/order-labels";
-import { PaymentBadge, PaymentRegisterSheet, PaymentRow, PaymentSummary, paymentAmountMessage, paymentAmountProblem, paymentMethodLabel } from "@mobile/features/orders/presentation/order-payment-parts";
-import { DeliveryBadge, DeliveryRow, deliveryRowSymbols, useShippingSummary } from "@mobile/features/orders/presentation/order-delivery-parts";
+import { orderLanguage } from "@mobile/features/orders/presentation/order-labels";
+import { PaymentRegisterSheet } from "@mobile/features/orders/presentation/order-payment-parts";
 import { WalletCandidates, type WalletCandidatesState } from "@mobile/features/orders/presentation/wallet-candidates";
-import { walletPaymentTime } from "@mobile/features/orders/presentation/wallet-labels";
 import { AmountMismatchNotice, type AmountMismatchView } from "@mobile/features/orders/presentation/amount-mismatch-notice";
-import { approvalPrefill } from "@mobile/features/orders/presentation/approval-prefill";
 import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
-import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
-import { OrderBuyerName } from "@mobile/features/orders/presentation/order-buyer";
-import { CurrentCustomerLine } from "@mobile/features/orders/presentation/current-customer-line";
 import { OrderItemsEditor, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
 import { isWaitingDue, joinLabels, shortStockLines } from "@mobile/features/orders/presentation/order-stock";
-import { DoubtBadge } from "@mobile/features/orders/presentation/doubt-badge";
-import { MessageChangesBlock } from "@mobile/features/orders/presentation/message-changes-block";
+import { MessageChangesFoot } from "@mobile/features/orders/presentation/message-changes-block";
 import { OrderReviewModal } from "@mobile/features/orders/presentation/order-review-modal";
 import { loadVariantPricing, recordLinkAction, undoMessage, type LinkActionKind, type UndoOutcome } from "@mobile/features/orders/presentation/order-review-actions";
-import { countsText, doubtsByItem, lowerFirst, meanwhileText, reasonText, undoConfirmationLines, undoRefusalText } from "@mobile/features/orders/presentation/order-review-model";
+import { countsText, doubtsByItem, meanwhileText, undoConfirmationLines, undoRefusalText } from "@mobile/features/orders/presentation/order-review-model";
 import { ReviewPoints } from "@mobile/features/orders/presentation/review-points";
+import { ActionMenu, type ActionMenuAction } from "@mobile/components/ui/action-menu";
+import { detailBarAction, linkButtons, linkMenuActions, nextStep, type LinkButton } from "@mobile/features/orders/presentation/order-detail-bar";
+import { OrderDetailBottomBar } from "@mobile/features/orders/presentation/order-detail-bottom-bar";
+import { OrderDetailCustomerCard } from "@mobile/features/orders/presentation/order-detail-customer-card";
+import { OrderDetailDeliveryCard } from "@mobile/features/orders/presentation/order-detail-delivery-card";
+import { PaymentEditor, ReceiptReviewModal, ReceiptViewer, RejectionForm } from "@mobile/features/orders/presentation/order-detail-dialogs";
+import { OrderLinkActions, type CheckoutLinkState } from "@mobile/features/orders/presentation/order-detail-link-actions";
+import { OrderDetailPaymentCard } from "@mobile/features/orders/presentation/order-detail-payment-card";
+import { OrderDetailProductsCard } from "@mobile/features/orders/presentation/order-detail-products-card";
+import { OrderDetailSummary } from "@mobile/features/orders/presentation/order-detail-summary";
 import { useTheme } from "@mobile/hooks/use-theme";
 import translations from "@mobile/i18n";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
@@ -79,12 +74,6 @@ export type CancellationUiState =
   | Readonly<{ kind: "failed"; error: CancellationRequestError }>
   | Readonly<{ kind: "uncertain"; orderId: string; cause: CancellationRecoveryError }>;
 
-type CheckoutLinkState =
-  | Readonly<{ kind: "loading" }>
-  | Readonly<{ kind: "ready"; url: string; sendUrl: string | null }>
-  | Readonly<{ kind: "subdomain_required" }>
-  | Readonly<{ kind: "error" }>;
-
 /** Both need one confirmed payment and both deduct stock, but the reason names the operation. */
 const fulfillmentKey = (operation: "ship" | "deliver" | null, code: string) => operation === "ship" && code === "PAYMENT_REQUIRED" ? "SHIP_PAYMENT_REQUIRED"
   : operation === "deliver" && code === "INSUFFICIENT_STOCK" ? "DELIVER_INSUFFICIENT_STOCK" : code;
@@ -99,7 +88,7 @@ export default function OrderDetailScreen() {
   const navigation = useNavigation();
   const theme = useTheme();
   const { t, i18n } = useTranslation();
-  const shippingSummary = useShippingSummary();
+  const print = useDispatchPrint();
   const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'es-PE';
   const { id, noticeAt } = useLocalSearchParams<{ id: string; noticeAt?: string }>();
   const { state } = useAccess();
@@ -144,8 +133,6 @@ export default function OrderDetailScreen() {
   const manualPaymentId = useRef<string | null>(null);
   const loaded = useRef(false);
   const scroll = useRef<ScrollView>(null);
-  const paymentPosition = useRef(0);
-  const [deliveryOpen, setDeliveryOpen] = useState(false);
   const [internalOpen, setInternalOpen] = useState(false);
   const [editor, setEditor] = useState<"manual" | { paymentId: string; receiptImageId: string; notice: AmountMismatchView | null } | null>(null);
   const [rejection, setRejection] = useState<{ reason: string } | null>(null);
@@ -172,6 +159,8 @@ export default function OrderDetailScreen() {
   const carried = order?.checkoutLink ?? null;
   const checkoutLink: CheckoutLinkState = carried ?? (linkResult && linkResult.orderId === order?.id ? linkResult.link : { kind: "loading" });
   const [sendFailed, setSendFailed] = useState(false);
+  /** The copy the system refused: the link shows to be selected by hand. */
+  const [copyFailed, setCopyFailed] = useState(false);
   const { copied, copy: copyLink, open: openLink } = useCopyLink(checkoutLink.kind === "ready" ? checkoutLink.url : null);
   const writeBusy = cancellationBlocked || !!savingPayment || doubtPaymentId !== null || !!fulfilling || rescheduling || savingItems;
   /** The order and the names of its payments in one parallel read; a names failure keeps the names on screen and never fails the read. */
@@ -499,7 +488,8 @@ export default function OrderDetailScreen() {
     if (!order || checkoutLink.kind !== "ready") return;
     const url = checkoutLink.url;
     let taken = false;
-    if (action === "copy") taken = await copyLink();
+    setCopyFailed(false);
+    if (action === "copy") { taken = await copyLink(); setCopyFailed(!taken); }
     else if (action === "open") taken = await openLink();
     else if (action === "send") taken = await sendLink(checkoutLink.sendUrl);
     else {
@@ -566,43 +556,44 @@ export default function OrderDetailScreen() {
   if (loading) return <ScreenState status="loading" title={t('loadingOrder')} />;
   if (!order || error) return <ScreenState status="error" title={t('openOrderError')} description={error} onRetry={() => void reload()} />;
 
-  const atDestination = order.delivery !== null && order.delivery.method !== 'store' && order.delivery.pricing.deliveryPayment === 'at_destination';
-  const extraFee = order.delivery !== null && order.delivery.method !== 'store' ? order.delivery.pricing.extraFee : null;
-  const estimatedItemsTotal = itemsDraft ? (() => { const withoutDelivery = subtract(order.deliveryCharge)(estimatedDraftTotal(order, itemsDraft, variantPricing)); const items = withoutDelivery.success ? subtract(order.extraFeeCharge)(withoutDelivery.data) : withoutDelivery; return items.success ? items.data : order.itemsTotal; })() : order.itemsTotal;
+  const format = (value: { amount: number; currency: string }) => money(value.amount, value.currency, locale);
+  const language = orderLanguage(state.company.country, i18n.language);
+  const estimate = itemsDirty && itemsDraft ? (() => {
+    const total = estimatedDraftTotal(order, itemsDraft, variantPricing);
+    const withoutDelivery = subtract(order.deliveryCharge)(total);
+    const items = withoutDelivery.success ? subtract(order.extraFeeCharge)(withoutDelivery.data) : withoutDelivery;
+    return { items: items.success ? items.data : order.itemsTotal, total };
+  })() : null;
+  const units = (itemsDirty && itemsDraft ? draftLines(itemsDraft) ?? [] : order.items).reduce((sum, item) => sum + item.quantity, 0);
   const original = notice?.id === order.id ? notice.shownTotal : null;
   const difference = original?.currency === order.total.currency ? subtract(original)(order.total) : null;
   const changed = original && (original.currency !== order.total.currency || original.amount !== order.total.amount);
-  const language = orderLanguage(state.company.country, i18n.language);
-  const title = orderStatusLabel(order.status, language);
-  const format = (value: { amount: number; currency: string }) => money(value.amount, value.currency, locale);
-  const reports = order.payments.filter((payment) => payment.status === "reported");
-  const hasPaid = order.paidAmount.amount > 0;
-  // A confirmed payment is an advance when the running total after it (oldest first, in whole cents) still leaves a balance.
-  const advanceIds = new Set<string>();
-  order.payments.flatMap(payment => payment.status === "confirmed" && payment.amount ? [{ id: payment.id, at: payment.data.confirmedAt, cents: Math.round(payment.amount.amount * 100) }] : [])
-    .sort((a, b) => a.at.localeCompare(b.at))
-    .reduce((running, payment) => { const next = running + payment.cents; if (next < Math.round(order.total.amount * 100)) advanceIds.add(payment.id); return next; }, 0);
   const canEditItems = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
   const itemsLockedText = order.cancelled ? null : order.deliveryStatus === "pending" ? null : t(order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered");
   const canEditDelivery = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
-  const checkoutState = order.cancelled ? t("checkoutCancelled") : order.checkoutConfirmedAt ? t("checkoutConfirmed")
-    : order.status === "active" && checkoutLink.kind !== "subdomain_required" ? t("checkoutPending") : null;
-  const openPayments = () => {
-    scroll.current?.scrollTo({ y: paymentPosition.current, animated: false });
-  };
+  const canCancel = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
+  const confirmation = order.cancelled ? null : order.checkoutConfirmedAt ? t("orderDetail.buyerConfirmed")
+    : order.status === "active" && checkoutLink.kind !== "subdomain_required" ? t("orderDetail.buyerPending") : null;
   const review = editor && editor !== "manual" ? editor : null;
   const openEditor = (value: NonNullable<typeof editor>) => { if (cancellationLock.current || writeBusy || order.cancelled) return; setPaymentError(""); setPaymentLine(null); setRejection(null); setEditor(value); if (value !== "manual") void loadCandidates(value.paymentId); };
   const closeEditor = () => { if (!savingPayment) { setEditor(null); setRejection(null); setPaymentError(""); } };
+  const reviewPayment = (payment: Extract<OrderAggregateResponse["payments"][number], { status: "reported" }>) =>
+    openEditor({ paymentId: payment.id, receiptImageId: payment.data.receiptImageId, notice: payment.data.amountMismatch });
   const receiptViewer = receiptUrl ? <ReceiptViewer url={receiptUrl} closeLabel={t("closeReceipt")}
     onClose={() => setReceiptUrl(null)} onError={() => { setReceiptUrl(null); setPaymentError(t("receiptUnavailable")); }} /> : null;
-  // The one main action is the next valid transition; when it is blocked the button stays disabled and says why.
-  const nextOperation = order.deliveryStatus === "pending" ? (order.delivery?.method === "store" ? "deliver" : "ship") : order.deliveryStatus === "shipped" ? "deliver" : null;
-  const nextBlock = nextOperation ? orderFulfillmentBlock(order, nextOperation) : null;
+  // The next valid transition lives in the fixed bar; when it is blocked, Entrega says why.
+  const next = nextStep(order);
   const shortLines = shortStockLines(order);
-  const nextReason = nextBlock && ["PAYMENT_REQUIRED", "STOCK_WAITING"].includes(nextBlock.code) ? nextBlock.code : null;
-  const nextReasonText = !nextReason || !nextOperation ? null
-    : nextReason === "STOCK_WAITING" ? t(`orderFulfillment.STOCK_WAITING_${nextOperation === "ship" ? "SHIP" : "DELIVER"}${shortLines.length ? "" : "_GENERIC"}`, { items: joinLabels(shortLines.map(line => line.label), t("listAnd")) })
-    : t(`orderFulfillment.${fulfillmentKey(nextOperation, nextReason)}`);
+  const nextReasonText = !next?.reason ? null
+    : next.reason === "STOCK_WAITING" ? t(`orderFulfillment.STOCK_WAITING_${next.operation === "ship" ? "SHIP" : "DELIVER"}${shortLines.length ? "" : "_GENERIC"}`, { items: joinLabels(shortLines.map(line => line.label), t("listAnd")) })
+    : t(`orderFulfillment.${fulfillmentKey(next.operation, next.reason)}`);
+  const bar = itemsDraft ? null : detailBarAction(order);
+  const pressBar = () => {
+    if (!bar) return;
+    if (bar.kind === "review") { const payment = order.payments.find(row => row.id === bar.paymentId); if (payment?.status === "reported") reviewPayment(payment); }
+    else if (bar.kind === "collect") openEditor("manual");
+    else void fulfill(bar.operation);
+  };
   const stockLine = isWaitingDue(order.stockDue) ? t("stockWaiting") : order.stockDeducted ? t("stockDeducted") : order.stockDue?.kind === "deducting" ? t("stockDeducting") : t("stockPending");
   const cardStyle = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
   // Cancelled and completed orders, and orders without a chat, show no marks and no review.
@@ -610,6 +601,19 @@ export default function OrderDetailScreen() {
   const marks = reviewShown ? doubtsByItem(reviewShown) : new Map<string, never[]>();
   const counts = reviewShown ? countsText(reviewShown.status, t) : null;
   const reasonContext = { t, money: (amount: number) => money(amount, order.total.currency, locale) };
+  // The label goes first when it can be printed (a batch in progress included); the link otherwise.
+  const canPrint = Platform.OS === "android" && !order.cancelled && order.delivery !== null && order.delivery.method !== "store";
+  const linkReady = !order.cancelled && checkoutLink.kind === "ready";
+  const canSend = checkoutLink.kind === "ready" && checkoutLink.sendUrl !== null && !!order.buyerContact?.phone;
+  const shown = order.cancelled ? (canPrint ? ["print" as const] : []) : linkButtons(canPrint, canSend);
+  const pressLink = (button: LinkButton) => { if (button === "print") { if (print.active) print.show(); else print.open([{ id: order.id, number: order.number }]); } else requestLink(button); };
+  const menu: ActionMenuAction[] = [
+    ...(linkReady && !itemsDraft ? linkMenuActions(shown).map(action => ({ id: action, label: t(action === "copy" ? "copyCheckoutLink" : action === "share" ? "shareCheckoutLink" : "openCheckoutLink"), onSelect: () => requestLink(action) })) : []),
+    { id: "internal", label: t("detailInternal"), onSelect: () => setInternalOpen(true) },
+    ...(canCancel && !writeBusy ? [{ id: "cancel", label: t("orderCancellation.cancel"), destructive: true, onSelect: confirmCancellation }] : []),
+  ];
+  const itemsDone = !itemsDraft && itemsNotice && ["saved", "savedWaiting", "savedTotal", "savedWaitingTotal", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice)
+    ? t(`itemsEdit.${itemsNotice}`, { total: savedTotal }) : null;
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
     <View style={styles.container}>
       <View style={styles.header}>
@@ -617,33 +621,24 @@ export default function OrderDetailScreen() {
           style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed ? theme.backgroundSelected : 'transparent' }]}>
           <SymbolView name={{ ios: "chevron.left", android: "arrow_back" }} size={24} tintColor={theme.text} />
         </Pressable>
-        <ThemedText accessibilityRole="header" style={styles.title}>{t("orderNumber", { number: order.number })}</ThemedText>
+        <ThemedText accessibilityRole="header" style={[styles.title, styles.flex]}>{t("orderNumber", { number: order.number })}</ThemedText>
+        <ActionMenu actions={menu} />
       </View>
       <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-        <View style={styles.heading}>
-          <View style={styles.row}>
-            <ThemedText type="small" themeColor="textSecondary" accessibilityLabel={t('createdOn', { date: date(order.createdAt, locale) })}>
-              {new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(order.createdAt))}
-            </ThemedText>
-            <StatusBadge label={title} tone={order.status === "cancelled" ? "neutral" : "success"} />
-          </View>
-          {order.source === "catalog" ? <ThemedText type="small" themeColor="textSecondary">{t('fromCatalog')}</ThemedText> : null}
-          <OrderBuyerName buyer={order.buyer} buyerContact={order.buyerContact} source={order.source} labelled />
-          {order.buyer?.name && order.buyer.phone ? <ThemedText type="small" themeColor="textSecondary" selectable>{formatPhone(order.buyer.phone)}</ThemedText> : null}
-          <CurrentCustomerLine orderId={order.id} buyer={order.buyer} />
-        </View>
+        <OrderDetailSummary order={order} locale={locale} format={format} confirmation={confirmation}
+          actions={<OrderLinkActions link={order.cancelled ? null : checkoutLink} buttons={shown}
+            printLabel={print.active ? t("dispatchViewBatch") : t("orderDetail.print")}
+            sendLabel={order.buyerContact?.phone ? t('sendLinkLabel', { phone: formatPhone(order.buyerContact.phone) }) : null}
+            disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} review={needsReview ? { counts } : null}
+            copied={copied} copyFailedUrl={copyFailed && checkoutLink.kind === "ready" ? checkoutLink.url : null} sendFailed={sendFailed} meanwhile={meanwhile}
+            onPress={pressLink} onRetry={() => { setLinkResult(null); setLinkRefresh(count => count + 1); }}
+            onAppearance={() => router.push("/settings/appearance?focus=catalog")} />} />
         {order.cancelled ? <ThemedText accessibilityRole="alert">{t("orderCancellation.cancelled")}</ThemedText> : null}
         {cancellationBusy ? <ThemedText accessibilityRole="alert">{t(cancellation.kind === "verifying" ? "orderCancellation.verifying" : "orderCancellation.submitting")}</ThemedText> : null}
         {cancellation.kind === "failed" ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(`orderCancellation.${cancellation.error.code}`, { defaultValue: t("orderCancellation.failed") })}</ThemedText> : null}
         {cancellation.kind === "uncertain" ? <ThemedText accessibilityRole="alert">{t("orderCancellation.uncertain")}</ThemedText> : null}
         {detailRefreshFailed ? <ThemedText accessibilityRole="alert">{t("orderCancellation.refreshFailed")}</ThemedText> : null}
         {cancellation.kind === "uncertain" || detailRefreshFailed ? <Button disabled={cancellationBusy} loading={cancellation.kind === "verifying"} onPress={() => void runCancellation(true)}>{t("orderCancellation.check")}</Button> : null}
-        {reports.length > 0 ? <Pressable accessibilityRole="button" accessibilityLabel={t('detailReports', { count: reports.length })} onPress={openPayments}
-          style={({ pressed }) => [styles.receiptNotice, { backgroundColor: pressed ? theme.backgroundSelected : theme.warningSurface, borderColor: theme.border }]}>
-          <SymbolView name={{ ios: "doc.text", android: "description" }} size={24} tintColor={theme.warning} />
-          <ThemedText style={[styles.flex, { color: theme.warning }]}>{t('detailReports', { count: reports.length })}</ThemedText>
-          <SymbolView name={{ ios: "chevron.right", android: "chevron_right" }} size={20} tintColor={theme.warning} />
-        </Pressable> : null}
         {!order.cancelled && order.stockDue ? <View style={[styles.stockNotice, { backgroundColor: theme.warningSurface, borderColor: theme.border }]}>
           <SymbolView name={{ ios: "shippingbox", android: "inventory_2" }} size={24} tintColor={theme.warning} />
           <View style={styles.flex}>
@@ -666,196 +661,37 @@ export default function OrderDetailScreen() {
           {counts ? <ThemedText>{counts}</ThemedText> : null}
           <Button variant="secondary" disabled={!!itemsDraft} accessibilityHint={itemsDraft ? t("itemsEdit.saveFirst") : undefined} onPress={() => { if (!itemsDraft) setReviewFlow({ origin: "detail", action: null }); }}>{t("orderReview.open")}</Button>
         </View> : null}
-        <View style={[styles.card, cardStyle]}>
-          <View style={styles.productsHeader}>
-            <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{t('detailProducts', { count: order.items.reduce((sum, item) => sum + item.quantity, 0) })}</ThemedText>
-            {canEditItems && !itemsDraft ? <Button variant="ghost" disabled={writeBusy} onPress={() => startItemsEdit(order)}>{t("itemsEdit.edit")}</Button> : null}
-          </View>
-          {itemsLockedText ? <ThemedText type="small" themeColor="textSecondary">{itemsLockedText}</ThemedText> : null}
-          {!itemsDraft && itemsNotice && ["saved", "savedWaiting", "savedTotal", "savedWaitingTotal", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice)
-            ? <ThemedText accessibilityLiveRegion="polite">{t(`itemsEdit.${itemsNotice}`, { total: savedTotal })}</ThemedText> : null}
-          {itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} format={(amount, currency) => money(amount, currency, locale)} /> : order.items.map((item, index) => {
-            const note = mentionedPriceNote(item);
-            const noteText = note ? t('mentionedPrice', { count: note.units, amount: money(note.amount, item.unitPrice.currency, locale) }) : null;
-            const variant = Object.entries(item.variantAttributes).map(([key, value]) => `${key}: ${value}`).join(" · ");
-            const doubt = marks.get(item.id)?.[0]?.change.decision;
-            const doubtReason = doubt?.kind === "doubtful" ? lowerFirst(reasonText(doubt.reason, reasonContext)) : null;
-            const plainLabel = [[item.productName, variant, item.sku ? `SKU ${item.sku}` : null, t('orderItemDetailLabel', { quantity: item.quantity, unit: format(item.unitPrice), subtotal: format(item.subtotal) })].filter(Boolean).join(", "), noteText].filter(Boolean).join(". ");
-            const label = doubtReason ? t("orderReview.doubtOf", { item: plainLabel, reason: doubtReason }) : plainLabel;
-            return <View key={item.id} accessible accessibilityLabel={label} style={[styles.product, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }]}>
-            <View style={styles.productIdentity}>
-              <ThemedText style={styles.semibold}>{item.productName}</ThemedText>
-              {Object.entries(item.variantAttributes).length > 0 ? <ThemedText type="small" themeColor="textSecondary">{variant}</ThemedText> : null}
-              {item.sku ? <ThemedText type="small" themeColor="textSecondary">SKU {item.sku}</ThemedText> : null}
-              <ThemedText type="small" themeColor="textSecondary">{item.quantity} × {format(item.unitPrice)}</ThemedText>
-              {noteText ? <ThemedText type="small" themeColor="textSecondary">{noteText}</ThemedText> : null}
-              {doubtReason ? <><DoubtBadge /><ThemedText type="small" themeColor="textSecondary">{doubtReason}</ThemedText></> : null}
-            </View>
-            <ThemedText style={styles.amount}>{format(item.subtotal)}</ThemedText>
-          </View>;
-          })}
-          <View style={[styles.paymentSummary, { borderColor: theme.border }]}>
-            <MoneyRow label={t('detailSubtotal')} value={format(itemsDirty ? estimatedItemsTotal : order.itemsTotal)} />
-            {order.deliveryCost === null && atDestination ? <MoneyRow label={t('detailShipping')} value={t('deliveryUnpriced')} /> : atDestination ? <View style={styles.moneyRow}>
-              <View style={styles.moneyLabel}>
-                <ThemedText themeColor="textSecondary">{t('detailShipping')}</ThemedText>
-                <View style={styles.destinationMark}>
-                  <SymbolView name={{ ios: 'banknote', android: 'payments' }} size={14} tintColor={theme.textSecondary} />
-                  <ThemedText type="small" themeColor="textSecondary">{t('detailPaidAtDestination')}</ThemedText>
-                </View>
-              </View>
-              <ThemedText style={styles.moneyValue}>{format(order.deliveryCost!)}</ThemedText>
-            </View> : <MoneyRow label={t('detailShippingCharge')} value={format(order.deliveryCharge)} />}
-            {extraFee ? extraFee.payment === 'at_destination' ? <View style={styles.moneyRow}>
-              <View style={styles.moneyLabel}>
-                <ThemedText themeColor="textSecondary">{extraFee.name}</ThemedText>
-                <View style={styles.destinationMark}>
-                  <SymbolView name={{ ios: 'banknote', android: 'payments' }} size={14} tintColor={theme.textSecondary} />
-                  <ThemedText type="small" themeColor="textSecondary">{t('detailPaidAtDestination')}</ThemedText>
-                </View>
-              </View>
-              <ThemedText style={styles.moneyValue}>{format(extraFee.amount)}</ThemedText>
-            </View> : <MoneyRow label={extraFee.name} value={format(order.extraFeeCharge)} /> : null}
-            {itemsDraft && itemsDirty ? <ThemedText type="small" themeColor="textSecondary">{t("itemsEdit.estimateNote")}</ThemedText> : null}
-          </View>
-        </View>
-        {orderReview ? <MessageChangesBlock rows={orderReview.messageRows} moreRows={orderReview.moreRows} locale={locale} busy={undoing} disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null}
-          onUndo={askUndo} onMore={() => void showAllRows()} loadingMore={loadingRows} /> : null}
+        <OrderDetailProductsCard order={order} format={format} reasonContext={reasonContext} doubts={marks}
+          onEdit={canEditItems && !itemsDraft ? () => startItemsEdit(order) : undefined} editDisabled={writeBusy} lockedText={itemsLockedText} notice={itemsDone}
+          editor={itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} format={(amount, currency) => money(amount, currency, locale)} /> : null}
+          foot={orderReview ? <MessageChangesFoot rows={orderReview.messageRows} moreRows={orderReview.moreRows} locale={locale} namesProduct={order.items.length > 1}
+            busy={undoing} disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} onUndo={askUndo} onMore={() => void showAllRows()} loadingMore={loadingRows} /> : null} />
         {undoNotice ? <ThemedText accessibilityRole={undoNotice.tone === "alert" ? "alert" : undefined} accessibilityLiveRegion="polite" style={undoNotice.tone === "alert" ? { color: theme.error } : undefined}>{undoNotice.text}</ThemedText> : null}
-        <View onLayout={(event) => { paymentPosition.current = event.nativeEvent.layout.y; }} style={[styles.card, styles.section, cardStyle]}>
-          <View style={styles.row}>
-            <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{t('payments')}</ThemedText>
-            <PaymentBadge progress={paymentProgress(order)} format={amount => format({ amount, currency: order.total.currency })} />
-          </View>
-          <PaymentSummary total={format(order.total)} paid={format(order.paidAmount)} balance={format(order.balanceDue)} showPaid={hasPaid} />
-          {paymentLine ? <ThemedText accessibilityLiveRegion="polite" style={paymentLine !== "waiting" ? { color: theme.success } : undefined}>{t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded")}</ThemedText> : null}
-          {reports.length > 0 && !order.cancelled ? <ThemedText type="small" style={{ color: theme.warning }}>{t('paymentToReview')}</ThemedText> : null}
-          {order.overpaidAmount.amount > 0 ? <ThemedText type="small" style={{ color: theme.warning }}>{t('overpaid', { amount: format(order.overpaidAmount) })}</ThemedText> : null}
-          {order.payments.map((payment) => {
-            const receiptImageId = payment.status === "reported" ? payment.data.receiptImageId
-              : payment.status === "rejected" ? payment.data.report.receiptImageId
-              : payment.data.evidence.kind === "buyer_report" ? payment.data.evidence.report.receiptImageId : null;
-            const tag = payment.status === "reported" ? t('paymentTagReported') : payment.status === "voided" ? t('paymentTagVoided')
-              : payment.status === "rejected" ? t('paymentTagRejected') : advanceIds.has(payment.id) ? t('advancePayment') : t('detailPaymentConfirmed');
-            const method = payment.method === null ? undefined : names?.get(payment.id)?.name ?? paymentMethodLabel(t, payment);
-            const when = date(payment.status === "reported" ? payment.data.reportedAt : payment.status === "rejected" ? payment.data.rejectedAt : payment.data.confirmedAt, locale);
-            const amount = payment.amount ? format(payment.amount) : "—";
-            // A payment read from a wallet notification shows its code; one confirmed by Yoyos says so, with the time of the payment.
-            const wallet = payment.status === "confirmed" ? payment.data.walletPayment : undefined;
-            const automatic = payment.status === "confirmed" && payment.data.confirmedBy.kind === "system";
-            const code = wallet?.code ?? null;
-            const lead = automatic ? (code ? t('walletAutoConfirmedWithCode', { code }) : t('walletAutoConfirmed')) : code ? t('walletCode', { code }) : null;
-            const leadSpoken = automatic ? (code ? t('walletAutoConfirmedWithCodeSpoken', { code }) : t('walletAutoConfirmed')) : code ? t('walletCodeSpoken', { code }) : null;
-            const time = automatic && wallet ? walletPaymentTime(t, wallet.occurredAt, locale) : when;
-            return <View key={payment.id}>
-              <PaymentRow method={method} amount={amount} tag={tag} meta={[lead, time].filter(Boolean).join("\n")}
-                accessibilityLabel={[method, amount, tag, leadSpoken, time, receiptImageId ? t('viewReceipt') : null].filter(Boolean).join(", ")}
-                onPress={receiptImageId ? () => void viewReceipt(receiptImageId) : undefined} />
-              {payment.status === "rejected" && payment.data.reason ? <ThemedText type="small">{payment.data.reason}</ThemedText> : null}
-              {payment.status === "reported" && !order.cancelled ? <Button variant="secondary" disabled={writeBusy} onPress={() => openEditor({ paymentId: payment.id, receiptImageId: payment.data.receiptImageId, notice: payment.data.amountMismatch })}>{t('detailReviewPayment')}</Button> : null}
-              {payment.status === "confirmed" && !order.cancelled ? <Button variant="ghost" disabled={writeBusy} onPress={() => askVoid(payment.id, payment.amount ? format(payment.amount) : "")}>{t('voidPayment')}</Button> : null}
-            </View>;
-          })}
-          {paymentError && !editor ? <ThemedText style={{ color: theme.error }} accessibilityRole="alert">{paymentError}</ThemedText> : null}
-          {!order.cancelled && order.balanceDue.amount > 0 ? <Button disabled={writeBusy} onPress={() => openEditor("manual")}>{hasPaid ? t('collectBalance', { amount: format(order.balanceDue) }) : t('detailRegisterPayment')}</Button> : null}
-        </View>
-        {order.delivery || !order.cancelled ? <View style={[styles.card, styles.section, cardStyle]}>
-          <View style={styles.productsHeader}>
-            <ThemedText type="subtitle" accessibilityRole="header">{t('delivery')}</ThemedText>
-            {/* The pill pins itself to the top of its parent; a wrapper lets the header center it. */}
-            <View style={styles.flex}>{!order.cancelled ? <DeliveryBadge status={order.deliveryStatus} language={language} /> : null}</View>
-            {canEditDelivery ? <Button disabled={writeBusy} variant="ghost" onPress={() => { setPaymentLine(null); router.push({ pathname: "/orders/delivery", params: { id: order.id } }); }}>{t(order.delivery ? 'editOrderDeliveryData' : 'assignOrderDeliveryData')}</Button> : null}
-          </View>
-          {!order.cancelled ? <>
-            {canEditDelivery ? <OrderDayField row label={t('rowDispatch')} value={order.scheduledDispatchDate ?? ""} onChange={day => void reschedule(day)} />
-              : <DeliveryRow symbol={deliveryRowSymbols.dispatch} label={t('rowDispatch')} value={order.scheduledDispatchDate ?? t('noScheduledDispatch')} muted={!order.scheduledDispatchDate} />}
-          </> : null}
-          {order.delivery ? <DeliveryRow symbol={deliveryRowSymbols.shipping} label={t('rowShipping')} expanded={deliveryOpen} onPress={() => setDeliveryOpen(!deliveryOpen)}
-            value={shippingSummary(order.delivery.method === "store" ? { method: "store" } : order.delivery.method === "agency"
-              ? { method: "agency", district: order.delivery.agency.location.district, province: order.delivery.agency.location.province }
-              : { method: "home", district: order.delivery.destination.district })} />
-            : canEditDelivery ? <ThemedText themeColor="textSecondary">{t('orderDeliveryUndefined')}</ThemedText> : null}
-          {!order.cancelled && Platform.OS === "android" && order.delivery && order.delivery.method !== "store"
-            ? <LabelRow id={order.id} number={order.number} /> : null}
-          {canEditDelivery && order.paymentStatus === "pending" ? <ThemedText type="small" themeColor="textSecondary">{t('manualDeliveryWithoutPayment')}</ThemedText> : null}
-          {order.delivery ? <>
-            {deliveryOpen ? <View style={styles.section}>
-              <ThemedText type="small" themeColor="textSecondary">{t('detailRecipient')}</ThemedText>
-              <ThemedText selectable>{order.delivery.recipient.name} · {order.delivery.recipient.phone}</ThemedText>
-              {order.delivery.recipient.identity.kind === "document" ? <ThemedText selectable>
-                {documentTypeLabel(order.delivery.recipient.identity.documentType, language)}: {order.delivery.recipient.identity.document}
-              </ThemedText> : null}
-              {order.delivery.method === "store" ? <>
-                <ThemedText>{order.delivery.pickupPoint.name}</ThemedText><ThemedText selectable>{order.delivery.pickupPoint.address}</ThemedText>
-                {order.delivery.pickupPoint.instructions ? <ThemedText themeColor="textSecondary">{order.delivery.pickupPoint.instructions}</ThemedText> : null}
-              </> : null}
-              {order.delivery.method === "home" ? <>
-                <ThemedText selectable>{order.delivery.destination.address}</ThemedText><ThemedText>{order.delivery.destination.district}</ThemedText>
-                {order.delivery.destination.instructions ? <ThemedText themeColor="textSecondary">{order.delivery.destination.instructions}</ThemedText> : null}
-              </> : null}
-              {order.delivery.method === "agency" ? <>
-                <ThemedText type="small" themeColor="textSecondary">{t('detailCourier')}</ThemedText><ThemedText selectable>{order.delivery.courier.name}</ThemedText>
-                <ThemedText type="small" themeColor="textSecondary">{t('detailAgency')}</ThemedText>
-                <ThemedText selectable>{order.delivery.agency.name}</ThemedText><ThemedText selectable>{order.delivery.agency.address}</ThemedText>
-                <ThemedText>{order.delivery.agency.location.district}, {order.delivery.agency.location.province}</ThemedText>
-              </> : null}
-              <ThemedText type="small">{order.deliveryCost === null ? t('orderDeliveryUnpriced') : atDestination ? t('orderDeliveryAtDestination', { amount: format(order.deliveryCost) }) : t('orderDeliveryCharge', { amount: format(order.deliveryCharge) })}</ThemedText>
-              {!canEditDelivery ? <ThemedText type="small" themeColor="textSecondary">{t('orderDeliveryLocked')}</ThemedText> : null}
-            </View> : null}
-          </> : null}
-          {!order.cancelled ? <View style={styles.section}>
-            {order.shippedAt ? <ThemedText type="small" themeColor="textSecondary">{t('shippedOn', { date: date(order.shippedAt, locale) })}</ThemedText> : null}
-            {nextOperation && (!nextBlock || nextReason) ? <Button disabled={writeBusy || !!nextBlock} loading={fulfilling === nextOperation} onPress={() => void fulfill(nextOperation)}>{t(`orderFulfillment.${nextOperation}`)}</Button> : null}
-            {nextReasonText ? <ThemedText type="small" themeColor="textSecondary" style={styles.center}>{nextReasonText}</ThemedText> : null}
+        <OrderDetailPaymentCard order={order} locale={locale} format={format} names={names} units={units} estimate={estimate}
+          line={paymentLine ? { text: t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded"), success: paymentLine !== "waiting" } : null}
+          error={paymentError && !editor ? paymentError : ""} busy={writeBusy} barPaymentId={bar?.kind === "review" ? bar.paymentId : null}
+          onReceipt={imageId => void viewReceipt(imageId)} onReview={reviewPayment} onVoid={askVoid}
+          onCollect={bar?.kind === "fulfill" && !order.cancelled && order.balanceDue.amount > 0 ? () => openEditor("manual") : undefined} />
+        {order.delivery || !order.cancelled ? <OrderDetailDeliveryCard order={order} locale={locale} language={language} format={format}
+          onEdit={canEditDelivery ? () => { setPaymentLine(null); router.push({ pathname: "/orders/delivery", params: { id: order.id } }); } : undefined} editDisabled={writeBusy}
+          onReschedule={canEditDelivery ? day => void reschedule(day) : undefined} blockedReason={nextReasonText}
+          status={<>
             {fulfillmentError ? <ThemedText style={{ color: theme.error }} accessibilityRole="alert">{fulfillmentError}</ThemedText> : null}
             {fulfillmentMessage ? <ThemedText accessibilityRole="alert">{fulfillmentMessage}</ThemedText> : null}
-          </View> : null}
+          </>} /> : null}
+        {order.buyer || order.buyerContact ? <OrderDetailCustomerCard order={order} /> : null}
+        {internalOpen ? <View onLayout={event => { const y = event.nativeEvent.layout.y; requestAnimationFrame(() => scroll.current?.scrollTo({ y, animated: true })); }}
+          style={[styles.card, styles.section, cardStyle]}>
+          <ThemedText type="subtitle" accessibilityRole="header">{t('detailInternal')}</ThemedText>
+          <ThemedText type="small">{stockLine}</ThemedText>
+          {order.sellerId ? <ThemedText type="small" themeColor="textSecondary" selectable>{t('detailSeller', { id: order.sellerId })}</ThemedText> : null}
+          {order.completedAt ? <ThemedText type="small" themeColor="textSecondary">{t('completedOn', { date: date(order.completedAt, locale) })}</ThemedText> : null}
+          {order.delivery ? <>
+            <ThemedText type="small">{t('orderDeliveryCost', { amount: order.deliveryCost === null ? t('deliveryUnpriced') : format(order.deliveryCost) })}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">{order.delivery.recordedBy.kind === "seller" ? t('orderDeliverySeller', { id: order.delivery.recordedBy.userId }) : t('orderDeliveryBuyer')}</ThemedText>
+          </> : null}
+          <Button variant="ghost" onPress={() => setInternalOpen(false)}>{t("orderDetail.internalHide")}</Button>
         </View> : null}
-        <View style={[styles.card, styles.section, cardStyle]}>
-          <View><ThemedText style={styles.semibold} accessibilityRole="header">{t('checkoutTitle')}</ThemedText>
-            {checkoutState ? <ThemedText type="small" themeColor="textSecondary">{checkoutState}</ThemedText> : null}</View>
-          {!order.cancelled && checkoutLink.kind === "loading" ? <View style={styles.linkLoading} accessibilityRole="progressbar" accessibilityLabel={t('checkoutLoading')}>
-            <ActivityIndicator color={theme.text} /><ThemedText type="small" themeColor="textSecondary">{t('checkoutLoading')}</ThemedText>
-          </View> : null}
-          {!order.cancelled && checkoutLink.kind === "ready" ? <>
-            {needsReview ? <>
-              <ThemedText>{t("orderReview.beforeLink")}</ThemedText>
-              {counts ? <ThemedText type="small" themeColor="textSecondary">{counts}</ThemedText> : null}
-            </> : <ThemedText type="small" selectable>{checkoutLink.url}</ThemedText>}
-            {checkoutLink.sendUrl !== null && order.buyerContact?.phone ? <Button variant="secondary" disabled={!!itemsDraft} accessibilityLabel={t('sendLinkLabel', { phone: formatPhone(order.buyerContact.phone) })}
-              onPress={() => requestLink("send")}>{t('sendLink')}</Button> : null}
-            {sendFailed ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t('sendLinkFailed')}</ThemedText> : null}
-            <Button variant="secondary" disabled={!!itemsDraft} onPress={() => requestLink("copy")}>{t('copyCheckoutLink')}</Button>
-            <Button variant="secondary" disabled={!!itemsDraft} onPress={() => requestLink("share")}>{t('shareCheckoutLink')}</Button>
-            <Button variant="secondary" disabled={!!itemsDraft} onPress={() => requestLink("open")}>{t('openCheckoutLink')}</Button>
-            {meanwhile ? <ThemedText accessibilityLiveRegion="polite">{meanwhile}</ThemedText> : null}
-            {itemsDraft ? <ThemedText type="small" themeColor="textSecondary">{t("itemsEdit.saveFirst")}</ThemedText> : null}
-            {copied ? <ThemedText accessibilityLiveRegion="polite">{t('checkoutCopied')}</ThemedText> : null}
-            <ThemedText type="small" themeColor="textSecondary">{t('checkoutHelp')}</ThemedText>
-          </> : null}
-          {!order.cancelled && checkoutLink.kind === "subdomain_required" ? <>
-            <ThemedText>{t('checkoutSubdomainRequired')}</ThemedText>
-            <Button variant="secondary" onPress={() => router.push("/settings/appearance?focus=catalog")}>{t('catalogGoToAppearance')}</Button>
-          </> : null}
-          {!order.cancelled && checkoutLink.kind === "error" ? <>
-            <ThemedText accessibilityRole="alert">{t('checkoutLinkError')}</ThemedText>
-            <Button variant="secondary" onPress={() => { setLinkResult(null); setLinkRefresh(count => count + 1); }}>{t('retry')}</Button>
-          </> : null}
-        </View>
-        <View style={[styles.card, styles.section, cardStyle]}>
-          <Disclosure label={t('detailInternal')} open={internalOpen} onPress={() => setInternalOpen(!internalOpen)} />
-          {internalOpen ? <>
-            <ThemedText type="small">{stockLine}</ThemedText>
-            {order.sellerId ? <ThemedText type="small" themeColor="textSecondary" selectable>{t('detailSeller', { id: order.sellerId })}</ThemedText> : null}
-            {order.completedAt ? <ThemedText type="small" themeColor="textSecondary">{t('completedOn', { date: date(order.completedAt, locale) })}</ThemedText> : null}
-            {order.delivery ? <>
-              <ThemedText type="small">{t('orderDeliveryCost', { amount: order.deliveryCost === null ? t('deliveryUnpriced') : format(order.deliveryCost) })}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">{order.delivery.recordedBy.kind === "seller" ? t('orderDeliverySeller', { id: order.delivery.recordedBy.userId }) : t('orderDeliveryBuyer')}</ThemedText>
-            </> : null}
-          </> : null}
-        </View>
-        {order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled ?
-          <Button variant="ghost" disabled={writeBusy} loading={cancellation.kind === "submitting"} onPress={confirmCancellation}>{t("orderCancellation.cancel")}</Button> : null}
       </ScrollView>
       {itemsDraft ? <View style={[styles.editBar, cardStyle]}>
         {itemsNotice && !["saved", "savedWaiting", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice) ? <View style={styles.section}>
@@ -868,7 +704,7 @@ export default function OrderDetailScreen() {
           <View style={styles.flex}><Button variant="secondary" disabled={savingItems} onPress={() => itemsDirty ? confirmDiscardItems(() => endItemsEdit(null)) : endItemsEdit(null)}>{t("itemsEdit.discard")}</Button></View>
           <View style={styles.flex}><Button loading={savingItems} disabled={!itemsDirty || draftLines(itemsDraft) === null} onPress={() => void saveItems()}>{t("itemsEdit.save")}</Button></View>
         </View>
-      </View> : null}
+      </View> : bar ? <OrderDetailBottomBar action={bar} format={format} busy={writeBusy} loading={bar.kind === "fulfill" && fulfilling === bar.operation} onPress={pressBar} /> : null}
     </View>
     {review ? <ReceiptReviewModal key={review.paymentId} title={t('detailReviewPayment')} closeLabel={t('detailClose')} busy={writeBusy} error={paymentError}
       summary={t('balanceDue', { amount: format(order.balanceDue) })} rejectLabel={t('rejectPayment')} unavailableLabel={t('receiptUnavailable')}
@@ -900,175 +736,16 @@ export default function OrderDetailScreen() {
   </SafeAreaView></ThemedView>;
 }
 
-function ReceiptViewer({ url, closeLabel, onClose, onError }: { url: string; closeLabel: string; onClose: () => void; onError: () => void }) {
-  const window = useWindowDimensions();
-  const [ratio, setRatio] = useState<number | null>(null);
-  const maxWidth = window.width - 32, maxHeight = window.height * 0.8;
-  const width = ratio === null ? maxWidth : Math.min(maxWidth, maxHeight * ratio);
-  const height = ratio === null ? maxHeight : width / ratio;
-  return <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-    <View style={styles.receiptBackdrop}>
-      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={[styles.receiptFrame, { width, height }]}>
-        <Image source={{ uri: url }} contentFit="contain" transition={150} style={styles.page}
-          onLoad={event => { if (event.source.width > 0 && event.source.height > 0) setRatio(event.source.width / event.source.height); }}
-          onError={onError} />
-      </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={closeLabel} hitSlop={8} onPress={onClose}
-        style={({ pressed }) => [styles.receiptClose, { top: Math.max(48, window.height * 0.04), opacity: pressed ? 0.7 : 1 }]}>
-        <SymbolView name={{ ios: "xmark", android: "close" }} size={24} tintColor="#FFFFFF" />
-      </Pressable>
-    </View>
-  </Modal>;
-}
-
-function LabelRow({ id, number }: { id: string; number: number }) {
-  const { t } = useTranslation();
-  const { open, active, show } = useDispatchPrint();
-  // Like the order list: while a batch is in progress, open it instead of replacing it.
-  return <DeliveryRow symbol={deliveryRowSymbols.label} label={t('rowLabel')} value={active ? t('dispatchViewBatch') : t('rowLabelPrint')} onPress={() => active ? show() : open([{ id, number }])} />;
-}
-
-function StatusBadge({ label, tone }: { label: string; tone: "neutral" | "success" | "warning" }) {
-  const theme = useTheme();
-  return <View style={[styles.badge, { backgroundColor: tone === "success" ? theme.successSurface : tone === "warning" ? theme.warningSurface : theme.secondary }]}>
-    <ThemedText type="small" style={{ color: tone === "success" ? theme.success : tone === "warning" ? theme.warning : theme.textSecondary }}>{label}</ThemedText>
-  </View>;
-}
-
-function MoneyRow({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
-  return <View style={styles.moneyRow}>
-    <ThemedText style={[styles.moneyLabel, strong && styles.semibold]} themeColor={strong ? 'text' : 'textSecondary'}>{label}</ThemedText>
-    <ThemedText style={[styles.moneyValue, strong && styles.semibold]}>{value}</ThemedText>
-  </View>;
-}
-
-function Disclosure({ label, description, open, onPress }: { label: string; description?: string; open: boolean; onPress: () => void }) {
-  const theme = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }} onPress={onPress}
-    style={({ pressed }) => [styles.disclosure, { backgroundColor: pressed ? theme.backgroundSelected : 'transparent' }]}>
-    <View style={styles.flex}><ThemedText style={styles.semibold}>{label}</ThemedText>
-      {description ? <ThemedText type="small" themeColor="textSecondary">{description}</ThemedText> : null}</View>
-    <SymbolView name={open ? { ios: "chevron.down", android: "expand_more" } : { ios: "chevron.right", android: "chevron_right" }} size={20} tintColor={theme.textSecondary} />
-  </Pressable>;
-}
-
 const styles = StyleSheet.create({
-  reviewBackdrop: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.6)" },
-  reviewCard: { alignSelf: "stretch", maxWidth: 600, marginHorizontal: 20, padding: 16, gap: 12, borderRadius: 20, overflow: "hidden" },
-  reviewBody: { gap: 12 },
-  reviewHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
-  reviewImage: { alignSelf: "stretch", borderRadius: 12, overflow: "hidden", alignItems: "center", justifyContent: "center" },
-  receiptBackdrop: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(0,0,0,0.85)" },
-  receiptFrame: { borderRadius: 12, overflow: "hidden" },
-  receiptClose: { position: "absolute", right: 16, width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.18)" },
-  productsHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
   editBar: { gap: 8, padding: 16, borderTopWidth: StyleSheet.hairlineWidth },
   editActions: { flexDirection: "row", gap: 8 },
   page: { flex: 1 }, container: { flex: 1, width: "100%", maxWidth: 640, alignSelf: "center" }, flex: { flex: 1 },
   content: { gap: 12, padding: 16, paddingTop: 4, paddingBottom: 32, maxWidth: 640, width: "100%", alignSelf: "center" },
   header: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 8, paddingVertical: 4 },
   iconButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 6 },
-  title: { flex: 1, fontSize: 20, lineHeight: 28, fontWeight: "600" },
-  heading: { gap: 8, paddingBottom: 4 }, row: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6 },
+  title: { fontSize: 20, lineHeight: 28, fontWeight: "600" },
   card: { padding: 16, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
-  paymentSummary: { gap: 8, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  center: { textAlign: "center" },
-  linkLoading: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 12 },
   stockNotice: { flexDirection: "row", alignItems: "flex-start", gap: 12, padding: 12, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
-  receiptNotice: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12, padding: 12, borderRadius: 8, borderWidth: StyleSheet.hairlineWidth },
   section: { gap: 10 },
-  product: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8, paddingVertical: 12 },
-  productIdentity: { flexGrow: 1, flexShrink: 1, flexBasis: 170, gap: 2 },
-  semibold: { fontWeight: "600" }, amount: { fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right" },
-  moneyRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 8 },
-  destinationMark: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 2 },
-  moneyLabel: { flexGrow: 1, flexShrink: 1, flexBasis: 150 }, moneyValue: { textAlign: "right", fontVariant: ["tabular-nums"] },
-  disclosure: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48, paddingVertical: 4, borderRadius: 6 },
-  modalHeader: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16 },
-  item: { gap: 4, paddingVertical: 12 },
+  semibold: { fontWeight: "600" },
 });
-
-function PaymentEditor({ order, busy, format, received, noticeProvider, choices, onConfirm }: { order: OrderAggregateResponse; busy: boolean; received: Money | null; noticeProvider: WalletProvider | null;
-  choices: PaymentMethodChoices; format: (value: { amount: number; currency: string }) => string;
-  onConfirm: (amount: string, method: PaymentSelection, deductStockIfPartial: boolean) => void }) {
-  const { t } = useTranslation();
-  const balance = order.balanceDue.amount;
-  const prefill = received ? approvalPrefill(order.balanceDue, received).amount : balance;
-  const [typed, setTyped] = useState<Pick<PaymentFieldsValue, "amount" | "deductStockIfPartial" | "selection">>({ amount: balance > 0 ? prefill.toFixed(2) : "", deductStockIfPartial: false, selection: null });
-  // The preset follows the list: it may arrive after the form opens; once the seller chooses, her choice stays.
-  const selection = selectionInList(choices.state, typed.selection) ?? presetSelection(choices.state, { kind: "approve", noticeProvider });
-  const value: PaymentFieldsValue = { ...typed, selection };
-  const amountNumber = Number(normalizeDecimalInput(value.amount));
-  const showStock = offersPartialStockDeduction(order, value.amount.trim() && Number.isFinite(amountNumber) ? { amount: amountNumber, currency: order.total.currency } : null);
-  const paid = balance <= 0;
-  const problem = paid ? null : paymentAmountProblem(value.amount, balance, order.total.currency);
-  const amountError = paymentAmountMessage(t, problem, format(order.balanceDue));
-  const needsChoice = paymentChoiceReady(choices.state) && selection === null;
-  return <View style={styles.section}>
-    {paid ? <ThemedText accessibilityRole="alert">{t('paymentZeroBalance')}</ThemedText>
-      : <PaymentFields value={value} onChange={setTyped} currency={order.total.currency} busy={busy} choices={choices} showStockOption={showStock} amountError={amountError}
-        selectionError={needsChoice ? t('choosePaymentMethod') : ""} />}
-    <Button disabled={busy || paid || problem !== null || selection === null} loading={busy} accessibilityHint={amountError || undefined}
-      onPress={() => { if (selection) onConfirm(value.amount, selection, showStock && value.deductStockIfPartial); }}>{t('confirmPayment')}</Button>
-  </View>;
-}
-
-/** Buyer-reported payment review: the receipt, the editable amount and method, and both decisions in one centered dialog. */
-function ReceiptReviewModal({ title, closeLabel, summary, rejectLabel, unavailableLabel, busy, error, rejection, notice, candidates, editor, loadUrl, onClose, onReject }: {
-  title: string; closeLabel: string; summary: string; rejectLabel: string; unavailableLabel: string; busy: boolean; error: string;
-  rejection: React.ReactNode; notice: React.ReactNode; candidates: React.ReactNode; editor: React.ReactNode; loadUrl: () => Promise<string | null>; onClose: () => void; onReject: () => void }) {
-  const theme = useTheme();
-  const window = useWindowDimensions();
-  const [image, setImage] = useState<{ url: string | null } | null>(null);
-  const [ratio, setRatio] = useState<number | null>(null);
-  const load = useRef(loadUrl);
-  useEffect(() => { let active = true; void load.current().then(url => { if (active) setImage({ url }); }); return () => { active = false; }; }, []);
-  const width = Math.min(window.width, 640) - 72, maxHeight = window.height * 0.36;
-  const height = ratio === null ? Math.min(width * 1.6, maxHeight) : Math.min(width / ratio, maxHeight);
-  return <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
-    <KeyboardAvoidingView style={[styles.reviewBackdrop, rejection ? { justifyContent: "flex-start", paddingTop: window.height * 0.1 } : null]} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={[styles.reviewCard, { backgroundColor: theme.backgroundElement, maxHeight: window.height * 0.88 }]}>
-        <View style={styles.reviewHeader}>
-          <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{title}</ThemedText>
-          <Pressable accessibilityRole="button" accessibilityLabel={closeLabel} disabled={busy} hitSlop={8} onPress={onClose}
-            style={({ pressed }) => [styles.iconButton, { opacity: pressed ? 0.6 : 1 }]}>
-            <SymbolView name={{ ios: "xmark", android: "close" }} size={24} tintColor={theme.text} />
-          </Pressable>
-        </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.reviewBody}>
-        {rejection ? <>{notice}{rejection}</> : <>
-          <View style={[styles.reviewImage, { height, backgroundColor: theme.backgroundSelected }]}>
-            {image?.url ? <Image source={{ uri: image.url }} contentFit="contain" transition={150} style={StyleSheet.absoluteFill}
-              onLoad={event => { if (event.source.width > 0 && event.source.height > 0) setRatio(event.source.width / event.source.height); }}
-              onError={() => setImage({ url: null })} /> : null}
-            {image === null || (image.url && ratio === null) ? <ActivityIndicator color={theme.textSecondary} /> : null}
-            {image && !image.url ? <ThemedText type="small" themeColor="textSecondary">{unavailableLabel}</ThemedText> : null}
-          </View>
-          <ThemedText style={styles.semibold}>{summary}</ThemedText>
-          {notice}
-          {candidates}
-          {editor}
-          <Button variant="secondary" disabled={busy} onPress={onReject}>{rejectLabel}</Button>
-        </>}
-        {error ? <ThemedText style={{ color: theme.error }} accessibilityRole="alert">{error}</ThemedText> : null}
-        </ScrollView>
-      </View>
-    </KeyboardAvoidingView>
-  </Modal>;
-}
-
-function RejectionForm({ reason, busy, onChange, onBack, onConfirm }: { reason: string; busy: boolean;
-  onChange: (reason: string) => void; onBack: () => void; onConfirm: () => void }) {
-  const { t } = useTranslation();
-  return <View style={styles.section}>
-    <ThemedText type="subtitle" accessibilityRole="header">{t('rejectTitle')}</ThemedText>
-    <ThemedText>{t('rejectHelp')}</ThemedText>
-    <Field disabled={busy}><FieldLabel>{t('rejectReason')}</FieldLabel>
-      <Input value={reason} onChangeText={onChange} maxLength={200} multiline accessibilityLabel={t('rejectReason')} /></Field>
-    <Button disabled={busy} loading={busy} onPress={onConfirm}>{t('rejectConfirm')}</Button>
-    <Button variant="ghost" disabled={busy} onPress={onBack}>{t('rejectBack')}</Button>
-  </View>;
-}

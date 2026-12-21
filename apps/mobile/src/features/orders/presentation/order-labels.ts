@@ -1,7 +1,7 @@
 import type { Country } from "@shared/country";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 
-type Language = "es" | "en" | "pt";
+export type Language = "es" | "en" | "pt";
 type Status = OrderAggregateResponse["status"];
 type Delivery = OrderAggregateResponse["deliveryStatus"];
 type DocumentType = Extract<NonNullable<OrderAggregateResponse["delivery"]>["recipient"]["identity"], { kind: "document" }>["documentType"];
