@@ -12,7 +12,7 @@ ready_label="listo-agente"
 taken_section="Tomado por agente"
 done_section="Terminado"
 agent="claude"
-model="claude-opus-5-5"
+model="claude-opus-5-6"
 
 dry_run=false
 limit=0
