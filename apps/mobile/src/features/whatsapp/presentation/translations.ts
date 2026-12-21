@@ -61,8 +61,9 @@ export const translations = {
     whatsappOrderCreated: 'Creó el pedido #{{number}}',
     whatsappOrderChanged: 'Cambió el pedido #{{number}}',
     whatsappOrderStripTitle: 'Pedido #{{number}}',
-    whatsappOrderStripSpoken: 'Pedido #{{number}}, {{progress}}, {{total}}. Abrir pedido',
-    whatsappOrderOpenSpoken: '{{mark}}. Abrir pedido',
+    whatsappOrderStripSpoken: 'Pedido {{number}}, {{progress}}, total {{total}}, abrir pedido',
+    whatsappOrderCreatedSpoken: 'Creó el pedido {{number}}, abrir pedido',
+    whatsappOrderChangedSpoken: 'Cambió el pedido {{number}}, abrir pedido',
   },
   'pt-BR': {
     whatsappNav: 'WhatsApp',
@@ -126,7 +127,8 @@ export const translations = {
     whatsappOrderCreated: 'Criou o pedido #{{number}}',
     whatsappOrderChanged: 'Alterou o pedido #{{number}}',
     whatsappOrderStripTitle: 'Pedido #{{number}}',
-    whatsappOrderStripSpoken: 'Pedido #{{number}}, {{progress}}, {{total}}. Abrir pedido',
-    whatsappOrderOpenSpoken: '{{mark}}. Abrir pedido',
+    whatsappOrderStripSpoken: 'Pedido {{number}}, {{progress}}, total {{total}}, abrir pedido',
+    whatsappOrderCreatedSpoken: 'Creó el pedido {{number}}, abrir pedido',
+    whatsappOrderChangedSpoken: 'Cambió el pedido {{number}}, abrir pedido',
   },
 } as const;

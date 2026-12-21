@@ -28,19 +28,22 @@ export function OrderStrip({ order, onPress }: Readonly<{ order: OrderInProgress
       style={({ pressed }) => [styles.strip, { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement, borderBottomColor: theme.border }]}>
       <View style={styles.text}>
         <ThemedText style={styles.title}>{t("whatsappOrderStripTitle", { number: order.number })}</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary" style={{ color: progress.kind === "paid" ? theme.success : undefined }}>{status}</ThemedText>
+        <ThemedText themeColor={progress.kind === "paid" ? "success" : "textSecondary"} style={styles.status}>{status}</ThemedText>
       </View>
-      <ThemedText style={styles.title}>{total}</ThemedText>
+      <ThemedText style={styles.total}>{total}</ThemedText>
       <SymbolView name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
     </Pressable>
   );
 }
 
+const { label, caption } = tokens.typography.roles;
 const styles = StyleSheet.create({
   strip: {
     minHeight: tokens.sizing.touchTargetMinSize, flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"],
     paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"], borderBottomWidth: tokens.sizing.borderWidth,
   },
   text: { flex: 1, minWidth: 0 },
-  title: { fontWeight: "600" },
+  title: { fontSize: label.size, lineHeight: label.lineHeight, fontWeight: "500" },
+  status: { fontSize: caption.size, lineHeight: caption.lineHeight, fontWeight: "400" },
+  total: { fontSize: label.size, lineHeight: label.lineHeight, fontWeight: "600" },
 });

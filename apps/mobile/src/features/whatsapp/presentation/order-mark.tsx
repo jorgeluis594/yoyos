@@ -12,20 +12,24 @@ import tokens from "../../../../../../docs/design-tokens.json";
 export function OrderMark({ mark, onPress }: Readonly<{ mark: OrderMarkData; onPress: () => void }>) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const text = t(mark.kind === "created" ? "whatsappOrderCreated" : "whatsappOrderChanged", { number: mark.number });
+  const created = mark.kind === "created";
+  const text = t(created ? "whatsappOrderCreated" : "whatsappOrderChanged", { number: mark.number });
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={t("whatsappOrderOpenSpoken", { mark: text })} onPress={onPress}
+    <Pressable accessibilityRole="button" accessibilityLabel={t(created ? "whatsappOrderCreatedSpoken" : "whatsappOrderChangedSpoken", { number: mark.number })} onPress={onPress}
       style={({ pressed }) => [styles.mark, { backgroundColor: pressed ? theme.backgroundSelected : "transparent" }]}>
       <SymbolView name={{ ios: "bag", android: "shopping_bag" }} size={tokens.sizing.iconInline + 2} tintColor={theme.primary} />
-      <ThemedText style={{ color: theme.primary }}>{text}</ThemedText>
+      <ThemedText style={[styles.text, { color: theme.primary }]}>{text}</ThemedText>
       <SymbolView name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.primary} />
     </Pressable>
   );
 }
 
+const { label } = tokens.typography.roles;
 const styles = StyleSheet.create({
   mark: {
     alignSelf: "flex-start", minHeight: tokens.sizing.touchTargetMinSize, flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"],
-    marginHorizontal: tokens.spacing["3"], paddingHorizontal: tokens.spacing["2"], borderRadius: tokens.radius.overlay,
+    // Starts at 28 dp like the mock: the bubble's 16 dp margin plus 12 dp of padding.
+    marginHorizontal: tokens.spacing["4"], paddingHorizontal: tokens.spacing["3"], borderRadius: tokens.radius.overlay,
   },
+  text: { fontSize: label.size, lineHeight: label.lineHeight, fontWeight: "500" },
 });

@@ -455,9 +455,9 @@ describe("order marks and strip", () => {
     mockListMessages.mockResolvedValue(ok([text(1)]));
     mockLoadOrders.mockResolvedValue(loaded([["core-1", "created"]], strip()));
     const screen = render(<ConversationScreen />);
-    fireEvent.press(await screen.findByRole("button", { name: /Creó el pedido #1048/ }));
+    fireEvent.press(await screen.findByRole("button", { name: "Creó el pedido 1048, abrir pedido" }));
     expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/whatsapp/chats/order/[id]", params: { id: "o-1048" } });
-    fireEvent.press(screen.getByRole("button", { name: /Pedido #1048, Pago pendiente/ }));
+    fireEvent.press(screen.getByRole("button", { name: "Pedido 1048, Pago pendiente, total S/\u00a0124.00, abrir pedido" }));
     expect(mockPush).toHaveBeenCalledTimes(2);
   });
 
