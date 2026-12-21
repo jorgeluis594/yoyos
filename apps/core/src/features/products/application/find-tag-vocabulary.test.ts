@@ -1,6 +1,7 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
+import { log } from "@core/src/shared/infrastructure/logger";
 import { findTagVocabulary, type FindTagVocabularyDependencies } from "@core/src/features/products/application/find-tag-vocabulary";
 import { smallTaxonomy, taxonomyIds } from "@core/src/features/products/infrastructure/product-tagging/taxonomy-fixtures";
 
@@ -31,6 +32,14 @@ describe("findTagVocabulary", () => {
     const result = await findTagVocabulary(access, { ...vocabularyOf([], true), limit: 7, readOfferedTagCounts: async (limit) => { limits.push(limit); return ok({ rows: [], timedOut: true }); } });
     expect(limits).toEqual([7]);
     expect(result).toEqual(ok({ entries: [], timedOut: true }));
+  });
+
+  test("warns when the read timed out, since the vocabulary is then empty", async () => {
+    const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
+    await findTagVocabulary(access, vocabularyOf([], true));
+    await findTagVocabulary(access, vocabularyOf([]));
+    expect(warn.mock.calls.map(([fields]) => fields)).toEqual([expect.objectContaining({ event: "product_tag_vocabulary_read", timedOut: true, entries: 0 })]);
+    warn.mockRestore();
   });
 
   test("passes a read failure through", async () => {
