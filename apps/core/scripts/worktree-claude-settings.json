@@ -22,7 +22,7 @@
     ]
   },
   "modelSettings": {
-    "claude-opus-5-5": {
+    "claude-opus-5-6": {
       "autoCompactWindow": 200000
     },
     "claude-sonnet-5-5": {

@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const OPUS = 'claude-opus-5-5';
+const OPUS = 'claude-opus-5-6';
 const SONNET = 'claude-sonnet-5-5';
 const CODE_COMMON = ['common-context', 'common-constraints', 'common-questions', 'common-test-isolation'];
 // The compaction window is a setting per model and worktree (worktree-claude-settings.json), and the writers share both

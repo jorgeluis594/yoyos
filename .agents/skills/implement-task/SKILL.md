@@ -99,10 +99,10 @@ Applied by the coordinator to every output: product draft, technical draft, impl
 | Conflict resolver (merge conflicts that touch logic) | Simple | `claude-sonnet-5-5` |
 | Final verifier (run checks, walk criteria, capture screenshots) | Simple | `claude-sonnet-5-5` |
 | Documentation worker (promote drafts, delete them) | Simple | `claude-sonnet-5-5` |
-| Product writer, architecture writer | Design | `claude-opus-5-5` |
-| Single agent (defines, implements and tests contained work by itself) | Design | `claude-opus-5-5` |
-| Code reviewer, product reviewer (covers UX/UI; also for product questions during implementation), design reviewer (covers performance) | Review | `claude-opus-5-5` |
-| `approach-planner` agent (started by the code reviewer inside its own session) | Design | `claude-opus-5-5`, set in `.claude/agents/approach-planner.md` |
+| Product writer, architecture writer | Design | `claude-opus-5-6` |
+| Single agent (defines, implements and tests contained work by itself) | Design | `claude-opus-5-6` |
+| Code reviewer, product reviewer (covers UX/UI; also for product questions during implementation), design reviewer (covers performance) | Review | `claude-opus-5-6` |
+| `approach-planner` agent (started by the code reviewer inside its own session) | Design | `claude-opus-5-6`, set in `.claude/agents/approach-planner.md` |
 
 Compaction windows come from `apps/core/scripts/worktree-claude-settings.json`, per model: 200k for Opus (coordinator and reviewers) and 400k for Sonnet (implementers and the other simple roles). The two writers are the exception: the script starts them in their own terminal with a 400k window, because a writer holds a whole draft; close that terminal with `orca terminal close --terminal <handle>` once the document is closed.
 
