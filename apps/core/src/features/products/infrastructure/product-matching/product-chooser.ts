@@ -31,7 +31,6 @@ export const chooserInstructions = "The customer image is a screenshot or photo 
 export const brightenedInstructions = "The located product is dark or washed out; a brightened copy follows it. Use both to see the product; the copy's colours may be shifted.";
 
 export const labelFor = (index: number) => String.fromCharCode(65 + index);
-export const couldBeName = (label: string) => `could_be_${label}`;
 
 async function resize(image: ImageBytes): Promise<ImageBytes> {
   const bytes = await sharp(image.bytes, { limitInputPixels: 24_000_000 }).rotate()
