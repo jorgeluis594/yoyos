@@ -93,12 +93,12 @@ Applied by the coordinator to every output: product draft, technical draft, impl
 
 | Role | Kind | Model |
 | --- | --- | --- |
-| Implementer (slice of the technical plan) | Simple | `claude-sonnet-5-5` |
-| Fix round (reviewer's numbered observations) | Simple | `claude-sonnet-5-5` |
-| CI fixer (red check on the final PR) | Simple | `claude-sonnet-5-5` |
-| Conflict resolver (merge conflicts that touch logic) | Simple | `claude-sonnet-5-5` |
-| Final verifier (run checks, walk criteria, capture screenshots) | Simple | `claude-sonnet-5-5` |
-| Documentation worker (promote drafts, delete them) | Simple | `claude-sonnet-5-5` |
+| Implementer (slice of the technical plan) | Simple | `claude-sonnet-5-6` |
+| Fix round (reviewer's numbered observations) | Simple | `claude-sonnet-5-6` |
+| CI fixer (red check on the final PR) | Simple | `claude-sonnet-5-6` |
+| Conflict resolver (merge conflicts that touch logic) | Simple | `claude-sonnet-5-6` |
+| Final verifier (run checks, walk criteria, capture screenshots) | Simple | `claude-sonnet-5-6` |
+| Documentation worker (promote drafts, delete them) | Simple | `claude-sonnet-5-6` |
 | Product writer, architecture writer | Design | `claude-opus-5-6` |
 | Single agent (defines, implements and tests contained work by itself) | Design | `claude-opus-5-6` |
 | Code reviewer, product reviewer (covers UX/UI; also for product questions during implementation), design reviewer (covers performance) | Review | `claude-opus-5-6` |
