@@ -421,6 +421,8 @@ The plan has 3 tasks, and none can be dropped. Estimates (code and tests): T1 ab
 **Review:** own. It consumes the new core contract, keeps a company-isolated local cache of customer names, and has to drop late answers when requests overlap.
 **Depends on:** T1, T2.
 **Implementation notes:**
+- Status bar (approved mocks, missing from the first version of this plan; added by the coordinator): its icons are dark in the light theme and light in the dark theme. Set it once in `apps/mobile/src/app/_layout.tsx` from the color scheme, and check that no other screen loses contrast.
+- Emulator: T2 did not run its device check. Confirm that the inverted list holds the reading position when a message arrives, when older messages load, and when marks and the strip appear (`autoscrollToTopThreshold` 10).
 - Names: trigger the list refresh when the list mounts and when it regains focus, not on every `listConversations` reload. The list reloads on each `messagesVersion` change, which happens after every stored batch and every `markSynced`. During a history sync, that would send a 500-contact request for each synced message.
 - Marks: a store change triggers a refresh only when the set of loaded core ids changes (the `key` pattern of `useOpenQuestions`). Keep at most one marks request in flight per chat. Triggers that arrive while one is in flight collapse into a single follow-up. The request counter still decides which answer is applied.
 - Marks: send only the ids of incoming synced messages, as `coreIdsOf` does. `apply-chat-message` skips outgoing messages, so they never carry a mark, and every chat order has an incoming message, so incoming ids identify the chat just as well. This fits twice as many marked messages in each batch of 100.
