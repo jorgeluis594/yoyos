@@ -5,18 +5,17 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
-import { ListRow } from "@mobile/components/ui/list-row";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import type { CompanyId } from "@mobile/features/whatsapp/domain/ids";
 import type { ConversationSummary } from "@mobile/features/whatsapp/domain/stored-message";
-import { abbreviateLid } from "@mobile/features/whatsapp/presentation/chat-labels";
+import { ConversationRow } from "@mobile/features/whatsapp/presentation/conversation-row";
 import { useWhatsApp } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
 
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; items: readonly ConversationSummary[] };
 
 export default function ConversationsScreen() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const router = useRouter();
   const { noticeChatMissing } = useLocalSearchParams<{ noticeChatMissing?: string }>();
   const { state } = useAccess();
@@ -38,8 +37,7 @@ export default function ConversationsScreen() {
 
   if (load.kind === "loading") return <ScreenState status="loading" title={t("whatsappChats")} />;
   if (load.kind === "error") return <ScreenState status="error" title={t("whatsappLoadError")} onRetry={() => { setLoad({ kind: "loading" }); setVersion((value) => value + 1); }} />;
-  const when = (date: Date | null) => date === null ? t("whatsappUnknownDate")
-    : new Intl.DateTimeFormat(i18n.language, { dateStyle: "short", timeStyle: "short" }).format(date);
+  const now = new Date();
 
   return (
     <ThemedView style={styles.root}>
@@ -53,12 +51,8 @@ export default function ConversationsScreen() {
           </>}
           ListEmptyComponent={<ScreenState status="empty" title={t("whatsappNoChats")} description={t("whatsappNoChatsDescription")} />}
           renderItem={({ item }) => (
-            <ListRow
-              title={abbreviateLid(item.chatId)}
-              description={`${item.lastMessage.preview ?? t("whatsappImage")} · ${when(item.lastMessage.sentAt)}`}
-              trailing={item.unsynced > 0 ? <ThemedText type="small" themeColor="textSecondary">{t("whatsappUnsyncedBadge")}</ThemedText> : undefined}
-              onPress={() => router.push({ pathname: "/whatsapp/chats/[chatId]", params: { chatId: item.chatId } })}
-            />
+            <ConversationRow conversation={item} now={now}
+              onPress={() => router.push({ pathname: "/whatsapp/chats/[chatId]", params: { chatId: item.chatId } })} />
           )}
         />
       </SafeAreaView>

@@ -10,19 +10,21 @@ const mockViewImage = jest.fn();
 const mockReleaseImage = jest.fn(async () => ok(undefined));
 const mockFind = jest.fn();
 const mockListFrom = jest.fn();
+const mockContact = jest.fn();
+const mockBack = jest.fn();
 let mockParams: Record<string, string> = { chatId: "123456@lid" };
 let mockArrival: (destination: unknown) => void = () => undefined;
 const mockFindQuestions = jest.fn();
-const runtime = { questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFromArrivalSeq: (...args: unknown[]) => mockListFrom(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
+const runtime = { questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
 let mockFocused = true;
-jest.mock("expo-router", () => ({ useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNoticeArrivals: (listener: (destination: unknown) => void) => { mockArrival = listener; } }));
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime, status: { unsynced: 0 }, refresh: jest.fn(), messagesVersion: mockVersion }) }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockFindQuestions.mockResolvedValue(ok(new Map())); mockVersion = 0; mockFocused = true; mockParams = { chatId: "123456@lid" }; await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockVersion = 0; mockFocused = true; mockParams = { chatId: "123456@lid" }; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
 const text = (seq: number, sentAt: Date | null = new Date(1_700_000_000_000)) => ({
@@ -33,20 +35,22 @@ const image = (seq: number) => ({ ...text(seq), content: { type: "image", captio
 
 test("shows 'Fecha desconocida' for a message without date", async () => {
   mockListMessages.mockResolvedValue(ok([text(1, null)]));
-  expect(await render(<ConversationScreen />).findByText(/Recibido · Fecha desconocida/)).toBeTruthy();
+  const screen = render(<ConversationScreen />);
+  // The separator and the message's own time both say it.
+  expect(await screen.findAllByText("Fecha desconocida")).toHaveLength(2);
+  expect(screen.getByLabelText("Recibido, Fecha desconocida")).toBeTruthy();
 });
 
-test("loads older messages by arrival sequence", async () => {
-  jest.setTimeout(15_000);
+test("loads older messages by send time", async () => {
   const firstPage = Array.from({ length: 30 }, (_, index) => text(60 - index));
   mockListMessages.mockResolvedValueOnce(ok(firstPage));
   mockListMessages.mockResolvedValueOnce(ok([text(30), text(29)]));
   const screen = render(<ConversationScreen />);
   fireEvent.press(await screen.findByRole("button", { name: "Cargar mensajes anteriores" }, { timeout: 5000 }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Cargar mensajes anteriores" })).toBeNull(), { timeout: 5000 });
-  expect(mockListMessages).toHaveBeenNthCalledWith(1, "c1", "123456@lid", { beforeArrivalSeq: null, limit: 30 });
-  expect(mockListMessages).toHaveBeenNthCalledWith(2, "c1", "123456@lid", { beforeArrivalSeq: 31, limit: 30 });
-});
+  expect(mockListMessages).toHaveBeenNthCalledWith(1, "c1", "123456@lid", { before: null, limit: 30 });
+  expect(mockListMessages).toHaveBeenNthCalledWith(2, "c1", "123456@lid", { before: { sortAt: 1_700_000_000_000, arrivalSeq: 31 }, limit: 30 });
+}, 15_000);
 
 test("loads an image on demand and releases it when leaving the screen", async () => {
   mockListMessages.mockResolvedValue(ok([image(1)]));
@@ -112,7 +116,7 @@ describe("opening a notice", () => {
     await waitFor(() => expect(shownSeqs(screen)).toHaveLength(71));
     expect(mockFind).toHaveBeenCalledWith("c1", coreMessageId);
     expect(mockListFrom).toHaveBeenCalledTimes(1);
-    expect(mockListFrom).toHaveBeenCalledWith("c1", "123456@lid", 30, 1000);
+    expect(mockListFrom).toHaveBeenCalledWith("c1", "123456@lid", { sortAt: 1_700_000_000_000, arrivalSeq: 30 }, 1000);
     expect(mockListMessages).not.toHaveBeenCalled();
     expect(screen.getAllByText("Aviso")).toHaveLength(1);
     fireEvent(screen.UNSAFE_getByType(FlatList), "contentSizeChange", 300, 4000);
@@ -194,6 +198,7 @@ describe("opening a notice", () => {
     mockListFrom.mockResolvedValue(ok(range(1001, 2000)));
     let release: (value: unknown) => void = () => undefined;
     mockListMessages.mockReturnValueOnce(new Promise((resolve) => { release = resolve; }));
+    mockListMessages.mockResolvedValue(ok([]));
     const screen = render(<ConversationScreen />);
     expect(await screen.findByText("mensaje 2000")).toBeTruthy();
     expect(screen.getByText("Buscando el mensaje del aviso…")).toBeTruthy();
@@ -217,7 +222,7 @@ describe("opening a notice", () => {
     expect(screen.queryByText("No se pudo cargar el mensaje del aviso")).toBeNull();
     expect(mockFind).toHaveBeenCalledTimes(1);
     expect(mockListFrom).toHaveBeenCalledTimes(1);
-    expect(mockListMessages).toHaveBeenLastCalledWith("c1", "123456@lid", { beforeArrivalSeq: 1001, limit: 500 });
+    expect(mockListMessages).toHaveBeenLastCalledWith("c1", "123456@lid", { before: { sortAt: 1_700_000_000_000, arrivalSeq: 1001 }, limit: 500 });
   });
 
   test("tints the notice's message differently from incoming and outgoing bubbles", async () => {
@@ -345,4 +350,65 @@ test("a foreground notice for the chat loads the questions again", async () => {
   mockFindQuestions.mockResolvedValueOnce(ok(new Map([["core-1", [question("p1", "¿Cuál quieres?")]]])));
   await act(async () => { mockArrival({ target: "message", messageId: "00000000-0000-4000-8000-000000000001" }); });
   expect(await screen.findByText("¿Cuál quieres?")).toBeTruthy();
+});
+
+describe("chat layout", () => {
+  const day = (daysAgo: number, hour = 12, minute = 45) => { const date = new Date(); date.setDate(date.getDate() - daysAgo); date.setHours(hour, minute, 0, 0); return date; };
+
+  test("the chat opens on the newest message at the bottom with incoming bubbles on the left", async () => {
+    mockListMessages.mockResolvedValue(ok([
+      { ...text(3, day(0)), direction: "outgoing" }, text(2, day(0, 12, 30)), text(1, day(1)),
+    ]));
+    const screen = render(<ConversationScreen />);
+    await screen.findByText("mensaje 3");
+    // Newest first in an inverted list puts the newest at the bottom.
+    expect(screen.UNSAFE_getByType(FlatList).props.inverted).toBe(true);
+    expect(screen.UNSAFE_getByType(FlatList).props.data[0].arrivalSeq).toBe(3);
+    const alignOf = (node: { props: Record<string, unknown> }) => (StyleSheet.flatten(node.props.style as never) as { alignSelf?: string }).alignSelf;
+    expect(screen.getAllByTestId("incoming-message").map(alignOf)).toEqual(["flex-start", "flex-start"]);
+    expect(screen.getAllByTestId("outgoing-message").map(alignOf)).toEqual(["flex-end"]);
+  });
+
+  test("shows the time inside each bubble and a separator for each day", async () => {
+    mockListMessages.mockResolvedValue(ok([text(3, day(0)), text(2, day(0, 12, 30)), text(1, day(1, 18, 4))]));
+    const screen = render(<ConversationScreen />);
+    await screen.findByText("mensaje 3");
+    expect(screen.getByText("18:04")).toBeTruthy();
+    expect(screen.getByText("12:30")).toBeTruthy();
+    expect(screen.getAllByText("12:45")).toHaveLength(1);
+    expect(screen.getAllByText("Hoy")).toHaveLength(1);
+    expect(screen.getAllByText("Ayer")).toHaveLength(1);
+    expect(screen.getByLabelText("Recibido, 18:04")).toBeTruthy();
+  });
+
+  test("puts the messages without a date under their own separator after the dated ones", async () => {
+    mockListMessages.mockResolvedValue(ok([text(3, null), text(2, null), text(1, day(0))]));
+    const screen = render(<ConversationScreen />);
+    await screen.findByText("mensaje 3");
+    expect(screen.getAllByText("Fecha desconocida")).toHaveLength(3);
+    expect(screen.getAllByText("Hoy")).toHaveLength(1);
+  });
+
+  test("the header shows the number with the username under it, read as one heading", async () => {
+    mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: "+51987000114", username: "@lucia.pt" }, customerName: null }));
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    const screen = render(<ConversationScreen />);
+    expect(await screen.findByText("+51 987 000 114")).toBeTruthy();
+    expect(screen.getByText("@lucia.pt")).toBeTruthy();
+    expect(screen.getByRole("header", { name: "+51 987 000 114, @lucia.pt" })).toBeTruthy();
+  });
+
+  test("the header shows the customer name with the number under it", async () => {
+    mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: "+51987000114", username: null }, customerName: "Lucía Paredes" }));
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    const screen = render(<ConversationScreen />);
+    expect(await screen.findByRole("header", { name: "Lucía Paredes, +51 987 000 114" })).toBeTruthy();
+  });
+
+  test("the back arrow returns to the list", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    const screen = render(<ConversationScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: "Volver" }));
+    expect(mockBack).toHaveBeenCalled();
+  });
 });
