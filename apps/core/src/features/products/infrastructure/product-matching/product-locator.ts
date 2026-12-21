@@ -15,20 +15,14 @@ export type LocatorError = Readonly<{ code: "PRODUCT_LOCATOR_UNAVAILABLE" | "INV
 const MAX_SIDE = 1024;
 export const MAX_LOCATED_TAGS = 6;
 
-/** What a buyer's product image can look like and what is not one: the only guard against images that are not products. */
-export const sellableSubjectInstructions = "A product is an item a shop could sell, such as clothing, footwear or an accessory: "
-  + "photographed alone, worn (often without the face), held, on a screen, in a screenshot of a social media post, or dark, blurry or cropped. "
-  + "It is not a person's face (a selfie or portrait, whatever they wear), a building, house, street or place, "
-  + "a payment or transfer, a chat, a map, a receipt, a document or a meme.";
-
-export const locatorInstructions = "The image was sent by a customer of a clothing shop. Find the one product the customer means. "
-  + `${sellableSubjectInstructions} `
-  + 'Answer "not_product" when the image shows no product by that definition. '
-  + 'Answer "several" when the image shows several products and nothing says which one the customer means. '
-  + 'Answer "nothing_stands_out" when no single product can be told from the rest or the background. '
-  + 'Otherwise answer "located" with a box around the product: x and y are the top left corner, width and height the size, all from 0 to 1 of the image. '
-  + "The caption of the same message, when there is one, says where to look. Without a caption take the product that is held or worn, otherwise the centered one. "
-  + "With a located product also give the tags of the list that describe it, using only ids from the list, at most six. Give no tags when none fit.";
+/** What the buyer points at, for any kind of store: the item the image is composed around, boxed whole for the catalog search. The only guard against images that are not products. */
+export const locatorInstructions = "The image was sent by a customer to a store that sells on social media; the store can sell any kind of goods. Find the one product the customer means and box all of it. "
+  + "The box is cropped to search the catalog by appearance, so include the whole item, estimating the parts hidden behind hands or app overlays (banners, comments, buttons, prices), and prefer a slightly loose box over a tight one. "
+  + "The product is what the image is composed around: the item held up, shown, pointed at, tried on, or posted alone, not the person or the background. The caption, when there is one, says which item. "
+  + 'Answer "located" with x and y (top left corner), width and height, as fractions from 0 to 1 of the image. '
+  + 'Answer "not_product" for a selfie or portrait, a place, a payment receipt, a chat, a map, a document or a meme; "several" when several products appear and nothing singles one out; '
+  + '"nothing_stands_out" when no product can be told from the rest or the background. '
+  + "With a located product give up to six tag ids from the list that describe it, or none if none fit.";
 
 export const locatorSchemaName = "product_location";
 /** The strict JSON schema every provider is asked to answer with: every field is present, the unused ones null or empty. */
