@@ -302,6 +302,43 @@ test("listConversations carries the account, the latest mapped number and the us
   database.close();
 });
 
+const nameOf = (chat: string, customerName: string | null) => ({ accountId: "1@lid" as never, chatId: chat as never, customerName });
+
+test("saving names deletes the name core reports as null and keeps contacts core did not answer", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1, "2@lid"), placement, now);
+  await saveOnce(store, text(2, "3@lid"), placement, now);
+  await saveOnce(store, text(3, "4@lid"), placement, now);
+  await store.saveContactNames(company, [nameOf("2@lid", "Lucía Paredes"), nameOf("3@lid", "Rosa Huamán"), nameOf("4@lid", "Carla")], now);
+  const names = async () => {
+    const list = await store.listConversations(company);
+    if (!list.success) throw new Error("list failed");
+    return Object.fromEntries(list.data.map((row) => [row.chatId, row.customerName]));
+  };
+  expect(await names()).toEqual({ "2@lid": "Lucía Paredes", "3@lid": "Rosa Huamán", "4@lid": "Carla" });
+  // Chat 3 is reported nameless, chat 4 is absent from the answer, chat 2 is renamed.
+  await store.saveContactNames(company, [nameOf("3@lid", null), nameOf("2@lid", "Lucía P.")], now);
+  expect(await names()).toEqual({ "2@lid": "Lucía P.", "3@lid": null, "4@lid": "Carla" });
+  const header = await store.findConversationContact(company, "2@lid" as WhatsAppChatId);
+  expect(header).toMatchObject({ data: { customerName: "Lucía P." } });
+  // The same answer again changes nothing; a rename or a deletion does.
+  expect(await store.saveContactNames(company, [nameOf("2@lid", "Lucía P.")], now)).toEqual({ success: true, data: false });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", "Lucía Paredes")], now)).toEqual({ success: true, data: true });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", null)], now)).toEqual({ success: true, data: true });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", null)], now)).toEqual({ success: true, data: false });
+  database.close();
+});
+
+test("never lists a name saved for another company", async () => {
+  const { database, store, linked } = await setup();
+  await saveOnce(store, text(1), await linked(), now);
+  await store.saveContactNames(otherCompany, [nameOf("2@lid", "Intruso")], now);
+  expect(await store.listConversations(company)).toMatchObject({ data: [{ customerName: null }] });
+  expect(await store.findConversationContact(company, "2@lid" as WhatsAppChatId)).toMatchObject({ data: { customerName: null } });
+  database.close();
+});
+
 test("the list and chat queries use the send-time index", async () => {
   const { database } = await setup();
   const detail = async (sql: string, params: unknown[]) =>

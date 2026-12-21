@@ -15,20 +15,24 @@ const mockBack = jest.fn();
 let mockParams: Record<string, string> = { chatId: "123456@lid" };
 let mockArrival: (destination: unknown) => void = () => undefined;
 const mockFindQuestions = jest.fn();
-const runtime = { questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
+const mockLoadOrders = jest.fn();
+const mockRefreshNames = jest.fn();
+const mockPush = jest.fn();
+const runtime = { loadChatOrders: (...args: unknown[]) => mockLoadOrders(...args), refreshContactNames: (...args: unknown[]) => mockRefreshNames(...args), questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
 let mockFocused = true;
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
+let mockCompany = "c1";
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: mockPush, canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNoticeArrivals: (listener: (destination: unknown) => void) => { mockArrival = listener; } }));
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
-jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
+jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: mockCompany } } }) }));
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime, status: { unsynced: 0 }, refresh: jest.fn(), messagesVersion: mockVersion }) }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockVersion = 0; mockFocused = true; mockParams = { chatId: "123456@lid" }; await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockLoadOrders.mockReset(); mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() })); mockRefreshNames.mockResolvedValue(ok(undefined)); mockVersion = 0; mockFocused = true; mockCompany = "c1"; mockParams = { chatId: "123456@lid" }; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
 const text = (seq: number, sentAt: Date | null = new Date(1_700_000_000_000)) => ({
-  id: `wa-message:v1:m${seq}`, arrivalSeq: seq, direction: "incoming", sentAt, content: { type: "text", text: `mensaje ${seq}` },
+  id: `wa-message:v1:m${seq}`, accountId: "1@lid", arrivalSeq: seq, direction: "incoming", sentAt, content: { type: "text", text: `mensaje ${seq}` },
   sync: { state: "synced", coreMessageId: `core-${seq}`, syncedAt: new Date(1_700_000_000_000) },
 });
 const image = (seq: number) => ({ ...text(seq), content: { type: "image", caption: null, mimeType: "image/png", size: 1, reference: "wa-image:v1:x" } });
@@ -410,5 +414,144 @@ describe("chat layout", () => {
     const screen = render(<ConversationScreen />);
     fireEvent.press(await screen.findByRole("button", { name: "Volver" }));
     expect(mockBack).toHaveBeenCalled();
+  });
+});
+
+describe("order marks and strip", () => {
+  const money = (amount: number) => ({ amount, currency: "PEN" as const });
+  const strip = (overrides = {}) => ({ id: "o-1048", number: 1048, total: money(124), paymentStatus: "pending" as const, balanceDue: money(124), ...overrides });
+  const loaded = (marks: [string, "created" | "changed"][], orderInProgress: ReturnType<typeof strip> | null, failed: string[] = []) => ok({
+    orders: { marks: new Map(marks.map(([coreId, kind]) => [coreId, { kind, orderId: "o-1048", number: 1048 }])), orderInProgress },
+    failed: new Set(failed),
+  });
+  afterEach(() => { jest.useRealTimers(); });
+
+  test("shows «Creó» and «Cambió» under the incoming messages and the strip under the header", async () => {
+    mockListMessages.mockResolvedValue(ok([text(2), text(1)]));
+    mockLoadOrders.mockResolvedValue(loaded([["core-1", "created"], ["core-2", "changed"]], strip()));
+    const screen = render(<ConversationScreen />);
+    expect(await screen.findByText("Creó el pedido #1048")).toBeTruthy();
+    expect(screen.getByText("Cambió el pedido #1048")).toBeTruthy();
+    expect(screen.getByText("Pedido #1048")).toBeTruthy();
+    expect(screen.getByText("Pago pendiente")).toBeTruthy();
+    expect(mockLoadOrders).toHaveBeenCalledWith(["core-2", "core-1"]);
+  });
+
+  test("the strip reads Pago parcial · falta S/ 60.00 for a partial payment", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    mockLoadOrders.mockResolvedValue(loaded([], strip({ balanceDue: money(60) })));
+    const screen = render(<ConversationScreen />);
+    expect(await screen.findByText(/Pago parcial · falta/)).toBeTruthy();
+    expect(screen.getByText("Pago parcial · falta S/\u00a060.00")).toBeTruthy();
+  });
+
+  test("the strip reads Pagado for a paid order", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    mockLoadOrders.mockResolvedValue(loaded([], strip({ paymentStatus: "paid", balanceDue: money(0) })));
+    const screen = render(<ConversationScreen />);
+    expect(await screen.findByText("Pagado")).toBeTruthy();
+  });
+
+  test("tapping a mark or the strip opens the order over the chat in the WhatsApp tab", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    mockLoadOrders.mockResolvedValue(loaded([["core-1", "created"]], strip()));
+    const screen = render(<ConversationScreen />);
+    fireEvent.press(await screen.findByRole("button", { name: "Creó el pedido 1048, abrir pedido" }));
+    expect(mockPush).toHaveBeenLastCalledWith({ pathname: "/whatsapp/chats/order/[id]", params: { id: "o-1048" } });
+    fireEvent.press(screen.getByRole("button", { name: "Pedido 1048, Pago pendiente, total S/\u00a0124.00, abrir pedido" }));
+    expect(mockPush).toHaveBeenCalledTimes(2);
+  });
+
+  test("a message without a mark and a chat without order show neither", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    const screen = render(<ConversationScreen />);
+    await screen.findByText("mensaje 1");
+    await waitFor(() => expect(mockLoadOrders).toHaveBeenCalled());
+    expect(screen.queryByText(/pedido #/)).toBeNull();
+    expect(screen.queryByText("Pedido #1048")).toBeNull();
+  });
+
+  test("sends only the ids of incoming synced messages of the conversation's account", async () => {
+    const outgoing = { ...text(3), direction: "outgoing" };
+    const otherAccount = { ...text(2), accountId: "9@lid" };
+    const unsynced = { ...text(4), sync: { state: "pending", attempts: 0, nextAttemptAt: new Date() } };
+    mockListMessages.mockResolvedValue(ok([unsynced, outgoing, otherAccount, text(1)]));
+    render(<ConversationScreen />);
+    await waitFor(() => expect(mockLoadOrders).toHaveBeenCalledTimes(1));
+    expect(mockLoadOrders).toHaveBeenCalledWith(["core-1"]);
+  });
+
+  test("asks nothing when no loaded message is synced", async () => {
+    mockListMessages.mockResolvedValue(ok([{ ...text(1), sync: { state: "pending", attempts: 0, nextAttemptAt: new Date() } }]));
+    const screen = render(<ConversationScreen />);
+    await screen.findByText("mensaje 1");
+    expect(mockLoadOrders).not.toHaveBeenCalled();
+  });
+
+  test("a failed refresh keeps the marks and the strip already shown", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    mockLoadOrders.mockResolvedValueOnce(loaded([["core-1", "created"]], strip()));
+    mockLoadOrders.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "offline" }));
+    const screen = render(<ConversationScreen />);
+    await screen.findByText("Creó el pedido #1048");
+    mockVersion = 1;
+    mockListMessages.mockResolvedValue(ok([text(2), text(1)]));
+    screen.rerender(<ConversationScreen />);
+    await waitFor(() => expect(mockLoadOrders).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Creó el pedido #1048")).toBeTruthy();
+    expect(screen.getByText("Pedido #1048")).toBeTruthy();
+  });
+
+  test("marks refresh every 30 seconds while the chat is focused and stop when it loses focus", async () => {
+    jest.useFakeTimers();
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    const screen = render(<ConversationScreen />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(mockLoadOrders).toHaveBeenCalledTimes(1);
+    await act(async () => { await jest.advanceTimersByTimeAsync(30_000); });
+    expect(mockLoadOrders).toHaveBeenCalledTimes(2);
+    mockFocused = false;
+    screen.rerender(<ConversationScreen />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(90_000); });
+    expect(mockLoadOrders).toHaveBeenCalledTimes(2);
+    mockFocused = true;
+    screen.rerender(<ConversationScreen />);
+    await act(async () => { await jest.advanceTimersByTimeAsync(0); });
+    expect(mockLoadOrders).toHaveBeenCalledTimes(3);
+  });
+
+  test("a refresh asked while another runs waits and runs once after it", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    let finish: (value: unknown) => void = () => undefined;
+    mockLoadOrders.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const screen = render(<ConversationScreen />);
+    await waitFor(() => expect(mockLoadOrders).toHaveBeenCalledTimes(1));
+    mockVersion = 1;
+    mockListMessages.mockResolvedValue(ok([text(2), text(1)]));
+    screen.rerender(<ConversationScreen />);
+    await screen.findByText("mensaje 2");
+    expect(mockLoadOrders).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(loaded([], null)); });
+    await waitFor(() => expect(mockLoadOrders).toHaveBeenCalledTimes(2));
+    expect(mockLoadOrders).toHaveBeenLastCalledWith(["core-2", "core-1"]);
+  });
+
+  test("an answer that arrives after the company changed is not shown", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    let finish: (value: unknown) => void = () => undefined;
+    mockLoadOrders.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const screen = render(<ConversationScreen />);
+    await waitFor(() => expect(mockLoadOrders).toHaveBeenCalledTimes(1));
+    mockCompany = "c2";
+    screen.rerender(<ConversationScreen />);
+    await act(async () => { finish(loaded([["core-1", "created"]], strip())); });
+    expect(screen.queryByText("Creó el pedido #1048")).toBeNull();
+    expect(screen.queryByText("Pedido #1048")).toBeNull();
+  });
+
+  test("asks core for the customer name when the chat opens", async () => {
+    mockListMessages.mockResolvedValue(ok([text(1)]));
+    render(<ConversationScreen />);
+    await waitFor(() => expect(mockRefreshNames).toHaveBeenCalledWith([{ accountId: "1@lid", chatId: "123456@lid" }]));
   });
 });

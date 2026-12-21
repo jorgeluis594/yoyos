@@ -320,9 +320,10 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
       const rows = await sql.all<{
         chat_id: string; account_id: string; content_type: "text" | "image"; text: string | null; sent_at: number | null;
         direction: "incoming" | "outgoing"; message_count: number; unsynced: number; contact_username: string | null; contact_phone_id: string | null;
+        customer_name: string | null;
       }>(
         `SELECT m.chat_id, l.account_id, m.content_type, m.text, m.sent_at, m.direction, s.message_count, s.unsynced,
-           p.username AS contact_username,
+           p.username AS contact_username, n.name AS customer_name,
            (SELECT x.phone_id FROM whatsapp_identity_mappings x WHERE x.account_id = l.account_id AND x.chat_id = l.chat_id
             ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id
          FROM (SELECT g.chat_id, MAX(g.arrival_seq) AS last_seq, COUNT(*) AS message_count, SUM(g.sync_state = 'pending') AS unsynced,
@@ -333,14 +334,15 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
          JOIN whatsapp_messages m ON m.arrival_seq = s.shown_seq
          JOIN whatsapp_messages l ON l.arrival_seq = s.last_seq
          LEFT JOIN whatsapp_contact_profiles p ON p.account_id = l.account_id AND p.chat_id = l.chat_id
+         LEFT JOIN whatsapp_contact_names n ON n.company_id = ? AND n.account_id = l.account_id AND n.chat_id = l.chat_id
          ORDER BY m.sent_at IS NULL, m.sent_at DESC, m.arrival_seq DESC`,
-        companyId, companyId,
+        companyId, companyId, companyId,
       );
       return rows.map((row): ConversationSummary => ({
         chatId: unwrap(parseChatId(row.chat_id)),
         accountId: unwrap(parseAccountId(row.account_id)),
         contact: { phone: row.contact_phone_id === null ? null : phoneOfPhoneId(row.contact_phone_id), username: row.contact_username },
-        customerName: null,
+        customerName: row.customer_name,
         lastMessage: { preview: row.text, type: row.content_type, sentAt: row.sent_at === null ? null : new Date(row.sent_at), direction: row.direction },
         messageCount: row.message_count,
         unsynced: row.unsynced,
@@ -356,12 +358,13 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
     )).map(toStored)),
 
     findConversationContact: (companyId, chatId) => guarded(async () => {
-      const row = await sql.first<{ account_id: string; contact_username: string | null; contact_phone_id: string | null }>(
-        `SELECT l.account_id, p.username AS contact_username,
+      const row = await sql.first<{ account_id: string; contact_username: string | null; contact_phone_id: string | null; customer_name: string | null }>(
+        `SELECT l.account_id, p.username AS contact_username, n.name AS customer_name,
            (SELECT x.phone_id FROM whatsapp_identity_mappings x WHERE x.account_id = l.account_id AND x.chat_id = l.chat_id
             ORDER BY x.mapped_at DESC, x.phone_id DESC LIMIT 1) AS contact_phone_id
          FROM whatsapp_messages l
          LEFT JOIN whatsapp_contact_profiles p ON p.account_id = l.account_id AND p.chat_id = l.chat_id
+         LEFT JOIN whatsapp_contact_names n ON n.company_id = l.company_id AND n.account_id = l.account_id AND n.chat_id = l.chat_id
          WHERE l.company_id = ? AND l.chat_id = ? ORDER BY l.arrival_seq DESC LIMIT 1`,
         companyId, chatId,
       );
@@ -369,9 +372,27 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
       return {
         accountId: unwrap(parseAccountId(row.account_id)),
         contact: { phone: row.contact_phone_id === null ? null : phoneOfPhoneId(row.contact_phone_id), username: row.contact_username },
-        customerName: null,
+        customerName: row.customer_name,
       };
     }),
+
+    // One transaction for the whole answer: a name upserts, a null deletes. True when some name really changed.
+    saveContactNames: (companyId, names, at) => guarded(() => sql.transaction(async (tx) => {
+      let changed = 0;
+      for (const entry of names) {
+        if (entry.customerName === null) {
+          changed += await tx.run("DELETE FROM whatsapp_contact_names WHERE company_id = ? AND account_id = ? AND chat_id = ?", companyId, entry.accountId, entry.chatId);
+        } else {
+          changed += await tx.run(
+            `INSERT INTO whatsapp_contact_names (company_id, account_id, chat_id, name, updated_at) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (company_id, account_id, chat_id) DO UPDATE SET name = excluded.name, updated_at = excluded.updated_at
+             WHERE name <> excluded.name`,
+            companyId, entry.accountId, entry.chatId, entry.customerName, at.getTime(),
+          );
+        }
+      }
+      return changed > 0;
+    })),
 
     findByCoreMessageId: (companyId, coreMessageId) => guarded(async () => {
       const row = await sql.first<MessageRow>(`${selectMessage} WHERE company_id = ? AND core_message_id = ?`, companyId, coreMessageId);

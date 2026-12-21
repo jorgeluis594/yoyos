@@ -9,6 +9,7 @@ function setup(overrides: Partial<MessageStore> = {}) {
     markSynced: async () => ok(undefined),
     markRetry: async () => ok(undefined),
     markRejected: async () => ok(undefined),
+    saveContactNames: async () => ok(true),
     nextRetryAt: async () => ok(null),
     ...overrides,
   } as unknown as MessageStore;
@@ -47,4 +48,14 @@ test("passes through other store methods and stops notifying after unsubscribe",
   changes.subscribe(late)();
   changes.notify();
   expect(late).not.toHaveBeenCalled();
+});
+
+test("notifies only when a saved name really changed", async () => {
+  const names = [{ accountId: "1@lid" as never, chatId: "2@lid" as never, customerName: "Lucía" }];
+  const unchanged = setup({ saveContactNames: async () => ok(false) });
+  await unchanged.store.saveContactNames("c" as never, names, new Date());
+  expect(unchanged.listener).not.toHaveBeenCalled();
+  const changed = setup();
+  await changed.store.saveContactNames("c" as never, names, new Date());
+  expect(changed.listener).toHaveBeenCalledTimes(1);
 });

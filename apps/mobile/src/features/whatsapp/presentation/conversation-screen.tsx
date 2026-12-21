@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, ActivityIndicator, FlatList, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, FlatList, StyleSheet, View, type CellRendererProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -18,8 +18,12 @@ import { abbreviateLid, headerLabel } from "@mobile/features/whatsapp/presentati
 import { ChatHeader } from "@mobile/features/whatsapp/presentation/chat-header";
 import { DaySeparator } from "@mobile/features/whatsapp/presentation/day-separator";
 import { MessageBubble } from "@mobile/features/whatsapp/presentation/message-bubble";
+import { OrderMark } from "@mobile/features/whatsapp/presentation/order-mark";
+import { OrderStrip } from "@mobile/features/whatsapp/presentation/order-strip";
+import { useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
 import { MessageImage } from "@mobile/features/whatsapp/presentation/message-image";
 import { QuestionBox } from "@mobile/components/ui/question-box";
+import { createReadingAnchor } from "@mobile/features/whatsapp/presentation/reading-anchor";
 import { useOpenQuestions } from "@mobile/features/whatsapp/presentation/use-open-questions";
 import { useWhatsApp } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -50,8 +54,16 @@ export default function ConversationScreen() {
   // Messages carrying the «Aviso» label; they keep it until the seller leaves the chat.
   const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<FlatList<StoredMessage>>(null);
+  // Holds the message being read in place when marks and question boxes add height (the native prop only covers new messages).
+  const [anchor] = useState(createReadingAnchor);
+  // Reports each cell's position; it must keep its identity, or the list would remount every cell.
+  const [Cell] = useState(() => function AnchoredCell({ onLayout, ...props }: CellRendererProps<StoredMessage>) {
+    return <View {...props} onLayout={(event) => { anchor.cellLayout(props.item.id, event.nativeEvent.layout.y, event.nativeEvent.layout.height); onLayout?.(event); }} />;
+  });
   // The message to bring into view once, right after the notice's range is first laid out.
   const [scrollTarget, setScrollTarget] = useState<string | null>(null);
+
+  useEffect(() => { anchor.listed(new Set(messages.map((message) => message.id))); }, [anchor, messages]);
 
   const chatId = chat.success ? chat.data : null;
   // Null until it is read; the header shows the abbreviated identifier meanwhile.
@@ -64,8 +76,10 @@ export default function ConversationScreen() {
   // Bumped when a notice for this chat arrives, so the open questions load again.
   const [noticeArrivals, setNoticeArrivals] = useState(0);
   const questions = useOpenQuestions(runtime?.questions ?? null, companyId as CompanyId | null, messages, { focused, refresh: noticeArrivals });
+  const orders = useChatOrders(runtime?.loadChatOrders ?? null, companyId as CompanyId | null, messages, contact?.accountId ?? null, focused);
+  const openOrder = (id: string) => router.push({ pathname: "/whatsapp/chats/order/[id]", params: { id } });
   // What the rows show besides the messages; a new object only when it changes, so rows are not rebuilt on every render.
-  const listState = useMemo(() => ({ marked, questions }), [marked, questions]);
+  const listState = useMemo(() => ({ marked, questions, marks: orders.marks }), [marked, questions, orders.marks]);
   const announce = useRef(() => undefined as void);
   useEffect(() => { announce.current = () => { if (focused) AccessibilityInfo.announceForAccessibility(t("whatsappNoticeScreenReader")); }; });
 
@@ -126,6 +140,13 @@ export default function ConversationScreen() {
     return () => { cancelled = true; };
   }, [runtime, companyId, chatId, messagesVersion]);
 
+  // The customer name is asked once per opening of the chat; the answer reaches the header through the store change it notifies.
+  const accountId = contact?.accountId ?? null;
+  useEffect(() => {
+    if (!runtime || !companyId || chatId === null || accountId === null) return;
+    void runtime.refreshContactNames([{ accountId, chatId }]);
+  }, [runtime, companyId, chatId, accountId]);
+
   // A notice for this chat marks its message in place: the list is neither reloaded nor scrolled.
   useNoticeArrivals((destination) => {
     if (destination.target !== "message" || !runtime || !companyId || chatId === null) return;
@@ -171,6 +192,7 @@ export default function ConversationScreen() {
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
         <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
+        {orders.orderInProgress !== null ? <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)} /> : null}
         {content}
       </SafeAreaView>
     </ThemedView>
@@ -203,11 +225,29 @@ export default function ConversationScreen() {
           keyExtractor={(item) => item.id}
           // The notice's message can be far from the newest: render down to it so it can be scrolled to.
           initialNumToRender={Math.max(10, Math.min(messages.findIndex((message) => message.id === scrollTarget) + 3, 100))}
+          CellRendererComponent={Cell}
+          scrollEventThrottle={16}
+          onLayout={(event) => anchor.viewportLayout(event.nativeEvent.layout.height)}
+          onScroll={(event) => anchor.scrolled(event.nativeEvent.contentOffset.y)}
+          onScrollBeginDrag={() => anchor.dragStarted()}
+          onMomentumScrollBegin={() => anchor.dragStarted()}
+          onScrollEndDrag={() => anchor.scrollEnded()}
+          onMomentumScrollEnd={() => anchor.scrollEnded()}
           onContentSizeChange={() => {
             const index = scrollTarget === null ? -1 : messages.findIndex((message) => message.id === scrollTarget);
-            if (index < 0) return;
-            setScrollTarget(null);
-            list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.3 });
+            if (index >= 0) {
+              // The notice's message is placed once and then stays where it is until the seller drags.
+              setScrollTarget(null);
+              anchor.pin(messages[index]!.id);
+              list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.3 });
+              return;
+            }
+            // Height added by a mark or a box: one frame later the layout has caught up and the anchor can be put back.
+            anchor.contentChanged();
+            requestAnimationFrame(() => {
+              const target = anchor.settle();
+              if (target !== null) list.current?.scrollToOffset({ offset: target, animated: false });
+            });
           }}
           onScrollToIndexFailed={(info) => {
             list.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
@@ -244,7 +284,10 @@ export default function ConversationScreen() {
                   notice={isNotice ? { label: t("whatsappNoticeLabel"), spoken: t("whatsappNoticeScreenReader") } : null}
                   turn={!newDay && older !== undefined && older.direction !== item.direction}
                   media={item.content.type === "image" && runtime && companyId ? <MessageImage runtime={runtime} companyId={companyId} messageId={item.id} /> : undefined} />
-                {(questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} />)}
+                <View collapsable={false} onLayout={(event) => anchor.underLayout(item.id, event.nativeEvent.layout.height)}>
+                  {incoming && orders.marks.get(item.id) !== undefined ? <OrderMark mark={orders.marks.get(item.id)!} onPress={() => openOrder(orders.marks.get(item.id)!.orderId)} /> : null}
+                  {(questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} />)}
+                </View>
               </View>
             );
           }}

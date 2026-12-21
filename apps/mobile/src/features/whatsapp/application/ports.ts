@@ -2,6 +2,7 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 import type { WhatsAppClient, WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, PhoneId, ProtocolMessageId, UserId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import type { ChatOrders } from "@mobile/features/whatsapp/domain/chat-orders";
 import type { ContactProfile, IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { Placement, WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
@@ -30,6 +31,8 @@ export type IdentityLookup = Readonly<{ accountId: WhatsAppAccountId; phoneId: P
 export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: MessageDraft; chatId: WhatsAppChatId }>;
 export type ResolvedIdentity = Readonly<{ key: PendingIdentityKey; message: InboundMessage }>;
 
+export type ContactNameUpdate = Readonly<{ accountId: WhatsAppAccountId; chatId: WhatsAppChatId; customerName: string | null }>;
+
 export type MessageStore = Readonly<{
   /** One local transaction: mappings, contact profiles, messages (once by id) and pending identities. */
   saveInboxBatch(batch: InboxBatch, placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
@@ -54,6 +57,8 @@ export type MessageStore = Readonly<{
   listFrom(companyId: CompanyId, chatId: WhatsAppChatId, from: SortCursor, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** Account, number, username and customer name of the chat's latest message, or null when the chat has no message. */
   findConversationContact(companyId: CompanyId, chatId: WhatsAppChatId): Promise<Result<ConversationContact | null, StoreError>>;
+  /** One local transaction: upserts each name and deletes the ones core reports as null. Contacts not listed are untouched. True when some name changed. */
+  saveContactNames(companyId: CompanyId, names: readonly ContactNameUpdate[], at: Date): Promise<Result<boolean, StoreError>>;
   findImage(companyId: CompanyId, id: NativeMessageId): Promise<Result<StoredImage | null, StoreError>>;
 }>;
 
@@ -82,4 +87,15 @@ export type RegistrationOutcome = Readonly<{ status: "stored" | "duplicate"; mes
 export type MessageApiError = TransportError | Readonly<{ code: "INVALID_MESSAGE"; message: string }>;
 export type MessageApi = Readonly<{
   register(message: InboundMessage & Pick<StoredMessage, "coreImageId"> & Partial<Pick<StoredMessage, "contact">>): Promise<Result<RegistrationOutcome, MessageApiError>>;
+}>;
+
+/** The customer name of a contact core knows; null when its customer has no name. */
+export type ContactName = Readonly<{ accountId: string; chatId: string; customerName: string | null }>;
+export type ContactNamesApi = Readonly<{
+  /** Core accepts 1 to 500 contacts per call and leaves out the ones it does not know. */
+  findContactNames(contacts: readonly Readonly<{ accountId: string; chatId: string }>[]): Promise<Result<readonly ContactName[], TransportError>>;
+}>;
+export type ChatOrdersApi = Readonly<{
+  /** Core accepts 1 to 100 ids of one chat per call. */
+  findChatOrders(messageIds: readonly string[]): Promise<Result<ChatOrders, TransportError>>;
 }>;
