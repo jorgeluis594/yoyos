@@ -11,7 +11,7 @@ The reviewer validates and plans; it does not edit, commit or push. The fix is a
 
 1. **Fix the scope.** Identify the change (`git diff <base>...HEAD`, a branch or a PR), the task it implements (task in the implementation plan of `docs/drafts/<topic>-technical.md`, Todoist task or PR description) and the deviations the author declared. Use [Happy Memory Recall](../happy-memory-recall/SKILL.md) with the change as the goal.
 
-2. **Find bugs with Claude Code.** Invoke the `code-review` skill (Claude Code's built-in, `/code-review`) at level `high` on the change. Verify each finding against the code before keeping it; drop the ones that do not hold.
+2. **Find bugs with Claude Code.** Invoke the `code-review` skill (Claude Code's built-in, `/code-review`) at level `medium` on the change. Verify each finding against the code before keeping it; drop the ones that do not hold.
 
 3. **Check the change against Yoyos.** On the same diff:
    - Scope: it does what the task asks and nothing outside it; every acceptance criterion is met.
