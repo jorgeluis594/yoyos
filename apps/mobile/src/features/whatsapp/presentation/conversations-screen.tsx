@@ -39,8 +39,8 @@ export default function ConversationsScreen() {
   // every stored batch and every sync, and a history sync would otherwise ask core once per message.
   const focused = useIsFocused();
   const items = useRef<readonly ConversationSummary[]>([]);
-  items.current = load.kind === "ready" ? load.items : [];
   const listed = load.kind === "ready";
+  useEffect(() => { items.current = load.kind === "ready" ? load.items : []; }, [load]);
   useEffect(() => {
     if (!runtime || !companyId || !focused || !listed || items.current.length === 0) return;
     void runtime.refreshContactNames(items.current.map(({ accountId, chatId }) => ({ accountId, chatId })));

@@ -42,11 +42,11 @@ export function useChatOrders(
   accountId: WhatsAppAccountId | null,
   focused: boolean,
 ): Readonly<{ marks: ReadonlyMap<string, OrderMark>; orderInProgress: ChatOrders["orderInProgress"] }> {
-  const [shown, setShown] = useState<ChatOrders>(noOrders);
+  const [shown, setShown] = useState<Readonly<{ companyId: CompanyId | null; orders: ChatOrders }>>({ companyId: null, orders: noOrders });
   const ids = useMemo(() => chatCoreIdsOf(messages, accountId), [messages, accountId]);
   const key = [...ids.keys()].join(",");
-  const latest = useRef({ load, key, ids });
-  latest.current = { load, key, ids };
+  const latest = useRef({ load, key, companyId });
+  useEffect(() => { latest.current = { load, key, companyId }; }, [load, key, companyId]);
   const running = useRef(false);
   const again = useRef(false);
   // Bumped when the chat or the company changes, so an answer for the previous one is dropped.
@@ -58,7 +58,7 @@ export function useChatOrders(
     return () => subscription.remove();
   }, []);
 
-  useEffect(() => { epoch.current += 1; running.current = false; again.current = false; setShown(noOrders); }, [companyId]);
+  useEffect(() => { epoch.current += 1; running.current = false; again.current = false; }, [companyId]);
 
   const refresh = useCallback(async () => {
     if (running.current) { again.current = true; return; }
@@ -66,7 +66,7 @@ export function useChatOrders(
     const startedEpoch = epoch.current;
     do {
       again.current = false;
-      const { load: loader, key: current } = latest.current;
+      const { load: loader, key: current, companyId: forCompany } = latest.current;
       if (!loader || current === "") break;
       const answer = await loader(current.split(","));
       if (startedEpoch !== epoch.current) return;
@@ -75,8 +75,8 @@ export function useChatOrders(
       const { orders, failed } = answer.data;
       setShown((previous) => {
         const marks = new Map(orders.marks);
-        for (const id of failed) { const kept = previous.marks.get(id); if (kept !== undefined) marks.set(id, kept); }
-        return { marks, orderInProgress: orders.orderInProgress };
+        for (const id of failed) { const kept = previous.orders.marks.get(id); if (kept !== undefined) marks.set(id, kept); }
+        return { companyId: forCompany, orders: { marks, orderInProgress: orders.orderInProgress } };
       });
     } while (again.current);
     running.current = false;
@@ -94,13 +94,15 @@ export function useChatOrders(
     return () => clearInterval(timer);
   }, [companyId, focused, active, key, refresh]);
 
+  // What was loaded for another company is never shown.
+  const current = shown.companyId === companyId ? shown.orders : noOrders;
   const byLocal = useMemo(() => {
     const marks = new Map<string, OrderMark>();
-    for (const [coreId, mark] of shown.marks) {
+    for (const [coreId, mark] of current.marks) {
       const localId = ids.get(coreId);
       if (localId !== undefined) marks.set(localId, mark);
     }
     return marks;
-  }, [shown.marks, ids]);
-  return { marks: byLocal, orderInProgress: shown.orderInProgress };
+  }, [current.marks, ids]);
+  return { marks: byLocal, orderInProgress: current.orderInProgress };
 }
