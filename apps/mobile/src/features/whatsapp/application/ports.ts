@@ -30,6 +30,8 @@ export type IdentityLookup = Readonly<{ accountId: WhatsAppAccountId; phoneId: P
 export type ResolvableIdentity = Readonly<{ key: PendingIdentityKey; draft: MessageDraft; chatId: WhatsAppChatId }>;
 export type ResolvedIdentity = Readonly<{ key: PendingIdentityKey; message: InboundMessage }>;
 
+export type ContactNameUpdate = Readonly<{ accountId: WhatsAppAccountId; chatId: WhatsAppChatId; customerName: string | null }>;
+
 export type MessageStore = Readonly<{
   /** One local transaction: mappings, contact profiles, messages (once by id) and pending identities. */
   saveInboxBatch(batch: InboxBatch, placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
@@ -54,6 +56,8 @@ export type MessageStore = Readonly<{
   listFrom(companyId: CompanyId, chatId: WhatsAppChatId, from: SortCursor, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** Account, number, username and customer name of the chat's latest message, or null when the chat has no message. */
   findConversationContact(companyId: CompanyId, chatId: WhatsAppChatId): Promise<Result<ConversationContact | null, StoreError>>;
+  /** One local transaction: upserts each name and deletes the ones core reports as null. Contacts not listed are untouched. */
+  saveContactNames(companyId: CompanyId, names: readonly ContactNameUpdate[], at: Date): Promise<Result<void, StoreError>>;
   findImage(companyId: CompanyId, id: NativeMessageId): Promise<Result<StoredImage | null, StoreError>>;
 }>;
 
