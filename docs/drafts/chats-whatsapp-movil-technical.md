@@ -1,6 +1,6 @@
 # WhatsApp conversations on mobile: technical design
 
-**Status:** draft with open questions (one question in [§17](#17-open-items-and-questions) with a recommended option; the plan assumes it). Based on `docs/drafts/chats-whatsapp-movil.md` (approved by the product gate on 2026-12-21). Base: branch `chats-whatsapp-movil` at `e8024cc2`.
+**Status:** design closed, pending implementation (approved by the architecture review gate in round 1 on 2026-12-21; see [Questions decided by the review gate](#17-questions-decided-by-the-review-gate)). Based on `docs/drafts/chats-whatsapp-movil.md` (approved by the product gate on 2026-12-21). Base: branch `chats-whatsapp-movil` at `e8024cc2`.
 
 ## 1. Technical goal
 
@@ -22,10 +22,10 @@ mobile (whatsapp feature)                                   core
 | --- | --- |
 | Where data lives | Messages, number and username stay on the phone as today. Core supplies only the customer name and the order projections. Message content never goes to core in a new way. |
 | Customer of a conversation | `Contact.customerId` of the contact identified by `(companyId, whatsappAccountId, whatsappLid)`. Never by comparing numbers. |
-| «Creó» vs «Cambió» | Derived, not stored: a message's mark is `created` when its `OrderMessage` row is the earliest row of that order (by `createdAt`, then `messageId`), `changed` otherwise. Reason: an order created by a message records that message's `OrderMessage` in the creating transaction, and no other message can reach an order that does not exist yet; deriving it covers existing orders with no migration or backfill. |
+| «Creó» vs «Cambió» | Derived, not stored: a message's mark is `created` when it wrote the order's lowest `OrderItemChange.seq`, `changed` otherwise. Reason: `seq` is assigned per order under the order lock, and the creating message always writes the order's first item rows (`apply-chat-message` diffs the new order's items, at least one, against an empty order and saves them with `saveMessageChanges`); `OrderItemChange` rows are never deleted, so the lowest `seq` stays with the creating message after undo or supersession. `OrderMessage.createdAt` is not used because it is the application clock, not a value assigned under a lock. Deriving it covers existing orders with no migration or backfill. |
 | Which messages get a mark | An `OrderMessage` with `undoneAt` null that has at least one `OrderItemChange` row for the same order and message. Any change kind counts, including `mentioned_price_set` (the same rows «Cambios por mensajes» lists). A row with only pending changes gets none. |
 | Order in progress | The chat's order (`Order.chatId` = the chat) with `cancelled = false` and `completedAt` null, most recently created first (`createdAt DESC, number DESC`, index `Order(companyId, chatId, createdAt DESC)`). Payment status and balance come from `orderStateMachine.getPaymentSummary`, the same as the order list. |
-| How core finds the chat | From the request's message ids: they must all belong to one chat (otherwise 400). Mobile sends the ids of the loaded messages that core knows, both directions. No LID travels in this request. |
+| How core finds the chat | From the request's message ids: they must all belong to one chat (otherwise 400). Mobile sends the ids of the loaded incoming messages that core knows and whose `account_id` is the conversation's account (the account of its latest message), so a conversation that mixes two WhatsApp accounts of the company still maps to one core chat. Outgoing messages are skipped: `apply-chat-message` never marks them, and every chat order has an incoming message. No LID travels in this request. |
 | Contracts | `shared/contracts/message-orders.ts` (`POST /api/messages/orders`) and `shared/contracts/contact-names.ts` (`POST /api/contacts/names`), version 1, strict Zod, `Cache-Control: no-store`. |
 | Batch limits | Marks: 1 to 100 message ids per request (same limit as open questions). Names: 1 to 500 contacts per request. Initial values, adjustable in the contract. |
 | Permissions | Any signed-in user of the company (`requireApiCompany`), the same as `POST /api/messages/questions` and the customer screens. Row-level isolation scopes every read. |
@@ -33,12 +33,12 @@ mobile (whatsapp feature)                                   core
 | Send-time order on the phone | Sort key `COALESCE(sent_at, 253402300800000)` (year 10000 in ms), then `arrival_seq`. Undated messages sort after every dated one, in arrival order. Expression index `whatsapp_messages_chat_sort (company_id, chat_id, COALESCE(sent_at, 253402300800000), arrival_seq)` in schema v7. |
 | Paging cursor | `{ sortAt, arrivalSeq }` of the oldest shown message replaces `beforeArrivalSeq`. Page size stays 30. |
 | List preview and time | Both come from the conversation's latest dated message. A conversation with only undated messages uses its newest by arrival and shows «Fecha desconocida». Ties go by the newest `arrival_seq`. |
-| Marks and strip refresh | When the chat opens, when it regains focus (returning from an order, another tab or the background), when a new message of the chat is stored or synced, and every 30 s while the chat is focused and the app is active (`EXPO_PUBLIC_CHAT_ORDERS_REFRESH_SECONDS`, initial value 30, adjustable). Only the answer to the latest request updates the screen. A failure keeps what is shown. |
+| Marks and strip refresh | When the chat opens, when it regains focus (returning from an order, another tab or the background), when a new message of the chat is stored or synced, and every 30 s while the chat is focused and the app is active (named constant `chatOrdersRefreshMs = 30_000` in `presentation/use-chat-orders.ts`, initial value, adjustable in code; no environment variable). Only the answer to the latest request updates the screen. A failure keeps what is shown. |
 | Name refresh | When the list loads with a session (all its conversations, in batches of 500) and when a chat opens (that conversation). |
 | Order opened from the chat | New route `apps/mobile/src/app/(tabs)/whatsapp/chats/order/[id].tsx` renders the existing `OrderDetailScreen` inside `OrderResultProvider`. It follows the stock-movements precedent (`apps/mobile/src/app/products/stock-movements/order/[id].tsx`). |
 | Chat list rendering | Inverted `FlatList` (data newest first, as the store returns it) with `maintainVisibleContentPosition`. New height from marks, strip and older pages never moves the message being read. |
 | Phone format | `formatPhone` from `@mobile/features/customers/ui-composition`, the same text as the order views. |
-| Deferred | Opening the order's delivery form from an order opened in the chat goes to the **Ventas** stack (`/orders/delivery`), as it does from stock movements today. Fixing it is not in this version. |
+| Deferred | Opening the order's delivery form from an order opened in the chat goes to the **Ventas** stack (`/orders/delivery`), as it does from stock movements today. It is the one exception to product criterion 33, recorded in the product draft's «Out of this version». Fixing it is not in this version. |
 
 ## 3. Verified current state
 
@@ -111,7 +111,7 @@ export type FindChatOrdersError = Readonly<{ code: "INVALID_INPUT" | "PERSISTENC
 export type FindChatOrdersDependencies = Readonly<{
   /** Existing: the chat of each known message, by primary key. */
   findMessageChats: (messageIds: readonly ChatMessageId[]) => Promise<Result<ReadonlyMap<ChatMessageId, ChatId>, FindChatOrdersError>>;
-  /** Marks of these messages: OrderMessage not undone with at least one OrderItemChange; `created` when it is the order's earliest OrderMessage. */
+  /** Marks of these messages: OrderMessage not undone with at least one OrderItemChange; `created` when the message wrote the order's lowest OrderItemChange.seq. */
   findOrderMarks: (messageIds: readonly ChatMessageId[]) => Promise<Result<readonly OrderMark[], FindChatOrdersError>>;
   /** The chat's most recently created order neither cancelled nor completed, or null. */
   findOrderInProgress: (chatId: ChatId) => Promise<Result<OrderAggregate | null, FindChatOrdersError>>;
@@ -120,7 +120,7 @@ export async function findChatOrders(messageIds: readonly ChatMessageId[], deps:
 ```
 
 - Flow: (1) 1 to 100 unique ids, else `INVALID_INPUT`. (2) `findMessageChats`. No known message gives `{ marks: [], orderInProgress: null }`. Messages of two or more chats give `INVALID_INPUT`. (3) `findOrderMarks(ids)` and `findOrderInProgress(chatId)`, both inside the request's tenant transaction. (4) `orderStateMachine.getPaymentSummary(order)`. A failure is `INVALID_STORED_DATA`. (5) Return `{ marks, orderInProgress }`.
-- `findOrderMarks` is one SQL query over `OrderMessage m` with `m.messageId = ANY(ids) AND m.undoneAt IS NULL AND EXISTS (OrderItemChange c WHERE c.messageId = m.messageId AND c.orderId = m.orderId)`, joined with `Order` for `number`. `kind` is `created` when `NOT EXISTS (OrderMessage e WHERE e.orderId = m.orderId AND (e.createdAt, e.messageId) < (m.createdAt, m.messageId))`. Undone rows count in that comparison, so undoing the creating message leaves the next message «Cambió».
+- `findOrderMarks` is one SQL query over `OrderMessage m` with `m.messageId = ANY(ids) AND m.undoneAt IS NULL AND EXISTS (OrderItemChange c WHERE c.messageId = m.messageId AND c.orderId = m.orderId)`, joined with `Order` for `number`. `kind` is `created` when `m.messageId = (SELECT c.messageId FROM OrderItemChange c WHERE c.orderId = m.orderId ORDER BY c.seq LIMIT 1)` (seek on the unique `(companyId, orderId, seq)`). Undone and superseded rows count, so undoing the creating message leaves the next message «Cambió». Every change kind counts, including `mentioned_price_set` (review gate, question 1).
 - `findOrderInProgress` runs `SELECT id … WHERE chatId = $1 AND NOT cancelled AND completedAt IS NULL ORDER BY createdAt DESC, number DESC LIMIT 1`, then `findOrderAggregatesByIds([id])`.
 - Pure part: none beyond `getPaymentSummary`. The mark rule is a persistence query, and its meaning is pinned by integration tests ([§14](#14-tests)).
 
@@ -138,7 +138,7 @@ export async function findChatOrders(messageIds: readonly ChatMessageId[], deps:
 | `findConversationContact` (new) | same | `companyId, chatId` → `{ accountId, contact, customerName }` of the chat, for the chat header. |
 | `saveContactNames` (new, T3) | same | `companyId, names: { accountId, chatId, customerName: string \| null }[]` → one local transaction: upsert names, delete the `null` ones. |
 | `refreshContactNames` (new, T3) | `application/refresh-contact-names.ts` | `session, conversations: { accountId, chatId }[]` → calls the names API in batches of 500. It saves each answer only if the session generation did not change. Returns `Result<void, TransportError \| StoreError>`. |
-| `loadChatOrders` (new, T3) | `application/load-chat-orders.ts` | `coreMessageIds` (newest first) → calls the marks API in batches of 100 → `{ marks: Map<coreMessageId, OrderMark>, orderInProgress }`, with `orderInProgress` from the first batch (newest messages). |
+| `loadChatOrders` (new, T3) | `application/load-chat-orders.ts` | `coreMessageIds` of loaded incoming synced messages whose `accountId` is the conversation's account (newest first) → calls the marks API in batches of 100 → `{ marks: Map<coreMessageId, OrderMark>, orderInProgress }`, with `orderInProgress` from the first batch (newest messages). |
 | `locateNoticeMessage` (changed) | `application/locate-notice-message.ts` | Same contract, with sort cursors instead of `arrival_seq`. |
 
 ## 6. Domain and typing
@@ -158,7 +158,7 @@ Presentation helpers (pure, tested as units): `presentation/chat-dates.ts` with 
 
 ## 7. Persistence
 
-**Core:** no schema change and no migration. The reads use existing indexes: `Contact @@unique([companyId, whatsappAccountId, whatsappLid])`, `OrderMessage @@id([companyId, messageId])` and `@@index([companyId, orderId, createdAt])`, `OrderItemChange @@unique([companyId, messageId, orderId, position])`, `Order @@index([companyId, chatId, createdAt DESC])`, `Customer` PK. All reads run inside `withTenantIsolation` (RLS forced).
+**Core:** no schema change and no migration. The reads use existing indexes: `Contact @@unique([companyId, whatsappAccountId, whatsappLid])`, `OrderMessage @@id([companyId, messageId])`, `OrderItemChange @@unique([companyId, messageId, orderId, position])` and `@@unique([companyId, orderId, seq])`, `Order @@index([companyId, chatId, createdAt DESC])`, `Customer` PK. All reads run inside `withTenantIsolation` (RLS forced).
 
 **Mobile `yoyos-whatsapp.db`:**
 
@@ -236,7 +236,7 @@ Rules:
 | Contact absent from the answer (not synced yet) | The local row is untouched. |
 | Marks request fails | What is on screen stays. The next trigger retries. Unlike `useOpenQuestions`, a failure never clears. |
 | Two refreshes overlap | A request counter: only the answer to the latest request is applied. |
-| No loaded message is synced | No request. No marks and no strip. |
+| No loaded incoming message of the conversation's account is synced | No request. No marks and no strip. |
 | More than 100 synced loaded messages | Batches of 100, newest first. The strip comes from the first batch. A failed batch keeps that batch's previous marks. |
 | New message while at the bottom | It shows at the bottom (inverted list at offset 0). While reading older messages, `maintainVisibleContentPosition` keeps the position. |
 | Store change while the chat is open | The newest page is merged in place, as `mergeLatest` does today, with the send-time order. |
@@ -307,6 +307,8 @@ Never logged, on either side: customer names, numbers, usernames, LIDs, message 
 - `test("returns the most recently created order in progress when the chat has two")`
 - `test("returns no order in progress when the chat's orders are completed or cancelled")`
 - `test("keeps a paid but not completed order in progress")`
+- `test("marks a message that only set a mentioned price as changed")`
+- `test("marks the message that wrote the order's lowest item change seq as created after a later message superseded its rows")`
 - `test("never returns a manual order of the same customer as in progress")`
 - `test("never returns another company's marks, order or contact names")`
 - `test("finds a contact's customer name by account and chat LID, never by number")`
@@ -359,7 +361,7 @@ None: the web has no conversations screen.
 - Check that SQLite uses `whatsapp_messages_chat_sort` (`EXPLAIN QUERY PLAN` in the store's integration test) and that the list query answers for 500 conversations and 20,000 messages within the current list time.
 - A history message dated inside an older range already loaded appears only after reopening the chat. The open chat merges only the newest page. Accepted.
 - A chat whose loaded messages are all unsynced shows no strip until one syncs. Accepted: that is the offline case.
-- Orders opened from the chat send their delivery form to the **Ventas** stack ([§2](#2-decisions), deferred, not a data risk).
+- Orders opened from the chat send their delivery form to the **Ventas** stack ([§2](#2-decisions), deferred, not a data risk); recorded as the exception to criterion 33 in the product draft's «Out of this version».
 - iOS: the Swift module is unchanged. The screens are shared, and only Android is tested on device.
 - No deferred item with risk of loss, duplication or blocking.
 
@@ -372,7 +374,7 @@ Wave 1:  T1 (core reads + contracts)   ∥   T2 (mobile local order, list and ch
 Wave 2:  T3 (mobile names, marks, strip, order route)   ← T1, T2
 ```
 
-The plan has 3 tasks, and none can be dropped. T1 and T2 are in different apps and share no file, so they run in parallel. T3 needs T1's contracts and T2's rewritten store and screens (`sqlite-message-store.ts`, `conversation-screen.tsx`). Folding T3 into T2 would take that task well above 1,500 lines and serialize the core work behind it. Folding T1 into T3 would remove the parallel wave. No blocker task: the contracts have one consumer (T3), so they go in T1.
+The plan has 3 tasks, and none can be dropped. Estimates (code and tests): T1 about 900 lines, T2 about 1,400 to 1,700, T3 about 1,100. T1 and T2 are in different apps and share no file, so they run in parallel. T2 and T3 touch the same files and are kept apart by size alone: together they would be about 2,600 lines, well above the 1,500 of Step 9.2. Folding T1 into T3 would remove the parallel wave. No blocker task: the contracts have one consumer (T3), so they go in T1. If T2 goes over 1,700 lines while being built, it is split by flow: T2a store and list (v7, queries, notice location, label, dates, row), then T2b chat layout (inverted list, bubble, separator, header).
 
 ### T1. Core: chat orders and contact names reads
 
@@ -391,7 +393,7 @@ The plan has 3 tasks, and none can be dropped. T1 and T2 are in different apps a
 **Review:** own. It adds a contract between core and mobile and reads under company isolation.
 **Depends on:** nothing.
 **Implementation notes:**
-- Every raw query states `"companyId" = ${companyId}` (from `getCompanyId()`) on each table it reads, besides RLS, so the planner uses the company-leading indexes: `OrderMessage` PK for `messageId = ANY(...)`, `OrderItemChange (companyId, messageId, orderId, position)` for the `EXISTS`, `OrderMessage (companyId, orderId, createdAt)` for the earliest-row `NOT EXISTS` (correlated on `e."companyId" = m."companyId" AND e."orderId" = m."orderId"`), and `Order (companyId, chatId, createdAt DESC)` for the order in progress.
+- Every raw query states `"companyId" = ${companyId}` (from `getCompanyId()`) on each table it reads, besides RLS, so the planner uses the company-leading indexes: `OrderMessage` PK for `messageId = ANY(...)`, `OrderItemChange (companyId, messageId, orderId, position)` for the `EXISTS`, `OrderItemChange (companyId, orderId, seq)` for the lowest-`seq` subquery that decides `created` (correlated on `c."companyId" = m."companyId" AND c."orderId" = m."orderId"`), and `Order (companyId, chatId, createdAt DESC)` for the order in progress.
 - `findContacts` is one statement that joins `unnest(${accountIds}::text[], ${lids}::text[])` on the `Contact` unique key and selects only `whatsappAccountId`, `whatsappLid` and `customerId`; not a Prisma `OR` of up to 500 conditions. `findCustomerNames` selects only `id` and `name` with `id = ANY(...)`.
 - `findOrderInProgress` selects only `id` with `LIMIT 1` and loads a single aggregate; never load the chat's orders to pick one in memory.
 - A 500-contact request is about 35 KB with real LIDs, under the existing 100 kb JSON limit on `/api`; no limit change is needed.
@@ -400,7 +402,7 @@ The plan has 3 tasks, and none can be dropped. T1 and T2 are in different apps a
 
 **Scope:** local schema v7 (sort index). `listConversations` and `listMessages` by send time with the new cursor, plus `listFrom` and `findConversationContact`. The list summary carries `accountId`, number and username (`customerName` is always `null` until T3). `locateNoticeMessage` on cursors. `contactLabelOf`, `chat-dates.ts`, previews. The new list row and the chat layout: inverted list, sides, in-bubble time, day separators, «Fecha desconocida», header with label, **Cargar mensajes anteriores** at the top, notice and question boxes kept, position kept on reload and back. Translations es and pt-BR. Mobile tests of [§14](#14-tests) that do not involve core.
 **Out of scope:** calls to core, the names table, marks, strip, order route, refresh timers.
-**Acceptance criteria:** product criteria 2, 3, 4, 5, 7, 8, 9, 23, 27, 29, 30, 31, 34, 35 (with the number and username from the phone), 36, and 22 without marks. Plus: a v6 database with 3 chats opens as v7 with every message kept.
+**Acceptance criteria:** product criteria 2, 4, 7, 8, 9, 23, 27, 29, 30, 31, 34, 35 (with the number and username from the phone), 36, and 22 without marks. Criteria 3 and 5 are verified through `contactLabelOf` and the row with a customer name passed in (T3 verifies them in the real flow). Plus: a v6 database with 3 chats opens as v7 with every message kept.
 **Tests:** the mobile titles of [§14](#14-tests) about order, paging, migration to v7, labels, dates, the row and the chat layout.
 **Files:** modifies `apps/mobile/src/features/whatsapp/domain/stored-message.ts`, `application/ports.ts`, `application/locate-notice-message.ts`, `infrastructure/local-database.ts`, `infrastructure/sqlite-message-store.ts`, `presentation/chat-labels.ts`, `presentation/conversations-screen.tsx`, `presentation/conversation-screen.tsx`, `presentation/translations.ts` and their tests; creates `domain/contact-label.ts`, `presentation/chat-dates.ts`, `presentation/conversation-row.tsx`, `presentation/message-bubble.tsx`, `presentation/day-separator.tsx`, `presentation/chat-header.tsx` (with tests); pattern to follow: `sqlite-message-store.ts` `nextPending` (contact join) and the mocks in `.impeccable/mocks/whatsapp-conversaciones/`.
 **Review:** final. Local reads and layout: no money, no core contract, no data migration (the v7 change only adds an index).
@@ -411,9 +413,9 @@ The plan has 3 tasks, and none can be dropped. T1 and T2 are in different apps a
 
 ### T3. Mobile: customer names, order marks, order strip and the order over the chat
 
-**Scope:** local schema v8 (`whatsapp_contact_names`), `saveContactNames` and the names join in the list and header. Adapters `contact-names-api.ts` and `chat-orders-api.ts`, `refreshContactNames`, `loadChatOrders`, `use-chat-orders.ts` with every trigger of [§2](#2-decisions) and the rules of [§10](#10-mobile). `order-mark.tsx` and `order-strip.tsx`, the route `app/(tabs)/whatsapp/chats/order/[id].tsx`, the env value `EXPO_PUBLIC_CHAT_ORDERS_REFRESH_SECONDS` (default 30), translations, and the remaining mobile tests of [§14](#14-tests).
+**Scope:** local schema v8 (`whatsapp_contact_names`), `saveContactNames` and the names join in the list and header. Adapters `contact-names-api.ts` and `chat-orders-api.ts`, `refreshContactNames`, `loadChatOrders`, `use-chat-orders.ts` with every trigger of [§2](#2-decisions) and the rules of [§10](#10-mobile). `order-mark.tsx` and `order-strip.tsx`, the route `app/(tabs)/whatsapp/chats/order/[id].tsx`, the named constant `chatOrdersRefreshMs` (30 s), translations, and the remaining mobile tests of [§14](#14-tests).
 **Out of scope:** core changes (T1). Delivery-form navigation from the order opened in the chat.
-**Acceptance criteria:** product criteria 1, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 28, 32, 33. Plus: a names answer that arrives after sign-out is not saved, and a failed 30 s refresh keeps the strip.
+**Acceptance criteria:** product criteria 1, 3, 5, 6, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 28, 32, 33. Criterion 33 holds except for the delivery form, which still opens in **Ventas** (product «Out of this version»). Plus: a names answer that arrives after sign-out is not saved, a failed 30 s refresh keeps the strip, and in a conversation whose messages came through two WhatsApp accounts only the ids of the latest message's account are sent.
 **Tests:** the mobile titles of [§14](#14-tests) about names, marks, strip, refresh and the order route. Also the manual checks of [§14](#14-tests) on the emulator.
 **Files:** modifies `apps/mobile/src/features/whatsapp/application/ports.ts`, `composition.ts`, `infrastructure/local-database.ts`, `infrastructure/sqlite-message-store.ts`, `presentation/conversations-screen.tsx`, `presentation/conversation-screen.tsx`, `presentation/translations.ts` and their tests; creates `domain/chat-orders.ts`, `application/refresh-contact-names.ts`, `application/load-chat-orders.ts`, `infrastructure/contact-names-api.ts`, `infrastructure/chat-orders-api.ts`, `presentation/use-chat-orders.ts`, `presentation/order-mark.tsx`, `presentation/order-strip.tsx`, `apps/mobile/src/app/(tabs)/whatsapp/chats/order/[id].tsx` (with tests); pattern to follow: `infrastructure/message-questions-api.ts`, `presentation/use-open-questions.ts` and `app/products/stock-movements/order/[id].tsx`.
 **Review:** own. It consumes the new core contract, keeps a company-isolated local cache of customer names, and has to drop late answers when requests overlap.
@@ -428,24 +430,34 @@ The plan has 3 tasks, and none can be dropped. T1 and T2 are in different apps a
 
 The manual checks of [§14](#14-tests) on the Android emulator, with captures of the list and chat in light and dark next to the approved mocks. The results go in the pull request description.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-Questions (answer with the option number):
+| Question | Answer | Decided by | Reason | Discarded alternatives |
+| --- | --- | --- | --- | --- |
+| Should an item change that only set a mentioned price («a 35 soles») give «Cambió el pedido #N»? | Yes: every `OrderItemChange` kind counts, including `mentioned_price_set`. | Review gate (design reviewer), 2026-12-21 | It is an `OrderItemChange` row that changes the item and the total the strip shows, it is listed in «Cambios por mensajes» and **Deshacer** reverts it; no `kind` filter to maintain. | Only added, removed, quantity and variant changes (a price-only message would show no mark while the order detail lists its change). |
+| Is the refresh interval an environment variable? | No: a named constant (30 s) in the mobile code. | Coordinator, 2026-12-21 | Keep scope simple: no composition read and no `.env.example` entry. | `EXPO_PUBLIC_CHAT_ORDERS_REFRESH_SECONDS` read in `src/composition/whatsapp.ts`. |
+| How does T2 verify product criteria 3 and 5 without names from core? | Through `contactLabelOf` and the row with a name passed in; T3 verifies them in the real flow. | Review gate (design reviewer), accepted by the coordinator, 2026-12-21 | Names arrive only in T3. | Leaving both criteria in T2 unverifiable end to end. |
+| Which data says that a message created the order? | The message that wrote the order's lowest `OrderItemChange.seq`. | Review gate (design reviewer), accepted by the coordinator, 2026-12-21; confirmed in `apply-chat-message.ts` | `seq` is assigned under the order lock, the creating message always writes the first item rows, and rows are never deleted. | Earliest `OrderMessage.createdAt` (application clock, correct only because chat messages run one at a time); a stored flag (migration and backfill). |
+| What does mobile send when a conversation mixes two WhatsApp accounts of the company? | Only the ids of messages whose account is the conversation's account (that of its latest message). | Review gate (design reviewer), accepted by the coordinator, 2026-12-21 | Otherwise the request mixes two core chats, gets 400 and the conversation never shows marks or strip. | Accepting the case with no marks; grouping conversations by account and chat. |
+| Why are T2 and T3 two tasks, and how large are they? | By size alone, with estimates T1 ~900, T2 ~1,400–1,700, T3 ~1,100 lines; T2 splits by flow if it goes over. | Review gate (design reviewer), accepted by the coordinator, 2026-12-21 | The earlier reason (serializing core work) was wrong: T1 runs in parallel either way. | One mobile task of about 2,600 lines. |
+| Is there a test pinning the price-only mark? | Yes: `marks a message that only set a mentioned price as changed`. | Review gate (design reviewer), accepted by the coordinator, 2026-12-21 | So a later `kind` filter cannot drop it silently. | No dedicated test. |
+| Where is the delivery-form exception recorded? | In this design (§2, §15, T3) and in the product draft's «Out of this version», as the one exception to criterion 33. | Review gate (design reviewer), accepted by the coordinator, 2026-12-21 | So the final verification does not report criterion 33 as failed. | Fixing the navigation in this version; recording it only in the pull request. |
 
-1. Should an item change that only set a mentioned price («a 35 soles») give «Cambió el pedido #N»?
-   (1) Yes. Recommended: it is an `OrderItemChange` row, it shows in «Cambios por mensajes», and **Deshacer** reverts it, so the mark and the change block agree.
-   (2) No, only added, removed, quantity and variant changes. The query filters by `kind`, and a message that only set a price shows no mark even though the order detail lists its change.
+Routine decisions accepted by the review gate together with the rest of the document:
 
-Decided unless objected:
-
-- Core adds no table, column, migration, event or job. «Creó» vs «Cambió» is derived from the order's earliest `OrderMessage`.
+- Core adds no table, column, migration, event or job. «Creó» vs «Cambió» is derived from the order's lowest `OrderItemChange.seq`.
 - Two new contracts, `POST /api/messages/orders` (1–100 message ids of one chat) and `POST /api/contacts/names` (1–500 contacts by account and chat LID), version 1, `no-store`, open to any signed-in user of the company.
-- The marks request identifies the chat by its message ids. No LID travels in it.
+- The marks request identifies the chat by incoming message ids of the conversation's account. No LID travels in it.
 - The order in progress is the chat's most recently created order neither cancelled nor completed, with the order list's payment summary.
 - Mobile schema v7 adds a send-time index (`COALESCE(sent_at, year 10000)`, then arrival). v8 adds `whatsapp_contact_names`, scoped by company, never deleted at sign-out, and a row is deleted when core reports no name.
 - List preview and time come from the latest dated message. Ties go by arrival.
-- Marks and strip refresh on open, focus, new chat message and every 30 s while focused (`EXPO_PUBLIC_CHAT_ORDERS_REFRESH_SECONDS`, adjustable). The latest answer wins, and a failure keeps what is shown.
-- Names refresh on list load (batches of 500) and chat open. A late answer after a session change is dropped.
+- Marks and strip refresh on open, focus, new chat message and every 30 s while focused (named constant). The latest answer wins, and a failure keeps what is shown.
+- Names refresh when the list mounts or regains focus (batches of 500) and when a chat opens. A late answer after a session change is dropped.
 - The order opens on a new route inside the WhatsApp stack that reuses `OrderDetailScreen`. Its delivery form still opens in **Ventas** (deferred, as in stock movements).
 - The chat uses an inverted `FlatList` with `maintainVisibleContentPosition`.
 - Three tasks: T1 ∥ T2, then T3. T1 and T3 get their own review, and T2 is final.
+
+## 18. Deferred items
+
+- Delivery form opened from an order shown over the chat goes to **Ventas**. Improvement only: no loss, duplication or blocking.
+- A history message dated inside an older range already loaded appears only after reopening the chat. Improvement only.

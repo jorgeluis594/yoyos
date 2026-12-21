@@ -39,6 +39,7 @@ Mobile only: the conversations and the WhatsApp session live only on the linked 
 - Avatars or profile photos: the library provides none.
 - The web conversations screen: when conversations are available outside the phone.
 - A link from the order detail back to its chat (today chat orders show the WhatsApp icon without a link): when sellers ask to jump from an order to the conversation, for example to answer the buyer after reviewing the order.
+- Editing the delivery of an order opened from the chat inside **WhatsApp**: its delivery form still opens in **Ventas**, as it does for orders opened from stock movements. It is the one exception to criterion 33. When sellers report losing their place in **Ventas** after editing a delivery from a chat.
 - Orders created manually (without the chat) as marks or strip: they are not tied to a chat.
 - Marks for messages that only touched a «Por resolver» point without changing items: the point already shows in the order and the question box already shows in the chat.
 
