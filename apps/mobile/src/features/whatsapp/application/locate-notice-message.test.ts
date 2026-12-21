@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
-import type { StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
+import type { SortCursor, StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
 import type { MessageStore, StoreError } from "@mobile/features/whatsapp/application/ports";
 import { locateNoticeMessage, noticeFirstQueryLimit, noticePageSize, type NoticeSearchProgress } from "@mobile/features/whatsapp/application/locate-notice-message";
 
@@ -10,7 +10,7 @@ const chat = "2@lid" as WhatsAppChatId;
 const core = "core-1" as CoreMessageId;
 const failure: StoreError = { code: "LOCAL_STORAGE_FAILED", message: "x" };
 
-const message = (seq: number, chatId = chat) => ({ id: `wa-message:v1:m${seq}`, arrivalSeq: seq, chatId, companyId: company }) as unknown as StoredMessage;
+const message = (seq: number, chatId = chat) => ({ id: `wa-message:v1:m${seq}`, arrivalSeq: seq, sentAt: new Date(seq), chatId, companyId: company }) as unknown as StoredMessage;
 
 /** A chat with messages 1..newest, where the target is `target`. */
 function fakeStore(newest: number, target: number | null, chatId = chat) {
@@ -19,13 +19,14 @@ function fakeStore(newest: number, target: number | null, chatId = chat) {
   const range = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => message(to - index));
   const store = {
     findByCoreMessageId: find,
-    listFromArrivalSeq: jest.fn(async (_c: CompanyId, _chat: WhatsAppChatId, from: number, limit: number) => {
+    listFrom: jest.fn(async (_c: CompanyId, _chat: WhatsAppChatId, cursor: SortCursor, limit: number) => {
+      const from = cursor.arrivalSeq;
       calls.push(`from:${from}:${limit}`);
       return ok(range(from, newest).slice(0, limit));
     }),
-    listMessages: jest.fn(async (_c: CompanyId, _chat: WhatsAppChatId, page: { beforeArrivalSeq: number | null; limit: number }) => {
-      calls.push(`before:${page.beforeArrivalSeq}:${page.limit}`);
-      return ok(range(1, (page.beforeArrivalSeq ?? newest + 1) - 1).slice(0, page.limit));
+    listMessages: jest.fn(async (_c: CompanyId, _chat: WhatsAppChatId, page: { before: SortCursor | null; limit: number }) => {
+      calls.push(`before:${page.before?.arrivalSeq ?? null}:${page.limit}`);
+      return ok(range(1, (page.before?.arrivalSeq ?? newest + 1) - 1).slice(0, page.limit));
     }),
   } as unknown as MessageStore;
   return { store, calls, find };
