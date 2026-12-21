@@ -178,10 +178,11 @@ test("mobile fulfillment refreshes details and history through the real API", as
       await page.goto(`${mobile.origin}/orders`, { timeout: 90000 });
       await browserExpect(page.getByText(new RegExp(`#${pending.number} ·`))).toBeVisible({ timeout: 90000 });
       await page.getByText(new RegExp(`#${pending.number} ·`)).click();
-      await browserExpect(page.getByText("Orden activa", { exact: true })).toBeVisible();
+      await browserExpect(page.getByText("Por entregar", { exact: true })).toBeVisible();
       const primary = page.getByRole("button", { name: shipFirst ? "Marcar como enviado" : "Marcar como entregado", exact: true });
-      await browserExpect(primary).toBeDisabled();
-      await browserExpect(page.getByText(shipFirst ? "Se requiere al menos un pago para enviar." : "Registra al menos un pago para entregar. Puede ser un pago parcial.").first()).toBeVisible();
+      // Until something is paid the bar collects, and Entrega says why the order cannot move on.
+      await browserExpect(primary).toHaveCount(0);
+      await browserExpect(page.getByText(shipFirst ? "Se puede enviar cuando haya un pago confirmado." : "Se puede entregar cuando haya un pago confirmado.")).toBeVisible();
       await page.getByRole("button", { name: "Registrar pago", exact: true }).click();
       await page.getByRole("button", { name: /^Registrar .*\d/ }).click();
       await browserExpect(primary).toBeEnabled();
@@ -203,7 +204,7 @@ test("mobile fulfillment refreshes details and history through the real API", as
       }
       await page.getByRole("button", { name: "Marcar como entregado", exact: true }).click();
       await browserExpect(page.getByText("Pedido marcado como entregado.", { exact: true })).toBeVisible();
-      await browserExpect(page.getByText("Venta completada", { exact: true })).toBeVisible();
+      await browserExpect(page.getByText("Completado", { exact: true })).toBeVisible();
       const after = await (await page.request.get(`${coreOrigin}/api/orders/${orderId}/aggregate`)).json();
       expect(after.payments).toEqual(before.payments);
       expect(after).toMatchObject({ status: "completed", deliveryStatus: "delivered", stockDeducted: true });

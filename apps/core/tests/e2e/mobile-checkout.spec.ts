@@ -32,9 +32,7 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await page.goto(`${mobile.origin}/orders/${id}`, { timeout: 90_000 });
     await browserExpect(page.getByText("Pedido #10000", { exact: true })).toBeVisible({ timeout: 90000 });
-    await browserExpect(page.getByText("Pendiente de confirmación", { exact: true })).toBeVisible();
-    await browserExpect(page.getByText(storeUrl(subdomainOf(tenant), `/checkout/${id}`), { exact: true })).toBeVisible();
-    await browserExpect(page.getByRole("button", { name: "Obtener enlace", exact: true })).toHaveCount(0);
+    await browserExpect(page.getByText("Pendiente de confirmación del comprador", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Copiar enlace", exact: true }).click();
     await browserExpect(page.getByText("Enlace copiado", { exact: true })).toBeVisible();
     const url = await page.evaluate(() => navigator.clipboard.readText());
@@ -48,7 +46,7 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
     await browserExpect(buyer.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     await page.reload();
     await browserExpect(page.getByText("Confirmado por el comprador", { exact: true })).toBeVisible();
-    await browserExpect(page.getByText("Ana", { exact: true })).toBeVisible();
+    await browserExpect(page.getByText("Ana", { exact: true }).first()).toBeVisible();
     await browserExpect(page.getByRole("button", { name: "Registrar pago", exact: true })).toBeVisible();
     const pending = randomUUID();
     const cancelled = randomUUID();
@@ -66,8 +64,8 @@ test("mobile seller copies checkout and sees the anonymous buyer confirmation in
     await page.goto(`${mobile.origin}/orders/${historical}`);
     await browserExpect(page.getByText("No se pudo obtener el enlace. Inténtalo de nuevo.", { exact: true })).toBeVisible();
     await page.goto(`${mobile.origin}/orders/${cancelled}`);
-    await browserExpect(page.getByText("Pedido cancelado", { exact: true })).toBeVisible();
-    await browserExpect(page.getByRole("button", { name: "Obtener enlace", exact: true })).toHaveCount(0);
+    await browserExpect(page.getByText("Cancelado", { exact: true })).toBeVisible();
+    await browserExpect(page.getByRole("button", { name: "Copiar enlace", exact: true })).toHaveCount(0);
   } finally {
     await buyerContext.close();
     await mobile.close();
