@@ -330,6 +330,15 @@ func classify(event any) string {
 		return "loginReconnect"
 	case *events.Disconnected:
 		return "networkFailure"
+	case *events.KeepAliveTimeout:
+		// Auto-reconnect is off, so the pinned client only reports failed keepalives and keeps the
+		// dead socket: the server already treats the device as offline and queues its messages.
+		// Past the client's own limit the socket is dropped like a network failure, so the
+		// controller reconnects and the server delivers the queue.
+		if time.Since(value.LastSuccess) > whatsmeow.KeepAliveMaxFailTime {
+			return "networkFailure"
+		}
+		return ""
 	case *events.LoggedOut:
 		return "revoked"
 	case *events.ConnectFailure:

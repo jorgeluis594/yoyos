@@ -24,6 +24,8 @@ func TestPinnedClientEventsAreClassifiedWithoutRetryingRevocation(t *testing.T) 
 		{&events.ConnectFailure{Reason: events.ConnectFailureBadUserAgent}, "permanentFailure"},
 		{&events.ClientOutdated{}, "permanentFailure"},
 		{&events.StreamReplaced{}, "permanentFailure"},
+		{&events.KeepAliveTimeout{ErrorCount: 1, LastSuccess: time.Now().Add(-30 * time.Second)}, ""},
+		{&events.KeepAliveTimeout{ErrorCount: 8, LastSuccess: time.Now().Add(-whatsmeow.KeepAliveMaxFailTime - time.Minute)}, "networkFailure"},
 		{struct{}{}, ""},
 	}
 	for _, tc := range cases {
