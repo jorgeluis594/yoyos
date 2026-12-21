@@ -136,7 +136,7 @@ export async function deleteExpiredScreenshotCases(companyId: CompanyId, cutoff:
 /** A `numeric` column arrives as a Decimal object; its text is the exact value. */
 const decimal = z.custom<{ toString(): string }>((value) => typeof value === "string" || typeof value === "number" || (typeof value === "object" && value !== null)).transform((value) => Number(value.toString()));
 const countedRowSchema = z.object({
-  decision: z.enum(["chosen", "between", "none", "several", "not_product"]),
+  decision: z.enum(["chosen", "between", "none", "several", "not_product", "failed"]),
   verdict: z.enum(["kept", "quantity_changed", "removed", "undone", "not_reviewed"]).nullable(),
   resolved: z.boolean(),
   below_threshold_band: decimal.nullable(),

@@ -168,17 +168,18 @@ describe("identifyProductsInImage", () => {
   test("an invalid locator answer ends as not found without failing the message", async () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
     const invalid = harness({ visual: { locateProduct: async () => err({ code: "INVALID_LOCATOR_RESPONSE", call: call("locate", 800), message: "x" }) } });
-    expect(await invalid.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "invalid_answer" } });
+    expect(await invalid.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "invalid_answer", reading: { location: null, candidates: [], choice: null, calls: [{ step: "locate" }] } } });
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "product_locator_invalid_answer" }), "product_locator_invalid_answer");
     const badBox = harness({ visual: { cropImage: async () => err({ code: "INVALID_BOX", message: "small" }) } });
-    expect(await badBox.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "invalid_answer" } });
+    expect(await badBox.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "invalid_answer", reading: { location: { kind: "located" } } } });
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "product_crop_invalid_box", errorCode: "INVALID_BOX" }), "product_crop_invalid_box");
     warn.mockRestore();
   });
 
-  test("an invalid chooser answer ends as no visual match", async () => {
+  test("an invalid chooser answer ends as an invalid answer, apart from a chooser answer of none", async () => {
     const warn = vi.spyOn(log, "warn").mockImplementation(() => undefined);
     const h = harness({ visual: { chooseProduct: async () => err({ code: "INVALID_MATCHER_RESPONSE", call: call("choose", 900), message: "x" }) } });
-    expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "no_visual_match", reading: { choice: { kind: "none" }, calls: [{ step: "locate" }, { step: "choose" }] } } });
+    expect(await h.run()).toMatchObject({ success: true, data: { kind: "not_found", reason: "invalid_answer", reading: { choice: null, calls: [{ step: "locate" }, { step: "choose" }] } } });
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ event: "product_chooser_invalid_answer" }), "product_chooser_invalid_answer");
     warn.mockRestore();
   });

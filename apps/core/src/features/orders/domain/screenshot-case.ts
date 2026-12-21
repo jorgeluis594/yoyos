@@ -9,8 +9,8 @@ import type { ModelCallSummary } from "@core/src/features/products/domain/model-
 import type { ProductId } from "@core/src/features/products/domain/product";
 import type { CropBox, ScreenshotCandidate, ScreenshotChoice, ScreenshotReading } from "@core/src/features/products/domain/screenshot-reading";
 
-/** What Yoyos did with the screenshot, apart from what the model answered. */
-export type ScreenshotCaseDecision = "chosen" | "between" | "none" | "several" | "not_product";
+/** What Yoyos did with the screenshot, apart from what the model answered. `failed`: the locator or the chooser gave no usable answer. */
+export type ScreenshotCaseDecision = "chosen" | "between" | "none" | "several" | "not_product" | "failed";
 
 /** One screenshot read, as it is kept for 90 days. The image and the caption stay in the message; the crop is only its box. */
 export type ScreenshotCase = Readonly<{
@@ -74,7 +74,7 @@ export function caseDecisionOf(identification: CaseIdentification): ScreenshotCa
     case "found": return identification.method === "visual" ? "chosen" : null;
     case "between": return "between";
     case "not_product": return "not_product";
-    case "not_found": return identification.reason === "several_products" ? "several" : "none";
+    case "not_found": return identification.reason === "several_products" ? "several" : identification.reason === "invalid_answer" ? "failed" : "none";
   }
 }
 
@@ -97,8 +97,8 @@ export function buildScreenshotCase(input: BuildScreenshotCaseInput): Screenshot
   return {
     messageId: input.messageId, chatId: input.chatId, orderId: input.orderId, pendingId: input.pendingId, decision,
     chosenProductId: chosen ? chosen.productId : null, confidence: chosen ? chosen.confidence : null,
-    choice: reading.choice, box: reading.location.kind === "located" ? reading.location.box : null,
-    locatedTags: reading.location.kind === "located" ? reading.location.tags : [],
+    choice: reading.choice, box: reading.location?.kind === "located" ? reading.location.box : null,
+    locatedTags: reading.location?.kind === "located" ? reading.location.tags : [],
     candidates: reading.candidates, calls: reading.calls, costUsd: sumOrNull(reading.calls.map((call) => call.costUsd)), durationMs: Math.round(reading.durationMs),
     taxonomyVersion: input.taxonomyVersion, messageAt: input.messageAt, expiresAt: new Date(input.messageAt.getTime() + input.retentionDays * dayMs),
   };
@@ -136,6 +136,8 @@ export type ScreenshotCaseSummary = Readonly<{
   doubts: Readonly<{ total: number; resolved: number }>;
   handOffs: Readonly<{ none: number; several: number }>;
   notProduct: number;
+  /** The locator or the chooser gave no usable answer; the buyer was told the product was not recognized. */
+  failed: number;
   /** Cases where the model picked a product under the threshold, so Yoyos applied none. A model `between` or `none` is in no band. */
   underThreshold: Readonly<{ total: number; bands: readonly Readonly<{ band: number; cases: number }>[] }>;
   meanCostUsd: number | null;
@@ -154,6 +156,7 @@ export function summarizeScreenshotCases(rows: readonly ScreenshotCountRow[]): S
     doubts: { total: total((row) => row.decision === "between"), resolved: total((row) => row.decision === "between" && row.resolved) },
     handOffs: { none: total((row) => row.decision === "none"), several: total((row) => row.decision === "several") },
     notProduct: total((row) => row.decision === "not_product"),
+    failed: total((row) => row.decision === "failed"),
     underThreshold: { total: bands.reduce((sum, { cases }) => sum + cases, 0), bands },
     meanCostUsd: costed.length === 0 ? null : costed.reduce((sum, row) => sum + (row.costUsdSum ?? 0), 0) / costed.reduce((sum, row) => sum + row.cases, 0),
     meanDurationMs: screenshots === 0 ? null : rows.reduce((sum, row) => sum + row.durationMsSum, 0) / screenshots,

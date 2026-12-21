@@ -1385,6 +1385,7 @@ enum ScreenshotCaseDecision {
   none
   several
   not_product
+  failed
 }
 
 /// One per screenshot read, written after commit (best effort). It references the message's image and caption instead of copying them. Deleted once `expiresAt` passes.

@@ -23,7 +23,7 @@ test("the case decision of each identification result", () => {
   expect(caseDecisionOf({ kind: "between", productIds: [p15, p22] })).toBe("between");
   expect(caseDecisionOf({ kind: "not_found", reason: "several_products" })).toBe("several");
   expect(caseDecisionOf({ kind: "not_found", reason: "low_confidence" })).toBe("none");
-  expect(caseDecisionOf({ kind: "not_found", reason: "invalid_answer" })).toBe("none");
+  expect(caseDecisionOf({ kind: "not_found", reason: "invalid_answer" })).toBe("failed");
   expect(caseDecisionOf({ kind: "not_product" })).toBe("not_product");
   expect(caseDecisionOf({ kind: "found", method: "qr", items: [], unknownCodes: [] })).toBeNull();
 });
@@ -66,11 +66,11 @@ test("summarizes case counts by decision, label and mean cost", () => {
   const summary = summarizeScreenshotCases([
     row({ verdict: "kept", cases: 3 }), row({ verdict: "undone", cases: 1 }), row({ verdict: null, cases: 2 }),
     row({ decision: "between", resolved: true }), row({ decision: "between" }),
-    row({ decision: "none", cases: 2 }), row({ decision: "several" }), row({ decision: "not_product", costUsdSum: null }),
+    row({ decision: "none", cases: 2 }), row({ decision: "several" }), row({ decision: "not_product", costUsdSum: null }), row({ decision: "failed", costUsdSum: null }),
   ]);
-  expect(summary).toMatchObject({ screenshots: 12, surePicks: { total: 6, kept: 3, corrected: 1, unlabelled: 2 }, doubts: { total: 2, resolved: 1 },
-    handOffs: { none: 2, several: 1 }, notProduct: 1 });
-  expect(summary.meanDurationMs).toBeCloseTo(8000 / 12);
+  expect(summary).toMatchObject({ screenshots: 13, surePicks: { total: 6, kept: 3, corrected: 1, unlabelled: 2 }, doubts: { total: 2, resolved: 1 },
+    handOffs: { none: 2, several: 1 }, notProduct: 1, failed: 1 });
+  expect(summary.meanDurationMs).toBeCloseTo(9000 / 13);
   expect(summary.meanCostUsd).toBeCloseTo(0.003);
 });
 

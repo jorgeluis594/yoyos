@@ -148,7 +148,7 @@ function logScreenshotRead(companyId: string, identified: ImageIdentification, c
   const costs = calls.map(({ costUsd }) => costUsd);
   const sources = (source: "image" | "tags_name" | "recent") => reading?.candidates.filter((candidate) => candidate.sources.includes(source)).length ?? 0;
   log.info({ event: "product_visual_match_completed", companyId, result: identified.kind, reason: identified.kind === "not_found" ? identified.reason : undefined,
-    location: reading?.location.kind ?? null, candidates: reading?.candidates.length ?? 0, imageCandidates: sources("image"), tagNameCandidates: sources("tags_name"), recentCandidates: sources("recent"),
+    location: reading?.location?.kind ?? null, candidates: reading?.candidates.length ?? 0, imageCandidates: sources("image"), tagNameCandidates: sources("tags_name"), recentCandidates: sources("recent"),
     choice: reading?.choice?.kind ?? null, confidence: reading?.choice?.kind === "product" ? reading.choice.confidence : undefined,
     topDistance: "topDistance" in identified ? identified.topDistance : undefined, modelCalls: calls.length,
     costUsd: costs.length && costs.every((cost): cost is number => cost !== null) ? costs.reduce((sum, cost) => sum + cost, 0) : null, durationMs }, "product_visual_match_completed");
@@ -161,7 +161,7 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   if (!indexed.data) return notFound("no_indexed_products");
   run.gated = true;
   const { calls } = run;
-  const reading = (location: ProductLocation, candidates: readonly ScreenshotCandidate[] = [], choice: ScreenshotChoice | null = null): ScreenshotReading =>
+  const reading = (location: ProductLocation | null, candidates: readonly ScreenshotCandidate[] = [], choice: ScreenshotChoice | null = null): ScreenshotReading =>
     ({ location, candidates, choice, calls: [...calls], durationMs: Math.round(performance.now() - started) });
 
   // A screenshot of a post or chat is cut to its photo first, so the app screen around it neither distracts the locator nor pulls other products into the search.
@@ -171,7 +171,8 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
     if (located.error.call) calls.push(located.error.call);
     if (located.error.code === "PRODUCT_LOCATOR_UNAVAILABLE") return err({ code: located.error.code, message: located.error.message });
     log.warn({ event: "product_locator_invalid_answer", errorCode: located.error.code }, "product_locator_invalid_answer");
-    return notFound("invalid_answer", usageOf(calls));
+    // The reading without a location keeps the failed call, so the case and the trace show the failure and its cost.
+    return notFound("invalid_answer", { reading: reading(null), ...usageOf(calls) });
   }
   calls.push(located.data.call);
   const { location } = located.data;
@@ -179,7 +180,10 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
   if (location.kind !== "located") return notFound("several_products", { reading: reading(location), ...usageOf(calls) });
 
   const cropped = await visual.cropImage(working, location.box);
-  if (!cropped.success) return notFound("invalid_answer", { reading: reading(location), ...usageOf(calls) });
+  if (!cropped.success) {
+    log.warn({ event: "product_crop_invalid_box", companyId: visual.companyId(), errorCode: cropped.error.code }, "product_crop_invalid_box");
+    return notFound("invalid_answer", { reading: reading(location), ...usageOf(calls) });
+  }
   const brightened = await visual.brightenDimPhoto(cropped.data);
   const [vector, mentions] = await Promise.all([
     visual.embedImage(brightened ?? cropped.data),
@@ -208,14 +212,15 @@ async function readScreenshotSteps(input: IdentifyInput, visual: VisualSearch, r
 
   const chosen = await visual.chooseProduct({ crop: cropped.data, brightened, whole: input.image, caption: input.caption,
     candidates: available.map(({ candidate, image }) => ({ productId: candidate.productId, image })) }, signal);
-  let choice: ScreenshotChoice;
-  if (chosen.success) { calls.push(chosen.data.call); choice = chosen.data.choice; }
-  else {
+  if (!chosen.success) {
     if (chosen.error.call) calls.push(chosen.error.call);
     if (chosen.error.code === "PRODUCT_MATCHER_UNAVAILABLE") return err({ code: chosen.error.code, message: chosen.error.message });
     log.warn({ event: "product_chooser_invalid_answer", errorCode: chosen.error.code }, "product_chooser_invalid_answer");
-    choice = { kind: "none" };
+    // A failed choice is no answer of none: it stays apart from a real miss in the log, the trace and the case.
+    return notFound("invalid_answer", { reading: reading(location, shown), ...usageOf(calls) });
   }
+  calls.push(chosen.data.call);
+  const { choice } = chosen.data;
   const finalReading = reading(location, shown, choice);
   const accepted = acceptScreenshotChoice(choice, shown.map(({ productId }) => productId), visual.minConfidence);
   const distances = distancesOf(nearest.data, choice.kind === "product" ? choice.productId : null);
