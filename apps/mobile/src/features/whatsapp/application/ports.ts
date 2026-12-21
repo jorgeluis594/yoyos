@@ -5,7 +5,7 @@ import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, P
 import type { ContactProfile, IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { Placement, WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
-import type { ConversationSummary, Page, StoredImage, StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
+import type { ConversationContact, ConversationSummary, Page, SortCursor, StoredImage, StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
 import type { RejectCode } from "@mobile/features/whatsapp/domain/sync-policy";
 
 export type StoreError = Readonly<{ code: "LOCAL_STORAGE_FAILED"; message: string }>;
@@ -50,8 +50,10 @@ export type MessageStore = Readonly<{
   listMessages(companyId: CompanyId, chatId: WhatsAppChatId, page: Page): Promise<Result<readonly StoredMessage[], StoreError>>;
   /** The synced message core knows by this id, or null when the phone no longer has it. */
   findByCoreMessageId(companyId: CompanyId, coreMessageId: CoreMessageId): Promise<Result<StoredMessage | null, StoreError>>;
-  /** The chat messages from `fromArrivalSeq` (inclusive) to the newest, newest first, at most `limit`. */
-  listFromArrivalSeq(companyId: CompanyId, chatId: WhatsAppChatId, fromArrivalSeq: number, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
+  /** The chat messages from `from` (inclusive) to the newest by send time, newest first, at most `limit`. */
+  listFrom(companyId: CompanyId, chatId: WhatsAppChatId, from: SortCursor, limit: number): Promise<Result<readonly StoredMessage[], StoreError>>;
+  /** Account, number, username and customer name of the chat's latest message, or null when the chat has no message. */
+  findConversationContact(companyId: CompanyId, chatId: WhatsAppChatId): Promise<Result<ConversationContact | null, StoreError>>;
   findImage(companyId: CompanyId, id: NativeMessageId): Promise<Result<StoredImage | null, StoreError>>;
 }>;
 

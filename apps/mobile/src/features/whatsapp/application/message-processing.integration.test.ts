@@ -43,7 +43,7 @@ async function setup(respond: MessageApi["register"] = async () => ok({ status: 
     });
   };
   const messages = async () => {
-    const result = await store.listMessages(company, "2@lid" as never, { beforeArrivalSeq: null, limit: 50 });
+    const result = await store.listMessages(company, "2@lid" as never, { before: null, limit: 50 });
     return result.success ? result.data : [];
   };
   return { database, receive, worker, sent, deleted, messages, advance: (ms: number) => { clock += ms; }, setSession: (s: Session | null) => { current = s; } };
@@ -165,7 +165,7 @@ async function runtimeSetup(responses: (() => Awaited<ReturnType<MessageApi["reg
   const runtime = create();
   const receive = (message: unknown, _label?: string) => fake.push(message);
   const messages = async (rt = runtime) => {
-    const result = await rt.store.listMessages(company, "2@lid" as never, { beforeArrivalSeq: null, limit: 50 });
+    const result = await rt.store.listMessages(company, "2@lid" as never, { before: null, limit: 50 });
     return result.success ? result.data : [];
   };
   // Starts a link and its reception for the main runtime, so the gateway has a message consumer.
