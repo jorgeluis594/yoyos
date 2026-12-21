@@ -36,6 +36,31 @@ describe("createOpenAIProductLocator", () => {
     return { locate: createOpenAIProductLocator({ client, model: "gpt-6-luna", timeoutMs: 50, companyId: () => "company" }), requests: () => requests, lastText: () => lastText };
   });
 
+  const image = async () => ({ bytes: new Uint8Array(await (await import("sharp")).default({ create: { width: 8, height: 8, channels: 3, background: "#fff" } }).jpeg().toBuffer()), contentType: "image/jpeg" });
+  const counting = (reply: () => Response) => {
+    const bodies: Record<string, unknown>[] = [];
+    const client = new OpenAI({ apiKey: "test-key", fetch: async (_url, init) => { bodies.push(JSON.parse(String(init?.body))); return reply(); } });
+    return { locate: createOpenAIProductLocator({ client, model: "gpt-6-luna", timeoutMs: 50, companyId: () => "company" }), bodies };
+  };
+
+  test("asks without reasoning and leaves room for the answer", async () => {
+    const adapter = counting(() => completed(JSON.stringify({ kind: "not_product", box: null, tagIds: [] })));
+    await adapter.locate({ image: await image(), caption: null, vocabulary: [red] });
+    expect(adapter.bodies[0]).toMatchObject({ reasoning: { effort: "none" }, max_output_tokens: 1000 });
+  });
+
+  test("does not ask again when the answer was cut by the output limit or refused", async () => {
+    const cut = () => json({ id: "resp_1", object: "response", status: "incomplete", incomplete_details: { reason: "max_output_tokens" }, model: "gpt-6-luna",
+      usage: { input_tokens: 800, output_tokens: 1000, output_tokens_details: { reasoning_tokens: 1000 }, total_tokens: 1800 }, output: [{ type: "reasoning", id: "rs_1", summary: [] }] });
+    const refused = () => json({ id: "resp_1", object: "response", status: "completed", model: "gpt-6-luna", usage: { input_tokens: 800, output_tokens: 5, total_tokens: 805 },
+      output: [{ type: "message", id: "msg_1", role: "assistant", status: "completed", content: [{ type: "refusal", refusal: "no" }] }] });
+    for (const reply of [cut, refused]) {
+      const adapter = counting(reply);
+      expect(await adapter.locate({ image: await image(), caption: null, vocabulary: [red] })).toMatchObject({ success: false, error: { code: "INVALID_LOCATOR_RESPONSE", call: { attempts: 1 } } });
+      expect(adapter.bodies).toHaveLength(1);
+    }
+  });
+
   test("reports the tokens of the call and their cost", async () => {
     const client = new OpenAI({ apiKey: "test-key", fetch: async (_url, init) => respond({ kind: "answer", answer: { kind: "not_product", box: null, tagIds: [] } }, init?.signal) });
     const locate = createOpenAIProductLocator({ client, model: "gpt-6-luna", timeoutMs: 50, companyId: () => "company" });

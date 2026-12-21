@@ -1,32 +1,29 @@
 import OpenAI from "openai";
 import type { ResponseCreateParamsNonStreaming } from "openai/resources/responses/responses";
 import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { LocateProduct } from "@core/src/features/products/application/identify-products-in-image";
 import type { ModelCallSummary } from "@core/src/features/products/domain/model-call";
+import type { ProductLocation } from "@core/src/features/products/domain/screenshot-reading";
 import { addUsage, summarizeCall } from "@core/src/features/products/infrastructure/product-matching/call-summary";
 import { locatorInstructions, locatorJsonSchema, locatorSchemaName, locatorText, parseLocatorAnswer, resizeForModel, type LocatorError } from "@core/src/features/products/infrastructure/product-matching/product-locator";
 import { toDataUrl } from "@core/src/features/products/infrastructure/product-matching/product-chooser";
+import { outputTokensOf, readResponsesAnswer, retryableRejection, type AnswerRejection } from "@core/src/features/products/infrastructure/product-matching/responses-answer";
 
 export type OpenAIProductLocatorConfig = Readonly<{ client: OpenAI; model: string; timeoutMs: number; companyId: () => string }>;
 
-/** An answer that fails its schema is asked once more; transport failures are not retried here (the event bus owns those). */
+/** A malformed answer is asked once more; a cut or refused one is not, and transport failures are not retried here (the event bus owns those). */
 const MAX_ATTEMPTS = 2;
-const MAX_OUTPUT_TOKENS = 400;
+/** Room for the answer (about 70 tokens) with no reasoning: at the model's default effort the reasoning alone used up 400 tokens and left no answer. */
+const MAX_OUTPUT_TOKENS = 1000;
+/** Locating needs no reasoning: measured on live screenshots, "none" answers in about 1 s with boxes as good as higher efforts (docs/image-product-search.md). */
+const REASONING_EFFORT = "none";
 
 function failureCode(cause: unknown): LocatorError["code"] {
   const status = cause instanceof OpenAI.APIError ? cause.status : undefined;
   return cause instanceof OpenAI.APIConnectionError || cause instanceof OpenAI.APIUserAbortError || status === undefined || status === 429 || status >= 500
     ? "PRODUCT_LOCATOR_UNAVAILABLE" : "INVALID_LOCATOR_RESPONSE";
-}
-
-/** The answer text of a completed response, or null for a refusal, an incomplete output or no text. */
-function answerJson(response: OpenAI.Responses.Response): unknown {
-  if (response.status === "incomplete") return null;
-  const parts = response.output.flatMap((item) => item.type === "message" ? item.content : []);
-  if (parts.some(({ type }) => type === "refusal")) return null;
-  const text = parts.flatMap((part) => part.type === "output_text" ? [part.text] : []).join("");
-  try { return JSON.parse(text); } catch { return null; }
 }
 
 /** LocateProduct over the OpenAI Responses API: a strict JSON schema, `store: false` so customer images are not kept, and no SDK retries. */
@@ -44,7 +41,7 @@ export function createOpenAIProductLocator(config: OpenAIProductLocatorConfig): 
       let response: OpenAI.Responses.Response;
       try {
         response = await config.client.responses.create({
-          model: config.model, instructions: locatorInstructions, store: false, max_output_tokens: MAX_OUTPUT_TOKENS,
+          model: config.model, instructions: locatorInstructions, store: false, max_output_tokens: MAX_OUTPUT_TOKENS, reasoning: { effort: REASONING_EFFORT },
           input: [{ role: "user", content: [{ type: "input_text", text: locatorText(input) }, { type: "input_image", image_url: image, detail: "auto" }] }],
           text: { format: { type: "json_schema", name: locatorSchemaName, strict: true, schema: { ...locatorJsonSchema } } },
         } as ResponseCreateParamsNonStreaming, { timeout: config.timeoutMs, maxRetries: 0, ...(signal && { signal }) });
@@ -54,14 +51,18 @@ export function createOpenAIProductLocator(config: OpenAIProductLocatorConfig): 
         return err({ code, call: call(), message: "Product locator request failed" });
       }
       usage = addUsage(usage, response.usage ? { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } : null);
-      const location = parseLocatorAnswer(answerJson(response), input);
+      const answer = readResponsesAnswer(response);
+      const location: Result<ProductLocation, Readonly<{ reason: AnswerRejection; message: string }>> = answer.kind === "json"
+        ? parseLocatorAnswer(answer.value, input) : err({ reason: answer.reason, message: "The locator gave no usable answer" });
       if (location.success) {
         log.info({ event: "product_located", ...fields(), location: location.data.kind, attempts: attempt, inputTokens: usage?.inputTokens, outputTokens: usage?.outputTokens }, "product_located");
         return ok({ location: location.data, call: call() });
       }
-      if (attempt >= MAX_ATTEMPTS) {
-        log.error({ event: "product_locator_invalid_response", ...fields(), errorCode: "INVALID_LOCATOR_RESPONSE", attempts: attempt }, "product_locator_invalid_response");
-        return err({ code: "INVALID_LOCATOR_RESPONSE", call: call(), message: location.error.message });
+      const { reason } = location.error;
+      if (attempt >= MAX_ATTEMPTS || !retryableRejection(reason)) {
+        log.error({ event: "product_locator_invalid_response", ...fields(), errorCode: "INVALID_LOCATOR_RESPONSE", attempts: attempt, reason,
+          incompleteReason: answer.kind === "rejected" ? answer.incompleteReason ?? undefined : undefined, ...outputTokensOf(response) }, "product_locator_invalid_response");
+        return err({ code: "INVALID_LOCATOR_RESPONSE", call: call(), message: `The locator answer was rejected: ${reason}` });
       }
     }
   };

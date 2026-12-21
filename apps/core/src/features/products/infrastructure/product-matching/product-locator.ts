@@ -64,13 +64,13 @@ export async function resizeForModel(image: ImageBytes): Promise<ImageBytes> {
 export const locatorText = (input: LocatorInput) => `${input.caption ? `Caption: ${input.caption}` : "No caption."}\n${renderVocabulary(input.vocabulary)}`;
 
 /** A located answer needs a valid box; tags outside the vocabulary are dropped, never trusted. */
-export function parseLocatorAnswer(output: unknown, input: LocatorInput): Result<ProductLocation, Readonly<{ message: string }>> {
+export function parseLocatorAnswer(output: unknown, input: LocatorInput): Result<ProductLocation, Readonly<{ reason: "schema_mismatch" | "invalid_box"; message: string }>> {
   const parsed = answerSchema.safeParse(output);
-  if (!parsed.success) return err({ message: "Unexpected locator output" });
+  if (!parsed.success) return err({ reason: "schema_mismatch", message: "Unexpected locator output" });
   const { kind, box, tagIds } = parsed.data;
   if (kind !== "located") return ok({ kind });
   const cropBox = box && parseCropBox(box);
-  if (!cropBox) return err({ message: "The located box is invalid" });
+  if (!cropBox) return err({ reason: "invalid_box", message: "The located box is invalid" });
   const known = new Set<string>(input.vocabulary.map(({ id }) => id));
   const tags = [...new Set(tagIds)].filter((id) => known.has(id)).slice(0, MAX_LOCATED_TAGS) as TaxonomyId[];
   return ok({ kind, box: cropBox, tags });
