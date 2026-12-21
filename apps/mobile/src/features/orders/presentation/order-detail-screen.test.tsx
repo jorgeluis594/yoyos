@@ -1,4 +1,4 @@
-import { AccessibilityInfo, Alert, Linking, Platform, Share, StyleSheet } from "react-native";
+import { AccessibilityInfo, Alert, Linking, Platform, ScrollView, Share, StyleSheet } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { act, configure, fireEvent, render, waitFor } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -118,6 +118,17 @@ test("pending detail shows the actual balance, stock and creation date", async (
   fireEvent.press(screen.getByRole("button", { name: "Detalles internos" }));
   expect(screen.getByText("Stock pendiente")).toBeTruthy();
   expect(screen.queryByText(/Completada el/)).toBeNull();
+});
+
+test("only opening the internal details moves the page, not a later change of the content above them", async () => {
+  const scrollTo = jest.spyOn(ScrollView.prototype as unknown as { scrollTo: () => void }, "scrollTo").mockImplementation(() => undefined);
+  const frame = jest.spyOn(globalThis, "requestAnimationFrame").mockImplementation(run => { run(0); return 0; });
+  const screen = render(<OrderDetailScreen />);
+  fireEvent.press(await screen.findByRole("button", { name: "Detalles internos" }));
+  const layout = (y: number) => fireEvent(screen.getByRole("header", { name: "Detalles internos" }), "layout", { nativeEvent: { layout: { y } } });
+  layout(700); layout(900);
+  expect(scrollTo.mock.calls).toEqual([[{ y: 700, animated: true }]]);
+  scrollTo.mockRestore(); frame.mockRestore();
 });
 
 test("catalog order detail shows «Desde el catálogo» and no seller", async () => {

@@ -9,15 +9,15 @@ jest.mock('@/hooks/use-color-scheme', () => ({ useColorScheme: () => mockScheme 
 
 beforeEach(() => { mockScheme = 'light'; });
 
-const variants: NonNullable<ButtonProps['variant']>[] = ['default', 'secondary', 'ghost', 'destructive'];
+const variants: NonNullable<ButtonProps['variant']>[] = ['default', 'secondary', 'ghost', 'destructive', 'outline', 'link'];
 
 test.each(['light', 'dark'] as const)('variants use %s tokens and pressed colors', async (scheme) => {
   jest.useFakeTimers();
   mockScheme = scheme;
   const colors = tokens.colors[scheme];
-  const backgrounds = [colors.primary, colors.secondary, 'transparent', colors.destructive];
-  const pressedBackgrounds = [colors['primary-pressed'], colors.accent, colors.accent, colors['destructive-pressed']];
-  const foregrounds = [colors['primary-foreground'], colors['secondary-foreground'], colors.foreground, colors['destructive-foreground']];
+  const backgrounds = [colors.primary, colors.secondary, 'transparent', colors.destructive, colors.card, 'transparent'];
+  const pressedBackgrounds = [colors['primary-pressed'], colors.accent, colors.accent, colors['destructive-pressed'], colors.accent, colors.accent];
+  const foregrounds = [colors['primary-foreground'], colors['secondary-foreground'], colors.foreground, colors['destructive-foreground'], colors.foreground, colors.primary];
 
   for (const [index, variant] of variants.entries()) {
     const screen = await render(<Button variant={variant} onPress={() => {}}>{variant}</Button>);
