@@ -10,7 +10,7 @@ const order = (overrides = {}) => ({ id: "o1", number: 1048, total: money(124), 
 let mounted: { unmount: () => void } | null = null;
 /** One screen at a time: the previous one is unmounted first. */
 const render = (element: Parameters<typeof renderOnce>[0]) => { mounted?.unmount(); mounted = renderOnce(element); return mounted as ReturnType<typeof renderOnce>; };
-const colorOf = (node: Parameters<typeof StyleSheet.flatten>[0]) => StyleSheet.flatten(node).color;
+const colorOf = (node: unknown) => (StyleSheet.flatten(node as never) as { color?: string }).color;
 
 beforeEach(async () => { await i18n.changeLanguage("es"); });
 afterEach(() => { mounted = null; cleanup(); });
@@ -28,7 +28,7 @@ describe("order strip", () => {
   test("a screen reader reads the number, status, total and the action", async () => {
     expect(render(<OrderStrip order={order()} onPress={jest.fn()} />).getByRole("button", { name: "Pedido 1048, Pago pendiente, total S/\u00a0124.00, abrir pedido" })).toBeTruthy();
     await i18n.changeLanguage("pt-BR");
-    expect(render(<OrderStrip order={order()} onPress={jest.fn()} />).getByRole("button", { name: /^Pedido 1048, Pagamento pendente, total R\$|^Pedido 1048, Pagamento pendente, total S\// })).toBeTruthy();
+    expect(render(<OrderStrip order={order()} onPress={jest.fn()} />).getByRole("button", { name: /^Pedido 1048, Pagamento pendente, total .*124.*, abrir pedido$/ })).toBeTruthy();
   });
 });
 

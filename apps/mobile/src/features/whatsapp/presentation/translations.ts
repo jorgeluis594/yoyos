@@ -128,7 +128,7 @@ export const translations = {
     whatsappOrderChanged: 'Alterou o pedido #{{number}}',
     whatsappOrderStripTitle: 'Pedido #{{number}}',
     whatsappOrderStripSpoken: 'Pedido {{number}}, {{progress}}, total {{total}}, abrir pedido',
-    whatsappOrderCreatedSpoken: 'Creó el pedido {{number}}, abrir pedido',
-    whatsappOrderChangedSpoken: 'Cambió el pedido {{number}}, abrir pedido',
+    whatsappOrderCreatedSpoken: 'Criou o pedido {{number}}, abrir pedido',
+    whatsappOrderChangedSpoken: 'Alterou o pedido {{number}}, abrir pedido',
   },
 } as const;
