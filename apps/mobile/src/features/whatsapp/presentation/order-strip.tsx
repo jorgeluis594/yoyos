@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { Pressable, StyleSheet, View } from "react-native";
-import { ScaledSymbol } from "@mobile/features/whatsapp/presentation/scaled-symbol";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import { paymentProgress } from "@shared/orders-payment";
 import { ThemedText } from "@mobile/components/themed-text";
