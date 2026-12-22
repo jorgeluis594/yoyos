@@ -176,12 +176,15 @@ test("mobile fulfillment refreshes details and history through the real API", as
         delivery: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" },
       } })).ok()).toBe(true);
       await page.goto(`${mobile.origin}/orders`, { timeout: 90000 });
+      // The error notice of Expo's web development mode sits over the fixed bar; the app has none.
+      await page.addStyleTag({ content: "#error-toast, #error-toast * { pointer-events: none !important; }" });
       await browserExpect(page.getByText(new RegExp(`#${pending.number} ·`))).toBeVisible({ timeout: 90000 });
       await page.getByText(new RegExp(`#${pending.number} ·`)).click();
-      await browserExpect(page.getByText("Orden activa", { exact: true })).toBeVisible();
+      await browserExpect(page.getByLabel(/^Estado del pedido: .*Por entregar/)).toBeVisible();
       const primary = page.getByRole("button", { name: shipFirst ? "Marcar como enviado" : "Marcar como entregado", exact: true });
-      await browserExpect(primary).toBeDisabled();
-      await browserExpect(page.getByText(shipFirst ? "Se requiere al menos un pago para enviar." : "Registra al menos un pago para entregar. Puede ser un pago parcial.").first()).toBeVisible();
+      // Until something is paid the bar collects, and Entrega says why the order cannot move on.
+      await browserExpect(primary).toHaveCount(0);
+      await browserExpect(page.getByText(shipFirst ? "Se puede enviar cuando haya un pago confirmado." : "Se puede entregar cuando haya un pago confirmado.")).toBeVisible();
       await page.getByRole("button", { name: "Registrar pago", exact: true }).click();
       await page.getByRole("button", { name: /^Registrar .*\d/ }).click();
       await browserExpect(primary).toBeEnabled();
@@ -195,7 +198,7 @@ test("mobile fulfillment refreshes details and history through the real API", as
         const shipped = await (await page.request.get(`${coreOrigin}/api/orders/${orderId}/aggregate`)).json();
         expect(shipped.deliveryStatus).toBe("shipped");
         expect(shipped.payments).toEqual(before.payments);
-        await browserExpect(page.getByText("Enviado", { exact: true })).toBeVisible();
+        await browserExpect(page.getByLabel(/^Estado del pedido: .*Enviado/)).toBeVisible();
         await page.getByRole("button", { name: "Volver a pedidos", exact: true }).click();
         const row = page.getByRole("button").filter({ hasText: `#${before.number} ·` });
         await browserExpect(row).toContainText("Enviado");
@@ -203,7 +206,7 @@ test("mobile fulfillment refreshes details and history through the real API", as
       }
       await page.getByRole("button", { name: "Marcar como entregado", exact: true }).click();
       await browserExpect(page.getByText("Pedido marcado como entregado.", { exact: true })).toBeVisible();
-      await browserExpect(page.getByText("Venta completada", { exact: true })).toBeVisible();
+      await browserExpect(page.getByLabel(/^Estado del pedido: .*Completado/)).toBeVisible();
       const after = await (await page.request.get(`${coreOrigin}/api/orders/${orderId}/aggregate`)).json();
       expect(after.payments).toEqual(before.payments);
       expect(after).toMatchObject({ status: "completed", deliveryStatus: "delivered", stockDeducted: true });
