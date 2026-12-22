@@ -39,7 +39,17 @@ export function createExpoNotificationsGateway(): NoticeGateway {
         return err({ code: "NOTICE_UNAVAILABLE", message: "Unable to read the push token" });
       }
     },
-    onTokenChange: (listener) => { const subscription = Notifications.addPushTokenListener(listener); return () => subscription.remove(); },
+    onTokenChange: (listener) => {
+      // Android emits this event on every token read, not only on a change. The listener reads the
+      // token again, so passing on a repeated token would loop forever.
+      let lastToken: string | null = null;
+      const subscription = Notifications.addPushTokenListener(({ data }) => {
+        if (data === lastToken) return;
+        lastToken = data;
+        listener();
+      });
+      return () => subscription.remove();
+    },
     onResponse: (listener) => { const subscription = Notifications.addNotificationResponseReceivedListener((response) => listener(toResponse(response))); return () => subscription.remove(); },
     lastResponse: async () => {
       const response = Notifications.getLastNotificationResponse();

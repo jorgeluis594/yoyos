@@ -40,6 +40,7 @@ Notifications calls three orders capabilities (claim, describe, release); orders
 - `PUT /api/push-devices/current` (bearer session) registers the phone: rows holding the same token under another session are deleted and the session's row is upserted, in one transaction. 204, `400 INVALID_INPUT`, `401`, `503`.
 - `POST /api/push-devices/unregister` deletes a device by token. It is unauthenticated (the token is the proof) and always answers 204 for valid input.
 - Mobile registers on sign-in, on returning to the foreground and on token change, only when the fingerprint (token, locale, session) differs from the last successful registration or after a failure. A failed registration is retried on the next foreground or sign-in.
+- Android reports the push token on every read, not only when it changes. Mobile ignores a repeated token, because the check itself reads the token and would otherwise run again without end.
 
 ## Sending
 
