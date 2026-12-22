@@ -60,7 +60,7 @@ const homeDescription =
   "Lleva el control de tu negocio y vende más por redes, sin cuaderno ni Excel: pedidos, cobros con Yape y Plin, envíos, boletas y facturas. Hecho para Perú.";
 const privacyTitle = "Política de privacidad | Yoyos";
 const privacyDescription =
-  "Cómo Yoyos trata los datos que nos dejas en el formulario de demo: para qué los usamos, cuánto tiempo los guardamos y cómo ejercer tus derechos.";
+  "Cómo Yoyos trata los datos que nos dejas en la web, en TikTok y por WhatsApp: para qué los usamos, cuánto los guardamos y cómo ejercer tus derechos.";
 const termsTitle = "Términos de uso | Yoyos";
 const termsDescription =
   "Las condiciones para usar Yoyos: tu cuenta, el precio de S/ 50 al mes + IGV, el uso aceptable, la responsabilidad y cómo contactarnos.";

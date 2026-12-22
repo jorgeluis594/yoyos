@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { legalOwner } from "../../src/content/legal-owner";
 import { readPage } from "./html";
 import { phoneDisplay, whatsappNumber, type VariantName } from "./variants";
 
@@ -16,9 +17,7 @@ const sectionTitles = [
   "11. Contacto",
 ];
 
-const placeholders = ["[FECHA DE PUBLICACIÓN]", "[RAZÓN SOCIAL]", "[RUC]", "[DOMICILIO]"];
-
-const email = "hola@example.test";
+const email = legalOwner.privacyEmail;
 const minimalPhone = `+${whatsappNumber}`;
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -41,20 +40,22 @@ describe("terms of use", () => {
     expect(full.page.querySelectorAll("article h2").map((h2) => normalize(h2.text))).toEqual(sectionTitles);
   });
 
-  test("/terminos shows the configured email and phone, or the email placeholder", () => {
+  test("/terminos shows the privacy email and the configured phone", () => {
     const contact = sectionTitles.length;
     expect(full.sections[contact - 1]).toContain(email);
     expect(full.sections[contact - 1]).toContain(phoneDisplay);
-    expect(full.sections[contact - 1]).not.toContain("[CORREO]");
-    expect(minimal.sections[contact - 1]).toContain("[CORREO]");
+    expect(minimal.sections[contact - 1]).toContain(email);
     expect(minimal.sections[contact - 1]).toContain(minimalPhone);
     expect(full.page.querySelector(`article a[href="mailto:${email}"]`)).not.toBeNull();
-    expect(minimal.page.querySelector('article a[href^="mailto:"]')).toBeNull();
+    expect(minimal.page.querySelector(`article a[href="mailto:${email}"]`)).not.toBeNull();
   });
 
-  test("/terminos keeps every bracketed placeholder visible", () => {
+  test("/terminos names the natural person, without RUC, and keeps only the date of the pending draft", () => {
     for (const { text } of [minimal, full]) {
-      for (const placeholder of placeholders) expect(text).toContain(placeholder);
+      expect(text).toContain(legalOwner.name);
+      expect(text).toContain(legalOwner.address);
+      expect(text).not.toMatch(/RUC|Razón social/);
+      expect(text.match(/\[[^\]]*\]/g)).toEqual(["[FECHA DE PUBLICACIÓN]"]);
     }
   });
 

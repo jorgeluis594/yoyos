@@ -1,40 +1,43 @@
 ---
 import { siteConfig } from "@landing/src/config/site";
+import { legalOwner } from "@landing/src/content/legal-owner";
 
 const phone = siteConfig.phone.display;
-const email = siteConfig.contactEmail;
+const email = legalOwner.privacyEmail;
 ---
 
-{/* Literal text approved by the founder (rules in docs/landing.md, "Privacy policy"). Bracketed uppercase values are placeholders to fill before publishing. */}
-<p><strong>Última actualización:</strong> [FECHA DE PUBLICACIÓN]</p>
+{/* Literal text approved by the founder (rules in docs/landing.md, "Privacy policy"). */}
+<p><strong>Última actualización:</strong> 22 de diciembre de 2026</p>
 
 <p>
-  En Yoyos cuidamos tus datos. Esta política explica qué datos recogemos en el formulario «Agenda una demo» de esta web,
-  para qué los usamos, con quién los compartimos, cuánto tiempo los guardamos y cómo puedes ejercer tus derechos. Se rige
-  por la Ley N.º 29733, Ley de Protección de Datos Personales, y su Reglamento, aprobado por Decreto Supremo N.º
-  016-2024-JUS.
+  En Yoyos cuidamos tus datos. Esta política explica qué datos recogemos, para qué los usamos, con quién los compartimos,
+  cuánto tiempo los guardamos y cómo puedes ejercer tus derechos. Se rige por la Ley N.º 29733, Ley de Protección de Datos
+  Personales, y su Reglamento, aprobado por Decreto Supremo N.º 016-2024-JUS.
 </p>
-<p>
-  Esta política aplica <strong>solo a esta página web y a su formulario</strong>. El uso de la app de Yoyos tiene sus
-  propias condiciones.
-</p>
+<p>Esta política aplica a:</p>
+<ul>
+  <li>esta página web y su formulario «Agenda una demo»;</li>
+  <li>nuestros formularios en anuncios de TikTok;</li>
+  <li>el número que nos dejas por mensaje directo de TikTok;</li>
+  <li>las conversaciones con nosotros por TikTok y WhatsApp sobre Yoyos.</li>
+</ul>
+<p>El uso de la app de Yoyos tiene sus propias condiciones.</p>
 
 <h2>1. ¿Quién es responsable de tus datos?</h2>
 <p>El titular del banco de datos personales y responsable del tratamiento es:</p>
 <ul>
-  <li><strong>Razón social:</strong> [RAZÓN SOCIAL]</li>
-  <li><strong>RUC:</strong> [RUC]</li>
-  <li><strong>Domicilio:</strong> [DOMICILIO]</li>
+  <li><strong>Nombre:</strong> {legalOwner.name} (persona natural)</li>
+  <li><strong>Domicilio:</strong> {legalOwner.address}</li>
   <li>
     <strong>Correo para temas de privacidad:</strong>
-    {" "}{email === null ? "[CORREO]" : <a href={`mailto:${email}`}>{email}</a>}
+    {" "}<a href={`mailto:${email}`}>{email}</a>
   </li>
   <li><strong>WhatsApp:</strong> {phone}</li>
 </ul>
-<p>En esta política, «Yoyos», «nosotros» o «nos» se refiere a [RAZÓN SOCIAL].</p>
+<p>En esta política, «Yoyos», «nosotros» o «nos» se refiere a {legalOwner.name}.</p>
 
 <h2>2. ¿Qué datos recogemos?</h2>
-<p>Cuando llenas el formulario «Agenda una demo», nos das:</p>
+<p>Cuando llenas el formulario «Agenda una demo» de esta web, nos das:</p>
 <ul>
   <li><strong>Tu nombre.</strong></li>
   <li><strong>Tu número de WhatsApp o celular.</strong></li>
@@ -46,8 +49,23 @@ const email = siteConfig.contactEmail;
   Todos los campos son obligatorios: sin ellos no podemos contactarte para la demo. Si no quieres darlos, no podremos
   atender tu solicitud por el formulario, pero igual puedes escribirnos por WhatsApp o llamarnos.
 </p>
-<p>Para proteger el formulario del spam usamos medidas técnicas que distinguen personas de bots.</p>
-<p>No recogemos datos sensibles. Este formulario no está dirigido a menores de edad.</p>
+<p>Cuando llenas nuestro formulario en un anuncio de TikTok, nos das:</p>
+<ul>
+  <li><strong>Si ya vendes</strong> por TikTok, Instagram o Facebook.</li>
+  <li><strong>Cuántos pedidos recibes</strong> por semana.</li>
+  <li><strong>Tu nombre completo.</strong></li>
+  <li><strong>Tu número de teléfono.</strong></li>
+</ul>
+<p>
+  Si todavía no vendes por esas redes, el formulario termina ahí. Sin tu nombre y tu teléfono no podemos contactarte.
+  TikTok muestra el formulario y por eso también recibe lo que respondes.
+</p>
+<p>
+  Si nos dejas tu número por mensaje directo de TikTok, recogemos ese número, el nombre de tu cuenta y lo que nos
+  escribas. Si conversamos por WhatsApp, recogemos tu número, el nombre de tu perfil y los mensajes de la conversación.
+</p>
+<p>Para proteger el formulario de la web del spam usamos medidas técnicas que distinguen personas de bots.</p>
+<p>No recogemos datos sensibles. Nuestros formularios no están dirigidos a menores de edad.</p>
 
 <h2>3. ¿Para qué usamos tus datos?</h2>
 <ol>
@@ -55,23 +73,30 @@ const email = siteConfig.contactEmail;
     <strong>Contactarte para la demo:</strong> llamarte o escribirte por WhatsApp para coordinar y mostrarte Yoyos.
   </li>
   <li>
+    <strong>Si nos llegas desde TikTok:</strong> contactarte por WhatsApp para ofrecerte Yoyos y ayudarte a dejar lista
+    tu tienda.
+  </li>
+  <li>
     <strong>Gestión comercial:</strong> hacer seguimiento de tu interés, responder tus consultas y enviarte información sobre
     Yoyos (planes, precio y novedades del servicio), por WhatsApp o llamada.
   </li>
 </ol>
 <p>
-  No usamos tus datos para tomar decisiones automatizadas ni para elaborar perfiles. No los vendemos ni los cedemos a
-  terceros para que hagan su propia publicidad.
+  Un <strong>asistente automático</strong> responde mensajes que nos envías por TikTok y WhatsApp. Además, el formulario
+  de TikTok termina de forma automática si respondes que todavía no vendes por TikTok, Instagram o Facebook: es el único
+  filtro que aplica. No elaboramos perfiles ni tomamos, solo por medios automatizados, decisiones que tengan efectos
+  legales sobre ti.
 </p>
+<p>No vendemos tus datos ni los cedemos a terceros para que hagan su propia publicidad.</p>
 
 <h2>4. ¿Con qué base usamos tus datos?</h2>
 <p>
-  Con tu <strong>consentimiento</strong>, que nos das al marcar la casilla del formulario. El consentimiento es libre,
-  previo, expreso, informado e inequívoco.
+  Con tu <strong>consentimiento</strong>, que nos das al marcar la casilla del formulario de esta web, al enviar nuestro
+  formulario de TikTok o al dejarnos tu número por mensaje directo para que te contactemos.
 </p>
 <p>
   Puedes <strong>revocarlo cuando quieras</strong>, de forma sencilla y gratuita, escribiéndonos por WhatsApp o a
-  {" "}{email === null ? "[CORREO]" : <a href={`mailto:${email}`}>{email}</a>}. Revocarlo no afecta lo que hicimos antes con tus
+  {" "}<a href={`mailto:${email}`}>{email}</a>. Revocarlo no afecta lo que hicimos antes con tus
   datos.
 </p>
 <p>Si nos pides no recibir más información comercial, lo atendemos en un plazo máximo de 10 días hábiles.</p>
@@ -103,21 +128,30 @@ const email = siteConfig.contactEmail;
       <tr>
         <td><strong>Twenty</strong> (sistema de gestión de clientes, CRM)</td>
         <td>Guardar tu solicitud y hacer el seguimiento comercial</td>
-        <td>[UBICACIÓN DEL SERVIDOR DEL CRM]</td>
+        <td>Estados Unidos (servidor de Hetzner en Oregón)</td>
       </tr>
       <tr>
-        <td>[PROVEEDOR DE ALOJAMIENTO DE LA WEB]</td>
-        <td>Alojar esta web y, si aplica, medir visitas sin cookies</td>
-        <td>[PAÍSES DE LOS SERVIDORES]</td>
+        <td><strong>Cloudflare</strong></td>
+        <td>Alojar esta web, recibir el correo que nos envías y, si aplica, medir visitas sin cookies</td>
+        <td>Red mundial de servidores, en Estados Unidos y otros países</td>
       </tr>
       <tr>
         <td><strong>WhatsApp (Meta)</strong></td>
-        <td>Canal por el que te escribimos si eliges WhatsApp</td>
+        <td>Canal por el que conversamos contigo</td>
         <td>Según las condiciones de WhatsApp</td>
+      </tr>
+      <tr>
+        <td><strong>TikTok</strong></td>
+        <td>Mostrar el formulario de los anuncios, recibir tus respuestas y los mensajes directos</td>
+        <td>Según las condiciones de TikTok</td>
       </tr>
     </tbody>
   </table>
 </div>
+<p>
+  El asistente automático y el correo pueden apoyarse en otros proveedores de tecnología, que tratan tus datos por
+  encargo nuestro y pueden estar fuera del Perú. TikTok y WhatsApp también tratan tus datos según sus propias políticas.
+</p>
 <ul>
   <li>
     <strong>Flujo transfronterizo:</strong> como algunos de estos proveedores tienen servidores fuera del Perú, tus datos
@@ -142,7 +176,7 @@ const email = siteConfig.contactEmail;
 </ul>
 <p>
   <strong>Cómo ejercerlos:</strong> escríbenos a
-  {" "}{email === null ? "[CORREO]" : <a href={`mailto:${email}`}>{email}</a>} o por WhatsApp al {phone}. Tu solicitud debe
+  {" "}<a href={`mailto:${email}`}>{email}</a> o por WhatsApp al {phone}. Tu solicitud debe
   incluir:
 </p>
 <ul>
@@ -180,8 +214,8 @@ const email = siteConfig.contactEmail;
 
 <h2>8. Banco de datos</h2>
 <p>
-  Tus datos se guardan en el banco de datos personales «[NOMBRE DEL BANCO DE DATOS]», de titularidad de [RAZÓN SOCIAL],
-  inscrito en el Registro Nacional de Protección de Datos Personales de la ANPD con el código [CÓDIGO DE INSCRIPCIÓN].
+  Tus datos se guardan en un banco de datos personales de personas interesadas en Yoyos, de titularidad de
+  {" "}{legalOwner.name}.
 </p>
 
 <h2>9. Seguridad</h2>
@@ -215,7 +249,7 @@ const email = siteConfig.contactEmail;
 
 <h2>12. Contacto</h2>
 <p>
-  Para cualquier duda sobre tus datos: {email === null ? "[CORREO]" : <a href={`mailto:${email}`}>{email}</a>} o WhatsApp
+  Para cualquier duda sobre tus datos: <a href={`mailto:${email}`}>{email}</a> o WhatsApp
   {" "}{phone}.
 </p>
 

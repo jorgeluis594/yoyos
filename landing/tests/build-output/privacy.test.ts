@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { legalOwner } from "../../src/content/legal-owner";
 import { readPage } from "./html";
 import { phoneDisplay, whatsappNumber, type VariantName } from "./variants";
 
@@ -17,19 +18,7 @@ const sectionTitles = [
   "12. Contacto",
 ];
 
-const placeholders = [
-  "[FECHA DE PUBLICACIÓN]",
-  "[RAZÓN SOCIAL]",
-  "[RUC]",
-  "[DOMICILIO]",
-  "[UBICACIÓN DEL SERVIDOR DEL CRM]",
-  "[PROVEEDOR DE ALOJAMIENTO DE LA WEB]",
-  "[PAÍSES DE LOS SERVIDORES]",
-  "«[NOMBRE DEL BANCO DE DATOS]»",
-  "[CÓDIGO DE INSCRIPCIÓN]",
-];
-
-const email = "hola@example.test";
+const email = legalOwner.privacyEmail;
 const minimalPhone = `+${whatsappNumber}`;
 const normalize = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -47,7 +36,7 @@ const minimal = readPolicy("minimal");
 const full = readPolicy("full");
 
 describe("privacy policy", () => {
-  test("/privacidad renders the policy with the configured phone display and the email placeholder", () => {
+  test("/privacidad renders the policy with the configured phone display and the privacy email", () => {
     expect(full.page.querySelectorAll("h1").map((h1) => normalize(h1.text))).toEqual(["Política de privacidad"]);
     expect(full.page.querySelectorAll("article h2").map((h2) => normalize(h2.text))).toEqual(sectionTitles);
     const tables = full.page.querySelectorAll("article table");
@@ -55,19 +44,18 @@ describe("privacy policy", () => {
       ["Proveedor", "Para qué", "Dónde"],
       ["Derecho", "Plazo"],
     ]);
-    expect(tables.map((table) => table.querySelectorAll("tbody tr").length)).toEqual([3, 3]);
+    expect(tables.map((table) => table.querySelectorAll("tbody tr").length)).toEqual([4, 3]);
 
     for (const number of [1, 4, 7, 12]) {
       expect(full.sections[number - 1]).toContain(email);
-      expect(full.sections[number - 1]).not.toContain("[CORREO]");
-      expect(minimal.sections[number - 1]).toContain("[CORREO]");
+      expect(minimal.sections[number - 1]).toContain(email);
     }
     for (const number of [1, 7, 12]) {
       expect(full.sections[number - 1]).toContain(phoneDisplay);
       expect(minimal.sections[number - 1]).toContain(minimalPhone);
     }
     expect(full.page.querySelector(`article a[href="mailto:${email}"]`)).not.toBeNull();
-    expect(minimal.page.querySelector('article a[href^="mailto:"]')).toBeNull();
+    expect(minimal.page.querySelector(`article a[href="mailto:${email}"]`)).not.toBeNull();
   });
 
   test("/privacidad keeps the spaces around inline elements of the approved text", () => {
@@ -77,9 +65,11 @@ describe("privacy policy", () => {
     }
   });
 
-  test("/privacidad keeps every bracketed placeholder of the approved text visible", () => {
-    for (const { text } of [minimal, full]) {
-      for (const placeholder of placeholders) expect(text).toContain(placeholder);
+  test("/privacidad names the natural person responsible and leaves no placeholder or RUC", () => {
+    for (const { text, sections } of [minimal, full]) {
+      expect(sections[0]).toContain(legalOwner.name);
+      expect(sections[0]).toContain(legalOwner.address);
+      expect(text).not.toMatch(/\[|\]|RUC|Razón social/);
     }
   });
 });

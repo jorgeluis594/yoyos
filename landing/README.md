@@ -40,7 +40,7 @@ Every contact value, URL and switch comes from `PUBLIC_*` environment variables,
 | `PUBLIC_PHONE_DISPLAY` | No | The call number as is | Phone as shown on the page. |
 | `PUBLIC_APP_LOGIN_URL` | No | «Ingresar» is not rendered | Link to the app login. |
 | `PUBLIC_DEMO_FORM_ACTION` | No | Form, separator and every «Agenda una demo» button are not rendered | URL that receives the demo form `POST`. |
-| `PUBLIC_CONTACT_EMAIL` | No | Not rendered | Footer, form notice, `/privacidad` and JSON-LD `email`. |
+| `PUBLIC_CONTACT_EMAIL` | No | Not rendered | Footer, form notice and JSON-LD `email`. |
 | `PUBLIC_TIKTOK_URL`, `PUBLIC_INSTAGRAM_URL` | No | Not rendered | Footer and JSON-LD `sameAs`. |
 | `PUBLIC_ANALYTICS_ENABLED` | No | `false` | `true` loads the analytics listener, which forwards events to `window.yoyosAnalytics` if an adapter is installed. No analytics tool is installed by this package. |
 
@@ -70,7 +70,7 @@ These are placeholders until the founder or Marketing supplies the real ones:
 - The Open Graph image (`public/og/yoyos-1200x630.png`) is rendered from a committed SVG with a system font; Marketing must approve or replace it.
 - Partner logos (Shalom, Olva, Yape, Plin) are not in the repository: they render as a provisional text badge until the official SVGs are added to `src/assets/logos/`.
 - App screenshots are real (`src/assets/screenshots/`, wired as `kind: "image"` slots); a slot typed `provisional` still renders a box marked «Imagen provisional».
-- Company data in `/privacidad` (bracketed placeholders), contact email and social URLs.
+- Publication date of `/terminos`, contact email and social URLs.
 
 ## Deployment
 

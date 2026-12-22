@@ -1,8 +1,9 @@
 ---
 import { siteConfig } from "@landing/src/config/site";
+import { legalOwner } from "@landing/src/content/legal-owner";
 
 const phone = siteConfig.phone.display;
-const email = siteConfig.contactEmail;
+const email = legalOwner.privacyEmail;
 ---
 
 {/* DRAFT pending founder review (rules in docs/landing.md, "Terms of use"). Bracketed uppercase values are placeholders to fill before relying on it. */}
@@ -16,12 +17,11 @@ const email = siteConfig.contactEmail;
 <h2>1. ¿Quiénes somos y cuándo aplican estos términos?</h2>
 <p>El servicio Yoyos es ofrecido por:</p>
 <ul>
-  <li><strong>Razón social:</strong> [RAZÓN SOCIAL]</li>
-  <li><strong>RUC:</strong> [RUC]</li>
-  <li><strong>Domicilio:</strong> [DOMICILIO]</li>
+  <li><strong>Nombre:</strong> {legalOwner.name} (persona natural)</li>
+  <li><strong>Domicilio:</strong> {legalOwner.address}</li>
 </ul>
 <p>
-  En estos términos, «Yoyos», «nosotros» o «nos» se refiere a [RAZÓN SOCIAL], y «tú» es la persona que usa Yoyos para su
+  En estos términos, «Yoyos», «nosotros» o «nos» se refiere a {legalOwner.name}, y «tú» es la persona que usa Yoyos para su
   negocio.
 </p>
 <p>
@@ -89,7 +89,8 @@ const email = siteConfig.contactEmail;
   trata únicamente para prestarte el servicio.
 </p>
 <p>
-  La <a href="/privacidad">Política de privacidad</a> de esta web aplica solo al formulario «Agenda una demo».
+  La <a href="/privacidad">Política de privacidad</a> aplica a esta web, a nuestros formularios en anuncios de TikTok y a
+  las conversaciones sobre Yoyos por TikTok y WhatsApp.
 </p>
 
 <h2>7. Limitación de responsabilidad</h2>
@@ -141,7 +142,7 @@ const email = siteConfig.contactEmail;
 
 <h2>11. Contacto</h2>
 <p>
-  Para cualquier duda sobre estos términos: {email === null ? "[CORREO]" : <a href={`mailto:${email}`}>{email}</a>} o
+  Para cualquier duda sobre estos términos: <a href={`mailto:${email}`}>{email}</a> o
   WhatsApp {phone}.
 </p>
 
