@@ -40,6 +40,12 @@ export function withChangeNotifications(store: MessageStore, changes: MessageCha
       if (result.success) changes.notify();
       return result;
     },
+    // The list and the chat header read the names, so they reload only when core's answer really changed one.
+    async saveContactNames(companyId, names, at) {
+      const result = await store.saveContactNames(companyId, names, at);
+      if (result.success && result.data) changes.notify();
+      return result;
+    },
     async markRejected(id, code, at) {
       const result = await store.markRejected(id, code, at);
       if (result.success) changes.notify();

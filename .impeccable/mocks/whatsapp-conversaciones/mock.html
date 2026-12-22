@@ -1,0 +1,72 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>WhatsApp en Yoyos</title>
+<style>
+@font-face{font-family:Inter;src:url(../../../apps/mobile/assets/fonts/InterVariable.ttf);font-weight:100 900}
+@font-face{font-family:Sym;src:url(../../../apps/mobile/node_modules/.pnpm/@expo-google-fonts+material-symbols@0.4.48/node_modules/@expo-google-fonts/material-symbols/400Regular/MaterialSymbols_400Regular.ttf)}
+:root{--bg:#F7F4EF;--fg:#242326;--card:#FFF;--muted:#68615B;--primary:#8C552D;--accent:#F0E2D2;--border:#DCD4C9;--secondary:#EDE7DE;--warn:#805600;--warns:#FAF0D5;--nav:#FFF}
+.dark{--bg:#1C1B1D;--fg:#EEE8DF;--card:#272528;--muted:#B6ACA1;--primary:#D5A16C;--accent:#443326;--border:#484249;--secondary:#322F32;--warn:#E6C16A;--warns:#3C321D;--nav:#1C1B1D}
+*{box-sizing:border-box;margin:0}
+body{width:360px;height:780px;overflow:hidden;background:var(--bg);color:var(--fg);font:400 16px/24px Inter;display:flex;flex-direction:column}
+i{font:normal 24px/24px Sym;font-feature-settings:"liga";flex:none}
+.status{height:36px;flex:none;padding:0 16px;display:flex;align-items:center;justify-content:space-between;font-weight:600;font-size:14px}
+.status i{font-size:17px;line-height:17px}.status span:last-child{display:flex;gap:4px}
+main{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+h1{font-size:24px;line-height:32px;font-weight:600;padding:16px}
+.row{display:block;padding:12px 0;margin:0 16px;border-bottom:1px solid var(--border)}.row:last-child{border:0}
+.top,.sub{display:flex;align-items:baseline;gap:12px}
+.name{flex:1;min-width:0;font-weight:600;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.time,.meta{font-size:12px;line-height:16px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sub{align-items:center;margin-top:2px;font-size:14px;line-height:20px;color:var(--muted)}
+.sub p{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub i{font-size:16px;line-height:16px;margin-right:-8px}
+.badge{font-size:12px;line-height:16px;font-weight:500;padding:2px 6px;border-radius:4px;background:var(--secondary);color:var(--fg)}
+header{flex:none;min-height:64px;display:flex;align-items:center;padding:4px 16px 4px 4px;border-bottom:1px solid var(--border)}
+header>i{width:48px;height:48px;line-height:48px;text-align:center}
+header h2{font-size:18px;line-height:24px;font-weight:600;font-variant-numeric:tabular-nums}
+header p{font-size:14px;line-height:20px;color:var(--muted)}
+.last{flex:none;min-height:56px;padding:8px 12px 8px 16px;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--border);background:var(--card);font-size:14px;line-height:20px;font-weight:500}.last div{flex:1}.last small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--muted)}.last b{font-weight:600;font-variant-numeric:tabular-nums}.last i{color:var(--muted);font-size:20px;line-height:20px}
+.ord{flex:none;align-self:flex-start;min-height:48px;padding:0 4px 0 12px;display:flex;align-items:center;gap:6px;font-size:14px;line-height:20px;font-weight:500;color:var(--primary)}.ord i{font-size:18px;line-height:18px}.num{font-size:12px;font-weight:400;color:var(--muted);margin-left:8px}
+.chat{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:0 16px 12px}
+.day{align-self:center;font-size:12px;line-height:16px;font-weight:500;color:var(--muted);margin:16px 0 8px;flex:none}
+.b{flex:none;max-width:288px;padding:8px 12px;border-radius:12px;margin-top:4px;align-self:flex-start;background:var(--card);display:flex;flex-direction:column}
+.b.out{align-self:flex-end;background:var(--accent)}.b.turn{margin-top:12px}
+.b .meta{align-self:flex-end;margin-top:2px}.out .meta{color:var(--fg);opacity:.78}
+.b img{width:216px;height:128px;object-fit:cover;border-radius:8px;margin:4px 0 8px;display:block}
+.btn{height:48px;border-radius:6px;background:var(--secondary);font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 16px}
+.b .btn{width:216px;margin:4px 0 8px}.btn i{font-size:20px;line-height:20px}
+.notice{background:var(--warns);border:2px solid var(--warn)}.notice b{color:var(--warn);font-size:14px;line-height:20px;font-weight:600}
+.q{flex:none;margin-top:8px;padding:12px;border:1px solid var(--border);border-radius:12px;background:var(--card);display:grid;gap:8px}.q b{font-size:14px;line-height:20px;font-weight:600}
+.tabs{height:75px;flex:none;display:flex;padding-top:11px;color:var(--muted)}
+.tabs div{flex:1;text-align:center;padding-top:15px}.tabs .on{color:var(--primary);padding-top:0;font-size:12px;line-height:16px;font-weight:500}
+.on i{display:block;width:60px;height:30px;line-height:30px;border-radius:15px;background:var(--accent);margin:0 auto 4px}
+.sys{height:45px;flex:none;background:var(--nav);color:var(--muted);display:flex;justify-content:space-around;align-items:center;padding:0 50px}.sys i{font-size:20px;line-height:20px}
+</style><body><script>
+const q=new URLSearchParams(location.search),v=q.get('v');if(q.has('dark'))document.documentElement.classList.add('dark');
+const I=n=>`<i>${n}</i>`,photo='../../../apps/core/evals/fixtures/images/catalog/polera-capucha.jpg';
+const row=(n,t,p,o={})=>`<div class=row><div class=top><span class=name>${n}</span><span class=time>${t}</span></div><div class=sub>${o.img?I('image'):''}<p>${p}</p>${o.sync?'<span class=badge>Sin sincronizar</span>':''}</div></div>`;
+const list=()=>`<h1>Conversaciones</h1><div>${[
+row('+51 987 000 114','12:52','Me separas la talla M porfa',{sync:1}),
+row('@carla.rios','11:40','¿La tienes en negro?',{img:1}),
+row('+51 912 000 256','Ayer','Tú: Listo, te lo mando el jueves'),
+row('+51 955 000 381','Ayer','Tú: Sí, me quedan dos en azul'),
+row('@mili_store.aqp','Sábado','Ya te yapeé, ahí te mando la captura'),
+row('+51 934 000 492','10 dic','Imagen',{img:1}),
+row('+51 961 000 605','9 dic','¿Hacen envíos a Arequipa?')].join('')}</div>`;
+const m=(t,h,c='',pre='')=>`<div class="b ${c}">${pre}${t?`<span>${t}</span>`:''}<span class=meta>${h}</span></div>`;
+const day=d=>`<div class=day>${d}</div>`;
+const chat=(n,u,b)=>`<header>${I('arrow_back')}<div><h2>${n}</h2>${u?`<p>${u}</p>`:''}</div></header><div class=chat>${b}</div>`;
+const pic=`<img src="${photo}">`,see=`<div class=btn>${I('image')}Ver imagen</div>`;
+const talk=day('Hoy')+m('Hola, soy Lucía otra vez','12:41')+m('Hola Lucía, dime','12:43','out turn')+m('¿Tienes esta polera?','12:45','turn',pic)+m('Sí, me queda en M y L','12:46','out turn')+m('Me separas la talla M porfa','12:52','turn');
+const last=`<div class=last><div><span>Último pedido #1042</span><small>14 dic · Entregado</small></div><b>S/ 89.00</b>${I('chevron_right')}</div>`;
+const listc=()=>list().replace('+51 987 000 114','Lucía Paredes').replace('@mili_store.aqp','Milagros Quispe').replace('+51 955 000 381','Rosa Huamán');
+const ord=(t)=>`<div class=ord>${I('shopping_bag')}<span>${t}</span>${I('chevron_right')}</div>`;
+const strip=(n,st,a)=>`<div class=last><div><span>Pedido #${n}</span><small>${st}</small></div><b>${a}</b>${I('chevron_right')}</div>`;
+const lucia=(b,top)=>chat('Lucía Paredes','+51 987 000 114',b).replace('</header>','</header>'+top);
+const who=(n,p)=>`${n}<small class=num>${p}</small>`;
+const listn=()=>list().replace('+51 987 000 114',who('Lucía Paredes','+51 987 000 114')).replace('@mili_store.aqp',who('Milagros Quispe','@mili_store.aqp')).replace('+51 955 000 381',who('Rosa Huamán','+51 955 000 381'));
+const views={list,listn,
+cruce:()=>lucia(day('Hoy')+m('Me separas esta en M porfa','12:45','',pic)+ord('Creó el pedido #1048')+m('Listo Lucía, separada','12:46','out turn')+m('Y agrégame la gorra negra','12:50','turn')+ord('Cambió el pedido #1048')+m('Gracias!','12:52'),strip(1048,'Pago pendiente','S/ 124.00')),
+cruce2:()=>lucia(day('14 dic')+m('Quiero el polo a rayas en S','16:20')+ord('Creó el pedido #1042')+m('Listo, ya te lo envío','16:31','out turn')+day('Hoy')+m('Hola, me llegó bien el polo','12:41')+m('Qué bueno! Te muestro lo nuevo','12:43','out turn')+m('Sepárame la polera en M','12:45','turn')+ord('Creó el pedido #1048'),strip(1048,'Pago pendiente','S/ 89.00')),listc,cliente:()=>chat('Lucía Paredes','+51 987 000 114',talk),pedido:()=>chat('Lucía Paredes','+51 987 000 114',talk.replace(m('Hola, soy Lucía otra vez','12:41'),'').replace('Hola Lucía, dime','Hola Lucía, ¿llegó bien tu pedido?')).replace('</header>','</header>'+last),
+chat:()=>chat('+51 987 000 114','@lucia.pt',day('Ayer')+m('Hola, buenas tardes','18:04')+m('Hola, dime','18:06','out turn')+day('Hoy')+m('¿Tienes esta polera?','12:45','',pic)+m('Sí, me queda en M y L','12:46','out turn')+m('Me separas la talla M porfa','12:52','turn')),
+aviso:()=>chat('@carla.rios','',day('Hoy')+m('Hola, vi tu live de anoche','11:36')+m('Hola, sí, cuéntame','11:37','out turn')+m('¿La tienes en negro?','11:40','turn notice','<b>Aviso</b>'+see)+`<div class=q><b>Pregúntale al cliente:</b><span>¿Qué talla necesitas?</span><div class=btn>Copiar pregunta</div></div>`)};
+document.body.innerHTML=`<div class=status><span>3:13</span><span>${I('wifi')}${I('signal_cellular_alt')}${I('battery_5_bar')}</span></div><main>${views[v]()}</main><div class=tabs><div>${I('home')}</div><div>${I('inventory_2')}</div><div>${I('shopping_bag')}</div><div class=on>${I('chat')}WhatsApp</div><div>${I('settings')}</div></div><div class=sys>${I('menu')}${I('crop_square')}${I('arrow_back_ios')}</div>`;
+</script></body></html>

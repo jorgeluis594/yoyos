@@ -6,6 +6,7 @@ import { openTestDatabase } from "@mobile/features/whatsapp/infrastructure/node-
 import type { CompanyId, CoreMessageId, ImageDownloadReference, NativeMessageId, UserId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { MessageStore, Placement } from "@mobile/features/whatsapp/application/ports";
+import { sortCursorOf } from "@mobile/features/whatsapp/domain/stored-message";
 import type { IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 
 const company = "company-1" as CompanyId;
@@ -146,7 +147,7 @@ test("markSynced does not overwrite a terminal state", async () => {
   await saveOnce(store, text(1), await linked(), now);
   await store.markRejected(text(1).id, "INVALID_INPUT", new Date(2));
   await store.markSynced(text(1).id, "core" as CoreMessageId, new Date(3));
-  const rows = await store.listMessages(company, "2@lid" as WhatsAppChatId, { beforeArrivalSeq: null, limit: 5 });
+  const rows = await store.listMessages(company, "2@lid" as WhatsAppChatId, { before: null, limit: 5 });
   expect(rows).toMatchObject({ data: [{ sync: { state: "rejected", code: "INVALID_INPUT", at: new Date(2) } }] });
   database.close();
 });
@@ -158,7 +159,7 @@ test("markRetry and markRejected persist attempts, next attempt and error code",
   await saveOnce(store, text(2), placement, now);
   await store.markRetry(text(1).id, 3, new Date(77_000));
   await store.markRejected(text(2).id, "PAYLOAD_TOO_LARGE", new Date(5));
-  const rows = await store.listMessages(company, "2@lid" as WhatsAppChatId, { beforeArrivalSeq: null, limit: 5 });
+  const rows = await store.listMessages(company, "2@lid" as WhatsAppChatId, { before: null, limit: 5 });
   expect(rows).toMatchObject({ data: [
     { id: text(2).id, sync: { state: "rejected", code: "PAYLOAD_TOO_LARGE" } },
     { id: text(1).id, sync: { state: "pending", attempts: 3, nextAttemptAt: new Date(77_000) } },
@@ -175,22 +176,179 @@ test("listConversations groups by chat for the company with last message, count 
   await store.markSynced(text(1).id, "c" as CoreMessageId, now);
   const result = await store.listConversations(company);
   expect(result).toEqual({ success: true, data: [
-    { chatId: "2@lid", lastMessage: { preview: null, type: "image", sentAt: new Date(3000), direction: "incoming" }, messageCount: 2, unsynced: 1 },
-    { chatId: "3@lid", lastMessage: { preview: "hello 2", type: "text", sentAt: null, direction: "incoming" }, messageCount: 1, unsynced: 1 },
+    { chatId: "2@lid", accountId: "1@lid", contact: { phone: null, username: null }, customerName: null,
+      lastMessage: { preview: null, type: "image", sentAt: new Date(3000), direction: "incoming" }, messageCount: 2, unsynced: 1 },
+    { chatId: "3@lid", accountId: "1@lid", contact: { phone: null, username: null }, customerName: null,
+      lastMessage: { preview: "hello 2", type: "text", sentAt: null, direction: "incoming" }, messageCount: 1, unsynced: 1 },
   ] });
   expect(await store.listConversations(otherCompany)).toEqual({ success: true, data: [] });
   database.close();
 });
 
-test("listMessages pages by arrival sequence and ignores other companies", async () => {
+test("listMessages pages by send time and ignores other companies", async () => {
   const { database, store, linked } = await setup();
   const placement = await linked();
   for (const n of [1, 2, 3, 4]) await saveOnce(store, text(n), placement, now);
-  const first = await store.listMessages(company, "2@lid" as WhatsAppChatId, { beforeArrivalSeq: null, limit: 2 });
+  const chat = "2@lid" as WhatsAppChatId;
+  const first = await store.listMessages(company, chat, { before: null, limit: 2 });
   expect(first.success && first.data.map((m) => m.arrivalSeq)).toEqual([4, 3]);
-  const second = await store.listMessages(company, "2@lid" as WhatsAppChatId, { beforeArrivalSeq: 3, limit: 5 });
+  const second = await store.listMessages(company, chat, { before: { sortAt: 3000, arrivalSeq: 3 }, limit: 5 });
   expect(second.success && second.data.map((m) => m.arrivalSeq)).toEqual([2, 1]);
-  expect(await store.listMessages(otherCompany, "2@lid" as WhatsAppChatId, { beforeArrivalSeq: null, limit: 5 })).toEqual({ success: true, data: [] });
+  expect(await store.listMessages(otherCompany, chat, { before: null, limit: 5 })).toEqual({ success: true, data: [] });
+  database.close();
+});
+
+test("the first chat page holds the newest messages by send time even when history arrived last", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  // Today's messages arrive first, then a history batch with older send times.
+  for (const n of [50, 51]) await saveOnce(store, text(n), placement, now);
+  for (const n of [10, 11, 12]) await saveOnce(store, text(n), placement, now);
+  const chat = "2@lid" as WhatsAppChatId;
+  const first = await store.listMessages(company, chat, { before: null, limit: 2 });
+  expect(first.success && first.data.map((m) => m.id)).toEqual([text(51).id, text(50).id]);
+  expect(first.success && first.data.map((m) => m.arrivalSeq)).toEqual([2, 1]);
+  database.close();
+});
+
+test("loading older messages never returns a message newer than the oldest shown", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  for (const n of [50, 51, 10, 11, 12, 30]) await saveOnce(store, text(n), placement, now);
+  const chat = "2@lid" as WhatsAppChatId;
+  const shown = await store.listMessages(company, chat, { before: null, limit: 3 });
+  if (!shown.success) throw new Error("read failed");
+  const oldest = shown.data[shown.data.length - 1]!;
+  const older = await store.listMessages(company, chat, { before: sortCursorOf(oldest), limit: 10 });
+  expect(older.success && older.data.map((m) => m.id)).toEqual([text(12).id, text(11).id, text(10).id]);
+  expect(older.success && older.data.every((m) => (m.sentAt?.getTime() ?? Infinity) < (oldest.sentAt?.getTime() ?? Infinity))).toBe(true);
+  database.close();
+});
+
+test("undated messages sit after every dated message in arrival order", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1, "2@lid", null), placement, now);
+  await saveOnce(store, text(2), placement, now);
+  await saveOnce(store, text(3, "2@lid", null), placement, now);
+  const chat = "2@lid" as WhatsAppChatId;
+  const all = await store.listMessages(company, chat, { before: null, limit: 10 });
+  expect(all.success && all.data.map((m) => m.arrivalSeq)).toEqual([3, 1, 2]);
+  const page = await store.listMessages(company, chat, { before: { sortAt: 253402300800000, arrivalSeq: 3 }, limit: 10 });
+  expect(page.success && page.data.map((m) => m.arrivalSeq)).toEqual([1, 2]);
+  database.close();
+});
+
+test("orders conversations by the send time of their latest dated message, not by arrival", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  // Chat 2 got today's message first; chat 3's history, with older send times, arrived after.
+  await saveOnce(store, text(100, "2@lid"), placement, now);
+  await saveOnce(store, text(10, "3@lid"), placement, now);
+  await saveOnce(store, text(20, "3@lid"), placement, now);
+  const result = await store.listConversations(company);
+  expect(result.success && result.data.map((c) => c.chatId)).toEqual(["2@lid", "3@lid"]);
+  expect(result.success && result.data[1]?.lastMessage.sentAt).toEqual(new Date(20_000));
+  database.close();
+});
+
+test("a conversation whose messages all lack a date goes last", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1, "3@lid", null), placement, now);
+  await saveOnce(store, text(2, "2@lid"), placement, now);
+  const result = await store.listConversations(company);
+  expect(result.success && result.data.map((c) => c.chatId)).toEqual(["2@lid", "3@lid"]);
+  expect(result.success && result.data[1]?.lastMessage.sentAt).toBeNull();
+  database.close();
+});
+
+test("an undated latest message does not set the row's time or position", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1, "2@lid", new Date(5000)), placement, now);
+  await saveOnce(store, text(2, "3@lid", new Date(9000)), placement, now);
+  await saveOnce(store, text(3, "2@lid", null), placement, now);
+  const result = await store.listConversations(company);
+  expect(result.success && result.data.map((c) => c.chatId)).toEqual(["3@lid", "2@lid"]);
+  expect(result.success && result.data[1]).toMatchObject({ lastMessage: { preview: "hello 1", sentAt: new Date(5000) }, messageCount: 2 });
+  database.close();
+});
+
+test("conversations with the same time keep their arrival order", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1, "2@lid", new Date(5000)), placement, now);
+  await saveOnce(store, { ...text(2, "3@lid", new Date(5000)) }, placement, now);
+  const result = await store.listConversations(company);
+  expect(result.success && result.data.map((c) => c.chatId)).toEqual(["3@lid", "2@lid"]);
+  database.close();
+});
+
+test("listConversations carries the account, the latest mapped number and the username of each chat", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1), placement, now);
+  await store.saveInboxBatch({
+    messages: [], unresolved: [],
+    mappings: [{ accountId: "1@lid" as never, phoneId: "51987000114@s.whatsapp.net" as never, chatId: "2@lid" as never }],
+    profiles: [{ accountId: "1@lid" as never, chatId: "2@lid" as never, username: "lucia.pt" }],
+  }, new Map(), now);
+  const list = await store.listConversations(company);
+  expect(list).toMatchObject({ data: [{ accountId: "1@lid", contact: { phone: "+51987000114", username: "lucia.pt" }, customerName: null }] });
+  const header = await store.findConversationContact(company, "2@lid" as WhatsAppChatId);
+  expect(header).toEqual({ success: true, data: { accountId: "1@lid", contact: { phone: "+51987000114", username: "lucia.pt" }, customerName: null } });
+  expect(await store.findConversationContact(otherCompany, "2@lid" as WhatsAppChatId)).toEqual({ success: true, data: null });
+  database.close();
+});
+
+const nameOf = (chat: string, customerName: string | null) => ({ accountId: "1@lid" as never, chatId: chat as never, customerName });
+
+test("saving names deletes the name core reports as null and keeps contacts core did not answer", async () => {
+  const { database, store, linked } = await setup();
+  const placement = await linked();
+  await saveOnce(store, text(1, "2@lid"), placement, now);
+  await saveOnce(store, text(2, "3@lid"), placement, now);
+  await saveOnce(store, text(3, "4@lid"), placement, now);
+  await store.saveContactNames(company, [nameOf("2@lid", "Lucía Paredes"), nameOf("3@lid", "Rosa Huamán"), nameOf("4@lid", "Carla")], now);
+  const names = async () => {
+    const list = await store.listConversations(company);
+    if (!list.success) throw new Error("list failed");
+    return Object.fromEntries(list.data.map((row) => [row.chatId, row.customerName]));
+  };
+  expect(await names()).toEqual({ "2@lid": "Lucía Paredes", "3@lid": "Rosa Huamán", "4@lid": "Carla" });
+  // Chat 3 is reported nameless, chat 4 is absent from the answer, chat 2 is renamed.
+  await store.saveContactNames(company, [nameOf("3@lid", null), nameOf("2@lid", "Lucía P.")], now);
+  expect(await names()).toEqual({ "2@lid": "Lucía P.", "3@lid": null, "4@lid": "Carla" });
+  const header = await store.findConversationContact(company, "2@lid" as WhatsAppChatId);
+  expect(header).toMatchObject({ data: { customerName: "Lucía P." } });
+  // The same answer again changes nothing; a rename or a deletion does.
+  expect(await store.saveContactNames(company, [nameOf("2@lid", "Lucía P.")], now)).toEqual({ success: true, data: false });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", "Lucía Paredes")], now)).toEqual({ success: true, data: true });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", null)], now)).toEqual({ success: true, data: true });
+  expect(await store.saveContactNames(company, [nameOf("2@lid", null)], now)).toEqual({ success: true, data: false });
+  database.close();
+});
+
+test("never lists a name saved for another company", async () => {
+  const { database, store, linked } = await setup();
+  await saveOnce(store, text(1), await linked(), now);
+  await store.saveContactNames(otherCompany, [nameOf("2@lid", "Intruso")], now);
+  expect(await store.listConversations(company)).toMatchObject({ data: [{ customerName: null }] });
+  expect(await store.findConversationContact(company, "2@lid" as WhatsAppChatId)).toMatchObject({ data: { customerName: null } });
+  database.close();
+});
+
+test("the list and chat queries use the send-time index", async () => {
+  const { database } = await setup();
+  const detail = async (sql: string, params: unknown[]) =>
+    (await database.getAllAsync<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, params as never)).map((row) => row.detail).join(" | ");
+  const expr = "COALESCE(sent_at, 253402300800000)";
+  const page = await detail(`SELECT * FROM whatsapp_messages WHERE company_id = ? AND chat_id = ? AND (${expr} < ? OR (${expr} = ? AND arrival_seq < ?)) ORDER BY ${expr} DESC, arrival_seq DESC LIMIT ?`, ["c", "x", 1, 1, 1, 30]);
+  expect(page).toContain("whatsapp_messages_chat_sort");
+  expect(page).not.toContain("TEMP B-TREE");
+  const latest = await detail(`SELECT arrival_seq FROM whatsapp_messages d WHERE d.company_id = ? AND d.chat_id = ? AND COALESCE(d.sent_at, 253402300800000) < 253402300800000 ORDER BY COALESCE(d.sent_at, 253402300800000) DESC, d.arrival_seq DESC LIMIT 1`, ["c", "x"]);
+  expect(latest).toContain("whatsapp_messages_chat_sort");
   database.close();
 });
 
@@ -214,16 +372,16 @@ test("findByCoreMessageId uses the company and core message index", async () => 
   database.close();
 });
 
-test("listFromArrivalSeq returns the chat messages from the sequence to the newest, newest first, up to the limit", async () => {
+test("listFrom returns the chat messages from the cursor to the newest by send time, newest first, up to the limit", async () => {
   const { database, store, linked } = await setup();
   const placement = await linked();
   for (const n of [1, 2, 3, 4, 5]) await saveOnce(store, text(n, n === 3 ? "3@lid" : "2@lid"), placement, now);
   const chat = "2@lid" as WhatsAppChatId;
-  const all = await store.listFromArrivalSeq(company, chat, 2, 10);
+  const all = await store.listFrom(company, chat, { sortAt: 2000, arrivalSeq: 2 }, 10);
   expect(all.success && all.data.map((m) => m.arrivalSeq)).toEqual([5, 4, 2]);
-  const limited = await store.listFromArrivalSeq(company, chat, 1, 2);
+  const limited = await store.listFrom(company, chat, { sortAt: 1000, arrivalSeq: 1 }, 2);
   expect(limited.success && limited.data.map((m) => m.arrivalSeq)).toEqual([5, 4]);
-  expect(await store.listFromArrivalSeq(otherCompany, chat, 1, 10)).toEqual({ success: true, data: [] });
+  expect(await store.listFrom(otherCompany, chat, { sortAt: 0, arrivalSeq: 0 }, 10)).toEqual({ success: true, data: [] });
   database.close();
 });
 

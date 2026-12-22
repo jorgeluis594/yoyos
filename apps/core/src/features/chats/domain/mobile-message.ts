@@ -1,4 +1,4 @@
-import type { ContactReport } from "@core/src/features/contacts";
+import type { ContactReport } from "@core/src/features/contacts/domain/contact";
 
 export type ChatMessageId = string & { readonly __brand: "ChatMessageId" };
 export type NativeMessageId = string & { readonly __brand: "NativeMessageId" };

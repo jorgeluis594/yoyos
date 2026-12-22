@@ -1,4 +1,4 @@
-import type { CoreMessageId, ImageDownloadReference, LinkId, CompanyId, NativeMessageId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import type { CoreMessageId, ImageDownloadReference, LinkId, CompanyId, NativeMessageId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
 import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { ContactData } from "@mobile/features/whatsapp/domain/identity";
 import type { RejectCode } from "@mobile/features/whatsapp/domain/sync-policy";
@@ -28,12 +28,36 @@ export type StoredMessage = InboundMessage & Readonly<{
 
 export type ConversationSummary = Readonly<{
   chatId: WhatsAppChatId;
+  /** The account of the conversation's latest message, which is the account core knows the contact by. */
+  accountId: WhatsAppAccountId;
+  /** Number and username on the phone. */
+  contact: ContactData;
+  /** The customer name cached on the phone; always null until the names cache exists. */
+  customerName: string | null;
   lastMessage: Readonly<{ preview: string | null; type: "text" | "image"; sentAt: Date | null; direction: "incoming" | "outgoing" }>;
   messageCount: number;
   /** Messages not yet registered in core and still eligible (pending). */
   unsynced: number;
 }>;
 
-export type Page = Readonly<{ beforeArrivalSeq: number | null; limit: number }>;
+/** Year 10000 in milliseconds: the send time that sorts a message without a date after every dated one. */
+export const undatedSortAt = 253402300800000;
+
+/** A position in the chat by send time; `arrivalSeq` breaks ties and orders the undated messages. */
+export type SortCursor = Readonly<{ sortAt: number; arrivalSeq: number }>;
+
+export type Page = Readonly<{ before: SortCursor | null; limit: number }>;
+
+export function sortCursorOf(message: Pick<StoredMessage, "sentAt" | "arrivalSeq">): SortCursor {
+  return { sortAt: message.sentAt?.getTime() ?? undatedSortAt, arrivalSeq: message.arrivalSeq };
+}
+
+/** Negative when `a` is older than `b` in the chat. */
+export function compareCursors(a: SortCursor, b: SortCursor): number {
+  return a.sortAt - b.sortAt || a.arrivalSeq - b.arrivalSeq;
+}
+
+/** What the chat header shows about the conversation. */
+export type ConversationContact = Readonly<{ accountId: WhatsAppAccountId; contact: ContactData; customerName: string | null }>;
 
 export type StoredImage = Readonly<{ messageId: NativeMessageId; reference: ImageDownloadReference }>;

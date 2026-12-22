@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
-import type { StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
+import { sortCursorOf, type StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
 import type { MessageStore, StoreError } from "@mobile/features/whatsapp/application/ports";
 
 /** Rows of the first query, from the notice's message to the newest. */
@@ -27,7 +27,7 @@ export type NoticeSearchProgress = LocatedNotice;
  * after each query that did not reach the message yet, so a failed search can be resumed.
  */
 export async function locateNoticeMessage(
-  store: Pick<MessageStore, "findByCoreMessageId" | "listFromArrivalSeq" | "listMessages">,
+  store: Pick<MessageStore, "findByCoreMessageId" | "listFrom" | "listMessages">,
   companyId: CompanyId,
   chatId: WhatsAppChatId,
   coreMessageId: CoreMessageId,
@@ -42,20 +42,20 @@ export async function locateNoticeMessage(
     if (!found.success) return found;
     if (found.data === null || found.data.chatId !== chatId) return err(notFound);
     target = found.data;
-    const first = await store.listFromArrivalSeq(companyId, chatId, target.arrivalSeq, noticeFirstQueryLimit);
+    const first = await store.listFrom(companyId, chatId, sortCursorOf(target), noticeFirstQueryLimit);
     if (!first.success) return first;
     messages = first.data;
-    if (!messages.some((message) => message.arrivalSeq <= target.arrivalSeq)) options.onProgress?.({ messages, target });
+    if (!messages.some((message) => message.id === target.id)) options.onProgress?.({ messages, target });
   }
-  while (!messages.some((message) => message.arrivalSeq <= target.arrivalSeq)) {
-    const oldest = messages.at(-1)?.arrivalSeq ?? null;
-    if (oldest === null) return err(notFound);
-    const older = await store.listMessages(companyId, chatId, { beforeArrivalSeq: oldest, limit: noticePageSize });
+  while (!messages.some((message) => message.id === target.id)) {
+    const last = messages.at(-1);
+    if (last === undefined) return err(notFound);
+    const older = await store.listMessages(companyId, chatId, { before: sortCursorOf(last), limit: noticePageSize });
     if (!older.success) return older;
     // The message was deleted while paging: the range ended before reaching it.
     if (older.data.length === 0) return err(notFound);
     messages = [...messages, ...older.data];
-    if (!messages.some((message) => message.arrivalSeq <= target.arrivalSeq)) options.onProgress?.({ messages, target });
+    if (!messages.some((message) => message.id === target.id)) options.onProgress?.({ messages, target });
   }
   return ok({ messages, target });
 }

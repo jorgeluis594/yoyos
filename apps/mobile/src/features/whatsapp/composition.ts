@@ -10,6 +10,10 @@ import { releaseImage, viewImage } from "@mobile/features/whatsapp/application/v
 import type { CompanyId, UserId } from "@mobile/features/whatsapp/domain/ids";
 import { createLocalSql, type SqlDatabase } from "@mobile/features/whatsapp/infrastructure/local-sql";
 import { createMessageApi } from "@mobile/features/whatsapp/infrastructure/message-api";
+import { createChatOrdersApi } from "@mobile/features/whatsapp/infrastructure/chat-orders-api";
+import { createContactNamesApi } from "@mobile/features/whatsapp/infrastructure/contact-names-api";
+import { loadChatOrders } from "@mobile/features/whatsapp/application/load-chat-orders";
+import { refreshContactNames } from "@mobile/features/whatsapp/application/refresh-contact-names";
 import { createMessageQuestionsApi } from "@mobile/features/whatsapp/infrastructure/message-questions-api";
 import { createLinkQrApi } from "@mobile/features/whatsapp/infrastructure/link-qr-api";
 import { shareLinkQrChanges } from "@mobile/features/whatsapp/application/share-link-qr";
@@ -55,6 +59,8 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     store,
     changes,
     questions: createMessageQuestionsApi(deps.request),
+    loadChatOrders: loadChatOrders({ api: createChatOrdersApi(deps.request), debug: deps.debug }),
+    refreshContactNames: refreshContactNames({ api: createContactNamesApi(deps.request), store, session, now: deps.now, debug: deps.debug }),
     links,
     sync,
     reception,

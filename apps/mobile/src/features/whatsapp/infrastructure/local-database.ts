@@ -121,6 +121,21 @@ const upgradeToV6 = `
   PRAGMA user_version = 6;
 `;
 
+/** The expression is the same one the queries write, so SQLite can use the index. */
+const upgradeToV7 = `
+  CREATE INDEX IF NOT EXISTS whatsapp_messages_chat_sort ON whatsapp_messages (company_id, chat_id, COALESCE(sent_at, 253402300800000), arrival_seq);
+  PRAGMA user_version = 7;
+`;
+
+const upgradeToV8 = `
+  CREATE TABLE whatsapp_contact_names (
+    company_id TEXT NOT NULL, account_id TEXT NOT NULL, chat_id TEXT NOT NULL,
+    name TEXT NOT NULL CHECK (length(name) > 0), updated_at INTEGER NOT NULL,
+    PRIMARY KEY (company_id, account_id, chat_id)
+  );
+  PRAGMA user_version = 8;
+`;
+
 /** Runs one upgrade atomically: a failure rolls back and leaves `user_version` untouched. */
 async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: string): Promise<void> {
   await database.execAsync("BEGIN IMMEDIATE");
@@ -133,14 +148,16 @@ async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: str
   }
 }
 
-/** Brings the schema to v6 one version at a time, each step in its own transaction. */
+/** Brings the schema to v8 one version at a time, each step in its own transaction. */
 export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execAsync" | "getFirstAsync">): Promise<void> {
   const version = await database.getFirstAsync<{ user_version: number }>("PRAGMA user_version", []);
-  if (!version || ![0, 1, 2, 3, 4, 5, 6].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
+  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
   // v1 was designed for another stack and never written, so its tables are dropped rather than migrated.
   if (version.user_version < 2) await upgrade(database, `${dropSchemaV1}${schemaV2}PRAGMA user_version = 2;`);
   if (version.user_version < 3) await upgrade(database, upgradeToV3);
   if (version.user_version < 4) await upgrade(database, upgradeToV4);
   if (version.user_version < 5) await upgrade(database, upgradeToV5);
   if (version.user_version < 6) await upgrade(database, upgradeToV6);
+  if (version.user_version < 7) await upgrade(database, upgradeToV7);
+  if (version.user_version < 8) await upgrade(database, upgradeToV8);
 }

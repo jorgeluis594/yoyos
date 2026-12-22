@@ -339,3 +339,15 @@ export async function findCustomerPage(criteria: Readonly<{ search: CustomerList
     return err(persistenceUnavailable(cause, "unable_to_list_customers", "Unable to list customers", { companyId }));
   }
 }
+
+/** Current names by customer id, in one primary-key read of `id` and `name` only; a nameless customer maps to null, a missing one is absent. */
+export async function findCustomerNames(ids: readonly CustomerId[]): Promise<Result<ReadonlyMap<CustomerId, string | null>, PersistenceError>> {
+  try {
+    const rows = await prisma.customer.findMany({ where: { companyId: getCompanyId(), id: { in: [...ids] } }, select: { id: true, name: true } });
+    return ok(new Map(rows.map((row) => [row.id as CustomerId, row.name])));
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_contact_names", stage: "customers", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_contact_names");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read customer names" });
+  }
+}

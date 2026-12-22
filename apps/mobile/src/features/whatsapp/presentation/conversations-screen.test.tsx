@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from "@testing-library/react-native";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { ok } from "@shared/functional";
 import ConversationsScreen from "@mobile/features/whatsapp/presentation/conversations-screen";
 import i18n from "@mobile/i18n";
@@ -6,17 +6,19 @@ import i18n from "@mobile/i18n";
 const mockPush = jest.fn();
 const mockListConversations = jest.fn();
 let mockParams: Record<string, string> = {};
-jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useLocalSearchParams: () => mockParams }));
+let mockFocused = true;
+jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
-const mockContext = { runtime: { store: { listConversations: (...args: unknown[]) => mockListConversations(...args) } }, status: { unsynced: 0, connection: "connected" }, refresh: jest.fn(), messagesVersion: 0 };
+const mockRefreshNames = jest.fn(async () => ok(undefined));
+const mockContext = { runtime: { store: { listConversations: (...args: unknown[]) => mockListConversations(...args) }, refreshContactNames: (...args: unknown[]) => (mockRefreshNames as (...a: unknown[]) => unknown)(...args) }, status: { unsynced: 0, connection: "connected" }, refresh: jest.fn(), messagesVersion: 0 };
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => mockContext }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockContext.messagesVersion = 0; mockParams = {}; await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockContext.messagesVersion = 0; mockFocused = true; mockParams = {}; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
 const summary = (chatId: string, overrides = {}) => ({
-  chatId, lastMessage: { preview: "hola", type: "text", sentAt: new Date(1_700_000_000_000), direction: "incoming" }, messageCount: 2, unsynced: 0, ...overrides,
+  chatId, accountId: "1@lid", contact: { phone: null, username: null }, customerName: null, lastMessage: { preview: "hola", type: "text", sentAt: new Date(1_700_000_000_000), direction: "incoming" }, messageCount: 2, unsynced: 0, ...overrides,
 });
 
 test("lists conversations with their unsynced indicator and the abbreviated LID as name", async () => {
@@ -31,7 +33,7 @@ test("lists conversations with their unsynced indicator and the abbreviated LID 
 test("shows 'Fecha desconocida' for a conversation whose last message has no date", async () => {
   mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastMessage: { preview: null, type: "image", sentAt: null, direction: "incoming" } })]));
   const screen = render(<ConversationsScreen />);
-  expect(await screen.findByText(/Imagen · Fecha desconocida/)).toBeTruthy();
+  expect(await screen.findByText("Fecha desconocida")).toBeTruthy();
 });
 
 test("opens a conversation by its chat id", async () => {
@@ -78,4 +80,53 @@ test("does not mention a missing chat when opened normally", async () => {
   const screen = render(<ConversationsScreen />);
   await screen.findByText("…3456");
   expect(screen.queryByText("Este chat ya no está en este teléfono")).toBeNull();
+});
+
+const day = (daysAgo: number, hour = 12, minute = 52) => { const date = new Date(); date.setDate(date.getDate() - daysAgo); date.setHours(hour, minute, 0, 0); return date; };
+
+test("the row is read as one element: name, number, time, preview, unsynced", async () => {
+  mockListConversations.mockResolvedValue(ok([summary("123456@lid", {
+    customerName: "Lucía Paredes", contact: { phone: "+51987000114", username: null }, unsynced: 1,
+    lastMessage: { preview: "Me separas la talla M porfa", type: "text", sentAt: day(0), direction: "incoming" },
+  })]));
+  const screen = render(<ConversationsScreen />);
+  expect(await screen.findByRole("button", { name: "Lucía Paredes, +51 987 000 114, 12:52, Me separas la talla M porfa, sin sincronizar" })).toBeTruthy();
+  expect(screen.getByText("Lucía Paredes")).toBeTruthy();
+  expect(screen.getByText("+51 987 000 114")).toBeTruthy();
+});
+
+test("the row reads an outgoing preview with «Tú:» and an image with its caption or «Imagen»", async () => {
+  mockListConversations.mockResolvedValue(ok([
+    summary("1111@lid", { contact: { phone: null, username: "carla.rios" }, lastMessage: { preview: "Listo, te lo mando el jueves", type: "text", sentAt: day(1), direction: "outgoing" } }),
+    summary("2222@lid", { lastMessage: { preview: "¿La tienes en negro?", type: "image", sentAt: day(0, 11, 40), direction: "incoming" } }),
+    summary("3333@lid", { lastMessage: { preview: null, type: "image", sentAt: day(20), direction: "incoming" } }),
+  ]));
+  const screen = render(<ConversationsScreen />);
+  expect(await screen.findByRole("button", { name: "@carla.rios, Ayer, Tú: Listo, te lo mando el jueves" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "2222, 11:40, Imagen: ¿La tienes en negro?" })).toBeTruthy();
+  expect(screen.getByText("Imagen")).toBeTruthy();
+});
+
+test("asks core for the customer names of the listed conversations once, not on every reload", async () => {
+  mockListConversations.mockResolvedValue(ok([summary("2@lid"), summary("3@lid")]));
+  const screen = render(<ConversationsScreen />);
+  await screen.findByText("3");
+  await waitFor(() => expect(mockRefreshNames).toHaveBeenCalledTimes(1));
+  expect(mockRefreshNames).toHaveBeenCalledWith([{ accountId: "1@lid", chatId: "2@lid" }, { accountId: "1@lid", chatId: "3@lid" }]);
+  // A stored or synced message reloads the list but does not ask core again.
+  mockContext.messagesVersion = 1;
+  screen.rerender(<ConversationsScreen />);
+  await waitFor(() => expect(mockListConversations).toHaveBeenCalledTimes(2));
+  expect(mockRefreshNames).toHaveBeenCalledTimes(1);
+});
+
+test("asks for the names again when the list regains focus", async () => {
+  mockListConversations.mockResolvedValue(ok([summary("2@lid")]));
+  mockFocused = false;
+  const screen = render(<ConversationsScreen />);
+  await screen.findByText("2");
+  expect(mockRefreshNames).not.toHaveBeenCalled();
+  mockFocused = true;
+  await act(async () => { screen.rerender(<ConversationsScreen />); });
+  expect(mockRefreshNames).toHaveBeenCalledTimes(1);
 });

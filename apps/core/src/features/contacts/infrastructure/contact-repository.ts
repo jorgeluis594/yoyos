@@ -6,6 +6,8 @@ import { getCompanyId, prisma, withLockedForUpdate } from "@core/src/shared/infr
 import type { WhatsAppContactRepository } from "@core/src/features/contacts/application/ensure-whatsapp-contact";
 import { type ContactReport, type CustomerId, validWhatsAppLid, type WhatsAppContact } from "@core/src/features/contacts/domain/contact";
 import { Prisma } from "@prisma/client";
+import type { ContactIdentity, FindContactNamesError } from "@core/src/features/contacts/application/find-contact-names";
+import type { WhatsAppAccountId, WhatsAppChatId } from "@core/src/features/chats/domain/mobile-message";
 
 function isPersistenceFailure(cause: unknown) {
   return cause instanceof Prisma.PrismaClientKnownRequestError
@@ -123,5 +125,20 @@ export async function recordContactDetails(contactId: string, report: ContactRep
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_record_contact_details", companyId: getCompanyId(), contactId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_record_contact_details");
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to record contact details" });
+  }
+}
+
+/** The company's contacts among these identities with their customer link, in one statement on the `(companyId, whatsappAccountId, whatsappLid)` unique key; unknown identities are absent. */
+export async function findContacts(contacts: readonly ContactIdentity[]): Promise<Result<readonly (ContactIdentity & Readonly<{ customerId: CustomerId | null }>)[], FindContactNamesError>> {
+  try {
+    const rows = await prisma.$queryRaw<Array<{ whatsappAccountId: string; whatsappLid: string; customerId: string | null }>>`
+      SELECT c."whatsappAccountId", c."whatsappLid", c."customerId"
+      FROM unnest(${contacts.map((contact) => contact.accountId)}::text[], ${contacts.map((contact) => contact.chatId)}::text[]) AS k("accountId", "lid")
+      JOIN "Contact" c ON c."companyId" = ${getCompanyId()}::uuid AND c."whatsappAccountId" = k."accountId" AND c."whatsappLid" = k."lid"`;
+    return ok(rows.map((row) => ({ accountId: row.whatsappAccountId as WhatsAppAccountId, chatId: row.whatsappLid as WhatsAppChatId, customerId: row.customerId as CustomerId | null })));
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_contact_names", stage: "contacts", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_contact_names");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read contacts" });
   }
 }
