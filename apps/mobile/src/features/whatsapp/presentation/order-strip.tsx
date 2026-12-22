@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { Pressable, StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/features/whatsapp/presentation/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import { paymentProgress } from "@shared/orders-payment";
 import { ThemedText } from "@mobile/components/themed-text";
@@ -31,7 +31,7 @@ export function OrderStrip({ order, onPress }: Readonly<{ order: OrderInProgress
         <ThemedText themeColor={progress.kind === "paid" ? "success" : "textSecondary"} style={styles.status}>{status}</ThemedText>
       </View>
       <ThemedText style={styles.total}>{total}</ThemedText>
-      <SymbolView name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
+      <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
     </Pressable>
   );
 }

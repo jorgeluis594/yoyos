@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { Pressable, StyleSheet } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/features/whatsapp/presentation/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import type { OrderMark as OrderMarkData } from "@mobile/features/whatsapp/domain/chat-orders";
@@ -17,9 +17,9 @@ export function OrderMark({ mark, onPress }: Readonly<{ mark: OrderMarkData; onP
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={t(created ? "whatsappOrderCreatedSpoken" : "whatsappOrderChangedSpoken", { number: mark.number })} onPress={onPress}
       style={({ pressed }) => [styles.mark, { backgroundColor: pressed ? theme.backgroundSelected : "transparent" }]}>
-      <SymbolView name={{ ios: "bag", android: "shopping_bag" }} size={tokens.sizing.iconInline + 2} tintColor={theme.primary} />
+      <ScaledSymbol name={{ ios: "bag", android: "shopping_bag" }} size={tokens.sizing.iconInline + 2} tintColor={theme.primary} />
       <ThemedText style={[styles.text, { color: theme.primary }]}>{text}</ThemedText>
-      <SymbolView name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.primary} />
+      <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.primary} />
     </Pressable>
   );
 }

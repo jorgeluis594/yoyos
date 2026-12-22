@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { Pressable, StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/features/whatsapp/presentation/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -15,7 +15,7 @@ export function ChatHeader({ title, subtitle, onBack }: Readonly<{ title: string
     <View style={[styles.bar, { borderBottomColor: theme.border }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={t("back")} onPress={onBack}
         style={({ pressed }) => [styles.back, { backgroundColor: pressed ? theme.accent : "transparent" }]}>
-        <SymbolView name={{ ios: "chevron.left", android: "arrow_back" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
+        <ScaledSymbol name={{ ios: "chevron.left", android: "arrow_back" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
       </Pressable>
       <View accessible accessibilityRole="header" accessibilityLabel={subtitle === null ? title : `${title}, ${subtitle}`} style={styles.contact}>
         <ThemedText type="subtitle" numberOfLines={1}>{title}</ThemedText>

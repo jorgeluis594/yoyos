@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
 import { Pressable, StyleSheet, View } from "react-native";
-import { SymbolView } from "expo-symbols";
+import { ScaledSymbol } from "@mobile/features/whatsapp/presentation/scaled-symbol";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { contactLabelOf } from "@mobile/features/whatsapp/domain/contact-label";
@@ -35,7 +35,7 @@ export function ConversationRow({ conversation, now, onPress }: Readonly<{ conve
       </View>
       <View style={styles.line}>
         <View style={styles.preview}>
-          {preview.image ? <SymbolView name={{ ios: "photo", android: "image" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} /> : null}
+          {preview.image ? <ScaledSymbol name={{ ios: "photo", android: "image" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} /> : null}
           <ThemedText numberOfLines={1} themeColor="textSecondary" style={styles.previewText}>{preview.text}</ThemedText>
         </View>
         {unsynced ? <View style={[styles.badge, { backgroundColor: theme.secondary }]}>
