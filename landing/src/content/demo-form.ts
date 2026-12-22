@@ -19,7 +19,7 @@ export const contactMethodOptions = [
 ] as const satisfies readonly Readonly<{ value: ContactMethod; label: string }>[];
 
 /** Version of the consent text the form sends; it changes when the privacy text changes. */
-export const consentTextVersion = "privacidad-v1-2026-10";
+export const consentTextVersion = "privacidad-v2-2026-12";
 
 export const demoFormContent = {
   title: "Agenda una demo",

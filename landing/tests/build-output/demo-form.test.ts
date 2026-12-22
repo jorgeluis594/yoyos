@@ -35,7 +35,7 @@ describe("demo form", () => {
     expect(new Set(names)).toEqual(
       new Set(["nombre", "telefono", "rubro", "contacto_preferido", "consentimiento", "consent_text_version", "website"]),
     );
-    expect(form?.querySelector('[name="consent_text_version"]')?.getAttribute("value")).toBe("privacidad-v1-2026-10");
+    expect(form?.querySelector('[name="consent_text_version"]')?.getAttribute("value")).toBe("privacidad-v2-2026-12");
     expect(form?.querySelector('[name="consentimiento"]')?.getAttribute("value")).toBe("acepto");
     const honeypot = form?.querySelector('[name="website"]');
     expect(honeypot?.getAttribute("tabindex")).toBe("-1");

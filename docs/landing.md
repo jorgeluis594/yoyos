@@ -49,7 +49,7 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 | Testimonials (`#testimonios`) | Not rendered while there are no real testimonials with permission. Each testimonial has quote, name, business, category, city and photo, without metrics. |
 | «Ingresar» (header and footer) | Rendered only when `PUBLIC_APP_LOGIN_URL` is set. |
 | Demo form | Rendered only when `PUBLIC_DEMO_FORM_ACTION` is set, together with the separator «o agenda una demo» and every «Agenda una demo» button (hero and pricing). Without it the final CTA keeps only WhatsApp and the call. |
-| Contact email, TikTok, Instagram | Each is rendered only when its variable is set. Without an email, the form notice says only «escribiéndonos por WhatsApp» and `/privacidad` and `/terminos` keep the placeholder «[CORREO]». |
+| Contact email, TikTok, Instagram | Each is rendered only when its variable is set. Without an email, the form notice says only «escribiéndonos por WhatsApp»; `/privacidad` and `/terminos` always show their own privacy email. |
 | Privacy policy, Terms of use | Always linked in the footer legal line. |
 | Libro de Reclamaciones | Absent from the footer until its page exists; it is added as content, not as a variable. |
 | Footer legal line | «© 2026 Yoyos. Hecho en Perú.», without company name, RUC or opening hours. |
@@ -63,11 +63,11 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 
 ## Privacy policy
 
-`/privacidad` holds the policy approved by the founder for the demo form only (Ley N.º 29733 and its Reglamento, D. S. N.º 016-2024-JUS). It uses the landing layout, is in the sitemap and the footer, and the form's consent checkbox links to it in a new tab.
+`/privacidad` holds the privacy policy (Ley N.º 29733 and its Reglamento, D. S. N.º 016-2024-JUS) for the demo form, the instant forms of TikTok ads, the numbers left by TikTok direct message and the sales conversations on TikTok and WhatsApp. It uses the landing layout, is in the sitemap and the footer, and the form's consent checkbox links to it in a new tab.
 
-- Bracketed uppercase values are placeholders kept visible until filled: `[FECHA DE PUBLICACIÓN]`, `[RAZÓN SOCIAL]`, `[RUC]`, `[DOMICILIO]`, `[CORREO]`, `[UBICACIÓN DEL SERVIDOR DEL CRM]`, `[PROVEEDOR DE ALOJAMIENTO DE LA WEB]`, `[PAÍSES DE LOS SERVIDORES]`, `[NOMBRE DEL BANCO DE DATOS]`, `[CÓDIGO DE INSCRIPCIÓN]`.
-- `[CORREO]` is replaced by `PUBLIC_CONTACT_EMAIL` when set; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
-- `/privacidad` is published in production with its placeholders still visible (founder decision, 2026-10-22); they are filled after the founder's final review.
+- The party responsible is a natural person without RUC. Name, address and privacy email live in `landing/src/content/legal-owner.ts`, shared with `/terminos`; they do not depend on `PUBLIC_CONTACT_EMAIL`. The WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
+- The policy does not state a registration of the personal data bank with the ANPD; add its name and code only once it exists.
+- The processors and countries in section 6 describe the deployment (Twenty on a Hetzner server in the United States, Cloudflare); update them when it changes.
 - Any change to the policy text changes `consent_text_version` of the demo form.
 - Choosing an analytics tool that uses cookies requires a consent notice and an update of section 10 («Cookies y analítica») of the policy.
 
@@ -76,12 +76,12 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 `/terminos` holds the terms of use of the service (Peruvian law), written as a draft pending the founder's review. It uses the same layout and reader style as `/privacidad`, is in the sitemap and is linked in the footer next to the privacy policy. The TikTok for Developers app requires a public Terms of Service URL.
 
 - Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims («S/ 50 al mes + IGV», monthly, no commission per sale); no free trial and no unpublished feature is mentioned.
-- Bracketed uppercase values are placeholders kept visible until filled: `[FECHA DE PUBLICACIÓN]`, `[RAZÓN SOCIAL]`, `[RUC]`, `[DOMICILIO]` and `[CORREO]`. `[CORREO]` is replaced by `PUBLIC_CONTACT_EMAIL` when set; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
-- It links `/privacidad` only for the landing form and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
+- Name, address and email come from `legal-owner.ts`. `[FECHA DE PUBLICACIÓN]` stays visible until the founder approves the draft; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
+- It links `/privacidad` for the web, the TikTok forms and the sales conversations, and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
 
 ## Configuration
 
-Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. No phone number or site domain is written in source code.
+Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. No phone number or site domain is written in source code, except the privacy email of the legal pages (`legal-owner.ts`).
 
 | Variable | Required | When empty | Rule and use |
 | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once
 | `PUBLIC_PHONE_DISPLAY` | No | The call number as is | Number shown on the page, in `/privacidad`, in `/terminos` and in the «Llámanos» aria-label. |
 | `PUBLIC_APP_LOGIN_URL` | No | «Ingresar» hidden | App login link. |
 | `PUBLIC_DEMO_FORM_ACTION` | No | Form hidden (see visibility rules) | URL that receives the demo form `POST`. |
-| `PUBLIC_CONTACT_EMAIL` | No | Hidden | Footer, form notice, `/privacidad`, `/terminos` and JSON-LD `email`. |
+| `PUBLIC_CONTACT_EMAIL` | No | Hidden | Footer, form notice and JSON-LD `email`. |
 | `PUBLIC_TIKTOK_URL`, `PUBLIC_INSTAGRAM_URL` | No | Hidden | `https` URLs for the footer and JSON-LD `sameAs`. |
 | `PUBLIC_ANALYTICS_ENABLED` | No | `false` | `true` loads the analytics listener. |
 
@@ -126,7 +126,7 @@ The «Agenda una demo» form and the endpoint that creates the lead in the CRM (
 | `rubro` | Required: `ropa`, `zapatillas`, `joyeria_accesorios`, `mascotas`, `cosmeticos` or `otro`. |
 | `contacto_preferido` | Required: `whatsapp` (checked by default) or `llamada`. |
 | `consentimiento` | Required checkbox, unchecked by default, value `acepto`; absent means no consent. |
-| `consent_text_version` | Hidden, `privacidad-v1-2026-10`; changes when the privacy text changes. |
+| `consent_text_version` | Hidden, `privacidad-v2-2026-12`; changes when the privacy text changes. |
 | `website` | Honeypot, kept off-screen (not `display: none`), must be empty. If filled, the endpoint creates no lead and still answers success. |
 | Consent time | Recorded by the endpoint at reception with the server clock; the form sends no timestamp. |
 | Success | `303 See Other` to `{landing URL}/?demo=ok#demo-ok-whatsapp` or `#demo-ok-llamada`, matching `contacto_preferido`. |
@@ -190,7 +190,7 @@ Events have fixed names and props. No event or log carries the name, phone, free
 Automated, in the `landing` CI job (install, lint, typecheck, unit tests, build, build-output tests):
 
 - **Unit tests** (Vitest, colocated) cover the configuration parser, contact links, SEO helpers, the JSON-LD graph against the approved fixture, the manifest, the analytics event mapping and the token adapter.
-- **Build-output tests** build two variants with explicit variables (`minimal`: required variables only, indexing off; `full`: indexing, analytics, login, form action, email and social set) and assert on `dist`: indexing modes and robots, sitemap, headings, canonical and hreflang, JSON-LD presence, referenced assets, alt and image dimensions, JavaScript and critical-byte budgets, visibility rules, the demo form contract and outcome blocks, the privacy and terms pages and their placeholders, and the footer legal links.
+- **Build-output tests** build two variants with explicit variables (`minimal`: required variables only, indexing off; `full`: indexing, analytics, login, form action, email and social set) and assert on `dist`: indexing modes and robots, sitemap, headings, canonical and hreflang, JSON-LD presence, referenced assets, alt and image dimensions, JavaScript and critical-byte budgets, visibility rules, the demo form contract and outcome blocks, the privacy and terms pages and the responsible person's data, and the footer legal links.
 - **Source scans** forbid the sales phone number and the site domain in source, color/radius/size literals in CSS outside the token adapter, and guard the text-zoom wrapping rule.
 
 Manual, with results in the pull request: Lighthouse mobile on the production build; Rich Results Test and validator.schema.org on the home JSON-LD; 360/768/1280 px in the light theme and the 200% text check; keyboard-only navigation; axe on `/`, `/privacidad`, `/terminos` and the 404; the demo form without and with JavaScript against a stub endpoint answering the redirects above; the WhatsApp link preview of the Open Graph image once there is a public URL.
@@ -206,4 +206,4 @@ The app screenshots (hero, the five steps, the six feature cards) are final: 12 
 
 - The Open Graph image awaits Marketing's approval or replacement.
 - The figures and orders on the hero phone are illustrative; a real capture of the app can replace the drawn screen.
-- Company data in `/privacidad` and `/terminos` (bracketed placeholders), and the text of `/terminos` itself, the contact email and the social URLs.
+- The publication date and the text of `/terminos`, the contact email and the social URLs.
