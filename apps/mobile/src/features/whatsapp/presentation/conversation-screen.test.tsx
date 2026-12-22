@@ -394,7 +394,7 @@ describe("chat layout", () => {
   });
 
   test("the header shows the number with the username under it, read as one heading", async () => {
-    mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: "+51987000114", username: "@lucia.pt" }, customerName: null }));
+    mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: "+51987000114", username: "lucia.pt" }, customerName: null }));
     mockListMessages.mockResolvedValue(ok([text(1)]));
     const screen = render(<ConversationScreen />);
     expect(await screen.findByText("+51 987 000 114")).toBeTruthy();

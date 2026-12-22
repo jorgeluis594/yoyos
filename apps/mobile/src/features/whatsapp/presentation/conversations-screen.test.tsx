@@ -97,7 +97,7 @@ test("the row is read as one element: name, number, time, preview, unsynced", as
 
 test("the row reads an outgoing preview with «Tú:» and an image with its caption or «Imagen»", async () => {
   mockListConversations.mockResolvedValue(ok([
-    summary("1111@lid", { contact: { phone: null, username: "@carla.rios" }, lastMessage: { preview: "Listo, te lo mando el jueves", type: "text", sentAt: day(1), direction: "outgoing" } }),
+    summary("1111@lid", { contact: { phone: null, username: "carla.rios" }, lastMessage: { preview: "Listo, te lo mando el jueves", type: "text", sentAt: day(1), direction: "outgoing" } }),
     summary("2222@lid", { lastMessage: { preview: "¿La tienes en negro?", type: "image", sentAt: day(0, 11, 40), direction: "incoming" } }),
     summary("3333@lid", { lastMessage: { preview: null, type: "image", sentAt: day(20), direction: "incoming" } }),
   ]));

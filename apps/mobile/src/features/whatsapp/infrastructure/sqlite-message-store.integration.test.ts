@@ -292,12 +292,12 @@ test("listConversations carries the account, the latest mapped number and the us
   await store.saveInboxBatch({
     messages: [], unresolved: [],
     mappings: [{ accountId: "1@lid" as never, phoneId: "51987000114@s.whatsapp.net" as never, chatId: "2@lid" as never }],
-    profiles: [{ accountId: "1@lid" as never, chatId: "2@lid" as never, username: "@lucia.pt" }],
+    profiles: [{ accountId: "1@lid" as never, chatId: "2@lid" as never, username: "lucia.pt" }],
   }, new Map(), now);
   const list = await store.listConversations(company);
-  expect(list).toMatchObject({ data: [{ accountId: "1@lid", contact: { phone: "+51987000114", username: "@lucia.pt" }, customerName: null }] });
+  expect(list).toMatchObject({ data: [{ accountId: "1@lid", contact: { phone: "+51987000114", username: "lucia.pt" }, customerName: null }] });
   const header = await store.findConversationContact(company, "2@lid" as WhatsAppChatId);
-  expect(header).toEqual({ success: true, data: { accountId: "1@lid", contact: { phone: "+51987000114", username: "@lucia.pt" }, customerName: null } });
+  expect(header).toEqual({ success: true, data: { accountId: "1@lid", contact: { phone: "+51987000114", username: "lucia.pt" }, customerName: null } });
   expect(await store.findConversationContact(otherCompany, "2@lid" as WhatsAppChatId)).toEqual({ success: true, data: null });
   database.close();
 });

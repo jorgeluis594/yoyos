@@ -2,8 +2,8 @@ import { contactLabelOf } from "@mobile/features/whatsapp/domain/contact-label";
 import { abbreviateLid, headerLabel, messagePreview, rowLabel, spokenLabel } from "@mobile/features/whatsapp/presentation/chat-labels";
 
 const identifier = "…0228";
-const named = contactLabelOf({ customerName: "Lucía Paredes", contact: { phone: "+51987000114", username: "@lucia.pt" }, identifier });
-const phoneOnly = contactLabelOf({ customerName: null, contact: { phone: "+51987000114", username: "@lucia.pt" }, identifier });
+const named = contactLabelOf({ customerName: "Lucía Paredes", contact: { phone: "+51987000114", username: "lucia.pt" }, identifier });
+const phoneOnly = contactLabelOf({ customerName: null, contact: { phone: "+51987000114", username: "lucia.pt" }, identifier });
 
 test("abbreviates a LID to its last four digits", () => {
   expect(abbreviateLid("51987650228@lid")).toBe("…0228");
@@ -13,7 +13,7 @@ test("abbreviates a LID to its last four digits", () => {
 test("the row shows the name with the number small beside it, and a number or username alone", () => {
   expect(rowLabel(named)).toEqual({ title: "Lucía Paredes", secondary: "+51 987 000 114" });
   expect(rowLabel(phoneOnly)).toEqual({ title: "+51 987 000 114", secondary: null });
-  expect(rowLabel(contactLabelOf({ customerName: "Milagros", contact: { phone: null, username: "@mili_store.aqp" }, identifier })))
+  expect(rowLabel(contactLabelOf({ customerName: "Milagros", contact: { phone: null, username: "mili_store.aqp" }, identifier })))
     .toEqual({ title: "Milagros", secondary: "@mili_store.aqp" });
   expect(rowLabel(contactLabelOf({ customerName: null, contact: { phone: null, username: null }, identifier }))).toEqual({ title: identifier, secondary: null });
 });
