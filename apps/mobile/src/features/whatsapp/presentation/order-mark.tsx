@@ -19,7 +19,7 @@ export function OrderMark({ mark, onPress }: Readonly<{ mark: OrderMarkData; onP
       style={({ pressed }) => [styles.mark, { backgroundColor: pressed ? theme.backgroundSelected : "transparent" }]}>
       <ScaledSymbol name={{ ios: "bag", android: "shopping_bag" }} size={tokens.sizing.iconInline + 2} tintColor={theme.primary} />
       <ThemedText style={[styles.text, { color: theme.primary }]}>{text}</ThemedText>
-      <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline} tintColor={theme.primary} />
+      <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={tokens.sizing.iconInline + 2} tintColor={theme.primary} />
     </Pressable>
   );
 }
@@ -28,8 +28,8 @@ const { label } = tokens.typography.roles;
 const styles = StyleSheet.create({
   mark: {
     alignSelf: "flex-start", minHeight: tokens.sizing.touchTargetMinSize, flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"],
-    // Starts at 28 dp like the mock: the bubble's 16 dp margin plus 12 dp of padding.
-    marginHorizontal: tokens.spacing["4"], paddingHorizontal: tokens.spacing["3"], borderRadius: tokens.radius.overlay,
+    // Starts at 28 dp like the mock: the bubble's 16 dp margin plus 12 dp of padding; the chevron is 18 dp with 4 dp after it, as in the mock.
+    marginHorizontal: tokens.spacing["4"], paddingLeft: tokens.spacing["3"], paddingRight: tokens.spacing["1"], borderRadius: tokens.radius.overlay,
   },
   text: { fontSize: label.size, lineHeight: label.lineHeight, fontWeight: "500" },
 });
