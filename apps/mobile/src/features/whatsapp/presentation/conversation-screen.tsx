@@ -80,10 +80,11 @@ export default function ConversationScreen() {
   // A mark that appears while reading old history: hold the position in the same frame as the new content, not after the layout is reported.
   const shownMarks = useRef(orders.marks);
   useLayoutEffect(() => {
-    const added = new Map<string, number>();
-    for (const id of orders.marks.keys()) if (!shownMarks.current.has(id)) added.set(id, orderMarkHeight);
+    const changes = new Map<string, number>();
+    for (const id of orders.marks.keys()) if (!shownMarks.current.has(id)) changes.set(id, orderMarkHeight);
+    for (const id of shownMarks.current.keys()) if (!orders.marks.has(id)) changes.set(id, -orderMarkHeight);
     shownMarks.current = orders.marks;
-    const target = anchor.expectGrowth(added);
+    const target = anchor.expectGrowth(changes);
     if (target !== null) list.current?.scrollToOffset({ offset: target, animated: false });
   }, [anchor, orders.marks]);
   const openOrder = (id: string) => router.push({ pathname: "/whatsapp/chats/order/[id]", params: { id } });

@@ -72,6 +72,47 @@ describe("reading anchor", () => {
     expect(bottom.expectGrowth(new Map([["m0", 48]]))).toBeNull();
   });
 
+  // Offset 100: the viewport shows 100..350, so m0 (0..100) is entirely below the screen and m1 (100..200) is the lowest visible one.
+  test("a mark entirely below the screen is left to the native prop", () => {
+    const anchor = chat();
+    anchor.scrolled(100);
+    expect(anchor.expectGrowth(new Map([["m0", 48]]))).toBeNull();
+    // Nothing was promised, so the anchor is still renewed by scrolling.
+    anchor.scrolled(110);
+    addMark(anchor, "m0", 48);
+    expect(anchor.settle()).toBe(158);
+  });
+
+  test("one mark below the screen and one visible give only the visible one", () => {
+    const anchor = chat();
+    anchor.scrolled(100);
+    expect(anchor.expectGrowth(new Map([["m0", 48], ["m2", 48]]))).toBe(148);
+  });
+
+  test("a mark on the partly visible lowest cell counts", () => {
+    const anchor = chat();
+    anchor.scrolled(150); // m1 (100..200) is cut by the lower edge
+    expect(anchor.expectGrowth(new Map([["m1", 48]]))).toBe(198);
+  });
+
+  test("one mark added and one removed, both visible, give no offset", () => {
+    const anchor = chat();
+    anchor.scrolled(100);
+    expect(anchor.expectGrowth(new Map([["m1", 48], ["m2", -48]]))).toBeNull();
+    // Nothing was promised: a later change is still settled.
+    addMark(anchor, "m2", 48);
+    expect(anchor.settle()).toBe(148);
+  });
+
+  test("a mark removed alone gives minus its height", () => {
+    const anchor = chat();
+    anchor.scrolled(100);
+    addMark(anchor, "m1", 48);
+    anchor.settle();
+    anchor.scrolled(148);
+    expect(anchor.expectGrowth(new Map([["m1", -48]]))).toBe(100);
+  });
+
   test("at the bottom nothing is held and no scroll is sent", () => {
     const anchor = chat();
     anchor.scrolled(0);

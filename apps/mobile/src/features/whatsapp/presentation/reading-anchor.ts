@@ -62,16 +62,19 @@ export function createReadingAnchor() {
     pin(id: string) { pinned = id; anchor = null; },
     contentChanged() { settling = true; },
     /**
-     * Marks about to be shown (message id → the height each adds under its message), known before the layout reports them: the offset
-     * that holds the anchor in the same frame as the new content, or null. `settle` still corrects whatever the estimate missed.
+     * Marks about to appear (+height) or disappear (-height) under their message, known before the layout reports them: the offset that
+     * holds the anchor in the same frame as the new content, or null. Only cells that reach into the viewport (or lie above its lower
+     * edge) up to the anchor count: `maintainVisibleContentPosition` already compensates the ones entirely below the screen, so each
+     * change is corrected by exactly one of the two. `settle` still corrects whatever the estimate missed. When the net change is zero
+     * the content size does not change, so nothing is sent and `settling` stays false.
      */
-    expectGrowth(added: ReadonlyMap<string, number>): number | null {
+    expectGrowth(changes: ReadonlyMap<string, number>): number | null {
       const at = anchor === null ? undefined : cells.get(anchor.id);
       if (moving || at === undefined) return null;
       let growth = 0;
-      for (const [id, height] of added) {
+      for (const [id, height] of changes) {
         const cell = cells.get(id);
-        if (cell !== undefined && cell.y <= at.y) growth += height;
+        if (cell !== undefined && cell.y + cell.height > offset && cell.y <= at.y) growth += height;
       }
       if (growth === 0) return null;
       settling = true;
