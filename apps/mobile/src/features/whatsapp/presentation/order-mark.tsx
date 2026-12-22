@@ -8,6 +8,9 @@ import type { OrderMark as OrderMarkData } from "@mobile/features/whatsapp/domai
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
+/** What a mark adds under its message: the screen holds the reading position for it before the layout reports it. */
+export const orderMarkHeight = tokens.sizing.touchTargetMinSize;
+
 /** «Creó el pedido #1048» under the incoming message that wrote it; pressing opens the order. */
 export function OrderMark({ mark, onPress }: Readonly<{ mark: OrderMarkData; onPress: () => void }>) {
   const { t } = useTranslation();
@@ -27,7 +30,7 @@ export function OrderMark({ mark, onPress }: Readonly<{ mark: OrderMarkData; onP
 const { label } = tokens.typography.roles;
 const styles = StyleSheet.create({
   mark: {
-    alignSelf: "flex-start", minHeight: tokens.sizing.touchTargetMinSize, flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"],
+    alignSelf: "flex-start", minHeight: orderMarkHeight, flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"],
     // Starts at 28 dp like the mock: the bubble's 16 dp margin plus 12 dp of padding; the chevron is 18 dp with 4 dp after it, as in the mock.
     marginHorizontal: tokens.spacing["4"], paddingLeft: tokens.spacing["3"], paddingRight: tokens.spacing["1"], borderRadius: tokens.radius.overlay,
   },

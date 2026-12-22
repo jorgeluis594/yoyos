@@ -43,6 +43,35 @@ describe("reading anchor", () => {
     expect(anchor.settle()).toBeNull();
   });
 
+  test("an expected mark gives the offset before the layout and settle then finds nothing left to correct", () => {
+    const anchor = chat();
+    anchor.scrolled(100);
+    expect(anchor.expectGrowth(new Map([["m1", 48]]))).toBe(148);
+    anchor.scrolled(148); // the scroll that follows must not renew the anchor from the old layout
+    addMark(anchor, "m1", 48);
+    expect(anchor.settle()).toBeNull();
+  });
+
+  test("an expected mark that turns out taller is corrected by the difference", () => {
+    const anchor = chat();
+    anchor.scrolled(100);
+    expect(anchor.expectGrowth(new Map([["m1", 48]]))).toBe(148);
+    anchor.scrolled(148);
+    addMark(anchor, "m1", 60);
+    expect(anchor.settle()).toBe(160);
+  });
+
+  test("expected growth above the anchor, at the bottom or while dragging gives no offset", () => {
+    const anchor = chat();
+    anchor.scrolled(100);
+    expect(anchor.expectGrowth(new Map([["m5", 48]]))).toBeNull();
+    anchor.dragStarted();
+    expect(anchor.expectGrowth(new Map([["m1", 48]]))).toBeNull();
+    const bottom = chat();
+    bottom.scrolled(0);
+    expect(bottom.expectGrowth(new Map([["m0", 48]]))).toBeNull();
+  });
+
   test("at the bottom nothing is held and no scroll is sent", () => {
     const anchor = chat();
     anchor.scrolled(0);

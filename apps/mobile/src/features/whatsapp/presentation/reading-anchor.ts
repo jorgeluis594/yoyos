@@ -61,6 +61,22 @@ export function createReadingAnchor() {
     /** The notice's message was just placed; it stays the anchor until the seller drags. */
     pin(id: string) { pinned = id; anchor = null; },
     contentChanged() { settling = true; },
+    /**
+     * Marks about to be shown (message id → the height each adds under its message), known before the layout reports them: the offset
+     * that holds the anchor in the same frame as the new content, or null. `settle` still corrects whatever the estimate missed.
+     */
+    expectGrowth(added: ReadonlyMap<string, number>): number | null {
+      const at = anchor === null ? undefined : cells.get(anchor.id);
+      if (moving || at === undefined) return null;
+      let growth = 0;
+      for (const [id, height] of added) {
+        const cell = cells.get(id);
+        if (cell !== undefined && cell.y <= at.y) growth += height;
+      }
+      if (growth === 0) return null;
+      settling = true;
+      return offset + growth;
+    },
     /** One frame after `contentChanged`: the offset that puts the anchor back where it was, or null when nothing has to move. */
     settle(): number | null {
       settling = false;

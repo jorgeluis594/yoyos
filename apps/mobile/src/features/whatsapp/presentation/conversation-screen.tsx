@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AccessibilityInfo, ActivityIndicator, FlatList, StyleSheet, View, type CellRendererProps } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -18,7 +18,7 @@ import { abbreviateLid, headerLabel } from "@mobile/features/whatsapp/presentati
 import { ChatHeader } from "@mobile/features/whatsapp/presentation/chat-header";
 import { DaySeparator } from "@mobile/features/whatsapp/presentation/day-separator";
 import { MessageBubble } from "@mobile/features/whatsapp/presentation/message-bubble";
-import { OrderMark } from "@mobile/features/whatsapp/presentation/order-mark";
+import { OrderMark, orderMarkHeight } from "@mobile/features/whatsapp/presentation/order-mark";
 import { OrderStrip } from "@mobile/features/whatsapp/presentation/order-strip";
 import { useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
 import { MessageImage } from "@mobile/features/whatsapp/presentation/message-image";
@@ -77,6 +77,15 @@ export default function ConversationScreen() {
   const [noticeArrivals, setNoticeArrivals] = useState(0);
   const questions = useOpenQuestions(runtime?.questions ?? null, companyId as CompanyId | null, messages, { focused, refresh: noticeArrivals });
   const orders = useChatOrders(runtime?.loadChatOrders ?? null, companyId as CompanyId | null, messages, contact?.accountId ?? null, focused);
+  // A mark that appears while reading old history: hold the position in the same frame as the new content, not after the layout is reported.
+  const shownMarks = useRef(orders.marks);
+  useLayoutEffect(() => {
+    const added = new Map<string, number>();
+    for (const id of orders.marks.keys()) if (!shownMarks.current.has(id)) added.set(id, orderMarkHeight);
+    shownMarks.current = orders.marks;
+    const target = anchor.expectGrowth(added);
+    if (target !== null) list.current?.scrollToOffset({ offset: target, animated: false });
+  }, [anchor, orders.marks]);
   const openOrder = (id: string) => router.push({ pathname: "/whatsapp/chats/order/[id]", params: { id } });
   // What the rows show besides the messages; a new object only when it changes, so rows are not rebuilt on every render.
   const listState = useMemo(() => ({ marked, questions, marks: orders.marks }), [marked, questions, orders.marks]);
