@@ -1,6 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { DiscountValue } from "@shared/discounts";
+import type { SellerCap } from "@shared/discount-cap";
 import { maxDiscountReasonLength } from "@shared/contracts/order-discounts";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
@@ -13,9 +14,13 @@ import type { DraftDiscount } from "@core/src/features/orders/presentation/order
 const textOf = (value: DiscountValue) => value.kind === "percent" ? String(value.percent) : String(value.amount.amount);
 
 /** The form of a discount on a line or on the order. It only changes the draft: the order's save records it. */
-export function DiscountDialog({ subject, target, current, money, onApply, onRemove, onClose }: Readonly<{
+export function DiscountDialog({ subject, target, current, cap = null, newSale = false, money, onApply, onRemove, onClose }: Readonly<{
   /** The product's name; absent for the order. */
   subject?: string; target: DiscountTarget; current: DraftDiscount | null; money: FormatAmount;
+  /** A seller's cap; null when the person gives discounts without one. */
+  cap?: SellerCap | null;
+  /** Nothing is stored yet: without a cap there is no discount to lower. */
+  newSale?: boolean;
   onApply: (discount: DraftDiscount) => void; onRemove: () => void; onClose: () => void;
 }>) {
   const { t } = useTranslation();
@@ -28,13 +33,18 @@ export function DiscountDialog({ subject, target, current, money, onApply, onRem
   const currency = target.scope === "line" ? target.regular.currency : target.products.currency;
   // A wrong value is said while typing only when it is complete enough to be judged; an empty field waits for **Aplicar**.
   const problem = !checked.success && (tried || text.trim() !== "") ? checked.error.code : null;
-  const error = problem && t(`orderDiscounts.form.errors.${problem}`, { max: maxPercentOf(target), minimum: money({ amount: 0.01, currency }) });
+  const over = checked.success && cap !== null && cap.refuses(checked.data.value);
+  /** The whole maximum, never what is left, with what the other discounts already take. */
+  const capNote = cap === null ? "" : cap.maximum === null ? t(newSale ? "orderDiscounts.form.stopped" : "orderDiscounts.form.lowerOnly")
+    : [t("orderDiscounts.form.cap", { maximum: money(cap.maximum) }), ...cap.others.amount > 0 ? [t("orderDiscounts.form.others", { amount: money(cap.others) })] : []].join(" ");
+  const error = over ? (cap.blocked ? capNote : `${t("orderDiscounts.form.overCap")} ${capNote}`)
+    : problem && t(`orderDiscounts.form.errors.${problem}`, { max: maxPercentOf(target), minimum: money({ amount: 0.01, currency }) });
   const amountLabel = t(target.scope === "line" ? "orderDiscounts.form.amountPerUnit" : "orderDiscounts.form.amount");
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
     event.stopPropagation();
-    if (!checked.success) { setTried(true); return; }
+    if (!checked.success || over) { setTried(true); return; }
     // The same value keeps who gave it; another one is from the person who saves.
     const kept = current && textOf(current.value) === textOf(checked.data.value) && current.value.kind === checked.data.value.kind;
     onApply({ value: checked.data.value, reason: reason.trim() || null, givenBy: kept ? current.givenBy : null });
@@ -60,7 +70,8 @@ export function DiscountDialog({ subject, target, current, money, onApply, onRem
           <Input id={`${id}-reason`} autoComplete="off" maxLength={maxDiscountReasonLength} aria-describedby={`${id}-hint`} value={reason} onChange={(event) => setReason(event.target.value)} />
           <p id={`${id}-hint`} className="text-sm text-muted-foreground">{t("orderDiscounts.form.reasonHint")}</p>
         </Field>
-        <p role="status" className="text-sm font-medium tabular-nums empty:hidden">{checked.success ? t("orderDiscounts.form.result", { off: money(checked.data.off), left: money(checked.data.left) }) : ""}</p>
+        {capNote && !over && <p className="text-sm text-muted-foreground">{capNote}</p>}
+        <p role="status" className="text-sm font-medium tabular-nums empty:hidden">{checked.success && !over ? t("orderDiscounts.form.result", { off: money(checked.data.off), left: money(checked.data.left) }) : ""}</p>
         <div className="flex flex-wrap justify-end gap-3">
           {current && <Button type="button" variant="outline" className="mr-auto" onClick={onRemove}>{t("orderDiscounts.form.remove")}</Button>}
           <Button type="submit">{t("orderDiscounts.form.apply")}</Button>

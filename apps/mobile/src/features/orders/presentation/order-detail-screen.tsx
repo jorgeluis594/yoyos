@@ -23,6 +23,7 @@ import { useTranslation } from "react-i18next";
 import { type Money, subtract } from "@shared/money";
 import { sameDiscountValue, type FreeDeliveryLoss, type SellerDiscountLimit } from "@mobile/features/orders/domain/order-discounts";
 import { DiscountSheet } from "@mobile/features/orders/presentation/discount-sheet";
+import { useDiscountLimit } from "@mobile/features/orders/presentation/use-discount-limit";
 import { askDiscountRefusal, askFreeDeliveryLoss } from "@mobile/features/orders/presentation/discount-dialogs";
 import { sameMoney, type VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
 import { ok } from "@shared/functional";
@@ -45,7 +46,7 @@ import { WalletCandidates, type WalletCandidatesState } from "@mobile/features/o
 import { AmountMismatchNotice, type AmountMismatchView } from "@mobile/features/orders/presentation/amount-mismatch-notice";
 import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
-import { OrderItemsEditor, estimateDraft, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, withItemsDiscount, withoutItemsDiscounts, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
+import { OrderItemsEditor, estimateDraft, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, itemsDiscountCap, withItemsDiscount, withoutItemsDiscounts, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
 import { isWaitingDue, joinLabels, shortStockLines } from "@mobile/features/orders/presentation/order-stock";
 import { MessageChangesFoot } from "@mobile/features/orders/presentation/message-changes-block";
 import { OrderReviewModal } from "@mobile/features/orders/presentation/order-review-modal";
@@ -111,6 +112,7 @@ function OrderDetail() {
   const { id, noticeAt } = useLocalSearchParams<{ id: string; noticeAt?: string }>();
   const { state } = useAccess();
   const canCancelOrders = useCan("orders.cancel");
+  const { limit: discountLimit, refresh: refreshDiscountLimit } = useDiscountLimit();
   const canVoidPayments = useCan("payments.void");
   const canConfigure = useCan("settings.manage");
   const { notice, clear } = useOrderResult();
@@ -370,6 +372,7 @@ function OrderDetail() {
   async function itemsRefused(refusal: Readonly<{ code: string; discountLimit?: SellerDiscountLimit; freeDeliveryLoss?: FreeDeliveryLoss }>, orderId: string, base: string, lines: readonly ItemsLine[]) {
     const { code } = refusal;
     if (code === "DISCOUNTS_COVER_PRODUCTS" || code === "SELLER_DISCOUNT_LIMIT" || code === "INVALID_DISCOUNT") {
+      refreshDiscountLimit();
       askDiscountRefusal(code, refusal.discountLimit, t, value => money(value.amount, value.currency, locale), () => setItemsDraft(draft => draft ? withoutItemsDiscounts(draft) : draft));
       return;
     }
@@ -704,12 +707,14 @@ function OrderDetail() {
         </View> : null}
         <OrderDetailProductsCard order={order} format={format} reasonContext={reasonContext} doubts={marks}
           onEdit={canEditItems && !itemsDraft ? () => startItemsEdit(order) : undefined} editDisabled={writeBusy} lockedText={itemsLockedText} notice={itemsDone}
-          editor={itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} authorName={discountAuthor} format={(amount, currency) => money(amount, currency, locale)} /> : null}
+          editor={itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} authorName={discountAuthor} discountLimit={discountLimit} onDiscountOpen={refreshDiscountLimit} format={(amount, currency) => money(amount, currency, locale)} /> : null}
           foot={orderReview ? <MessageChangesFoot rows={orderReview.messageRows} moreRows={orderReview.moreRows} locale={locale} namesProduct={order.items.length > 1}
             busy={undoing} disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} onUndo={askUndo} onMore={() => void showAllRows()} loadingMore={loadingRows} /> : null} />
         {undoNotice ? <ThemedText accessibilityRole={undoNotice.tone === "alert" ? "alert" : undefined} accessibilityLiveRegion="polite" style={undoNotice.tone === "alert" ? { color: theme.error } : undefined}>{undoNotice.text}</ThemedText> : null}
         <OrderDetailPaymentCard order={order} locale={locale} format={format} names={names} units={units} estimate={estimate}
-          discountEdit={itemsDraft ? { discount: editedDiscountBy, disabled: savingItems, onPress: () => setDiscountingOrder(true) } : undefined}
+          discountEdit={itemsDraft ? { discount: editedDiscountBy, disabled: savingItems,
+            // Without a cap defined a seller gives no discount: only the one the order has can be edited.
+            onPress: discountLimit?.kind !== "none" || editedDiscountBy ? () => { refreshDiscountLimit(); setDiscountingOrder(true); } : undefined } : undefined}
           line={paymentLine ? { text: t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded"), success: paymentLine !== "waiting" } : null}
           error={paymentError && !editor ? paymentError : ""} busy={writeBusy} barPaymentId={bar?.kind === "review" ? bar.paymentId : null}
           onReceipt={imageId => void viewReceipt(imageId)} onReview={reviewPayment} onVoid={canVoidPayments ? askVoid : undefined}
@@ -765,7 +770,7 @@ function OrderDetail() {
       onClose={closeEditor}
       onReject={() => { setPaymentError(""); setRejection({ reason: "" }); }} /> : null}
     {receiptViewer}
-    {discountingOrder && itemsDraft && orderDiscountProducts ? <DiscountSheet target={{ kind: "order", products: orderDiscountProducts }} current={editedOrderDiscount} format={format}
+    {discountingOrder && itemsDraft && orderDiscountProducts ? <DiscountSheet target={{ kind: "order", products: orderDiscountProducts }} current={editedOrderDiscount} cap={itemsDiscountCap(itemsDraft, variantPricing, discountLimit, null)} format={format}
       onApply={discount => { setItemsDraft(withItemsDiscount(itemsDraft, null, discount)); setDiscountingOrder(false); }}
       onRemove={() => { setItemsDraft(withItemsDiscount(itemsDraft, null, null)); setDiscountingOrder(false); }} onClose={() => setDiscountingOrder(false)} /> : null}
     {reviewFlow && orderReview ? <OrderReviewModal origin={reviewFlow.origin} order={order} review={orderReview} format={format}

@@ -10,8 +10,9 @@ import { ChipGroup } from "@mobile/components/ui/chip-group";
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
 import { useTheme } from "@mobile/hooks/use-theme";
+import type { SellerCap } from "@shared/discount-cap";
 import type { ManualDiscountInput } from "@mobile/features/orders/domain/order-discounts";
-import { discountFormOf, readDiscountForm, type DiscountForm, type DiscountTarget, type FormatMoney } from "@mobile/features/orders/presentation/discount-model";
+import { capNote, discountFormOf, readDiscountForm, type DiscountForm, type DiscountTarget, type FormatMoney } from "@mobile/features/orders/presentation/discount-model";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 export type DiscountSheetProps = Readonly<{
@@ -19,6 +20,10 @@ export type DiscountSheetProps = Readonly<{
   subject?: string;
   target: DiscountTarget;
   current: ManualDiscountInput | null;
+  /** A seller's cap; null or absent when the person gives discounts without one. */
+  cap?: SellerCap | null;
+  /** Nothing is stored yet: without a cap there is no discount to lower. */
+  newSale?: boolean;
   format: FormatMoney;
   onApply: (discount: ManualDiscountInput) => void;
   onRemove: () => void;
@@ -26,17 +31,20 @@ export type DiscountSheetProps = Readonly<{
 }>;
 
 /** The form of a discount given by hand, for a product or for the order. Mount it to open it. */
-export function DiscountSheet({ subject, target, current, format, onApply, onRemove, onClose }: DiscountSheetProps) {
+export function DiscountSheet({ subject, target, current, cap = null, newSale = false, format, onApply, onRemove, onClose }: DiscountSheetProps) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [form, setForm] = useState<DiscountForm>(() => discountFormOf(current));
   const [tried, setTried] = useState(false);
   const read = readDiscountForm(form, target);
   // Nothing is complained about while the seller has not typed a value.
-  const error = !read.success && (tried || form.value.trim() !== "") ? read.error.code : null;
+  const problem = !read.success && (tried || form.value.trim() !== "") ? read.error.code : null;
+  const over = read.success && cap !== null && cap.refuses(read.data.discount.value);
+  const note = cap ? capNote(cap, t, format, newSale) : "";
   const currency = target.kind === "line" ? target.regularUnitPrice.currency : target.products.currency;
-  const errorValues = { price: target.kind === "line" ? format(target.regularUnitPrice) : "", minimum: format({ amount: 0.01, currency }) };
   const valueLabel = t(form.kind === "percent" ? "orderDiscounts.percentValue" : target.kind === "line" ? "orderDiscounts.amountPerUnit" : "orderDiscounts.amountValue");
+  const errorValues = { price: target.kind === "line" ? format(target.regularUnitPrice) : "", minimum: format({ amount: 0.01, currency }) };
+  const error = over ? (cap.blocked ? note : `${t("orderDiscounts.overCap")} ${note}`) : problem ? t(`orderDiscounts.${problem}`, errorValues) : null;
   const title = t(current ? "orderDiscounts.edit" : "orderDiscounts.line");
   return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
@@ -55,15 +63,16 @@ export function DiscountSheet({ subject, target, current, format, onApply, onRem
               options={[{ value: "percent", label: t("orderDiscounts.percent") }, { value: "amount", label: t("orderDiscounts.amount") }]} />
             <Field required invalid={!!error}><FieldLabel>{valueLabel}</FieldLabel>
               <Input value={form.value} onChangeText={(value) => setForm({ ...form, value })} keyboardType="decimal-pad" accessibilityLabel={valueLabel} />
-              {error ? <FieldError>{t(`orderDiscounts.${error}`, errorValues)}</FieldError> : null}
+              {error ? <FieldError>{error}</FieldError> : null}
             </Field>
             <Field><FieldLabel>{t("orderDiscounts.reason")}</FieldLabel>
               <Input value={form.reason} onChangeText={(reason) => setForm({ ...form, reason })} maxLength={maxDiscountReasonLength} accessibilityLabel={t("orderDiscounts.reason")} />
               <FieldDescription>{t("orderDiscounts.reasonHint")}</FieldDescription>
             </Field>
           </FieldGroup>
-          {read.success ? <ThemedText accessibilityLiveRegion="polite">{t("orderDiscounts.result", { off: format(read.data.off), rest: format(read.data.rest) })}</ThemedText> : null}
-          <Button onPress={() => { if (read.success) onApply(read.data.discount); else setTried(true); }}>{t("orderDiscounts.apply")}</Button>
+          {note && !over ? <ThemedText type="small" themeColor="textSecondary">{note}</ThemedText> : null}
+          {read.success && !over ? <ThemedText accessibilityLiveRegion="polite">{t("orderDiscounts.result", { off: format(read.data.off), rest: format(read.data.rest) })}</ThemedText> : null}
+          <Button onPress={() => { if (read.success && !over) onApply(read.data.discount); else setTried(true); }}>{t("orderDiscounts.apply")}</Button>
           {current ? <Button variant="ghost" onPress={onRemove}>{t("orderDiscounts.remove")}</Button> : null}
         </ScrollView>
       </SafeAreaView>

@@ -62,6 +62,6 @@ export function FormActions({ listPath, submit, busy, readOnly }: Readonly<{ lis
 export function DiscardDialog({ guard }: Readonly<{ guard: LeaveGuard }>) {
   const { t } = useTranslation();
   if (!guard.blocked) return null;
-  return <ConfirmDialog title={t("discounts.form.discardTitle")} description={t("discounts.form.discardBody")}
+  return <ConfirmDialog title={t("discounts.form.discardTitle")} description={t(guard.mode === "doubt" ? "discounts.form.discardBodyDoubt" : "discounts.form.discardBody")}
     confirm={t("discounts.form.discard")} cancel={t("discounts.form.keepEditing")} onConfirm={guard.leave} onCancel={guard.stay} />;
 }

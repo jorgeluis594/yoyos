@@ -76,9 +76,11 @@ const optionTexts = () => [...document.querySelectorAll('[role="option"]')].map(
 // The home rate is a design-system Select: a button that opens the list of rates.
 const ratesTrigger = () => document.querySelector<HTMLElement>("#delivery-rate")!;
 const openRates = () => act(async () => { ratesTrigger().click(); });
+/** Chooses from the list already open: clicking the trigger again may close it. */
+const pickOpenRate = (name: string) => act(async () => { [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent!.includes(name))!.click(); });
 const chooseRate = async (name: string) => {
   await openRates();
-  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent!.includes(name))!.click(); });
+  await pickOpenRate(name);
 };
 const pickMethod = (value: string) => act(async () => { document.querySelector<HTMLInputElement>(`input[type=radio][value=${value}]`)!.click(); });
 const calls = () => requests.mock.calls.map(([request]) => [request.districtCode, request.trigger]);
@@ -518,7 +520,7 @@ test("a rate covered by free delivery shows its cost struck through and «Gratis
   const option = document.querySelector('[role="option"]')!;
   expect(struck(option)).toBe("S/ 10.00");
   expect(option.textContent).toContain("Gratis");
-  await chooseRate("Motorizado");
+  await pickOpenRate("Motorizado");
   expect(struck(ratesTrigger())).toBe("S/ 10.00");
   expect(ratesTrigger().textContent).toContain("Gratis");
 });

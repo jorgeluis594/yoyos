@@ -7,6 +7,8 @@ export const orderDiscountTextsEs = {
   form: {
     title: "Descuento", kind: "Tipo de descuento", percent: "Porcentaje", amount: "Monto", amountPerUnit: "Monto por unidad",
     reason: "Motivo (opcional)", reasonHint: "Solo lo ve tu equipo.", result: "Rebaja {{off}}. Quedan {{left}}.",
+    cap: "Tu máximo para este pedido: {{maximum}} en total.", others: "Ya hay {{amount}} en otros descuentos.",
+    overCap: "Supera tu máximo.", lowerOnly: "Solo puedes bajar o quitar este descuento.", stopped: "Ya no puedes dar descuentos.",
     apply: "Aplicar descuento", remove: "Quitar descuento", close: "Cerrar",
     errors: {
       percent: "Escribe un porcentaje entero de 1 a {{max}}.", amount: "Escribe un monto mayor que 0.", overPrice: "No puede ser mayor que el precio.",
@@ -40,6 +42,8 @@ export const orderDiscountTextsPt: typeof orderDiscountTextsEs = {
   form: {
     title: "Desconto", kind: "Tipo de desconto", percent: "Porcentagem", amount: "Valor", amountPerUnit: "Valor por unidade",
     reason: "Motivo (opcional)", reasonHint: "Só a sua equipe vê.", result: "Desconto de {{off}}. Restam {{left}}.",
+    cap: "Seu máximo para este pedido: {{maximum}} no total.", others: "Já há {{amount}} em outros descontos.",
+    overCap: "Passa do seu máximo.", lowerOnly: "Você só pode reduzir ou remover este desconto.", stopped: "Você não pode mais dar descontos.",
     apply: "Aplicar desconto", remove: "Remover desconto", close: "Fechar",
     errors: {
       percent: "Digite uma porcentagem inteira de 1 a {{max}}.", amount: "Digite um valor maior que 0.", overPrice: "Não pode ser maior que o preço.",

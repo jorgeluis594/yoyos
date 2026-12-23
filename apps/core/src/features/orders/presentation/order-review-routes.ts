@@ -19,6 +19,7 @@ import type { RecordLinkActionError, RecordLinkActionInput } from "@core/src/fea
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { changeJson, toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 export type OrderReviewRoutesDependencies = Readonly<{
   load: (input: LoadOrderReviewInput, access: OrderAccess) => Promise<Result<OrderReviewProjection, LoadOrderReviewError>>;
@@ -54,7 +55,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
       corrections: body.data.corrections.map((correction) => ({ itemId: correction.itemId as OrderItemId, quantity: correction.quantity as OrderLineQuantity | 0 })),
       ...body.data.freeDeliveryLoss ? { freeDeliveryLoss: body.data.freeDeliveryLoss } : {},
       ...body.data.removeDiscounts ? { removeDiscounts: true } : {} };
-    const access: SellingAccess = { ...accessOf(response), userName: response.locals.auth.user.name, discountAuthority: "unlimited" };
+    const access = sellingAccessOf(response.locals.auth);
     const confirmed = await deps.confirm(input, access);
     if (!confirmed.success) return confirmFailure(response, input, confirmed.error);
     const { review, order, changedMeanwhile, total, stockDue } = confirmed.data;

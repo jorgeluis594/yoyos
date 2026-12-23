@@ -43,7 +43,7 @@ import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { orderRevisionsSchema } from "@shared/contracts/order-revisions";
 import { editOrderRequestSchema, editOrderResultSchema, orderLineCatalogSchema, type DiscountRefusalDetails, type EditOrderRequest } from "@core/src/features/orders/presentation/order-edit-schemas";
-import type { OrderId, PaymentId, CompanyId, UserId } from "@core/src/features/orders/domain/order";
+import type { OrderId, PaymentId, CompanyId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
@@ -51,7 +51,7 @@ import { usePaymentMethods } from "@core/src/features/orders/presentation/use-pa
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { clearSaleSaved, readSaleSaved, saleSavedText } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { changesSavedText, saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
-import { buildEditRequest, discardChanges, initialDraft, inDoubtOutcome, invalidFields, refreshFromLoader, reloadAll, unsavedParts, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { buildEditRequest, discardChanges, initialDraft, changedByOthers, inDoubtOutcome, invalidFields, refreshFromLoader, reloadAll, unsavedParts, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import { resolvePublicImages } from "@core/src/shared/images";
 import { Button } from "@core/app/components/ui/button";
@@ -62,6 +62,8 @@ import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-
 import type { Permission } from "@core/src/features/users";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { discountLimitOf } from "@core/app/lib/discount-limit";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
 async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" | "save_result") {
@@ -151,6 +153,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     paymentNames, paymentSettingsPath: settingsLink("/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
     userName: access.user.name,
+    discountLimit: await discountLimitOf(access),
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
     canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
@@ -237,7 +240,7 @@ async function saveChangesAction({ params, request, context }: ActionFunctionArg
   if (!input) return refused("INVALID_INPUT");
   const access = context.get(privateUserContext);
   try {
-    const result = await orders.edit(input, { companyId: access.company.id as CompanyId, userId: access.user.id as UserId, userName: access.user.name, discountAuthority: "unlimited" });
+    const result = await orders.edit(input, sellingAccessOf(access));
     if (!result.success) {
       const error = result.error;
       return refused(error.code, { ...(error.code === "ORDER_CHANGED" ? { parts: error.parts } : {}), ...(error.code === "VARIANT_NOT_FOUND" ? { variantId: error.variantId } : {}),
@@ -489,7 +492,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
       const outcome = inDoubtOutcome(found.data, pinned.draft, pinned.base);
       setDoubt(null);
       if (outcome === "applied") {
-        setNotice({ kind: "success", text: changesSavedText(pinned, found.data, { t, formatMoney: (money) => formatCurrency(money.amount, money.currency, i18n.language) }) });
+        setNotice({ kind: "success", text: changesSavedText(pinned, found.data, { t, formatMoney: (money) => formatCurrency(money.amount, money.currency, i18n.language) }, changedByOthers(found.data, pinned.draft, pinned.base)) });
         setHeadingFocus((count) => count + 1);
         void revalidator.revalidate();
       } else setNotice(outcome === "changed" ? { kind: "conflict" } : null);
@@ -594,7 +597,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: canCreateProducts ? base.replace(/\/orders$/, "/products") + "/new" : null, customers: base.replace(/\/orders$/, "/customers") }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
-    userName={loaded.userName} onDismissNotice={() => setNotice(null)} onAcceptFreeDeliveryLoss={() => send(state, "accept")}
+    userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setNotice(null)} onAcceptFreeDeliveryLoss={() => send(state, "accept")}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, paymentNames, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,

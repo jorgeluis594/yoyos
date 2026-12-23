@@ -1,4 +1,5 @@
 /** The discounts a person gives: on lines, on the order, the sellers' cap and the free delivery an edit can lose. */
+import { regularBaseOf, takenOnLines, takenOnOrder, withinDiscountCap } from "@shared/discount-cap";
 import { discountMaximum, orderDiscountAmount, priceLine, type DiscountValue, type Promotion } from "@shared/discounts";
 import { err, ok } from "@shared/functional";
 import { subtract, type Currency, type Money } from "@shared/money";
@@ -104,37 +105,15 @@ export function checkProductsCharged(order: Pick<OrderAggregate, "itemsTotal" | 
 }
 
 type DiscountedOrder = Pick<OrderAggregate, "items" | "itemsTotal" | "discounts">;
-/** The cap compares in hundredths of a cent, as whole numbers: a percentage of a whole-cent amount is exact there. */
 const cents = (money: Money) => BigInt(Math.round(money.amount * 100));
 const sum = (values: readonly bigint[]) => values.reduce((total, value) => total + value, 0n);
-const regularBase = (order: DiscountedOrder) => sum(order.items.map((item) => cents(regularUnitPriceOf(item)) * BigInt(item.quantity)));
-
-/** What the manual product discounts take off, a percentage at its exact value and an amount in cents. */
-function lineManualTaken(order: DiscountedOrder): bigint {
-  return sum(order.items.map((item) => {
-    const manual = item.discounts?.manual;
-    if (!manual) return 0n;
-    const regular = cents(regularUnitPriceOf(item));
-    const amount = manual.value.kind === "amount" ? cents(manual.value.amount) : 0n;
-    const unit = manual.value.kind === "percent" ? regular * BigInt(manual.value.percent) : 100n * (amount < regular ? amount : regular);
-    return unit * BigInt(item.quantity);
-  }));
-}
-
-function orderManualTaken(order: DiscountedOrder): bigint {
-  const discount = order.discounts?.order;
-  if (!discount) return 0n;
-  return discount.value.kind === "percent" ? cents(order.itemsTotal) * BigInt(discount.value.percent) : 100n * cents(discount.amount);
-}
-
-const manualTaken = (order: DiscountedOrder) => lineManualTaken(order) + orderManualTaken(order);
-
-/** Against the larger of the exact maximum and the maximum in cents, so rounding never refuses a percentage equal to the cap. */
-function withinCap(order: DiscountedOrder, percent: number): boolean {
-  const exact = regularBase(order) * BigInt(percent);
-  const inCents = ((exact + 50n) / 100n) * 100n;
-  return manualTaken(order) <= (exact > inCents ? exact : inCents);
-}
+const capLines = (order: DiscountedOrder) => order.items.map((item) => ({ regularUnitPrice: regularUnitPriceOf(item), quantity: item.quantity,
+  manual: item.discounts?.manual?.value ?? null }));
+const regularBase = (order: DiscountedOrder) => regularBaseOf(capLines(order));
+const lineManualTaken = (order: DiscountedOrder) => takenOnLines(capLines(order));
+const manualTaken = (order: DiscountedOrder) => lineManualTaken(order) +
+  takenOnOrder(order.discounts?.order?.value ?? null, order.itemsTotal, order.discounts?.order?.amount);
+const withinCap = (order: DiscountedOrder, percent: number) => withinDiscountCap(regularBase(order), manualTaken(order), percent);
 
 /** A manual discount was added, or its value takes off more than the stored one at the same regular price. */
 function addedOrRaised(before: DiscountedOrder | null, after: DiscountedOrder): boolean {

@@ -68,6 +68,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   updateOrderShipping: (...args: unknown[]) => mockUpdateShipping(...args),
   editOrderItems: (...args: unknown[]) => mockEditItems(...args),
   findVariantPrices: (...args: unknown[]) => mockFindPrices(...args),
+  discountLimit: async () => ({ success: true, data: { kind: "none" } }),
   cancelOrder: (...args: unknown[]) => mockCancel(...args),
   checkCancellation: (...args: unknown[]) => mockCheckCancellation(...args),
   ship: (...args: unknown[]) => mockShip(...args),

@@ -156,7 +156,7 @@ async function expectDiscountLayout(page: Parameters<typeof prepareVerifiedCompa
 async function removeSellingCompany(companyId: string, email: string) {
   await withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
-    await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany(); await prisma.companyDeliverySettings.deleteMany(); await prisma.productPromotion.deleteMany();
+    await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany(); await prisma.companyDeliverySettings.deleteMany(); await prisma.productPromotion.deleteMany(); await prisma.sellerDiscountCap.deleteMany();
     await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
     await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
@@ -250,6 +250,68 @@ test("a seller gives a discount and the order, the link and the document show it
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
     await browserExpect(page.getByText(formatCurrency(72, "PEN", "es")).first()).toBeVisible();
+  } finally {
+    await removeSellingCompany(companyId, email);
+  }
+});
+
+test("a seller is held to the cap, also when it changes while selling, and without one only lowers", async ({ page }) => {
+  const email = `discounts-cap-${randomUUID()}@example.test`;
+  const companyId = await sellingCompany(page, email, 40, "Polo básico");
+  const setCap = (percent: number | null) => withTenantIsolation(companyId, async () => { await prisma.sellerDiscountCap.upsert({ where: { companyId },
+    create: { companyId, percent, version: 1 }, update: { percent } }); });
+  const sale = async () => {
+    await page.goto("/es-PE/orders/new");
+    await addToOrder(page, "Polo básico");
+    await page.getByLabel(/^Cantidad: Polo básico/).fill("2");
+  };
+  const dialog = page.getByRole("dialog", { name: "Descuento" });
+  const give = async (percent: string) => {
+    await dialog.getByRole("textbox", { name: "Porcentaje" }).fill(percent);
+    await dialog.getByRole("button", { name: "Aplicar descuento" }).click();
+  };
+  try {
+    // The administrator leaves an order with S/ 24.00 off, then the same person goes on as a seller.
+    await sale();
+    await page.getByRole("button", { name: "Agregar descuento" }).click();
+    await give("30");
+    await page.getByRole("button", { name: "Guardar venta" }).click();
+    await browserExpect(page.getByText("Venta guardada.")).toBeVisible();
+    const administratorOrder = page.url();
+    await systemPrisma.user.updateMany({ where: { email }, data: { companyRole: "seller" } });
+    await setCap(10);
+
+    await sale();
+    await page.getByRole("button", { name: "Agregar descuento" }).click();
+    await browserExpect(dialog.getByText("Tu máximo para este pedido: S/ 8.00 en total.", { exact: true })).toBeVisible();
+    await give("20");
+    await browserExpect(dialog.getByRole("alert")).toHaveText("Supera tu máximo. Tu máximo para este pedido: S/ 8.00 en total.");
+    await give("10");
+    // The administrator lowers the cap meanwhile.
+    await setCap(5);
+    await page.getByRole("button", { name: "Guardar venta" }).click();
+    const refusal = page.getByRole("dialog", { name: "Supera tu máximo" });
+    await browserExpect(refusal).toContainText("Tu máximo para este pedido: S/ 4.00 en total.");
+    await setCap(null);
+    await refusal.getByRole("button", { name: "Volver" }).click();
+    await page.getByRole("button", { name: "Guardar venta" }).click();
+    const stopped = page.getByRole("dialog", { name: "Ya no puedes dar descuentos" });
+    await browserExpect(stopped.getByRole("button", { name: "Quitar descuentos" })).toBeVisible();
+    await stopped.getByRole("button", { name: "Quitar descuentos" }).click();
+    await browserExpect(page.getByRole("button", { name: "Agregar descuento" })).toHaveCount(0);
+    await browserExpect(page.getByRole("button", { name: /^Descuento en/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Guardar venta" }).click();
+    await browserExpect(page.getByText("Venta guardada.")).toBeVisible();
+
+    await page.goto(administratorOrder);
+    await page.getByRole("button", { name: "Editar descuento", exact: true }).click();
+    await browserExpect(dialog.getByText("Solo puedes bajar o quitar este descuento.", { exact: true })).toBeVisible();
+    await give("40");
+    await browserExpect(dialog.getByRole("alert")).toHaveText("Solo puedes bajar o quitar este descuento.");
+    await give("20");
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await browserExpect(page.getByText("Cambios guardados.")).toBeVisible();
+    await browserExpect(orderTotal(page)).toHaveText("S/ 64.00");
   } finally {
     await removeSellingCompany(companyId, email);
   }

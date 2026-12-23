@@ -75,8 +75,10 @@ function useSwitch(listPath: string) {
   const { revalidate } = useRevalidator();
   const [asking, setAsking] = useState<Switching | null>(null);
   const [sent, setSent] = useState<Switching | null>(null);
-  const [outcome, setOutcome] = useState<"done" | "failed" | null>(null);
+  const [outcome, setOutcome] = useState<"done" | "failed" | "ended" | null>(null);
   const [verifying, setVerifying] = useState(false);
+  // The notice closes without forgetting its outcome, so it keeps its tone and text while it leaves.
+  const [dismissed, setDismissed] = useState(false);
 
   const [applied, setApplied] = useState<DiscountActionResult | undefined>(undefined);
   const result = fetcher.data;
@@ -84,6 +86,8 @@ function useSwitch(listPath: string) {
     setApplied(result);
     if (result.ok) setOutcome("done");
     else if (result.code === "IN_DOUBT") setVerifying(true);
+    // Retrying can never switch an ended discount; the list reloads and shows it ended.
+    else if (result.code === "DISCOUNT_ENDED") setOutcome("ended");
     else setOutcome("failed");
   }
   // The list reloads with the state core has.
@@ -91,14 +95,14 @@ function useSwitch(listPath: string) {
   useCheck(verifying ? `${listPath}?check=1` : null, onReached);
 
   const send = (next: Switching) => {
-    setAsking(null); setOutcome(null); setSent(next);
+    setAsking(null); setOutcome(null); setDismissed(false); setSent(next);
     void fetcher.submit({ intent: "switch", kind: next.kind, id: next.id, on: next.on } satisfies ListActionBody, { method: "post", encType: "application/json" });
   };
   return {
-    asking, sent, outcome, verifying, busy: fetcher.state !== "idle" || verifying, send,
+    asking, sent, outcome, dismissed, verifying, busy: fetcher.state !== "idle" || verifying, send,
     request: (next: Switching) => next.on ? send(next) : setAsking(next),
     dismiss: () => setAsking(null),
-    closeNotice: () => setOutcome(null),
+    closeNotice: () => setDismissed(true),
   };
 }
 
@@ -163,10 +167,10 @@ function DiscountList({ list, listPath }: Readonly<{ list: DiscountPage | null; 
         </DialogFooter>
       </DialogContent>
     </Dialog>}
-    {sent && <SuccessToast open={switching.outcome !== null} onOpenChange={(open) => { if (!open) switching.closeNotice(); }}
-      tone={switching.outcome === "failed" ? "error" : "success"} duration={switching.outcome === "failed" ? 12000 : 6000}
+    {sent && <SuccessToast open={switching.outcome !== null && !switching.dismissed} onOpenChange={(open) => { if (!open) switching.closeNotice(); }}
+      tone={switching.outcome === "done" ? "success" : "error"} duration={switching.outcome === "done" ? 6000 : 12000}
       action={switching.outcome === "failed" ? { altText: t("discounts.retry"), element: <Button type="button" variant="outline" size="sm" onClick={() => switching.send(sent)}>{t("discounts.retry")}</Button> } : undefined}>
-      {switching.outcome === "failed" ? t("discounts.switchFailed") : t(`discounts.toasts.${sent.kind}.${sent.on ? "on" : "off"}`)}
+      {switching.outcome === "failed" ? t("discounts.switchFailed") : switching.outcome === "ended" ? t("discounts.switchEnded") : t(`discounts.toasts.${sent.kind}.${sent.on ? "on" : "off"}`)}
     </SuccessToast>}
   </div>;
 }

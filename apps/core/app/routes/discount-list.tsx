@@ -20,6 +20,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const page = Number(url.searchParams.get("page") ?? "1");
   // The list and the cap load and fail apart; the list is streamed so the page shows its skeleton meanwhile.
   const list = discounts.list(Number.isInteger(page) ? page : 1).then((result) => result.success ? result.data : null);
+  // A rejection before the page awaits the list still has a handler; <Await> receives it all the same.
+  list.catch(() => {});
   const cap = await discounts.readSellerCap();
   return { list, cap: cap.success ? cap.data : null, listPath: companyPath(url.pathname, company.country, "/discounts") };
 }
