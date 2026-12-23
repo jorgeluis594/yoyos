@@ -1,10 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { addToCart, applyRefresh, cartSubtotal, lineAmount, lineUnitPrice, clearCartForOrder, emptyCart, markContinued, readCart, removeLine, setLineQuantity, writeCart, type CatalogCartLine } from "@core/app/lib/catalog-cart-storage";
+import { addToCart, applyRefresh, cartSubtotal, lineAmount, lineRegularPrice, lineUnitPrice, clearCartForOrder, emptyCart, markContinued, readCart, removeLine, setLineQuantity, writeCart, type CatalogCartLine } from "@core/app/lib/catalog-cart-storage";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ids = () => { let n = 100; return () => id(n++); };
 const line = (variantId: string, quantity: number, amount = 45): CatalogCartLine => ({ variantId, productId: id(9), quantity,
-  price: { amount, currency: "PEN" }, productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" }, imageUrl: null, volumePrices: [] });
+  price: { amount, currency: "PEN" }, productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" }, imageUrl: null, volumePrices: [], promotions: [] });
 const added = (result: ReturnType<typeof addToCart>) => { if (result.kind !== "added") throw new Error(result.kind); return result.cart; };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -34,7 +34,7 @@ test("an add that passes the available quantity is clamped and says so", () => {
 test("refreshing keeps the order id unless a shown price changed", () => {
   const nextId = ids();
   const cart = { orderId: id(1), lines: [line(id(3), 2)] };
-  const fresh = (amount: number) => [{ variantId: id(3), productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" }, price: { amount, currency: "PEN" as const }, imageUrl: null, volumePrices: [] }];
+  const fresh = (amount: number) => [{ variantId: id(3), productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" }, price: { amount, currency: "PEN" as const }, imageUrl: null, volumePrices: [], promotions: [] }];
   expect(applyRefresh(cart, fresh(45), nextId).orderId).toBe(id(1));
   expect(applyRefresh(cart, fresh(50), nextId)).toEqual({ orderId: id(100), lines: [line(id(3), 2, 50)] });
 });
@@ -84,7 +84,7 @@ test("drops the continued flag when the cart content changes its order id", () =
   expect(setLineQuantity(continued, id(3), 1, nextId)).toEqual({ orderId: id(100), lines: [line(id(3), 1)] });
   expect(removeLine(continued, id(3), nextId).continued).toBeUndefined();
   expect(added(addToCart(continued, line(id(4), 1), 5, nextId)).continued).toBeUndefined();
-  expect(applyRefresh(continued, [{ variantId: id(3), productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" }, price: { amount: 50, currency: "PEN" }, imageUrl: null, volumePrices: [] }], nextId).continued).toBeUndefined();
+  expect(applyRefresh(continued, [{ variantId: id(3), productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" }, price: { amount: 50, currency: "PEN" }, imageUrl: null, volumePrices: [], promotions: [] }], nextId).continued).toBeUndefined();
 });
 
 test("marks only the cart that holds the order as continued, and carts stored before the flag read as not continued", () => {
@@ -115,7 +115,7 @@ test("a stored line without tiers reads none, and the next refresh gives it the 
   const cart = readCart(id(7));
   expect(cart.lines[0].volumePrices).toEqual([]);
   expect(lineUnitPrice(cart.lines[0])).toEqual(pen(10));
-  const refreshed = applyRefresh(cart, [{ variantId: id(3), productName: "Polo básico", attributes: {}, price: pen(10), imageUrl: null, volumePrices: [{ minQuantity: 10, unitPrice: pen(8) }] }], ids());
+  const refreshed = applyRefresh(cart, [{ variantId: id(3), productName: "Polo básico", attributes: {}, price: pen(10), imageUrl: null, volumePrices: [{ minQuantity: 10, unitPrice: pen(8) }], promotions: [] }], ids());
   expect(lineUnitPrice(refreshed.lines[0])).toEqual(pen(8));
   expect(refreshed.orderId).toBe(id(100));
 });
@@ -124,4 +124,22 @@ test("adding to a line keeps the tiers the last refresh gave it", () => {
   const first = added(addToCart(emptyCart(id(1)), tiered(2), 99, ids()));
   const cart = added(addToCart(first, line(id(3), 8, 10), 99, ids()));
   expect(cart.lines[0]).toMatchObject({ quantity: 10, volumePrices: [{ minQuantity: 10, unitPrice: pen(8) }] });
+});
+
+test("the cart of Friday at 100.00 opens a new order of 80.00 on Saturday; without a change it reopens the same one", () => {
+  const nextId = ids();
+  const friday = { orderId: id(1), lines: [line(id(3), 2, 50)] };
+  const fresh = (promotions: CatalogCartLine["promotions"]) => [{ variantId: id(3), productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" },
+    price: pen(50), imageUrl: null, volumePrices: [], promotions }];
+  expect(applyRefresh(friday, fresh([]), nextId).orderId).toBe(id(1));
+  const saturday = applyRefresh(friday, fresh([{ kind: "percent", percent: 20 }]), nextId);
+  expect(saturday.orderId).toBe(id(100));
+  expect(cartSubtotal(saturday.lines)).toEqual(pen(80));
+  expect(applyRefresh(saturday, fresh([{ kind: "percent", percent: 20 }]), nextId).orderId).toBe(id(100));
+});
+
+test("the promotion applies to the price the quantity gives", () => {
+  const item: CatalogCartLine = { ...tiered(10), promotions: [{ kind: "percent", percent: 20 }] };
+  expect(lineRegularPrice(item)).toEqual(pen(8));
+  expect(lineUnitPrice(item)).toEqual(pen(6.4));
 });

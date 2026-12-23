@@ -6,7 +6,7 @@ import { cn } from "cn";
  */
 export function ReducedPrice({ regular, price, spokenText, className }: Readonly<{ regular: string; price: string; spokenText: string; className?: string }>) {
   return (
-    <span data-slot="reduced-price" className={cn("inline-flex flex-wrap items-baseline gap-x-2 tabular-nums", className)}>
+    <span data-slot="reduced-price" className={cn("relative inline-flex flex-wrap items-baseline gap-x-2 tabular-nums", className)}>
       <span className="sr-only">{spokenText}</span>
       <s aria-hidden="true" className="font-normal text-muted-foreground">{regular}</s>
       <span aria-hidden="true">{price}</span>
