@@ -1,8 +1,8 @@
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { describe, expect, test } from "vitest";
-import { buildPendingCatalogOrder, buildPendingOrder, orderForSaleDocumentOf, orderStateMachine, previewOrderTotal, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing, type PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
+import { buildPendingCatalogOrder, buildPendingOrder, orderForSaleDocumentOf, orderSource, orderStateMachine, previewOrderTotal, type CourierId, type OrderAggregate, type DeliverySnapshot, type DeliveryPricing, type PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
 import type { ConfirmedPayment, RejectedPayment, ReportedPayment, RejectionReason } from "@core/src/features/orders/domain/payment";
-import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -632,4 +632,11 @@ describe("extra fee on the delivery", () => {
     expect(orderStateMachine.getPaymentSummary({ ...valid.data, total: money(22) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
     expect(orderStateMachine.getPaymentSummary({ ...order(), extraFeeCharge: money(5), total: money(15) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
   });
+});
+
+test("an order with a shift comes from the store", () => {
+  expect(orderSource({ ...order(), inStore: { shiftId: id(30) as RegisterShiftId, cashierId: "cashier" as UserId } })).toBe("in_store");
+  // A stored row says it with its shift, whatever else it says.
+  expect(orderSource({ fromCatalog: false, registerShiftId: id(30), chatId: id(31) })).toBe("in_store");
+  expect(orderSource(order())).toBe("manual");
 });
