@@ -35,6 +35,39 @@ async function openRegister(page: Page) {
   await browserExpect(page.getByText("Escanea un producto o búscalo para empezar.")).toBeVisible();
 }
 
+/** Scans the product and opens **Cobrar**. */
+async function startCharge(page: Page) {
+  await scan(page, "7501234567890");
+  await page.getByRole("button", { name: "Cobrar S/ 59.00" }).click();
+  const charge = page.getByRole("dialog");
+  await browserExpect(charge).toBeVisible();
+  return charge;
+}
+
+test("a card sale chosen from the list leaves the expected cash unchanged, also after its method is gone", async ({ page }) => {
+  const companyId = await prepareStore(page, counterMethods);
+  await openRegister(page);
+  const charge = await startCharge(page);
+  const method = charge.getByRole("combobox", { name: "Medio de cobro" });
+  await browserExpect(method).toContainText("Efectivo");
+
+  await method.click();
+  await page.getByRole("option", { name: "Transferencia" }).click();
+  await browserExpect(method).toContainText("Transferencia");
+  await withTenantIsolation(companyId, async () => { await prisma.companyPaymentMethod.deleteMany({ where: { kind: "bank_transfer" } }); });
+  await charge.getByRole("button", { name: "Confirmar cobro" }).click();
+  await browserExpect(charge.getByText("Ese medio de cobro ya no existe. Elige otro.")).toBeVisible();
+
+  await method.click();
+  await page.getByRole("option", { name: "Tarjeta" }).click();
+  await browserExpect(method).toContainText("Tarjeta");
+  await charge.getByRole("button", { name: "Confirmar cobro" }).click();
+  await browserExpect(page.getByText("Venta #1001 cobrada.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Caja", exact: true }).click();
+  await browserExpect(page.locator("dt", { hasText: "Efectivo esperado" }).locator("xpath=following-sibling::dd")).toHaveText("S/ 50.00");
+});
+
 test("the product search keeps what is typed after results appear, and a scan still leaves it empty", async ({ page }) => {
   await prepareStore(page, counterMethods);
   await openRegister(page);
