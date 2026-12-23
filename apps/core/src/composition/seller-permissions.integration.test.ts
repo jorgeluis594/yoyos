@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { RouterContextProvider, type ActionFunctionArgs } from "react-router";
+import { RouterContextProvider, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { app } from "@core/src/app";
 import { action as salesNoteAction } from "@core/app/routes/order-sales-note";
+import { loader as orderLoader } from "@core/app/routes/order-detail";
+import { loader as productLoader } from "@core/app/routes/product-detail";
 import { privateUserContext } from "@core/app/private-user-context";
 import { permissionsOf } from "@core/src/features/users";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -117,6 +119,13 @@ async function snapshot() {
   }));
 }
 
+function sellerContext() {
+  const context = new RouterContextProvider();
+  context.set(privateUserContext, { status: "ready", user: { id: ana.userId, name: "Ana", emailVerified: true, companyId },
+    company: { id: companyId as never, name: "Kira Store", country: "PE" }, permissions: permissionsOf("seller"), features: [] } as never);
+  return context;
+}
+
 test("a seller sells, records a payment, ships and issues a document on another person's order", async () => {
   const orderId = await orderOfRosa();
   // Ana adds a polo to the order Rosa recorded.
@@ -126,9 +135,7 @@ test("a seller sells, records a payment, ships and issues a document on another 
   expect(edited.status).toBe(200);
   expect((await pay(orderId, ana.cookie, 80)).status).toBe(200);
   expect((await call(`/api/orders/${orderId}/ship`, ana.cookie, undefined, "POST")).status).toBe(200);
-  const context = new RouterContextProvider();
-  context.set(privateUserContext, { status: "ready", user: { id: ana.userId, name: "Ana", emailVerified: true, companyId },
-    company: { id: companyId as never, name: "Kira Store", country: "PE" }, permissions: permissionsOf("seller"), features: [] } as never);
+  const context = sellerContext();
   const note = (body: unknown) => inTenant(() => salesNoteAction({ context, params: { orderId }, request: new Request(`${origin}/orders/${orderId}/sales-note`,
     { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) } as unknown as ActionFunctionArgs));
   const preview = await (await note({ intent: "preview" })).json() as { digest: string };
@@ -158,6 +165,11 @@ test("no answer to a seller contains a purchase price", async () => {
   const labels = await call("/api/dispatch-labels", ana.cookie, { orderIds: [orderId], size: "label_62x100" });
   expect(labels.status).toBe(200);
   expect(costsIn(await labels.json())).toEqual([]);
+  // The page data of the product and of the order, as the browser receives them.
+  const context = sellerContext();
+  const pageArgs = (path: string, params: Record<string, string>) => ({ context, params, request: new Request(`${origin}${path}`) }) as unknown as LoaderFunctionArgs;
+  const pages = await inTenant(async () => [await productLoader(pageArgs(`/es-PE/products/${productId}`, { productId })), await orderLoader(pageArgs(`/es-PE/orders/${orderId}`, { orderId }))]);
+  for (const page of pages) expect(costsIn(JSON.parse(JSON.stringify(page)))).toEqual([]);
 });
 
 test("an administrator still sees the purchase price", async () => {

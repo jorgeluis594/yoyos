@@ -347,3 +347,17 @@ test("the action logs the answer only when it is allowed, denied, invalid or exp
     expect(answers()).toEqual(["allowed", "denied", "expired", "invalid"]);
   } finally { info.mockRestore(); }
 });
+
+test("a seller cannot authorize an assistant", async () => {
+  const ana = { ...rosa, permissions: permissionsOf("seller"), user: { id: "user-2", name: "Ana" } };
+  authorization.allow.mockClear();
+  authorization.deny.mockClear();
+  sessionOf(ana);
+  expect(await callLoader(loaderRequest())).toEqual({ state: "not_allowed" });
+  for (const intent of ["allow", "deny"]) expect(await post({ intent, request: "client_id=c1&sig=abc" })).toMatchObject({ data: { error: "not_allowed" }, init: { status: 403 } });
+  expect(authorization.allow).not.toHaveBeenCalled();
+  expect(authorization.deny).not.toHaveBeenCalled();
+  await mount({ state: "not_allowed" });
+  expect(container.textContent).toContain("Solo quien administra la tienda puede conectar un asistente.");
+  expect(button("Permitir acceso")).toBeUndefined();
+});
