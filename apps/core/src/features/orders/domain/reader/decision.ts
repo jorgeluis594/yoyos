@@ -31,7 +31,9 @@ export type OriginalDoubtReason =
   | Readonly<{ kind: "price_noted"; amount: number; units: PositiveInteger }>
   | Readonly<{ kind: "caption_unread" }>;
 /** An inherited reason never nests: it carries the original, non-inherited reason of the pending's doubt. */
-export type DoubtReason = OriginalDoubtReason | Readonly<{ kind: "inherited"; from: OriginalDoubtReason }>;
+export type DoubtReason = OriginalDoubtReason | Readonly<{ kind: "inherited"; from: OriginalDoubtReason }>
+  /** The message removed discounts that covered the order. It is put on a change row and never on a pending, so nothing inherits it. */
+  | Readonly<{ kind: "discounts_removed" }>;
 export type ChangeDecision =
   | Readonly<{ kind: "applied" }>
   | Readonly<{ kind: "doubtful"; reason: DoubtReason }>
@@ -56,6 +58,7 @@ const originalDoubtReasonSchema: z.ZodType<OriginalDoubtReason> = z.discriminate
 export const doubtReasonSchema: z.ZodType<DoubtReason> = z.union([
   originalDoubtReasonSchema,
   z.strictObject({ kind: z.literal("inherited"), from: originalDoubtReasonSchema }),
+  z.strictObject({ kind: z.literal("discounts_removed") }),
 ]);
 
 export const changeDecisionSchema: z.ZodType<ChangeDecision> = z.discriminatedUnion("kind", [

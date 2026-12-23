@@ -12,6 +12,7 @@ import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features
 import { doubtReasonSchema } from "@core/src/features/orders/domain/reader/decision";
 import type { QuoteId } from "@core/src/features/orders/domain/reader/refs";
 import type { MessageRowSource } from "@core/src/features/orders/domain/order-review";
+import { discountsBeforeSchema, type DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
 import type { EditVerdicts } from "@core/src/features/orders/application/apply-items-edit";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -78,9 +79,11 @@ export async function saveMessageChanges(changes: MessageChanges): Promise<Resul
         WHERE old."companyId" = ${companyId}::uuid AND old."orderId" = ${changes.orderId}::uuid AND old.id = ANY(${[...changes.supersedes]}::uuid[])
           AND n."companyId" = old."companyId" AND n."orderId" = old."orderId" AND n."messageId" = ${changes.messageId}::uuid AND n."itemId" = old."itemId"`;
     }
-    if (changes.pendingsBefore.length > 0 || changes.pendingsAfter.length > 0) {
+    const pendings = changes.pendingsBefore.length > 0 || changes.pendingsAfter.length > 0;
+    if (pendings || changes.discountsBefore) {
       await prisma.orderMessage.update({ where: { companyId_messageId: { companyId, messageId: changes.messageId } },
-        data: { pendingsBefore: checked(pendingsSnapshotSchema, changes.pendingsBefore), pendingsAfter: checked(pendingsSnapshotSchema, changes.pendingsAfter) } });
+        data: { ...pendings ? { pendingsBefore: checked(pendingsSnapshotSchema, changes.pendingsBefore), pendingsAfter: checked(pendingsSnapshotSchema, changes.pendingsAfter) } : {},
+          ...changes.discountsBefore ? { discountsBefore: checked(discountsBeforeSchema, changes.discountsBefore) } : {} } });
     }
     return ok(null);
   } catch (cause) {
@@ -113,6 +116,14 @@ function parsePendings(value: unknown, messageId: string): Result<readonly ChatP
   return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message pendings" });
 }
 
+export function parseDiscountsBefore(value: unknown, messageId: string): Result<DiscountsBefore | null, InvalidStoredData> {
+  if (value === null || value === undefined) return ok(null);
+  const parsed = discountsBeforeSchema.safeParse(value);
+  if (parsed.success) return ok(parsed.data);
+  log.error({ event: "invalid_stored_message_discounts", companyId: getCompanyId(), messageId }, "invalid_stored_message_discounts");
+  return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message discounts" });
+}
+
 /** The message of the order, its change rows and the pendings it touched; null when the order has no such message. */
 export async function findMessageChanges(orderId: OrderId, messageId: ChatMessageId): Promise<Result<MessageRowSource | null, PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
@@ -126,7 +137,9 @@ export async function findMessageChanges(orderId: OrderId, messageId: ChatMessag
     const [before, after] = [parsePendings(message.pendingsBefore, messageId), parsePendings(message.pendingsAfter, messageId)];
     if (!before.success) return before;
     if (!after.success) return after;
-    return ok({ messageId, at: message.createdAt, undoneAt: message.undoneAt, changes: changes.data, pendingsBefore: before.data, pendingsAfter: after.data });
+    const discounts = parseDiscountsBefore(message.discountsBefore, messageId);
+    if (!discounts.success) return discounts;
+    return ok({ messageId, at: message.createdAt, undoneAt: message.undoneAt, changes: changes.data, pendingsBefore: before.data, pendingsAfter: after.data, discountsBefore: discounts.data });
   } catch (cause) {
     return unavailable("unable_to_read_message_changes", cause, "Unable to read message changes");
   }

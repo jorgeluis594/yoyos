@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { applyChatActions, type ChatOrderBuyerCopy, linesToPrice, needsNewChatOrder, priceAppliedLines, type AppliedChatActions, type PricedChatActions, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
+import { applyChatActions, type ChatOrderBuyerCopy, changeTargetsOf, linesToPrice, needsNewChatOrder, priceAppliedLines, productsToPromote, withOrder, type AppliedChatActions, type PricedChatActions, type ChatOrderTarget, type ChatOrderLimits, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
 import { resolveVariant } from "@core/src/features/orders/domain/pending-transitions";
 import type { OrderItemChanges } from "@core/src/features/orders/domain/order-edit";
 import { pendingLife, type ChatPending, type ChatPendingId, type ChatPendings, type LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
@@ -11,7 +11,10 @@ import { chooseSellerNotice, closesLinkCycle, isNoticeDue } from "@core/src/feat
 import type { ChatId, OrderChatSource } from "@core/src/features/orders/domain/message-order";
 import { diffMessageChanges, type ChangeSeq, type MessageChanges, type OrderItemChange, type OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import type { OrderAggregate, OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
+import { deliveryPaymentOf, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
+import { discountDoubtVariant, settleMessageDiscounts, type DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
+import type { FreeDeliveryTerms, Promotion } from "@shared/discounts";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { CompanyId, ContactId, OrderId, OrderItem, OrderItemId } from "@core/src/features/orders/domain/order";
 import { nextLastIncomingPhoto } from "@core/src/features/orders/domain/photo-just-sent";
 import { checkRequests, checkShownPhoto, type CheckedAction } from "@core/src/features/orders/domain/reader/check-requests";
@@ -58,7 +61,9 @@ type MessageAlreadyProcessed = Readonly<{ code: "MESSAGE_ALREADY_PROCESSED"; mes
 
 export type AppliedChatMessage = Readonly<{ orderId: OrderId | null; createdOrder: boolean; outcomes: ChatMessageOutcomes; pendingsBefore: number; pendingsAfter: number;
   /** Lines this message stored at a tier price: a unit price different from the sale price of a variant that has tiers. */
-  repricedLines: number }>;
+  repricedLines: number;
+  /** The manual discounts this message removed because they covered the order or an amount reached a changed price. */
+  discountsRemoved: Readonly<{ orderDiscount: boolean; lineCount: number }> | null }>;
 
 /** The screenshot reading with what the message did with it: the pending the doubt created and the order the photo added a product to. */
 export type PhotoCase = Readonly<{ reading: ScreenshotReading; identification: ImageIdentification; pendingId: ChatPendingId | null; orderId: OrderId | null }>;
@@ -158,6 +163,10 @@ export type ApplyChatMessageDependencies = Readonly<{
   withAbort: (reading: AbortSignal, extra: AbortSignal) => AbortSignal;
   /** Sale price and tiers of the lines a message adds or changes, read once under the lock. */
   findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, PersistenceError | InvalidStoredData>>;
+  /** Discounts capabilities, joined to the message transaction: promotions of the products a message brings in and the free deliveries its delivery can get. */
+  activePromotions: (productIds: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, readonly Promotion[]>, ActiveDiscountsError>>;
+  activeFreeDeliveries: () => Promise<Result<readonly FreeDeliveryTerms[], ActiveDiscountsError>>;
+  reportChatDiscountsRemoved: (event: Readonly<{ companyId: CompanyId; orderId: OrderId; messageId: ChatMessageId; orderDiscount: boolean; lineCount: number }>) => void;
   transaction: <T, E extends Readonly<{ code: string; message: string }>>(companyId: CompanyId, work: () => Promise<Result<T, E>>) => Promise<Result<T, E | PersistenceError>>;
   lockContact: (contactId: ContactId) => Promise<Result<null, PersistenceError | ContactNotFound>>;
   ensureCustomerForContact: (contactId: ContactId) => Promise<Result<Readonly<{ customerId: CustomerId; buyer: ChatOrderBuyerCopy }>, PersistenceError | ContactNotFound>>;
@@ -193,7 +202,7 @@ export type ApplyChatMessageDependencies = Readonly<{
 }>;
 
 type Input = Readonly<{ companyId: CompanyId; messageId: ChatMessageId }>;
-type RunError = PersistenceError | InvalidStoredData | ContactNotFound | SellerUnavailable | MessageAlreadyProcessed | OrderDomainError;
+type RunError = ActiveDiscountsError | PersistenceError | InvalidStoredData | ContactNotFound | SellerUnavailable | MessageAlreadyProcessed | OrderDomainError;
 
 /** Placeholder of `NewChatOrderSeed.number` when `needsNewChatOrder` says no order is created. */
 const unusedNumber = 0 as OrderNumber;
@@ -277,6 +286,8 @@ export async function applyChatMessage(input: Input, deps: ApplyChatMessageDepen
     const committed = await deps.transaction(input.companyId, () => applyInTransaction(message, plan, deps));
     if (!committed.success) return committed.error.code === "MESSAGE_ALREADY_PROCESSED" ? rereadProcessed(input.messageId, deps) : err(toApplyError(committed.error));
     const { applied, decided, commitAt } = committed.data;
+    if (applied.discountsRemoved && applied.orderId)
+      deps.reportChatDiscountsRemoved({ companyId: input.companyId, orderId: applied.orderId, messageId: input.messageId, ...applied.discountsRemoved });
     const trace = await afterCommit(message, staged.data.data, decided, commitAt, shadow, deps);
     const photoCase = photoCaseOf(staged.data.photoCase, applied);
     if (photoCase) await keepScreenshotCase(message, photoCase, deps);
@@ -624,15 +635,37 @@ function completionMarks(decided: DecidedChanges | null, alive: readonly ChatPen
   return marks;
 }
 
-/** Reprices, from one read under the lock, the lines the actions added or whose quantity they changed. A new line whose variant vanished is retried by the handler. */
-async function priceTouchedLines(before: ChatOrderTarget, applied: AppliedChatActions, deps: ApplyChatMessageDependencies): Promise<Result<PricedChatActions, RunError>> {
+/**
+ * Reprices the lines the actions added or whose quantity they changed, with the pricing already read for variant changes and one read for the rest, and gives the
+ * lines of products new to the order their active promotions. A new line whose variant vanished is retried by the handler.
+ */
+async function priceTouchedLines(before: ChatOrderTarget, applied: AppliedChatActions, read: ReadonlyMap<VariantId, VariantPricing>, deps: ApplyChatMessageDependencies): Promise<Result<PricedChatActions, RunError>> {
   const ids = linesToPrice(before, applied);
   if (ids.length === 0) return ok({ applied, repricedLines: 0 });
-  const read = await deps.findVariantPricing(ids);
-  if (!read.success) return read;
-  const priced = priceAppliedLines(before, applied, read.data, deps.newItemId);
+  const rest = await readPricing(ids.filter((id) => !read.has(id)), deps);
+  if (!rest.success) return rest;
+  const products = productsToPromote(before, applied);
+  const promotions = products.length > 0 ? await deps.activePromotions(products) : ok<ReadonlyMap<ProductId, readonly Promotion[]>>(new Map());
+  if (!promotions.success) return promotions;
+  const priced = priceAppliedLines(before, applied, new Map([...read, ...rest.data]), deps.newItemId, promotions.data);
   if (priced.success) return priced;
   return err(priced.error.code === "VARIANT_NOT_FOUND" ? { code: "PERSISTENCE_UNAVAILABLE", message: "A variant vanished before the message was applied" } : priced.error);
+}
+
+const readPricing = async (ids: readonly VariantId[], deps: ApplyChatMessageDependencies) =>
+  ids.length > 0 ? deps.findVariantPricing(ids) : ok<ReadonlyMap<VariantId, VariantPricing>>(new Map());
+
+/** Removes what the changed order can no longer carry of its discounts. A new order has none a person gave. */
+async function settleDiscounts(before: ChatOrderTarget, applied: AppliedChatActions, deps: ApplyChatMessageDependencies):
+  Promise<Result<Readonly<{ applied: AppliedChatActions; removed: DiscountsBefore | null }>, RunError>> {
+  if (before.kind !== "open" || applied.target.kind !== "open" || !hasChanges(applied.changes)) return ok({ applied, removed: null });
+  const { order } = applied.target;
+  const coverable = deliveryPaymentOf(order.delivery) === "prepaid" && (order.deliveryCost?.amount ?? 0) > 0;
+  const offers = coverable ? await deps.activeFreeDeliveries() : ok<readonly FreeDeliveryTerms[]>([]);
+  if (!offers.success) return offers;
+  const settled = settleMessageDiscounts(before.order, order, offers.data);
+  if (!settled.success) return settled;
+  return ok({ applied: withOrder(applied, settled.data.order), removed: settled.data.removed });
 }
 
 async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: ApplyChatMessageDependencies): Promise<Result<Applied, RunError>> {
@@ -657,12 +690,17 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   if (customer && !customer.success) return customer;
   const number = customer ? await deps.allocateNumber() : ok(unusedNumber);
   if (!number.success) return number;
+  const pricing = await readPricing(changeTargetsOf(actions), deps);
+  if (!pricing.success) return pricing;
   const actionsApplied = applyChatActions(target.data, alive, actions, { newOrderId: deps.newOrderId, newItemId: deps.newItemId, newPendingId: deps.newPendingId }, now, deps.limits,
-    { number: number.data, companyId: message.companyId, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } });
+    { number: number.data, companyId: message.companyId, sellerId: message.uploadedByUserId, chatId: message.chatId, contactId: message.contactId, messageId: message.id, buyer: customer?.data.buyer ?? { kind: "none" } }, pricing.data);
   if (!actionsApplied.success) return actionsApplied;
-  const priced = await priceTouchedLines(target.data, actionsApplied.data, deps);
+  const priced = await priceTouchedLines(target.data, actionsApplied.data, pricing.data, deps);
   if (!priced.success) return priced;
-  const { applied, repricedLines } = priced.data;
+  const { repricedLines } = priced.data;
+  const settled = await settleDiscounts(target.data, priced.data.applied, deps);
+  if (!settled.success) return settled;
+  const { applied, removed } = settled.data;
   const { createdOrder, changes } = applied;
   // A doubtful change to a pending leaves its doubt and an unacknowledged «Por resolver» point on it.
   const pendingsAfter: ChatPendings = { ...applied.pendings, pendings: applied.pendings.pendings.map((pending) => {
@@ -687,13 +725,16 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
         ?? decided?.decided.find(({ checked }) => variantsTouch(checked.action, variantId));
       return owner ? plan.quoteIds.get(owner.checked.request) ?? null : null;
     };
+    const uncovered = discountDoubtVariant(items.before, items.after, removed);
     const decisionOf = (variantId: OrderItem["variantId"]): OrderItemChange["decision"] => {
+      // The removed discounts are the reason of the row that caused it, in place of any other.
+      if (variantId === uncovered) return { kind: "doubtful", reason: { kind: "discounts_removed" } };
       const mark = marks.get(variantId);
       return decided?.doubtful.get(variantId) ?? (mark ? { kind: "doubtful", reason: mark } : { kind: "applied" });
     };
     const diffed = await diffChanges(orderId, message.id, items, { before: alive.pendings, after: pendingsAfter.pendings }, now, decisionOf, quoteOf, deps);
     if (!diffed.success) return diffed;
-    rows = diffed.data;
+    rows = { ...diffed.data, discountsBefore: removed };
     // Any change after the seller took the link arms «Pedido #N cambió»: an applied one, a «Con duda» mark or a new or changed «Por resolver» point.
     if (rows.changes.length > 0 || pointChanged) {
       const armed = await deps.findLinkNoticeArming(orderId);
@@ -733,7 +774,8 @@ async function applyInTransaction(message: ChatSourceMessage, plan: Plan, deps: 
   }
   const recordedOutcome = await deps.recordOutcome({ messageId: message.id, outcomes: finalOutcomes, createdAt: now });
   if (!recordedOutcome.success) return recordedOutcome;
-  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines },
+  const discountsRemoved = removed && (removed.order || removed.lines.length > 0) ? { orderDiscount: removed.order !== null, lineCount: removed.lines.length } : null;
+  return ok({ applied: { orderId, createdOrder: createdOrder !== null, outcomes: finalOutcomes, pendingsBefore: stored.data.pendings.length, pendingsAfter: pendingsAfter.pendings.length, repricedLines, discountsRemoved },
     decided, commitAt: deps.clock() });
 }
 

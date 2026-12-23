@@ -32,7 +32,7 @@ export const freeDeliveryTermsSchema = z.strictObject({ id: z.uuid(), name: z.st
     z.strictObject({ kind: z.literal("all") }),
     z.strictObject({ kind: z.literal("some"), zoneIds: z.array(z.uuid()) }),
   ]) });
-const manualDiscountSchema = z.strictObject({ value: discountValueSchema, reason: z.string().nullable(),
+export const manualDiscountSchema = z.strictObject({ value: discountValueSchema, reason: z.string().nullable(),
   givenBy: z.strictObject({ userId: z.string().min(1), name: z.string() }) });
 
 /** The `discounts` of the order aggregate. */
