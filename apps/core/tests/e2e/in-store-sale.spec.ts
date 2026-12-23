@@ -12,6 +12,62 @@ async function scan(page: Page, code: string) {
   await page.keyboard.press("Enter");
 }
 
+/** A store that sells in person, with one product and these payment methods, on a computer at the counter. */
+async function prepareStore(page: Page, methods: readonly Readonly<{ kind: "cash" | "card" | "bank_transfer"; name: string }>[]) {
+  const email = `in-store-sale-${crypto.randomUUID()}@example.test`;
+  const companyId = await prepareVerifiedCompany(page, { email, name: "Ana", companyName: "Kira Store", country: "PE" }) as CompanyId;
+  await createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "").setFeature(companyId, inStoreSalesFeature, true);
+  await withTenantIsolation(companyId, async () => {
+    await seedProduct({ name: "Polo", variants: [{ sku: "7501234567890", salePrice: 59, stock: 5 }] });
+    const at = new Date();
+    for (const [position, method] of methods.entries()) await prisma.companyPaymentMethod.create({ data: { id: crypto.randomUUID(), ...method, nameKey: method.name.toLowerCase(), visibleToBuyers: false, position, details: method.kind === "bank_transfer" ? { bank: "BCP", holder: "Kira", accountNumber: "0012", cci: null } : {}, createdAt: at, updatedAt: at } });
+  });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  return companyId;
+}
+
+const counterMethods = [{ kind: "cash", name: "Efectivo" }, { kind: "card", name: "Tarjeta" }, { kind: "bank_transfer", name: "Transferencia" }] as const;
+
+async function openRegister(page: Page) {
+  await page.goto("/es-PE/in-store-sale");
+  await page.getByLabel("Monto inicial").fill("50");
+  await page.getByRole("button", { name: "Abrir caja" }).click();
+  await browserExpect(page.getByText("Escanea un producto o búscalo para empezar.")).toBeVisible();
+}
+
+test("the product search keeps what is typed after results appear, and a scan still leaves it empty", async ({ page }) => {
+  await prepareStore(page, counterMethods);
+  await openRegister(page);
+  const search = page.getByLabel("Escanea o busca por nombre o código");
+  const results = page.getByRole("listbox");
+
+  await search.pressSequentially("polo", { delay: 100 });
+  await browserExpect(results).toBeVisible();
+  await search.pressSequentially(" xl", { delay: 200 });
+  await browserExpect(search).toHaveValue("polo xl");
+  await browserExpect(page.getByText("No encontramos productos con «polo xl».")).toBeVisible();
+
+  await search.fill("polo");
+  await browserExpect(results).toBeVisible();
+  await search.fill("zapato");
+  await browserExpect(page.getByText("No encontramos productos con «zapato».")).toBeVisible();
+  await browserExpect(search).toHaveValue("zapato");
+
+  // A scan over what was typed puts the text back as it was.
+  await scan(page, "7501234567890");
+  await browserExpect(page.getByRole("button", { name: "Cobrar S/ 59.00" })).toBeVisible();
+  await browserExpect(search).toHaveValue("zapato");
+
+  await search.fill("polo");
+  await browserExpect(results).toBeVisible();
+  await search.press("Escape");
+  await browserExpect(results).toHaveCount(0);
+  await search.fill("");
+  await scan(page, "7501234567890");
+  await browserExpect(page.getByRole("button", { name: "Cobrar S/ 118.00" })).toBeVisible();
+  await browserExpect(search).toHaveValue("");
+});
+
 test("a store opens the register, scans, charges in cash, prints and closes", async ({ page }) => {
   const email = `in-store-sale-${crypto.randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Ana", companyName: "Kira Store", country: "PE" }) as CompanyId;
