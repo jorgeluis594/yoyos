@@ -8,8 +8,11 @@ import { useTheme } from "@mobile/hooks/use-theme";
 
 type QuestionPoint = Readonly<{ id: string; text: string; about: string }>;
 
-/** A question the seller may send the buyer. A copy the system refuses fails silently: the text stays selectable. */
-export function QuestionBox({ point }: Readonly<{ point: QuestionPoint }>) {
+/**
+ * A question the seller may send the buyer. With `onUse` the button places it in the text box of the screen; without it, it
+ * copies it. A copy the system refuses fails silently: the text stays selectable.
+ */
+export function QuestionBox({ point, onUse }: Readonly<{ point: QuestionPoint; onUse?: (text: string) => void }>) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [copied, setCopied] = useState(false);
@@ -21,7 +24,9 @@ export function QuestionBox({ point }: Readonly<{ point: QuestionPoint }>) {
     <View style={[styles.box, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
       <ThemedText type="smallBold">{t("whatsappQuestionTitle")}</ThemedText>
       <ThemedText selectable>{point.text}</ThemedText>
-      <Button variant="secondary" accessibilityLabel={point.about === "" ? undefined : t("whatsappQuestionCopyAbout", { about: point.about })} onPress={() => void copy()}>{t("whatsappQuestionCopy")}</Button>
+      {onUse === undefined
+        ? <Button variant="secondary" accessibilityLabel={point.about === "" ? undefined : t("whatsappQuestionCopyAbout", { about: point.about })} onPress={() => void copy()}>{t("whatsappQuestionCopy")}</Button>
+        : <Button variant="secondary" accessibilityLabel={point.about === "" ? undefined : t("whatsappQuestionUseAbout", { about: point.about })} onPress={() => onUse(point.text)}>{t("whatsappQuestionUse")}</Button>}
       {copied ? <ThemedText type="small" themeColor="textSecondary">{t("whatsappQuestionCopied")}</ThemedText> : null}
     </View>
   );

@@ -58,6 +58,8 @@ export function createReadingAnchor() {
     /** The seller touched the list: from here the top visible message is the anchor, and nothing is corrected under the finger. */
     dragStarted() { moving = true; pinned = null; settling = false; },
     scrollEnded() { moving = false; },
+    /** The list is being taken to its newest end (a send or a retry): there is nothing left to hold. */
+    toBottom() { offset = 0; anchor = null; pinned = null; settling = false; },
     /** The notice's message was just placed; it stays the anchor until the seller drags. */
     pin(id: string) { pinned = id; anchor = null; },
     contentChanged() { settling = true; },

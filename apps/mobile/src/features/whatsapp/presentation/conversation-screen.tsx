@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, ActivityIndicator, FlatList, StyleSheet, View, type CellRendererProps } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, FlatList, KeyboardAvoidingView, StyleSheet, View, type CellRendererProps, type TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -23,6 +23,11 @@ import { OrderStrip } from "@mobile/features/whatsapp/presentation/order-strip";
 import { useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
 import { MessageImage } from "@mobile/features/whatsapp/presentation/message-image";
 import { QuestionBox } from "@mobile/components/ui/question-box";
+import { addQuestion } from "@mobile/features/whatsapp/domain/draft-text";
+import { bandTexts, ConnectionBand } from "@mobile/features/whatsapp/presentation/connection-band";
+import { MessageComposer } from "@mobile/features/whatsapp/presentation/message-composer";
+import { SendFailureNotice } from "@mobile/features/whatsapp/presentation/message-status";
+import { sendingAvailability } from "@mobile/features/whatsapp/presentation/whatsapp-status";
 import { createReadingAnchor } from "@mobile/features/whatsapp/presentation/reading-anchor";
 import { useOpenQuestions } from "@mobile/features/whatsapp/presentation/use-open-questions";
 import { useWhatsApp } from "@mobile/features/whatsapp/presentation/whatsapp-provider";
@@ -44,7 +49,7 @@ export default function ConversationScreen() {
   const { chatId: rawChatId, noticeMessageId: rawNoticeMessageId } = useLocalSearchParams<{ chatId: string; noticeMessageId?: string }>();
   const noticeMessageId = typeof rawNoticeMessageId === "string" && rawNoticeMessageId !== "" ? rawNoticeMessageId : null;
   const { state } = useAccess();
-  const { runtime, messagesVersion } = useWhatsApp();
+  const { runtime, status: connectionStatus, messagesVersion } = useWhatsApp();
   const companyId = state.status === "ready" ? state.company.id : null;
   const chat = parseChatId(String(rawChatId ?? ""));
   const [messages, setMessages] = useState<readonly StoredMessage[]>([]);
@@ -171,6 +176,66 @@ export default function ConversationScreen() {
     });
   });
 
+  const input = useRef<TextInput>(null);
+  const [saving, setSaving] = useState(false);
+  // Chats and messages with a tap being stored; set before the next render, so a second tap in the same frame is ignored.
+  const busy = useRef(new Set<string>());
+  const [saveFailed, setSaveFailed] = useState(false);
+  // What stopped a **Reintentar**, shown under its message.
+  const [retryNotices, setRetryNotices] = useState<ReadonlyMap<string, string>>(new Map());
+  // A send or a retry brings the chat to its last message, also once the list shows the change.
+  const latestWanted = useRef(false);
+  const showLatest = () => { anchor.toBottom(); list.current?.scrollToOffset({ offset: 0, animated: false }); };
+  useEffect(() => {
+    if (!latestWanted.current) return;
+    latestWanted.current = false;
+    anchor.toBottom();
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [anchor, messages]);
+
+  const send = async () => {
+    if (!runtime || chatId === null || busy.current.has(chatId)) return;
+    const text = runtime.drafts.get(chatId);
+    busy.current.add(chatId);
+    setSaving(true);
+    setSaveFailed(false);
+    runtime.drafts.set(chatId, "");
+    showLatest();
+    const result = await runtime.sendText({ chatId, text });
+    busy.current.delete(chatId);
+    setSaving(false);
+    if (result.success) { latestWanted.current = true; return; }
+    // The text comes back, above whatever was written meanwhile.
+    const written = runtime.drafts.get(chatId);
+    runtime.drafts.set(chatId, written === "" ? text : `${text}\n${written}`);
+    setSaveFailed(true);
+  };
+
+  const retry = async (message: StoredMessage) => {
+    if (!runtime || busy.current.has(message.id)) return;
+    busy.current.add(message.id);
+    setRetryNotices((previous) => new Map([...previous].filter(([id]) => id !== message.id)));
+    const result = await runtime.retryMessage({ messageId: message.id });
+    busy.current.delete(message.id);
+    if (result.success) { latestWanted.current = true; showLatest(); return; }
+    if (result.error.code === "ALREADY_SENDING") return;
+    // Blocked retries cannot be tapped, so sending is unavailable only for a message of the chat's previous number.
+    const reason = t(result.error.code === "SENDING_UNAVAILABLE" ? bandTexts.other_number : "whatsappSaveFailed");
+    setRetryNotices((previous) => new Map(previous).set(message.id, reason));
+  };
+
+  const placeQuestion = (question: string) => {
+    if (!runtime || chatId === null) return;
+    runtime.drafts.set(chatId, addQuestion(runtime.drafts.get(chatId), question));
+    // A box that kept the focus after the keyboard was closed does not open it again by focusing.
+    if (input.current?.isFocused()) input.current.blur();
+    input.current?.focus();
+  };
+
+  // Loaded messages still being sent or failed can be older than the newest page; a change may settle them.
+  const loaded = useRef<readonly StoredMessage[]>([]);
+  useEffect(() => { loaded.current = messages; }, [messages]);
+
   // A change in any chat merges the newest page in place, so older pages the user loaded stay on screen.
   const handledVersion = useRef(messagesVersion);
   useEffect(() => {
@@ -178,8 +243,15 @@ export default function ConversationScreen() {
     handledVersion.current = messagesVersion;
     if (!runtime || !companyId || chatId === null) return;
     let cancelled = false;
-    void runtime.store.listMessages(companyId as CompanyId, chatId, { before: null, limit: pageSize }).then((result) => {
-      if (!cancelled && result.success) setMessages((previous) => mergeLatest(previous, result.data));
+    void runtime.store.listMessages(companyId as CompanyId, chatId, { before: null, limit: pageSize }).then(async (result) => {
+      if (cancelled || !result.success) return;
+      const newest = new Set(result.data.map((message) => message.id));
+      const unsent = loaded.current.findLast((message) => message.send.kind !== "sent" && !newest.has(message.id));
+      // Read from the oldest of them, but never further back than the pages already loaded.
+      const range = unsent === undefined ? null
+        : await runtime.store.listFrom(companyId as CompanyId, chatId, sortCursorOf(unsent), loaded.current.length + pageSize);
+      if (cancelled) return;
+      setMessages((previous) => mergeLatest(previous, range?.success ? range.data : result.data));
     });
     return () => { cancelled = true; };
   }, [runtime, companyId, chatId, messagesVersion]);
@@ -198,12 +270,18 @@ export default function ConversationScreen() {
     customerName: contact?.customerName ?? null, contact: contact?.contact ?? { phone: null, username: null },
     identifier: abbreviateLid(String(rawChatId ?? "")),
   }));
+  const supported = runtime?.supportsSending() ?? false;
+  const availability = sendingAvailability(connectionStatus, accountId, supported);
+  const blockedReason = availability.blocked && availability.band !== null ? t(bandTexts[availability.band]) : undefined;
+
   const screen = (content: ReactNode) => (
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
+        <KeyboardAvoidingView style={styles.root} behavior="padding">
         <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
         {orders.orderInProgress !== null ? <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)} /> : null}
         {content}
+        </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
   );
@@ -232,6 +310,9 @@ export default function ConversationScreen() {
           contentContainerStyle={styles.content}
           data={messages}
           extraData={listState}
+          style={styles.root}
+          // With the keyboard open, a tap on Reintentar or Usar pregunta acts at once.
+          keyboardShouldPersistTaps="handled"
           keyExtractor={(item) => item.id}
           // The notice's message can be far from the newest: render down to it so it can be scrolled to.
           initialNumToRender={Math.max(10, Math.min(messages.findIndex((message) => message.id === scrollTarget) + 3, 100))}
@@ -281,7 +362,10 @@ export default function ConversationScreen() {
             const incoming = item.direction === "incoming";
             const time = item.sentAt === null ? t("whatsappUnknownDate") : timeLabel(item.sentAt, i18n.language);
             // The side of the bubble says who wrote it; a screen reader needs it in words.
-            const spokenTime = `${incoming ? t("whatsappIncoming") : t("whatsappOutgoing")}, ${time}`;
+            // A message being sent is not «Enviado» yet, and a failed one says why under it.
+            const spokenTime = item.send.kind === "sending" ? t("whatsappSending")
+              : item.send.kind === "failed" ? time
+              : `${incoming ? t("whatsappIncoming") : t("whatsappOutgoing")}, ${time}`;
             const older = messages[index + 1];
             const newDay = dayOf(item) !== dayOf(older);
             return (
@@ -293,15 +377,21 @@ export default function ConversationScreen() {
                   testID={isNotice ? "notice-message" : undefined}
                   notice={isNotice ? { label: t("whatsappNoticeLabel"), spoken: t("whatsappNoticeScreenReader") } : null}
                   turn={!newDay && older !== undefined && older.direction !== item.direction}
+                  send={incoming ? null : item.send}
                   media={item.content.type === "image" && runtime && companyId ? <MessageImage runtime={runtime} companyId={companyId} messageId={item.id} /> : undefined} />
                 <View collapsable={false} onLayout={(event) => anchor.underLayout(item.id, event.nativeEvent.layout.height)}>
+                  {item.send.kind === "failed" ? <SendFailureNotice failure={item.send.failure} text={text ?? ""} blockedReason={blockedReason}
+                    notice={retryNotices.get(item.id)} onRetry={() => void retry(item)} /> : null}
                   {incoming && orders.marks.get(item.id) !== undefined ? <OrderMark mark={orders.marks.get(item.id)!} onPress={() => openOrder(orders.marks.get(item.id)!.orderId)} /> : null}
-                  {(questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} />)}
+                  {(questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} onUse={supported ? placeQuestion : undefined} />)}
                 </View>
               </View>
             );
           }}
         />
+        {availability.band !== null ? <ConnectionBand band={availability.band} onReconnect={() => void runtime?.reception.connect()} onLink={() => router.push("/whatsapp")} /> : null}
+        {supported && runtime && chatId !== null ? <MessageComposer inputRef={input} drafts={runtime.drafts} chatId={chatId} onSend={() => void send()} saving={saving}
+          blockedReason={blockedReason} saveFailed={saveFailed} /> : null}
   </>);
 }
 
