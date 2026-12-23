@@ -124,12 +124,7 @@ yoyos-web's container labels are custom ("Readonly labels" off): Coolify's label
 
 ## Business features
 
-A business has a feature only after an operator switches it on; nothing in the app can do it, because the application role only reads the table. The command connects with `MIGRATION_DATABASE_URL` (never `DATABASE_URL`) and without it changes nothing. The list of features lives in [`feature.ts`](apps/core/src/features/business-features/domain/feature.ts). `list <companyId>`, `on <companyId> <feature>` and `off <companyId> <feature>` are the three forms.
-
-| Where | Command |
-| --- | --- |
-| Production | On the server, or in the Coolify terminal of `yoyos-web`: `docker exec <yoyos-web container> pnpm features:switch on <companyId> <feature>`. The container already has the variable; no credential is typed or added |
-| Local | `docker compose exec -e MIGRATION_DATABASE_URL=postgresql://core:core@db:5432/core web pnpm features:switch list <companyId>` |
+`pnpm features:switch` switches a feature on or off for one business. How it works and how to run it in production and locally: [Access · Business features](docs/access.md#business-features).
 
 ## Catalog brand hosts
 
