@@ -9,7 +9,9 @@ export type OpenRegisterAccess = Readonly<{ companyId: CompanyId; userId: UserId
 export type RegisterFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 /** Someone else opened it first: who, when and with how much. */
 export type ShiftAlreadyOpen = Readonly<{ code: "SHIFT_ALREADY_OPEN"; message: string; openedByName: string; openedAt: Date; openingAmount: Money }>;
-export type OpenRegisterError = InvalidAmount | ShiftAlreadyOpen | RegisterFailure;
+/** The id belongs to a shift that was already closed: repeating it can never open one. */
+export type ShiftIdClosed = Readonly<{ code: "SHIFT_ALREADY_CLOSED"; message: string }>;
+export type OpenRegisterError = InvalidAmount | ShiftAlreadyOpen | ShiftIdClosed | RegisterFailure;
 
 export type OpenRegisterDependencies = Readonly<{
   transaction: <T>(work: () => Promise<Result<T, OpenRegisterError>>) => Promise<Result<T, OpenRegisterError>>;
@@ -18,6 +20,7 @@ export type OpenRegisterDependencies = Readonly<{
   /** `false` when the register already has an open shift or the id is taken; nothing is written then. */
   insertShift: (shift: OpenShift, companyId: CompanyId) => Promise<Result<boolean, RegisterFailure>>;
   findOpenShift: (companyId: CompanyId) => Promise<Result<OpenShift | null, RegisterFailure>>;
+  shiftExists: (shiftId: RegisterShiftId, companyId: CompanyId) => Promise<Result<boolean, RegisterFailure>>;
   findUserNames: (userIds: readonly UserId[]) => Promise<Result<ReadonlyMap<string, string>, RegisterFailure>>;
   newRegisterId: () => CashRegisterId;
   clock: () => Date;
@@ -26,7 +29,7 @@ export type OpenRegisterDependencies = Readonly<{
 export async function openRegister(input: OpenRegisterInput, access: OpenRegisterAccess, deps: OpenRegisterDependencies): Promise<Result<OpenShift, OpenRegisterError>> {
   const amount = parseOpeningAmount(input.openingAmount, access.currency);
   if (!amount.success) return amount;
-  return deps.transaction(async () => {
+  const open = await deps.transaction(async () => {
     const now = deps.clock();
     const register = await deps.ensureMainRegister(deps.newRegisterId(), now, access.companyId);
     if (!register.success) return register;
@@ -35,18 +38,23 @@ export async function openRegister(input: OpenRegisterInput, access: OpenRegiste
     if (!inserted.success) return inserted;
     return inserted.data ? ok(shift) : readWinner(input.shiftId, access, deps);
   });
-}
-
-/** The insert conflicted: a repeated opening gets its own shift, anyone else learns who opened first. */
-async function readWinner(shiftId: RegisterShiftId, access: OpenRegisterAccess, deps: OpenRegisterDependencies): Promise<Result<OpenShift, OpenRegisterError>> {
-  const open = await deps.findOpenShift(access.companyId);
-  if (!open.success) return open;
-  // No open shift: it was closed in this instant, or the id belongs to a closed one. The caller can try again.
-  if (!open.data) return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to open the register" });
-  if (open.data.id === shiftId) return ok(open.data);
+  // A repeated opening gets its own shift, with the stored amount; anyone else learns who opened first.
+  if (!open.success || open.data.id === input.shiftId) return open;
   const names = await deps.findUserNames([open.data.openedByUserId]);
   if (!names.success) return names;
   const openedByName = names.data.get(open.data.openedByUserId);
   if (openedByName === undefined) return err({ code: "INVALID_STORED_DATA", message: "Unable to read who opened the register" });
   return err({ code: "SHIFT_ALREADY_OPEN", message: "The register is already open", openedByName, openedAt: open.data.openedAt, openingAmount: open.data.openingAmount });
+}
+
+/** The insert conflicted: the shift that is open, or why there is none. */
+async function readWinner(shiftId: RegisterShiftId, access: OpenRegisterAccess, deps: OpenRegisterDependencies): Promise<Result<OpenShift, OpenRegisterError>> {
+  const open = await deps.findOpenShift(access.companyId);
+  if (!open.success) return open;
+  if (open.data) return ok(open.data);
+  const used = await deps.shiftExists(shiftId, access.companyId);
+  if (!used.success) return used;
+  if (used.data) return err({ code: "SHIFT_ALREADY_CLOSED", message: "That shift was already closed" });
+  // It was closed in this instant: the caller can try again.
+  return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to open the register" });
 }
