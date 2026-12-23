@@ -12,9 +12,9 @@ import {
 import { day, page, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
 import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
 import {
-  ambiguousCourierMessage, dispatchSummaryLine, dispatchTodayDescription, moreLine, noDispatchMessage, noMatchesMessage, noOrderMessage, noOrdersMessage,
+  ambiguousCourierMessage, dispatchConflictMessage, dispatchSummaryLine, moreLine, noDispatchMatchesMessage, noDispatchMessage, noMatchesMessage, noOrderMessage, noOrdersMessage,
   noUnpaidMessage, orderReadFailureMessage, orderToolsInstructions, pendingReportsLine, readinessText, reversedRangeMessage, searchOrdersDescription, todayLine, undatedLine,
-  unknownCourierMessage, unpaidOrdersDescription, unpaidSummaryLine, viewOrderDescription,
+  unknownCourierMessage, unpaidSummaryLine, viewOrderDescription,
 } from "@core/src/features/assistants/presentation/tools/orders-texts";
 
 const pageSize = 20;
@@ -41,8 +41,8 @@ export type OrderToolsDependencies = Readonly<{
   hasAnyOrder: (access: AssistantAccess) => Read<boolean>;
   listCouriers: (access: AssistantAccess) => Read<readonly Readonly<{ id: string; name: string }>[]>;
   findOrder: (number: number, access: AssistantAccess) => Read<Readonly<{ order: ProjectableOrder; stock: DispatchStockState; readiness: ProjectableReadiness | null }>>;
-  summarizeUnpaid: (access: AssistantAccess) => Read<Readonly<{ count: number; withPendingReport: number; owed: readonly Money[] }>>;
-  listDispatchQueue: (today: string, page: number, access: AssistantAccess) => Read<DispatchQueueRead>;
+  summarizeUnpaid: (query: SearchOrdersQuery, access: AssistantAccess) => Read<Readonly<{ count: number; withPendingReport: number; owed: readonly Money[] }>>;
+  listDispatchQueue: (query: SearchOrdersQuery, today: string, access: AssistantAccess) => Read<DispatchQueueRead>;
 }>;
 
 const searchInput = z.strictObject({
@@ -52,10 +52,10 @@ const searchInput = z.strictObject({
   incluir_cancelados: z.boolean({ error: "incluir_cancelados debe ser true o false." }).default(false),
   courier: z.string({ error: "courier debe ser un texto." }).trim().min(1, "courier no puede estar vacío.").max(80, "courier admite como máximo 80 caracteres.").optional(),
   creado_desde: day.optional(), creado_hasta: day.optional(), despacho_programado_desde: day.optional(), despacho_programado_hasta: day.optional(),
-  sin_fecha_de_despacho: z.boolean({ error: "sin_fecha_de_despacho debe ser true o false." }).optional(), despachado_desde: day.optional(), despachado_hasta: day.optional(), pagina: page,
+  sin_fecha_de_despacho: z.boolean({ error: "sin_fecha_de_despacho debe ser true o false." }).optional(), despachado_desde: day.optional(), despachado_hasta: day.optional(),
+  orden: z.enum(["recientes", "despacho"], { error: 'orden admite "recientes" o "despacho".' }).default("recientes"), pagina: page,
 }, unknownField);
 const viewInput = z.strictObject({ numero: z.string({ error: "Indica el número del pedido, por ejemplo 1001 o #1001." }).trim().regex(/^#?\d{1,9}$/, "Indica el número del pedido, por ejemplo 1001 o #1001.") }, unknownField);
-const pageInput = z.strictObject({ pagina: page }, unknownField);
 
 const text = z.string();
 const summarySchema = z.strictObject({
@@ -86,9 +86,7 @@ const dispatchEntrySchema = z.strictObject({
 }) satisfies z.ZodType<AssistantDispatchEntry>;
 
 const listFrame = { hoy: text, pagina: z.number(), total: z.number(), hay_mas: text.optional(), mensaje: text.optional() };
-const searchOutput = z.strictObject({ ...listFrame, pedidos: z.array(summarySchema) });
-const unpaidOutput = z.strictObject({ ...listFrame, resumen: text.optional(), pedidos: z.array(summarySchema) });
-const dispatchOutput = z.strictObject({ ...listFrame, resumen: text.optional(), sin_fecha_de_despacho: text.optional(), pedidos: z.array(dispatchEntrySchema) });
+const searchOutput = z.strictObject({ ...listFrame, resumen: text.optional(), sin_fecha_de_despacho: text.optional(), pedidos: z.array(z.union([summarySchema, dispatchEntrySchema])) });
 const orderOutput = orderSchema;
 
 const invalid = (message: string): Failure => ({ code: "INVALID_INPUT", message });
@@ -121,6 +119,19 @@ const hasFilters = (input: SearchInput): boolean => input.texto !== undefined &&
   || [input.pago, input.entrega, input.courier, input.creado_desde, input.creado_hasta, input.despacho_programado_desde, input.despacho_programado_hasta,
     input.despachado_desde, input.despachado_hasta].some((value) => value !== undefined);
 
+/** What `orden: despacho` cannot be asked with: it only lists pending orders scheduled today or earlier. */
+function dispatchConflict(input: SearchInput, today: string): string | undefined {
+  if (input.entrega !== undefined && input.entrega !== "pendiente") return `entrega «${input.entrega}»`;
+  if (input.incluir_cancelados) return "incluir_cancelados";
+  if (input.sin_fecha_de_despacho) return "sin_fecha_de_despacho";
+  if (input.despachado_desde !== undefined || input.despachado_hasta !== undefined) return "despachado_desde ni despachado_hasta";
+  if ([input.despacho_programado_desde, input.despacho_programado_hasta].some((value) => value !== undefined && value > today)) return "un despacho programado posterior a hoy";
+  return undefined;
+}
+
+/** The dispatch order narrows the search to what is waiting to leave: pending delivery, scheduled today at the latest. */
+const toDispatch = (input: SearchInput, today: string): SearchInput => ({ ...input, entrega: "pendiente", despacho_programado_hasta: input.despacho_programado_hasta ?? today });
+
 function queryOf(input: SearchInput, courierId: string | undefined): SearchOrdersQuery {
   const createdFrom = startOf(input.creado_desde), createdBefore = endOf(input.creado_hasta);
   const shippedFrom = startOf(input.despachado_desde), shippedBefore = endOf(input.despachado_hasta);
@@ -141,9 +152,52 @@ export function createOrderToolsModule(deps: OrderToolsDependencies, options: Or
   const context: ProjectionContext = { display, link: deps.link, readinessText };
   const today = () => display.day(limaCalendarDay(deps.clock()));
 
+  /** The «por cobrar» summary covers every order the filters match, not the page; no line without a payment filter or without debt. */
+  async function owedLine(input: SearchInput, query: SearchOrdersQuery, access: AssistantAccess): Read<string | undefined> {
+    if (input.pago !== "por cobrar") return ok(undefined);
+    const summary = await deps.summarizeUnpaid(query, access);
+    if (!summary.success) return summary;
+    const { count, owed, withPendingReport } = summary.data;
+    if (count === 0) return ok(undefined);
+    const reports = withPendingReport > 0 ? `. ${pendingReportsLine(withPendingReport)}` : "";
+    return ok(`${unpaidSummaryLine(count, owed.map((money) => display.money(money)).join(" y "))}${reports}`);
+  }
+
+  async function listRecent(input: SearchInput, query: SearchOrdersQuery, access: AssistantAccess): Promise<ToolRun<z.output<typeof searchOutput>>> {
+    const [owed, read] = await Promise.all([owedLine(input, query, access), deps.listOrders(query, access)]);
+    if (!owed.success) return owed;
+    if (!read.success) return read;
+    const frame = { hoy: todayLine(today()), pagina: read.data.page, total: read.data.total };
+    if (read.data.total === 0) {
+      // «¿Quién me debe?» with nothing else asked has its own answer, whether or not the store has orders.
+      if (input.pago === "por cobrar" && !hasFilters({ ...input, pago: undefined })) return ok({ output: { ...frame, mensaje: noUnpaidMessage, pedidos: [] }, empty: true });
+      const any = hasFilters(input) ? await deps.hasAnyOrder(access) : ok(false);
+      if (!any.success) return any;
+      return ok({ output: { ...frame, mensaje: any.data ? noMatchesMessage : noOrdersMessage, pedidos: [] }, empty: true });
+    }
+    return ok({ output: { ...frame, ...(owed.data ? { resumen: owed.data } : {}), ...withMore(read.data.page, read.data.total),
+      pedidos: read.data.items.map((order) => toAssistantOrderSummary(order, context)) }, empty: false });
+  }
+
+  async function listForDispatch(input: SearchInput, query: SearchOrdersQuery, day: string, access: AssistantAccess): Promise<ToolRun<z.output<typeof searchOutput>>> {
+    const [owed, queue] = await Promise.all([owedLine(input, query, access), deps.listDispatchQueue(query, day, access)]);
+    if (!owed.success) return owed;
+    if (!queue.success) return queue;
+    const { data } = queue;
+    const frame = { hoy: todayLine(today()), pagina: data.page, total: data.total };
+    const undated = data.undatedPending > 0 ? { sin_fecha_de_despacho: undatedLine(data.undatedPending) } : {};
+    if (data.total === 0) {
+      const narrowed = hasFilters({ ...input, entrega: undefined, despacho_programado_hasta: undefined });
+      return ok({ output: { ...frame, mensaje: narrowed ? noDispatchMatchesMessage : noDispatchMessage, ...undated, pedidos: [] }, empty: true });
+    }
+    const summary = [dispatchSummaryLine(data.summary), owed.data].filter(Boolean).join(" ");
+    return ok({ output: { ...frame, resumen: summary, ...withMore(data.page, data.total), ...undated,
+      pedidos: data.entries.map((entry) => toAssistantDispatchEntry(entry.order, entry.group, entry.readiness, context)) }, empty: false });
+  }
+
   const searchOrders: RegisteredTool<z.output<typeof searchInput>, z.output<typeof searchOutput>> = {
     name: "buscar_pedidos", title: "Buscar pedidos", description: searchOrdersDescription, inputSchema: searchInput, outputSchema: searchOutput,
-    sampleOutputs: [sampleSearchOutput(20, 1)],
+    sampleOutputs: [sampleDispatchOutput(20), sampleSearchOutput(20, 1)],
     async run(input, access): Promise<ToolRun<z.output<typeof searchOutput>>> {
       const created = rangeOf("", input.creado_desde, input.creado_hasta);
       if (!created.success) return created;
@@ -154,6 +208,10 @@ export function createOrderToolsModule(deps: OrderToolsDependencies, options: Or
       if (input.sin_fecha_de_despacho && (input.despacho_programado_desde || input.despacho_programado_hasta)) {
         return err(invalid("sin_fecha_de_despacho no se combina con un rango de despacho programado."));
       }
+      const day = limaCalendarDay(deps.clock());
+      const forDispatch = input.orden === "despacho";
+      const conflict = forDispatch ? dispatchConflict(input, day) : undefined;
+      if (conflict) return err(invalid(dispatchConflictMessage(conflict)));
       let courierId: string | undefined;
       if (input.courier !== undefined) {
         const couriers = await deps.listCouriers(access);
@@ -162,15 +220,7 @@ export function createOrderToolsModule(deps: OrderToolsDependencies, options: Or
         if (!chosen.success) return chosen;
         courierId = chosen.data;
       }
-      const read = await deps.listOrders(queryOf(input, courierId), access);
-      if (!read.success) return read;
-      const frame = { hoy: todayLine(today()), pagina: read.data.page, total: read.data.total };
-      if (read.data.items.length === 0 && read.data.total === 0) {
-        const any = hasFilters(input) ? await deps.hasAnyOrder(access) : ok(false);
-        if (!any.success) return any;
-        return ok({ output: { ...frame, mensaje: any.data ? noMatchesMessage : noOrdersMessage, pedidos: [] }, empty: true });
-      }
-      return ok({ output: { ...frame, ...withMore(read.data.page, read.data.total), pedidos: read.data.items.map((order) => toAssistantOrderSummary(order, context)) }, empty: false });
+      return forDispatch ? listForDispatch(input, queryOf(toDispatch(input, day), courierId), day, access) : listRecent(input, queryOf(input, courierId), access);
     },
   };
 
@@ -185,38 +235,7 @@ export function createOrderToolsModule(deps: OrderToolsDependencies, options: Or
     },
   };
 
-  const unpaidOrders: RegisteredTool<z.output<typeof pageInput>, z.output<typeof unpaidOutput>> = {
-    name: "pedidos_por_cobrar", title: "Pedidos por cobrar", description: unpaidOrdersDescription, inputSchema: pageInput, outputSchema: unpaidOutput,
-    sampleOutputs: [sampleUnpaidOutput(20)],
-    async run(input, access) {
-      const [summary, orders] = await Promise.all([deps.summarizeUnpaid(access), deps.listOrders({ page: input.pagina, view: "unpaid", excludeCancelled: true, scheduled: { unscheduled: false } }, access)]);
-      if (!summary.success) return summary;
-      if (!orders.success) return orders;
-      const frame = { hoy: todayLine(today()), pagina: orders.data.page, total: orders.data.total };
-      if (summary.data.count === 0 && orders.data.total === 0) return ok({ output: { ...frame, mensaje: noUnpaidMessage, pedidos: [] }, empty: true });
-      const owed = summary.data.owed.map((money) => display.money(money)).join(" y ");
-      const reports = summary.data.withPendingReport > 0 ? `. ${pendingReportsLine(summary.data.withPendingReport)}` : "";
-      return ok({ output: { ...frame, resumen: `${unpaidSummaryLine(summary.data.count, owed)}${reports}`, ...withMore(orders.data.page, orders.data.total),
-        pedidos: orders.data.items.map((order) => toAssistantOrderSummary(order, context)) }, empty: false });
-    },
-  };
-
-  const dispatchToday: RegisteredTool<z.output<typeof pageInput>, z.output<typeof dispatchOutput>> = {
-    name: "pedidos_por_despachar_hoy", title: "Pedidos por despachar hoy", description: dispatchTodayDescription, inputSchema: pageInput, outputSchema: dispatchOutput,
-    sampleOutputs: [sampleDispatchOutput(20)],
-    async run(input, access) {
-      const queue = await deps.listDispatchQueue(limaCalendarDay(deps.clock()), input.pagina, access);
-      if (!queue.success) return queue;
-      const { data } = queue;
-      const frame = { hoy: todayLine(today()), pagina: data.page, total: data.total };
-      const undated = data.undatedPending > 0 ? { sin_fecha_de_despacho: undatedLine(data.undatedPending) } : {};
-      if (data.total === 0) return ok({ output: { ...frame, mensaje: noDispatchMessage, ...undated, pedidos: [] }, empty: true });
-      return ok({ output: { ...frame, resumen: dispatchSummaryLine(data.summary), ...withMore(data.page, data.total), ...undated,
-        pedidos: data.entries.map((entry) => toAssistantDispatchEntry(entry.order, entry.group, entry.readiness, context)) }, empty: false });
-    },
-  };
-
-  return { scopes: ["orders:read"], access: "read", instructions: orderToolsInstructions, readFailureMessage: orderReadFailureMessage, tools: [searchOrders, viewOrder, unpaidOrders, dispatchToday] };
+  return { scopes: ["orders:read"], access: "read", instructions: orderToolsInstructions, readFailureMessage: orderReadFailureMessage, tools: [searchOrders, viewOrder] };
 }
 
 // Sample outputs for the static validator: maximum-length texts, so the 24 KB budget is checked on realistic worst cases.
@@ -228,15 +247,13 @@ function sampleSummary(index: number): AssistantOrderSummary {
     despacho_programado: "30/10/2026", enlace: `https://app.yoyos.lat/orders/${"0123456789abcdef".repeat(2).slice(0, 8)}-0000-4000-8000-000000000000`,
   };
 }
+const owedSample = "12 pedidos, S/ 99,999,999.00 por cobrar. 12 tienen un pago por revisar";
 function sampleSearchOutput(count: number, pageNumber: number): z.output<typeof searchOutput> {
-  return { hoy: "Hoy es 30/10/2026", pagina: pageNumber, total: count + 1, hay_mas: "hay más: pide la página 2", pedidos: Array.from({ length: count }, (_, index) => sampleSummary(index)) };
+  return { hoy: "Hoy es 30/10/2026", pagina: pageNumber, total: count + 1, hay_mas: "hay más: pide la página 2", resumen: owedSample, pedidos: Array.from({ length: count }, (_, index) => sampleSummary(index)) };
 }
-function sampleUnpaidOutput(count: number): z.output<typeof unpaidOutput> {
-  return { ...sampleSearchOutput(count, 1), resumen: "12 pedidos, S/ 99,999,999.00 por cobrar. 12 tienen un pago por revisar" };
-}
-function sampleDispatchOutput(count: number): z.output<typeof dispatchOutput> {
+function sampleDispatchOutput(count: number): z.output<typeof searchOutput> {
   return {
-    hoy: "Hoy es 30/10/2026", pagina: 1, total: count + 1, hay_mas: "hay más: pide la página 2", resumen: dispatchSummaryLine({ overdue: 99, overdueReady: 99, today: 99, todayReady: 99 }),
+    hoy: "Hoy es 30/10/2026", pagina: 1, total: count + 1, hay_mas: "hay más: pide la página 2", resumen: `${dispatchSummaryLine({ overdue: 99, overdueReady: 99, today: 99, todayReady: 99 })} ${owedSample}`,
     sin_fecha_de_despacho: undatedLine(9999),
     pedidos: Array.from({ length: count }, (_, index) => ({
       grupo: "Atrasados" as const, numero: `#${1000 + index}`, cliente: long(200, "Ana "), modalidad: "Agencia" as const, courier: long(80, "Olva "), destino: long(300, "Calle "),

@@ -30,7 +30,7 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
-import { countUndatedPendingOrders, existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
+import { existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
@@ -309,7 +309,7 @@ async function readValidStock(variantIds: readonly VariantId[]): Promise<Result<
 }
 
 const dispatchQueueDependencies: ListDispatchQueueDependencies = { inSnapshot: withinReadSnapshot, findDispatchCandidates, readStock: readValidStock,
-  findAggregatesByIds: (ids, companyId) => findOrderAggregatesByIds(ids, companyId), countUndatedPending: countUndatedPendingOrders, maxCandidates: readDispatchQueueMax(process.env) };
+  findAggregatesByIds: (ids, companyId) => findOrderAggregatesByIds(ids, companyId), countOrders: countOrderAggregateRows, maxCandidates: readDispatchQueueMax(process.env) };
 
 /** The dispatch queue of the caller's company in one read snapshot: candidates, stock and the page's orders agree with each other. */
 async function readDispatchQueue(input: ListDispatchQueueInput, context: OrderAccess) {
@@ -1067,10 +1067,10 @@ export const orders = {
     getOrderAggregateByNumber(input, context, findOrderAggregateByNumber),
   /** Read-only: whether the company has an order the seller can see. */
   hasAny: (input: Parameters<typeof hasAnyOrder>[0], context: Parameters<typeof hasAnyOrder>[1]) => hasAnyOrder(input, context, existsOrder),
-  /** Read-only: count, balance and pending reports over every unpaid order. */
+  /** Read-only: count, balance and pending reports over every unpaid order matching the listing filters. */
   summarizeUnpaid: (input: Parameters<typeof summarizeUnpaidOrders>[0], context: Parameters<typeof summarizeUnpaidOrders>[1]) =>
     summarizeUnpaidOrders(input, context, summarizeUnpaidInDatabase),
-  /** Read-only: pending orders scheduled today or earlier with their readiness, 20 per page. */
+  /** Read-only: the filtered pending orders scheduled today or earlier with their readiness, 20 per page. */
   listDispatchQueue: readDispatchQueue,
   /** Read-only: `stockDue` and the current-stock shortfall of full orders. */
   describeDispatchStock: describeOrdersDispatchStock,

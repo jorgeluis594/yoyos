@@ -132,7 +132,7 @@ describe("the sales summary read", () => {
     await store.sell({ number: 2001, createdAt: lima("2026-09-10T10:00"), items: 80, payments: [{ status: "confirmed", amount: 30, method: "bank_transfer" }] });
     const all = { current: window("2026-09-01", "2026-11-01"), previous: window("2026-07-01", "2026-09-01") };
     const owed = pen((await summarize(store, all)).current)!.owed.amount;
-    const unpaid = await withTenantIsolation(store.companyId, () => orders.summarizeUnpaid({}, { companyId: store.companyId as CompanyId, userId: store.sellerId as UserId }));
+    const unpaid = await withTenantIsolation(store.companyId, () => orders.summarizeUnpaid({ page: 1, customer: { kind: "all" } }, { companyId: store.companyId as CompanyId, userId: store.sellerId as UserId }));
     if (!unpaid.success) throw new Error(unpaid.error.message);
     expect(unpaid.data.owed).toEqual([{ amount: owed, currency: "PEN" }]);
   });

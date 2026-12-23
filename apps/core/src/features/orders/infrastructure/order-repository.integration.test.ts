@@ -2630,7 +2630,7 @@ test("summarizeUnpaidOrders gives the same figures after taking its balance and 
       await sell(20, {}, 25);                                                  // overpaid: owes nothing
       await sell(80, { cancelled: true, cancelledAt: createdAt });             // cancelled: not counted
       await sell(70, { fromCatalog: true, sellerId: null, checkoutEnabledAt: createdAt });  // unconfirmed catalog order: does not exist
-      expect(await orders.summarizeUnpaid({}, { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId }))
+      expect(await orders.summarizeUnpaid({ page: 1, customer: { kind: "all" } }, { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId }))
         .toEqual({ success: true, data: { count: 2, withPendingReport: 0, owed: [{ amount: 110, currency: "PEN" }] } });
     });
   } finally { await f.cleanup(); }
