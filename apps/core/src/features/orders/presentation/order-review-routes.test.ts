@@ -15,7 +15,7 @@ const projection = { status: { openForMessages: true, toReview: false, doubtfulC
 const dependencies = (over: Partial<OrderReviewRoutesDependencies> = {}): OrderReviewRoutesDependencies => ({ load: async () => ok(projection), confirm: async () => { throw new Error("not called"); },
   recordLinkAction: async () => ok(null), ...over });
 
-async function call(method: "GET" | "POST", path: string, deps: OrderReviewRoutesDependencies, body?: unknown) {
+async function call(method: "GET" | "POST", path: string, deps: OrderReviewRoutesDependencies, body?: unknown, headers: Record<string, string> = {}) {
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: "00000000-0000-4000-8000-000000000002", country: "PE" }, user: { id: "seller" } }; next(); });
@@ -25,7 +25,7 @@ async function call(method: "GET" | "POST", path: string, deps: OrderReviewRoute
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test port");
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/orders${path}`, { method, ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) });
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/orders${path}`, { method, headers: { ...headers, ...body ? { "content-type": "application/json" } : {} }, ...body ? { body: JSON.stringify(body) } : {} });
   return { status: response.status, body: response.status === 204 ? null : await response.json() };
 }
 afterEach(() => { for (const server of servers.splice(0)) server.close(); });
@@ -72,4 +72,22 @@ test("records a link action and answers 204, or 404 for an unknown order", async
   expect(recordLinkAction).toHaveBeenCalledWith({ id: body.id, orderId, action: "share" }, expect.objectContaining({ userId: "seller" }));
   expect((await call("POST", `/${orderId}/link-actions`, dependencies({ recordLinkAction: async () => err({ code: "ORDER_NOT_FOUND" as const, message: "x" }) }), body)).status).toBe(404);
   expect((await call("POST", `/${orderId}/link-actions`, dependencies(), { ...body, action: "print" })).status).toBe(400);
+});
+
+test("without the header the removed discounts are told as what happened to the line, in today's shape", async () => {
+  const line = (variant: number, quantity: number, talla: string) => ({ itemId, variantId: `00000000-0000-4000-8000-${String(variant).padStart(12, "0")}`, productName: "Polo", variantAttributes: { Talla: talla }, sku: null,
+    quantity, unitPrice: { amount: 20, currency: "PEN" }, mentionedPrice: null, position: 0, regularUnitPrice: { amount: 50, currency: "PEN" }, discounts: { promotion: null, manual: null } });
+  const change = (seq: number, before: unknown, after: unknown) => ({ id: `00000000-0000-4000-8000-00000000090${seq}`, messageId: "00000000-0000-4000-8000-000000000201", position: 0, seq,
+    kind: before && after ? "quantity_changed" : "removed", before, after, decision: { kind: "doubtful", reason: { kind: "discounts_removed" } }, verdict: null, createdAt: new Date("2026-12-23T12:00:00Z") });
+  const changes = [change(1, line(101, 1, "M"), null), change(2, line(101, 3, "M"), line(101, 2, "M")), change(3, line(101, 1, "M"), line(102, 1, "L"))];
+  const load = async () => ok({ ...projection, doubtful: changes.map((entry) => ({ change: entry, quote: null })) } as unknown as OrderReviewProjection);
+  const reasons = (body: { doubtful: { change: { decision: { reason: unknown } } }[] }) => body.doubtful.map(({ change: entry }) => entry.decision.reason);
+
+  const installed = await call("GET", `/${orderId}/review`, dependencies({ load }));
+  expect(installed.status).toBe(200);
+  expect(reasons(installed.body)).toEqual([{ kind: "removed", product: "Polo" }, { kind: "quantity_set", quantity: 2 }, { kind: "variant_changed", attribute: "Talla", from: "M", to: "L" }]);
+  expect(installed.body.doubtful[0].change.before).not.toHaveProperty("discounts");
+  expect(installed.body.doubtful[0].change.before).not.toHaveProperty("regularUnitPrice");
+  const current = await call("GET", `/${orderId}/review`, dependencies({ load }), undefined, { "x-order-discounts": "1" });
+  expect(reasons(current.body)).toEqual(Array(3).fill({ kind: "discounts_removed" }));
 });

@@ -990,3 +990,49 @@ describe("applyChatMessage: volume prices", () => {
     expect(h.calls).not.toContain("saveNewOrder");
   });
 });
+
+describe("applyChatMessage: discounts", () => {
+  const polos20 = { id: id(71), name: "Polos 20", value: { kind: "percent" as const, percent: 20 } };
+  const withPromotion: Options["overrides"] = { activePromotions: async () => ok(new Map([[productPolo, [polos20]]])) };
+  const order30 = { value: { kind: "amount" as const, amount: money(30) }, reason: null, givenBy: { userId: "seller", name: "Seller" }, amount: money(30) };
+  /** Polo L 35.00 and «Gorra» 25.00 with 30.00 off the order. */
+  const discountedTarget = (): ChatOrderTarget => {
+    const share = (amount: number, price: number) => ({ regularUnitPrice: money(price), promotion: null, manual: null, orderShare: money(amount) });
+    const [polo] = poloOrder().items;
+    const [capLine] = existingOrder().items;
+    const order = { ...existingOrder([{ ...polo!, discounts: share(17.5, 35) }, { ...capLine!, discounts: share(12.5, 25) }]), itemsTotal: money(60), total: money(30), discounts: { order: order30, freeDelivery: null } };
+    return { kind: "open", order, productIds: new Map([[poloL.variantId, productPolo], [cap.variantId, productCap]]) };
+  };
+
+  test("a message that orders a polo in promotion creates the order at the reduced price", async () => {
+    const h = harness({ message: textMessage("quiero un polo M"), overrides: withPromotion,
+      script: { intent: requestsOf(intent("R1", "add", "un polo M")), extraction: [addPolo("un polo")], resolutions: [poloInM()] } });
+    await succeeded(h.run());
+
+    expect([...h.store.orders.values()][0]).toMatchObject({ total: money(28), items: [{ unitPrice: money(28), discounts: { regularUnitPrice: money(35), promotion: polos20 } }] });
+    expect(h.changeSaves[0]!.changes[0]!.after).toMatchObject({ unitPrice: money(28), regularUnitPrice: money(35), discounts: { promotion: polos20, manual: null } });
+  });
+
+  test("a message that only asks for a discount changes no price", async () => {
+    const h = harness({ message: textMessage("¿me haces un descuento?"), target: poloTarget(), overrides: withPromotion });
+    await succeeded(h.run());
+
+    expect(h.calls).not.toContain("saveItemChanges");
+    expect([...h.store.orders.values()][0]!.items[0]).toMatchObject({ unitPrice: money(35) });
+  });
+
+  test("a message that leaves nothing to charge is applied, marked «Con duda» and keeps the removed discounts", async () => {
+    const reported: unknown[] = [];
+    const h = harness({ message: textMessage("ya no quiero el polo"), target: discountedTarget(), overrides: { reportChatDiscountsRemoved: (event) => reported.push(event) },
+      script: { intent: requestsOf(intent("R1", "remove", "ya no quiero el polo")), extraction: [extracted("R1", "remove", { target: { kind: "named", words: current("el polo") } })],
+        resolutions: [{ request: "R1" as RequestRef, kind: "chosen", productId: productPolo, values: [] }] } });
+    await succeeded(h.run());
+
+    const order = h.store.orders.get(id(9))!;
+    expect(order).toMatchObject({ total: money(25), items: [{ variantId: cap.variantId, unitPrice: money(25) }] });
+    expect(order.discounts).toBeUndefined();
+    expect(h.changeSaves[0]!.changes).toMatchObject([{ kind: "removed", decision: { kind: "doubtful", reason: { kind: "discounts_removed" } } }]);
+    expect(h.changeSaves[0]!.discountsBefore).toEqual({ order: { value: order30.value, reason: null, givenBy: order30.givenBy }, lines: [], freeDelivery: null });
+    expect(reported).toEqual([{ companyId, orderId: id(9), messageId, orderDiscount: true, lineCount: 0 }]);
+  });
+});

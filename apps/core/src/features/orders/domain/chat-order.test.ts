@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { createChat, doubtfulPendingOf, pendingOf, reader, productId as scenarioProductId } from "@core/src/features/orders/domain/chat-reading-fixtures";
-import { applyChatActions, chatOrderBuyerCopy, linesToPrice, needsNewChatOrder, priceAppliedLines, type ChatOrderCatalogItem, type ChatOrderTarget, type ItemTarget, type NewChatOrderSeed, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
-import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import { applyChatActions, changeTargetsOf, chatOrderBuyerCopy, linesToPrice, needsNewChatOrder, priceAppliedLines, productsToPromote, type ChatOrderCatalogItem, type ChatOrderTarget, type ItemTarget, type NewChatOrderSeed, type ReportOutcome, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
+import { buildPendingOrder, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
@@ -9,6 +9,9 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, ContactId, MentionedPrice, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantPricing } from "@shared/volume-prices";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { discountLine } from "@core/src/features/orders/domain/order-discounts";
+import type { DiscountValue, Promotion } from "@shared/discounts";
+import { mentionedPriceNote } from "@shared/mentioned-price";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -605,5 +608,104 @@ describe("pricing the lines a message touched", () => {
     const result = priced({ kind: "none" }, [add(poloM, 12, mentioned)], pricing([poloM, tiered]));
     expect(unitPrices(result.order)).toEqual([[12, 8, 96]]);
     expect(result.order?.items[0]?.mentionedPrice).toEqual(mentioned);
+  });
+});
+
+describe("promotions and kept discounts in chat orders", () => {
+  const promotion = (percent: number, n = 71): Promotion => ({ id: id(n), name: `Menos ${percent}`, value: { kind: "percent", percent } });
+  const percentOff = (percent: number): DiscountValue => ({ kind: "percent", percent });
+  const amountOff = (amount: number): DiscountValue => ({ kind: "amount", amount: money(amount) });
+  const tiered: VariantPricing = { salePrice: money(10), volumePrices: [{ minQuantity: 10, unitPrice: money(8) }] };
+  const flat = (amount: number): VariantPricing => ({ salePrice: money(amount), volumePrices: [] });
+  const newItemId = () => id(counter++) as OrderItemId;
+
+  type Stored = Readonly<{ item: Item; quantity: number; regular: number; promotion?: Promotion; manual?: DiscountValue }>;
+  /** An open order whose lines already hold these discounts, charged as the engine prices them. */
+  const discounted = (...stored: Stored[]): ChatOrderTarget => {
+    const base = open(...stored.map(({ item, quantity, regular }): [Item, number] => [{ ...item, unitPrice: money(regular) }, quantity]));
+    if (base.kind !== "open") throw new Error("Expected an open order");
+    const lines = base.order.items.map((line, index) => {
+      const { promotion: applied, manual, regular } = stored[index]!;
+      if (!applied && !manual) return line;
+      const priced = discountLine(line, { regular: money(regular), promotions: applied ? [applied] : [], author: { userId: "seller", name: "Seller" },
+        request: manual ? { value: manual, reason: null } : undefined });
+      if (!priced.success) throw new Error(priced.error.message);
+      // A promotion that does not apply at this price is stored all the same.
+      return applied && !priced.data.discounts ? { ...line, discounts: { regularUnitPrice: money(regular), promotion: applied, manual: null, orderShare: money(0) } } : priced.data;
+    });
+    const rebuilt = orderStateMachine.appendItems({ ...base.order, items: lines as unknown as OrderAggregate["items"] }, [], newItemId);
+    if (!rebuilt.success) throw new Error(rebuilt.error.message);
+    return { ...base, order: rebuilt.data };
+  };
+
+  const priced = (target: ChatOrderTarget, actions: ResolvedChatAction[], read: ReadonlyMap<VariantId, VariantPricing>, active = new Map<ProductId, readonly Promotion[]>()) => {
+    const applied = applyChatActions(target, noPendings, actions, ids, at, limits, seed, read);
+    if (!applied.success) throw new Error(applied.error.message);
+    const result = priceAppliedLines(target, applied.data, read, newItemId, active);
+    if (!result.success) throw new Error(result.error.message);
+    return finalOrder(result.data.applied)!;
+  };
+  const read = (...entries: [Item, VariantPricing][]) => new Map(entries.map(([item, value]) => [item.variantId, value]));
+  const lower: ResolvedChatAction = { kind: "set_quantity", target: named(poloM), quantity: 1 };
+
+  test.each([
+    { name: "a promotion", stored: { promotion: promotion(10) }, unitPrice: 9, promotionId: id(71) },
+    { name: "a manual discount", stored: { manual: percentOff(20) }, unitPrice: 8, promotionId: undefined },
+    { name: "a stored promotion that does not apply", stored: { promotion: { id: id(72), name: "Menos 9", value: amountOff(9) } }, unitPrice: 1, promotionId: id(72) },
+  ])("a message that lowers a discounted line out of its price by quantity is applied, with $name", ({ stored, unitPrice, promotionId }) => {
+    const order = priced(discounted({ item: poloM, quantity: 10, regular: 8, ...stored }), [lower], read([poloM, tiered]));
+    expect(order.items[0]).toMatchObject({ quantity: 1, unitPrice: money(unitPrice), discounts: { regularUnitPrice: money(10) } });
+    expect(order.items[0]?.discounts?.promotion?.id).toBe(promotionId);
+  });
+
+  test("a variant change takes the price of the resulting quantity before choosing the manual discount, and keeps the discounts", () => {
+    // At the sale price of 10.00, 1.00 off and 15 % take off 1.00 and 1.50; at the tier of 8.00 they take 1.00 and 1.20.
+    const target = discounted({ item: poloL, quantity: 1, regular: 10, manual: amountOff(1) }, { item: poloM, quantity: 9, regular: 10, manual: percentOff(15) });
+    const order = priced(target, [{ kind: "change_variant", target: named(poloL), to: { kind: "resolved", item: { ...poloM, unitPrice: money(10) } }, mentionedPrice: null }], read([poloM, tiered]));
+    expect(order.items).toHaveLength(1);
+    expect(order.items[0]).toMatchObject({ quantity: 10, unitPrice: money(6.8), discounts: { regularUnitPrice: money(8), manual: { value: percentOff(15) } } });
+  });
+
+  test("two lines that a message turns into one keep the largest manual discount for all the units, also when only one had it", () => {
+    const target = discounted({ item: poloM, quantity: 1, regular: 50, manual: percentOff(30) }, { item: poloL, quantity: 10, regular: 50 });
+    const order = priced(target, [{ kind: "change_variant", target: named(poloM), to: { kind: "resolved", item: poloL }, mentionedPrice: null }], read([poloL, flat(50)]));
+    expect(order.items).toHaveLength(1);
+    expect(order.items[0]).toMatchObject({ variantId: poloL.variantId, quantity: 11, unitPrice: money(35), discounts: { manual: { value: percentOff(30) } } });
+  });
+
+  test("another size of a product already in the order keeps its promotion and never takes the active one", () => {
+    const target = discounted({ item: poloM, quantity: 1, regular: 50, promotion: promotion(10) });
+    const to = { kind: "change_variant", target: named(poloM), to: { kind: "resolved", item: poloL }, mentionedPrice: null } as const;
+    const active = new Map([[productOf(poloL.variantId), [promotion(50, 73)]]]);
+    expect(priced(target, [to], read([poloL, flat(60)]), active).items[0]).toMatchObject({ unitPrice: money(54), discounts: { promotion: { id: id(71) } } });
+    expect(priced(target, [add(poloL)], read([poloL, flat(60)]), active).items[1]).toMatchObject({ unitPrice: money(54), discounts: { promotion: { id: id(71) } } });
+    const plain = discounted({ item: poloM, quantity: 1, regular: 50 });
+    expect(priced(plain, [add(poloL)], read([poloL, flat(60)]), active).items[1]).not.toHaveProperty("discounts");
+  });
+
+  test("a new chat order and a new product in an open one take the active promotion", () => {
+    const active = new Map([[productOf(gorra.variantId), [promotion(20)]]]);
+    expect(priced({ kind: "none" }, [add(gorra)], read([gorra, flat(50)]), active).items[0]).toMatchObject({ unitPrice: money(40), discounts: { regularUnitPrice: money(50) } });
+    expect(priced(open([poloM, 1]), [add(gorra)], read([gorra, flat(50)]), active).items[1]).toMatchObject({ unitPrice: money(40) });
+  });
+
+  test("the mentioned price note disappears when the promotion already gives that price", () => {
+    const mentioned = { amount: money(40), units: 1 } as unknown as MentionedPrice;
+    const active = new Map([[productOf(gorra.variantId), [promotion(20)]]]);
+    const withPromotion = priced({ kind: "none" }, [add(gorra, 1, mentioned)], read([gorra, flat(50)]), active);
+    expect(mentionedPriceNote({ unitPrice: withPromotion.items[0]!.unitPrice, mentionedPrice: withPromotion.items[0]!.mentionedPrice ?? null })).toBeNull();
+    expect(mentionedPriceNote({ unitPrice: money(50), mentionedPrice: priced({ kind: "none" }, [add(gorra, 1, mentioned)], read([gorra, flat(50)])).items[0]!.mentionedPrice ?? null })).toEqual({ amount: 40, units: 1 });
+  });
+
+  test("only the products new to the order need their active promotions", () => {
+    const target = open([poloM, 1]);
+    const applied = run(target, add(poloL), add(gorra));
+    expect(productsToPromote(target, applied)).toEqual([productOf(gorra.variantId)]);
+  });
+
+  test("the pricing of the variants a message changes to is read before applying, also behind a fallback", () => {
+    const change: ResolvedChatAction = { kind: "change_variant", target: named(poloM), to: { kind: "resolved", item: poloL }, mentionedPrice: null };
+    const fallback: ResolvedChatAction = { kind: "set_photo_item_quantity", orderId: id(1) as OrderId, variantId: poloM.variantId, expectedQuantity: 1 as PositiveInteger, quantity: 2, otherwise: change };
+    expect(changeTargetsOf([add(gorra), fallback, change])).toEqual([poloL.variantId]);
   });
 });
