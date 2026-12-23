@@ -145,3 +145,28 @@ describe("payment reader account hook", () => {
     expect(signedIn).toEqual([]);
   });
 });
+
+test("tells the reader when the permission is lost and when the access is switched off", async () => {
+  const companyId = "00000000-0000-4000-8000-000000000001";
+  const base = { user: { id: "user-1", name: "A", companyId }, company: { id: companyId, name: "Company", country: "PE" } };
+  let answer: object = { status: "ready", ...base, permissions: ["payment_reader.use"], features: [] };
+  const jwt = `e30.${btoa(JSON.stringify({ exp: 4_102_444_800 })).replace(/=/g, "")}.sig`;
+  const client = {
+    getSession: async () => ({ data: { session: { id: "s", expiresAt: "2100-01-01T00:00:00.000Z" }, user: { id: "user-1", email: "a@example.com" } }, error: null }),
+    token: async () => ({ data: { token: jwt }, error: null }),
+  } as unknown as AuthClientBoundary;
+  const storage: SecureSessionStorage = { getItemAsync: async () => null, setItemAsync: async () => undefined, deleteItemAsync: async () => undefined };
+  const onSignedIn = jest.fn();
+  const onDeactivated = jest.fn();
+  const operations = createAuthOperations(client, storage, async () => Response.json(answer), undefined, undefined, onSignedIn, onDeactivated);
+  await operations.restoreSession();
+  await operations.refreshAccess();
+  expect(onSignedIn).toHaveBeenCalledTimes(1);
+  answer = { status: "ready", ...base, permissions: [], features: [] };
+  await operations.refreshAccess();
+  expect(onSignedIn).toHaveBeenLastCalledWith(expect.objectContaining({ permissions: [] }));
+  answer = { status: "deactivated", ...base };
+  await operations.refreshAccess();
+  await operations.refreshAccess();
+  expect(onDeactivated).toHaveBeenCalledTimes(1);
+});
