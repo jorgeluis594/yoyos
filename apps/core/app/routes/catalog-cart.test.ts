@@ -67,7 +67,7 @@ test("a 21st Continuar from one IP within 10 minutes returns 429", async () => {
 });
 
 test("the cart refresh returns current variants and the same unavailable answer for a hidden catalog or a malformed link", async () => {
-  const refresh = vi.spyOn(catalogCart, "refresh").mockResolvedValue(ok([]));
+  const refresh = vi.spyOn(catalogCart, "refresh").mockResolvedValue(ok({ variants: [], freeDelivery: null }));
   expect(await loader(get(`v=${id(3)},${id(4)}`))).toMatchObject({ data: { variants: [] }, init: { status: 200 } });
   expect(refresh).toHaveBeenCalledWith(published, [id(3), id(4)]);
   refresh.mockClear();
