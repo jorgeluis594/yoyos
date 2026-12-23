@@ -113,11 +113,11 @@ beforeAll(async () => { storage = await startFakeS3(Number(process.env.CORE_E2E_
 afterAll(async () => { await new Promise<void>((resolve) => storage?.close(() => resolve())); });
 
 /** A company with a store address and one product, so the buyer can open the link of a sale. */
-async function sellingCompany(page: Parameters<typeof prepareVerifiedCompany>[0], email: string, salePrice: number) {
+async function sellingCompany(page: Parameters<typeof prepareVerifiedCompany>[0], email: string, salePrice: number, productName = "Polo básico") {
   const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Descuentos", companyName: "Empresa Descuentos", country: "PE" });
   await withTenantIsolation(companyId, async () => {
     await prisma.company.update({ where: { id: companyId }, data: { catalogSubdomain: subdomainOf(companyId) } });
-    await seedProduct({ name: "Polo básico", variants: [{ salePrice, stock: 5 }] });
+    await seedProduct({ name: productName, variants: [{ salePrice, stock: 5 }] });
   });
   return companyId;
 }
@@ -125,6 +125,32 @@ async function sellingCompany(page: Parameters<typeof prepareVerifiedCompany>[0]
 async function offerStorePickup(page: Parameters<typeof prepareVerifiedCompany>[0]) {
   expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, home: { enabled: false }, agency: { enabled: false },
     store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Arequipa 123, Lima", instructions: null } } } })).ok()).toBe(true);
+}
+
+/**
+ * On a phone and on a desktop: the discount amount keeps the right column, level with its label, and a long product name pushes
+ * neither the line subtotal nor «Descuento» out of the products card.
+ */
+async function expectDiscountLayout(page: Parameters<typeof prepareVerifiedCompany>[0], productName: string) {
+  const original = page.viewportSize();
+  const box = async (locator: ReturnType<typeof page.locator>) => (await locator.boundingBox())!;
+  const action = page.getByRole("button", { name: `Descuento en ${productName}` });
+  const card = page.locator('[data-slot="card"]').filter({ has: action });
+  const lineSubtotal = page.locator('li[id^="order-line-"]').getByText("S/ 80.00", { exact: true });
+  const term = page.locator("dl dt", { hasText: /^Descuento/ });
+  const amount = term.locator("xpath=following-sibling::dd");
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const [amountBox, totalBox, termBox, cardBox] = [await box(amount), await box(orderTotal(page)), await box(term), await box(card)];
+    browserExpect(Math.abs(amountBox.x + amountBox.width - totalBox.x - totalBox.width), `right column at ${width}`).toBeLessThanOrEqual(1);
+    browserExpect(Math.abs(amountBox.y - termBox.y), `level with its label at ${width}`).toBeLessThanOrEqual(4);
+    for (const inside of [lineSubtotal, action]) {
+      const found = await box(inside);
+      browserExpect(found.x + found.width, `inside the card at ${width}`).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+    }
+    await action.click({ trial: true });
+  }
+  if (original) await page.setViewportSize(original);
 }
 
 async function removeSellingCompany(companyId: string, email: string) {
@@ -191,19 +217,22 @@ test("a promotion is created and the buyer pays the reduced total", async ({ pag
 
 test("a seller gives a discount and the order, the link and the document show it", async ({ page }) => {
   const email = `discounts-seller-${randomUUID()}@example.test`;
-  const companyId = await sellingCompany(page, email, 40);
+  const productName = "Polo básico de algodón peinado con cuello redondo para uniforme de verano de la promoción escolar";
+  const companyId = await sellingCompany(page, email, 40, productName);
   try {
     await offerStorePickup(page);
     await page.goto("/es-PE/orders/new");
-    await addToOrder(page, "Polo básico");
+    await addToOrder(page, productName);
     await page.getByLabel(/^Cantidad: Polo básico/).fill("2");
     await page.getByRole("button", { name: "Agregar descuento" }).click();
     const dialog = page.getByRole("dialog", { name: "Descuento" });
     await dialog.getByRole("textbox", { name: "Porcentaje" }).fill("10");
     await browserExpect(dialog.getByRole("status")).toHaveText("Rebaja S/ 8.00. Quedan S/ 72.00.");
+    await dialog.getByLabel("Motivo (opcional)").fill("Cliente frecuente de la tienda");
     await dialog.getByRole("button", { name: "Aplicar descuento" }).click();
     await browserExpect(page.locator("dl dt", { hasText: /^Descuento/ }).locator("xpath=following-sibling::dd")).toHaveText("−S/ 8.00");
     await browserExpect(orderTotal(page)).toHaveText("S/ 72.00");
+    await expectDiscountLayout(page, productName);
     await page.getByRole("button", { name: "Guardar venta" }).click();
     await browserExpect(page.getByText("Venta guardada.")).toBeVisible();
     const orderId = page.url().split("/").at(-1)!;
@@ -211,6 +240,7 @@ test("a seller gives a discount and the order, the link and the document show it
     await page.reload();
     await browserExpect(orderTotal(page)).toHaveText("S/ 72.00");
     await browserExpect(page.getByRole("button", { name: "Editar descuento", exact: true })).toBeVisible();
+    await expectDiscountLayout(page, productName);
     expect(await copyOrderLink(page)).toMatch(new RegExp(`/checkout/${orderId}$`));
     // The buyer's link shows the discounted total. The sale document belongs to its own journey.
     await page.goto(storeUrl(subdomainOf(companyId), `/checkout/${orderId}`));
