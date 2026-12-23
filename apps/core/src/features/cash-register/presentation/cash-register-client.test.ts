@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from "vitest";
+import { privateFetch } from "@core/app/lib/private-fetch";
 import { cashRegisterClient, openRegisterRequest } from "@core/src/features/cash-register/presentation/cash-register-client";
+
+vi.mock("@core/app/lib/private-fetch", async (original) => {
+  const actual = await original<typeof import("@core/app/lib/private-fetch")>();
+  return { ...actual, privateFetch: vi.fn(actual.privateFetch) };
+});
 
 const recording = () => vi.fn<typeof fetch>(async () => Response.json({}, { status: 500 }));
 const visit = (path: string) => window.history.pushState({}, "", path);
@@ -28,4 +34,24 @@ test("opening from another page keeps its locale prefix", async () => {
   const fetcher = recording();
   await openRegisterRequest({ shiftId: id, openingAmount: 1 }, fetcher);
   expect(fetcher.mock.calls[0]![0]).toBe("/pt-BR/cash-register/data");
+});
+
+// `privateFetch` is what leaves the page when the person's access changed under an open screen.
+test("the register's own requests go through privateFetch", async () => {
+  visit("/es-PE/cash-register");
+  vi.stubGlobal("fetch", recording());
+  vi.mocked(privateFetch).mockClear();
+  await cashRegisterClient().read();
+  await openRegisterRequest({ shiftId: id, openingAmount: 1 });
+  expect(privateFetch).toHaveBeenCalledTimes(2);
+  vi.unstubAllGlobals();
+});
+
+test("an expired session or a refusal is not left in doubt", async () => {
+  visit("/es-PE/cash-register");
+  const signedOut = Object.defineProperties(new Response("<html>"), { redirected: { value: true }, url: { value: "http://localhost/es-PE/login" } });
+  const expense = { expenseId: id, shiftId: id, amount: 1, motive: "Taxi" };
+  expect(await cashRegisterClient(async () => signedOut).recordExpense(expense)).toEqual({ kind: "refused_access", reason: "signed_out" });
+  const off = async () => Response.json({ code: "FEATURE_OFF", error: "Feature is off" }, { status: 403 });
+  expect(await cashRegisterClient(off).recordExpense(expense)).toEqual({ kind: "refused_access", reason: "feature_off" });
 });

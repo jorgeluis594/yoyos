@@ -155,3 +155,39 @@ test("an expense after a shift closed meanwhile gets a new id", async () => {
   await record();
   expect(recordExpense.mock.calls[1]![0].expenseId).not.toBe(recordExpense.mock.calls[0]![0].expenseId);
 });
+
+test("a refused expense says why instead of staying unanswered", async () => {
+  await mount(fakeClient({ recordExpense: vi.fn(async () => ({ kind: "refused_access" as const, reason: "signed_out" as const })) }));
+  await click("Registrar gasto");
+  const [amount, motive] = dialogInputs();
+  await type(amount!, "15");
+  await type(motive!, "Taxi");
+  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  expect(text()).toContain("Tu sesión venció.");
+  expect(text()).not.toContain("Verificando");
+});
+
+test("an unanswered expense found stored is said before another one is typed, which gets a new id", async () => {
+  const read = vi.fn<CashRegisterClient["read"]>(async () => openState());
+  const recordExpense = vi.fn<CashRegisterClient["recordExpense"]>(async () => ({ kind: "in_doubt" }));
+  await mount(fakeClient({ read, recordExpense }));
+  await click("Registrar gasto");
+  const [amount, motive] = dialogInputs();
+  await type(amount!, "15");
+  await type(motive!, "Taxi");
+  read.mockResolvedValueOnce(null);
+  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  const [{ expenseId }] = recordExpense.mock.calls[0]!;
+  // Cancelled while unverified: the register read on closing has it.
+  read.mockResolvedValue(openState(109, [{ ...expense, id: expenseId }]));
+  await click("Cancelar");
+  if (document.querySelector('[role="dialog"]')) await click("Descartar");
+  await click("Registrar gasto");
+  expect(text()).toContain("El gasto anterior sí se registró.");
+  await click("Registrar gasto");
+  const [nextAmount, nextMotive] = dialogInputs();
+  await type(nextAmount!, "8");
+  await type(nextMotive!, "Bolsas");
+  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  expect(recordExpense.mock.calls[1]![0].expenseId).not.toBe(expenseId);
+});

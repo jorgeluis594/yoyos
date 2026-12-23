@@ -377,3 +377,38 @@ describe("saved order route", () => {
     expect(router.state.location.pathname).toBe("/es-PE/orders");
   });
 });
+
+describe("an in-store order", () => {
+  const inStore = { sellerName: "Luis", cashierName: "Ana" };
+  const soldInStore = (patch: Partial<Order> = {}) => loaderData({ order: order1042({ source: "manual", delivery: null, deliveryStatus: "delivered", ...patch }) });
+
+  test("an in-store order shows who sold, who charged and that it was delivered in store", async () => {
+    current = { ...soldInStore(), inStore } as typeof current;
+    await mount();
+    const page = document.body.textContent!;
+    for (const said of ["Venta en tienda", "Vendido por Luis", "Cobrado por Ana", "Entregado en tienda"]) expect(page).toContain(said);
+    await openMenu(button("Más acciones"));
+    expect([...document.body.querySelectorAll("[role=menuitem]")].map((item) => item.textContent)).toContain("Imprimir ticket");
+  });
+
+  test("issuing from an in-store order does not ask about the delivery", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({}, { status: 500 })));
+    const card: SaleDocumentCardJson = { kind: "open", profileComplete: true, salesNote: null, blocking: null };
+    const issueBoleta = async () => {
+      await mount();
+      await openMenu(button("Emitir comprobante"));
+      await click([...document.body.querySelectorAll<HTMLElement>("[role=menuitem]")].find((item) => item.textContent?.trim() === "Boleta"));
+      return document.body.textContent!;
+    };
+    const paid = () => ({ ...soldInStore({ balanceDue: pen(0), paidAmount: pen(298), paymentStatus: "paid" }), saleDocumentCard: card });
+    // The same order sold elsewhere, with no delivery, is asked about it.
+    current = paid() as typeof current;
+    expect(await issueBoleta()).toContain("El pedido no tiene entrega definida");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    current = { ...paid(), inStore } as typeof current;
+    const said = await issueBoleta();
+    expect(said).not.toContain("El pedido no tiene entrega definida");
+    expect(said).toContain("Emitir boleta");
+  });
+});

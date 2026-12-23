@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
-import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { createMemoryRouter, Outlet, RouterProvider, UNSAFE_ErrorResponseImpl } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import InStoreSale, { clientLoader } from "@core/app/routes/in-store-sale";
@@ -187,4 +187,16 @@ test("only a lost re-read is answered as unavailable", async () => {
   await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 502 }))).resolves.toMatchObject({ register: { kind: "unavailable" } });
   await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 404 }))).rejects.toMatchObject({ status: 404 });
   await expect(run("/es-PE/in-store-sale", new TypeError("Failed to fetch"))).rejects.toThrow("Failed to fetch");
+});
+
+test.each([
+  ["an expired session", () => { throw new Response(null, { status: 302, headers: { Location: "/es-PE/login" } }); }, "Tu sesión venció."],
+  ["a feature switched off", () => { throw new UNSAFE_ErrorResponseImpl(403, "Forbidden", { reason: "feature_off" }); }, "Esta función no está activada en tu negocio."],
+] as const)("a re-read refused by %s keeps the sale and says why", async (_name, refused, said) => {
+  await mount([() => closed, refused]);
+  await chargeOnClosedRegister();
+  await loseTheOpening();
+  await vi.waitFor(() => expect(text()).toContain(said));
+  expect(text()).not.toContain("ROOT_BOUNDARY");
+  expect(lines()).toHaveLength(1);
 });
