@@ -1,6 +1,6 @@
 # Features per business and user roles: product definition
 
-**Status:** draft in review by the product gate, round 3; its four questions are answered. 2026-12-22. Todoist task `6jFQ7xmPcXpvvCcV`, whose description fixes the scope. Today every registration creates its own company, every person of a company can do everything, and every company gets the same product. Changes the access rules stated in [assistants.md](../assistants.md), [products.md](../products.md), [orders.md](../orders.md), [social-publications.md](../social-publications.md), [payment-reader.md](../payment-reader.md) and [notifications.md](../notifications.md).
+**Status:** definition ready to implement; the review gate approved it in round 3 and answered its four questions (the founder confirms them in the pull request). 2026-12-22. Todoist task `6jFQ7xmPcXpvvCcV`, whose description fixes the scope. Today every registration creates its own company, every person of a company can do everything, and every company gets the same product. Changes the access rules stated in [assistants.md](../assistants.md), [products.md](../products.md), [orders.md](../orders.md), [social-publications.md](../social-publications.md), [payment-reader.md](../payment-reader.md) and [notifications.md](../notifications.md).
 
 ## Problem and situation
 
@@ -205,7 +205,7 @@ The mobile app keeps a sale when it was made without connection or its answer wa
 | What the waiting sale says | Its card is titled «Venta sin confirmar», not «Venta no guardada», and says «Puede que ya esté registrada en Pedidos. Búscala antes de guardarla y, si ya está, descártala.». The same sentence stays visible in the review, next to the button that saves. Reason: one registered by hand is another order for Yoyos, so saving this one would repeat the order, its payments and its stock |
 | Discarding it | Offered only on these sales; any other refused sale stays as today. **Descartar venta** asks «¿Descartar esta venta?» with «Hazlo solo si ya está registrada en Pedidos.» and the buttons **Descartar venta** and **Conservar venta**. Today a refused sale can only be saved; without this, one the administrator registered by hand would stay there forever, waiting to be duplicated. Discarded: «Venta descartada.» and the card disappears; nothing changes in Pedidos. If the phone cannot delete it: «No pudimos descartar la venta. Inténtalo de nuevo.» and it stays |
 | Another person of the same business enters on that phone | They find it in «Nueva venta» with the same card, notice and actions |
-| Phone that never learned of the deactivation | Accepted limit: if the app had no connection or was not opened during the whole deactivation, it sends the sale by itself as today, and it can repeat one registered by hand. Reason: it is infrequent, and the deactivation dialog asks to send pending sales first. The repeated order is cancelled by an administrator |
+| Phone that never learned of the deactivation | Accepted limit: if the app had no connection or was not opened during the whole deactivation, it sends the sale by itself as today, and it can repeat one registered by hand. Reason: it is infrequent, and the deactivation dialog asks to send pending sales first. An administrator corrects it: a repeated order still pending is cancelled, one already shipped or delivered cannot be cancelled; in both cases the repeated payment is voided, and the stock is corrected by hand when needed |
 | Signing out | Does not delete it, as today |
 | Role changed to seller | It is sent as always: recording a sale with its payments is allowed to both roles |
 
@@ -386,14 +386,14 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 
 ## Questions decided by the review gate
 
-The founder confirms them in the final pull request. All four were answered by the product reviewer in round 1 and confirmed by the coordinator.
+The founder confirms them in the final pull request. The product reviewer decided all four, choosing the recommended option of each.
 
 1. **What happens when the invited person's account already has its own business?** They join with another email. Reason: no data is moved or deleted, and it is the smallest version. Discarded: leaving their business when it has no products or orders, which adds deleting a company for a case not yet seen.
 2. **Where is the team managed?** Only on the web, which also works in the phone's browser. Reason: it is occasional, like Asistentes de IA; joining, which the seller needs on the phone, is in the app. Discarded: web and mobile app, which adds the team screens to the app.
 3. **Can the seller issue the boleta, factura or nota de venta of an order?** Yes. Reason: it completes the sale while the customer waits. Discarded: only the administrator, which avoids mistaken documents that Yoyos cannot void today but makes every sale depend on another person.
 4. **Can the seller reject a receipt sent by the buyer?** Yes. Reason: it removes no confirmed money and the buyer can send it again. Discarded: only the administrator, which leaves a wrong receipt «Por revisar» until they enter.
 
-Decided unless objected:
+Decided unless objected (the product reviewer had no objections):
 
 - The invitation goes by email, lasts 7 days and is accepted by entering with that verified email; the link is not a secret.
 - Nobody changes their own role or deactivates themselves; another administrator does it.
