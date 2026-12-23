@@ -11,7 +11,8 @@ import type { ChangeSeq, OrderItemChangeId, OrderReviewId } from "@core/src/feat
 import type { OrderLinkActionId, OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
 import type { OrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
-import type { OrderAccess } from "@core/src/features/orders/application/create-order";
+import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
 import type { ConfirmOrderReviewError, ConfirmOrderReviewInput, ConfirmedReview } from "@core/src/features/orders/application/confirm-order-review";
 import type { LoadOrderReviewError, LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
 import type { RecordLinkActionError, RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
@@ -21,7 +22,7 @@ import { changeJson, toOrderReviewJson } from "@core/src/features/orders/present
 
 export type OrderReviewRoutesDependencies = Readonly<{
   load: (input: LoadOrderReviewInput, access: OrderAccess) => Promise<Result<OrderReviewProjection, LoadOrderReviewError>>;
-  confirm: (input: ConfirmOrderReviewInput, access: OrderAccess) => Promise<Result<ConfirmedReview, ConfirmOrderReviewError>>;
+  confirm: (input: ConfirmOrderReviewInput, access: SellingAccess) => Promise<Result<ConfirmedReview, ConfirmOrderReviewError>>;
   recordLinkAction: (input: RecordLinkActionInput, access: OrderAccess) => Promise<Result<null, RecordLinkActionError>>;
 }>;
 
@@ -50,8 +51,9 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
       linkAction: body.data.linkAction ? { id: body.data.linkAction.id as OrderLinkActionId, action: body.data.linkAction.action } : null,
       loaded: { changesThrough: loaded.changesThrough as ChangeSeq, changeIds: loaded.changeIds as OrderItemChangeId[], itemsRevision: loaded.itemsRevision as OrderRevision,
         points: loaded.points.map((key) => ({ pendingId: key.pendingId as never, since: new Date(key.since) })) },
-      corrections: body.data.corrections.map((correction) => ({ itemId: correction.itemId as OrderItemId, quantity: correction.quantity as OrderLineQuantity | 0 })) };
-    const access = accessOf(response);
+      corrections: body.data.corrections.map((correction) => ({ itemId: correction.itemId as OrderItemId, quantity: correction.quantity as OrderLineQuantity | 0 })),
+      ...body.data.freeDeliveryLoss ? { freeDeliveryLoss: body.data.freeDeliveryLoss } : {} };
+    const access: SellingAccess = { ...accessOf(response), userName: response.locals.auth.user.name, discountAuthority: "unlimited" };
     const confirmed = await deps.confirm(input, access);
     if (!confirmed.success) return confirmFailure(response, input, confirmed.error);
     const { review, order, changedMeanwhile, total, stockDue } = confirmed.data;
@@ -82,6 +84,10 @@ function confirmFailure(response: Response<unknown, PrivateLocals>, input: Confi
       return refusal(response, 409, { code: "ORDER_CHANGED", error: "The order changed since it was loaded" });
     case "DELIVERY_LOCKED": return refusal(response, 409, { code: "DELIVERY_LOCKED", error: "The order can no longer be edited" });
     case "ORDER_CANCELLED": return refusal(response, 409, { code: "ORDER_CANCELLED", error: "Order is cancelled" });
+    case "INVALID_DISCOUNT":
+    case "DISCOUNTS_COVER_PRODUCTS":
+    case "SELLER_DISCOUNT_LIMIT":
+    case "FREE_DELIVERY_LOST": return sendOrderDiscountError(response, error, readsDiscounts(response.req));
     case "LAST_ITEM": return refusal(response, 422, { code: "LAST_ITEM", error: "The order keeps at least one item" });
     case "VARIANT_NOT_FOUND": return refusal(response, 422, { code: "VARIANT_NOT_FOUND", error: "Variant not found", variantId: error.variantId });
     case "INVALID_INPUT":

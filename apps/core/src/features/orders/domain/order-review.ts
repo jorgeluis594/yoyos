@@ -104,7 +104,8 @@ export function reviewDelta(loaded: Readonly<{ changesThrough: ChangeSeq; points
  * The lines as they were when the review loaded: every change past the high-water mark is inverted, newest first. The caller compares the revision of the result
  * with the loaded one; equal means messages explain the whole difference.
  */
-export function loadedItemsRevision(lockedLines: readonly OrderItem[], newChanges: readonly Pick<OrderItemChange, "seq" | "before" | "after">[]): OrderRevision {
+export function loadedItemsRevision(lockedLines: readonly OrderItem[], newChanges: readonly Pick<OrderItemChange, "seq" | "before" | "after">[],
+  discounts?: OrderAggregate["discounts"]): OrderRevision {
   let lines = [...lockedLines];
   for (const change of [...newChanges].sort((a, b) => b.seq - a.seq)) {
     const { before, after } = change;
@@ -112,7 +113,7 @@ export function loadedItemsRevision(lockedLines: readonly OrderItem[], newChange
     else if (!after) lines.push(itemOfSnapshot(before));
     else lines = lines.map((line) => (line.id === after.itemId ? itemOfSnapshot(before) : line));
   }
-  return orderRevisions({ items: lines } as unknown as OrderAggregate).items;
+  return orderRevisions({ items: lines, discounts } as unknown as OrderAggregate).items;
 }
 
 export type ReviewProjectionInput = Readonly<{

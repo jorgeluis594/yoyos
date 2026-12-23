@@ -128,3 +128,32 @@ test("PATCH items of an order with an issued sale document saves, and the sale d
   expect(after.taxSubmissionLock).toEqual({ status: "issued" });
   expect(await readReceipt()).toEqual(before);
 });
+
+/** «Polo básico» ×3 and «Gorra» ×1, S/ 110.00, with S/ 50.00 off the order given by a client that reads discounts. */
+async function discountedOrder() {
+  const seller = await openOrder();
+  const lines = [{ variantId: seller.poloId, quantity: 3 }, { variantId: seller.gorraId, quantity: 1 }];
+  const orderDiscount = { value: { kind: "amount", amount: { amount: 50, currency: "PEN" } }, reason: null };
+  const given = await fetch(`${base}/api/orders/${seller.orderId}/items`, { method: "PATCH", headers: { origin, cookie: seller.cookie, "content-type": "application/json", "x-order-discounts": "1" },
+    body: JSON.stringify({ version: 1, base: (await seller.aggregate()).revisions.items, lines, orderDiscount }) });
+  expect(given.status).toBe(200);
+  const discounts = async () => (await (await fetch(`${base}/api/orders/${seller.orderId}/aggregate`, { headers: { origin, cookie: seller.cookie, "x-order-discounts": "1" } })).json()).discounts;
+  const edit = async (next: readonly object[]) => call(`/api/orders/${seller.orderId}/items`, seller.cookie, { version: 1, base: (await seller.aggregate()).revisions.items, lines: next }, "PATCH");
+  return { ...seller, discounts, edit };
+}
+
+test("an installed app edits a quantity and keeps the discounts", async () => {
+  const seller = await discountedOrder();
+  const saved = await seller.edit([{ variantId: seller.poloId, quantity: 2 }, { variantId: seller.gorraId, quantity: 1 }]);
+  expect(saved.status).toBe(200);
+  expect(editOrderItemsResponseSchema.parse(await saved.json()).order.total).toEqual({ amount: 30, currency: "PEN" });
+  expect(await seller.discounts()).toMatchObject({ order: { amount: { amount: 50, currency: "PEN" } } });
+});
+
+test("an installed app's edit refused for its discounts answers a code it knows", async () => {
+  const seller = await discountedOrder();
+  const refused = await seller.edit([{ variantId: seller.gorraId, quantity: 1 }]);
+  expect(refused.status).toBe(400);
+  expect(editOrderItemsErrorSchema.parse(await refused.json())).toMatchObject({ code: "INVALID_INPUT" });
+  expect((await seller.aggregate()).total).toEqual({ amount: 60, currency: "PEN" });
+});

@@ -8,7 +8,7 @@ type Declared = Permission | "any_active_person";
 /** Every private API route and the permission it asks for. A new private route is added here, or the first test fails. */
 const table: Readonly<Record<Declared, readonly string[]>> = {
   "orders.view": [
-    "GET /api/orders", "GET /api/orders/mixed", "GET /api/orders/catalog", "GET /api/orders/variant-prices", "GET /api/orders/:id", "GET /api/orders/:id/aggregate",
+    "GET /api/orders", "GET /api/orders/mixed", "GET /api/orders/catalog", "GET /api/orders/variant-prices", "GET /api/orders/discount-limit", "GET /api/orders/:id", "GET /api/orders/:id/aggregate",
     "GET /api/orders/:id/customer", "GET /api/orders/:id/payment-methods", "GET /api/orders/:orderId/review", "GET /api/company/payment-methods",
     "GET /api/company/dispatch-sender", "GET /api/delivery-settings", "GET /api/delivery-settings/courier-catalog", "GET /api/delivery-settings/agency-catalog",
     "GET /api/delivery-settings/zones",

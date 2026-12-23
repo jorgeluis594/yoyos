@@ -26,7 +26,7 @@ const window = { since: new Date(Date.now() - 30 * day), until: new Date(Date.no
 async function shop() {
   const companyId = randomUUID() as CompanyId;
   const sellerId = randomUUID() as UserId;
-  const context = { companyId, userId: sellerId };
+  const context = { companyId, userId: sellerId, userName: "Seller", discountAuthority: "unlimited" as const };
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, async () => work());
   const seeded = await run(async () => {
     await createTestCompany({ data: { id: companyId, name: "Screenshot cases", country: "PE" } });

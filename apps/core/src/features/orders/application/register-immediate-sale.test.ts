@@ -16,7 +16,7 @@ function fixture(outcome: DeductionOutcome) {
   const deps: RegisterImmediateSaleDependencies = {
     transaction: async (_company, work) => work(),
     orderExists: async () => ok(false),
-    activePromotions: async () => ok(new Map()), findVariants: async () => ok([{ variantId, productId: variantId, productName: "Camisa", variantAttributes: {}, sku: null, unitPrice: { amount: 10, currency: "PEN" }, volumePrices: [] }]),
+    activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {}, findVariants: async () => ok([{ variantId, productId: variantId, productName: "Camisa", variantAttributes: {}, sku: null, unitPrice: { amount: 10, currency: "PEN" }, volumePrices: [] }]),
     allocateNumber: async () => ok(1001 as OrderNumber),
     saveOrder: async () => ok(null),
     findCustomerForOrder: async () => ok(null), settleTypedCustomer: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unused" }),

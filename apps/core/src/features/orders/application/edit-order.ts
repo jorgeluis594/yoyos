@@ -1,7 +1,7 @@
 import type { OrderBilling } from "@shared/orders-billing";
 import { err, ok } from "@shared/functional";
 import type { Currency, Money } from "@shared/money";
-import type { Result } from "@shared/result";
+import type { AppError, Result } from "@shared/result";
 import type { PeruDistrictError } from "@shared/peru-geography";
 import type { ResolveRateError } from "@core/src/features/delivery-settings";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
@@ -19,7 +19,13 @@ import { orderRevisions, type OrderRevision } from "@core/src/features/orders/do
 import { orderStateMachine, type OrderAggregate, type OrderDomainError, type RatedDeliverySelection, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VariantPricing } from "@shared/volume-prices";
-import type { OrderAccess } from "@core/src/features/orders/application/create-order";
+import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import type { DiscountRequest, OrderDiscountError, UserId } from "@core/src/features/orders/domain/order";
+import { checkDiscountCap, freeDeliveryLossOf, hasManualDiscounts } from "@core/src/features/orders/domain/order-discounts";
+import { deliveryPaymentOf, settleFreeDelivery } from "@core/src/features/orders/domain/order-state-machine";
+import type { FreeDeliveryTerms, Promotion } from "@shared/discounts";
+import type { ProductId } from "@core/src/features/products/domain/product";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { describeOrderStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
@@ -27,12 +33,14 @@ import { planItemsEdit, settleEditStock, writeItemsEdit, type EditVerdicts, type
 
 export type EditOrderInput = Readonly<{
   orderId: OrderId;
-  items?: Readonly<{ base: OrderRevision; lines: readonly [OrderLineRequest, ...OrderLineRequest[]] }>;
+  items?: Readonly<{ base: OrderRevision; lines: readonly [OrderLineRequest, ...OrderLineRequest[]]; orderDiscount?: DiscountRequest }>;
+  /** `refuse` saves nothing when the edit loses the free delivery; absent or `accept` charges it. */
+  freeDeliveryLoss?: "refuse" | "accept";
   /** `billing` absent leaves the stored billing data as it is; `favoritePaymentMethodId` absent leaves the customer's «Pago favorito» as it is, `null` removes it. */
   customer?: Readonly<{ base: OrderRevision; value: BuyerData | null; billing?: OrderBilling | null; target?: EditCustomerTarget; favoritePaymentMethodId?: FavoritePaymentMethodId | null }>;
   delivery?: Readonly<{ base: OrderRevision; change: DeliveryEdit }>;
 }>;
-export type EditOrderAccess = OrderAccess;
+export type EditOrderAccess = SellingAccess;
 
 export type EditOrderError =
   | OrderDomainError | ResolveRateError | PeruDistrictError
@@ -40,6 +48,7 @@ export type EditOrderError =
   | CustomerRequired | CustomerNotFound | PhoneConflict | FavoritePaymentMethodNotFound
   | Readonly<{ code: "ORDER_CHANGED"; message: string; parts: readonly [OrderPart, ...OrderPart[]] }>
   | VariantNotFound
+  | OrderDiscountError
   | TransactionEndingError;
 
 /** What the order's customer link did in one edit, so the composition logs it once the outcome is known. */
@@ -83,6 +92,13 @@ export type EditOrderDependencies = Readonly<{
   publishStockIncreased: (variantIds: readonly [VariantId, ...VariantId[]]) => Promise<Result<unknown, TransactionEndingError>>;
   findVariantStock: StockReader;
   newItemId: () => OrderItemId;
+  /** Products capability and the discounts capabilities, joined to this transaction. */
+  findProductIdsOfVariants: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, ProductId>, EditOrderError>>;
+  activePromotions: (productIds: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, readonly Promotion[]>, ActiveDiscountsError>>;
+  activeFreeDeliveries: () => Promise<Result<readonly FreeDeliveryTerms[], ActiveDiscountsError>>;
+  sellerDiscountCap: () => Promise<Result<number | null, ActiveDiscountsError>>;
+  reportDiscountRefused: (event: Readonly<{ companyId: CompanyId; userId: UserId; orderId: OrderId; error: OrderDiscountError }>) => void;
+  reportFreeDeliveryLossRefused: (event: Readonly<{ companyId: CompanyId; orderId: OrderId; reason: "minimum" | "option" | "at_destination" }>) => void;
   /**
    * The seller-action records of the items step, wired by the composition. They are optional so that edits of a caller without change records
    * (unit fakes of the other parts) need not provide them: without them the items step gives no verdict and records no `sellerActedAt`.
@@ -190,6 +206,38 @@ async function rememberDetails(order: OrderAggregate, next: OrderAggregate, link
   return deps.rememberOrderDetails({ customerId: link.customerId, ...homeDelivery ? { homeDelivery } : {}, ...billing ? { billing } : {} });
 }
 
+/** The refusals of a discount are logged before they are answered; any other failure passes as it is. */
+function refusedDiscount<E extends AppError>(order: OrderAggregate, access: EditOrderAccess, error: E, deps: Pick<EditOrderDependencies, "reportDiscountRefused">) {
+  if (isDiscountRefusal(error)) deps.reportDiscountRefused({ companyId: order.companyId, userId: access.userId, orderId: order.id, error });
+  return err(error);
+}
+
+const isDiscountRefusal = (error: AppError): error is OrderDiscountError =>
+  error.code === "INVALID_DISCOUNT" || error.code === "DISCOUNTS_COVER_PRODUCTS" || error.code === "SELLER_DISCOUNT_LIMIT";
+
+/** The cap is read only for a capped person on an order that would carry a manual discount. */
+export async function checkEditCap(before: OrderAggregate, after: OrderAggregate, access: EditOrderAccess, deps: Pick<EditOrderDependencies, "sellerDiscountCap">) {
+  if (access.discountAuthority === "unlimited" || !hasManualDiscounts(after)) return ok(null);
+  const cap = await deps.sellerDiscountCap();
+  return cap.success ? checkDiscountCap({ before, after, authority: access.discountAuthority, percent: cap.data }) : cap;
+}
+
+/** Gives, keeps or takes the free delivery of an edited order; losing it is refused when the client asked to be told first. */
+export async function settleEditFreeDelivery(before: OrderAggregate, after: OrderAggregate, loss: "refuse" | "accept" | undefined,
+  deps: Pick<EditOrderDependencies, "activeFreeDeliveries" | "reportFreeDeliveryLossRefused">):
+  Promise<Result<OrderAggregate, ActiveDiscountsError | OrderDomainError | Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }>>> {
+  // Offers are read only where one could be given: a prepaid delivery with a cost.
+  const coverable = deliveryPaymentOf(after.delivery) === "prepaid" && (after.deliveryCost?.amount ?? 0) > 0;
+  const offers = coverable ? await deps.activeFreeDeliveries() : ok<readonly FreeDeliveryTerms[]>([]);
+  if (!offers.success) return offers;
+  const settled = settleFreeDelivery(after, offers.data);
+  if (!settled.success) return settled;
+  const lost = loss === "refuse" ? freeDeliveryLossOf(before, settled.data) : null;
+  if (!lost) return settled;
+  deps.reportFreeDeliveryLossRefused({ companyId: before.companyId, orderId: before.id, reason: lost.reason });
+  return err(lost);
+}
+
 /** The parts that differ from the stored state, in the fixed order items, customer, delivery. */
 function pendingParts(order: OrderAggregate, input: EditOrderInput): OrderPart[] {
   return (["items", "customer", "delivery"] as const).filter((part) => input[part] !== undefined && !orderEdit.isApplied(order, input, part));
@@ -249,8 +297,10 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
     let next = order;
     let planned: PlannedItemsEdit | null = null;
     if (parts.includes("items") && input.items) {
-      const plan = await planItemsEdit(order, input.items.lines, deps);
-      if (!plan.success) return plan;
+      const plan = await planItemsEdit(order, input.items.lines, deps, { author: { userId: access.userId, name: access.userName }, orderDiscount: input.items.orderDiscount });
+      if (!plan.success) return refusedDiscount(order, access, plan.error, deps);
+      const capped = await checkEditCap(order, plan.data.order, access, deps);
+      if (!capped.success) return refusedDiscount(order, access, capped.error, deps);
       next = plan.data.order;
       planned = plan.data;
     }
@@ -272,6 +322,11 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
         next = replaced.data;
       }
     }
+    if (parts.includes("items") || (parts.includes("delivery") && input.delivery?.change.kind === "replace")) {
+      const settled = await settleEditFreeDelivery(order, next, input.freeDeliveryLoss, deps);
+      if (!settled.success) return settled;
+      next = settled.data;
+    }
     const summary = orderStateMachine.getPaymentSummary(next);
     if (!summary.success) return summary;
 
@@ -285,7 +340,8 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
       next = { ...next, customerId: link.customerId };
     }
     if (planned) {
-      const saved = await writeItemsEdit(order, planned, itemsRecords(deps));
+      // With a delivery part the items are written as planned, under the stored delivery, and the delivery step writes what both settled.
+      const saved = await writeItemsEdit(order, parts.includes("delivery") ? planned : { ...planned, order: next }, itemsRecords(deps));
       if (!saved.success) return saved;
     }
     if (parts.includes("customer")) {
