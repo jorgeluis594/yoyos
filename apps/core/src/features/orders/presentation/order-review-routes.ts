@@ -52,7 +52,8 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
       loaded: { changesThrough: loaded.changesThrough as ChangeSeq, changeIds: loaded.changeIds as OrderItemChangeId[], itemsRevision: loaded.itemsRevision as OrderRevision,
         points: loaded.points.map((key) => ({ pendingId: key.pendingId as never, since: new Date(key.since) })) },
       corrections: body.data.corrections.map((correction) => ({ itemId: correction.itemId as OrderItemId, quantity: correction.quantity as OrderLineQuantity | 0 })),
-      ...body.data.freeDeliveryLoss ? { freeDeliveryLoss: body.data.freeDeliveryLoss } : {} };
+      ...body.data.freeDeliveryLoss ? { freeDeliveryLoss: body.data.freeDeliveryLoss } : {},
+      ...body.data.removeDiscounts ? { removeDiscounts: true } : {} };
     const access: SellingAccess = { ...accessOf(response), userName: response.locals.auth.user.name, discountAuthority: "unlimited" };
     const confirmed = await deps.confirm(input, access);
     if (!confirmed.success) return confirmFailure(response, input, confirmed.error);

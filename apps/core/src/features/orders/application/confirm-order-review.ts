@@ -14,6 +14,7 @@ import type { OrderAggregate, OrderDomainError } from "@core/src/features/orders
 import type { SellingAccess } from "@core/src/features/orders/application/create-order";
 import { checkEditCap, settleEditFreeDelivery, type EditOrderDependencies } from "@core/src/features/orders/application/edit-order";
 import type { OrderDiscountError } from "@core/src/features/orders/domain/order";
+import { hasManualDiscounts } from "@core/src/features/orders/domain/order-discounts";
 import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { StockEventResult } from "@core/src/features/orders/application/describe-order-stock-due";
 import { planItemsEdit, settleEditStock, writeItemsEdit, type ItemsEditRecords, type PlannedItemsEdit, type PlanItemsEditDependencies, type SettleEditStockDependencies } from "@core/src/features/orders/application/apply-items-edit";
@@ -30,6 +31,8 @@ export type ConfirmOrderReviewInput = Readonly<{
   /** A quantity of 0 removes the item. */
   corrections: readonly Readonly<{ itemId: OrderItemId; quantity: OrderLineQuantity | 0 }>[];
   freeDeliveryLoss?: "refuse" | "accept";
+  /** Removes every manual discount in the same items step as the corrections; promotions and the free delivery stay. */
+  removeDiscounts?: true;
 }>;
 
 type Failure = Readonly<{ code: "ORDER_NOT_FOUND" | "INVALID_INPUT" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA" | "ORDER_CHANGED" | "LAST_ITEM"; message: string }>;
@@ -106,15 +109,16 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
     let returns: PlannedItemsEdit["returns"] = [];
     let edited = false;
     let repricedLines = 0;
-    if (input.corrections.length > 0) {
-      const lines = linesAfter(order, input.corrections);
+    const removing = input.removeDiscounts === true && hasManualDiscounts(order);
+    if (input.corrections.length > 0 || removing) {
+      const lines = linesAfter(order, input.corrections, removing);
       if (!lines.success) return lines;
       const locked = orderEdit.checkLocks(order, new Set(["items"]));
       if (!locked.success) return locked;
       if (lines.data.length === 0) return err({ code: "LAST_ITEM", message: "The order keeps at least one item" });
-      const unchanged = order.items.length === lines.data.length && order.items.every((item) => lines.data.some((line) => line.variantId === item.variantId && Number(line.quantity) === Number(item.quantity)));
+      const unchanged = !removing && order.items.length === lines.data.length && order.items.every((item) => lines.data.some((line) => line.variantId === item.variantId && Number(line.quantity) === Number(item.quantity)));
       if (!unchanged) {
-        const planned = await planItemsEdit(order, lines.data, deps, { author: { userId: access.userId, name: access.userName } });
+        const planned = await planItemsEdit(order, lines.data, deps, { author: { userId: access.userId, name: access.userName }, ...removing ? { orderDiscount: null } : {} });
         const capped = planned.success ? await checkEditCap(order, planned.data.order, access, deps) : planned;
         if (!capped.success) {
           const error = capped.error;
@@ -162,14 +166,14 @@ export async function confirmOrderReview(input: ConfirmOrderReviewInput, access:
   });
 }
 
-/** The final lines: each item keeps its quantity unless corrected, and a correction of 0 removes it. A correction for an item the order does not have is invalid input. */
-function linesAfter(order: OrderAggregate, corrections: ConfirmOrderReviewInput["corrections"]): Result<readonly OrderLineRequest[], Failure> {
+/** The final lines: each item keeps its quantity unless corrected, a correction of 0 removes it, and `removing` takes out its manual discount. A correction for an item the order does not have is invalid input. */
+function linesAfter(order: OrderAggregate, corrections: ConfirmOrderReviewInput["corrections"], removing: boolean): Result<readonly OrderLineRequest[], Failure> {
   const byItem = new Map(corrections.map((correction) => [correction.itemId, correction.quantity]));
   if (byItem.size !== corrections.length || corrections.some((correction) => !order.items.some((item) => item.id === correction.itemId)))
     return err({ code: "INVALID_INPUT", message: "A correction names an item the order does not have" });
   return ok(order.items.flatMap((item) => {
     const quantity = byItem.get(item.id) ?? item.quantity;
-    return quantity === 0 ? [] : [{ variantId: item.variantId, quantity: quantity as unknown as OrderLineQuantity }];
+    return quantity === 0 ? [] : [{ variantId: item.variantId, quantity: quantity as unknown as OrderLineQuantity, ...removing && item.discounts?.manual ? { discount: null } : {} }];
   }));
 }
 

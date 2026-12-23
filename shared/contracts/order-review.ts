@@ -90,6 +90,8 @@ export const confirmOrderReviewRequestSchema = z.strictObject({
   corrections: z.array(z.strictObject({ itemId: z.uuid(), quantity: z.number().int().min(0).max(maxOrderLineQuantity) })).max(maxOrderLines)
     .refine((corrections) => new Set(corrections.map((correction) => correction.itemId)).size === corrections.length, { message: "An item is corrected once" }),
   freeDeliveryLoss: freeDeliveryLossSchema.optional(),
+  /** Takes every manual discount out of the order, of its products and of the order itself, together with the corrections. */
+  removeDiscounts: z.literal(true).optional(),
 });
 export type ConfirmOrderReviewRequest = z.infer<typeof confirmOrderReviewRequestSchema>;
 

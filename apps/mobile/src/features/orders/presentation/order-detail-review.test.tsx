@@ -504,3 +504,46 @@ test("the link card names the stored total when it differs from the total shown"
   fireEvent.press(modal.getByRole("button", { name: "Confirmar revisión" }));
   expect(await screen.findByText("El total quedó en S/ 624.00 con los precios vigentes.")).toBeTruthy();
 });
+
+test("Quitar descuentos in the review shows the new total and travels with the confirmation", async () => {
+  mockOrder = { ...baseOrder, itemsTotal: pen(119), total: pen(107.1), balanceDue: pen(107.1),
+    discounts: { lines: [], freeDelivery: null, order: { value: { kind: "percent", percent: 10 }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: pen(11.9) } } };
+  showReview(doubtfulReview());
+  mockConfirm.mockResolvedValueOnce({ success: false, error: { code: "DISCOUNTS_COVER_PRODUCTS" } }).mockResolvedValue(confirmed());
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" }));
+  await screen.findByText("Revisa el pedido #1001");
+  const modal = within(screen.getByTestId("order-review-modal"));
+  fireEvent.press(modal.getByRole("button", { name: /Confirmar/ }));
+  await waitFor(() => expect(alert).toHaveBeenCalled());
+  act(() => { alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.(); });
+  expect(await modal.findByText("Los descuentos dados a mano se quitarán al confirmar la revisión.")).toBeTruthy();
+  expect(modal.getAllByText(/S\/\s?119\.00/).length).toBeGreaterThan(0);
+  fireEvent.press(modal.getByRole("button", { name: /Confirmar/ }));
+  await waitFor(() => expect(mockConfirm).toHaveBeenCalledTimes(2));
+  expect(mockConfirm.mock.calls[1]![1]).toMatchObject({ removeDiscounts: true });
+});
+
+test("a review refused because the order was shipped drops the chosen removal of discounts", async () => {
+  mockOrder = { ...baseOrder, itemsTotal: pen(119), total: pen(107.1), balanceDue: pen(107.1),
+    discounts: { lines: [], freeDelivery: null, order: { value: { kind: "percent", percent: 10 }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: pen(11.9) } } };
+  showReview(doubtfulReview());
+  mockConfirm.mockResolvedValueOnce({ success: false, error: { code: "DISCOUNTS_COVER_PRODUCTS" } })
+    .mockResolvedValueOnce({ success: false, error: { code: "DELIVERY_LOCKED" } }).mockResolvedValue(confirmed());
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  const screen = await openScreen();
+  fireEvent.press(screen.getByRole("button", { name: "Copiar enlace" }));
+  await screen.findByText("Revisa el pedido #1001");
+  const modal = within(screen.getByTestId("order-review-modal"));
+  fireEvent.press(modal.getByRole("button", { name: /Confirmar/ }));
+  await waitFor(() => expect(alert).toHaveBeenCalled());
+  act(() => { alert.mock.calls.at(-1)?.[2]?.[1]?.onPress?.(); });
+  fireEvent.press(modal.getByRole("button", { name: /Confirmar/ }));
+  await waitFor(() => expect(mockConfirm).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(modal.getByRole("button", { name: /Confirmar/ })).toBeEnabled());
+  fireEvent.press(modal.getByRole("button", { name: /Confirmar/ }));
+  await waitFor(() => expect(mockConfirm).toHaveBeenCalledTimes(3));
+  expect(mockConfirm.mock.calls[1]![1]).toMatchObject({ removeDiscounts: true });
+  expect(mockConfirm.mock.calls[2]![1]).not.toHaveProperty("removeDiscounts");
+});
