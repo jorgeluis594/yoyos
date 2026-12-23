@@ -24,12 +24,13 @@ chat screen ── use case ──▶ SQLite row «sending» ──▶ serial se
 | --- | --- |
 | Platforms | Android. The iOS Swift module is not changed. Shared code asks the client whether the native module can send; on iPhone it cannot, and the chat shows the product's iPhone notice. |
 | First step | Wave 1 is the library, the native module and a proof screen. No later wave starts until the coordinator records the proof result ([proof](#proof-on-the-real-phone)). |
-| Proof build | Installed **over** the installed Yoyos app with `adb install -r`: same `com.yoyos.mobile`, same release key, higher `versionCode`. It keeps the app's data and its WhatsApp link. Wave 1 does not change the local database. If the signature does not match, the install fails without touching data and work stops; nothing is uninstalled or cleared. |
+| Test app | One debug build with its own application id, `com.yoyos.mobile.proof`, installed **beside** the founder's Yoyos app and used for both the proof and the final verification. It talks to this branch's core on this machine through `adb reverse`. The installed app, its data and production core are never touched. Its cost is linking the WhatsApp number once more, as another linked device ([test app](#test-app)). |
+| Database version 9 | One way: a build that knows only version 8 refuses to open the chats. Before the merge only the test app reaches version 9. The installed app reaches it with the first release built from `main` after the merge, and every later build comes from `main`. |
 | What the library can send | Plain text to one individual chat (`…@lid`). Groups, statuses, newsletters, bots, devices and media are refused before any network use. |
 | Identity | Created by Go and stored on the phone before the first attempt. Every retry sends the same `whatsappMessageId`. |
 | «Certainly did not leave» | Decided by one fact: whether the message frame was handed to the socket. Before it, `not_sent`. From it on, only WhatsApp's answer counts; anything else is `unconfirmed`. |
-| Library patch | A fourth patch, `patches/send-text.patch`, on the pinned whatsmeow revision: a hook just before the frame is written, and a lock around the encryption of a message. Reason: the library's errors do not say whether the frame left, and a buyer's message decrypted during a send could lose an encryption session update. |
-| Buyer's phone signal | Go stores it in the existing durable inbox as a new entry kind. Built in wave 1 because the proof measures it. If the proof says it is not reliable, the wave 2 mobile task removes the entry kind and its use; nothing else changes. |
+| Library patch | A fourth patch, `patches/send-text.patch`, on the pinned whatsmeow revision: a hook just before a message's frame is written, and one lock for everything that writes an encryption session. Reason: the library's errors do not say whether the frame left, and a buyer's message decrypted during a send could lose an encryption session update. |
+| Buyer's phone signal | Go stores it in the existing durable inbox as a new entry kind. Built in wave 1 because the proof measures it. If the proof says it is not reliable, T3 removes the entry kind and its use; nothing else changes. |
 | Linked number | The connected account, added to `connectionChanged` and to `initialize`. `whatsapp_links.account_id` is not used: it stays empty after linking the same number again. |
 | Order of sends | One serial queue for the app, in TypeScript. The time limit starts at each message's turn. |
 | Double tap | A retry starts only through a conditional update from a failed state. The box and **Enviar link** also ignore taps while the previous one is being saved. |
@@ -37,7 +38,7 @@ chat screen ── use case ──▶ SQLite row «sending» ──▶ serial se
 | Link message text | Core builds it with the existing template and returns it through a new read, `GET /api/orders/:orderId/link-message`. Existing responses are strict in installed apps, so none of them gains a field. |
 | Taken link | The existing `POST /api/orders/:orderId/link-actions` with `action: "send"`, from a durable queue on the phone. |
 | «Sent from Yoyos» | One nullable column in core with the person who sent it. Null means it was not sent from Yoyos. |
-| Deployment | Core is deployed before the app that uses it. An older core rejects the new field and the app would mark that message as rejected for good. |
+| Deployment | Core first, then the app. It is not the only protection: when core answers that it does not know the new field, the app keeps the message pending and retries, so a wrong order or a core rollback delays the registration and loses nothing. |
 | Initial values, adjustable | 30 s per attempt, 4000 characters, five lines, «Link enviado» for 3 s, 256 messages kept in memory for re-encryption. Constants of the mobile feature, except the last one, a Go constant. |
 | Modo live | It can call `sendText` and `retryMessage` with its own author. Nothing of the bot is built. |
 
@@ -86,7 +87,7 @@ The iOS module receives through a previous storage API and does not deliver mess
 3. The connected account is not `accountId`: `not_sent`.
 4. Remember the message for re-encryption (5.1, retry requests).
 5. Call `SendMessage` with a `Conversation` text, the given id, and one context that ends at the time limit or when the generation is retired.
-6. The patch's hook runs just before the frame is written. If the context has ended it aborts the send; otherwise it marks the frame as handed over.
+6. The patch's hook travels in the call's context and is run by `sendDM`, just before it hands the message's node to `sendNodeAndGetData`. It is not in `sendNodeAndGetData`, which also carries key and device queries: marking one of those would turn a certain «did not leave» into a doubt. If the context has ended the hook aborts the send; otherwise it marks the frame as handed over. The library's other writer, `retryFrame`, repeats a message only after that first write, when the mark is already set, so it needs no hook.
 7. Classify: answer without error, `accepted` with WhatsApp's time; answer with an error code, `refused`; any other result, `not_sent` when the frame was not handed over and `unconfirmed` when it was.
 
 An answer without a usable time is `accepted` with no timestamp; the message keeps its attempt's time.
@@ -145,19 +146,19 @@ A failed final write is repeated once. If it fails again, the row leaves the in-
 ### 5.3 Core
 
 **`loadOrderLinkMessage`** (owner: `features/orders`)
-- Input: `{ orderId }`. Access: `OrderAccess` plus the company's name and buyer language, as the aggregate route passes them today.
+- Input: `{ orderId }`. Access: `OrderAccess`.
 - Dependencies: `findOrder`, `loadOrderReview`, `checkoutUrl`, each returning `Result`.
-- Output: `ready { number, url, text, reviewDue }`, `cancelled { number }` or `store_link_required { number }`.
+- Output: `ready { number, url, reviewDue }`, `cancelled { number }` or `store_link_required { number }`.
 - Errors: `ORDER_NOT_FOUND`, `PERSISTENCE_UNAVAILABLE`, `INVALID_STORED_DATA`.
 1. Read the order in the company. Missing or not enabled for checkout: `ORDER_NOT_FOUND`.
 2. Cancelled: `cancelled`.
 3. Build the link. No subdomain: `store_link_required`.
-4. `reviewDue` is `entry === "link" && toReview`, the condition the order detail uses.
-5. Build the text with `orderSendMessage`. It does not read the buyer's number.
+4. Only then read the review. `reviewDue` is `entry === "link" && toReview`, the condition the order detail uses.
+The route adds the text with `orderSendMessage`, the company's name and its buyer language, as the aggregate route does through `withSendUrl`. The template stays in `presentation/`, and the buyer's number is not read.
 
-It is a read: no write and no lock.
+It is a read: no write and no lock. The order and its review come from two snapshots. This is accepted: the window is a few milliseconds, the next tap checks again, and confirming a review compares its own snapshot.
 
-**Changed: `registerMobileMessage`** (owner: `features/chats`). Accepts the person who sent the message. When it is not the session's user, `isCompanyUser` checks that the person belongs to the company. An unknown person never blocks the message: it is stored without the mark and a warning is logged.
+**Changed: `registerMobileMessage`** (owner: `features/chats`). Accepts the person who sent the message. When it is not the session's user, `isCompanyUser(userId, companyId)` checks that the person belongs to the company. `features/users` owns it: a query in `user-repository.ts` that filters by the `companyId` it receives, exported from `users/composition.ts`, because that table is read without the company isolation. An unknown person never blocks the message: it is stored without the mark and a warning is logged.
 
 ## 6. Domain and typing
 
@@ -205,6 +206,8 @@ export type OrderLinkMessage =
   | Readonly<{ kind: "cancelled"; number: number }>
   | Readonly<{ kind: "store_link_required"; number: number }>;
 ```
+
+This is what the app receives. Core's use case returns the same without `text`, which its route adds.
 
 `OrderId`, `OrderNumber`, `UserId` and the message brands are the existing ones.
 
@@ -284,7 +287,7 @@ sendText(input: { accountId: string; chatId: string; whatsappMessageId: string; 
 sentFromApp: z.strictObject({ userId: z.string().min(1).max(128) }).optional()
 ```
 
-Accepted only with `direction: "outgoing"` and text content; otherwise 400 `INVALID_INPUT`. The response does not change. Installed apps do not send it and keep working. The user id travels because the person who syncs may not be the one who sent it.
+Accepted only with `direction: "outgoing"` and text content; otherwise 400 `INVALID_INPUT`. The response does not change. Installed apps do not send it and keep working. A core that does not know the field answers 400 with the reason `UNKNOWN_FIELD`; for a message that carries it, `message-api.ts` returns that answer as `SERVICE_UNAVAILABLE`, so the sync worker retries it with its usual backoff. Any other 400 rejects the message, as today. The user id travels because the person who syncs may not be the one who sent it.
 
 ### 8.3 `GET /api/orders/:orderId/link-message`
 
@@ -319,6 +322,7 @@ A sent message is registered as any outgoing one and publishes the existing `mes
 | Connection lost after the frame | `unconfirmed` | In doubt |
 | Accepted, and the final write fails | Repeated once, then settled by recovery | In doubt, although it was sent |
 | Sent, and core unreachable | The sync worker retries, as today | «Sin sincronizar», as today |
+| Sent, and core does not know `sentFromApp` | The message stays pending and is retried | «Sin sincronizar» until core is updated |
 | Link accepted, and core unreachable or the app closed | The taken link stays in the queue | Recorded later; a change read before it sends no notice (accepted in the product) |
 | The delivery signal arrives with no JavaScript running | It waits in the inbox | Settled when the app opens |
 | Sign-out while sending | The connection stops and the attempt ends as `not_sent` or `unconfirmed`; the row is updated by id | Its state is there on the next sign-in |
@@ -357,7 +361,17 @@ Taken-link queue:
 
 ## 11. Transactions and concurrency
 
-1. **Encryption session.** The patch splits the library's encryption step. Finding devices and fetching keys, which use the network, run without a lock. Then, under a session lock, the sessions are read again, the message is encrypted for each device and the sessions are stored. `DoDecryptionTxn` takes the same lock before `Store.mu`; so does the answer to a retry request. The order is always session lock, then `Store.mu`, and nothing waits for the network while holding it. Without it, a decryption between the read and the write would be overwritten and a key could be used twice.
+1. **Encryption session.** One session lock covers every writer of an encryption session. It is taken before `Store.mu`, it is not reentrant, and nothing waits for the network while holding it.
+
+   | Writer | What the lock covers |
+   | --- | --- |
+   | Sending a message (`encryptMessageForDevices`) | Devices and keys are fetched first, without the lock. Then, under it, the sessions are read again, the message is encrypted for each device and the sessions are stored. A session that appeared after the key fetch is kept and its fetched key is discarded. |
+   | Messages to the seller's own devices (`preparePeerMessageNode`) | The encryption. They do not take whatsmeow's send lock. |
+   | Answering a retry request | The encryption, after any key fetch |
+   | Moving a session from phone number to LID (`migrateSessionStore`) | Its own call, in its three uses: send, receive and retry answer. None of them runs inside another holder. |
+   | Decrypting (`DoDecryptionTxn`) | The whole transaction |
+
+   Clearing an untrusted identity runs inside the encryption or the decryption and takes no lock of its own. Without this lock, a decryption between the read and the write would be overwritten and a key could be used twice.
 2. **One send at a time.** The TypeScript queue gives the order; whatsmeow's own send lock is the second barrier.
 3. **Native threads.** `sendText` runs on its own single-thread dispatcher. It can last 30 s and does not hold the runtime lock, so disconnecting, logging out and reading the inbox do not wait for it. Retiring the connection cancels it.
 4. **Two taps on Reintentar.** The conditional update changes the row once; the second finds it `sending`.
@@ -368,10 +382,11 @@ Taken-link queue:
 ## 12. Code organization
 
 - **Library:** `go/internal/connection/send.go` (lease and transport), `go/internal/receive/` (receipts), `go/internal/protocolstore/` (session lock, inbox kind), `go/bridge/send.go`, `patches/send-text.patch`. `build-go.sh`, `test-go.sh` and `test-build-go-contract.sh` list the patch.
-- **Android:** `WhatsAppModule.kt`, a `send` dispatcher and the connected account in `ConnectionRuntime`.
+- **Android:** `WhatsAppModule.kt`, a `send` dispatcher and the connected account in `ConnectionRuntime`, which is in the same file.
 - **Mobile:** section 10. The logic stays in TypeScript; Go decides only what the protocol knows.
 - **Core orders:** `application/load-order-link-message.ts`, a route in `presentation/order-review-routes.ts`, wiring in `composition.ts`.
-- **Core chats:** domain, schema, use case and repository of the registration.
+- **Core chats:** domain, schema, use case and repository of the registration, wired in `register-mobile-message.ts` and `store-mobile-message.ts` at the root of the feature.
+- **Core users:** `isCompanyUser` in `user-repository.ts` and `composition.ts`.
 
 New core names use the role («sent from app», «link message»), never the platform's name. `ChatMessage.whatsappMessageId` and similar existing names are not renamed here.
 
@@ -400,6 +415,9 @@ Never logged: the text, the number, the link, chat and account ids, protocol ids
 - `test("a frame is not written after the time limit")`
 - `test("a resend uses the given identity")`
 - `test("a message decrypted while another is encrypted for the same buyer keeps both session updates")`
+- `test("a session that appears after the key fetch is kept")`
+- `test("own-device messages, session moves and retry answers wait for the session lock")`
+- `test("a failed key fetch does not mark the message as left")`
 - `test("a retry request after a reconnection finds the sent message, and after logout it does not")`
 - `test("a delivery receipt from the buyer is stored before it is acknowledged; own and group receipts are not")`
 - `test("the connected event carries the account")`
@@ -421,6 +439,8 @@ Never logged: the text, the number, the link, chat and account ids, protocol ids
 - `test("sending the order link retries its failed message instead of creating another")`
 - `test("a due review, a cancelled order and a missing store link send nothing")`
 - `test("a taken link is recorded after core returns, once per action")`
+- `test("a link that certainly did not leave records no action")`
+- `test("a core that does not know the sender field leaves the message pending; any other invalid answer rejects it")`
 - `test("availability blocks an expired, unlinked, other-company or other-number chat and allows connecting")`
 - `test("a question is added below the text and never twice")`
 
@@ -439,6 +459,7 @@ Never logged: the text, the number, the link, chat and account ids, protocol ids
 - `test("without native sending there is no box, the notice shows and the question is copied")`
 - `test("Enviar link opens the review when it is due and sends once after confirming")`
 - `test("a failed condition of Reintentar shows under its message")`
+- `test("Enviar link has its own row and pressing it does not open the order")`
 - `test("the list says No se envió or Sin confirmar for a failed latest message")`
 
 **Core, unit and integration**
@@ -449,6 +470,9 @@ Never logged: the text, the number, the link, chat and account ids, protocol ids
 - `test("a sender outside the company is stored without the mark")`
 - `test("a body without the new field is registered as before")`
 - `test("the new field is refused on incoming and image messages")`
+- `test("a message sent from the app leaves the chat's order as it was")`
+- `test("a recorded send of the link arms the change notice, and without it the change is silent")`
+- `test("a Vendedor reads the link message and registers a sent message")`
 
 No web E2E: the web does not change.
 
@@ -466,7 +490,7 @@ No web E2E: the web does not change.
 **To check when implementing**
 
 - That the receipt handler runs for buyer receipts addressed by LID and by phone number; the stored mapping resolves the second.
-- That the hook covers the only path that writes a direct message's frame in the pinned revision.
+- That a debug build with its own application id signs in: it keeps the `yoyos` scheme, which core trusts, and both apps declare it.
 - The keyboard with Android's edge-to-edge layout and the bottom tabs, on the phone and not only in tests.
 - That iOS still type-checks and its tests pass. It cannot be built or tried on this Linux host.
 - The refusal codes seen in the proof. They stay opaque; none changes the behavior.
@@ -480,29 +504,51 @@ Wave 1:  T1 library, native module and proof screen
            │
          proof on the real phone, result recorded by the coordinator
            │
-Wave 2:  T2 core contracts        T3 answering with text      (in parallel)
-           └──────────────┬──────────────┘
-Wave 3:                 T4 sending the order link
+Wave 2:  T2 core contracts        T3 sending from the phone's database   (in parallel)
+           │                        │
+Wave 3:    │                      T4 answering in the chat
+           └──────────┬─────────────┘
+Wave 4:             T5 sending the order link
 ```
 
-4 tasks, and why not fewer: T1 is alone because everything depends on its proof. T2 and T3 touch different applications and run in parallel; joined, they pass 1,500 lines. T4 changes the same screens as T3 and needs T2's contract, and joined with T3 it would also pass the limit.
+| Task | Expected lines, code and tests |
+| --- | --- |
+| T1 | 1,500 |
+| T2 | 700 |
+| T3 | 1,400 |
+| T4 | 1,350 |
+| T5 | 1,450 |
+
+5 tasks, and why not fewer: T1 is alone because everything depends on its proof. T2 and T3 are different applications and run in parallel without sharing files. T3, T4 and T5 work on the same mobile feature, one after the other, and any two of them joined pass 1,500 lines. T1 is at the limit and stays whole, because the proof needs all of it.
+
+### Test app
+
+A debug build with `ANDROID_APPLICATION_ID=com.yoyos.mobile.proof`, read by `app.config.js` for the package and to name it «Yoyos prueba»; without the variable nothing changes. Its screens come from Metro.
+
+- **Core:** this branch's, on this machine, with `docker compose up` and `adb reverse` for `WEB_PORT` and Metro's port. The phone stays on the USB cable.
+- **What is registered there:** the messages that the linked number receives, in the demo company of a local database, history included. The proof screen registers nothing. That core runs without the order reader's keys, so no message goes to a paid service.
+- **What production sees:** only what the installed app registers on any day, since it stays linked: the messages of that same number, replies included.
+- **Linking:** the founder scans a new QR with the business WhatsApp. The QR is also shown on Yoyos web of the local core, so it can be scanned from the computer's screen. It takes one of the number's linked-device places. It is linked once, for the proof and the final verification.
+- **At the end:** unlink from the test app and uninstall `com.yoyos.mobile.proof` only.
+
+Installing over the installed app was the alternative for the proof. It avoids one link, but replaces the founder's app, uses production core and cannot serve the final verification, which needs version 9 and a core with this branch.
 
 ### T1. Send a text from the library and prove it on the phone
 
-**Scope:** `newOutgoingMessage`, `sendText`, the patch with its hook and session lock, retry requests in memory, the delivery signal up to the client's inbox reading, the connected account, the Android module, the client, and the proof screen. Correct `docs/whatsapp-go-library-architecture.md`, the module's `README.md` and `wa14.contract.test.ts`.
+**Scope:** `newOutgoingMessage`, `sendText`, the patch with its hook and session lock, retry requests in memory, the delivery signal up to the client's inbox reading, the Android module, the client, the test app's id, and the proof screen. Correct `docs/whatsapp-go-library-architecture.md`, the module's `README.md` and `wa14.contract.test.ts`.
 
-The proof screen exists only in a build with `EXPO_PUBLIC_SEND_PROOF_PHONE`, and it opens from a chat's header. It sends only when that chat's number is the one in the variable; the value is set when building and is not committed. It has **Send new**, with a numbered text, and **Resend same**, and it lists each outcome with its time and each delivery signal. It keeps the last identity and text in secure storage, so it can resend after the app is closed. It writes nothing to the message database.
+The proof screen exists only in a build with `EXPO_PUBLIC_SEND_PROOF_PHONE`, and it opens from a chat's header. It sends only when that chat's number is known and is the one in the variable; the value is set when building and is not committed. It has **Send new**, with a numbered text, and **Resend same**, and it lists each outcome with its time and each delivery signal. It keeps the last identity and text in secure storage, so it can resend after the app is closed. It writes nothing to the message database.
 
-**Out of scope:** the local database, the chat box, core, iOS. Sending any real message: the coordinator runs the proof.
+**Out of scope:** the connected account in the events (T3), the local database, the chat box, core, iOS. Sending any real message: the coordinator runs the proof.
 
 **Acceptance criteria:**
 1. The Go and module tests of section 14 pass, and `build-go.sh android` builds with the four patches.
 2. A send to a group or with another account returns without using the network.
 3. A build without the variable has no proof screen or route to it.
-4. The proof build installs with `adb install -r` over the installed app; the app opens signed in, linked and with its chats.
-5. On a chat whose number is not the one configured, the screen cannot send.
+4. The test app installs beside the installed one and signs in to the local core; without the variable, the application id is still `com.yoyos.mobile`.
+5. On a chat whose number is unknown or is not the one configured, the screen cannot send.
 
-**Files:** modifies `go/bridge/connection.go`, `go/bridge/pure.go`, `go/internal/connection/{controller,whatsmeow}.go`, `go/internal/receive/receiver.go`, `go/internal/protocolstore/{store,inbox}.go`, `scripts/{build-go,test-go,test-build-go-contract}.sh`, `WhatsAppModule.kt`, `client.ts`, `types.ts`, `wa14.contract.test.ts`, `contract-fixtures/inbox-v2`, `presentation/chat-header.tsx`; creates `patches/send-text.patch`, `go/bridge/send.go`, `go/internal/connection/send.go`, `presentation/send-proof-screen.tsx` and its route. Pattern: `go/internal/connection/media.go`.
+**Files:** modifies `go/bridge/connection.go`, `go/bridge/pure.go`, `go/internal/connection/{controller,whatsmeow}.go`, `go/internal/receive/receiver.go`, `go/internal/protocolstore/{store,inbox}.go`, `scripts/{build-go,test-go,test-build-go-contract}.sh`, `WhatsAppModule.kt` (with `ConnectionRuntime`), `README.md`, `docs/whatsapp-go-library-architecture.md`, `apps/mobile/app.config.js`, `client.ts`, `types.ts`, `wa14.contract.test.ts`, `contract-fixtures/inbox-v2`, `presentation/chat-header.tsx`; creates `patches/send-text.patch`, `go/bridge/send.go`, `go/internal/connection/send.go`, `presentation/send-proof-screen.tsx` and its route. Pattern: `go/internal/connection/media.go`.
 **Review:** own — external integration, concurrency of the encryption state.
 **Depends on:** nothing.
 **Implementation notes:**
@@ -510,20 +556,23 @@ The proof screen exists only in a build with `EXPO_PUBLIC_SEND_PROOF_PHONE`, and
 
 ### Proof on the real phone
 
-Run by the coordinator after T1 is reviewed, with the founder's explicit yes to the recipient chat. The phone is the one with the Yoyos business number. At most eight different messages; resends do not add any for the buyer. Before installing, note the installed `versionCode` and compare signatures.
+Run by the coordinator after T1 is reviewed, with the test app and the founder's explicit yes to the recipient chat and to the new link. At most eight different messages; resends add none for the buyer.
 
-| # | Action | What to observe | If it is not so |
-| --- | --- | --- | --- |
-| 1 | Send new | The buyer receives it **once**. The outcome is `accepted`; write down whether it brings WhatsApp's time and how long it took | Stop: there is no feature |
-| 2 | Look at the seller's own WhatsApp | The message appears there **once**, in that chat | Report it; criterion 1 of the product is not met |
-| 3 | Resend the message of step 1 with the **same identity** | The outcome and its time. The buyer still sees **one** message, and so does the seller's WhatsApp | Two messages: stop, and the message in doubt is defined again |
-| 4 | Repeat step 3 ten minutes later, and once more with the buyer's phone offline and then online | Same | Same |
-| 5 | Send new with the buyer's phone on, then with it in airplane mode for two minutes | Whether the **delivery signal** reaches the sending phone, after how long, and that it does not come while the buyer is offline. Three messages in all. Count also the messages of steps 1 and 7 | Any delivered message without its signal, or a signal without delivery: not reliable, and T3 leaves it out |
-| 6 | Airplane mode on the sender, then Send new | `not_sent` at once; nothing arrives when the connection returns | Stop |
-| 7 | Send new and, right after the tap, `adb shell am force-stop com.yoyos.mobile`; reopen and Resend same. Up to three times | The buyer has the message **once**, whether or not the first attempt had left. The delivery signal of the first attempt, if any, appears after reopening | Two messages: stop |
-| 8 | Buyer answers while messages go out | The answer appears in Yoyos, and later messages are readable on both sides | Stop: encryption state |
+«Buyer offline» means that their WhatsApp gets nothing, while the sender stays connected. If the recipient's WhatsApp is on the same phone, airplane mode would cut both: close it with `adb shell am force-stop <its package>`, which deletes nothing, and open it to bring it back. WhatsApp Web of that number stays closed. Before resending, the seller's WhatsApp must show a single check.
 
-The coordinator records each row's result, and the refusal codes seen, in the pull request.
+| # | Messages | Action | What to observe | If it is not so |
+| --- | --- | --- | --- | --- |
+| 1 | 1 | Send new, buyer online | The buyer receives it **once**. The outcome is `accepted`; write down whether it brings WhatsApp's time and how long it took | Stop: there is no feature |
+| 2 | — | Look at the seller's own WhatsApp | The message appears there **once**, in that chat | Report it; criterion 1 of the product is not met |
+| 3 | — | Resend message 1 with the **same identity**, and again ten minutes later | The outcome and its time. The buyer still sees **one**, and so does the seller's WhatsApp | Two: stop, and the message in doubt is defined again |
+| 4 | 2 | **Buyer offline.** Send new and wait for `accepted`. With the buyer still offline, Resend same twice. Then the buyer connects | All copies waited on WhatsApp's server; on connecting, the buyer sees **one**, readable, and stays at one after five minutes | Two, or one that cannot be read: stop, as in 3 |
+| 5 | 3 | As 4, but between the first send and the resend, close the test app with `force-stop` and reopen it | Same. It is the real case of a message in doubt with the buyer's phone off | Same |
+| 6 | — | During 1, 4 and 5, the **delivery signal** | It reaches the sending phone after each delivery, and in 4 and 5 not before the buyer connects. Write down how long it takes | Any delivered message without its signal, or a signal without delivery: not reliable, and T3 leaves it out |
+| 7 | 4 | Sender without connection (airplane mode), Send new; then connect, wait, and Resend same | `not_sent` at once; nothing arrives when the connection returns; the resend arrives once | Stop |
+| 8 | 5 to 7 | Send new and, right after the tap, `adb shell am force-stop com.yoyos.mobile.proof`; reopen and Resend same. Up to three times | The buyer has each message **once**, whether or not the first attempt had left | Two: stop |
+| 9 | 8 | The buyer answers while a message goes out | The answer appears in the test app, and later messages are readable on both sides | Stop: encryption state |
+
+The coordinator records each row's result, and the refusal codes seen, in the pull request. If any step stops the work, no later wave starts.
 
 ### T2. Core: who sent it, and the order's link message
 
@@ -536,45 +585,73 @@ The coordinator records each row's result, and the refusal codes seen, in the pu
 4. With something to review it returns `reviewDue: true`; cancelled and without a store link return their kinds; an order of another company returns 404.
 5. The core tests of section 14 pass.
 
-**Files:** modifies `shared/contracts/whatsapp-messages.ts`, `apps/core/prisma/schema.prisma`, `apps/core/src/features/chats/{domain/mobile-message,application/register-mobile-message,infrastructure/mobile-message-repository,presentation/mobile-message-schemas,presentation/mobile-message-routes,composition}.ts`, `apps/core/src/features/orders/{composition,presentation/order-review-routes}.ts`; creates the migration, `shared/contracts/order-link-message.ts`, `apps/core/src/features/orders/application/load-order-link-message.ts`. Pattern: `application/record-link-action.ts` and its route.
+**Files:** modifies `shared/contracts/whatsapp-messages.ts`, `apps/core/prisma/schema.prisma`, `apps/core/src/features/chats/{domain/mobile-message,application/register-mobile-message,infrastructure/mobile-message-repository,presentation/mobile-message-schemas,presentation/mobile-message-routes,register-mobile-message,store-mobile-message}.ts`, `apps/core/src/features/users/{composition,infrastructure/user-repository}.ts`, `apps/core/src/shared/infrastructure/logger.ts`, `apps/core/src/features/orders/{composition,presentation/order-review-routes}.ts`; creates the migration, `shared/contracts/order-link-message.ts`, `apps/core/src/features/orders/application/load-order-link-message.ts`. Pattern: `application/record-link-action.ts` and its route.
 **Review:** own — contract between app and core, migration, company isolation.
 **Depends on:** the recorded proof.
 **Implementation notes:**
 - `loadOrderReview` also reads variants, product names and quotes. Call it only after the order is known to be neither cancelled nor without a store link, and without `allRows`.
 
-### T3. Answer with text from the chat
+### T3. Send a text from the phone's database
 
-**Scope:** schema version 9 complete, including the link table; states, queue, `sendText`, `retryMessage` for texts, recovery and the delivery signal; box, drafts, band, states, **Usar pregunta**, list preview, iPhone notice, both languages. Remove the proof screen, its route and its variable. If the proof found the delivery signal unreliable, remove it from Go, the client and this task instead of using it. Correct `docs/whatsapp.md`, `docs/message-to-order.md`, the landing FAQ and its fixture.
-**Out of scope:** **Enviar link**, taken links, `sentFromApp` in the request (T4).
-**Acceptance criteria:** product criteria 3 to 9, 18 to 21 and 25 on the emulator or with fakes, and:
-1. A sending or failed message is never sent to `POST /api/messages`.
-2. On iPhone, by tests, the chat shows the notice and **Copiar pregunta**, without a box.
-3. The mobile tests of section 14 for texts pass, and nothing of the proof screen remains.
+**Scope:** schema version 9 complete, including the link table; states and `finishAttempt`; the store operations; the queue, `sendText`, `retryMessage` for texts, `recoverInterrupted` and `settleDelivered`; the connected account from Go to `ReceptionStatus`; drafts in the runtime. If the proof found the delivery signal unreliable, remove it from Go and the client instead of using it.
+**Out of scope:** any screen (T4); link messages, taken links and `sentFromApp` in the request (T5).
+**Acceptance criteria:** with the real SQLite store and a fake native client:
+1. A message sent without connection ends as `not_connected`, and a retry sends it once with the same identity.
+2. A runtime created over a database with a `sending` row leaves it `in_doubt`, and a retry without connection keeps it so.
+3. A message that failed at 10:00 and is accepted at 18:00 is the last of its chat, with WhatsApp's time.
+4. Two retries at once make one native call.
+5. A sending or failed message is never sent to `POST /api/messages`.
+6. After linking the same number again, the connected account is known before any message arrives.
+7. The unit and SQLite tests of section 14 for texts pass.
 
-**Files:** modifies and creates those of section 10 except `send-order-link.ts`, `sync-messages.ts`, `message-api.ts`, `order-strip.tsx` and `use-order-link.ts`; also `landing/src/content/faq.ts` and `landing/src/lib/json-ld.fixture.json`. Pattern: `application/drain-inbox.ts` for the use case, `sqlite-message-store.ts` for the store.
-**Review:** own — idempotency and concurrency of sending.
+**Files:** in `features/whatsapp`, modifies `domain/stored-message.ts`, `application/{ports,drain-inbox,message-changes,reception-lifecycle}.ts`, `infrastructure/{local-database,sqlite-message-store}.ts`, `composition.ts`; creates `domain/outgoing-message.ts`, `application/send-message.ts`. Also `src/composition/whatsapp-runtime.ts`, and in the module `go/bridge/connection.go`, `go/internal/connection/controller.go`, `WhatsAppModule.kt`, `client.ts`, `types.ts`. Pattern: `application/drain-inbox.ts` for the use case, `sqlite-message-store.ts` for the store.
+**Review:** own — idempotency and concurrency of sending, local migration.
 **Depends on:** T1 and the recorded proof.
 **Implementation notes:**
 - Add a partial index on `whatsapp_messages (company_id)` where `send_state = 'sending'` in the version 9 upgrade: `recoverInterrupted` runs at every return to the foreground and would otherwise scan the table.
 - Settle the ids of a `messageDelivery` entry with one statement per group of ids, filtered by `account_id`, `chat_id` and `whatsapp_message_id`, which the existing unique index serves; not one statement per id.
 - Read the chat's latest dated message with the same `COALESCE(sent_at, …)` expression as `whatsapp_messages_chat_sort` and `LIMIT 1`, so the insert and the retry use that index inside their transaction.
+
+### T4. Answer in the chat
+
+**Scope:** the box with its drafts, the band, each message's state with **Reintentar**, **Usar pregunta**, the list preview, the iPhone notice, both languages. Remove the proof screen, its route and its variable; the test app's id stays for the final verification. Correct `docs/whatsapp.md`, `docs/message-to-order.md`, the landing FAQ and its fixture.
+**Out of scope:** **Enviar link** (T5); changes to the send rules (T3).
+**Acceptance criteria:** product criteria 3 to 9, 18 to 21 and 25, on the emulator or in screen tests, except their part about **Enviar link**, and:
+1. On iPhone, by tests, the chat shows the notice and **Copiar pregunta**, without a box.
+2. Nothing of the proof screen remains.
+3. The screen tests of section 14 for texts pass.
+
+**Files:** in `features/whatsapp`, modifies `presentation/{conversation-screen,message-bubble,conversation-row,chat-header}.tsx`, `presentation/{chat-labels,whatsapp-status,translations}.ts`; creates `domain/draft-text.ts`, `presentation/{message-composer,connection-band,message-status}.tsx`. Also `components/ui/question-box.tsx`, `landing/src/content/faq.ts`, `landing/src/lib/json-ld.fixture.json`; deletes `presentation/send-proof-screen.tsx` and its route. Pattern: `presentation/order-strip.tsx` and its test.
+**Review:** final.
+**Depends on:** T3.
+**Implementation notes:**
 - `listFrom` takes a limit. When the oldest unsent message is further back than the pages already loaded, refresh only the loaded pages; do not load the chat back to it.
 
-### T4. Send the order link from the chat
+### T5. Send the order link from the chat
 
 **Scope:** `sendOrderLink`, retry of link messages, the taken-link queue in the sync worker, the strip with its button and notices, the review over the chat, and `sentFromApp` in the registration. Correct `docs/order-review.md` and the mobile part of `docs/checkout.md`.
 **Out of scope:** **Enviar enlace** of the order detail, which still opens WhatsApp.
-**Acceptance criteria:** product criteria 10 to 17, 22 to 24, and:
+**Acceptance criteria:** product criteria 10 to 17, 22 to 24, and the part about **Enviar link** of 18 and 19, and:
 1. With core unreachable after WhatsApp accepts the link, the action is recorded once when core returns, also after reopening the app.
 2. A retried link in doubt that is then accepted records a second action, and one that did not leave records none.
 3. A message sent from the app reaches core with its sender, also when another person of the company syncs it.
+4. Against a core that answers `UNKNOWN_FIELD`, the message stays pending, and it is registered once that core knows the field.
 
-**Files:** modifies `application/{send-message,sync-messages}.ts`, `infrastructure/{sqlite-message-store,message-api}.ts`, `presentation/{order-strip,conversation-screen,translations}`, `composition.ts`, `src/composition/whatsapp-runtime.ts`, `features/orders/infrastructure/order-api.ts`; creates `application/send-order-link.ts`, `presentation/use-order-link.ts`, `features/orders/order-link-composition.ts`. Pattern: the link flow of `order-detail-screen.tsx`.
+**Files:** modifies `application/{ports,send-message,sync-messages}.ts`, `infrastructure/{sqlite-message-store,message-api}.ts`, `presentation/{order-strip,conversation-screen,translations}`, `composition.ts`, `src/composition/whatsapp-runtime.ts`, `features/orders/infrastructure/order-api.ts`; creates `application/send-order-link.ts`, `presentation/use-order-link.ts`, `features/orders/order-link-composition.ts`. Pattern: the link flow of `order-detail-screen.tsx`.
 **Review:** own — idempotency, contract between app and core.
-**Depends on:** T2 and T3.
+**Depends on:** T2 and T4.
 
 ### Final verification
 
-On the phone, with core already updated and only with the chat the founder named: product criteria 1 to 4, 10, 14, 17, 19 and 21. Criterion 19 needs a second number and is done only if the founder provides it; otherwise its tests stand. The iPhone criterion stays unmet in this delivery. Results go in the pull request.
+Before the merge, with the [test app](#test-app) built from the integrated branch and its local core with the migration applied. Neither production core nor the installed app takes part. Only the chat the founder named receives messages.
 
-Release order: core first, then the app.
+- Product criteria 1 to 4, 10, 14, 17, 21, 22 and 23. For 22, the phone's font size is raised and the order is «Pago parcial».
+- The order of the chat is prepared in the local database, as the E2E data is, because the reader has no keys there. Its link carries this machine's address, so the check is the message and not that the buyer opens it.
+- For 17, the local core is stopped before sending and started afterwards.
+- Criteria 6, 16 and 24 rest on tests: the notice needs the push service, which the test app does not have.
+- Criterion 19 needs a second number and is done only if the founder provides it; otherwise its tests stand.
+- The iPhone criterion stays unmet in this delivery.
+
+Results go in the pull request.
+
+Release after the merge: core first, then the app, built from `main`. That build moves the phone's database to version 9 for good, so a later fix is also built from `main`, never from an earlier commit.
