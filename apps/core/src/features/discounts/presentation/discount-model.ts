@@ -17,8 +17,11 @@ export type FreeDeliveryDraft = Readonly<{ name: string; minimum: string; zones:
 
 export type FieldIssues = Partial<Record<DiscountField, true>>;
 
-/** A typed number with a comma or a dot; anything else, an empty field included, is NaN. */
-export const typedNumber = (text: string) => /^\s*\d+([.,]\d+)?\s*$/.test(text) ? Number(text.trim().replace(",", ".")) : Number.NaN;
+/**
+ * A typed number with up to two decimals after a comma or a dot; anything else is NaN, an empty field and «1,000» included,
+ * which would otherwise be read as one.
+ */
+export const typedNumber = (text: string) => /^\s*\d+([.,]\d{1,2})?\s*$/.test(text) ? Number(text.trim().replace(",", ".")) : Number.NaN;
 
 export const promotionValue = (draft: Pick<PromotionDraft, "kind" | "value">, currency: Currency): DiscountValue | null => {
   const number = typedNumber(draft.value);

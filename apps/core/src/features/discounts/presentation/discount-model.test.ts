@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { StoredPromotion } from "@core/src/features/discounts/domain/promotion";
 import { orderDiscounts, type ListedDiscount } from "@core/src/features/discounts/domain/discount";
-import { verifyPromotion } from "@core/src/features/discounts/presentation/discount-model";
+import { freeDeliveryIssues, promotionValue, typedNumber, verifyPromotion } from "@core/src/features/discounts/presentation/discount-model";
 import type { PromotionBody } from "@core/src/features/discounts/presentation/discount-actions";
 
 const sent: PromotionBody = { id: "p", version: null, name: "Polos", value: { kind: "amount", amount: 10 }, productIds: ["a", "b"], startsOn: "2026-12-20", endsOn: "2026-12-27" };
@@ -20,4 +20,14 @@ test("the list shows active, scheduled, switched off and ended, the newest first
   const states = { old: "active", new: "active", later: "scheduled", off: "off", done: "ended" } as const;
   const rows = [row("done", 9), row("off", 8), row("old", 1), row("later", 7), row("new", 2)];
   expect(orderDiscounts(rows, (found) => states[found.id as keyof typeof states]).map((found) => found.id)).toEqual(["new", "old", "later", "off", "done"]);
+});
+
+test("a number with more than two decimals is refused, so a thousands mark is never read as one sol", () => {
+  const delivery = (minimum: string) => freeDeliveryIssues({ name: "Envío", minimum, zones: "all", zoneIds: [], startsOn: "2026-12-20", endsOn: "" });
+  for (const text of ["1,000", "1.000"]) {
+    expect(delivery(text).minimum).toBe(true);
+    expect(promotionValue({ kind: "amount", value: text }, "PEN")).toBeNull();
+  }
+  expect(delivery("10,50")).toEqual({});
+  expect(typedNumber("10,50")).toBe(10.5);
 });
