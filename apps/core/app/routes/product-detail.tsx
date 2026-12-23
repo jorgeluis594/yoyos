@@ -28,6 +28,7 @@ import type { VariantOutcome } from "@core/src/features/products/presentation/va
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { ProductReadView } from "@core/src/features/products/presentation/product-read-view";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -41,6 +42,7 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
     if (!result.data) throw new Response("Not found", { status: 404 });
     const detail = toProductDetailResponse(result.data, permissions.includes("products.view_cost"));
     return {
+      canManage: permissions.includes("products.manage"),
       product: detail.product,
       categories: result.data.categories.map(({ id, name }) => ({ id, name })),
       catalog: companyPath(new URL(request.url).pathname, company.country, "/products"),
@@ -112,8 +114,12 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate, formAc
 }
 
 export default function ProductDetail() {
+  const loaded = useLoaderData<typeof loader>();
+  return loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} />;
+}
+
+function ProductEditor({ product, categories, catalog, saved, created, catalogEmptied }: Awaited<ReturnType<typeof loader>>) {
   const { t } = useTranslation();
-  const { product, categories, catalog, saved, created, catalogEmptied } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof clientAction>();
   const submit = useSubmit();
   const navigation = useNavigation();

@@ -17,7 +17,7 @@ import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-r
 /** The filters come from the address; a value that is not valid is dropped and the address cleaned (an old link keeps working). */
 export async function loader({ request, context }: LoaderFunctionArgs) {
   requirePagePermission(context, "products.view");
-  const { company, user } = context.get(privateUserContext);
+  const { company, user, permissions } = context.get(privateUserContext);
   const url = new URL(request.url);
   const base = companyPath(url.pathname, company.country, "/products/stock-movements");
   const values = Object.fromEntries([...url.searchParams.keys()].map((key) => [key, url.searchParams.get(key)!]));
@@ -36,7 +36,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
         quantity: item.quantity, resultingStock: item.resultingStock, note: item.note,
         actor: item.actor.kind === "user" ? { kind: "user", name: item.actor.name } : { kind: item.actor.kind },
         order: item.order ? { id: item.order.id, number: item.order.number } : null })) });
-    return { list, base, filters };
+    return { canAdjust: permissions.includes("stock.adjust"), list, base, filters };
   } catch (cause) {
     if (cause instanceof Response) throw cause;
     log.error({ event: "unable_to_load_stock_movements", err: cause }, "unable_to_load_stock_movements");
@@ -45,8 +45,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 }
 
 export default function StockMovements() {
-  const { list, base, filters } = useLoaderData<typeof loader>();
-  return <StockMovementsTable list={list} base={base} filters={filters} />;
+  const { canAdjust, list, base, filters } = useLoaderData<typeof loader>();
+  return <StockMovementsTable canAdjust={canAdjust} list={list} base={base} filters={filters} />;
 }
 
 /** A failed read shows its own state with a retry, never an empty table. */

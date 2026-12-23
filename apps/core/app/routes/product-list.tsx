@@ -24,7 +24,7 @@ import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-r
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   requirePagePermission(context, "products.view");
-  const company = context.get(privateUserContext).company;
+  const { company, permissions } = context.get(privateUserContext);
   const query = new URL(request.url).searchParams;
   const numberParam = (key: string) => { const value = query.get(key); return value && /^[1-9]\d*$/.test(value) ? Number(value) : NaN; };
   const categoryParam = query.get("category");
@@ -44,7 +44,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     }
     const result = await productEditing.list(input);
     if (!result.success) throw new Response("Criterios de búsqueda no válidos.", { status: 400 });
-    return { list: result.data, search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })) };
+    return { canManage: permissions.includes("products.manage"), list: result.data, search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })) };
   } catch (cause) {
     if (cause instanceof Response) throw cause;
     log.error({ event: "unable_to_list_products", err: cause }, "unable_to_list_products");
@@ -54,7 +54,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 
 export default function ProductList() {
   const { t, i18n } = useTranslation();
-  const { list, search, base, categories, categoryId } = useLoaderData<typeof loader>();
+  const { canManage, list, search, base, categories, categoryId } = useLoaderData<typeof loader>();
   const submit = useSubmit();
   const trigger = useRef<HTMLButtonElement>(null);
   const categoryItems = [{ value: "all", label: t("productCategories.filterAll") }, ...categories.map((category) => ({ value: category.id, label: category.name }))];
@@ -120,8 +120,10 @@ export default function ProductList() {
       </PageHeader.Heading>
       <PageHeader.Actions>
         <Button asChild variant="outline"><Link to={`${base}/stock-movements`}>{t("stock.historyTitle")}</Link></Button>
-        <Button asChild variant="outline"><Link to={`${base}/categories`}>{t("productCategories.screenButton")}</Link></Button>
-        <Button asChild><Link to={`${base}/new`}>{t("products.new")}</Link></Button>
+        {canManage && <>
+          <Button asChild variant="outline"><Link to={`${base}/categories`}>{t("productCategories.screenButton")}</Link></Button>
+          <Button asChild><Link to={`${base}/new`}>{t("products.new")}</Link></Button>
+        </>}
       </PageHeader.Actions>
     </PageHeader>
     <FilterBar searchName="search" searchValue={search} searchLabel={t("products.searchLabel")} submitLabel={t("products.search")}
@@ -143,7 +145,7 @@ export default function ProductList() {
         ? t(search ? "productCategories.listEmptySearch" : "productCategories.listEmpty", { name: selected.name, search })
         : search
         ? t("products.emptySearch")
-        : <>{t("products.empty")}<TextLink asChild><Link to={`${base}/new`}>{t("products.createFirst")}</Link></TextLink>.</>}
+        : <>{t("products.empty")}{canManage && <><TextLink asChild><Link to={`${base}/new`}>{t("products.createFirst")}</Link></TextLink>.</>}</>}
     />
     {pages > 1 && <Pagination aria-label={t("products.pages")} className="mt-6">
       <PaginationContent>

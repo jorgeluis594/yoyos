@@ -672,6 +672,7 @@ const es = {
     labelNoFit: "El contenido no cabe completo en esta etiqueta.", variantDeleted: "Variante eliminada.",
     deleteBlockedByEdits: "Guarda o descarta los cambios del producto para eliminar esta variante.",
   },
+  productRead: { photo: "{{name}}, foto {{number}}", status: "Estado", active: "Activada", volumeTier: "Desde {{quantity}} unidades: {{amount}}" },
   volumePrices: {
     linkAdd: "+ Precios por volumen",
     linkCount_one: "Precios por volumen · {{count}} tramo", linkCount_other: "Precios por volumen · {{count}} tramos",
@@ -1483,6 +1484,7 @@ const pt = {
     labelNoFit: "O conteúdo não cabe por completo nesta etiqueta.", variantDeleted: "Variante excluída.",
     deleteBlockedByEdits: "Salve ou descarte as alterações do produto para excluir esta variante.",
   },
+  productRead: { photo: "{{name}}, foto {{number}}", status: "Estado", active: "Ativada", volumeTier: "A partir de {{quantity}} unidades: {{amount}}" },
   volumePrices: {
     linkAdd: "+ Preços por volume",
     linkCount_one: "Preços por volume · {{count}} faixa", linkCount_other: "Preços por volume · {{count}} faixas",
