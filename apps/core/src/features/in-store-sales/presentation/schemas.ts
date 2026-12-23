@@ -7,11 +7,21 @@ import { maxInStorePayments } from "@core/src/features/in-store-sales/applicatio
 const items = z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().max(maxOrderLineQuantity) })).min(1).max(maxOrderLines);
 const payment = z.strictObject({ paymentId: z.uuid(), paymentMethodId: z.uuid(), amount: moneySchema });
 
+/** What was typed for a boleta or factura; the country rules on the server judge it. */
+const typed = z.string().max(300);
+const voucher = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("none") }),
+  z.strictObject({ kind: z.literal("sales_note") }),
+  z.strictObject({ kind: z.literal("consumer"), buyer: z.strictObject({ documentType: typed, documentNumber: typed, name: typed }) }),
+  z.strictObject({ kind: z.literal("business"), buyer: z.strictObject({ taxId: typed, legalName: typed, address: typed }) }),
+]);
+export type VoucherRequest = z.infer<typeof voucher>;
+
 export const chargeRequestSchema = z.strictObject({
   orderId: z.uuid(), shiftId: z.uuid(), sellerId: z.string().min(1), customer: orderCustomerInputSchema.optional(), items,
   expectedTotal: moneySchema, payments: z.array(payment).min(1).max(maxInStorePayments)
     .refine((values) => new Set(values.map((value) => value.paymentId)).size === values.length),
-  voucher: z.strictObject({ kind: z.literal("none") }),
+  voucher,
 });
 export type ChargeRequest = z.infer<typeof chargeRequestSchema>;
 
@@ -26,7 +36,10 @@ export const chargeErrorSchema = z.strictObject({ error: z.discriminatedUnion("c
   z.object({ code: z.literal("INSUFFICIENT_STOCK"), lines: z.array(z.strictObject({ variantId: z.uuid(), available: z.number().int().nonnegative() })) }),
   z.object({ code: z.literal("VARIANT_NOT_FOUND"), variantId: z.uuid() }),
   z.object({ code: z.literal("PAYMENT_METHOD_NOT_FOUND"), paymentMethodId: z.uuid() }),
-  z.object({ code: z.enum(["INVALID_SALE", "PAYMENTS_DO_NOT_MATCH", "REGISTER_CLOSED", "SELLER_NOT_ACTIVE", "ORDER_ALREADY_EXISTS",
+  z.object({ code: z.literal("INVALID_BUYER"), issues: z.array(z.strictObject({
+    field: z.enum(["documentType", "documentNumber", "name", "taxId", "legalName", "address"]),
+    rule: z.enum(["required", "format", "incomplete", "buyer_required"]) })) }),
+  z.object({ code: z.enum(["PROFILE_INCOMPLETE", "TOKEN_REFUSED", "INVOICING_UNAVAILABLE", "INVALID_SALE", "PAYMENTS_DO_NOT_MATCH", "REGISTER_CLOSED", "SELLER_NOT_ACTIVE", "ORDER_ALREADY_EXISTS",
     "PERSISTENCE_UNAVAILABLE", "INVALID_STORED_DATA"]) }),
 ]) });
 export type ChargeErrorJson = z.infer<typeof chargeErrorSchema>["error"];

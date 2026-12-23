@@ -19,6 +19,7 @@ const config: KnipConfig = {
     "app/routes/in-store-sale-variants.ts",
     "app/routes/in-store-sale-charge.ts",
     "app/routes/in-store-sale-status.ts",
+    "app/routes/order-ticket.ts",
     "tests/e2e/server.ts",
     // The wallet E2E spec starts it as its own process.
     "tests/e2e/matching-worker.ts",

@@ -1,7 +1,10 @@
+import { map } from "@shared/functional";
 import { localizedPath } from "@core/app/locale";
+import { webSaleDocumentApi, webSalesNoteApi } from "@core/src/features/invoicing/client-composition";
+import type { VoucherApi } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import {
   chargeErrorSchema, codeResponseSchema, saleResponseSchema, searchResponseSchema,
-  type ChargedSaleJson, type ChargeErrorJson, type ChargeRequest, type CodeMatchJson, type SearchJson,
+  type ChargedSaleJson, type ChargeErrorJson, type ChargeRequest, type CodeMatchJson, type SearchJson, type VoucherRequest,
 } from "@core/src/features/in-store-sales/presentation/schemas";
 
 /** Initial values, adjustable: how long each request waits, and how a charge without an answer is looked for. */
@@ -83,4 +86,16 @@ export async function findCodeRequest(code: string): Promise<CodeLookup> {
     const parsed = codeResponseSchema.safeParse(await response.json());
     return parsed.success ? { kind: "found", match: parsed.data.match } : { kind: "failed" };
   } catch { return { kind: "failed" }; }
+}
+
+/** The order's own sale document routes, the ones the order view uses, with the id created before charging. */
+export function voucherApi(orderId: string, documentId: string, voucher: Exclude<VoucherRequest, { kind: "none" }>, customerName: string): VoucherApi {
+  const order = localized(`/orders/${encodeURIComponent(orderId)}`);
+  if (voucher.kind === "sales_note") {
+    const notes = webSalesNoteApi(`${order}/sales-note`);
+    return { preview: notes.preview, issue: (expectedDigest) => notes.issue({ documentId, customerName, expectedDigest }) };
+  }
+  const documents = webSaleDocumentApi(`${order}/sale-documents`);
+  return { preview: async () => map(await documents.preview(voucher.kind), ({ digest }) => ({ digest })),
+    issue: (expectedDigest) => documents.issue({ saleDocumentId: documentId, kind: voucher.kind, buyer: voucher.buyer, expectedDigest }) };
 }

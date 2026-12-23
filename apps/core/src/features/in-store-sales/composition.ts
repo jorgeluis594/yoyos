@@ -10,7 +10,11 @@ import { companyPaymentMethods } from "@core/src/features/companies/composition"
 import { createConfiguredOrder, orders } from "@core/src/features/orders/composition";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import { findSellableVariantStock } from "@core/src/features/products";
-import { findActivePerson } from "@core/src/features/users/composition";
+import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
+import { findActivePerson, findUserNames, listActivePeople } from "@core/src/features/users/composition";
+import { drawOrderTicket, type DrawOrderTicketDependencies, type TicketAccess } from "@core/src/features/in-store-sales/application/draw-order-ticket";
+import type { TicketWording } from "@core/src/features/in-store-sales/application/ticket-content";
+import { drawTicketPdf } from "@core/src/features/in-store-sales/infrastructure/ticket-pdf";
 
 const unavailable = { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to charge the sale" } as const satisfies ChargeInStoreSaleError;
 
@@ -38,11 +42,19 @@ const dependencies: ChargeInStoreSaleDependencies = {
     const listed = await reading(companyPaymentMethods.list(companyId, userId));
     return map(listed, ({ methods }) => new Set<string>(methods.map((method) => method.id)));
   },
+  checkVoucher: (input, access) => saleDocuments.checkVoucher(access, input),
   createOrder: createConfiguredOrder,
   findSellableVariantStock: (variantIds) => reading(findSellableVariantStock(variantIds)),
 };
 
-function requireTenant(access: InStoreSaleAccess) {
+const ticketDependencies: DrawOrderTicketDependencies = {
+  findOrder: orders.getAggregate,
+  findUserNames,
+  readPrintableDocument: (orderId, access) => saleDocuments.readPrintableDocument(access, orderId),
+  draw: drawTicketPdf,
+};
+
+function requireTenant(access: Readonly<{ companyId: string }>) {
   if (getCompanyId() !== access.companyId) throw new Error("Sale company differs from tenant context");
 }
 
@@ -57,6 +69,18 @@ export const inStoreSales = {
       durationMs: Math.round(performance.now() - startedAt) }, "in_store_sale_charged");
     else log.info({ event: "in_store_sale_refused", ...fields, errorCode: charged.error.code }, "in_store_sale_refused");
     return charged;
+  },
+  people: async () => listActivePeople(),
+  voucherOptions: (access: InStoreSaleAccess) => saleDocuments.voucherOptions(access),
+  ticket: async (orderId: OrderId, access: TicketAccess, wording: TicketWording) => {
+    requireTenant(access);
+    const drawn = await drawOrderTicket({ orderId }, access, wording, ticketDependencies);
+    if (!drawn.success && drawn.error.code !== "ORDER_NOT_FOUND") {
+      // Invoicing switched off with a voucher on the order is a known state, not a fault.
+      const level = drawn.error.code === "INVOICING_UNAVAILABLE" ? "warn" : "error";
+      log[level]({ event: "order_ticket_failed", companyId: access.companyId, orderId, errorCode: drawn.error.code, err: drawn.error.message }, "order_ticket_failed");
+    }
+    return drawn;
   },
   readSale: async (orderId: OrderId, access: InStoreSaleAccess) => {
     requireTenant(access);

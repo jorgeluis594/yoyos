@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useCallback, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -8,7 +8,11 @@ import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
 import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
+import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
 import { InStoreSaleScreen } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
+
+const customers = vi.hoisted(() => vi.fn());
+vi.mock("@core/src/features/customers/presentation/customer-client", () => ({ fetchCustomerSearch: customers, fetchCustomerConflicts: vi.fn(async () => ({ byPhone: null, byDocument: null })) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -17,7 +21,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 
 let root: Root | undefined;
 let container: HTMLDivElement;
-afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); window.localStorage.clear(); document.body.innerHTML = ""; });
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" });
@@ -27,13 +31,22 @@ const catalog = [variant(1, "Polo", 59), variant(2, "Gorra", 30), { ...variant(3
 const cashMethod = { id: uuid(10), kind: "cash", name: "Efectivo", version: 1 };
 const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
 
-type Stubs = Readonly<{ lookup?: (code: string) => Promise<Response> | undefined; methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response }>;
+type Stubs = Readonly<{
+  lookup?: (code: string) => Promise<Response> | undefined; methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response;
+  voucherOptions?: VoucherOptions; reloadOptions?: () => void; people?: typeof people; laterPeople?: typeof people; note?: (body: Record<string, string>) => Response;
+}>;
+const people = [{ id: "ana", name: "Ana" }, { id: "luis", name: "Luis" }];
+const preview = { series: "NV01", issueDate: "2026-12-23", lines: [], total: 59, digest: "d".repeat(64) };
 const readMethods = () => readPaymentMethods();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 async function mount(stubs: Stubs = {}, canConfigure = true) {
-  const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
+  Object.assign(URL, { createObjectURL: () => "blob:ticket", revokeObjectURL: () => {} });
+  const fetchStub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    // Only the page's own locale is answered: without the prefix the access guard would redirect.
+    if (url.startsWith("/es-PE/orders/") && url.endsWith("/sales-note")) return stubs.note!(JSON.parse(String(init!.body)));
+    if (url.startsWith("/es-PE/orders/") && url.endsWith("/ticket")) return new Response("%PDF-", { headers: { "Content-Type": "application/pdf" } });
     if (url.startsWith("/api/company/payment-methods")) return json({ methods: stubs.methods ?? [cashMethod, walletless], limit: 20 });
     if (url.startsWith("/es-PE/in-store-sale/variants")) {
       const code = new URL(url, "http://test").searchParams.get("code");
@@ -48,10 +61,17 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   });
   vi.stubGlobal("fetch", fetchStub);
   window.history.replaceState(null, "", "/es-PE/in-store-sale");
+  /** `laterPeople` is what the next read of the options finds. */
+  function Page() {
+    const [team, setTeam] = useState(stubs.people ?? people);
+    const reload = useCallback(() => { if (stubs.laterPeople) setTeam(stubs.laterPeople); stubs.reloadOptions?.(); }, []);
+    return <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
+      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" }}
+      people={team} voucherOptions={stubs.voucherOptions ?? "unavailable"} reloadOptions={reload}
+      openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} readPaymentMethods={readMethods} />;
+  }
   const router = createMemoryRouter([
-    { path: "/es-PE/in-store-sale", element: <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
-      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", orders: "/orders" }}
-      openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} readPaymentMethods={readMethods} /> },
+    { path: "/es-PE/in-store-sale", element: <Page /> },
     { path: "/orders", element: <p>Lista de ventas</p> },
   ], { initialEntries: ["/es-PE/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));
@@ -297,4 +317,151 @@ test("a lost opening with the register still closed says nothing was saved", asy
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount, "50"); amount.dispatchEvent(new Event("input", { bubbles: true })); });
   await click(button("Abrir caja"));
   await vi.waitFor(() => expect(text()).toContain("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."));
+});
+
+const requested = (fetchStub: ReturnType<typeof vi.fn>, ending: string) => fetchStub.mock.calls.filter(([url]) => String(url).endsWith(ending));
+const charged = async () => json({ sale: { orderId: uuid(30), number: 1042, total: money(59) } }, 201);
+async function pick(label: string, option: string) {
+  await click(document.body.querySelector(`[aria-label="${label}"]`)!);
+  await click([...document.body.querySelectorAll('[role="option"]')].find((element) => element.textContent === option));
+}
+const field = (name: string) => document.body.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+
+test("the seller returns to the person charging after a sale", async () => {
+  const { fetchStub } = await mount({ charge: charged });
+  await addPolo();
+  await pick("Vendedor", "Luis");
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  expect(JSON.parse(String(requested(fetchStub, "/in-store-sale/charge")[0]![1].body))).toMatchObject({ sellerId: "luis", voucher: { kind: "none" } });
+  await vi.waitFor(() => expect(requested(fetchStub, `/es-PE/orders/${uuid(30)}/ticket`)).toHaveLength(1));
+  expect(document.body.querySelector('[aria-label="Vendedor"]')!.textContent).toContain("Ana");
+});
+
+test("a scan with Nuevo cliente open changes nothing", async () => {
+  customers.mockResolvedValue(null);
+  await mount();
+  await addPolo();
+  await click(button("Agregar cliente"));
+  await click(button("Nuevo cliente"));
+  const input = document.body.querySelector<HTMLInputElement>("[role=dialog] input:not([type=hidden])")!;
+  input.focus();
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => { for (const key of "GORRA") { press(key); set.call(input, input.value + key); input.dispatchEvent(new Event("input", { bubbles: true })); } press("Enter"); });
+  expect(input.value).toBe("");
+  expect(text()).toContain("Cierra esta ventana para agregar productos.");
+  expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(1);
+});
+
+test("the voucher starts with the customer's billing data", async () => {
+  customers.mockResolvedValue({ hasCustomers: true, truncated: false, customers: [{ id: uuid(40), name: "Carla Ríos", phone: "+51977909427", document: null,
+    lastBilling: { documentType: "national_id", number: "45678912", name: "Carla Ríos Soto", address: null } }] });
+  await mount({ voucherOptions: "all" });
+  await addPolo();
+  await click(button("Agregar cliente"));
+  const search = document.body.querySelector<HTMLInputElement>("#customer-search")!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "977"); search.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(() => expect(document.body.querySelector('[role="option"]')).not.toBeNull());
+  await click(document.body.querySelector('[role="option"]')!);
+  await click(button("Cobrar S/"));
+  await pick("Comprobante", "Boleta");
+  expect([field("documentNumber").value, field("name").value]).toEqual(["45678912", "Carla Ríos Soto"]);
+});
+
+test("the voucher field is hidden when invoicing is unavailable", async () => {
+  await mount();
+  await openCharge();
+  expect(document.body.querySelector('[aria-label="Comprobante"]')).toBeNull();
+});
+
+test("a failed voucher keeps the sale and prints nothing", async () => {
+  const { fetchStub } = await mount({ voucherOptions: "all", charge: charged,
+    note: (body) => body.intent === "preview" ? json(preview) : json({ error: { code: "ORDER_CANCELLED", message: "" } }, 409) });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("No se pudo emitir la nota de venta. Revísala en el pedido."));
+  expect(text()).toContain("Venta #1042 cobrada.");
+  expect(document.body.querySelector(`a[href="/orders/${uuid(30)}"]`)).not.toBeNull();
+  expect(requested(fetchStub, "/sales-note")).toHaveLength(2);
+  expect(requested(fetchStub, "/ticket")).toHaveLength(0);
+});
+
+test("the voucher and its data stay when the total changed", async () => {
+  await mount({ voucherOptions: "all", charge: async () => json({ error: { code: "TOTAL_CHANGED", total: money(65), lines: [{ variantId: uuid(1), quantity: 1, unitPrice: money(65), subtotal: money(65) }] } }, 409) });
+  await openCharge();
+  await pick("Comprobante", "Factura");
+  await type("taxId", "20601234567");
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("El total cambió a S/ 65.00."));
+  await click(button("Cobrar S/ 65.00"));
+  expect(field("taxId").value).toBe("20601234567");
+});
+
+test("an invalid buyer marks the fields and keeps the dialog open", async () => {
+  await mount({ voucherOptions: "all", charge: async () => json({ error: { code: "INVALID_BUYER", issues: [{ field: "taxId", rule: "required" }] } }, 422) });
+  await openCharge();
+  await pick("Comprobante", "Factura");
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Completa este campo."));
+  expect(field("taxId").getAttribute("aria-invalid")).toBe("true");
+  await type("taxId", "20601234567");
+  expect(field("taxId").getAttribute("aria-invalid")).toBeNull();
+  expect(text()).not.toContain("Completa este campo.");
+});
+
+test("a sale charged with invoicing off does not decide the voucher proposed later", async () => {
+  await mount({ charge: charged });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  act(() => root!.unmount());
+  container.remove();
+  await mount({ voucherOptions: "all" });
+  await openCharge();
+  expect(document.body.querySelector('[aria-label="Comprobante"]')!.textContent).toContain("Nota de venta");
+});
+
+const sellerSelect = () => document.body.querySelector('[aria-label="Vendedor"]')!;
+const refusedSeller = async () => json({ error: { code: "SELLER_NOT_ACTIVE" } }, 422);
+
+test("a seller who is no longer active is named and another can be chosen", async () => {
+  const answers = [refusedSeller, charged];
+  const { fetchStub } = await mount({ people: [...people, { id: "eva", name: "Eva" }], charge: () => answers.shift()!() });
+  await addPolo();
+  await pick("Vendedor", "Luis");
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Luis ya no está activo. Elige otro vendedor."));
+  expect(button("Confirmar cobro")).toBeUndefined();
+  expect(quantity()).toBe("1");
+  expect(sellerSelect().textContent).toContain("Ana");
+  await pick("Vendedor", "Eva");
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  expect(JSON.parse(String(requested(fetchStub, "/in-store-sale/charge")[1]![1].body))).toMatchObject({ sellerId: "eva" });
+});
+
+test("a chosen seller missing from a later read keeps their name until the charge is refused", async () => {
+  await mount({ laterPeople: [people[0]!], charge: refusedSeller });
+  await addPolo();
+  await pick("Vendedor", "Luis");
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(sellerSelect().textContent).toContain("Luis");
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Luis ya no está activo. Elige otro vendedor."));
+  expect(sellerSelect().textContent).toContain("Ana");
+});
+
+test("the options are read again when the window regains focus", async () => {
+  const reloadOptions = vi.fn();
+  await mount({ reloadOptions });
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(reloadOptions).toHaveBeenCalled();
 });

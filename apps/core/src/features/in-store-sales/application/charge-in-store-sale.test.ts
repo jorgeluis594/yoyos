@@ -5,7 +5,7 @@ import type { CompanyId, OrderId, PaymentId, PositiveInteger, RegisterShiftId, U
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { VariantId } from "@core/src/features/products/domain/product";
 
-const access: InStoreSaleAccess = { companyId: "company" as CompanyId, userId: "ana" as UserId };
+const access: InStoreSaleAccess = { companyId: "company" as CompanyId, userId: "ana" as UserId, country: "PE" };
 const [polo, cap, socks] = ["polo", "cap", "socks"] as VariantId[];
 const line = (variantId: VariantId, quantity: number) => ({ variantId, quantity: quantity as PositiveInteger });
 const payment = (id: string, method: string, amount: number) => ({ paymentId: id as PaymentId, paymentMethodId: method as PaymentMethodId, amount: { amount, currency: "PEN" as const } });
@@ -20,6 +20,7 @@ const dependencies = (overrides: Partial<ChargeInStoreSaleDependencies> = {}): C
   lockOpenShift: async () => ok({}),
   findActivePerson: async () => ok({}),
   listCurrentPaymentMethods: async () => ok(new Set(["cash", "card"])),
+  checkVoucher: async () => ok(null),
   createOrder: vi.fn(async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "unused" })),
   findSellableVariantStock: async () => ok(new Map()),
   ...overrides,

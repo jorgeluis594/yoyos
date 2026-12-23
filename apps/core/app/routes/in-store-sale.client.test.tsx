@@ -7,10 +7,12 @@ import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import InStoreSale, { clientLoader } from "@core/app/routes/in-store-sale";
+import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
 import type { RegisterState } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
 
 // The server loader is stubbed: the route's server composition is not loaded.
 vi.mock("@core/src/features/cash-register/composition", () => ({ cashRegister: {} }));
+vi.mock("@core/src/features/in-store-sales/composition", () => ({ inStoreSales: {} }));
 vi.mock("@core/app/private-access", () => ({ middleware: [] }));
 vi.mock("@core/app/private-user-context", () => ({ privateUserContext: {} }));
 
@@ -20,7 +22,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 
 let root: Root | undefined;
 let container: HTMLDivElement;
-afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); window.localStorage.clear(); });
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" });
@@ -37,17 +39,22 @@ const lost = (): never => { throw new TypeError("Failed to fetch"); };
  * real route, with its real clientLoader. The first read finds the register open; each later one takes the next of `rereads`.
  * The first charge is refused because the register was closed, and no opening gets its answer back.
  */
-async function mount(rereads: (() => RegisterState)[]) {
+async function mount(rereads: (() => RegisterState)[], optionReads: (() => VoucherOptions | null)[] = []) {
   let reads = 0;
   let disconnected = false;
   let charges = 0;
-  const serverLoader = async () => {
+  let voucherOptions: VoucherOptions | null = "unavailable";
+  const serverLoader = async (request: Request) => {
     let register = open;
-    if (reads++ > 0) {
+    const options = new URL(request.url).searchParams.has("options");
+    // The page's first load and each read of the options take the next of `optionReads`.
+    if (options || reads === 0) voucherOptions = optionReads.length > 0 ? optionReads.shift()!() : voucherOptions;
+    if (!options && reads++ > 0) {
       const next = rereads.shift() ?? lost;
       try { register = next(); disconnected = false; } catch (cause) { disconnected = true; throw cause; }
     }
-    return { register, person: { id: "ana", name: "Ana" }, currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", orders: "/orders" } };
+    return { register, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions, currency: "PEN", canConfigure: true,
+      links: { paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" } };
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -60,7 +67,7 @@ async function mount(rereads: (() => RegisterState)[]) {
   window.history.replaceState(null, "", "/es-PE/in-store-sale");
   const router = createMemoryRouter([{ path: "/", ErrorBoundary: () => <p>ROOT_BOUNDARY</p>, children: [{ Component: Outlet,
     loader: () => { if (disconnected) lost(); return null; },
-    children: [{ path: "es-PE/in-store-sale", Component: InStoreSale, loader: (args) => clientLoader({ ...args, serverLoader } as never) }] }] }],
+    children: [{ path: "es-PE/in-store-sale", Component: InStoreSale, loader: (args) => clientLoader({ ...args, serverLoader: () => serverLoader(args.request) } as never) }] }] }],
   { initialEntries: ["/es-PE/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -127,10 +134,57 @@ test("a register closed meanwhile that cannot be read again keeps the sale", asy
   await vi.waitFor(() => expectTheSaleUnread());
 });
 
+/** The window regains focus and the options read it starts has arrived. */
+async function refocus(reads: ReturnType<typeof vi.fn>) {
+  const before = reads.mock.calls.length;
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  await vi.waitFor(() => expect(reads.mock.calls.length).toBeGreaterThan(before));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+}
+/** Every answer is the same spy, so a test knows when a read was made. */
+const answers = (...next: (() => VoucherOptions | null)[]) => {
+  const read = vi.fn(() => next.shift()!());
+  return { read, reads: next.map(() => read) };
+};
+async function openChargeOfAPolo() {
+  await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
+  await act(async () => { for (const key of ["P", "O", "L", "O", "Enter"]) document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(button("Cobrar S/")).toBeDefined());
+  await click("Cobrar S/");
+}
+const voucherSelect = () => document.body.querySelector<HTMLElement>('[aria-label="Comprobante"]')!;
+
+test("a failed re-read keeps the voucher options and the chosen voucher", async () => {
+  const { read, reads } = answers(() => "sales_note_only", () => "all", lost, () => null);
+  await mount([], reads);
+  await openChargeOfAPolo();
+  await refocus(read);
+  await act(async () => voucherSelect().click());
+  await act(async () => [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent === "Boleta")!.click());
+  for (let failed = 0; failed < 2; failed++) {
+    await refocus(read);
+    expect(voucherSelect().textContent).toContain("Boleta");
+    expect(document.body.querySelector('input[name="documentNumber"]')).not.toBeNull();
+    expect(lines()).toHaveLength(1);
+  }
+});
+
+test("a charge unblocked by a re-read stays unblocked when the next one fails", async () => {
+  const { read, reads } = answers(() => null, () => "all", lost);
+  await mount([], reads);
+  await openChargeOfAPolo();
+  await vi.waitFor(() => expect(text()).toContain("Reintentar"));
+  expect(button("Confirmar cobro")!.disabled).toBe(true);
+  await refocus(read);
+  await vi.waitFor(() => expect(button("Confirmar cobro")!.disabled).toBe(false));
+  await refocus(read);
+  expect(button("Confirmar cobro")!.disabled).toBe(false);
+});
+
 test("only a lost re-read is answered as unavailable", async () => {
   const run = (path: string, cause: unknown) => clientLoader({ request: new Request(`http://test${path}`), serverLoader: async () => { throw cause; } } as never);
-  await expect(run("/es-PE/in-store-sale?register=1", new TypeError("Failed to fetch"))).resolves.toEqual({ register: { kind: "unavailable" } });
-  await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 502 }))).resolves.toEqual({ register: { kind: "unavailable" } });
+  await expect(run("/es-PE/in-store-sale?register=1", new TypeError("Failed to fetch"))).resolves.toMatchObject({ register: { kind: "unavailable" } });
+  await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 502 }))).resolves.toMatchObject({ register: { kind: "unavailable" } });
   await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 404 }))).rejects.toMatchObject({ status: 404 });
   await expect(run("/es-PE/in-store-sale", new TypeError("Failed to fetch"))).rejects.toThrow("Failed to fetch");
 });

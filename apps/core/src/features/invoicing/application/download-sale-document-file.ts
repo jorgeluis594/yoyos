@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { OrderId } from "@core/src/features/orders/domain/order";
-import type { IssuedTaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
+import type { IssuedTaxSubmission, TaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
 import type { TaxSnapshot, SaleDocumentId, TaxTotals } from "@core/src/features/invoicing/domain/sale-document";
 import type { FileUnavailable, InvoicingLog, ReadableFile } from "@core/src/features/invoicing/application/provider-outcomes";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
@@ -42,6 +42,10 @@ export type DownloadSaleDocumentFileDeps = Readonly<{
   log: InvoicingLog;
 }>;
 
+/** The stamp is the provider's hash once it answered: issued, or rejected after it was issued. */
+export const stampOf = (submission: TaxSubmission): Readonly<{ hash: string }> | null =>
+  submission.status === "issued" || (submission.status === "rejected" && submission.provider) ? { hash: submission.provider!.hash } : null;
+
 const unavailable = (stage: FileUnavailable["stage"], message: string): FileUnavailable => ({ code: "FILE_UNAVAILABLE", message, stage, providerStatusCode: null });
 
 /** The XML comes from Yoyos's own copy, fetched and stored on demand while missing. The PDF is drawn from the stored document (`own`), or streamed from the provider for documents issued before Yoyos drew them. */
@@ -72,9 +76,7 @@ export async function downloadSaleDocumentFile(input: DownloadSaleDocumentFileIn
   }
 
   if (submission.document.pdfSource === "own") {
-    // The stamp is the provider's hash once it answered: issued, or rejected after it was issued.
-    const stamp = submission.status === "issued" || (submission.status === "rejected" && submission.provider) ? { hash: submission.provider!.hash } : null;
-    const drawn = await deps.drawSaleDocumentPdf({ document, totals: submission.document.totals, stamp });
+    const drawn = await deps.drawSaleDocumentPdf({ document, totals: submission.document.totals, stamp: stampOf(submission) });
     if (!drawn.success) {
       deps.log.error({ event: "sale_document_pdf_failed", companyId: access.companyId, saleDocumentId: submission.saleDocumentId, kind: submission.document.kind, errorCode: drawn.error.code, reason: drawn.error.message }, "sale_document_pdf_failed");
       return drawn;
