@@ -22,6 +22,8 @@ export type DiscountSheetProps = Readonly<{
   current: ManualDiscountInput | null;
   /** A seller's cap; null or absent when the person gives discounts without one. */
   cap?: SellerCap | null;
+  /** Nothing is stored yet: without a cap there is no discount to lower. */
+  newSale?: boolean;
   format: FormatMoney;
   onApply: (discount: ManualDiscountInput) => void;
   onRemove: () => void;
@@ -29,7 +31,7 @@ export type DiscountSheetProps = Readonly<{
 }>;
 
 /** The form of a discount given by hand, for a product or for the order. Mount it to open it. */
-export function DiscountSheet({ subject, target, current, cap = null, format, onApply, onRemove, onClose }: DiscountSheetProps) {
+export function DiscountSheet({ subject, target, current, cap = null, newSale = false, format, onApply, onRemove, onClose }: DiscountSheetProps) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [form, setForm] = useState<DiscountForm>(() => discountFormOf(current));
@@ -38,7 +40,7 @@ export function DiscountSheet({ subject, target, current, cap = null, format, on
   // Nothing is complained about while the seller has not typed a value.
   const problem = !read.success && (tried || form.value.trim() !== "") ? read.error.code : null;
   const over = read.success && cap !== null && cap.refuses(read.data.discount.value);
-  const note = cap ? capNote(cap, t, format) : "";
+  const note = cap ? capNote(cap, t, format, newSale) : "";
   const currency = target.kind === "line" ? target.regularUnitPrice.currency : target.products.currency;
   const valueLabel = t(form.kind === "percent" ? "orderDiscounts.percentValue" : target.kind === "line" ? "orderDiscounts.amountPerUnit" : "orderDiscounts.amountValue");
   const errorValues = { price: target.kind === "line" ? format(target.regularUnitPrice) : "", minimum: format({ amount: 0.01, currency }) };

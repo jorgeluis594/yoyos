@@ -283,11 +283,16 @@ test("a seller is refused by the server on every route that gives a discount", a
 });
 
 test("a seller cannot open or call Descuentos", async () => {
-  const pages = [discountListLoader, discountListAction, promotionLoader, promotionAction, freeDeliveryLoader, freeDeliveryAction];
-  for (const run of pages) {
-    const attempt = inTenant(async () => (run as (args: unknown) => unknown)({ context: sellerContext(), params: {},
-      request: new Request(`${origin}/es-PE/discounts`, { method: "POST" }) }));
-    await expect(attempt).rejects.toBeDefined();
+  const run = (route: unknown, method: string) => inTenant(async () => (route as (args: unknown) => unknown)({ context: sellerContext(), params: {},
+    request: new Request(`${origin}/es-PE/discounts`, { method }) }));
+  for (const loader of [discountListLoader, promotionLoader, freeDeliveryLoader]) {
+    await expect(run(loader, "GET")).rejects.toMatchObject({ data: { reason: "section_forbidden" }, init: { status: 403 } });
+  }
+  // There is no API route: a direct call is a page's action, which refuses by sending the screen to reload with the new access.
+  for (const action of [discountListAction, promotionAction, freeDeliveryAction]) {
+    const refusal = await run(action, "POST").then(() => null, (thrown: unknown) => thrown);
+    expect(refusal).toBeInstanceOf(Response);
+    expect((refusal as Response).headers.get("location")).toBe("/es-PE/discounts?denied=role");
   }
   expect(await inTenant(() => prisma.productPromotion.count())).toBe(0);
 });

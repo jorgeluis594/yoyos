@@ -380,12 +380,12 @@ export function OrderView(props: OrderViewProps) {
     </div>
 
     {reviewSession.dialogs}
-    {discounting === "order" && totals.success && <DiscountDialog target={{ scope: "order", products: totals.data.subtotal }} current={draft.orderDiscount ?? null} money={formatted} cap={sellerCapFor(null)}
+    {discounting === "order" && totals.success && <DiscountDialog target={{ scope: "order", products: totals.data.subtotal }} current={draft.orderDiscount ?? null} money={formatted} cap={sellerCapFor(null)} newSale={!saved}
       onApply={setOrderDiscount} onRemove={() => setOrderDiscount(null)} onClose={() => setDiscounting(null)} />}
     {discountedLine && <DiscountDialog subject={[discountedLine.productName, ...Object.values(discountedLine.attributes)].join(" · ")}
       target={{ scope: "line", regular: linePrice(state, discountedLine).regularUnitPrice, quantity: lineQuantity(discountedLine.quantityText), promotions: discountedLine.promotions ?? [],
         otherProducts: { amount: discountedSubtotal(discountedLine.variantId), currency: discountedLine.unitPrice.currency }, orderDiscount: draft.orderDiscount?.value ?? null }}
-      current={discountedLine.discount ?? null} money={formatted} cap={sellerCapFor(discountedLine.variantId)} onApply={(discount) => setLineDiscount(discountedLine.variantId, discount)}
+      current={discountedLine.discount ?? null} money={formatted} cap={sellerCapFor(discountedLine.variantId)} newSale={!saved} onApply={(discount) => setLineDiscount(discountedLine.variantId, discount)}
       onRemove={() => setLineDiscount(discountedLine.variantId, null)} onClose={() => setDiscounting(null)} />}
     {notice?.kind === "discount_refused" && <DiscountRefusalDialog refusal={notice.refusal} money={formatted} onBack={() => props.onDismissNotice?.()}
       onRemove={() => { change(removeManualDiscounts(state)); props.onDismissNotice?.(); }} />}

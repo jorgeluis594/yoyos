@@ -1021,3 +1021,17 @@ test("a seller with a cap reads the maximum and cannot pass it, and a refusal sa
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
   await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Ya no puedes dar descuentos", confirmLabel: "Quitar descuentos" })));
 });
+
+test("a seller whose cap is removed during a new sale reads that discounts can no longer be given", async () => {
+  mockPermissions = sellerPermissions;
+  mockDiscountLimit = { kind: "percent", percent: 10 };
+  const screen = await review();
+  fireEvent.press(await screen.findByRole("button", { name: "Agregar descuento" }));
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "10");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  mockDiscountLimit = { kind: "none" };
+  fireEvent.press(screen.getByRole("button", { name: "Editar descuento" }));
+  expect(await screen.findByText("Ya no puedes dar descuentos.")).toBeTruthy();
+  expect(screen.queryByText("Solo puedes bajar o quitar este descuento.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Quitar descuento" })).toBeTruthy();
+});

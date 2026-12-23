@@ -14,11 +14,13 @@ import type { DraftDiscount } from "@core/src/features/orders/presentation/order
 const textOf = (value: DiscountValue) => value.kind === "percent" ? String(value.percent) : String(value.amount.amount);
 
 /** The form of a discount on a line or on the order. It only changes the draft: the order's save records it. */
-export function DiscountDialog({ subject, target, current, cap = null, money, onApply, onRemove, onClose }: Readonly<{
+export function DiscountDialog({ subject, target, current, cap = null, newSale = false, money, onApply, onRemove, onClose }: Readonly<{
   /** The product's name; absent for the order. */
   subject?: string; target: DiscountTarget; current: DraftDiscount | null; money: FormatAmount;
   /** A seller's cap; null when the person gives discounts without one. */
   cap?: SellerCap | null;
+  /** Nothing is stored yet: without a cap there is no discount to lower. */
+  newSale?: boolean;
   onApply: (discount: DraftDiscount) => void; onRemove: () => void; onClose: () => void;
 }>) {
   const { t } = useTranslation();
@@ -33,7 +35,7 @@ export function DiscountDialog({ subject, target, current, cap = null, money, on
   const problem = !checked.success && (tried || text.trim() !== "") ? checked.error.code : null;
   const over = checked.success && cap !== null && cap.refuses(checked.data.value);
   /** The whole maximum, never what is left, with what the other discounts already take. */
-  const capNote = cap === null ? "" : cap.maximum === null ? t("orderDiscounts.form.lowerOnly")
+  const capNote = cap === null ? "" : cap.maximum === null ? t(newSale ? "orderDiscounts.form.stopped" : "orderDiscounts.form.lowerOnly")
     : [t("orderDiscounts.form.cap", { maximum: money(cap.maximum) }), ...cap.others.amount > 0 ? [t("orderDiscounts.form.others", { amount: money(cap.others) })] : []].join(" ");
   const error = over ? (cap.blocked ? capNote : `${t("orderDiscounts.form.overCap")} ${capNote}`)
     : problem && t(`orderDiscounts.form.errors.${problem}`, { max: maxPercentOf(target), minimum: money({ amount: 0.01, currency }) });

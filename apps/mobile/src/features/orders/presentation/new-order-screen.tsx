@@ -538,7 +538,7 @@ function CompanyOrderScreen() {
       addedVariantIds={draft.items.map(item => item.variantId)} error={error} format={(amount, currency) => money(amount, currency, locale)}
       onSearchChange={value => { setCatalogLoading(true); setSearch(value); }} onSelect={setSelected} onAdd={addVariant}
       onClose={() => { setPickerOpen(false); setSelected(null); setError(""); }} />
-    {discountTarget ? <DiscountSheet subject={discountedItem?.productName} target={discountTarget} current={currentDiscount} cap={discountCap} format={format}
+    {discountTarget ? <DiscountSheet subject={discountedItem?.productName} target={discountTarget} current={currentDiscount} cap={discountCap} newSale format={format}
       onApply={setDiscount} onRemove={() => setDiscount(null)} onClose={() => setDiscounting(null)} /> : null}
     </View></KeyboardAvoidingView>
   </SafeAreaView></ThemedView>;

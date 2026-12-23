@@ -90,8 +90,8 @@ export const sellerCapFor = (limit: DiscountLimitResponse | undefined, input: Re
   !limit || limit.kind === "unlimited" ? null : sellerCapOf({ ...input, percent: limit.kind === "percent" ? limit.percent : null });
 
 /** «Tu máximo para este pedido: …» and, when other discounts already take from it, «Ya hay …». */
-export function capNote(cap: SellerCap, t: TFunction, format: FormatMoney): string {
-  if (!cap.maximum) return t("orderDiscounts.lowerOnly");
+export function capNote(cap: SellerCap, t: TFunction, format: FormatMoney, newSale = false): string {
+  if (!cap.maximum) return t(newSale ? "orderDiscounts.stopped" : "orderDiscounts.lowerOnly");
   return [t("orderDiscounts.givenText", { maximum: format(cap.maximum) }), ...(cap.others.amount > 0 ? [t("orderDiscounts.others", { amount: format(cap.others) })] : [])].join(" ");
 }
 
