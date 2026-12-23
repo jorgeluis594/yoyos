@@ -13,7 +13,7 @@ import { quotationRoutes } from "@core/src/features/delivery-settings/presentati
 const companyId = "00000000-0000-4000-8000-000000000001" as CompanyId;
 const orderId = "00000000-0000-4000-8000-000000000002" as OrderId;
 const servers: import("node:http").Server[] = [];
-async function request(extra: Record<string, unknown> = {}, districtCode = "150122", buyer = true) {
+async function request(extra: Record<string, unknown> = {}, districtCode = "150122", buyer = true, headers: Record<string, string> = {}) {
   const app = express();
   app.use(express.json());
   // The buyer's quotation is served on the brand host of the order's company.
@@ -27,12 +27,13 @@ async function request(extra: Record<string, unknown> = {}, districtCode = "1501
   await new Promise<void>(resolve => server.once("listening", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test port");
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/quotations`, { method: "POST", headers: { "content-type": "application/json" },
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/quotations`, { method: "POST", headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify({ ...(buyer ? { orderId } : {}), ...extra, destination: { country: "PE", districtCode } }) });
   return { status: response.status, body: await response.json() };
 }
 function authorize() {
   vi.spyOn(orders, "resolveBuyerAccess").mockResolvedValue(ok({ kind: "buyer", companyId, orderId }));
+  vi.spyOn(orders, "activeFreeDeliveries").mockResolvedValue(ok([]));
   return vi.spyOn(orders, "getCheckoutView").mockResolvedValue(ok({ companyName: "Shop", number: 1001 as OrderNumber, buyer: null, delivery: null, deliveryCost: { amount: 0, currency: "PEN" }, items: [],
     itemsTotal: { amount: 10, currency: "PEN" }, total: { amount: 10, currency: "PEN" }, state: { kind: "pending" } }));
 }
@@ -86,7 +87,7 @@ test("agency rates are answered with their eligible agencies, courier and catalo
   vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(ok(value as unknown as QuotationWithRates));
   const response = await request();
   expect(response.status).toBe(201);
-  expect(response.body.rates).toEqual([{ id: id(10), method: "agency", optionId: id(12), name: "Agency", zoneName: "Lima", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: 15, currency: "PEN" },
+  expect(response.body.rates).toEqual([{ id: id(10), method: "agency", optionId: id(12), name: "Agency", zoneName: "Lima", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: 15, currency: "PEN" }, deliveryCharge: { amount: 5, currency: "PEN" },
     agencies: [{ id: id(20), name: "Branch", address: "Av. Test 123", courier: { id: id(31), name: "Shalom" },
       location: { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" } }] }]);
 });
@@ -137,4 +138,32 @@ test("seller quotation does not log the buyer quotation event", async () => {
   vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(quoted("080101", [homeRate]));
   expect((await request({}, "080101", false)).status).toBe(201);
   expect(info.mock.calls.some(([fields]) => (fields as { event?: string }).event === "buyer_quotation_created")).toBe(false);
+});
+
+const offer = { id: rateId(40), name: "Free", minimum: { amount: 10, currency: "PEN" }, zones: { kind: "some", zoneIds: [rateId(41)] } } as const;
+
+test("the buyer's rate of a covered zone charges no delivery over the products after the order discount", async () => {
+  authorize();
+  vi.spyOn(orders, "activeFreeDeliveries").mockResolvedValue(ok([offer]));
+  vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(quoted("080101", [{ ...homeRate, zoneId: rateId(41) }, { ...homeRate, rate: { ...homeRate.rate, id: rateId(14) }, zoneId: rateId(42) }]));
+  expect((await request({}, "080101")).body.rates).toMatchObject([
+    { orderTotal: { amount: 10 }, deliveryCharge: { amount: 0 } },
+    { orderTotal: { amount: 15 }, deliveryCharge: { amount: 5 } },
+  ]);
+});
+
+test("only a seller that reads discounts receives the zones and the active free deliveries", async () => {
+  vi.spyOn(apiAuth, "loadApiAccess").mockImplementation(async (_request, response, next) => {
+    response.locals.auth = { status: "ready", company: { id: companyId } } as unknown as typeof response.locals.auth;
+    next();
+  });
+  vi.spyOn(apiAuth, "requireApiCompany").mockImplementation((_request, _response, next) => next());
+  const offers = vi.spyOn(orders, "activeFreeDeliveries").mockResolvedValue(ok([offer]));
+  vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(quoted("080101", [{ ...homeRate, zoneId: rateId(41) }]));
+  const plain = await request({}, "080101", false);
+  expect(plain.body).not.toHaveProperty("freeDeliveries");
+  expect(plain.body.rates[0]).not.toHaveProperty("zoneId");
+  expect(offers).not.toHaveBeenCalled();
+  const informed = await request({}, "080101", false, { "x-order-discounts": "1" });
+  expect(informed.body).toMatchObject({ freeDeliveries: [offer], rates: [{ zoneId: rateId(41) }] });
 });

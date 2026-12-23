@@ -1050,6 +1050,8 @@ export const orders = {
   getCheckout: (access: CheckoutAccess) => readCheckout(access, getCheckoutDependencies),
   /** The order total a quoted rate would produce, by the same charge rule as assigning it. */
   previewOrderTotal,
+  /** Discounts capability for the quotations, which may not read discounts themselves. */
+  activeFreeDeliveries: (companyId: CompanyId) => withTenantIsolation(companyId, () => orderDiscountDependencies.activeFreeDeliveries()),
   getCheckoutView: async (access: CheckoutAccess) => map(await readCheckout(access, getCheckoutViewDependencies), ({ checkout }) => checkout),
   confirmCheckout: async (input: ConfirmOrderCheckoutInput, access: CheckoutAccess) => {
     requireNoActiveTransaction();

@@ -42,7 +42,8 @@ function dependencies(current: OrderAggregate | null, amount = 3) {
   });
   const rememberOrderDetails = vi.fn<SetDeliveryDependencies["rememberOrderDetails"]>(async () => ok(null));
   const deps: SetDeliveryDependencies = { resolveRatedDelivery, transaction: async (_companyId, work) => work(),
-    findOrderForUpdate: async () => ok(current), saveDelivery, publishStockEvent, findVariantStock, rememberOrderDetails };
+    findOrderForUpdate: async () => ok(current), saveDelivery, publishStockEvent, findVariantStock, rememberOrderDetails,
+    activeFreeDeliveries: async () => ok([]), reportFreeDeliveryLossRefused: () => {} };
   return { deps, saveDelivery, publishStockEvent, findVariantStock, resolveRatedDelivery, rememberOrderDetails };
 }
 import type { CustomerId } from "@core/src/features/customers/domain/customer";

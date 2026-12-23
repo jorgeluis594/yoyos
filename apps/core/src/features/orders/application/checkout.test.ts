@@ -225,7 +225,7 @@ function deliveryFixture(customers = customersFixture()) {
     resolveSelectedDeliveryRate: vi.fn(async () => err({ code: "RATE_UNAVAILABLE" as const, message: "Unavailable" })),
     saveDelivery: vi.fn(async () => ok(null)), publishStockEvent: vi.fn(async () => ok({ kind: "not_due" as const })),
     findVariantStock: vi.fn(async () => ok(new Map())), saveBuyer: vi.fn(async () => ok(null)), saveConfirmed: vi.fn(async () => ok(null)),
-    ...customers.deps,
+    activeFreeDeliveries: async () => ok([]), ...customers.deps,
   };
   const input = { buyer, expectedTotal: order.total, delivery: { kind: "replace" as const,
     selection: { method: "store" as const, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" as const } } },
