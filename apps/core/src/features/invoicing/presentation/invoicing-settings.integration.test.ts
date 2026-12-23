@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { startFakeFactpro } from "@core/src/features/invoicing/infrastructure/countries/peru/factpro/v3/fake-factpro-server";
 import type { ActionFunctionArgs, LoaderFunctionArgs } from "react-router";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 /** The settings route against the real composition and the fake provider: the first save creates the business there, a failure is retried, a series change reaches it. */
 const fake = await startFakeFactpro();
@@ -22,7 +23,7 @@ const companyD = randomUUID();
 const issuer = { taxId: "20601234567", legalName: "Kira Store SAC", tradeName: "", address: "Av. Larco 123", districtCode: "150122", establishmentCode: "0000" };
 const request = (overrides: Record<string, unknown> = {}) => ({ intent: "profile", issuer, series: { consumer: { series: "B001", nextNumber: "124" }, business: { series: "F001", nextNumber: "1" } }, ...overrides });
 
-const contextOf = (company: string, country: string) => ({ get: () => ({ company: { id: company, country }, user: { id: "seller-1" } }) });
+const contextOf = (company: string, country: string) => ({ get: () => ({ company: { id: company, country }, user: { id: "seller-1" }, permissions: permissionsOf("admin") }) });
 const asSeller = <T>(company: string, country: string, run: (context: ReturnType<typeof contextOf>) => Promise<T>) => withTenantIsolation(company, () => run(contextOf(company, country)));
 const save = (company: string, body: unknown, country = "PE") => asSeller(company, country, (context) =>
   action({ context, request: new Request("http://localhost/settings/invoicing", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) } as unknown as ActionFunctionArgs));
