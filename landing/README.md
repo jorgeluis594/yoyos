@@ -1,6 +1,6 @@
 # Yoyos landing
 
-Public landing of Yoyos: an independent [Astro](https://astro.build) package that compiles to static files (`dist/`): `/`, `/privacidad`, the 404, `robots.txt`, `llms.txt`, the sitemap and the web manifest. It ships no JavaScript except two optional modules (the demo-form enhancement and the analytics listener). Rules, decisions and contracts: [`docs/landing.md`](../docs/landing.md); literal copy: `src/content/`.
+Public landing of Yoyos: an independent [Astro](https://astro.build) package that compiles to static files (`dist/`): `/`, `/privacidad`, `/terminos`, the content pages, the 404, `robots.txt`, `llms.txt`, the sitemap and the web manifest. It ships no JavaScript except two optional modules (the demo-form enhancement and the analytics listener). Rules, decisions and contracts: [`docs/landing.md`](../docs/landing.md); literal copy: `src/content/`.
 
 ## Requirements
 
@@ -54,8 +54,9 @@ Every contact value, URL and switch comes from `PUBLIC_*` environment variables,
 - `src/styles/design-theme.ts`: the single token adapter. It builds CSS custom properties from `docs/design-tokens.json` (light values only; the landing has no dark mode); never copy token values into CSS.
 - `src/layouts/`, `src/components/`, `src/pages/`: presentation.
 - `assets-src/render-assets.mjs`: renders `public/icon-192.png`, `icon-512.png` and `logo-512.png` from the brand SVGs and shrinks the Open Graph image (`node assets-src/render-assets.mjs`).
+- `assets-src/build-orders-template.mjs`: writes the downloadable orders spreadsheet in `public/descargas/` from `src/content/orders-template.ts`.
 - `assets-src/og-image.html`: source of `public/og/yoyos-1200x630.png`, captured with headless Chromium (the command is at the top of the file) and then shrunk by `render-assets.mjs`.
-- `public/_headers`: immutable cache headers for `/_astro/*`; applying them is the deployment task.
+- `public/_headers`: immutable cache headers for `/_astro/*` and the HSTS header (one day, without `includeSubDomains` or preload).
 
 Internal imports use `@landing/*` (this package, from its root), `@docs/*` and `@shared/*` (`../docs`, `../shared`, read only; both shared files import nothing, so CI does not install `shared`).
 
@@ -70,7 +71,7 @@ These are placeholders until the founder or Marketing supplies the real ones:
 - The Open Graph image (`public/og/yoyos-1200x630.png`) is rendered from a committed SVG with a system font; Marketing must approve or replace it.
 - Partner logos (Shalom, Olva, Yape, Plin) are not in the repository: they render as a provisional text badge until the official SVGs are added to `src/assets/logos/`.
 - App screenshots are real (`src/assets/screenshots/`, wired as `kind: "image"` slots); a slot typed `provisional` still renders a box marked «Imagen provisional».
-- Publication date of `/terminos`, contact email and social URLs.
+- Publication date of `/terminos` and contact email.
 
 ## Deployment
 

@@ -1,0 +1,25 @@
+---
+import type { GetStaticPaths } from "astro";
+import ContentLayout from "@landing/src/components/content-layout.astro";
+import OrdersTemplate from "@landing/src/content/pages/orders-template.astro";
+import ReceiptGuide from "@landing/src/content/pages/receipt-guide.astro";
+import { visiblePages, type ContentPage, type ContentSlug } from "@landing/src/content/pages/registry";
+import ShippingGuide from "@landing/src/content/pages/shipping-guide.astro";
+
+export const getStaticPaths = (() =>
+  visiblePages(import.meta.env.DEV === true).map((page) => ({ params: { slug: page.slug }, props: { page } }))) satisfies GetStaticPaths;
+
+type Props = Readonly<{ page: ContentPage }>;
+
+const { page } = Astro.props;
+const bodies = {
+  "plantilla-control-de-pedidos": OrdersTemplate,
+  "enviar-por-shalom-y-olva": ShippingGuide,
+  "boleta-electronica-celular": ReceiptGuide,
+} satisfies Record<ContentSlug, unknown>;
+const Body = bodies[page.slug];
+---
+
+<ContentLayout page={page}>
+  <Body />
+</ContentLayout>
