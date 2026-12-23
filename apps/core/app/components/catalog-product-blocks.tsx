@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { optionState } from "@core/src/features/catalog/presentation/variant-selection";
-import { promotedUnitPrice, type CatalogPrice, type CatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import { promotedUnitPrice } from "@core/src/features/catalog/domain/promoted-catalog";
+import type { CatalogPrice, CatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { Money } from "@shared/money";
 import { CatalogProductCategories, useCatalogText } from "@core/app/components/catalog-categories";
 import { CatalogPriceText, headingFont } from "@core/app/components/catalog-sections";

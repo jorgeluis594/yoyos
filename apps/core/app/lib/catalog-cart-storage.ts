@@ -4,7 +4,7 @@ import { add, currencies, multiply, type Money } from "@shared/money";
 import { resolveUnitPrice } from "@shared/volume-prices";
 import type { DiscountValue } from "@shared/discounts";
 import { discountValueSchema } from "@shared/contracts/order-discounts";
-import { promotedUnitPrice } from "@core/src/features/products/domain/catalog-product";
+import { promotedUnitPrice } from "@core/src/features/catalog/domain/promoted-catalog";
 
 /** Cart limits; the server enforces the same ones in `continueToCheckoutSchema`. */
 export const maxCartLines = 30;

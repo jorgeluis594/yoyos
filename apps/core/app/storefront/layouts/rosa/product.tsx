@@ -14,7 +14,7 @@ import { ReducedPrice } from "@core/app/components/ui/reduced-price";
 import { cn } from "@core/app/lib/utils";
 import { resolveUnitPrice, type VolumePrice } from "@shared/volume-prices";
 import type { DiscountValue } from "@shared/discounts";
-import { promotedUnitPrice } from "@core/src/features/products/domain/catalog-product";
+import { promotedUnitPrice } from "@core/src/features/catalog/domain/promoted-catalog";
 import type { Money } from "@shared/money";
 import type { ProductLayoutProps } from "@core/app/storefront/layout-types";
 import { RosaFooter, RosaHeader } from "@core/app/storefront/layouts/rosa/rosa-blocks";

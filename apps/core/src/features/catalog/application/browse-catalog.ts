@@ -7,7 +7,8 @@ import { completeHomeSections, homeSectionLimits, planHomeSections, type HomeSec
 import { catalogPageSize, maxCatalogPages, type CatalogSearch } from "@core/src/features/catalog/domain/catalog";
 import type { CatalogCategories, CatalogCategoriesInput, CatalogCategory, CatalogCriteria, CatalogPage, NewestPerCategoryCriteria } from "@core/src/features/products/application/catalog-products";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
-import { promoteCard, promoteProduct, type CatalogCard, type CatalogProduct, type ListedCatalogCard } from "@core/src/features/products/domain/catalog-product";
+import { promoteCard, promoteProduct } from "@core/src/features/catalog/domain/promoted-catalog";
+import type { CatalogCard, CatalogProduct, ListedCatalogCard } from "@core/src/features/products/domain/catalog-product";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
 

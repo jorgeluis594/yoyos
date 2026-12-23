@@ -1,4 +1,4 @@
-import { priceLine, type DiscountValue } from "@shared/discounts";
+import type { DiscountValue } from "@shared/discounts";
 import type { Currency, Money } from "@shared/money";
 import type { VolumePrice } from "@shared/volume-prices";
 import type { CategoryId } from "@core/src/features/products/domain/category";
@@ -54,28 +54,10 @@ export type StoredCatalogCard = Readonly<{
 
 export const maxCartQuantity = 99;
 
-/** What one unit costs with the best of these promotions, by the same engine that prices the order. */
-export function promotedUnitPrice(regular: Money, promotions: readonly DiscountValue[]): Money {
-  return priceLine({ regularUnitPrice: regular, promotions: promotions.map((value, index) => ({ id: String(index), name: "", value })), manual: null }).unitPrice;
-}
-
-/** The lowest price charged among the variants; with a promotion, `regular` is the price of the variant that gives it. */
-function catalogPrice(regulars: readonly Money[], promotions: readonly DiscountValue[]): CatalogPrice {
-  const priced = regulars.map((regular) => ({ regular, price: promotedUnitPrice(regular, promotions) }))
-    .sort((a, b) => a.price.amount - b.price.amount || a.regular.amount - b.regular.amount);
-  const lowest = priced[0]!;
-  const kind = priced.every(({ price }) => price.amount === lowest.price.amount) ? "single" : "from";
-  return { kind, amount: lowest.price, ...lowest.price.amount < lowest.regular.amount ? { regular: lowest.regular } : {} };
-}
-
-/** The card the buyer gets: reduced price and nothing else of the variants. */
-export const promoteCard = ({ variantPrices, ...card }: ListedCatalogCard, promotions: readonly DiscountValue[]): CatalogCard =>
-  ({ ...card, price: catalogPrice(variantPrices, promotions) });
-
-export function promoteProduct(product: CatalogProduct, promotions: readonly DiscountValue[]): CatalogProduct {
-  if (!promotions.length) return product;
-  return { ...product, price: catalogPrice(product.variants.map((variant) => variant.price), promotions),
-    variants: product.variants.map((variant) => ({ ...variant, promotions })) };
+/** The lowest regular price among the variants; promotions are applied by the catalog. */
+function regularPrice(prices: readonly Money[]): CatalogPrice {
+  const lowest = prices.reduce((best, price) => price.amount < best.amount ? price : best);
+  return { kind: prices.every((price) => price.amount === lowest.amount) ? "single" : "from", amount: lowest };
 }
 
 /** `urls` holds the resolved photos; `photoUrls` keeps the saved order and leaves out the unresolved ones. */
@@ -93,7 +75,7 @@ export function toCatalogProduct(product: StoredCatalogProduct, urls: ReadonlyMa
     .filter(({ values }) => values.length > 0);
   return {
     id: product.id, name: product.name, description: product.description, photoUrls,
-    price: catalogPrice(variants.map((variant) => variant.price), []),
+    price: regularPrice(variants.map((variant) => variant.price)),
     soldOut: variants.every((variant) => variant.maxQuantity === 0),
     attributes,
     variants,
@@ -103,5 +85,5 @@ export function toCatalogProduct(product: StoredCatalogProduct, urls: ReadonlyMa
 
 export function toCatalogCard(card: StoredCatalogCard, imageUrl: string | null): ListedCatalogCard {
   const variantPrices = card.prices.map((amount) => ({ amount, currency: card.currency }));
-  return { id: card.id, name: card.name, imageUrl, soldOut: card.soldOut, price: catalogPrice(variantPrices, []), variantPrices };
+  return { id: card.id, name: card.name, imageUrl, soldOut: card.soldOut, price: regularPrice(variantPrices), variantPrices };
 }
