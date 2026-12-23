@@ -1,7 +1,12 @@
 -- Discounts: product promotions, free delivery, the sellers' cap and what an order stores of them. Only new tables, new nullable or
 -- defaulted columns (no rewrite) and replaced checks; no row is converted. The new tables are created and RLS-enabled in one
 -- transaction because default privileges give core_app access immediately. The new checks on existing tables enter NOT VALID and are
--- validated in a second transaction, which does not block writes; the lock wait is bounded and a timeout fails cleanly (run it again).
+-- validated in a second transaction, which does not block writes. Both transactions bound their lock wait to 5 s.
+-- Recovery:
+-- - The first transaction fails: nothing was applied. Run `prisma migrate resolve --rolled-back 20261223115518_add_discounts`,
+--   then deploy again.
+-- - The second transaction fails: the first is committed. Run the whole second transaction by hand, then
+--   `prisma migrate resolve --applied 20261223115518_add_discounts`.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

@@ -79,10 +79,11 @@ export function spreadOrderDiscount(amount: Money, subtotals: readonly Money[]):
   const cents = subtotals.map((subtotal) => decimalOf(subtotal.amount).times(100).round());
   const total = cents.reduce((sum, value) => sum.plus(value), new Exact(0));
   const spread = Exact.min(decimalOf(amount.amount).times(100).round(), total);
-  const exact = cents.map((value) => total.isZero() ? new Exact(0) : spread.times(value).div(total));
-  const shares = exact.map((value) => value.floor());
+  // The remainder of an integer division, not the decimals of a quotient: all share the denominator `total`, so ties compare as equal.
+  const products = cents.map((value) => spread.times(value));
+  const shares = products.map((product) => total.isZero() ? new Exact(0) : product.dividedToIntegerBy(total));
   let left = spread.minus(shares.reduce((sum, value) => sum.plus(value), new Exact(0))).toNumber();
-  const byRemainder = exact.map((value, index) => ({ index, remainder: value.minus(shares[index]) }))
+  const byRemainder = products.map((product, index) => ({ index, remainder: total.isZero() ? new Exact(0) : product.mod(total) }))
     .sort((a, b) => b.remainder.comparedTo(a.remainder) || a.index - b.index);
   for (const { index } of byRemainder) {
     if (left <= 0) break;

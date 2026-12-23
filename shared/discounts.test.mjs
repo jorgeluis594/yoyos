@@ -85,6 +85,15 @@ test("the shares of the order discount add up to it and never exceed a line", ()
   }
 });
 
+test("lines with the same remainder get the leftover cents by position", () => {
+  const amounts = (discount, subtotals) => spreadOrderDiscount(pen(discount), subtotals.map(pen)).map((share) => share.amount);
+  assert.deepEqual(amounts(1, [10, 1, 19]), [0.34, 0.03, 0.63]);
+  assert.deepEqual(amounts(0.1, [10, 1, 19]), [0.04, 0, 0.06]);
+  assert.deepEqual(amounts(0.2, [10, 1, 19]), [0.07, 0.01, 0.12]);
+  // At the largest amount: two cents are left, one for the third line and one for the first of the two that tie.
+  assert.deepEqual(amounts(999999999.99, [2, 1000000002, 1999999996]), [0.67, 333333333.99, 666666665.33]);
+});
+
 test("a kept free delivery wins while met; otherwise the lowest minimum met", () => {
   const low = offer("b", 50);
   const same = offer("a", 50);
