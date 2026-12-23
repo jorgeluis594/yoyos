@@ -29,7 +29,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       const created = await productEditing.create({ name: "Pickup product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } });
-      expect(await orders.create({ id: orderId as OrderId, 
+      expect(await orders.create({ pricing: "automatic_discounts", id: orderId as OrderId, 
         items: [{ variantId: variant.id as VariantId, quantity: 2 as PositiveInteger }] },
       { companyId: tenantId as CompanyId, userId: sellerId as UserId })).toMatchObject({ success: true });
       return variant.id;

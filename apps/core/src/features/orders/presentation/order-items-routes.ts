@@ -9,6 +9,7 @@ import { parseOrderLineQuantity, type OrderLineRequest } from "@core/src/feature
 import { parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 
 /** Authenticated: mounted after `requireApiCompany`, so every read and write runs in the session's company. */
@@ -57,7 +58,7 @@ orderItemsRoutes.patch("/:orderId/items", requireApiPermission("orders.sell"), a
       }
     }
     const { order, stockDue } = result.data;
-    const json = toOrderAggregateJson(order, stockDue);
+    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request) });
     return response.json(editOrderItemsResponseSchema.parse({ order: json, revisions: orders.revisions(order), applied: result.data.applied.filter((part) => part === "items"), stockDue: json.stockDue }));
   } catch (cause) {
     log.error({ event: "order_items_edit_failed", operation: "edit_order_items", entryPoint: "mobile_api", orderId: id.data, userId: auth.user.id, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to edit the order items");

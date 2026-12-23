@@ -134,7 +134,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
       await prisma.warehouseStock.updateMany({ where: { variantId: stock.variantId }, data: { quantity: 25n } });
       const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
       for (let index = 0; index < 21; index++) {
-        expect(await orders.registerImmediateSale({ id: crypto.randomUUID() as OrderId, 
+        expect(await orders.registerImmediateSale({ pricing: "automatic_discounts", id: crypto.randomUUID() as OrderId, 
           items: [{ variantId: stock.variantId as VariantId, quantity: 1 as PositiveInteger }] },
         { companyId: tenantId as CompanyId, userId: sellerId as UserId })).toMatchObject({ success: true });
       }

@@ -15,6 +15,7 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import type { ConfirmOrderReviewError, ConfirmOrderReviewInput, ConfirmedReview } from "@core/src/features/orders/application/confirm-order-review";
 import type { LoadOrderReviewError, LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
 import type { RecordLinkActionError, RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
+import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { changeJson, toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 
@@ -54,7 +55,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     const confirmed = await deps.confirm(input, access);
     if (!confirmed.success) return confirmFailure(response, input, confirmed.error);
     const { review, order, changedMeanwhile, total, stockDue } = confirmed.data;
-    const json = toOrderAggregateJson(order, stockDue);
+    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request) });
     return response.set("Cache-Control", "no-store").json(confirmOrderReviewResponseSchema.parse({ version: 1,
       review: { id: review.id, origin: review.origin, correctedItems: review.correctedItems, confirmedAt: review.confirmedAt.toISOString() },
       order: json, changedMeanwhile: changedMeanwhile.map(changeJson), total, stockDue: json.stockDue ?? null }));

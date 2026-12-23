@@ -52,7 +52,7 @@ async function fixture({ delivery = true, photos = false }: { delivery?: boolean
       ? [await addLine("Polo básico", true), await addLine("Taza blanca", false)]
       : [await addLine("Cuaderno", false)];
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
-    const created = await orders.create({ id: orderId, items: lines }, { companyId, userId });
+    const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: lines }, { companyId, userId });
     if (!created.success) throw new Error("Order fixture failed");
     await prisma.orderBuyer.create({ data: { orderId, contactId, name: "Ana", phone: "+51987654321" } });
     if (delivery) await prisma.order.update({ where: { id: orderId }, data: { delivery: { method: "store",
