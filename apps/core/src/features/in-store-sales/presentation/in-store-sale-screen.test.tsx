@@ -1,0 +1,189 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { createMemoryRouter, RouterProvider } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import resources from "@core/app/locales";
+import { InStoreSaleScreen } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const i18n = createInstance();
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
+
+let root: Root | undefined;
+let container: HTMLDivElement;
+afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const money = (amount: number) => ({ amount, currency: "PEN" });
+const variant = (n: number, productName: string, price: number) => ({ variantId: uuid(n), productName, variantAttributes: {}, sku: productName.toUpperCase(),
+  unitPrice: money(price), available: 20, volumePrices: [] });
+const catalog = [variant(1, "Polo", 59), variant(2, "Gorra", 30)];
+const cashMethod = { id: uuid(10), kind: "cash", name: "Efectivo", version: 1 };
+const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
+
+type Stubs = Readonly<{ methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response }>;
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+async function mount(stubs: Stubs = {}, canConfigure = true) {
+  const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.startsWith("/api/company/payment-methods")) return json({ methods: stubs.methods ?? [cashMethod, walletless], limit: 20 });
+    if (url.startsWith("/in-store-sale/variants")) {
+      const code = new URL(url, "http://test").searchParams.get("code");
+      const found = catalog.find((item) => item.sku === code);
+      return json({ match: found ? { status: "sellable", variant: found } : null });
+    }
+    if (url === "/in-store-sale/charge") return stubs.charge!();
+    if (url.startsWith("/in-store-sale/sales/")) return stubs.sale!();
+    throw new Error(`Unexpected request ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchStub);
+  const router = createMemoryRouter([
+    { path: "/in-store-sale", element: <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
+      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", orders: "/orders" }} /> },
+    { path: "/orders", element: <p>Lista de ventas</p> },
+  ], { initialEntries: ["/in-store-sale"] });
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  return { router, fetchStub };
+}
+
+const text = () => document.body.textContent!.replace(/\s/g, " ");
+const button = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.replace(/\s/g, " ").startsWith(name));
+const click = async (element: Element | undefined) => act(async () => { (element as HTMLElement).click(); });
+function press(key: string) {
+  const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+  (document.activeElement ?? document.body).dispatchEvent(event);
+  return event;
+}
+/** What a reader does: the characters and Enter, all at once. */
+async function scan(code: string) { await act(async () => { for (const key of [...code, "Enter"]) press(key); }); }
+async function type(name: string, value: string) {
+  const input = document.body.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
+}
+async function addPolo() {
+  await scan("POLO");
+  await vi.waitFor(() => expect(button("Cobrar S/")).toBeDefined());
+}
+async function openCharge() {
+  await addPolo();
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+}
+const quantity = () => document.body.querySelector<HTMLInputElement>('input[aria-label="Cantidad de Polo"]')?.value;
+
+test("a scan with Cobrar open adds nothing and says why", async () => {
+  await mount();
+  await openCharge();
+  await scan("GORRA");
+  expect(text()).toContain("Cierra el cobro para agregar productos.");
+  expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(1);
+  expect(document.body.querySelector<HTMLInputElement>('input[name="amount"]')!.value).toBe("59.00");
+});
+
+test("Enter does not confirm the charge", async () => {
+  const { fetchStub } = await mount();
+  await openCharge();
+  for (const element of [document.body.querySelector<HTMLInputElement>('input[name="received"]')!, button("Confirmar cobro")!]) {
+    element.focus();
+    let prevented = false;
+    await act(async () => { prevented = press("Enter").defaultPrevented; });
+    expect(prevented).toBe(true);
+  }
+  expect(fetchStub.mock.calls.some(([url]) => String(url) === "/in-store-sale/charge")).toBe(false);
+});
+
+test("the notice of missing cash tells a seller whom to ask", async () => {
+  await mount({ methods: [walletless] }, false);
+  await vi.waitFor(() => expect(text()).toContain("Para cobrar en efectivo, agrega Efectivo en Medios de cobro."));
+  expect(text()).toContain("Pídeselo a quien administra la tienda.");
+  expect(text()).not.toContain("Configurar medios de cobro");
+});
+
+test("a sale recorded by an earlier attempt shows its own number and no wrong change", async () => {
+  await mount({ charge: async () => json({ error: { code: "ORDER_ALREADY_EXISTS" } }, 409), sale: () => json({ sale: { orderId: uuid(30), number: 1041, total: money(30) } }) });
+  await openCharge();
+  await type("received", "100");
+  expect(text()).toContain("Vuelto: S/ 41.00");
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1041 cobrada."));
+  expect(text()).not.toContain("Vuelto");
+});
+
+test("the change stays on screen until the next product", async () => {
+  await mount({ charge: async () => json({ sale: { orderId: uuid(30), number: 1042, total: money(59) } }, 201) });
+  await openCharge();
+  await type("received", "70");
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada. Vuelto: S/ 11.00"));
+  expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(0);
+  await addPolo();
+  expect(text()).not.toContain("Venta #1042");
+  expect(quantity()).toBe("1");
+});
+
+test("a lost answer without a recorded sale says it was not recorded and keeps the sale", async () => {
+  await mount({ charge: async () => { throw new TypeError("lost"); }, sale: () => json({ error: { code: "ORDER_NOT_FOUND" } }, 404) });
+  await openCharge();
+  vi.useFakeTimers();
+  await click(button("Confirmar cobro"));
+  expect(text()).toContain("No sabemos si la venta se registró. Verificando…");
+  await act(async () => { await vi.advanceTimersByTimeAsync(12_000); });
+  expect(text()).toContain("La venta no se registró. Cobra de nuevo.");
+  expect(quantity()).toBe("1");
+});
+
+test("a changed total takes the new price and is charged again from one row", async () => {
+  await mount({ charge: async () => json({ error: { code: "TOTAL_CHANGED", total: money(65), lines: [{ variantId: uuid(1), quantity: 1, unitPrice: money(65), subtotal: money(65) }] } }, 409) });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("El total cambió a S/ 65.00. Revisa y cobra de nuevo."));
+  await click(button("Cobrar S/ 65.00"));
+  expect(document.body.querySelector<HTMLInputElement>('input[name="amount"]')!.value).toBe("65.00");
+});
+
+test("leaving with products asks first", async () => {
+  const { router } = await mount();
+  await addPolo();
+  await act(async () => { void router.navigate("/orders"); });
+  expect(text()).toContain("¿Descartar esta venta?");
+  await click(button("Seguir vendiendo"));
+  expect(router.state.location.pathname).toBe("/in-store-sale");
+  await act(async () => { void router.navigate("/orders"); });
+  await click(button("Descartar venta"));
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/orders"));
+});
+
+test("a scan leaves the focused quantity as it was, and Cobrar waits for every scan", async () => {
+  await mount();
+  await addPolo();
+  const input = document.body.querySelector<HTMLInputElement>('input[aria-label="Cantidad de Polo"]')!;
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  await act(async () => { set.call(input, "3"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  input.focus();
+  await act(async () => {
+    for (const code of ["GORRA", "GORRA", "GORRA"]) {
+      for (const key of code) { press(key); set.call(input, input.value + key); input.dispatchEvent(new Event("input", { bubbles: true })); }
+      press("Enter");
+    }
+    button("Cobrar S/")!.click();
+  });
+  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 267.00"));
+  await vi.waitFor(() => expect(document.body.querySelector<HTMLInputElement>('input[name="amount"]')?.value).toBe("267.00"));
+  expect(quantity()).toBe("3");
+});
+
+test("a register closed meanwhile shows the opening form over the intact sale", async () => {
+  await mount({ charge: async () => json({ error: { code: "REGISTER_CLOSED" } }, 409) });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("La caja se cerró. Ábrela para cobrar esta venta."));
+  expect(button("Abrir caja")).toBeDefined();
+  expect(quantity()).toBe("1");
+});

@@ -11,7 +11,11 @@ const config: KnipConfig = {
     "scripts/*.ts",
     // The register has no URL until features and roles are connected (in-store sale, last wave): add these to app/routes.ts then and drop them here.
     "app/routes/cash-register-data.ts",
-    "src/features/cash-register/presentation/open-register-form.tsx",
+    // Same for the in-store sale.
+    "app/routes/in-store-sale.tsx",
+    "app/routes/in-store-sale-variants.ts",
+    "app/routes/in-store-sale-charge.ts",
+    "app/routes/in-store-sale-status.ts",
     "tests/e2e/server.ts",
     // The wallet E2E spec starts it as its own process.
     "tests/e2e/matching-worker.ts",
