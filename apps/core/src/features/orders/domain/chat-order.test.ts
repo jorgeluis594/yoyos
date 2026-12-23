@@ -708,4 +708,38 @@ describe("promotions and kept discounts in chat orders", () => {
     const fallback: ResolvedChatAction = { kind: "set_photo_item_quantity", orderId: id(1) as OrderId, variantId: poloM.variantId, expectedQuantity: 1 as PositiveInteger, quantity: 2, otherwise: change };
     expect(changeTargetsOf([add(gorra), fallback, change])).toEqual([poloL.variantId]);
   });
+
+  /** `target` with 5.00 off the whole order, so every line holds its share. */
+  const withFiveOff = (target: ChatOrderTarget): ChatOrderTarget => {
+    if (target.kind !== "open") throw new Error("Expected an open order");
+    const given = { value: amountOff(5), reason: null, givenBy: { userId: "seller", name: "Seller" }, amount: money(0) };
+    const rebuilt = orderStateMachine.appendItems({ ...target.order, discounts: { order: given, freeDelivery: null } }, [], newItemId);
+    if (!rebuilt.success) throw new Error(rebuilt.error.message);
+    return { ...target, order: rebuilt.data };
+  };
+
+  test("a new product in an order with an order discount takes the active promotion", () => {
+    const target = withFiveOff(open([poloM, 1]));
+    expect(productsToPromote(target, run(target, add(gorra)))).toEqual([productOf(gorra.variantId)]);
+    const active = new Map([[productOf(gorra.variantId), [promotion(20)]]]);
+    expect(priced(target, [add(gorra)], read([gorra, flat(50)]), active).items[1]).toMatchObject({ unitPrice: money(40), discounts: { promotion: { id: id(71) } } });
+  });
+
+  test("with an order discount, another size takes the stored promotion and a line without one never takes the active one", () => {
+    const stored = withFiveOff(discounted({ item: poloM, quantity: 1, regular: 50, promotion: promotion(10) }));
+    expect(priced(stored, [add(poloL)], read([poloL, flat(60)])).items[1]).toMatchObject({ unitPrice: money(54), discounts: { promotion: { id: id(71) } } });
+    const plain = withFiveOff(open([poloM, 1]));
+    const active = new Map([[productOf(poloM.variantId), [promotion(50, 73)]]]);
+    const raised = priced(plain, [{ kind: "set_quantity", target: named(poloM), quantity: 2 }], read([poloM, flat(50)]), active);
+    expect(raised.items[0]).toMatchObject({ quantity: 2, unitPrice: money(35), discounts: { promotion: null } });
+  });
+
+  test.each([
+    { name: "a 10 % promotion", stored: { promotion: promotion(10) }, unitPrice: 45 },
+    { name: "a 20 % manual discount", stored: { manual: percentOff(20) }, unitPrice: 40 },
+  ])("a quantity raised by message takes $name once, from the regular price", ({ stored, unitPrice }) => {
+    const target = discounted({ item: poloM, quantity: 1, regular: 50, ...stored });
+    const order = priced(target, [{ kind: "set_quantity", target: named(poloM), quantity: 3 }], read([poloM, flat(50)]));
+    expect(order.items[0]).toMatchObject({ quantity: 3, unitPrice: money(unitPrice), discounts: { regularUnitPrice: money(50) } });
+  });
 });

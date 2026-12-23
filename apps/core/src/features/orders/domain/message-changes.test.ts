@@ -1,3 +1,4 @@
+import type { FreeDeliveryTerms } from "@shared/discounts";
 import { describe, expect, test } from "vitest";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
@@ -13,7 +14,7 @@ import { discountLine } from "@core/src/features/orders/domain/order-discounts";
 import { settleMessageDiscounts } from "@core/src/features/orders/domain/message-discounts";
 import { loadedItemsRevision } from "@core/src/features/orders/domain/order-review";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
-import { buildPendingOrder, orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
+import { buildPendingOrder, type DeliverySnapshot, orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
 import type { DiscountValue } from "@shared/discounts";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -349,5 +350,57 @@ describe("undoing a message over discounts", () => {
     // What is stored in the change rows parses back with the discounts.
     const parsed = changes.map((change) => lineSnapshotSchema.parse(JSON.parse(JSON.stringify(change.before))));
     expect(parsed).toEqual(changes.map((change) => change.before));
+  });
+
+  const terms = (n: number, minimum: number): FreeDeliveryTerms => ({ id: id(n), name: `Desde ${minimum}`, minimum: money(minimum), zones: { kind: "all" } });
+  /** `order` delivered at home for 10.00, with this free delivery or charged. */
+  const delivered = (order: OrderAggregate, free: FreeDeliveryTerms | null): OrderAggregate => must(orderStateMachine.settleFreeDelivery(
+    { ...order, delivery: { method: "home", pricing: { deliveryPayment: "prepaid", extraFee: null } } as unknown as DeliverySnapshot, deliveryCost: money(10),
+      deliveryCharge: money(10), total: money(order.itemsTotal.amount + 10) }, free ? [free] : []));
+  /** What a message that adds the camisa (50.00) to `before` leaves and stores, with these offers active. */
+  const addByMessage = (before: OrderAggregate, offers: readonly FreeDeliveryTerms[]) => {
+    const settled = must(settleMessageDiscounts(before, rebuild(before, [...before.items, camisa()]), offers));
+    return { order: settled.order, message: { messageId: messageA, changes: diff(before.items, settled.order.items).changes, pendingsBefore: [], pendingsAfter: [], discountsBefore: settled.removed } };
+  };
+
+  test("undoing a message that won a free delivery charges the delivery again, also when the order already met its minimum", () => {
+    const before = delivered(base(), null);
+    const { order, message } = addByMessage(before, [terms(61, 60)]);
+    expect(order).toMatchObject({ deliveryCharge: money(0), total: money(120) });
+    expect(message.discountsBefore).toEqual({ order: null, lines: [], freeDelivery: null, freeDeliveryWon: terms(61, 60) });
+    expect(undo(order, message).order).toEqual(before);
+  });
+
+  test("undoing a message that swapped the free delivery puts the earlier one back", () => {
+    const before = delivered(base(), terms(61, 60));
+    const swapped = must(settleMessageDiscounts(before, rebuild({ ...before, discounts: { order: null, freeDelivery: null as never } }, [...before.items, camisa()]), [terms(62, 100)]));
+    const message = { messageId: messageA, changes: diff(before.items, swapped.order.items).changes, pendingsBefore: [], pendingsAfter: [],
+      discountsBefore: swapped.removed };
+    expect(message.discountsBefore).toEqual({ order: null, lines: [], freeDelivery: terms(61, 60), freeDeliveryWon: terms(62, 100) });
+    expect(undo(swapped.order, message).order).toEqual(before);
+  });
+
+  test("undoing a message that lost a free delivery gives it back", () => {
+    const before = delivered(base(), terms(61, 60));
+    const { order, message } = removeByMessage(before, 1);
+    expect(order).toMatchObject({ deliveryCharge: money(10), total: money(60) });
+    expect(undo(order, message).order).toEqual(before);
+  });
+
+  test("undoing keeps another free delivery the order got after the message", () => {
+    const { order, message } = addByMessage(delivered(base(), null), [terms(61, 60)]);
+    const later = { ...order, discounts: { order: null, freeDelivery: terms(63, 50) } };
+    expect(undo(later, message).order).toMatchObject({ deliveryCharge: money(0), total: money(70), discounts: { freeDelivery: terms(63, 50) } });
+  });
+
+  test("undoing a message that joined two lines gives back both, with their discounts", () => {
+    const stored = base();
+    const before = withOrderDiscount(rebuild(stored, [discounted(stored.items[0]!, off(10)), discounted(stored.items[1]!, off(5))]), off(5));
+    // The first line turns into the second: one line of two units with the larger discount.
+    const joined = rebuild(before, [{ ...before.items[1]!, quantity: 2 as PositiveInteger, unitPrice: money(10), discounts: { ...before.items[1]!.discounts!, regularUnitPrice: money(20),
+      manual: before.items[0]!.discounts!.manual } }]);
+    const settled = must(settleMessageDiscounts(before, joined, []));
+    const message = { messageId: messageA, changes: diff(before.items, settled.order.items).changes, pendingsBefore: [], pendingsAfter: [], discountsBefore: settled.removed };
+    expect(undo(settled.order, message).order).toEqual(before);
   });
 });

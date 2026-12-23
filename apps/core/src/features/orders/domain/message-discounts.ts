@@ -4,7 +4,7 @@ import { priceLine, type FreeDeliveryTerms, type Promotion } from "@shared/disco
 import { currencies, type Money } from "@shared/money";
 import { orderShareOf, regularUnitPriceOf, type BuildOrderError, type ManualDiscount, type OrderItem, type OrderItemId } from "@core/src/features/orders/domain/order";
 import { productsAfterDiscounts } from "@core/src/features/orders/domain/order-discounts";
-import { orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
+import { deliveryChargeFor, deliveryPaymentOf, orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { Result } from "@shared/result";
 import { err, ok } from "@shared/functional";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -22,17 +22,20 @@ export const storedManualDiscountSchema = z.strictObject({ value: discountValueS
 const storedFreeDeliverySchema = z.strictObject({ id: uuid, name: z.string().min(1), minimum: storedMoneySchema,
   zones: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("all") }), z.strictObject({ kind: z.literal("some"), zoneIds: z.array(uuid) })]) });
 
-/** The discounts a message removed, stored with it so undoing it gives them back. A free delivery it lost is one of them. */
+/** What a message did to the discounts, stored with it for its undo: what it removed, a lost free delivery included, and the free delivery it won. */
 export type DiscountsBefore = Readonly<{
   order: ManualDiscount | null;
   lines: readonly Readonly<{ itemId: OrderItemId; manual: ManualDiscount }>[];
   freeDelivery: FreeDeliveryTerms | null;
+  /** The free delivery the message gave the order, which undoing it takes back. */
+  freeDeliveryWon?: FreeDeliveryTerms;
 }>;
 
 export const discountsBeforeSchema: z.ZodType<DiscountsBefore> = z.strictObject({
   order: storedManualDiscountSchema.nullable(),
   lines: z.array(z.strictObject({ itemId: uuid.transform((value) => value as OrderItemId), manual: storedManualDiscountSchema })),
   freeDelivery: storedFreeDeliverySchema.nullable(),
+  freeDeliveryWon: storedFreeDeliverySchema.optional(),
 });
 
 /** Item ids are never requested here: the items are rebuilt without adding any. */
@@ -98,8 +101,13 @@ export function settleMessageDiscounts(before: OrderAggregate, after: OrderAggre
   if (!settled.success) return settled;
   const given = before.discounts?.order;
   const orderRemoved = given && !settled.data.discounts?.order ? orderDiscountOf(given) : null;
-  const lost = settled.data.discounts?.freeDelivery ? null : before.discounts?.freeDelivery ?? null;
-  const removed = orderRemoved || removedLines.length > 0 || lost ? { order: orderRemoved, lines: removedLines, freeDelivery: lost } : null;
+  const had = before.discounts?.freeDelivery ?? null;
+  const has = settled.data.discounts?.freeDelivery ?? null;
+  const swapped = had?.id !== has?.id;
+  const lost = swapped ? had : null;
+  const won = swapped ? has : null;
+  const removed = orderRemoved || removedLines.length > 0 || lost || won
+    ? { order: orderRemoved, lines: removedLines, freeDelivery: lost, ...won ? { freeDeliveryWon: won } : {} } : null;
   return ok({ order: settled.data, removed });
 }
 
@@ -119,7 +127,8 @@ export function discountDoubtVariant(before: readonly OrderItem[], after: readon
 
 /**
  * The order with the lines an undo restores and the discounts the message removed: the lines it did not snapshot get their manual discount
- * back, and the order its order discount and free delivery. Items and totals are not rebuilt yet.
+ * back, and the order its order discount and free delivery. The free delivery the message won is taken back, and another one the order got later
+ * stays. Items and totals are not rebuilt yet.
  */
 export function restoreDiscounts(order: OrderAggregate, lines: readonly OrderItem[], snapshotted: ReadonlySet<OrderItemId>, removed: DiscountsBefore | null): OrderAggregate {
   const manualOf = new Map(removed?.lines.map((line) => [line.itemId, line.manual]));
@@ -129,10 +138,14 @@ export function restoreDiscounts(order: OrderAggregate, lines: readonly OrderIte
   });
   const given = removed?.order ? { ...removed.order, amount: { amount: 0, currency: order.total.currency } } : null;
   const orderDiscount = order.discounts?.order ?? given;
-  const freeDelivery = order.discounts?.freeDelivery ?? removed?.freeDelivery ?? null;
+  const current = order.discounts?.freeDelivery ?? null;
+  const takenBack = current !== null && current.id === removed?.freeDeliveryWon?.id;
+  const freeDelivery = (takenBack ? null : current) ?? removed?.freeDelivery ?? null;
   const next: { -readonly [K in keyof OrderAggregate]: OrderAggregate[K] } = { ...order, items: items as unknown as OrderAggregate["items"] };
   if (orderDiscount || freeDelivery) next.discounts = { order: orderDiscount, freeDelivery };
   else delete next.discounts;
+  // Charged here: settling an order without a free delivery leaves its charge as it is.
+  if (takenBack) next.deliveryCharge = deliveryChargeFor(order.deliveryCost, deliveryPaymentOf(order.delivery), order.total.currency);
   return next;
 }
 

@@ -442,13 +442,13 @@ export function productsToPromote(before: ChatOrderTarget, applied: AppliedChatA
   const stored = storedItems(before);
   const { productIds } = applied.target;
   const had = new Set(before.kind === "open" ? before.order.items.map((item) => before.productIds.get(item.variantId)) : []);
-  const added = order.items.filter((item) => !stored.has(item.id) && !item.discounts).flatMap((item) => productIds.get(item.variantId) ?? []);
+  const added = order.items.filter((item) => !stored.has(item.id) && !item.discounts?.promotion).flatMap((item) => productIds.get(item.variantId) ?? []);
   return [...new Set(added.filter((productId) => !had.has(productId)))];
 }
 
 /** The promotions a line is priced with: its own, or for a line the message adds, those stored for its product or else the `active` ones. */
 function promotionsOfLine(item: OrderItem, before: ChatOrderTarget, applied: AppliedChatActions, active: ReadonlyMap<ProductId, readonly Promotion[]>): readonly Promotion[] {
-  if (item.discounts) return item.discounts.promotion ? [item.discounts.promotion] : [];
+  if (item.discounts?.promotion) return [item.discounts.promotion];
   if (storedItems(before).has(item.id) || applied.target.kind !== "open") return [];
   const productId = applied.target.productIds.get(item.variantId);
   if (!productId) return [];

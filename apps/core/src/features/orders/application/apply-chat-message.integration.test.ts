@@ -8,7 +8,7 @@ import { err, ok } from "@shared/functional";
 import { prisma, systemPrisma, withLockedForUpdate, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
 import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/features/orders/application/apply-chat-message";
-import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder, saveItemChanges as saveOrderItemChanges } from "@core/src/features/orders/infrastructure/order-repository";
+import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, recordProcessedMessage, savePendingOrder, saveItemChanges as saveOrderItemChanges, saveDelivery } from "@core/src/features/orders/infrastructure/order-repository";
 import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
@@ -37,7 +37,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import type { VariantQrCode } from "@core/src/features/products/domain/image-identification";
-import { orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
+import { orderStateMachine, type DeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
 import { withOrderTableGate } from "@core/tests/support/order-table-lock";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -65,7 +65,7 @@ async function fixture() {
   });
   return { companyId, sellerId, contactId, chatId, productId, variantIds, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "productPromotionProduct", "productPromotion", "product", "image"] as const)
+      for (const table of ["chatPendings", "chatMessageOutcome", "orderItemChange", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "productPromotionProduct", "productPromotion", "freeDelivery", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
       await prisma.warehouse.deleteMany();
@@ -1205,5 +1205,37 @@ test("removing the polo of a discounted order by message leaves the cap without 
     expect(restored.total).toEqual(before.total);
     expect(restored.discounts?.order).toEqual(before.discounts?.order);
     expect(restored.items.map((item) => [item.unitPrice.amount, item.discounts?.promotion?.id ?? null]).sort()).toEqual([[20, null], [40, promotionId]]);
+  } finally { await f.cleanup(); }
+});
+
+test("undoing a message that won a free delivery leaves the charge, the total and no free delivery, as before it", async () => {
+  const f = await fixture();
+  try {
+    const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+    await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
+    const [{ id: orderId }] = await chatOrders(f) as [Awaited<ReturnType<typeof chatOrders>>[number]];
+    const read = async () => {
+      const found = await inTenant(f, () => findOrderAggregate(orderId as OrderId, f.companyId as CompanyId));
+      if (!found.success || !found.data) throw new Error("Expected the order");
+      return found.data;
+    };
+    const home = { method: "home", recipient: { name: "Carla", phone: "+51977909427", identity: { kind: "absent" } },
+      destination: { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", address: "Jr. 1", instructions: null },
+      pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid", extraFee: null },
+      recordedBy: { kind: "seller", userId: f.sellerId } } as unknown as DeliverySnapshot;
+    const delivered = orderStateMachine.setDelivery(await read(), { resolved: { delivery: home, cost: pen(10), zoneId: randomUUID() } });
+    if (!delivered.success) throw new Error("Expected the delivery");
+    await inTenant(f, () => withinTransaction(() => saveDelivery(orderId as OrderId, f.companyId as CompanyId, delivered.data)));
+    const before = await read();
+    await inTenant(f, () => prisma.freeDelivery.create({ data: { id: randomUUID(), name: "Desde 25", minimum: 25, currency: "PEN", allZones: true, startsOn: new Date("2020-01-01"), createdAt: new Date() } }));
+
+    const added = await message(f, { codes: [f.variantIds[1]!] });
+    await apply(f, added);
+    expect(await read()).toMatchObject({ deliveryCharge: pen(0), total: pen(30), discounts: { freeDelivery: { name: "Desde 25" } } });
+
+    expect(await undo(f, orderId, added)).toMatchObject({ success: true, data: { undone: true } });
+    const restored = await read();
+    expect([restored.deliveryCharge, restored.total]).toEqual([before.deliveryCharge, before.total]);
+    expect(restored.discounts).toBeUndefined();
   } finally { await f.cleanup(); }
 });

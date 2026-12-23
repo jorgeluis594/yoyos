@@ -1035,4 +1035,19 @@ describe("applyChatMessage: discounts", () => {
     expect(h.changeSaves[0]!.discountsBefore).toEqual({ order: { value: order30.value, reason: null, givenBy: order30.givenBy }, lines: [], freeDelivery: null });
     expect(reported).toEqual([{ companyId, orderId: id(9), messageId, orderDiscount: true, lineCount: 0 }]);
   });
+
+  test("a message that only notes a mentioned price neither settles the free delivery nor changes the total", async () => {
+    const base = poloTarget();
+    if (base.kind !== "open") throw new Error("Expected an open order");
+    const delivery = { method: "home", pricing: { deliveryPayment: "prepaid", extraFee: null } } as unknown as OrderAggregate["delivery"];
+    const order = { ...base.order, delivery, deliveryCost: money(10), deliveryCharge: money(10), itemsTotal: money(35), total: money(45) };
+    const h = harness({ message: textMessage("el polo a 30"), target: { ...base, order },
+      overrides: { activeFreeDeliveries: async () => ok([{ id: id(72), name: "Desde 30", minimum: money(30), zones: { kind: "all" as const } }]) },
+      script: { intent: requestsOf(intent("R1", "mention_price", "a 30")),
+        extraction: [extracted("R1", "mention_price", { target: { kind: "item", ref: "I1" as ItemRef, named: null }, price: { amount: 30, currency: "order", basis: "unit", quote: current("a 30") } })] } });
+    await succeeded(h.run());
+
+    expect(h.store.orders.get(id(9))).toMatchObject({ deliveryCharge: money(10), total: order.total, items: [{ mentionedPrice: { amount: money(30) } }] });
+    expect(h.store.orders.get(id(9))!.discounts).toBeUndefined();
+  });
 });

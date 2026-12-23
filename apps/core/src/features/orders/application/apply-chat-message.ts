@@ -655,10 +655,19 @@ async function priceTouchedLines(before: ChatOrderTarget, applied: AppliedChatAc
 const readPricing = async (ids: readonly VariantId[], deps: ApplyChatMessageDependencies) =>
   ids.length > 0 ? deps.findVariantPricing(ids) : ok<ReadonlyMap<VariantId, VariantPricing>>(new Map());
 
+/** Whether a line was added or removed, or changed its variant, quantity or price. Noting a mentioned price changes none. */
+function changesLines(order: OrderAggregate, changes: AppliedChatActions["changes"]): boolean {
+  const stored = new Map(order.items.map((item) => [item.id, item]));
+  return changes.added.length + changes.removedItemIds.length > 0 || changes.updated.some((item) => {
+    const was = stored.get(item.id);
+    return was?.variantId !== item.variantId || was.quantity !== item.quantity || was.unitPrice.amount !== item.unitPrice.amount;
+  });
+}
+
 /** Removes what the changed order can no longer carry of its discounts. A new order has none a person gave. */
 async function settleDiscounts(before: ChatOrderTarget, applied: AppliedChatActions, deps: ApplyChatMessageDependencies):
   Promise<Result<Readonly<{ applied: AppliedChatActions; removed: DiscountsBefore | null }>, RunError>> {
-  if (before.kind !== "open" || applied.target.kind !== "open" || !hasChanges(applied.changes)) return ok({ applied, removed: null });
+  if (before.kind !== "open" || applied.target.kind !== "open" || !changesLines(before.order, applied.changes)) return ok({ applied, removed: null });
   const { order } = applied.target;
   const coverable = deliveryPaymentOf(order.delivery) === "prepaid" && (order.deliveryCost?.amount ?? 0) > 0;
   const offers = coverable ? await deps.activeFreeDeliveries() : ok<readonly FreeDeliveryTerms[]>([]);
