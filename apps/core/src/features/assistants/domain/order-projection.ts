@@ -154,8 +154,8 @@ export const maxCombination = 50;
 export const maxRejectionReason = 100;
 /** A large order with discounts shortens its names further, to make room for the discount of each line. */
 export const largeOrderLines = 30;
-export const maxDiscountedProductName = 30;
-export const maxDiscountedCombination = 20;
+export const maxDiscountedProductName = 50;
+export const maxDiscountedCombination = 40;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 const combinationOf = (attributes: Readonly<Record<string, string>>, max: number = maxCombination): string | undefined => {
   const values = Object.values(attributes).filter((value) => value.trim() !== "");
@@ -242,7 +242,7 @@ function lineDiscount(item: ProjectableOrder["items"][number], display: Display)
   if (!applied || taken <= 0) return {};
   const kind = stored.manual ? "Manual" : "Promoción";
   const value = `${valueText(applied.value, display)}${applied.value.kind === "amount" ? " c/u" : ""}`;
-  return { descuento: `${kind} ${value}: −${display.money(moneyOfCents(taken, item.subtotal.currency))}, ya restado en precio_unitario y subtotal` };
+  return { descuento: `${kind} ${value}: −${display.money(moneyOfCents(taken, item.subtotal.currency))}` };
 }
 
 function toAssistantItem(item: ProjectableOrder["items"][number], display: Display, short: boolean): AssistantItem {
