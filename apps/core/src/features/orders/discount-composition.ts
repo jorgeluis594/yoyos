@@ -1,4 +1,4 @@
-import { discountCapabilities } from "@core/src/features/discounts/composition";
+import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
 import type { CompanyId, OrderDiscountError, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import { log } from "@core/src/shared/infrastructure/logger";
 

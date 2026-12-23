@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { discountCapabilities } from "@core/src/features/discounts/composition";
+import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
 import { readActiveFreeDeliveries, readActivePromotions } from "@core/src/features/discounts/infrastructure/active-discounts";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { createSalesStore } from "@core/tests/support/sales-summary-seed";
