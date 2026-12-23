@@ -17,7 +17,7 @@ import {
   type MovementKindFilter, type MovementVariant, type StockMovement, type VariantChoice,
 } from "../domain/stock-movement";
 import { ProductTopBar } from "./product-top-bar";
-import { useCan } from "@mobile/features/users/presentation/use-can";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { StockKindSheet, StockVariantFilterSheet } from "./stock-filter-sheets";
 import { StockMovementSheet, useActorText, useKindText } from "./stock-movement-sheet";
 import tokens from "../../../../../../docs/design-tokens.json";

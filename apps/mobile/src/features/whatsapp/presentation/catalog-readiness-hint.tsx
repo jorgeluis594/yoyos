@@ -6,7 +6,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { useNotices } from "@mobile/features/notifications/composition";
-import { useCan } from "@mobile/features/users/presentation/use-can";
+import { useCan } from "@mobile/features/users/ui-composition";
 import type { CatalogSearchReadinessState } from "@shared/contracts/catalog-search-readiness";
 
 type Hint = Exclude<CatalogSearchReadinessState, "ready">;

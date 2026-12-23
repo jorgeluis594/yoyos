@@ -1,6 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
-import { useCan } from "@mobile/features/users/presentation/use-can";
+import { useCan } from "@mobile/features/users/ui-composition";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
 import { ThemedText } from "@mobile/components/themed-text";

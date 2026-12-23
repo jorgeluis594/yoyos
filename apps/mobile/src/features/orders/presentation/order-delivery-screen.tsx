@@ -13,7 +13,7 @@ import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settin
 import { orders } from "@mobile/features/orders/composition";
 import { deliverySettings } from "@mobile/features/delivery-settings";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
-import { useCan } from "@mobile/features/users/presentation/use-can";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";

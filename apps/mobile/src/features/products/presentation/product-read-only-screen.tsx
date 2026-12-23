@@ -13,7 +13,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { products } from "@mobile/features/products/composition";
-import { usePrint } from "@mobile/features/printing/presentation/print-provider";
+import { usePrint } from "@mobile/features/printing/ui-composition";
 import type { CopyCount } from "@mobile/features/printing/composition";
 import type { Product, ProductId, VariantId } from "../domain/product";
 import { formEdges } from "./form-edges";

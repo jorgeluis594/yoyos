@@ -34,7 +34,7 @@ import { Button } from "@mobile/components/ui/button";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useNotices } from "@mobile/features/notifications/composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
-import { useCan } from "@mobile/features/users/presentation/use-can";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
 import { orderLanguage } from "@mobile/features/orders/presentation/order-labels";
 import { PaymentRegisterSheet } from "@mobile/features/orders/presentation/order-payment-parts";

@@ -14,7 +14,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { products } from "@mobile/features/products/composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
-import { useCan } from "@mobile/features/users/presentation/use-can";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
 import type { ProductListItem, StockFilter } from "@mobile/features/products/domain/product";
 import translations from "@mobile/i18n";

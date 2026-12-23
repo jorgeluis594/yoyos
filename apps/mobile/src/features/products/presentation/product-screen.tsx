@@ -1,4 +1,4 @@
-import { useCan } from "@mobile/features/users/presentation/use-can";
+import { useCan } from "@mobile/features/users/ui-composition";
 import ProductManagementScreen from "./product-management-screen";
 import ProductReadOnlyScreen from "./product-read-only-screen";
 
