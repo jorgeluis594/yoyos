@@ -28,7 +28,9 @@ function Proof({ proof }: Readonly<{ proof: SendProof }>) {
   const companyId = state.status === "ready" ? state.company.id : null;
   const chat = parseChatId(String(rawChatId ?? ""));
   const chatId = chat.success ? chat.data : null;
-  const [contact, setContact] = useState<Readonly<{ accountId: string; phone: string | null }> | null>(null);
+  const [found, setContact] = useState<Readonly<{ chatId: string; accountId: string; phone: string | null }> | null>(null);
+  // A screen that is given another chat keeps its state: only the contact read for this chat counts.
+  const contact = found !== null && found.chatId === chatId ? found : null;
   const [last, setLast] = useState<StoredSend | null>(null);
   const [sending, setSending] = useState(false);
   const entries = useSyncExternalStore(proof.subscribe, proof.entries);
@@ -37,8 +39,8 @@ function Proof({ proof }: Readonly<{ proof: SendProof }>) {
   useEffect(() => {
     if (!runtime || !companyId || chatId === null) return;
     let cancelled = false;
-    void runtime.store.findConversationContact(companyId as CompanyId, chatId).then((found) => {
-      if (!cancelled && found.success && found.data !== null) setContact({ accountId: found.data.accountId, phone: found.data.contact.phone });
+    void runtime.store.findConversationContact(companyId as CompanyId, chatId).then((result) => {
+      if (!cancelled && result.success && result.data !== null) setContact({ chatId, accountId: result.data.accountId, phone: result.data.contact.phone });
     });
     return () => { cancelled = true; };
   }, [runtime, companyId, chatId]);

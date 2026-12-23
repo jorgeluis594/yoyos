@@ -1,15 +1,16 @@
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
-import { ok } from "@shared/functional";
+import { err, ok } from "@shared/functional";
 import { createSendProof } from "@mobile/features/whatsapp/application/send-proof";
 import SendProofScreen from "@mobile/features/whatsapp/presentation/send-proof-screen";
 import i18n from "@mobile/i18n";
 
 const mockContact = jest.fn();
+let mockChatId = "123456@lid";
 const runtime = { store: { findConversationContact: (...args: unknown[]) => mockContact(...args) } };
 let mockProof: ReturnType<typeof createSendProof>;
 jest.mock("@mobile/composition/send-proof", () => ({ get sendProof() { return mockProof; } }));
 jest.mock("@mobile/composition/send-proof-phone", () => ({ sendProofPhone: "51999888777" }));
-jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => ({ chatId: "123456@lid" }) }));
+jest.mock("expo-router", () => ({ useRouter: () => ({ back: jest.fn(), canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => ({ chatId: mockChatId }) }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "c1" } } }) }));
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime }) }));
@@ -27,6 +28,7 @@ const button = (screen: ReturnType<typeof render>, name: string) => screen.getBy
 beforeEach(async () => {
   jest.clearAllMocks();
   stored = null;
+  mockChatId = "123456@lid";
   mockProof = createProof();
   client.newOutgoingMessage.mockResolvedValue(ok({ whatsappMessageId: "3EB0AAAAAAAAAAAAAAAAAA" }));
   client.sendText.mockResolvedValue(ok({ kind: "accepted", timestamp: 1 }));
@@ -43,6 +45,26 @@ test.each([["unknown", null], ["a different one", "+51999000000"]])("cannot send
   fireEvent.press(button(screen, "Enviar nuevo"));
   fireEvent.press(button(screen, "Reenviar el mismo"));
   expect(screen.getByText("Este chat no es el número de prueba: no se puede enviar.")).toBeTruthy();
+  expect(client.newOutgoingMessage).not.toHaveBeenCalled();
+  expect(client.sendText).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["still loading", () => new Promise(() => {})],
+  ["not found", async () => ok(null)],
+  ["failed to load", async () => err({ code: "STORE_FAILED", message: "no" })],
+])("cannot send after switching to a chat whose number is %s", async (_, lookup) => {
+  stored = JSON.stringify({ chatId: "777777@lid", accountId: "1@lid", whatsappMessageId: "3EB0BB", text: "x", number: 1 });
+  const screen = render(<SendProofScreen />);
+  await waitFor(() => expect(button(screen, "Enviar nuevo")).toBeEnabled());
+
+  mockContact.mockImplementation(lookup);
+  mockChatId = "777777@lid";
+  screen.rerender(<SendProofScreen />);
+  await act(async () => {});
+  fireEvent.press(button(screen, "Enviar nuevo"));
+  fireEvent.press(button(screen, "Reenviar el mismo"));
+  await act(async () => {});
   expect(client.newOutgoingMessage).not.toHaveBeenCalled();
   expect(client.sendText).not.toHaveBeenCalled();
 });
