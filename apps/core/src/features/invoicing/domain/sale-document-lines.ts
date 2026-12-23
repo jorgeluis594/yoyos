@@ -4,7 +4,7 @@ import type { Result } from "@shared/result";
 import type { OrderForSaleDocument } from "@core/src/features/orders/domain/order-state-machine";
 import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/invoicing-country-rules";
 import type { AmountsCheck } from "@core/src/features/invoicing/domain/tax-submission";
-import type { SaleDocumentLine, TaxTotals } from "@core/src/features/invoicing/domain/sale-document";
+import type { LineReductions, SaleDocumentLine, TaxTotals } from "@core/src/features/invoicing/domain/sale-document";
 
 export type BuildLinesError = Readonly<{ code: "NOTHING_TO_INVOICE" | "INVALID_STORED_DATA"; message: string }>;
 
@@ -12,9 +12,9 @@ type Splitter = InvoicingCountryRules["splitTaxIncluded"];
 const moneyOf = (cents: bigint, currency: Currency): Money => ({ amount: Number(cents) / 100, currency });
 const centsOf = (money: Money): bigint => BigInt(Math.round(money.amount * 100));
 
-const lineOf = (split: Splitter, currency: Currency, description: string, unit: SaleDocumentLine["unit"], quantity: number, unitPrice: Money, totalCents: bigint, code: string | null): SaleDocumentLine => {
+const lineOf = (split: Splitter, currency: Currency, description: string, unit: SaleDocumentLine["unit"], quantity: number, unitPrice: Money, totalCents: bigint, code: string | null, reductions: LineReductions = {}): SaleDocumentLine => {
   const { baseCents, taxCents } = split(totalCents);
-  return { description, unit, quantity, unitPrice, total: moneyOf(totalCents, currency), base: moneyOf(baseCents, currency), tax: moneyOf(taxCents, currency), code };
+  return { description, unit, quantity, unitPrice, total: moneyOf(totalCents, currency), base: moneyOf(baseCents, currency), tax: moneyOf(taxCents, currency), code, ...reductions };
 };
 
 const invalidStored = (message: string): Result<never, BuildLinesError> => err({ code: "INVALID_STORED_DATA", message });
@@ -28,12 +28,21 @@ export function buildSaleDocumentLines(order: OrderForSaleDocument, rules: Pick<
   const lines: SaleDocumentLine[] = [];
   for (const item of order.items) {
     const subtotal = centsOf(item.subtotal);
-    if (subtotal === 0n) continue;
+    // A line without stored discounts has none: its price is the regular one.
+    const share = item.discounts ? centsOf(item.discounts.orderShare) : 0n;
+    const net = subtotal - share;
+    // A line that charges nothing is left out.
+    if (net === 0n) continue;
     if (item.subtotal.currency !== currency || item.unitPrice.currency !== currency) return invalidStored("The order currency is not the submission currency");
     // The provider's total is Σ price × quantity, so the line must be exactly its quantity times its price.
     if (centsOf(item.unitPrice) * BigInt(item.quantity) !== subtotal) return invalidStored("An item subtotal is not its quantity times its unit price");
     const description = [item.productName, ...Object.values(item.variantAttributes)].join(" · ");
-    lines.push(lineOf(splitTaxIncluded, currency, description, "product", item.quantity, item.unitPrice, subtotal, item.sku));
+    const regular = item.discounts?.regularUnitPrice ?? item.unitPrice;
+    const productDiscount = centsOf(regular) * BigInt(item.quantity) - subtotal;
+    lines.push(lineOf(splitTaxIncluded, currency, description, "product", item.quantity, regular, net, item.sku, {
+      ...productDiscount > 0n ? { productDiscount: moneyOf(productDiscount, currency) } : {},
+      ...share > 0n ? { orderDiscountShare: moneyOf(share, currency) } : {},
+    }));
   }
   const delivery = order.deliveryCharge;
   if (centsOf(delivery) > 0n) lines.push(lineOf(splitTaxIncluded, currency, "Entrega", "service", 1, delivery, centsOf(delivery), null));

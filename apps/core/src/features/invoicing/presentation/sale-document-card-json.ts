@@ -1,3 +1,4 @@
+import type { LineReductions } from "@core/src/features/invoicing/domain/sale-document";
 import { z } from "zod";
 import { buyerDocumentTypes, taxDocumentKinds } from "@core/src/features/invoicing/domain/sale-document";
 import type { OrderSaleDocumentCard, SaleDocumentCardRow } from "@core/src/features/invoicing/application/read-order-sale-documents";
@@ -58,17 +59,21 @@ export function toSaleDocumentCardJson(card: OrderSaleDocumentCard): SaleDocumen
   });
 }
 
+const reductionsJson = (line: LineReductions) => ({
+  ...line.productDiscount ? { productDiscount: line.productDiscount.amount } : {}, ...line.orderDiscountShare ? { orderDiscountShare: line.orderDiscountShare.amount } : {},
+});
+
 export function toPreviewJson(preview: SaleDocumentPreview): SaleDocumentPreviewJson {
   return saleDocumentPreviewSchema.parse({
     kind: preview.kind, series: preview.series, issueDate: preview.issueDate, digest: preview.digest, buyerRequiredAbove: preview.buyerRequiredAbove.amount,
-    lines: preview.lines.map((line) => ({ description: line.description, unit: line.unit, quantity: line.quantity, unitPrice: line.unitPrice.amount, total: line.total.amount, base: line.base.amount, tax: line.tax.amount })),
+    lines: preview.lines.map((line) => ({ description: line.description, unit: line.unit, quantity: line.quantity, unitPrice: line.unitPrice.amount, total: line.total.amount, base: line.base.amount, tax: line.tax.amount, ...reductionsJson(line) })),
     totals: { taxable: preview.totals.taxable.amount, tax: preview.totals.tax.amount, total: preview.totals.total.amount },
   });
 }
 
 export function toSalesNotePreviewJson(preview: SalesNotePreview): SalesNotePreviewJson {
   return salesNotePreviewSchema.parse({ series: preview.series, issueDate: preview.issueDate, total: preview.total.amount, digest: preview.digest,
-    lines: preview.lines.map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice.amount, total: line.total.amount })) });
+    lines: preview.lines.map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice.amount, total: line.total.amount, ...reductionsJson(line) })) });
 }
 
 /** HTTP status of each refusal of the tax document routes (section 8). */

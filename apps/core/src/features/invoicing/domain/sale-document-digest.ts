@@ -4,7 +4,9 @@ import type { TaxDocumentKind, SaleDocumentLine, TaxTotals } from "@core/src/fea
 export function canonicalSaleDocumentJson(kind: TaxDocumentKind, lines: readonly SaleDocumentLine[], totals: TaxTotals): string {
   return JSON.stringify({
     kind,
-    lines: lines.map((line) => [line.description, line.unit, line.quantity, line.unitPrice.amount, line.total.amount, line.base.amount, line.tax.amount, line.code]),
+    lines: lines.map((line) => [line.description, line.unit, line.quantity, line.unitPrice.amount, line.total.amount, line.base.amount, line.tax.amount, line.code,
+      // Only when there are discounts, so the digest of a document without them does not change.
+      ...line.productDiscount || line.orderDiscountShare ? [line.productDiscount?.amount ?? 0, line.orderDiscountShare?.amount ?? 0] : []]),
     totals: [totals.taxable.amount, totals.tax.amount, totals.total.amount],
   });
 }
