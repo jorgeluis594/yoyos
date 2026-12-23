@@ -39,6 +39,11 @@ export const inStoreSaleTextsEs = {
     method: "Ese medio de cobro ya no existe. Elige otro.", seller: "{{name}} ya no está activo. Elige otro vendedor.",
     invalid: "No se pudo cobrar. Revisa los datos de la venta.",
   },
+  ticket: {
+    sale: "Venta #{{number}}", date: "Fecha", quantity: "Cant.", description: "Descripción", unitPrice: "P. unit.", amount: "Importe", total: "Total",
+    notReceipt: "Este documento no es un comprobante de pago.", payments: "Pagos", attendedBy: "Atendido por {{name}}",
+    kinds: { cash: "Efectivo", card: "Tarjeta", digital_wallet: "Billetera digital", bank_transfer: "Transferencia" },
+  },
   done: { sale: "Venta #{{number}} cobrada.", change: "Vuelto: {{amount}}", view: "Ver pedido" },
   leave: {
     title: "¿Descartar esta venta?", description: "Los productos de esta venta no se guardan.", discard: "Descartar venta", stay: "Seguir vendiendo",
@@ -85,6 +90,11 @@ export const inStoreSaleTextsPt: typeof inStoreSaleTextsEs = {
     stock: "Não há estoque suficiente. Revise a venda e cobre novamente.", variant: "Um produto não está mais disponível. Revise a venda.",
     method: "Esse meio de cobrança não existe mais. Escolha outro.", seller: "{{name}} não está mais ativo. Escolha outro vendedor.",
     invalid: "Não foi possível cobrar. Revise os dados da venda.",
+  },
+  ticket: {
+    sale: "Venda #{{number}}", date: "Data", quantity: "Qtd.", description: "Descrição", unitPrice: "P. unit.", amount: "Valor", total: "Total",
+    notReceipt: "Este documento não é um comprovante de pagamento.", payments: "Pagamentos", attendedBy: "Atendido por {{name}}",
+    kinds: { cash: "Dinheiro", card: "Cartão", digital_wallet: "Carteira digital", bank_transfer: "Transferência" },
   },
   done: { sale: "Venda #{{number}} cobrada.", change: "Troco: {{amount}}", view: "Ver pedido" },
   leave: {
