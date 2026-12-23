@@ -5,7 +5,6 @@ import type { Currency } from "@shared/money";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { findPricedProducts, searchPricedProducts } from "@core/src/features/products";
-import type { ProductId } from "@core/src/features/products/domain/product";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { DeliverySettingsAccess } from "@core/src/features/delivery-settings/application/delivery-settings";
 import type { DiscountError, DiscountKind } from "@core/src/features/discounts/domain/discount";
@@ -16,22 +15,9 @@ import { saveFreeDelivery, type SaveFreeDeliveryInput } from "@core/src/features
 import { savePromotion, type SavePromotionInput } from "@core/src/features/discounts/application/save-promotion";
 import { readSellerCap, saveSellerCap } from "@core/src/features/discounts/application/seller-cap";
 import { switchDiscount } from "@core/src/features/discounts/application/switch-discount";
-import { readActiveFreeDeliveries, readActivePromotions, readSellerDiscountCap } from "@core/src/features/discounts/infrastructure/active-discounts";
 import { countUnreachedProducts, findSellerCap, lockFreeDelivery, lockPeriod, lockPromotion, lockSellerCap, readFreeDeliveries, readPromotions, readSummaries,
   writeFreeDelivery, writePromotion, writeSellerCap, writeSwitch } from "@core/src/features/discounts/infrastructure/discount-repository";
 import { discountQuery, discountTransaction } from "@core/src/features/discounts/infrastructure/discount-storage";
-
-export type { ActiveDiscountsError } from "@core/src/features/discounts/infrastructure/active-discounts";
-
-/**
- * What other features read of discounts. Each call needs the company context (withTenantIsolation); inside
- * withinTransaction it joins the open transaction.
- */
-export const discountCapabilities = {
-  activePromotions: (productIds: readonly ProductId[]) => readActivePromotions(productIds),
-  activeFreeDeliveries: () => readActiveFreeDeliveries(),
-  sellerDiscountCap: () => readSellerDiscountCap(),
-};
 
 /** Who writes; the entry point has already asked for `discounts.manage`. */
 export type DiscountAccess = DeliverySettingsAccess & Readonly<{ currency: Currency }>;

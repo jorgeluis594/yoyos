@@ -9,7 +9,7 @@ import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { priceLine, type Promotion } from "@shared/discounts";
 import type { Money } from "@shared/money";
-import type { ActiveDiscountsError } from "@core/src/features/discounts/composition";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import { resolveLineUnitPrice } from "@shared/volume-prices";
 import type { SaleItem } from "@core/src/features/orders/application/order-snapshots";
 import type { OrderCustomerInput } from "@core/src/features/orders/domain/order-customer";

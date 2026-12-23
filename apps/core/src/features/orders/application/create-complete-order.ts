@@ -2,7 +2,7 @@ import { err, map, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { FreeDeliveryTerms } from "@shared/discounts";
-import type { ActiveDiscountsError } from "@core/src/features/discounts/composition";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { OrderWithStockDue } from "@core/src/features/orders/domain/stock-deduction";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";

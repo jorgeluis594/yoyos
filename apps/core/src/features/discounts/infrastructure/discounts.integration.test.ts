@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { nextCalendarDay, limaCalendarDay } from "@shared/orders-date";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { discountCapabilities, discounts, type DiscountAccess } from "@core/src/features/discounts/composition";
+import { discounts, type DiscountAccess } from "@core/src/features/discounts/composition";
+import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { createSalesStore } from "@core/tests/support/sales-summary-seed";
 
