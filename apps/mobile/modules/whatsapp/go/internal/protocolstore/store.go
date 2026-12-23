@@ -292,6 +292,7 @@ type Store struct {
 	storage                             Storage
 	generationID, accountID             string
 	readRecoveryBytes, newRecoveryBytes int64
+	sessions                            sync.Mutex // taken before mu; see LockSessions
 	mu                                  sync.Mutex
 	revision, sessionRevision           uint64
 	records                             map[string]protocolstate.Record
@@ -431,6 +432,14 @@ func (s *Store) stage(ctx context.Context, mutate func(*txn) error) error {
 		return err
 	}
 	return s.commit(t)
+}
+
+// LockSessions serializes every writer of an encryption session: sends, retry answers, session
+// moves and decryption. It is taken before the store's own lock, it is not reentrant, and nobody
+// waits for the network while holding it.
+func (s *Store) LockSessions() (unlock func()) {
+	s.sessions.Lock()
+	return s.sessions.Unlock
 }
 
 // AccountID is the canonical LID this store reads and writes.
@@ -686,6 +695,7 @@ func (s *Store) DoDecryptionTxn(ctx context.Context, fn func(context.Context) er
 	if ctx.Value(txnKey{}) != nil {
 		return failure(InvalidRequest, "nested transaction")
 	}
+	defer s.LockSessions()()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.stopped != nil {

@@ -24,11 +24,24 @@ export type DownloadedImage = { uri: string; mimeType: string; size: number };
 export type UnresolvedMessage = { accountId: string; phoneId: string; whatsappMessageId: string; draft: string };
 export type IdentityMappingPair = { phoneId: string; lid: string };
 export type ContactProfilePair = { chatId: string; username: string };
+/** The identity of a message to send, created before its first attempt and reused by every retry. */
+export type OutgoingIdentity = { id: string; whatsappMessageId: string };
+/**
+ * What is known about one attempt. `not_sent`: the message certainly did not leave. `refused`: WhatsApp answered with
+ * an error code. `unconfirmed`: it was handed to the connection and no answer is known. `timestamp` is WhatsApp's time
+ * in Unix milliseconds, or null when its answer brought none.
+ */
+export type SendOutcome =
+  | Readonly<{ kind: "accepted"; timestamp: number | null }>
+  | Readonly<{ kind: "not_sent" }>
+  | Readonly<{ kind: "refused"; code: number }>
+  | Readonly<{ kind: "unconfirmed" }>;
 export type InboxEntry =
   | { sequence: number; kind: "message"; message: ReceivedMessage }
   | { sequence: number; kind: "unresolvedMessage"; message: UnresolvedMessage }
   | { sequence: number; kind: "identityMappings"; accountId: string; mappings: readonly IdentityMappingPair[] }
   | { sequence: number; kind: "contactProfiles"; accountId: string; profiles: readonly ContactProfilePair[] }
+  | { sequence: number; kind: "messageDelivery"; accountId: string; chatId: string; whatsappMessageIds: readonly string[] }
   | { sequence: number; kind: "unreadable" };
 export type WhatsAppEvents = {
   qr: { value: string; expiresAt: number };
@@ -48,5 +61,11 @@ export interface WhatsAppClient {
   completeMessages(items: readonly { draft: string; chatId: string }[]): Promise<Result<readonly (ReceivedMessage | null)[], WhatsAppError>>;
   downloadImage(reference: ImageReference): Promise<Result<DownloadedImage, WhatsAppError>>;
   deleteDownloadedImage(messageId: string): Promise<Result<void, WhatsAppError>>;
+  /** False when the native module of this build cannot send (iOS). */
+  supportsSending(): boolean;
+  /** Needs no connection. */
+  newOutgoingMessage(input: { accountId: string; chatId: string }): Promise<Result<OutgoingIdentity, WhatsAppError>>;
+  /** Plain text to one individual chat. A failed native call is reported as an outcome, never as an error. */
+  sendText(input: { accountId: string; chatId: string; whatsappMessageId: string; text: string; timeoutMs: number }): Promise<Result<SendOutcome, WhatsAppError>>;
   addListener<E extends keyof WhatsAppEvents>(event: E, listener: (payload: WhatsAppEvents[E]) => void): { remove(): void };
 }

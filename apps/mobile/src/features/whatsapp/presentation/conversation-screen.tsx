@@ -10,6 +10,7 @@ import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useNoticeArrivals } from "@mobile/features/notifications/composition";
 import { locateNoticeMessage, type NoticeSearchProgress } from "@mobile/features/whatsapp/application/locate-notice-message";
+import { sendProofPhone } from "@mobile/composition/send-proof-phone";
 import { parseChatId, parseCoreMessageId, type CompanyId } from "@mobile/features/whatsapp/domain/ids";
 import { contactLabelOf } from "@mobile/features/whatsapp/domain/contact-label";
 import { compareCursors, sortCursorOf, type ConversationContact, type StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
@@ -201,7 +202,8 @@ export default function ConversationScreen() {
   const screen = (content: ReactNode) => (
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
-        <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
+        <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")}
+          action={sendProofPhone !== null && chatId !== null ? <Button variant="ghost" onPress={() => router.push({ pathname: "/whatsapp/chats/send-proof", params: { chatId } })}>{t("whatsappProofOpen")}</Button> : undefined} />
         {orders.orderInProgress !== null ? <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)} /> : null}
         {content}
       </SafeAreaView>

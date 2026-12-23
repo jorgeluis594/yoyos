@@ -1,13 +1,16 @@
 const { expo } = require('./app.json');
 const development = process.env.NODE_ENV === 'development';
+// A test app installed beside the real one: its own application id and name, the same scheme.
+const testApplicationId = process.env.ANDROID_APPLICATION_ID;
 
 module.exports = {
   ...expo,
+  ...(testApplicationId ? { name: 'Yoyos prueba' } : {}),
   scheme: 'yoyos',
   // EAS injects GOOGLE_SERVICES_JSON as a file secret (FCM v1); google-services.json stays out of Git.
   android: {
     ...expo.android,
-    package: 'com.yoyos.mobile',
+    package: testApplicationId || 'com.yoyos.mobile',
     minSdkVersion: 24,
     ...(process.env.GOOGLE_SERVICES_JSON ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON } : {}),
   },

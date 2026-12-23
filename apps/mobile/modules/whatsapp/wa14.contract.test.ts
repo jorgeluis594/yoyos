@@ -19,9 +19,10 @@ const messageId = (n: number) => `wa-message:v1:m${n}`;
 const PUBLIC_CLIENT_METHODS = {
   initialize: true, connect: true, disconnect: true, logout: true, readInbox: true, deleteInboxEntries: true, completeMessages: true,
   downloadImage: true, deleteDownloadedImage: true, addListener: true,
+  supportsSending: true, newOutgoingMessage: true, sendText: true,
 } satisfies Record<keyof WhatsAppClient, true>;
-/** Native methods the client may call; none sends, lists the core queue or uploads. */
-const ALLOWED_NATIVE_CALLS = ["initialize", "connect", "disconnect", "logout", "readInbox", "deleteInboxEntries", "completeMessages", "downloadImage", "deleteDownloadedImage", "addListener"];
+/** Native methods the client may call; only text is sent, and none lists the core queue or uploads. */
+const ALLOWED_NATIVE_CALLS = ["initialize", "connect", "disconnect", "logout", "readInbox", "deleteInboxEntries", "completeMessages", "downloadImage", "deleteDownloadedImage", "addListener", "newOutgoingMessage", "sendText"];
 
 type Handlers = Map<string, (value: unknown) => void>;
 
@@ -40,6 +41,8 @@ function recordingNative(overrides: Record<string, unknown> = {}) {
     completeMessages: async () => ({ success: true, data: JSON.stringify({ contractVersion: 2, messages: [] }) }),
     downloadImage: async () => ({ success: true, data: { uri: "file:///private/wa/m1.jpg", mimeType: "image/jpeg", size: 10 } }),
     deleteDownloadedImage: async () => ({ success: true }),
+    newOutgoingMessage: async () => ({ success: true, data: JSON.stringify({ contractVersion: 1, id: messageId(1), whatsappMessageId: "3EB0AAAAAAAAAAAAAAAA01" }) }),
+    sendText: async () => ({ success: true, data: JSON.stringify({ contractVersion: 1, outcome: "not_sent" }) }),
     ...overrides,
   };
   const native = new Proxy(base, { get: (target, name) => { if (typeof name === "string") touched.add(name); return target[name as string]; } });
@@ -51,10 +54,11 @@ describe("IT-API-07 the API keeps to the agreed public responsibilities", () => 
     expect(Object.keys(index).sort()).toEqual(["WhatsApp", "createWhatsAppClient", "probeWhatsAppBridge"]);
   });
 
-  test("the client exposes exactly the agreed methods: no send, no list, no upload", () => {
+  test("the client sends only text and exposes no list, media or upload method", () => {
     const client = createWhatsAppClient(() => recordingNative().native);
     expect(Object.keys(client).sort()).toEqual(Object.keys(PUBLIC_CLIENT_METHODS).sort());
-    for (const name of Object.keys(client).filter((method) => method !== "addListener")) expect(name).not.toMatch(/send|list|queue|upload|publish|sync/i);
+    expect(Object.keys(client).filter((name) => /send/i.test(name)).sort()).toEqual(["sendText", "supportsSending"]);
+    for (const name of Object.keys(client).filter((method) => method !== "addListener")) expect(name).not.toMatch(/list|queue|upload|publish|sync|media/i);
   });
 
   test("a full use of the API only reaches the agreed native methods", async () => {
@@ -67,6 +71,8 @@ describe("IT-API-07 the API keeps to the agreed public responsibilities", () => 
     await client.deleteInboxEntries([1]);
     await client.downloadImage({ messageId: messageId(1), downloadReference: "wa-image:v1:YWJj" });
     await client.deleteDownloadedImage(messageId(1));
+    await client.newOutgoingMessage({ accountId: "111@lid", chatId: "555@lid" });
+    await client.sendText({ accountId: "111@lid", chatId: "555@lid", whatsappMessageId: "3EB0AAAAAAAAAAAAAAAA01", text: "hola", timeoutMs: 30000 });
     await client.disconnect();
     await client.logout();
     subscription.remove();
@@ -83,9 +89,9 @@ describe("IT-API-07 the API keeps to the agreed public responsibilities", () => 
     expect(calls).toEqual(["deleteInboxEntries"]);
   });
 
-  test("the public types name no send, list or upload operation", () => {
+  test("the public types name no send other than text, and no list or upload operation", () => {
     const types = read("types.ts");
-    expect(types).not.toMatch(/\b(sendMessage|send[A-Z]\w*|list[A-Z]\w*|upload\w*|confirmUpload\w*)\b/);
+    expect(types).not.toMatch(/\b(sendMessage|send(?!Text\b)[A-Z](?!utcome)\w*|list[A-Z]\w*|upload\w*|confirmUpload\w*)\b/);
   });
 });
 

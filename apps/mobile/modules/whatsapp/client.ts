@@ -2,7 +2,7 @@ import { requireOptionalNativeModule } from "expo";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { InboxEntry, ReceivedMessage, WhatsAppClient, WhatsAppError, WhatsAppErrorCode, WhatsAppEvents, WhatsAppOptions } from "@mobile/modules/whatsapp/types";
+import type { InboxEntry, ReceivedMessage, SendOutcome, WhatsAppClient, WhatsAppError, WhatsAppErrorCode, WhatsAppEvents, WhatsAppOptions } from "@mobile/modules/whatsapp/types";
 
 const codes = ["MODULE_UNAVAILABLE", "NOT_INITIALIZED", "INVALID_INPUT", "INVALID_NATIVE_RESPONSE", "NATIVE_CALL_FAILED", "CONNECTION_FAILED", "SESSION_EXPIRED", "SESSION_STORAGE_FAILED", "SESSION_STORAGE_LIMIT_REACHED", "SESSION_STATE_INVALID", "IDENTITY_UNAVAILABLE", "ACCOUNT_NOT_CONNECTED", "RECOVERY_BUFFER_FULL", "HISTORY_LIMIT_REACHED", "STORAGE_LIMIT_REACHED", "IMAGE_UNAVAILABLE", "IMAGE_DOWNLOAD_FAILED", "IMAGE_DELETE_FAILED", "REMOTE_LOGOUT_UNCONFIRMED"] as const;
 const codeSchema = z.enum(codes);
@@ -41,7 +41,43 @@ const profilesPayload = z.strictObject({
   contractVersion, kind: z.literal("contactProfiles"), accountId: lid,
   profiles: z.array(z.strictObject({ chatId: lid, username: profileUsername })).min(1).max(500),
 });
-const inboxPayload = z.discriminatedUnion("kind", [messagePayload, unresolvedPayload, mappingsPayload, profilesPayload]);
+const deliveryPayload = z.strictObject({
+  contractVersion, kind: z.literal("messageDelivery"), accountId: lid, chatId: lid,
+  whatsappMessageIds: z.array(z.string().min(1)).min(1).max(500),
+});
+const inboxPayload = z.discriminatedUnion("kind", [messagePayload, unresolvedPayload, mappingsPayload, profilesPayload, deliveryPayload]);
+// The send requests and answers have their own contract version, the same in Go.
+const sendContractVersion = 1;
+// The library's message id format.
+const outgoingMessageId = z.string().regex(/^3EB0[0-9A-F]{18}$/);
+const outgoingIdentity = z.strictObject({ contractVersion: z.literal(sendContractVersion), id: messageId, whatsappMessageId: outgoingMessageId });
+const outcomeResponse = z.discriminatedUnion("outcome", [
+  z.strictObject({ contractVersion: z.literal(sendContractVersion), outcome: z.literal("accepted"), timestamp: z.number().int().positive().safe().optional() }),
+  z.strictObject({ contractVersion: z.literal(sendContractVersion), outcome: z.literal("not_sent") }),
+  z.strictObject({ contractVersion: z.literal(sendContractVersion), outcome: z.literal("refused"), code: z.number().int() }),
+  z.strictObject({ contractVersion: z.literal(sendContractVersion), outcome: z.literal("unconfirmed") }),
+]);
+const newOutgoingInput = z.strictObject({ accountId: lid, chatId: lid });
+const sendInput = z.strictObject({
+  accountId: lid, chatId: lid, whatsappMessageId: outgoingMessageId,
+  text: z.string().min(1).refine((value) => new TextEncoder().encode(value).length <= 65536),
+  timeoutMs: z.number().int().min(1000).max(60000),
+});
+/** Failures that happen before anything can reach WhatsApp; any other failed call may have sent. */
+const certainlyNotSent: readonly WhatsAppErrorCode[] = ["MODULE_UNAVAILABLE", "NOT_INITIALIZED", "INVALID_INPUT"];
+
+function parseJson(data: unknown): unknown {
+  if (typeof data !== "string") return undefined;
+  try { return JSON.parse(data); } catch { return undefined; }
+}
+function parseOutcome(data: unknown): SendOutcome | null {
+  const parsed = outcomeResponse.safeParse(parseJson(data));
+  if (!parsed.success) return null;
+  const answer = parsed.data;
+  if (answer.outcome === "accepted") return { kind: "accepted", timestamp: answer.timestamp ?? null };
+  if (answer.outcome === "refused") return { kind: "refused", code: answer.code };
+  return { kind: answer.outcome };
+}
 const completedResponse = z.strictObject({ contractVersion, messages: z.array(message.nullable()) });
 const inboxResponse = z.strictObject({ entries: z.array(z.strictObject({ sequence: z.number().int().positive().safe(), payload: z.string() })) });
 const INBOX_LIMIT = 100;
@@ -87,6 +123,9 @@ type NativeWhatsApp = {
   completeMessages(request: string): Promise<unknown>;
   downloadImage(reference: z.infer<typeof imageReference>): Promise<unknown>;
   deleteDownloadedImage(id: string): Promise<unknown>;
+  /** Absent in the iOS module. */
+  newOutgoingMessage?(request: string): Promise<unknown>;
+  sendText?(request: string): Promise<unknown>;
   addListener(event: keyof WhatsAppEvents, listener: (payload: unknown) => void): { remove(): void };
 };
 type ListenerEntry<E extends keyof WhatsAppEvents> = { listener: (payload: WhatsAppEvents[E]) => void };
@@ -156,10 +195,10 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
     }
     return native;
   }
-  async function call<T>(method: keyof Pick<NativeWhatsApp, "initialize" | "connect" | "disconnect" | "logout" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage">, args: unknown[], parse: (data: unknown) => T | null): Promise<Result<T, WhatsAppError>> {
+  async function call<T>(method: keyof Pick<NativeWhatsApp, "initialize" | "connect" | "disconnect" | "logout" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage" | "newOutgoingMessage" | "sendText">, args: unknown[], parse: (data: unknown) => T | null): Promise<Result<T, WhatsAppError>> {
     const target = module();
     if (!target) return failureResult("MODULE_UNAVAILABLE");
-    if (typeof target[method] !== "function") return failureResult("NATIVE_CALL_FAILED");
+    if (typeof target[method] !== "function") return failureResult(method === "sendText" || method === "newOutgoingMessage" ? "MODULE_UNAVAILABLE" : "NATIVE_CALL_FAILED");
     try {
       const raw = await (target[method] as (...args: unknown[]) => Promise<unknown>)(...args);
       const result = nativeResult.safeParse(raw);
@@ -277,6 +316,27 @@ export function createWhatsAppClient(resolveNative: () => NativeWhatsApp | null 
       if (!module()) return Promise.resolve(failureResult("MODULE_UNAVAILABLE"));
       if (!localReady) return Promise.resolve(failureResult("NOT_INITIALIZED"));
       return call("deleteDownloadedImage", [id], empty);
+    },
+    supportsSending: () => typeof module()?.sendText === "function",
+    newOutgoingMessage: async (input) => {
+      if (!newOutgoingInput.safeParse(input).success) return failureResult("INVALID_INPUT");
+      const request = JSON.stringify({ contractVersion: sendContractVersion, accountId: input.accountId, chatId: input.chatId });
+      return call("newOutgoingMessage", [request], (data) => {
+        const parsed = outgoingIdentity.safeParse(parseJson(data));
+        return parsed.success ? { id: parsed.data.id, whatsappMessageId: parsed.data.whatsappMessageId } : null;
+      });
+    },
+    sendText: async (input) => {
+      const attempt = async (): Promise<Result<SendOutcome, WhatsAppError>> => {
+        if (!sendInput.safeParse(input).success) return failureResult("INVALID_INPUT");
+        if (!module()) return failureResult("MODULE_UNAVAILABLE");
+        if (!prepared) return failureResult("NOT_INITIALIZED");
+        const { accountId, chatId, whatsappMessageId, text, timeoutMs } = input;
+        return call("sendText", [JSON.stringify({ contractVersion: sendContractVersion, accountId, chatId, whatsappMessageId, text, timeoutMs })], parseOutcome);
+      };
+      const result = await attempt();
+      if (result.success) return result;
+      return ok({ kind: certainlyNotSent.includes(result.error.code) ? "not_sent" : "unconfirmed" });
     },
     addListener<E extends keyof WhatsAppEvents>(event: E, listener: (payload: WhatsAppEvents[E]) => void) {
       const set = listeners[event] as unknown as Set<ListenerEntry<E>>;
