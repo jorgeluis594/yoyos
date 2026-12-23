@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { DispatchDate } from "@shared/dispatch-date";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
+import { checkedCriteria, type AggregateCriteria } from "@core/src/features/orders/application/list-order-aggregates";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -18,16 +19,16 @@ export type DispatchQueuePage = Readonly<{
   summary: DispatchQueueSummary;
   undatedPending: number;
 }>;
-export type ListDispatchQueueInput = Readonly<{ today: DispatchDate; page: number }>;
+export type ListDispatchQueueInput = Readonly<{ today: DispatchDate; criteria: AggregateCriteria }>;
 export type ListDispatchQueueError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_ORDER" | "QUEUE_TOO_LARGE"; message: string }>;
 export type ListDispatchQueueDependencies = Readonly<{
   /** Runs every read of one call against one snapshot. */
   inSnapshot: <T>(read: () => Promise<T>) => Promise<T>;
   /** `"too_many"` when more than `max` candidates exist. */
-  findDispatchCandidates: (through: DispatchDate, max: number, companyId: CompanyId) => Promise<Result<readonly DispatchCandidate[] | "too_many", ListDispatchQueueError>>;
+  findDispatchCandidates: (through: DispatchDate, criteria: AggregateCriteria, max: number, companyId: CompanyId) => Promise<Result<readonly DispatchCandidate[] | "too_many", ListDispatchQueueError>>;
   readStock: (variantIds: readonly VariantId[]) => Promise<Result<VariantStock, ListDispatchQueueError>>;
   findAggregatesByIds: (ids: readonly OrderId[], companyId: CompanyId) => Promise<Result<readonly OrderAggregate[], ListDispatchQueueError>>;
-  countUndatedPending: (companyId: CompanyId) => Promise<Result<number, ListDispatchQueueError>>;
+  countOrders: (criteria: AggregateCriteria, companyId: CompanyId) => Promise<Result<number, ListDispatchQueueError>>;
   maxCandidates: number;
 }>;
 
@@ -35,13 +36,15 @@ const variantsOf = (orders: readonly Readonly<{ items: readonly Readonly<{ varia
   [...new Set(orders.flatMap((order) => order.items.map((item) => item.variantId)))];
 
 /**
- * The pending orders scheduled today or earlier, overdue first, ready first. Candidates are classified on light rows; full aggregates are loaded for the page only.
- * Above `maxCandidates` it fails instead of answering a partial queue.
+ * The pending orders scheduled today or earlier that match the listing filters, overdue first, ready first, with the count of the undated ones under the same filters.
+ * Candidates are classified on light rows; full aggregates are loaded for the page only. Above `maxCandidates` it fails instead of answering a partial queue.
  */
 export async function listDispatchQueue(input: ListDispatchQueueInput, context: OrderAccess, deps: ListDispatchQueueDependencies): Promise<Result<DispatchQueuePage, ListDispatchQueueError>> {
-  if (!Number.isSafeInteger(input.page) || input.page <= 0) return err({ code: "INVALID_ORDER", message: "Invalid queue page" });
+  const checked = checkedCriteria(input.criteria);
+  if (!checked.success) return checked;
+  const criteria = checked.data;
   return deps.inSnapshot(async () => {
-    const candidates = await deps.findDispatchCandidates(input.today, deps.maxCandidates, context.companyId);
+    const candidates = await deps.findDispatchCandidates(input.today, criteria, deps.maxCandidates, context.companyId);
     if (!candidates.success) return candidates;
     if (candidates.data === "too_many") return err({ code: "QUEUE_TOO_LARGE" as const, message: "Too many orders in the dispatch queue" });
     const needStock = candidates.data.filter(needsStockRead);
@@ -56,7 +59,7 @@ export async function listDispatchQueue(input: ListDispatchQueueInput, context: 
       return readiness ? [{ candidate, readiness }] : [];
     });
     const queue = orderDispatchQueue(classified, input.today);
-    const members = pageOfDispatchQueue(queue, input.page);
+    const members = pageOfDispatchQueue(queue, criteria.page);
     const aggregates = members.length > 0 ? await deps.findAggregatesByIds(members.map((member) => member.candidate.id), context.companyId) : ok<readonly OrderAggregate[]>([]);
     if (!aggregates.success) return aggregates;
     const byId = new Map(aggregates.data.map((order) => [order.id, order]));
@@ -66,9 +69,9 @@ export async function listDispatchQueue(input: ListDispatchQueueInput, context: 
       if (!order) return err({ code: "INVALID_ORDER" as const, message: "Queued order could not be loaded" });
       entries.push({ group: member.group, order, readiness: member.readiness });
     }
-    const undated = await deps.countUndatedPending(context.companyId);
+    const undated = await deps.countOrders({ ...criteria, scheduled: { kind: "unscheduled" } }, context.companyId);
     if (!undated.success) return undated;
-    return ok({ entries, page: input.page, total: queue.members.length, summary: queue.summary, undatedPending: undated.data });
+    return ok({ entries, page: criteria.page, total: queue.members.length, summary: queue.summary, undatedPending: undated.data });
   });
 }
 

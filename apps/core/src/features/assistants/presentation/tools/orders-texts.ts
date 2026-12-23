@@ -28,6 +28,9 @@ export const noMatchesMessage = "No hay pedidos con esos filtros.";
 export const noOrdersMessage = "Tu tienda todavía no tiene pedidos.";
 export const noUnpaidMessage = "No tienes pedidos por cobrar.";
 export const noDispatchMessage = "No tienes pedidos para despachar hoy.";
+export const noDispatchMatchesMessage = "No hay pedidos para despachar hoy con esos filtros.";
+export const dispatchConflictMessage = (conflict: string) =>
+  `orden «despacho» solo lista pedidos con entrega pendiente y despacho programado hasta hoy: no se combina con ${conflict}.`;
 export const unknownCourierMessage = (name: string, couriers: readonly string[]) =>
   `Tu tienda no tiene el courier "${name}". Couriers: ${couriers.length === 0 ? "ninguno" : couriers.join(", ")}.`;
 export const ambiguousCourierMessage = (name: string, matches: readonly string[]) =>
@@ -58,12 +61,12 @@ export const orderToolsInstructions = [
 ].join(" ");
 
 export const searchOrdersDescription = [
-  "Busca pedidos de la tienda. Úsala cuando el dueño nombre a un cliente, un número, un estado o un rango de fechas («los pedidos de Carla», «lo que despaché la semana pasada con Olva»).",
-  "No la uses para «¿quién me debe?» (usa pedidos_por_cobrar) ni para «¿qué despacho hoy?» (usa pedidos_por_despachar_hoy). Para un pedido cuyo número se conoce usa ver_pedido.",
-  "Todos los filtros son opcionales y se combinan. texto: número de pedido o parte del nombre del cliente; no busca por teléfono. Si el texto lleva algún dígito se busca solo por número de pedido, nunca por el nombre: un cliente sin nombre («Cliente que termina en 427») o con un número en su nombre solo se encuentra por número de pedido o por los otros filtros; díselo al dueño en vez de adivinar o paginar todos los pedidos.",
-  "pago: «por cobrar» o «pagado». entrega: «pendiente», «enviada» o «entregada». incluir_cancelados: false por defecto; se ignora cuando das pago, porque por cobrar y pagado nunca incluyen pedidos cancelados.",
-  "courier: nombre del courier (también los deshabilitados que aún tienen pedidos). Fechas como AAAA-MM-DD, días completos en hora de Lima con ambos extremos incluidos: creado_desde/creado_hasta, despacho_programado_desde/despacho_programado_hasta (o sin_fecha_de_despacho), despachado_desde/despachado_hasta. pagina: 20 pedidos por página, los más recientes primero.",
-  "Cada pedido trae número, fecha, cliente, origen, total, estado de pago y lo que falta cobrar, estado de entrega, modalidad, courier, fecha de despacho programada y enlace. No trae si está listo para enviar ni el distrito de destino: eso solo está en ver_pedido y pedidos_por_despachar_hoy; no lo adivines.",
+  "Busca y lista pedidos: los de un cliente, estado o fecha; «¿quién me debe?» o «¿cuánto me debe Carla?» (pago «por cobrar»); «¿qué despacho hoy?» o «¿qué preparo?» (orden «despacho»). Si conoces el número usa ver_pedido.",
+  "Los filtros se combinan. texto: número o parte del nombre; no busca teléfonos, y con algún dígito busca solo por número (así, «Cliente que termina en 427» no se encuentra por nombre).",
+  "pago «por cobrar» añade un resumen de todo lo filtrado, no solo la página: cantidad, total por cobrar y cuántos tienen un pago por revisar (no cuenta hasta confirmarlo). incluir_cancelados: false por defecto, se ignora cuando das pago.",
+  "Fechas AAAA-MM-DD en hora de Lima, extremos incluidos. 20 por página, los más recientes primero.",
+  "orden «despacho»: solo entrega pendiente con despacho programado hasta hoy, atrasados primero y listos antes que bloqueados; trae destino, preparación, resumen y cuántos pendientes no tienen fecha (se ven con sin_fecha_de_despacho).",
+  "Nunca digas que un pedido bloqueado está listo. La preparación no reserva stock: varios listos con el mismo producto pueden no alcanzar. Sin ese orden no trae si está listo ni el destino (sí ver_pedido): no los adivines.",
 ].join(" ");
 
 export const viewOrderDescription = [
@@ -72,15 +75,3 @@ export const viewOrderDescription = [
   "Un número desconocido o de otra tienda responde igual: «No hay un pedido #N en tu tienda.».",
 ].join(" ");
 
-export const unpaidOrdersDescription = [
-  "Lista los pedidos por cobrar: no cancelados cuyos pagos confirmados no cubren el total. Úsala para «¿quién me debe?» o «¿cuánto me falta cobrar?».",
-  "Empieza con un resumen sobre todos los pedidos por cobrar, no solo la página: cantidad, total por cobrar y cuántos tienen un pago por revisar (un pago reportado no cuenta hasta que el dueño lo confirma). Luego los pedidos, 20 por página, con número, fecha, cliente, total, recibido, por cobrar, «pago por revisar» y enlace.",
-  "pagina: opcional. Para buscar por cliente o fecha usa buscar_pedidos.",
-].join(" ");
-
-export const dispatchTodayDescription = [
-  "Lista los pedidos por despachar hoy: no cancelados, con entrega pendiente y fecha de despacho programada de hoy o anterior (hora de Lima). Úsala para «¿qué despacho hoy?» o «¿qué preparo?».",
-  "Primero el resumen («Atrasados: 2, 1 listo. Para hoy: 6, 4 listos.»), luego el grupo «Atrasados» y después «Para hoy»; dentro de cada grupo, primero los listos y luego los bloqueados, y en cada parte la fecha programada más antigua y el número más bajo. Cada pedido trae cliente, modalidad, courier o punto de recojo, distrito de destino, pago y saldo, si está listo con su motivo y el enlace.",
-  "Un pedido bloqueado trae el motivo: nunca le digas al dueño que está listo. La preparación se calcula pedido por pedido y no reserva stock entre ellos: si varios pedidos listos comparten un producto, avisa que solo se podrán despachar tantos como stock haya.",
-  "Termina con cuántos pedidos pendientes no tienen fecha de despacho; ofrece verlos con buscar_pedidos y sin_fecha_de_despacho. pagina: 20 pedidos por página en una sola secuencia, los atrasados primero.",
-].join(" ");

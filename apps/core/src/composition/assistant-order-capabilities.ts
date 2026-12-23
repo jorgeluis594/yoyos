@@ -69,10 +69,14 @@ export const orderToolsDependencies: OrderToolsDependencies = {
     const stock = described.data.get(order.id) ?? { stockDue: null, shortAtCurrentStock: [] };
     return ok({ order, stock: { stockDue: stock.stockDue }, readiness: orders.describeDispatchReadiness(order, stock) });
   },
-  async summarizeUnpaid(access) {
-    return lift("pedidos_por_cobrar", access, await orders.summarizeUnpaid({}, orderAccess(access)), (summary) => summary);
+  async summarizeUnpaid(query, access) {
+    const criteria = criteriaOf(query);
+    if (!criteria.success) return criteria;
+    return lift("buscar_pedidos", access, await orders.summarizeUnpaid(criteria.data, orderAccess(access)), (summary) => summary);
   },
-  async listDispatchQueue(today, page, access) {
-    return lift("pedidos_por_despachar_hoy", access, await orders.listDispatchQueue({ today: today as DispatchDate, page }, orderAccess(access)), (queue) => queue);
+  async listDispatchQueue(query, today, access) {
+    const criteria = criteriaOf(query);
+    if (!criteria.success) return criteria;
+    return lift("buscar_pedidos", access, await orders.listDispatchQueue({ today: today as DispatchDate, criteria: criteria.data }, orderAccess(access)), (queue) => queue);
   },
 };

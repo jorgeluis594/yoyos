@@ -61,31 +61,31 @@ describe("the registered tool modules", () => {
     expect(checkToolModules(toolModules)).toEqual([]);
   });
 
-  test("list exactly the four order tools, all read only, for a connection with the orders scope", async () => {
+  test("list exactly the two order tools, all read only, for a connection with the orders scope", async () => {
     const { client, close } = await connect(toolModules);
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy"]);
+    expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido"]);
     expect(client.getInstructions()).toContain("solo lee");
     await close();
   });
 
-  test("lists the seven order and product tools plus the tools of the sales module, all read only, for a connection with both scopes", async () => {
+  test("lists the five order and product tools plus the tools of the sales module, all read only, for a connection with both scopes", async () => {
     const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias", ...salesToolNames]);
+    expect(tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "buscar_productos", "ver_producto", "ver_categorias", ...salesToolNames]);
     for (const tool of tools) expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     expect(client.getInstructions()).toContain("productos");
     await close();
   });
 
-  test("lists exactly the ten tools, all read only, for a connection with both scopes", async () => {
+  test("lists exactly the eight tools, all read only, for a connection with both scopes", async () => {
     const { client, close } = await connect(toolModules, { ...access, scopes: ["orders:read", "products:read", "product_photos:read"] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([
-      "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
+      "buscar_pedidos", "ver_pedido", "buscar_productos", "ver_producto", "ver_categorias",
       "resumen_de_ventas", "lo_mas_vendido", "productos_sin_ventas",
     ]);
-    expect(tools).toHaveLength(10);
+    expect(tools).toHaveLength(8);
     for (const tool of tools) expect(tool.annotations).toEqual({ readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
     await close();
   });
@@ -121,10 +121,11 @@ describe("the registered tool modules", () => {
   });
 
   test("a twenty-order page with maximum-length texts stays under 24 KB", () => {
-    for (const name of ["buscar_pedidos", "pedidos_por_cobrar", "pedidos_por_despachar_hoy"]) {
-      const tool = toolModules.flatMap((module) => module.tools).find((candidate) => candidate.name === name)!;
-      expect(tool.sampleOutputs[0].pedidos).toHaveLength(20);
-      expect(Buffer.byteLength(JSON.stringify(tool.sampleOutputs[0]))).toBeLessThan(maxToolOutputBytes);
+    const tool = toolModules.flatMap((module) => module.tools).find((candidate) => candidate.name === "buscar_pedidos")!;
+    expect(tool.sampleOutputs).toHaveLength(2);
+    for (const sample of tool.sampleOutputs) {
+      expect(sample.pedidos).toHaveLength(20);
+      expect(Buffer.byteLength(JSON.stringify(sample))).toBeLessThan(maxToolOutputBytes);
     }
   });
 
@@ -219,7 +220,7 @@ describe("static validator", () => {
   test("no tool name or title names a write action", () => {
     expect(checkToolModules([fixtureModule([fixtureTool({ name: "crear_pedido", title: "Registrar pedido" })])]).join(" ")).toContain("write action");
     expect(checkToolModules([fixtureModule([fixtureTool({ name: "ver_pedido", title: "Cancelar pedido" })])]).join(" ")).toContain("write action");
-    expect(checkToolModules([fixtureModule([fixtureTool({ name: "pedidos_por_despachar_hoy", title: "Pedidos por despachar hoy" })])])).toEqual([]);
+    expect(checkToolModules([fixtureModule([fixtureTool({ name: "buscar_por_despachar", title: "Pedidos por despachar hoy" })])])).toEqual([]);
   });
 
   test("every sample output validates against its output schema", () => {
@@ -293,7 +294,7 @@ describe("the product write module", () => {
   const readScopes = ["orders:read", "products:read", "product_photos:read"] as const;
   const writeNames = ["crear_producto", "editar_producto", "editar_variante"];
   const readNames = [
-    "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
+    "buscar_pedidos", "ver_pedido", "buscar_productos", "ver_producto", "ver_categorias",
     "resumen_de_ventas", "lo_mas_vendido", "productos_sin_ventas",
   ];
 
@@ -303,11 +304,11 @@ describe("the product write module", () => {
     expect(checkToolModules(toolModules)).toEqual([]);
   });
 
-  test("a connection with the permission lists thirteen tools and the writes carry the write annotations", async () => {
+  test("a connection with the permission lists eleven tools and the writes carry the write annotations", async () => {
     const { client, close } = await connect(toolModules, { ...access, scopes: [...readScopes, "products:write"] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual([...readNames, ...writeNames]);
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(11);
     for (const tool of tools) expect(tool.annotations).toEqual(annotationsOf(writeNames.includes(tool.name) ? "write" : "read"));
     expect(annotationsOf("write").readOnlyHint).toBe(false);
     expect(client.getInstructions()).toContain("crear_producto");
@@ -315,7 +316,7 @@ describe("the product write module", () => {
     await close();
   });
 
-  test("a read-only connection lists the ten read tools", async () => {
+  test("a read-only connection lists the eight read tools", async () => {
     const { client, close } = await connect(toolModules, { ...access, scopes: [...readScopes] });
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name)).toEqual(readNames);

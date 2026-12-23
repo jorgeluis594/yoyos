@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { err } from "@shared/functional";
+import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { DispatchDate } from "@shared/dispatch-date";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
@@ -73,15 +73,21 @@ function normalized(criteria: AggregateCriteria): AggregateCriteria {
   return { ...criteria, ...(excludesCancelled ? { cancelled: "exclude" as const } : {}), ...(criteria.search !== undefined ? { search: criteria.search.trim() } : {}) };
 }
 
+/** The criteria as every read over the listing filters takes them: refused when malformed, normalized otherwise. */
+export function checkedCriteria(criteria: AggregateCriteria): Result<AggregateCriteria, ListError> {
+  if (invalidCriteria(criteria)) return err({ code: "INVALID_ORDER", message: "Invalid listing criteria" });
+  return ok(normalized(criteria));
+}
+
 export async function listOrderAggregates(criteria: AggregateCriteria, context: OrderAccess,
   find: (criteria: AggregateCriteria, companyId: CompanyId) => Promise<Result<AggregatePage, ListError>>): Promise<Result<AggregatePage, ListError>> {
-  if (invalidCriteria(criteria)) return err({ code: "INVALID_ORDER", message: "Invalid listing criteria" });
-  return find(normalized(criteria), context.companyId);
+  const checked = checkedCriteria(criteria);
+  return checked.success ? find(checked.data, context.companyId) : checked;
 }
 
 /** How many orders match the criteria, ignoring the page: the list toggles' counters and the filters drawer's button. */
 export async function countOrderAggregates(criteria: AggregateCriteria, context: OrderAccess,
   count: (criteria: AggregateCriteria, companyId: CompanyId) => Promise<Result<number, ListError>>): Promise<Result<number, ListError>> {
-  if (invalidCriteria(criteria)) return err({ code: "INVALID_ORDER", message: "Invalid listing criteria" });
-  return count(normalized(criteria), context.companyId);
+  const checked = checkedCriteria(criteria);
+  return checked.success ? count(checked.data, context.companyId) : checked;
 }
