@@ -69,7 +69,7 @@ in-store-sales ──> cash-register ──> orders
 | `webSaleDocumentApi`, `webSalesNoteApi` | `invoicing/presentation/sale-document-client.ts` | Browser clients of those routes. Reused |
 | `SaleDocumentPdfContent`, `drawPdfContent` | `invoicing/infrastructure/countries/peru/sale-document-pdf/` | Content apart from the A4 drawing. The type moves to application |
 | Label print dialog | `dispatch-labels/presentation/dispatch-label-print-dialog.tsx` | iframe on desktop, new tab on touch. Pattern |
-| Stock movement origin | `products/application/list-stock-movements.ts`, `products/presentation/stock-api-routes.ts` | Open string for the apps, which print an unknown value as it comes. Modified |
+| Stock movement origin | `products/application/list-stock-movements.ts`, `products/presentation/stock-api-routes.ts` | Open string in the contract; the installed app shows a plain «Venta» for a value it does not know. Modified |
 | `findUserNames` | `src/features/users/composition.ts` | Names by id. Reused |
 | Register tables, 80 mm drawing | — | Do not exist |
 
@@ -270,7 +270,7 @@ Generated with the Prisma CLI following [the migrations skill](../../.agents/ski
 | Aggregate, payment kind | `digital_wallet` without provider, as cash |
 | `GET /api/orders/:id/payment-methods` | `kind: "digital_wallet"` with the real `{ id, name }`, so the app shows «Tarjeta» |
 | `GET /api/company/payment-methods` | Cards left out. With `?include=card`, sent only by the web, they are included; the same technique as `?include=favorite` of customers |
-| `GET /api/stock/movements`, `saleOrigin` | `manual`. Without this the app would print the raw value |
+| `GET /api/stock/movements`, `saleOrigin` | `in_store`, unchanged. The contract is an open string and the app shows «Venta» |
 
 - The web reads the list with `webPaymentMethodsResponseSchema`, a new schema that adds the `card` member. `paymentMethodsResponseSchema` does not change.
 - The origin filter exists only on the web list. There «Venta manual» excludes in-store sales and `in_store` is its own option, added to `orderListSourceOptions` in the last wave.
@@ -400,7 +400,7 @@ src/features/in-store-sales/
 | `orders/infrastructure/{order-repository,payment-row,order-references,sales-summary-repository}.ts` | New columns, predicate, kind |
 | `orders/presentation/{order-json,order-payment-methods-json,api-routes,use-payment-methods}.ts` | Projections of section 8 |
 | `companies/domain/payment-method.ts`, `companies/{application,infrastructure,presentation}/…payment-method…` | `card` with the rules of cash |
-| `products/application/list-stock-movements.ts`, `products/presentation/{stock-api-routes,stock-texts}.ts`, `products/infrastructure/order-stock.ts` | Origin and search |
+| `products/application/list-stock-movements.ts`, `products/presentation/stock-texts.ts`, `products/infrastructure/order-stock.ts` | Origin, with its seller as the person of the movement; search |
 | `assistants/domain/order-projection.ts`, `src/composition/sales-summary-labels.ts` | «Venta en tienda» and «Tarjeta» |
 | `users/composition.ts`, new `users/infrastructure/active-people-repository.ts` | Active people. A file of its own, because the roles branch changes `user-repository.ts` |
 | `invoicing/application/` and `sale-document-composition.ts` | `voucher-check.ts`, `readPrintableDocument`; `SaleDocumentPdfContent` moves to application as `PrintableSaleDocument` |
@@ -601,7 +601,7 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 - There is a register table from the first version, with one row per store, so branches add rows and move no data.
 - The open shift's summary is calculated on each read; the closed one is stored whole.
 - A payment voided in the very instant of the closing may stay in the closed summary, as if it had been voided after.
-- Installed apps see in-store sales as «Venta manual» and card payments as a wallet named «Tarjeta»; the app is not changed.
+- Installed apps see in-store sales as «Venta manual» (in stock movements, «Venta») and card payments as a wallet named «Tarjeta»; the app is not changed.
 - Voiding expenses and seeing earlier shifts use the permission for voiding payments; there is no new permission.
 - A seller can read again only the shift they closed, until another one is opened.
 - A lost charge is searched for 10 seconds before saying that it was not recorded.
