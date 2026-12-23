@@ -182,17 +182,19 @@ export function checkDiscountCap({ before, after, authority, percent }: Readonly
 export const hasManualDiscounts = (order: Pick<OrderAggregate, "items" | "discounts">) =>
   Boolean(order.discounts?.order) || order.items.some((item) => item.discounts?.manual);
 
+type FreeDeliveryLoss = Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }>;
+
 /**
- * The notice of an edit that takes the free delivery away from an order, with core's amounts; null when the order keeps one or had none, or
- * when the buyer now picks up in store or has nothing to pay for the delivery. The minimum is named when both it and the option fail.
+ * What a change to an order takes away: the free delivery it had, when it now has none and either Yoyos charges or the buyer
+ * pays the courier. A change to store pickup, or to a delivery that costs nothing, loses nothing.
  */
-export function freeDeliveryLost(before: Pick<OrderAggregate, "discounts">, after: OrderAggregate): Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }> | null {
-  const had = before.discounts?.freeDelivery;
-  const payment = deliveryPaymentOf(after.delivery);
-  if (!had || after.discounts?.freeDelivery || payment === null) return null;
-  if (payment === "prepaid" && after.deliveryCharge.amount === 0) return null;
-  const products = productsAfterDiscounts(after);
-  const reason = payment === "at_destination" ? "at_destination" as const : products.amount < had.minimum.amount ? "minimum" as const : "option" as const;
-  return { code: "FREE_DELIVERY_LOST", message: "The order loses the free delivery", reason, minimum: had.minimum, products,
-    deliveryCharge: after.deliveryCharge, total: after.total };
+export function freeDeliveryLossOf(previous: OrderAggregate, changed: OrderAggregate): FreeDeliveryLoss | null {
+  const kept = previous.discounts?.freeDelivery;
+  if (!kept || changed.discounts?.freeDelivery) return null;
+  const atDestination = deliveryPaymentOf(changed.delivery) === "at_destination";
+  if (!atDestination && changed.deliveryCharge.amount === 0) return null;
+  const products = productsAfterDiscounts(changed);
+  const reason = atDestination ? "at_destination" : products.amount < kept.minimum.amount ? "minimum" : "option";
+  return { code: "FREE_DELIVERY_LOST", message: "The change loses the free delivery", reason, minimum: kept.minimum, products,
+    deliveryCharge: changed.deliveryCharge, total: changed.total };
 }

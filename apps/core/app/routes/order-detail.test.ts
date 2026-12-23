@@ -537,7 +537,7 @@ test("the loader answers an unknown line catalog when the stock read fails or th
 test("dispatches a JSON body by its operation", async () => {
   const edit = vi.spyOn(orders, "edit").mockResolvedValue(err({ code: "ORDER_NOT_FOUND", message: "missing" }));
   expect(await action(jsonArgs(customerBody))).toMatchObject({ operation: "save_changes", code: "ORDER_NOT_FOUND" });
-  expect(edit).toHaveBeenCalledWith({ orderId, customer: { base: revisionOf("B"), value: { name: "Ana Pérez", phone: "+51977909427" } } }, { companyId, userId: "authenticated-seller" });
+  expect(edit).toHaveBeenCalledWith({ orderId, customer: { base: revisionOf("B"), value: { name: "Ana Pérez", phone: "+51977909427" } } }, { companyId, userId: "authenticated-seller", discountAuthority: "unlimited" });
   edit.mockClear();
   // The old delivery body is no longer an operation, and neither is an unknown one.
   expect(await action(jsonArgs({ delivery: { method: "store" }, expectedPrice: { amount: 0, currency: "PEN" } }))).toEqual({ operation: "save_changes", code: "INVALID_INPUT" });
@@ -553,7 +553,7 @@ test("save_changes turns an empty reference into null, passes the pinned revisio
   const lineCatalog = vi.spyOn(orders, "lineCatalog").mockResolvedValue({ [orderId]: { stock: 9 } });
   const lines = [{ variantId: orderId, quantity: 2 }];
   const result = await action(jsonArgs({ operation: "save_changes", items: { base: revisionOf("A"), lines } }));
-  expect(edit).toHaveBeenCalledWith({ orderId, items: { base: revisionOf("A"), lines } }, { companyId, userId: "authenticated-seller" });
+  expect(edit).toHaveBeenCalledWith({ orderId, items: { base: revisionOf("A"), lines } }, { companyId, userId: "authenticated-seller", discountAuthority: "unlimited" });
   expect(lineCatalog).toHaveBeenCalledWith(expect.objectContaining({ id: orderId }), "save_result");
   expect(result).toMatchObject({ operation: "save_changes", applied: ["items"], lineCatalog: { [orderId]: { stock: 9 } }, order: { id: orderId }, revisions: orders.revisions(order) });
 });

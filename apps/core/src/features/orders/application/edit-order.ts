@@ -21,7 +21,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VariantPricing } from "@shared/volume-prices";
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
 import type { DiscountRequest, OrderDiscountError, UserId } from "@core/src/features/orders/domain/order";
-import { checkDiscountCap, freeDeliveryLost, hasManualDiscounts } from "@core/src/features/orders/domain/order-discounts";
+import { checkDiscountCap, freeDeliveryLossOf, hasManualDiscounts } from "@core/src/features/orders/domain/order-discounts";
 import { deliveryPaymentOf, settleFreeDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { FreeDeliveryTerms, Promotion } from "@shared/discounts";
 import type { ProductId } from "@core/src/features/products/domain/product";
@@ -232,7 +232,7 @@ export async function settleEditFreeDelivery(before: OrderAggregate, after: Orde
   if (!offers.success) return offers;
   const settled = settleFreeDelivery(after, offers.data);
   if (!settled.success) return settled;
-  const lost = loss === "refuse" ? freeDeliveryLost(before, settled.data) : null;
+  const lost = loss === "refuse" ? freeDeliveryLossOf(before, settled.data) : null;
   if (!lost) return settled;
   deps.reportFreeDeliveryLossRefused({ companyId: before.companyId, orderId: before.id, reason: lost.reason });
   return err(lost);
