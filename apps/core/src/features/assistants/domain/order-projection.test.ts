@@ -26,6 +26,36 @@ function order(overrides: Partial<ProjectableOrder> = {}): ProjectableOrder {
   };
 }
 
+describe("discounts", () => {
+  const discounted = order({
+    items: [{ variantId: "v-m", productName: "Polo", variantAttributes: {}, quantity: 2, unitPrice: pen(40), subtotal: pen(80),
+      discounts: { regularUnitPrice: pen(50), promotion: { value: { kind: "percent", percent: 20 } }, manual: null } }],
+    itemsTotal: pen(80), deliveryCost: pen(10), deliveryCharge: pen(10), total: pen(82),
+    discounts: { order: { value: { kind: "percent", percent: 10 }, amount: pen(8) }, freeDelivery: null },
+  });
+
+  test("Ver pedido shows each discount, its value and what it took off, and the products add up to the total", () => {
+    expect(toAssistantOrder(discounted, { stockDue: null }, null, context)).toMatchObject({
+      productos: [{ precio_regular: display.money(pen(50)), precio_unitario: display.money(pen(40)), descuento: `Promoción 20 %: −${display.money(pen(20))}` }],
+      total_productos: display.money(pen(72)), descuento_del_pedido: `Descuento manual 10 %: −${display.money(pen(8))}, ya restado en total_productos`,
+      entrega_cobrada: display.money(pen(10)), total: display.money(pen(82)),
+    });
+  });
+
+  test("shows a discount by hand over the promotion, and the delivery given", () => {
+    const given = order({
+      items: [{ variantId: "v-m", productName: "Polo", variantAttributes: {}, quantity: 2, unitPrice: pen(45), subtotal: pen(90),
+        discounts: { regularUnitPrice: pen(50), promotion: null, manual: { value: { kind: "amount", amount: pen(5) } } } }],
+      itemsTotal: pen(90), deliveryCost: pen(10), deliveryCharge: pen(0), total: pen(90), discounts: { order: null, freeDelivery: {} },
+    });
+    const view = toAssistantOrder(given, { stockDue: null }, null, context);
+    expect(view.productos[0]?.descuento).toBe(`Descuento manual ${display.money(pen(5))} por unidad: −${display.money(pen(10))}`);
+    expect(view).toMatchObject({ entrega_regalada: display.money(pen(10)) });
+    expect(view).not.toHaveProperty("entrega_cobrada");
+    expect(view).not.toHaveProperty("descuento_del_pedido");
+  });
+});
+
 describe("masking", () => {
   test("shows only the last three digits of the buyer and recipient phone", () => {
     expect(maskPhone("+51 987 654 789")).toBe("termina en 789");

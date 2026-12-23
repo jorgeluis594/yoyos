@@ -6,6 +6,9 @@
 type Money = Readonly<{ amount: number; currency: string }>;
 type Place = Readonly<{ district: string; province: string; department: string }>;
 type Contact = Readonly<{ name: string | null; phone: string | null }>;
+type DiscountValue = Readonly<{ kind: "percent"; percent: number }> | Readonly<{ kind: "amount"; amount: Money }>;
+type ProjectableLineDiscounts = Readonly<{ regularUnitPrice: Money; promotion: Readonly<{ value: DiscountValue }> | null; manual: Readonly<{ value: DiscountValue }> | null }>;
+type ProjectableOrderDiscounts = Readonly<{ order: Readonly<{ value: DiscountValue; amount: Money }> | null; freeDelivery: object | null }>;
 
 export type ProjectablePayment =
   | Readonly<{ status: "reported"; data: Readonly<{ reportedAt: Date }> }>
@@ -27,11 +30,12 @@ export type ProjectableOrder = Readonly<{
   /** The chat contact's number, which names a buyer with no data of its own; the username never enters the projection. */
   buyerContact?: Readonly<{ phone: string | null }> | null;
   items: readonly Readonly<{ variantId: string; productName: string; variantAttributes: Readonly<Record<string, string>>; quantity: number;
-    unitPrice: Money; subtotal: Money; mentionedPrice?: Readonly<{ amount: Money; units: number }> | null }>[];
+    unitPrice: Money; subtotal: Money; mentionedPrice?: Readonly<{ amount: Money; units: number }> | null; discounts?: ProjectableLineDiscounts }>[];
   payments: readonly ProjectablePayment[];
   delivery: ProjectableDelivery | null;
   deliveryStatus: "pending" | "shipped" | "delivered";
-  itemsTotal: Money; deliveryCharge: Money; extraFeeCharge: Money; total: Money;
+  /** `itemsTotal` is the products before the order discount; `deliveryCost` is what a given delivery would have charged. */
+  itemsTotal: Money; deliveryCharge: Money; extraFeeCharge: Money; total: Money; deliveryCost?: Money | null; discounts?: ProjectableOrderDiscounts;
 }>;
 
 export type ProjectableReadiness =
@@ -65,12 +69,13 @@ export type AssistantPayment = Readonly<{
 }>;
 export type AssistantItem = Readonly<{
   producto: string; combinacion?: string; cantidad: number; precio_unitario: string; subtotal: string; precio_mencionado?: string;
+  precio_regular?: string; descuento?: string;
 }>;
 export type AssistantDelivery = Readonly<{
   modalidad: Modality; destino: string; courier?: string; destinatario?: string; telefono?: string; punto_de_recojo?: string;
 }>;
 export type AssistantOrder = AssistantOrderSummary & Readonly<{
-  despachado?: string; entregado?: string; productos: readonly AssistantItem[]; total_productos: string; entrega_cobrada?: string;
+  despachado?: string; entregado?: string; productos: readonly AssistantItem[]; total_productos: string; descuento_del_pedido?: string; entrega_cobrada?: string; entrega_regalada?: string;
   cargo_adicional?: Readonly<{ nombre: string; monto: string }>;
   sobrepago?: string; pagos: readonly AssistantPayment[]; entrega: AssistantDelivery; stock?: "Esperando stock" | "Descontando stock";
   preparacion?: ReadinessLine;
@@ -222,13 +227,27 @@ function toAssistantDelivery(delivery: ProjectableDelivery | null): AssistantDel
   };
 }
 
+const valueText = (value: DiscountValue, display: Display) => (value.kind === "percent" ? `${value.percent} %` : display.money(value.amount));
+
+/** The discount a line kept: the one given by hand, which is only stored when it wins, or else the promotion. */
+function lineDiscount(item: ProjectableOrder["items"][number], display: Display): Pick<AssistantItem, "precio_regular" | "descuento"> {
+  const stored = item.discounts;
+  if (!stored) return {};
+  const taken = cents(stored.regularUnitPrice) * item.quantity - cents(item.subtotal);
+  const applied = stored.manual ?? stored.promotion;
+  if (!applied || taken <= 0) return {};
+  const kind = stored.manual ? "Descuento manual" : "Promoción";
+  const value = `${valueText(applied.value, display)}${applied.value.kind === "amount" ? " por unidad" : ""}`;
+  return { precio_regular: display.money(stored.regularUnitPrice), descuento: `${kind} ${value}: −${display.money(moneyOfCents(taken, item.subtotal.currency))}` };
+}
+
 function toAssistantItem(item: ProjectableOrder["items"][number], display: Display): AssistantItem {
   const combination = combinationOf(item.variantAttributes);
   const mentioned = item.mentionedPrice;
   const differs = mentioned && Math.round(item.unitPrice.amount * 100) * mentioned.units !== cents(mentioned.amount);
   return {
     producto: clip(item.productName, maxProductName), ...(combination ? { combinacion: combination } : {}), cantidad: item.quantity,
-    precio_unitario: display.money(item.unitPrice), subtotal: display.money(item.subtotal),
+    precio_unitario: display.money(item.unitPrice), subtotal: display.money(item.subtotal), ...lineDiscount(item, display),
     ...(mentioned && differs ? { precio_mencionado: `${display.money(mentioned.amount)} por ${mentioned.units}` } : {}),
   };
 }
@@ -247,12 +266,17 @@ export function toAssistantOrder(order: ProjectableOrder, state: DispatchStockSt
   const { balance } = paymentFigures(order);
   const delivery = order.deliveryCharge.amount > 0 ? display.money(order.deliveryCharge) : undefined;
   const extraFeeName = order.delivery && order.delivery.method !== "store" ? order.delivery.pricing?.extraFee?.name : undefined;
+  const discount = order.discounts?.order ?? null;
+  const products = discount ? moneyOfCents(cents(order.itemsTotal) - cents(discount.amount), order.itemsTotal.currency) : order.itemsTotal;
+  const given = order.discounts?.freeDelivery && order.deliveryCost ? cents(order.deliveryCost) - cents(order.deliveryCharge) : 0;
   return {
     ...toAssistantOrderSummary(order, context),
     ...(order.shippedAt ? { despachado: display.dateTime(order.shippedAt) } : {}),
     ...(order.deliveredAt ? { entregado: display.dateTime(order.deliveredAt) } : {}),
-    productos: order.items.map((item) => toAssistantItem(item, display)), total_productos: display.money(order.itemsTotal),
+    productos: order.items.map((item) => toAssistantItem(item, display)), total_productos: display.money(products),
+    ...(discount ? { descuento_del_pedido: `Descuento manual ${valueText(discount.value, display)}: −${display.money(discount.amount)}, ya restado en total_productos` } : {}),
     ...(delivery ? { entrega_cobrada: delivery } : {}),
+    ...(given > 0 ? { entrega_regalada: display.money(moneyOfCents(given, order.total.currency)) } : {}),
     ...(order.extraFeeCharge.amount > 0 && extraFeeName ? { cargo_adicional: { nombre: extraFeeName, monto: display.money(order.extraFeeCharge) } } : {}),
     ...(balance < 0 ? { sobrepago: display.money(moneyOfCents(-balance, order.total.currency)) } : {}),
     pagos: order.payments.map((payment) => toAssistantPayment(payment, display)),

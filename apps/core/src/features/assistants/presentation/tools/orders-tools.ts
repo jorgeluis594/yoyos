@@ -67,8 +67,9 @@ const summarySchema = z.strictObject({
 const readinessSchema = z.strictObject({ listo: z.boolean(), texto: text });
 const orderSchema = summarySchema.extend({
   despachado: text.optional(), entregado: text.optional(),
-  productos: z.array(z.strictObject({ producto: text, combinacion: text.optional(), cantidad: z.number(), precio_unitario: text, subtotal: text, precio_mencionado: text.optional() })).readonly(),
-  total_productos: text, entrega_cobrada: text.optional(), cargo_adicional: z.strictObject({ nombre: text, monto: text }).optional(), sobrepago: text.optional(),
+  productos: z.array(z.strictObject({ producto: text, combinacion: text.optional(), cantidad: z.number(), precio_unitario: text, subtotal: text, precio_mencionado: text.optional(),
+    precio_regular: text.optional(), descuento: text.optional() })).readonly(),
+  total_productos: text, descuento_del_pedido: text.optional(), entrega_cobrada: text.optional(), entrega_regalada: text.optional(), cargo_adicional: z.strictObject({ nombre: text, monto: text }).optional(), sobrepago: text.optional(),
   pagos: z.array(z.strictObject({
     estado: z.enum(["Confirmado", "Por revisar", "Rechazado", "Anulado"]), fecha: text, monto: text.optional(), metodo: text.optional(),
     con_comprobante: z.literal(true).optional(), motivo: text.optional(),
@@ -264,9 +265,10 @@ function sampleDispatchOutput(count: number): z.output<typeof searchOutput> {
 }
 function sampleOrderOutput(itemCount: number, paymentCount: number): z.output<typeof orderOutput> {
   return {
-    ...sampleSummary(1), despachado: "30/10/2026 10:42", entregado: "30/10/2026 10:42", total_productos: "S/ 99,999,999.00", entrega_cobrada: "S/ 99,999,999.00", sobrepago: "S/ 99,999,999.00",
+    ...sampleSummary(1), despachado: "30/10/2026 10:42", entregado: "30/10/2026 10:42", total_productos: "S/ 99,999,999.00", descuento_del_pedido: "Descuento manual S/ 99,999,999.00: −S/ 99,999,999.00, ya restado en total_productos", entrega_cobrada: "S/ 99,999,999.00", entrega_regalada: "S/ 99,999,999.00", sobrepago: "S/ 99,999,999.00",
     productos: Array.from({ length: itemCount }, () => ({
       producto: long(maxProductName, "Camisa "), combinacion: long(maxCombination, "M · Azul "), cantidad: 99999, precio_unitario: "S/ 99,999,999.00", subtotal: "S/ 99,999,999.00", precio_mencionado: "S/ 99,999,999.00 por 99999",
+      precio_regular: "S/ 99,999,999.00", descuento: "Descuento manual S/ 99,999,999.00 por unidad: −S/ 99,999,999.00",
     })),
     pagos: Array.from({ length: paymentCount }, () => ({
       estado: "Rechazado" as const, fecha: "30/10/2026 10:42", monto: "S/ 99,999,999.00", metodo: long(40, "Banco "), con_comprobante: true as const, motivo: long(maxRejectionReason, "Monto incorrecto "),
