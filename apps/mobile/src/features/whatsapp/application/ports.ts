@@ -2,6 +2,7 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 import type { SendOutcome, WhatsAppClient, WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, PhoneId, ProtocolMessageId, UserId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import type { OrderLinkMessage } from "@mobile/features/whatsapp/domain/order-link";
 import type { ChatOrders } from "@mobile/features/whatsapp/domain/chat-orders";
 import type { ContactProfile, IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
@@ -37,6 +38,12 @@ export type OutgoingMessage = Readonly<{
   text: string;
   userId: UserId;
 }>;
+
+/** The order whose link a message carries. */
+export type LinkMessageRecord = Readonly<{ orderId: string; orderNumber: number; url: string }>;
+
+/** A link the seller took that core does not know about yet. `actionId` is the client's idempotency key. */
+export type TakenLink = Readonly<{ messageId: NativeMessageId; orderId: string; actionId: string; attempts: number }>;
 
 /** `stored` counts new messages; `pendingSync` those of them placed under a link (they wait for sync). */
 export type SaveBatchOutcome = Readonly<{
@@ -87,10 +94,29 @@ export type MessageStore = Readonly<{
   /** Account and link of the chat's latest message in the company, or null when the chat has no message. */
   findChat(companyId: CompanyId, chatId: WhatsAppChatId): Promise<Result<Readonly<{ accountId: WhatsAppAccountId; linkId: LinkId }> | null, StoreError>>;
   findMessage(companyId: CompanyId, id: NativeMessageId): Promise<Result<StoredMessage | null, StoreError>>;
-  /** Stores the message as being sent, at the end of its chat. */
-  insertOutgoing(message: OutgoingMessage, now: Date): Promise<Result<void, StoreError>>;
-  /** Moves a failed message back to being sent, at the end of its chat; false when it is not failed. */
-  startRetry(companyId: CompanyId, id: NativeMessageId, now: Date): Promise<Result<boolean, StoreError>>;
+  /**
+   * Stores the message as being sent, at the end of its chat, with its `link` when it has one. False, storing nothing,
+   * when a message with that order's link is already being sent.
+   */
+  insertOutgoing(message: OutgoingMessage, now: Date, link?: LinkMessageRecord): Promise<Result<boolean, StoreError>>;
+  /**
+   * Moves a failed message back to being sent, at the end of its chat. `replacement` is the text and link of one that
+   * certainly did not leave. `other_number` when the chat has moved to another number.
+   */
+  startRetry(
+    companyId: CompanyId, id: NativeMessageId, now: Date, replacement?: Readonly<{ text: string; url: string }>,
+  ): Promise<Result<"started" | "not_failed" | "other_number", StoreError>>;
+  findLinkMessage(companyId: CompanyId, id: NativeMessageId): Promise<Result<LinkMessageRecord | null, StoreError>>;
+  /** The order's link messages of the chat and number that are not sent, newest first. */
+  listUnsentLinks(
+    companyId: CompanyId, chatId: WhatsAppChatId, accountId: WhatsAppAccountId, orderId: string,
+  ): Promise<Result<readonly Readonly<{ message: StoredMessage; url: string }>[], StoreError>>;
+  /** Taken links of the company due to be recorded. */
+  nextTakenLinks(companyId: CompanyId, now: Date, limit: number): Promise<Result<readonly TakenLink[], StoreError>>;
+  nextTakenRetryAt(companyId: CompanyId): Promise<Result<Date | null, StoreError>>;
+  /** Ends the pending action, unless a newer attempt replaced it meanwhile. */
+  closeTakenLink(link: TakenLink, state: "recorded" | "dropped"): Promise<Result<void, StoreError>>;
+  retryTakenLink(link: TakenLink, attempts: number, nextAttemptAt: Date): Promise<Result<void, StoreError>>;
   /** Stores how an attempt ended; null when the message is not being sent. */
   finishAttempt(id: NativeMessageId, outcome: SendOutcome): Promise<Result<SendState | null, StoreError>>;
   /**
@@ -125,7 +151,7 @@ export type RegistrationOutcome = Readonly<{ status: "stored" | "duplicate"; mes
 /** INVALID_MESSAGE: the local message does not satisfy the core contract, so no request was made. */
 export type MessageApiError = TransportError | Readonly<{ code: "INVALID_MESSAGE"; message: string }>;
 export type MessageApi = Readonly<{
-  register(message: InboundMessage & Pick<StoredMessage, "coreImageId"> & Partial<Pick<StoredMessage, "contact">>): Promise<Result<RegistrationOutcome, MessageApiError>>;
+  register(message: InboundMessage & Pick<StoredMessage, "coreImageId"> & Partial<Pick<StoredMessage, "contact" | "sentByUserId">>): Promise<Result<RegistrationOutcome, MessageApiError>>;
 }>;
 
 /** The customer name of a contact core knows; null when its customer has no name. */
@@ -137,4 +163,10 @@ export type ContactNamesApi = Readonly<{
 export type ChatOrdersApi = Readonly<{
   /** Core accepts 1 to 100 ids of one chat per call. */
   findChatOrders(messageIds: readonly string[]): Promise<Result<ChatOrders, TransportError>>;
+}>;
+
+/** What sending an order's link needs from core, supplied by composition from the orders feature. */
+export type OrderLinkGateway = Readonly<{
+  loadLinkMessage(orderId: string): Promise<Result<OrderLinkMessage, TransportError>>;
+  recordTakenLink(orderId: string, input: Readonly<{ id: string; action: "send" }>): Promise<Result<void, TransportError>>;
 }>;

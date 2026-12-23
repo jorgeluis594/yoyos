@@ -28,7 +28,7 @@ async function setup() {
   const sql = createLocalSql(database);
   let counter = 0;
   const links = createSqliteLinkStore(sql, () => `link-${++counter}`);
-  const store = createSqliteMessageStore(sql);
+  const store = createSqliteMessageStore(sql, () => "11111111-0000-4000-8000-000000000000");
   const start = async (companyId: CompanyId) => {
     const started = await links.start(companyId, "u" as UserId, new Date(0));
     if (!started.success) throw new Error("link not started");
@@ -489,7 +489,7 @@ test("saveInboxBatch issues the same number of statements for a batch of 10 and 
       getFirstAsync: <T,>(sql: string, params: never[]) => { statements += 1; return raw.getFirstAsync<T>(sql, params); },
       getAllAsync: <T,>(sql: string, params: never[]) => { statements += 1; return raw.getAllAsync<T>(sql, params); },
     };
-    const store = createSqliteMessageStore(createLocalSql(counted));
+    const store = createSqliteMessageStore(createLocalSql(counted), () => "11111111-0000-4000-8000-000000000000");
     const links = createSqliteLinkStore(createLocalSql(raw), () => "link-1");
     const started = await links.start(company, "u" as UserId, new Date(0));
     if (!started.success) throw new Error("link not started");
@@ -611,7 +611,7 @@ test("saveInboxBatch keeps every statement under SQLite's 999 bound-parameter li
     getAllAsync: async <T,>(sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.getAllAsync<T>(sql, params); },
     getFirstAsync: async <T,>(sql: string, params: never[]) => { if (params.length > 999) throw new Error("too many SQL variables"); return database.getFirstAsync<T>(sql, params); },
   };
-  const store = createSqliteMessageStore(createLocalSql(limited));
+  const store = createSqliteMessageStore(createLocalSql(limited), () => "11111111-0000-4000-8000-000000000000");
   void links;
   const mappings = Array.from({ length: 600 }, (_, i) => mapping(1, i + 1, i + 1000));
   const profiles = Array.from({ length: 600 }, (_, i) => ({ accountId: lid(1), chatId: lid(i + 1000), username: `user${i}` }));

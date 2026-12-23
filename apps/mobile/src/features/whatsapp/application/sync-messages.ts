@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
-import type { Clock, MessageApi, MessageStore, RegistrationOutcome, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import type { Clock, MessageApi, MessageStore, OrderLinkGateway, RegistrationOutcome, Session, StoreError, TakenLink, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import { classifyFailure, retryDelayMs } from "@mobile/features/whatsapp/domain/sync-policy";
 
 export type SyncSummary = Readonly<{ synced: number; retried: number; rejected: number }>;
@@ -10,6 +10,7 @@ export type SyncError = StoreError | Readonly<{ code: "NO_SESSION" | "SESSION_BL
 export type SyncWorkerDeps = Readonly<{
   store: MessageStore;
   api: MessageApi;
+  orderLinks: Pick<OrderLinkGateway, "recordTakenLink">;
   images: Pick<WhatsAppGateway, "downloadImage" | "deleteDownloadedImage">;
   uploadImage: (uri: string, mimeType: string) => Promise<Result<Readonly<{ id: string }>, Readonly<{ code: string; message: string; http?: Readonly<{ status: number }> }>>>;
   session: () => Session | null;
@@ -21,6 +22,11 @@ export type SyncWorkerDeps = Readonly<{
 }>;
 
 const batchSize = 20;
+
+/** Core refuses the person or the company, not the action: it stays pending. */
+const refusedCodes = ["UNAUTHENTICATED", "COMPANY_REQUIRED", "INVALID_COMPANY", "SECURE_STORAGE_ERROR"];
+
+type TakenRun = Readonly<{ stoppedFor: "cancel" | "refused" | null }> | Readonly<{ stoppedFor: "batch"; backoffMs: number }>;
 
 type Failure = Readonly<{ code: string; message: string; http?: Readonly<{ status: number }> }>;
 type Upload =
@@ -50,6 +56,39 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
     if (!uploaded.success) return { kind: "failed", error: uploaded.error };
     const saved = await deps.store.saveCoreImageId(message.id, uploaded.data.id);
     return saved.success ? { kind: "ready", message: { ...message, coreImageId: uploaded.data.id } } : { kind: "store", error: saved.error };
+  }
+
+  /** Records the links the seller took, one request each. 400 and 404 can never succeed; a refusal stops the run. */
+  async function recordTakenLinks(companyId: Session["companyId"], unchanged: () => boolean): Promise<Result<TakenRun, StoreError>> {
+    const report = (link: TakenLink, result: "recorded" | "dropped" | "pending") =>
+      deps.debug?.("taken_link_recorded", { result, attempts: link.attempts + 1 });
+    while (unchanged()) {
+      const pending = await deps.store.nextTakenLinks(companyId, deps.now(), batchSize);
+      if (!pending.success) return pending;
+      if (pending.data.length === 0) break;
+      for (const link of pending.data) {
+        if (!unchanged()) return ok({ stoppedFor: "cancel" });
+        const recorded = await deps.orderLinks.recordTakenLink(link.orderId, { id: link.actionId, action: "send" });
+        const status = recorded.success ? null : recorded.error.http?.status ?? null;
+        if (recorded.success || status === 400 || status === 404) {
+          const state = recorded.success ? "recorded" : "dropped";
+          const closed = await deps.store.closeTakenLink(link, state);
+          if (!closed.success) return closed;
+          report(link, state);
+          continue;
+        }
+        if (recorded.error.code === "OPERATION_CANCELLED") return ok({ stoppedFor: "cancel" });
+        if (status === 401 || status === 403 || refusedCodes.includes(recorded.error.code)) return ok({ stoppedFor: "refused" });
+        const attempts = link.attempts + 1;
+        const backoffMs = retryDelayMs(attempts, deps.random());
+        const marked = await deps.store.retryTakenLink(link, attempts, new Date(deps.now().getTime() + backoffMs));
+        if (!marked.success) return marked;
+        report(link, "pending");
+        const decision = classifyFailure({ code: recorded.error.code, httpStatus: status });
+        if (decision.action === "retry" && decision.stopBatch) return ok({ stoppedFor: "batch", backoffMs });
+      }
+    }
+    return ok({ stoppedFor: null });
   }
 
   async function runOnce(): Promise<Result<SyncSummary, SyncError>> {
@@ -107,12 +146,20 @@ export function createSyncWorker(deps: SyncWorkerDeps) {
       }
     }
     if (stoppedFor !== "cancel" && unchanged()) {
-      const next = await deps.store.nextRetryAt(session.companyId);
-      if (!next.success) return next;
-      if (next.data !== null && unchanged()) {
+      const taken = await recordTakenLinks(session.companyId, unchanged);
+      if (!taken.success) return taken;
+      const nextMessage = await deps.store.nextRetryAt(session.companyId);
+      if (!nextMessage.success) return nextMessage;
+      const nextTaken = taken.data.stoppedFor === "refused" ? ok(null) : await deps.store.nextTakenRetryAt(session.companyId);
+      if (!nextTaken.success) return nextTaken;
+      const wait = (at: Date, floorMs: number) => Math.max(0, at.getTime() - deps.now().getTime(), floorMs);
+      const waits = [
+        ...(nextMessage.data === null ? [] : [wait(nextMessage.data, stoppedFor === "batch" ? batchBackoffMs : 0)]),
+        ...(nextTaken.data === null ? [] : [wait(nextTaken.data, taken.data.stoppedFor === "batch" ? taken.data.backoffMs : 0)]),
+      ];
+      if (waits.length > 0 && unchanged()) {
         clearTimer();
-        const untilNext = Math.max(0, next.data.getTime() - deps.now().getTime());
-        cancelTimer = deps.schedule(stoppedFor === "batch" ? Math.max(untilNext, batchBackoffMs) : untilNext, wake);
+        cancelTimer = deps.schedule(Math.min(...waits), wake);
       }
     }
     return ok({ synced, retried, rejected });

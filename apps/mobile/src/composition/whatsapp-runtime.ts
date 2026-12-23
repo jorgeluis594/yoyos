@@ -5,6 +5,7 @@ import type { WhatsAppGateway } from "@mobile/features/whatsapp/application/port
 import { openWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
 import { request, sessionGeneration } from "@mobile/composition/auth";
 import { whatsapp } from "@mobile/composition/whatsapp";
+import { orderLinks } from "@mobile/features/orders/order-link-composition";
 
 const client = whatsapp.client;
 const gateway: WhatsAppGateway = {
@@ -31,6 +32,7 @@ export function getWhatsAppRuntime(): Promise<WhatsAppRuntime> {
     database,
     request,
     gateway,
+    orders: orderLinks,
     generation: sessionGeneration,
     newId: () => Crypto.randomUUID(),
     now: () => new Date(),

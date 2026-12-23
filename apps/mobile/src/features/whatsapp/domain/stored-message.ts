@@ -1,4 +1,4 @@
-import type { CoreMessageId, ImageDownloadReference, LinkId, CompanyId, NativeMessageId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import type { CoreMessageId, ImageDownloadReference, LinkId, CompanyId, UserId, NativeMessageId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
 import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { ContactData } from "@mobile/features/whatsapp/domain/identity";
 import type { SendState } from "@mobile/features/whatsapp/domain/outgoing-message";
@@ -22,6 +22,8 @@ export type StoredMessage = InboundMessage & Readonly<{
   sync: SyncState;
   /** Received messages and those not sent from Yoyos read as sent. */
   send: SendState;
+  /** Who sent it from Yoyos; null for every other message. */
+  sentByUserId: UserId | null;
   /**
    * The chat's current number (its latest mapping) and username. Only `nextPending` fills it; every other read leaves
    * both null, because only registration sends it.

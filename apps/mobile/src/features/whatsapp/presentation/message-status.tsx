@@ -32,13 +32,12 @@ const reasons = {
 /** Characters of the message a screen reader hears on its **Reintentar**. */
 const retryLabelLength = 40;
 
-/** Under a failed message: why it failed, **Reintentar** and, after a tap that could not start, what stopped it. */
-export function SendFailureNotice({ failure, text, blockedReason, notice, onRetry }: Readonly<{
+/** Under a failed message: why it failed and **Reintentar**. */
+export function SendFailureNotice({ failure, text, blockedReason, onRetry }: Readonly<{
   failure: SendFailure;
   text: string;
   /** The connection notice that blocks sending, or undefined when it can be retried. */
   blockedReason: string | undefined;
-  notice: string | undefined;
   onRetry: () => void;
 }>) {
   const { t } = useTranslation();
@@ -49,7 +48,6 @@ export function SendFailureNotice({ failure, text, blockedReason, notice, onRetr
       <ThemedText type="small" accessibilityRole="alert" style={[styles.reason, { color: theme.error }]}>{t(reasons[failure])}</ThemedText>
       <Button variant="ghost" disabled={blockedReason !== undefined} accessibilityHint={blockedReason}
         accessibilityLabel={t("whatsappRetryMessage", { text: start })} onPress={onRetry}>{t("whatsappRetry")}</Button>
-      {notice !== undefined ? <ThemedText type="small" accessibilityRole="alert" style={styles.reason}>{notice}</ThemedText> : null}
     </View>
   );
 }

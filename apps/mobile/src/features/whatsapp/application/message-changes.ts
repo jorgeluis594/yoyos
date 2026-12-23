@@ -35,14 +35,14 @@ export function withChangeNotifications(store: MessageStore, changes: MessageCha
       if (result.success && result.data.stored > 0) changes.notify();
       return result;
     },
-    async insertOutgoing(message, now) {
-      const result = await store.insertOutgoing(message, now);
-      if (result.success) changes.notify();
+    async insertOutgoing(message, now, link) {
+      const result = await store.insertOutgoing(message, now, link);
+      if (result.success && result.data) changes.notify();
       return result;
     },
-    async startRetry(companyId, id, now) {
-      const result = await store.startRetry(companyId, id, now);
-      if (result.success && result.data) changes.notify();
+    async startRetry(companyId, id, now, replacement) {
+      const result = await store.startRetry(companyId, id, now, replacement);
+      if (result.success && result.data === "started") changes.notify();
       return result;
     },
     async finishAttempt(id, outcome) {

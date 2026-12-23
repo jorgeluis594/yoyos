@@ -1,3 +1,4 @@
+import { fakeOrders } from "@mobile/features/whatsapp/testing/fake-orders";
 import { ok } from "@shared/functional";
 import { drainInbox } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { InboxEntry } from "@mobile/modules/whatsapp/types";
@@ -64,6 +65,7 @@ async function setup() {
   const fake = fakeGateway();
   let ids = 0;
   const runtime = createWhatsAppRuntime({
+    orders: fakeOrders().orders,
     database, gateway: fake.gateway, generation: () => 1, newId: () => `link-${++ids}`, now: () => new Date(5000), random: () => 0.5,
     schedule: (_ms, run) => { const handle = setTimeout(run, 0); return () => clearTimeout(handle); },
     onForeground: () => undefined,

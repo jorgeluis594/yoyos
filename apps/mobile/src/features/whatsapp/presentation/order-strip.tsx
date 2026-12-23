@@ -7,11 +7,9 @@ import { useTranslation } from "react-i18next";
 import { paymentProgress } from "@shared/orders-payment";
 import { ThemedText } from "@mobile/components/themed-text";
 import type { OrderInProgress } from "@mobile/features/whatsapp/domain/chat-orders";
+import { formatMoney, moneyLocale } from "@mobile/features/whatsapp/presentation/money";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
-
-const money = (amount: number, currency: string, locale: string) =>
-  new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
 
 /**
  * The chat's order in progress, fixed under the header: number, payment state and total. Pressing opens the order.
@@ -20,13 +18,12 @@ const money = (amount: number, currency: string, locale: string) =>
 export function OrderStrip({ order, onPress, children }: Readonly<{ order: OrderInProgress; onPress: () => void; children?: ReactNode }>) {
   const { t, i18n } = useTranslation();
   const theme = useTheme();
-  // The same locales as the order list, so the amounts read the same.
-  const locale = i18n.language === "pt-BR" ? "pt-BR" : "es-PE";
+  const locale = moneyLocale(i18n.language);
   const progress = paymentProgress(order);
   const status = progress.kind === "paid" ? t("orderListPaid")
-    : progress.kind === "partial" ? t("paymentPartialLeft", { amount: money(progress.balanceDue.amount, progress.balanceDue.currency, locale) })
+    : progress.kind === "partial" ? t("paymentPartialLeft", { amount: formatMoney(progress.balanceDue, locale) })
     : t("orderListPaymentPending");
-  const total = money(order.total.amount, order.total.currency, locale);
+  const total = formatMoney(order.total, locale);
   return (
     <View style={{ backgroundColor: theme.backgroundElement, borderBottomWidth: tokens.sizing.borderWidth, borderBottomColor: theme.border }}>
     <Pressable accessibilityRole="button" accessibilityLabel={t("whatsappOrderStripSpoken", { number: order.number, progress: status, total })} onPress={onPress}

@@ -5,6 +5,7 @@ import { cancelOrderParamsSchema, cancelOrderResponseSchema, cancelOrderErrorSch
 import { orderCustomerResponseSchema } from "@shared/contracts/customers";
 import { checkoutLinkSchema } from "@shared/contracts/order-checkout";
 import { editOrderItemsErrorSchema, editOrderItemsRequestSchema, editOrderItemsResponseSchema, type EditOrderItemsRequest, type EditOrderItemsResponse } from "@shared/contracts/order-items-edit";
+import { orderLinkMessageResponseSchema, type OrderLinkMessage } from "@shared/contracts/order-link-message";
 import { confirmOrderReviewRequestSchema, confirmOrderReviewResponseSchema, orderReviewErrorSchema, orderReviewResponseSchema, type ConfirmOrderReviewRequest, type ConfirmOrderReviewResponse, type OrderReviewResponse } from "@shared/contracts/order-review";
 import { undoMessageErrorSchema, undoMessageResponseSchema, type UndoMessageResponse } from "@shared/contracts/order-message-undo";
 import { recordLinkActionRequestSchema, type RecordLinkActionRequest } from "@shared/contracts/order-link-actions";
@@ -337,6 +338,22 @@ export function createOrderApi(request: Request) {
       if (!z.uuid().safeParse(orderId).success || !parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid link action" });
       const raw = await request(`/api/orders/${orderId}/link-actions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(parsed.data) });
       return raw.success ? ok(undefined) : err(requestError(raw.error, "aggregate"));
+    },
+    /** The link message of the order. The errors keep their HTTP answer: the chat only tells them apart from a read one. */
+    loadLinkMessage: async (orderId: string): Promise<Result<OrderLinkMessage, TransportError>> => {
+      if (!z.uuid().safeParse(orderId).success) return err({ code: "API_ERROR", message: "Invalid order ID" });
+      const raw = await request(`/api/orders/${orderId}/link-message`);
+      if (!raw.success) return raw;
+      const parsed = orderLinkMessageResponseSchema.safeParse(raw.data);
+      return parsed.success ? ok(parsed.data.message) : err({ code: "INVALID_RESPONSE", message: "Invalid link message response" });
+    },
+    /** As `recordLinkAction`, keeping the HTTP answer: the queue of taken links decides by it whether to try again. */
+    recordTakenLink: async (orderId: string, input: RecordLinkActionInput): Promise<Result<void, TransportError>> => {
+      const parsed = recordLinkActionRequestSchema.safeParse({ version: 1, ...input });
+      // It can never succeed, as a 400 of core.
+      if (!z.uuid().safeParse(orderId).success || !parsed.success) return err({ code: "API_ERROR", message: "Invalid link action", http: { status: 400, body: null } });
+      const raw = await request(`/api/orders/${orderId}/link-actions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(parsed.data) });
+      return raw.success ? ok(undefined) : raw;
     },
     list: async (input: ListOrdersRequest): Promise<Result<z.infer<typeof listOrdersResponseSchema>, OrderRequestError>> => {
       const parsed = listOrdersSchema.safeParse(input);

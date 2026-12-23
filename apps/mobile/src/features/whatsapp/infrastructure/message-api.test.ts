@@ -102,3 +102,23 @@ test("toRegisterRequest omits a username that fails the contract and keeps the n
   expect(request.message.contact).toEqual({ phone: "+51987654321" });
   expect(toRegisterRequest({ ...textMessage, contact: { phone: "987654321", username: "carla" } }).message.contact).toEqual({ username: "carla" });
 });
+
+test("sends who sent the message from the app, only with an outgoing text", () => {
+  const outgoing = { ...textMessage, direction: "outgoing" as const, sentByUserId: "u1" };
+  expect(toRegisterRequest(outgoing).message.sentFromApp).toEqual({ userId: "u1" });
+  expect(registerWhatsAppMessageRequestSchema.safeParse(toRegisterRequest(outgoing)).success).toBe(true);
+  expect("sentFromApp" in toRegisterRequest({ ...textMessage, sentByUserId: "u1" }).message).toBe(false);
+  expect("sentFromApp" in toRegisterRequest({ ...outgoing, sentByUserId: null }).message).toBe(false);
+  expect("sentFromApp" in toRegisterRequest({ ...image, direction: "outgoing", sentByUserId: "u1" }).message).toBe(false);
+});
+
+test("a core that does not know the sender field leaves the message pending; any other invalid answer rejects it", async () => {
+  const refused = (reason: string) => async () => err({
+    code: "API_ERROR" as const, message: "Invalid input",
+    http: { status: 400, body: { code: "INVALID_INPUT", error: "Invalid input", issues: [{ field: "message", reason }] } },
+  });
+  const outgoing = { ...textMessage, direction: "outgoing" as const, sentByUserId: "u1" as never };
+  expect(await createMessageApi(refused("UNKNOWN_FIELD")).register(outgoing)).toEqual(err({ code: "SERVICE_UNAVAILABLE", message: expect.any(String) }));
+  expect(await createMessageApi(refused("INVALID_VALUE")).register(outgoing)).toMatchObject({ error: { code: "API_ERROR" } });
+  expect(await createMessageApi(refused("UNKNOWN_FIELD")).register(textMessage)).toMatchObject({ error: { code: "API_ERROR" } });
+});
