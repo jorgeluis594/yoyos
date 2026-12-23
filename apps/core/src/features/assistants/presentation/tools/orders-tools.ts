@@ -268,7 +268,7 @@ function sampleDiscountedOrderOutput(itemCount: number, paymentCount: number): z
   return {
     ...sample, descuento_del_pedido: "Descuento manual S/ 99,999,999.00: −S/ 99,999,999.00, ya restado en total_productos", entrega_regalada: "S/ 99,999,999.00",
     productos: sample.productos.map((item) => ({
-      ...item, producto: long(maxDiscountedProductName, "Camisa "), combinacion: long(maxDiscountedCombination, "M · Azul "), descuento: "Manual S/ 99,999,999.00 c/u: −S/ 99,999,999.00",
+      ...item, producto: long(maxDiscountedProductName, "Camisa "), combinacion: long(maxDiscountedCombination, "M · Azul "), descuento: "Manual S/ 99,999,999.00 c/u: −S/ 99,999,999.00, ya restado en precio_unitario y subtotal",
     })),
   };
 }
