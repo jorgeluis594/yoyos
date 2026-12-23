@@ -36,6 +36,8 @@ function LogoutTrigger() {
   return <Pressable accessibilityRole="button" accessibilityLabel="Test logout" onPress={() => void signOut()} />;
 }
 
+jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: jest.fn(async () => ({ success: true, data: { email: 'a@example.com', currentCompanyName: null, invitations: [] } })), join: jest.fn() } }));
+
 const ready = { status: 'ready' as const, user: { id: 'u', name: 'A', companyId: 'c' }, company: { id: 'c', name: 'Shop', country: 'PE' as const }, permissions: [], features: [] };
 const operations = {
   restoreSession: jest.fn(async () => ok(ready)),
