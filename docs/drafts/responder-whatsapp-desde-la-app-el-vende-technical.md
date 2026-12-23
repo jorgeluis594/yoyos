@@ -24,7 +24,7 @@ chat screen ── use case ──▶ SQLite row «sending» ──▶ serial se
 | --- | --- |
 | Platforms | Android. The iOS Swift module is not changed. Shared code asks the client whether the native module can send; on iPhone it cannot, and the chat shows the product's iPhone notice. |
 | First step | Wave 1 is the library, the native module and a proof screen. No later wave starts until the coordinator records the proof result ([proof](#proof-on-the-real-phone)). |
-| Test app | One debug build with its own application id, `com.yoyos.mobile.proof`, installed **beside** the founder's Yoyos app and used for both the proof and the final verification. It talks to this branch's core on this machine through `adb reverse`. The installed app, its data and production core are never touched. Its cost is linking the WhatsApp number once more, as another linked device ([test app](#test-app)). |
+| Test app | One debug build with its own application id, `com.yoyos.mobile.proof`, installed **beside** the founder's Yoyos app and used for both the proof and the final verification. It talks to this branch's core on this machine through `adb reverse`. No step changes the installed app or its data, and the test app never talks to production core; the installed app keeps registering that number's messages there. Its cost is linking the WhatsApp number once more, as another linked device ([test app](#test-app)). |
 | Database version 9 | One way: a build that knows only version 8 refuses to open the chats. Before the merge only the test app reaches version 9. The installed app reaches it with the first release built from `main` after the merge, and every later build comes from `main`. |
 | What the library can send | Plain text to one individual chat (`…@lid`). Groups, statuses, newsletters, bots, devices and media are refused before any network use. |
 | Identity | Created by Go and stored on the phone before the first attempt. Every retry sends the same `whatsappMessageId`. |
@@ -87,7 +87,7 @@ The iOS module receives through a previous storage API and does not deliver mess
 3. The connected account is not `accountId`: `not_sent`.
 4. Remember the message for re-encryption (5.1, retry requests).
 5. Call `SendMessage` with a `Conversation` text, the given id, and one context that ends at the time limit or when the generation is retired.
-6. The patch's hook travels in the call's context and is run by `sendDM`, just before it hands the message's node to `sendNodeAndGetData`. It is not in `sendNodeAndGetData`, which also carries key and device queries: marking one of those would turn a certain «did not leave» into a doubt. If the context has ended the hook aborts the send; otherwise it marks the frame as handed over. The library's other writer, `retryFrame`, repeats a message only after that first write, when the mark is already set, so it needs no hook.
+6. The patch's hook travels in the call's context and is run by `sendDM`, just before it hands the message's node to `sendNodeAndGetData`. It is not in `sendNodeAndGetData`, which also carries key and device queries: marking one of those would turn a certain «did not leave» into a doubt. If the context has ended the hook aborts the send; otherwise it marks the frame as handed over. The mark is slightly early: `sendNodeAndGetData` can still fail before writing, because the socket is gone or the node cannot be encoded. That ends in doubt although nothing left, which is the safe side: a retry keeps the same identity, while the opposite mistake would say «did not leave» about a message that did. The library's other writer, `retryFrame`, repeats a message only after that first write, when the mark is already set, so it needs no hook.
 7. Classify: answer without error, `accepted` with WhatsApp's time; answer with an error code, `refused`; any other result, `not_sent` when the frame was not handed over and `unconfirmed` when it was.
 
 An answer without a usable time is `accepted` with no timestamp; the message keeps its attempt's time.
@@ -106,10 +106,13 @@ All take the current `Session`; the company and the person are never an input. U
 - Input: `{ chatId, text }`. Output: `{ messageId }`.
 - Errors: `EMPTY_TEXT`, `TEXT_TOO_LONG`, `CHAT_NOT_FOUND`, `LOCAL_STORAGE_FAILED`, `SENDING_UNAVAILABLE`.
 1. Trim the text and check its length.
-2. Read the chat's account and link from its latest message in the company.
-3. Create the identity.
-4. Insert the row as `sending`, with the sender's user id.
-5. Enqueue the attempt.
+2. Check the company: the phone's active link, read from `LinkStore.active`, belongs to the session's company. No active link, a link of another company or a native module that cannot send: `SENDING_UNAVAILABLE`. Nothing is stored or sent.
+3. Read the chat's account and link from its latest message in the company.
+4. Create the identity.
+5. Insert the row as `sending`, with the sender's user id.
+6. Enqueue the attempt.
+
+The company rule lives here and not only in the screen: the native module compares the account, not the company. `retryMessage` and `sendOrderLink` make the same check first.
 
 **`runAttempt`** (internal, one at a time)
 1. Call the native `sendText`.
@@ -122,14 +125,14 @@ A failed final write is repeated once. If it fails again, the row leaves the in-
 **`retryMessage`**
 - Input: `{ messageId, reviewed }`. `reviewed` is true only right after confirming a review.
 - Errors: those above plus `ALREADY_SENDING`, `REVIEW_DUE`, `ORDER_CANCELLED`, `STORE_LINK_REQUIRED`, `LINK_UNREADABLE`, `LINK_NO_LONGER_WORKS`.
-1. Read the message. A text goes straight to step 4.
+1. Check the company as `sendText` does, and read the message in it. A text goes straight to step 4.
 2. For a link message, read the order's current link message from core and apply its conditions.
 3. Certainly not sent: take the current text and link. In doubt: keep text and link when the link is still the current one; otherwise `LINK_NO_LONGER_WORKS`.
 4. Start the attempt with the conditional update (7.1) and enqueue it. No row updated: `ALREADY_SENDING`.
 
 **`sendOrderLink`**
 - Input: `{ chatId, orderId, reviewed }`. Errors: as `retryMessage`.
-1. Read the order's link message from core and apply its conditions.
+1. Check the company as `sendText` does. Read the order's link message from core and apply its conditions.
 2. Look for this order's latest link message in the chat that is not sent. One being sent: `ALREADY_SENDING`. One that failed: retry it by the rule of step 3 above. One in doubt whose link changed is skipped.
 3. None to retry: insert a new row and its link record in one transaction, and enqueue.
 
@@ -433,6 +436,7 @@ Never logged: the text, the number, the link, chat and account ids, protocol ids
 - `test("a delivery signal during an attempt ends it as sent")`
 - `test("messages leave in order and one failure does not stop the next")`
 - `test("nothing is sent when the row cannot be stored")`
+- `test("a phone linked by another company stores and sends nothing, on a new message and on a retry")`
 - `test("two retries of the same message start one attempt")`
 - `test("a link that did not leave is retried with the current text and link")`
 - `test("a link in doubt is retried with the same text, and not at all when its link changed")`
@@ -525,11 +529,91 @@ Wave 4:             T5 sending the order link
 
 A debug build with `ANDROID_APPLICATION_ID=com.yoyos.mobile.proof`, read by `app.config.js` for the package and to name it «Yoyos prueba»; without the variable nothing changes. Its screens come from Metro.
 
-- **Core:** this branch's, on this machine, with `docker compose up` and `adb reverse` for `WEB_PORT` and Metro's port. The phone stays on the USB cable.
-- **What is registered there:** the messages that the linked number receives, in the demo company of a local database, history included. The proof screen registers nothing. That core runs without the order reader's keys, so no message goes to a paid service.
-- **What production sees:** only what the installed app registers on any day, since it stays linked: the messages of that same number, replies included.
+- **Core:** this branch's, on this machine, as a separate Compose project, `yoyos-proof`, with its own database volume. The phone stays on the USB cable.
+- **What is registered there:** the messages that the linked number receives, in the demo company of that local database, history included: real conversations of the business. The proof screen registers nothing.
 - **Linking:** the founder scans a new QR with the business WhatsApp. The QR is also shown on Yoyos web of the local core, so it can be scanned from the computer's screen. It takes one of the number's linked-device places. It is linked once, for the proof and the final verification.
-- **At the end:** unlink from the test app and uninstall `com.yoyos.mobile.proof` only.
+
+#### Local core without paid services
+
+`apps/core/.env` has OpenAI, Claude and R2 keys, and Compose passes that file to `web` and `worker`. A plain `docker compose up` would send the number's real conversations to the paid reader and its photos to the development bucket. An `environment` entry wins over `env_file`, so an override empties them. The coordinator writes it to `.implement-task/proof.compose.yaml`, which Git ignores:
+
+```yaml
+x-no-paid-services: &no-paid-services
+  OPENAI_API_KEY: ""
+  CLAUDE_API_KEY: ""
+  R2_ENDPOINT: ""
+  R2_BUCKET: ""
+  R2_ACCESS_KEY_ID: ""
+  R2_SECRET_ACCESS_KEY: ""
+  R2_PUBLIC_BASE_URL: ""
+services:
+  web:
+    environment: *no-paid-services
+  worker:
+    environment: *no-paid-services
+```
+
+Every Compose command for this core, from the root of the worktree, uses the project and both files. The worktree's usual stack is stopped first with `docker compose stop`, because they share ports:
+
+```sh
+proof() { docker compose -p yoyos-proof -f compose.yaml -f .implement-task/proof.compose.yaml "$@"; }
+proof up --build -d
+proof exec -T web pnpm seed
+```
+
+**Check before linking the number**, and again after any restart of the containers:
+
+```sh
+for service in web worker; do
+  proof exec -T "$service" sh -c '
+    for name in OPENAI_API_KEY CLAUDE_API_KEY R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY R2_PUBLIC_BASE_URL; do
+      if [ -n "$(printenv "$name")" ]; then echo "$name SET"; bad=1; else echo "$name empty"; fi
+    done; exit ${bad:-0}' || echo "STOP: do not link ($service)"
+done
+```
+
+It prints names, never values. The number is linked only when both services show the seven names as empty and no `STOP` appears; a container that is not running also prints `STOP`. Without the keys texts are not read and photos cannot be uploaded: received photos stay as «Sin sincronizar» in the test app, which is expected.
+
+#### Building, installing and adb
+
+`apps/mobile/scripts/emulator.sh` is **never** used against the phone: it has `com.yoyos.mobile` fixed and, when an install fails, it uninstalls that package, which would erase the founder's app and its data. The test app is built and installed by hand:
+
+```sh
+export PROOF=com.yoyos.mobile.proof   # PHONE is the serial shown by adb devices
+cd apps/mobile
+ANDROID_APPLICATION_ID=$PROOF NODE_ENV=development pnpm exec expo prebuild --platform android --no-install
+(cd android && ./gradlew assembleDebug)
+"$ANDROID_HOME"/build-tools/36.0.0/aapt2 dump packagename android/app/build/outputs/apk/debug/app-debug.apk   # must print $PROOF
+adb -s "$PHONE" install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb -s "$PHONE" reverse tcp:8081 tcp:8081
+adb -s "$PHONE" reverse "tcp:$WEB_PORT" "tcp:$WEB_PORT"
+```
+
+Metro runs with `EXPO_PUBLIC_CORE_URL=http://localhost:$WEB_PORT` and, for the proof, `EXPO_PUBLIC_SEND_PROOF_PHONE`. Prebuild rewrites the scripts of `apps/mobile/package.json`; that change is undone and never committed. The generated `android/` folder is built again before the emulator is used.
+
+Rules for the phone:
+
+- Every `adb` command names the device with `-s "$PHONE"`, and every one that acts on an app names `com.yoyos.mobile.proof` and no other.
+- No command uninstalls, clears or disables `com.yoyos.mobile`, `com.whatsapp` or `com.whatsapp.w4b`.
+- If the package printed is not the test app's, nothing is installed. If the install fails, work stops and the coordinator is told; nothing is uninstalled to make it fit.
+
+#### What the founder is told before approving
+
+1. The recipient chat, and that up to eight different messages will be sent to it.
+2. A new QR to scan with the business WhatsApp, which takes one linked-device place until the end.
+3. **Production also receives the test messages.** The installed app stays linked to the same number, so it registers in the real company both the replies and the messages the test app sends. Its reader can read that chat and create or change an order there, as with any real conversation.
+4. The business's real conversations stay in a local database on this machine until the end of the final verification.
+
+#### At the end
+
+After the final verification, or when the work is abandoned, in this order:
+
+1. Unlink the number from the test app, and check in the business WhatsApp that the device is no longer in the list.
+2. `adb -s "$PHONE" uninstall com.yoyos.mobile.proof`.
+3. `proof down --volumes`, which deletes the containers, their logs and the database with the real conversations. It acts only on the `yoyos-proof` project; the worktree's usual database stays.
+4. Check that `docker volume ls --filter name=yoyos-proof` lists nothing.
+
+There are no photos to delete elsewhere, because that core could not upload any.
 
 Installing over the installed app was the alternative for the proof. It avoids one link, but replaces the founder's app, uses production core and cannot serve the final verification, which needs version 9 and a core with this branch.
 
@@ -556,9 +640,9 @@ The proof screen exists only in a build with `EXPO_PUBLIC_SEND_PROOF_PHONE`, and
 
 ### Proof on the real phone
 
-Run by the coordinator after T1 is reviewed, with the test app and the founder's explicit yes to the recipient chat and to the new link. At most eight different messages; resends add none for the buyer.
+Run by the coordinator after T1 is reviewed, with the [test app](#test-app), after the check of its core's keys passes and with the founder's explicit yes to [what they are told](#what-the-founder-is-told-before-approving). At most eight different messages; resends add none for the buyer.
 
-«Buyer offline» means that their WhatsApp gets nothing, while the sender stays connected. If the recipient's WhatsApp is on the same phone, airplane mode would cut both: close it with `adb shell am force-stop <its package>`, which deletes nothing, and open it to bring it back. WhatsApp Web of that number stays closed. Before resending, the seller's WhatsApp must show a single check.
+«Buyer offline» means that their WhatsApp gets nothing, while the sender stays connected. If the recipient's WhatsApp is on the same phone, airplane mode would cut both: the founder closes it by hand with «Forzar detención» in the phone's settings, which deletes nothing, and opens it to bring it back. No `adb` command is used for it. WhatsApp Web of that number stays closed. Before resending, the seller's WhatsApp must show a single check.
 
 | # | Messages | Action | What to observe | If it is not so |
 | --- | --- | --- | --- | --- |
@@ -566,10 +650,10 @@ Run by the coordinator after T1 is reviewed, with the test app and the founder's
 | 2 | — | Look at the seller's own WhatsApp | The message appears there **once**, in that chat | Report it; criterion 1 of the product is not met |
 | 3 | — | Resend message 1 with the **same identity**, and again ten minutes later | The outcome and its time. The buyer still sees **one**, and so does the seller's WhatsApp | Two: stop, and the message in doubt is defined again |
 | 4 | 2 | **Buyer offline.** Send new and wait for `accepted`. With the buyer still offline, Resend same twice. Then the buyer connects | All copies waited on WhatsApp's server; on connecting, the buyer sees **one**, readable, and stays at one after five minutes | Two, or one that cannot be read: stop, as in 3 |
-| 5 | 3 | As 4, but between the first send and the resend, close the test app with `force-stop` and reopen it | Same. It is the real case of a message in doubt with the buyer's phone off | Same |
+| 5 | 3 | As 4, but between the first send and the resend, close the test app with the command of step 8 and reopen it | Same. It is the real case of a message in doubt with the buyer's phone off | Same |
 | 6 | — | During 1, 4 and 5, the **delivery signal** | It reaches the sending phone after each delivery, and in 4 and 5 not before the buyer connects. Write down how long it takes | Any delivered message without its signal, or a signal without delivery: not reliable, and T3 leaves it out |
 | 7 | 4 | Sender without connection (airplane mode), Send new; then connect, wait, and Resend same | `not_sent` at once; nothing arrives when the connection returns; the resend arrives once | Stop |
-| 8 | 5 to 7 | Send new and, right after the tap, `adb shell am force-stop com.yoyos.mobile.proof`; reopen and Resend same. Up to three times | The buyer has each message **once**, whether or not the first attempt had left | Two: stop |
+| 8 | 5 to 7 | Send new and, right after the tap, `adb -s "$PHONE" shell am force-stop com.yoyos.mobile.proof`; reopen and Resend same. Up to three times | The buyer has each message **once**, whether or not the first attempt had left | Two: stop |
 | 9 | 8 | The buyer answers while a message goes out | The answer appears in the test app, and later messages are readable on both sides | Stop: encryption state |
 
 The coordinator records each row's result, and the refusal codes seen, in the pull request. If any step stops the work, no later wave starts.
@@ -602,10 +686,11 @@ The coordinator records each row's result, and the refusal codes seen, in the pu
 4. Two retries at once make one native call.
 5. A sending or failed message is never sent to `POST /api/messages`.
 6. After linking the same number again, the connected account is known before any message arrives.
-7. The unit and SQLite tests of section 14 for texts pass.
+7. With the phone linked by another company, or not linked, `sendText` and `retryMessage` return `SENDING_UNAVAILABLE`, the native module is not called and no row changes.
+8. The unit and SQLite tests of section 14 for texts pass.
 
 **Files:** in `features/whatsapp`, modifies `domain/stored-message.ts`, `application/{ports,drain-inbox,message-changes,reception-lifecycle}.ts`, `infrastructure/{local-database,sqlite-message-store}.ts`, `composition.ts`; creates `domain/outgoing-message.ts`, `application/send-message.ts`. Also `src/composition/whatsapp-runtime.ts`, and in the module `go/bridge/connection.go`, `go/internal/connection/controller.go`, `WhatsAppModule.kt`, `client.ts`, `types.ts`. Pattern: `application/drain-inbox.ts` for the use case, `sqlite-message-store.ts` for the store.
-**Review:** own — idempotency and concurrency of sending, local migration.
+**Review:** own — idempotency and concurrency of sending, company isolation, local migration.
 **Depends on:** T1 and the recorded proof.
 **Implementation notes:**
 - Add a partial index on `whatsapp_messages (company_id)` where `send_state = 'sending'` in the version 9 upgrade: `recoverInterrupted` runs at every return to the foreground and would otherwise scan the table.
@@ -622,7 +707,7 @@ The coordinator records each row's result, and the refusal codes seen, in the pu
 3. The screen tests of section 14 for texts pass.
 
 **Files:** in `features/whatsapp`, modifies `presentation/{conversation-screen,message-bubble,conversation-row,chat-header}.tsx`, `presentation/{chat-labels,whatsapp-status,translations}.ts`; creates `domain/draft-text.ts`, `presentation/{message-composer,connection-band,message-status}.tsx`. Also `components/ui/question-box.tsx`, `landing/src/content/faq.ts`, `landing/src/lib/json-ld.fixture.json`; deletes `presentation/send-proof-screen.tsx` and its route. Pattern: `presentation/order-strip.tsx` and its test.
-**Review:** final.
+**Review:** final. It only shows and disables; the rules of sending, the company one included, are enforced and reviewed in T3.
 **Depends on:** T3.
 **Implementation notes:**
 - `listFrom` takes a limit. When the oldest unsent message is further back than the pages already loaded, refresh only the loaded pages; do not load the chat back to it.
@@ -643,7 +728,7 @@ The coordinator records each row's result, and the refusal codes seen, in the pu
 
 ### Final verification
 
-Before the merge, with the [test app](#test-app) built from the integrated branch and its local core with the migration applied. Neither production core nor the installed app takes part. Only the chat the founder named receives messages.
+Before the merge, with the [test app](#test-app) built from the integrated branch and its local core with the migration applied. The check of the core's keys is repeated first. The branch is not deployed to production, and the installed app is not changed; it only registers the messages of its number, as it does during the proof. Only the chat the founder named receives messages.
 
 - Product criteria 1 to 4, 10, 14, 17, 21, 22 and 23. For 22, the phone's font size is raised and the order is «Pago parcial».
 - The order of the chat is prepared in the local database, as the E2E data is, because the reader has no keys there. Its link carries this machine's address, so the check is the message and not that the buyer opens it.
@@ -652,6 +737,26 @@ Before the merge, with the [test app](#test-app) built from the integrated branc
 - Criterion 19 needs a second number and is done only if the founder provides it; otherwise its tests stand.
 - The iPhone criterion stays unmet in this delivery.
 
-Results go in the pull request.
+Results go in the pull request. Then the [end steps](#at-the-end) are done.
 
 Release after the merge: core first, then the app, built from `main`. That build moves the phone's database to version 9 for good, so a later fix is also built from `main`, never from an earlier commit.
+
+## 17. Questions decided by the review gate
+
+| Question | Answer | Who decided | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Is a fourth patch to the library needed? | Yes, with the hook in the direct-message send and one lock for every writer of an encryption session | Reviewer | The library's errors do not say whether the frame left, and a decryption during a send can be overwritten; the library's own send lock does not cover receiving | No patch: every failure would be in doubt and the encryption state could break. A hook in the writer shared with queries: a key fetch would count as the message |
+| Is it right that the hook marks slightly early? | Yes, documented as the safe side | Reviewer, accepted by the coordinator | It can only turn «did not leave» into a doubt, and a retry keeps the identity | Marking after the write: a write that ends in an error may still have left |
+| Does the proof cover the likely duplicate? | It does with the resend while the buyer is offline and the first copy waits, also after closing the app | Reviewer | It is what a message in doubt looks like with the buyer's phone off, and the library removes no duplicates | Resending only to a buyer who already has the message |
+| Where is the proof installed, and which core does it use? | A test app beside the installed one, with a local core, for the proof and the final verification | Asked for by the coordinator for the final check; extended to the proof by the design; approved by the reviewer | The installed app is never replaced or moved to version 9, and the final check runs before the merge | Installing over the installed app: one link less, but it replaces the founder's app and uses production core |
+| How does the local core avoid paid services? | An override that empties the OpenAI, Claude and R2 variables, checked in the containers before linking | Reviewer, accepted by the coordinator | The worktree's environment file has real keys, and real conversations would reach them | A plain `docker compose up`. Editing `apps/core/.env`: it is shared with the usual work and easy to forget |
+| What happens to the real conversations at the end? | The local database is deleted together with unlinking and uninstalling | Reviewer, accepted by the coordinator | They are the business's customers | Keeping the database for later checks |
+| What if the app ships before core, or core is rolled back? | The message stays pending and is retried; core first stays as the order | Reviewer proposed two ways; the coordinator asked for the cheapest | One condition in the app, no second request, and nothing is lost | Registering it without the mark: it loses who sent it. Depending only on the order: a mistake rejects messages for good |
+| Who enforces that a phone linked by another company cannot send? | The use cases of T3, with their test | Reviewer, accepted by the coordinator | The native module compares the account and not the company, and a screen is not a barrier | Only the screen function of T4 |
+| Is T4 reviewed on its own? | No, `final` | Reviewer, on condition of the previous answer | It has only screens | `own`: a cost without a rule to protect |
+| How many tasks? | Five, none above some 1,500 lines; T1 stays whole | Reviewer asked for the split; the design set it | The former T3 was some 2,500 to 3,000 lines, and the proof needs all of T1 | Four tasks. Splitting T1 |
+| Can the order and its review be read in two snapshots? | Yes | Reviewer | A window of milliseconds in a read; confirming a review compares its own snapshot | One shared snapshot: more change for no visible effect |
+
+The routine decisions of section 2 were confirmed without objection.
+
+**Deferred with real risk**, both in [section 15](#15-limits-and-checks-during-implementation): a message is not encrypted again after the process ends, and answering from iPhone.
