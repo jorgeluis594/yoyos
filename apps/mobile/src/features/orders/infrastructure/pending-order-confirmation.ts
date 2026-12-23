@@ -3,7 +3,7 @@ import { z } from "zod";
 import { currencies } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { PendingOrderConfirmation, PendingOrderStoreError } from "@mobile/features/orders/application/order-operations";
+import { heldSaleCode, isHeldSale, type PendingOrderConfirmation, type PendingOrderStoreError } from "@mobile/features/orders/application/order-operations";
 import type { OrderSubmission } from "@mobile/features/orders/domain/order-draft";
 
 // A queued sale carries payments with a method of the list or, from before the list or when it was empty, catalog payments; both are valid.
@@ -16,6 +16,8 @@ const pendingSchema = z.strictObject({
   version: z.literal(2), request: completeOrderSchema.refine(isSubmission),
   rejection: z.strictObject({ code: z.string().min(1).max(64), message: z.string().max(500), variantId: z.uuid().optional() }).optional(),
   itemLabels: z.record(z.uuid(), z.string().max(200)).optional(),
+  productNames: z.record(z.uuid(), z.string().max(120)).optional(),
+  paymentNames: z.record(z.uuid(), z.string().max(120)).optional(),
 }).refine(value => value.request.id === value.id, { message: "Pending order identity mismatch" });
 const indexSchema = z.array(z.uuid());
 
@@ -60,6 +62,16 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
   const remove = async (key: string): StoreResult<void> => {
     try { await storage.deleteItemAsync(key); return ok(undefined); }
     catch { return unavailable("Cannot clear pending order"); }
+  };
+  /** The names only help to register a sale by hand: one the phone cannot store with them is kept without, not refused. */
+  const setEntry = async (entry: PendingOrderConfirmation): StoreResult<PendingOrderConfirmation> => {
+    const key = entryKey(entry.companyId, entry.id);
+    const stored = await set(key, entry);
+    if (stored.success) return ok(entry);
+    const { productNames, paymentNames, ...unnamed } = entry;
+    if (!productNames && !paymentNames) return stored;
+    const retried = await set(key, unnamed);
+    return retried.success ? ok(unnamed) : retried;
   };
   const parseEntry = (companyId: string, value: unknown): Result<PendingOrderConfirmation, PendingOrderStoreError> => {
     const parsed = pendingSchema.safeParse(value);
@@ -123,10 +135,10 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
         if (!existing.success) return existing;
         if (existing.data) return ok(existing.data);
       }
-      const stored = await set(entryKey(pending.companyId, pending.id), parsed.data);
+      const stored = await setEntry(parsed.data);
       if (!stored.success) return stored;
       const indexed = known.data.includes(pending.id) ? ok(undefined) : await set(indexKey(pending.companyId), [...known.data, pending.id]);
-      return indexed.success ? ok(parsed.data) : indexed;
+      return indexed.success ? stored : indexed;
     }),
     replace: (previous: PendingOrderConfirmation, next: PendingOrderConfirmation) => exclusive(async (): StoreResult<PendingOrderConfirmation> => {
       const parsed = pendingSchema.safeParse(next);
@@ -135,8 +147,7 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
       if (!existing.success) return existing;
       if (JSON.stringify(existing.data) !== JSON.stringify(previous))
         return err({ code: "PENDING_CONFIRMATION", message: "Pending attempt changed before review" });
-      const stored = await set(entryKey(previous.companyId, previous.id), parsed.data);
-      return stored.success ? ok(parsed.data) : stored;
+      return setEntry(parsed.data);
     }),
     clear: (companyId: string, id: string) => exclusive(async (): StoreResult<void> => {
       const known = await ids(companyId);
@@ -146,6 +157,20 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
       if (!indexed.success) return indexed;
       await remove(entryKey(companyId, id)); // an orphaned entry outside the index is never read
       return ok(undefined);
+    }),
+    /** Marks every kept sale so none is sent by itself. An unreadable or unsaved one fails the call, after the others. */
+    hold: (companyId: string) => exclusive(async (): StoreResult<void> => {
+      const known = await ids(companyId);
+      if (!known.success) return known;
+      let outcome: Result<void, PendingOrderStoreError> = ok(undefined);
+      for (const id of known.data) {
+        const entry = await readEntry(companyId, id);
+        if (!entry.success) { outcome = entry; continue; }
+        if (!entry.data || isHeldSale(entry.data)) continue;
+        const stored = await set(entryKey(companyId, id), { ...entry.data, rejection: { code: heldSaleCode, message: "" } });
+        if (!stored.success) outcome = stored;
+      }
+      return outcome;
     }),
     /** Drops unreadable sales so the readable ones can still be sent. */
     discard: (companyId: string) => exclusive(async (): StoreResult<void> => {

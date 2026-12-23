@@ -41,10 +41,12 @@ type Props = Readonly<{
   filters: HistoryFilters;
   /** For tests: a prepared variant search instead of the network one. */
   search?: VariantSearchModel;
+  /** False for a person who cannot adjust the stock: no «Nuevo ajuste». */
+  canAdjust?: boolean;
 }>;
 
 /** «Movimientos de stock»: filters in the address, one row per movement and variant, numbered pages. */
-export function StockMovementsTable({ list, base, filters, search }: Props) {
+export function StockMovementsTable({ list, base, filters, search, canAdjust = true }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -81,7 +83,7 @@ export function StockMovementsTable({ list, base, filters, search }: Props) {
       ? <TextLink asChild><Link to={`${orders}/${item.order.id}`}>{t("stock.orderLink", { number: item.order.number })}</Link></TextLink> : "" },
   ];
 
-  const addAdjustment = <Button asChild><Link to={newAdjustmentUrl(base, filters.variantId)}>{t("stock.newAdjustment")}</Link></Button>;
+  const addAdjustment = canAdjust && <Button asChild><Link to={newAdjustmentUrl(base, filters.variantId)}>{t("stock.newAdjustment")}</Link></Button>;
   const clearFilters = <Button asChild variant="outline"><Link to={base}>{t("stock.clearFilters")}</Link></Button>;
   const emptyMessage = !filtered
     ? <div className="grid justify-items-center gap-3"><p>{t("stock.emptyAll")}</p>{addAdjustment}</div>

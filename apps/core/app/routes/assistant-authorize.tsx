@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { data, Link, redirect, useFetcher, useLoaderData, useLocation, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { z } from "zod";
 import { isLocale, localizedPath } from "@core/app/locale";
+import { invitationsFromApp } from "@core/app/invitation-origin";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { Button } from "@core/app/components/ui/button";
@@ -14,6 +15,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { auth } from "@core/src/shared/infrastructure/auth";
 import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-user";
 import { authorizationFor } from "@core/src/features/assistants/composition";
+import { accountInvitations } from "@core/src/features/team/composition";
 import { parseAgentName, returnTargetOf } from "@core/src/features/assistants/domain/assistant-connection";
 import type { AssistantOwnerAccess, AuthorizeAssistantError, SignedAuthorizationRequest } from "@core/src/features/assistants/application/authorize-assistant";
 import type { CompanyId, UserId } from "@shared/identity";
@@ -22,13 +24,17 @@ type ReturnTargetView = { kind: "web"; domain: string } | { kind: "this_device" 
 type Screen =
   | { state: "ready"; agentName: string | null; returnTarget: ReturnTargetView; storeName: string; email: string; signed: string }
   | { state: "company_required"; signed: string }
+  | { state: "invitation_pending"; storeName: string }
+  | { state: "deactivated"; storeName: string }
   | { state: "unverified" }
   | { state: "invalid" }
   | { state: "expired" }
-  | { state: "unavailable" };
+  | { state: "unavailable" }
+  | { state: "not_allowed" };
 type Answer =
   | { answered: "allowed" | "denied"; redirectUrl: string }
-  | { error: "invalid" | "expired" | "not_sent" | "in_doubt" };
+  | { error: "invalid" | "expired" | "not_sent" | "in_doubt" | "not_allowed" }
+  | { error: "deactivated"; storeName: string };
 
 /** The screen must not be framed (clickjacking, RFC 6819 §4.4.1.9) and carries a signed request, so it is never cached. */
 export function headers() {
@@ -49,7 +55,15 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Screen> {
     throw new Response("Service unavailable", { status: 503 });
   }
   if (result.data.status === "verification_required") return { state: "unverified" };
-  if (result.data.status === "company_required") return { state: "company_required", signed };
+  if (result.data.status === "company_required") {
+    // Creating a store would keep the person from joining the one that invited them.
+    const invited = await accountInvitations(result.data.user.id as UserId);
+    if (!invited.success) return { state: "unavailable" };
+    const [newest] = [...invited.data].sort((left, right) => right.sentAt.getTime() - left.sentAt.getTime());
+    return newest ? { state: "invitation_pending", storeName: newest.companyName } : { state: "company_required", signed };
+  }
+  if (result.data.status === "deactivated") return { state: "deactivated", storeName: result.data.company.name };
+  if (!result.data.permissions.includes("assistants.manage")) return { state: "not_allowed" };
   const read = await authorizationFor(request).read(signed as SignedAuthorizationRequest);
   if (!read.success) return read.error.code === "REQUEST_EXPIRED" ? { state: "expired" } : read.error.code === "REQUEST_INVALID" ? { state: "invalid" } : { state: "unavailable" };
   const session = await auth.api.getSession({ headers: request.headers });
@@ -83,7 +97,12 @@ export async function action({ request }: ActionFunctionArgs) {
     if (result.error.code === "UNAUTHENTICATED") throw redirect(`${prefix}/login?${signed}`);
     return data<Answer>({ error: "not_sent" }, { status: 503 });
   }
+  if (result.data.status === "deactivated") return data<Answer>({ error: "deactivated", storeName: result.data.company.name }, { status: 403 });
   if (result.data.status !== "ready") return data<Answer>({ error: "invalid" }, { status: 403 });
+  if (!result.data.permissions.includes("assistants.manage")) {
+    log.info({ event: "access_refused", companyId: result.data.company.id, userId: result.data.user.id, permission: "assistants.manage" }, "access_refused");
+    return data<Answer>({ error: "not_allowed" }, { status: 403 });
+  }
   const access: AssistantOwnerAccess = { companyId: result.data.company.id as CompanyId, userId: result.data.user.id as UserId };
   const authorization = authorizationFor(request);
   const outcome = form.data.intent === "allow" ? await authorization.allow(signed, access, form.data.allowWrites === "on") : await authorization.deny(signed, access);
@@ -137,10 +156,22 @@ export default function AssistantAuthorize() {
   if (answer && "error" in answer && (answer.error === "invalid" || answer.error === "expired")) {
     return <Frame title={t("assistants.navTitle")}><Message>{t(answer.error === "expired" ? "assistants.expiredRequest" : "assistants.invalidRequest")}</Message></Frame>;
   }
+  const deactivated = (store: string) => <Frame title={t("accessDeactivated.title", { store })}><Message>{t("accessDeactivated.hint")}</Message></Frame>;
+  if (screen.state === "deactivated") return deactivated(screen.storeName);
+  if (answer && "error" in answer && answer.error === "deactivated") return deactivated(answer.storeName);
+  if (screen.state === "not_allowed" || (answer && "error" in answer && answer.error === "not_allowed")) {
+    return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.notAllowed")}</Message></Frame>;
+  }
   if (screen.state === "invalid") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.invalidRequest")}</Message></Frame>;
   if (screen.state === "expired") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.expiredRequest")}</Message></Frame>;
   if (screen.state === "unavailable") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.unavailable")}</Message></Frame>;
   if (screen.state === "unverified") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.unverified")}</Message></Frame>;
+  if (screen.state === "invitation_pending") {
+    return <Frame title={t("assistants.navTitle")}>
+      <Message>{t("assistants.invitationPending", { store: screen.storeName })}</Message>
+      <Button asChild className="min-h-touch"><Link to={localizedPath(pathname, invitationsFromApp)}>{t("assistants.viewInvitation")}</Link></Button>
+    </Frame>;
+  }
   if (screen.state === "company_required") {
     return <Frame title={t("assistants.navTitle")}>
       <Message>{t("assistants.noCompany")}</Message>

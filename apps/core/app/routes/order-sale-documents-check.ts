@@ -5,6 +5,7 @@ import { saleDocuments } from "@core/src/features/invoicing/sale-document-compos
 import { saleDocumentErrorStatus, toSaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { saleDocumentCheckSchema } from "@core/src/features/invoicing/presentation/schemas";
 import { noStore, sellerOf } from "@core/app/routes/invoicing-seller";
+import { requireActionPermission } from "@core/app/page-access";
 
 export { middleware } from "@core/app/private-access";
 export const headers = () => noStore;
@@ -16,6 +17,7 @@ function refusal(error: Readonly<{ code: string; message: string }>): Response {
 
 /** Comprobar ahora: looks the tax document up in the provider now, through the same claim as the scheduled job, and answers the order's card as stored. */
 export async function action({ context, params, request }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "sale_documents.issue");
   if (!params.orderId || !isOrderId(params.orderId)) return refusal({ code: "ORDER_NOT_FOUND", message: "Order not found" });
   const parsed = saleDocumentCheckSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return refusal({ code: "INVALID_REQUEST", message: "Invalid request" });

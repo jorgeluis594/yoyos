@@ -3,6 +3,7 @@ import { imageResponseSchema } from "@shared/contracts/images";
 import { paymentMethodApiErrorSchema, paymentMethodResponseSchema, paymentMethodsResponseSchema, paymentQrCheckResponseSchema,
   type CreatePaymentMethodRequest, type PaymentMethodResponse, type PaymentMethodsResponse, type UpdatePaymentMethodRequest } from "@shared/contracts/payment-methods";
 import type { Failure, Result } from "@shared/result";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 /** Initial value, adjustable: how long a save waits before the screen reports it «in doubt». */
 export const requestTimeoutMs = 15_000;
@@ -33,7 +34,7 @@ async function send<T>(url: string, init: RequestInit, parse: (body: unknown) =>
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
+    const response = await privateFetch(url, { ...init, signal: controller.signal });
     const body: unknown = response.status === 204 ? null : await response.json().catch(() => undefined);
     if (response.ok) {
       const data = parse(body);

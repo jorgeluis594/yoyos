@@ -128,3 +128,90 @@ test("lets core_app call pgcrypto after the grant migration or a new provisionin
     await admin.end();
   }
 });
+
+test("provisioning again keeps the features table read-only", async () => {
+  const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
+  const appUrl = process.env.DATABASE_URL;
+  if (!adminUrl || !appUrl) throw new Error("Run sh scripts/run-tests.sh integration");
+  const database = `yoyos_features_${randomUUID().replaceAll("-", "")}`;
+  const isolatedAdminUrl = new URL(adminUrl);
+  isolatedAdminUrl.pathname = `/${database}`;
+  const isolatedAppUrl = new URL(appUrl);
+  isolatedAppUrl.pathname = `/${database}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  const isolated = new pg.Client({ connectionString: isolatedAdminUrl.toString() });
+  const provision = () => execFileSync("psql", [isolatedAdminUrl.toString(), "-X", "-v", "ON_ERROR_STOP=1",
+    "-v", "app_password=core_app_local", "-v", `dbname=${database}`, "-f", "scripts/provision-role.sql"],
+  { stdio: "pipe" });
+
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE "${database}"`);
+    await isolated.connect();
+    await isolated.query(`CREATE SCHEMA pgboss; CREATE TABLE public."BusinessFeature" (id integer); INSERT INTO public."BusinessFeature" VALUES (1);`);
+    provision();
+    provision();
+    const reader = new pg.Client({ connectionString: isolatedAppUrl.toString() });
+    await reader.connect();
+    try {
+      expect((await reader.query(`SELECT * FROM public."BusinessFeature"`)).rows).toEqual([{ id: 1 }]);
+      for (const write of [`INSERT INTO public."BusinessFeature" VALUES (2)`, `UPDATE public."BusinessFeature" SET id = 2`, `DELETE FROM public."BusinessFeature"`])
+        await expect(reader.query(write)).rejects.toThrow(/permission denied/);
+    } finally { await reader.end(); }
+  } finally {
+    await isolated.end();
+    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.end();
+  }
+});
+
+test("the application role reads its invitations in a database provisioned before the migration, and after provisioning again", async () => {
+  const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
+  const appUrl = process.env.DATABASE_URL;
+  if (!adminUrl || !appUrl) throw new Error("Run sh scripts/run-tests.sh integration");
+  const database = `yoyos_invitations_${randomUUID().replaceAll("-", "")}`;
+  const isolatedAdminUrl = new URL(adminUrl);
+  isolatedAdminUrl.pathname = `/${database}`;
+  const isolatedAppUrl = new URL(appUrl);
+  isolatedAppUrl.pathname = `/${database}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  const isolated = new pg.Client({ connectionString: isolatedAdminUrl.toString() });
+  const app = new pg.Client({ connectionString: isolatedAppUrl.toString() });
+  const provision = () => execFileSync("psql", [isolatedAdminUrl.toString(), "-X", "-v", "ON_ERROR_STOP=1",
+    "-v", "app_password=core_app_local", "-v", `dbname=${database}`, "-f", "scripts/provision-role.sql"],
+  { stdio: "pipe" });
+  const mine = async () => (await app.query("SELECT company_name, role FROM public.account_invitations('ana')")).rows;
+
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE "${database}"`);
+    await isolated.connect();
+    await isolated.query(`
+      CREATE SCHEMA pgboss;
+      CREATE TYPE "CompanyRole" AS ENUM ('admin', 'seller');
+      CREATE TABLE public."Company" (id uuid PRIMARY KEY, name text NOT NULL);
+      CREATE TABLE public."user" (id text PRIMARY KEY, email text NOT NULL, "emailVerified" boolean NOT NULL, "companyId" uuid, UNIQUE ("companyId", id));
+    `);
+    provision();
+    const migrations = readdirSync("prisma/migrations").filter(name => name.endsWith("_add_team_invitations"));
+    expect(migrations).toHaveLength(1);
+    await isolated.query(readFileSync(`prisma/migrations/${migrations[0]}/migration.sql`, "utf8"));
+    const companyId = randomUUID();
+    await isolated.query(`
+      INSERT INTO public."Company" VALUES ('${companyId}', 'Kira Store');
+      INSERT INTO public."user" VALUES ('rosa', 'rosa@example.test', true, '${companyId}'), ('ana', ' Ana@Example.test', true, NULL);
+      INSERT INTO public."TeamInvitation" VALUES ('${randomUUID()}', '${companyId}', 'ana@example.test', 'seller', 'rosa', now() + interval '1 day', now(), now());
+    `);
+    await app.connect();
+    // Without a company in the context the table itself shows nothing: only the function reads across companies.
+    expect((await app.query(`SELECT * FROM public."TeamInvitation"`)).rows).toEqual([]);
+    expect(await mine()).toEqual([{ company_name: "Kira Store", role: "seller" }]);
+    provision();
+    expect(await mine()).toEqual([{ company_name: "Kira Store", role: "seller" }]);
+  } finally {
+    await app.end();
+    await isolated.end();
+    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.end();
+  }
+});

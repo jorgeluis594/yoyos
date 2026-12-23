@@ -49,7 +49,7 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
   const c = `'${companyId}'`;
   await admin.query("SET TIME ZONE 'UTC'");
   await admin.query(`INSERT INTO "Company" (id, name, country) VALUES (${c}::uuid, ${c}, 'PE')`);
-  await admin.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", "companyId") VALUES ('${sellerId}', 'Seller', '${sellerId}@fixture.test', true, now(), now(), ${c}::uuid)`);
+  await admin.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", "companyId", "companyRole") VALUES ('${sellerId}', 'Seller', '${sellerId}@fixture.test', true, now(), now(), ${c}::uuid, 'admin')`);
 
   // Catalog: variant slots first, so every table below reads the same ids.
   await admin.query(`CREATE TEMP TABLE fixture_variants AS

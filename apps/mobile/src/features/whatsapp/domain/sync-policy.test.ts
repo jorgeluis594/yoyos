@@ -13,6 +13,10 @@ test("classifies UNAUTHENTICATED, COMPANY_REQUIRED, INVALID_COMPANY and EMAIL_VE
   expect(failure("API_ERROR", 403)).toEqual({ action: "block" });
 });
 
+test("blocks the session when Core refuses the person or the company", () => {
+  for (const code of ["ACCESS_DEACTIVATED", "PERMISSION_DENIED", "FEATURE_OFF"]) expect(failure(code, 403)).toEqual({ action: "block" });
+});
+
 test("classifies NETWORK_ERROR, SERVICE_UNAVAILABLE, SERVER_ERROR, RATE_LIMITED and INVALID_RESPONSE as retry", () => {
   for (const code of ["NETWORK_ERROR", "SERVICE_UNAVAILABLE", "SERVER_ERROR", "RATE_LIMITED", "INVALID_RESPONSE"])
     expect(failure(code)).toMatchObject({ action: "retry" });
@@ -32,7 +36,7 @@ test("continues the batch after server errors and stops it after network or rate
 test("classifies every TransportError code", () => {
   const codes = ["UNAUTHENTICATED", "COMPANY_REQUIRED", "INVALID_COMPANY", "INVALID_IMAGE", "IMAGE_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE",
     "IMAGE_STORAGE_UNAVAILABLE", "NOT_FOUND", "SERVICE_UNAVAILABLE", "NETWORK_ERROR", "RATE_LIMITED", "SERVER_ERROR", "INVALID_RESPONSE",
-    "OPERATION_CANCELLED", "SECURE_STORAGE_ERROR", "API_ERROR"];
+    "OPERATION_CANCELLED", "SECURE_STORAGE_ERROR", "ACCESS_DEACTIVATED", "PERMISSION_DENIED", "FEATURE_OFF", "API_ERROR"];
   for (const code of codes) expect(["reject", "block", "cancel", "retry"]).toContain(failure(code).action);
 });
 

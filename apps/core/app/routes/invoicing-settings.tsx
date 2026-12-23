@@ -12,6 +12,8 @@ import { invoicing, invoicingCountryOf } from "@core/src/features/invoicing/comp
 import { InvoicingSettingsForm, type SaveAnswer } from "@core/src/features/invoicing/presentation/invoicing-settings-form";
 import { SalesNoteSeriesForm } from "@core/src/features/invoicing/presentation/sales-note-series-form";
 import { settingsActionRequestSchema, toFiscalProfileResponse, type FiscalProfileResponse } from "@core/src/features/invoicing/presentation/schemas";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 const sellerOf = (context: LoaderFunctionArgs["context"]) => {
   const { company, user } = context.get(privateUserContext);
@@ -19,6 +21,7 @@ const sellerOf = (context: LoaderFunctionArgs["context"]) => {
 };
 
 export async function loader({ context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "settings.manage");
   const seller = sellerOf(context);
   const result = await invoicing.getFiscalProfile(seller);
   // A company outside Peru has no such page: the app's usual not-found.
@@ -29,6 +32,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
 }
 
 export async function action({ context, request }: ActionFunctionArgs): Promise<SaveAnswer> {
+  requireActionPermission(context, request, "settings.manage");
   // Not available (outside Peru, or invoicing switched off): not found before the body is even read.
   if (!invoicingCountryOf(sellerOf(context).country)) throw new Response("Not found", { status: 404 });
   const raw: unknown = await request.json().catch(() => null);
@@ -118,6 +122,8 @@ export default function InvoicingSettings() {
 export function ErrorBoundary() {
   const { t } = useTranslation();
   const error = useRouteError();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   // The app's not-found, drawn here: rethrowing from a boundary makes the server render fail.
   if (isRouteErrorResponse(error) && error.status === 404) return <main className="p-6"><ErrorState title={t("notFoundPage.title")} description={t("notFoundPage.hint")} /></main>;
   return <LoadError />;

@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { cancelOrderResponseSchema, orderAggregateSchema, type OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CancelOrderError } from "@core/src/features/orders/application/cancel-order";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 export type CancelOrderActionError = CancelOrderError | Readonly<{ code: "INVALID_INPUT" | "INTERNAL_ERROR"; message: string }>;
 export type CancellationClientResult = Readonly<{ operation: "cancellation"; orderId: string; outcome:
@@ -17,7 +18,7 @@ export type CancellationUiState =
 
 export async function readCancellationOrder(id: string): Promise<Result<OrderAggregateResponse, CancelOrderActionError>> {
   try {
-    const response = await fetch(`/api/orders/${encodeURIComponent(id)}/aggregate`, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15000) });
+    const response = await privateFetch(`/api/orders/${encodeURIComponent(id)}/aggregate`, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15000) });
     if (response.status === 401 || response.status === 403) throw response;
     if (response.status === 404) return err({ code: "ORDER_NOT_FOUND", message: "Order unavailable" });
     if (!response.ok) return err({ code: "INTERNAL_ERROR", message: "Unable to read order" });

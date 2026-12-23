@@ -34,6 +34,7 @@ import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { removeStores, seedStore } from "@core/tests/support/sales-load-fixture";
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
+import { withOrderTableGate } from "@core/tests/support/order-table-lock";
 import type { FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 
 
@@ -45,7 +46,7 @@ async function fixture() {
   const contactId = randomUUID();
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Orders test", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     await seedProduct({ id: productId, name: "Sample product", qrCode: productId, variants: variantIds.map((variantId, index) => ({
       id: variantId, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${variantId}`, salePrice: index ? 0.2 : 0.1, qrCode: variantId, stock: 3n })) });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
@@ -718,7 +719,7 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
         expect(await orderDetail(orderId, f)).toEqual(paid);
         expect((await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 5n]);
       } finally {
-        await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${name} ON "Order"`);
+        await withOrderTableGate("exclusive", () => admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${name} ON "Order"`));
         await admin.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${name}()`);
         await admin.$disconnect();
       }
@@ -1114,12 +1115,12 @@ test.each(["CompanyDeliverySettings", "Order"] as const)("a deferred %s commit f
       expect(await deliverySettings.get(context)).toEqual(settingsBefore);
       expect(await orderDetail(orderId, f)).toEqual(orderBefore);
       expect(await prisma.companyCourier.count()).toBe(0);
-      await admin.$executeRawUnsafe(`DROP TRIGGER ${trigger} ON "${table}"`);
+      await withOrderTableGate("exclusive", () => admin.$executeRawUnsafe(`DROP TRIGGER ${trigger} ON "${table}"`));
       expect(await operation()).toMatchObject({ success: true });
       expect(summary).toHaveBeenCalledOnce();
     });
   } finally {
-    await admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger} ON "${table}"`);
+    await withOrderTableGate("exclusive", () => admin.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${trigger} ON "${table}"`));
     await admin.$executeRawUnsafe(`DROP FUNCTION IF EXISTS public.${trigger}()`);
     await admin.$disconnect();
     summary.mockRestore(); failure.mockRestore(); await f.cleanup();
@@ -1335,10 +1336,10 @@ test("a real deferred commit failure rolls back checkout and emits no successful
     expect(error.mock.calls).toHaveLength(1);
     expect(error.mock.calls[0][0]).toMatchObject({ event: "unable_to_complete_order_transaction" });
     expect(await orders.getCheckout(access)).toMatchObject({ data: { checkout: { buyer: null, state: { kind: "pending" } } } });
-    await admin.query(`DROP TRIGGER "${trigger}" ON "Order"; DROP FUNCTION "${trigger}"()`);
+    await withOrderTableGate("exclusive", () => admin.query(`DROP TRIGGER "${trigger}" ON "Order"; DROP FUNCTION "${trigger}"()`));
     expect(await orders.confirmCheckout(checkoutInput(), access)).toMatchObject({ data: { state: { kind: "confirmed" } } });
   } finally {
-    await admin.query(`DROP TRIGGER IF EXISTS "${trigger}" ON "Order"; DROP FUNCTION IF EXISTS "${trigger}"()`);
+    await withOrderTableGate("exclusive", () => admin.query(`DROP TRIGGER IF EXISTS "${trigger}" ON "Order"; DROP FUNCTION IF EXISTS "${trigger}"()`));
     await admin.end();
     info.mockRestore(); error.mockRestore(); await f.cleanup();
   }

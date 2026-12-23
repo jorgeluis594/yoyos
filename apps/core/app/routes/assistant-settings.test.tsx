@@ -6,6 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createRoutesStub } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const connectionsOf = vi.fn();
 const disconnect = vi.fn();
@@ -201,7 +202,7 @@ test("Mantener conectado closes the dialog without disconnecting", async () => {
   expect(action).not.toHaveBeenCalled();
 });
 
-const owner = { company: { id: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" }, user: { id: "user-1" } };
+const owner = { company: { id: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" }, user: { id: "user-1" }, permissions: permissionsOf("admin") };
 const context = { get: () => owner } as never;
 
 test("the loader reads the connections of the session's store and serializes them", async () => {

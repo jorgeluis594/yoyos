@@ -7,6 +7,7 @@ import * as repository from "@core/src/features/customers/infrastructure/custome
 import { orders } from "@core/src/features/orders/composition";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -17,7 +18,7 @@ async function company() {
     data: { id: randomUUID(), createdAt: new Date(), name: data.name, phone: data.phone ?? null, lastDelivery: { districtCode: "150122", address: "Av. Larco 123" } } }));
   const load = (customerId: string, query = "") => withTenantIsolation(id, async () => await loader({
     request: new Request(`http://localhost/es-PE/customers/${customerId}${query}`), params: { customerId },
-    context: { get: () => ({ company: { id, country: "PE" }, user: { id: "seller" } }) } as unknown as LoaderFunctionArgs["context"],
+    context: { get: () => ({ company: { id, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"],
   } as unknown as LoaderFunctionArgs));
   return { id, customer, load, cleanup: async () => await withTenantIsolation(id, async () => {
     await prisma.order.deleteMany(); await prisma.customer.deleteMany(); await prisma.company.delete({ where: { id } });
@@ -57,7 +58,7 @@ test("maps the edit action's outcomes to their statuses", async () => {
     const revisionOf = async (id: string) => ((await mine.load(id)) as { customer: { revision: string } }).customer.revision;
     const send = (customerId: string, body: unknown) => withTenantIsolation(mine.id, async () => {
       const result = await action({ request: new Request(`http://localhost/es-PE/customers/${customerId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-        params: { customerId }, context: { get: () => ({ company: { id: mine.id, country: "PE" }, user: { id: "seller" } }) } } as unknown as ActionFunctionArgs) as { init: { status: number }; data: { kind: string } };
+        params: { customerId }, context: { get: () => ({ company: { id: mine.id, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin") }) } } as unknown as ActionFunctionArgs) as { init: { status: number }; data: { kind: string } };
       return { status: result.init.status, kind: result.data.kind, data: result.data };
     });
     const revision = await revisionOf(carla.id);

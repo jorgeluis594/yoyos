@@ -1,7 +1,7 @@
 import express, { type Response } from "express";
 import { z } from "zod";
 import { editOrderItemsErrorSchema, editOrderItemsRequestSchema, editOrderItemsResponseSchema } from "@shared/contracts/order-items-edit";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { orders } from "@core/src/features/orders/composition";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
@@ -31,7 +31,7 @@ function itemsInputOf(orderId: OrderId, body: z.infer<typeof editOrderItemsReque
 }
 
 /** Mobile item editing: the final lines of the order, applied by the same `editOrder` the web edit uses, so revisions and locks are the web's. */
-orderItemsRoutes.patch("/:orderId/items", async (request, response: Response<unknown, PrivateLocals>) => {
+orderItemsRoutes.patch("/:orderId/items", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
   const id = z.uuid().safeParse(request.params.orderId);
   const body = editOrderItemsRequestSchema.safeParse(request.body);
   if (!id.success || !body.success) return refusal(response, 400, { code: "INVALID_INPUT", error: "Invalid items edit" });

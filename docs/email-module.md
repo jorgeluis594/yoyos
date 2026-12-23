@@ -18,3 +18,7 @@ Email delivery runs on the `apps/core` server. Keep each email's content and sen
 4. Handle the returned `Result`. A successful result means the transport accepted the message; it does not confirm delivery. Rendering and sending failures use `EMAIL_RENDER_FAILED` and `EMAIL_SEND_FAILED`.
 
 For local testing, Compose sends SMTP email to Mailpit at `http://localhost:8025`. New templates use the same transport without changing its adapters.
+
+## Waiting for the result
+
+Account emails are sent without waiting. When the screen has to say whether the email left, as the team invitation does (`src/features/team/infrastructure/emails/invitation-email.tsx`), the sending function returns the `Result` and bounds the wait itself, because `SendEmail` sets no timeout: after it, the email is reported as not sent even though it may still arrive. Send after the transaction commits.

@@ -15,6 +15,7 @@ export const middleware: MiddlewareFunction<Response>[] = [async ({ request, con
     if (result.error.code === "UNAUTHENTICATED") throw redirect(`${locale}/login`);
     throw new Response("Service unavailable", { status: result.error.code === "PERSISTENCE_UNAVAILABLE" || result.error.code === "AUTH_SERVICE_UNAVAILABLE" ? 503 : 500 });
   }
+  if (result.data.status === "deactivated") throw redirect(companyPath(path, result.data.company.country, "/access-deactivated"));
   const ready = requireCompany(result.data);
   if (!ready.success) throw redirect(`${locale}${ready.error.code === "EMAIL_VERIFICATION_REQUIRED" ? "/check-email" : "/register"}`);
   const access = ready.data;

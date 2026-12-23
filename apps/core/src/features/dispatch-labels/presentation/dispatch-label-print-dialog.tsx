@@ -39,9 +39,11 @@ type Props = Readonly<{
   orderIds: readonly string[];
   /** Set for a single order: it names the title and the downloaded file. */
   orderNumber?: number;
+  /** False for a person who cannot configure the sender: no «Cambiar remitente». */
+  canChangeSender?: boolean;
 }>;
 
-export function DispatchLabelPrintDialog({ open, onOpenChange, orderIds, orderNumber }: Props) {
+export function DispatchLabelPrintDialog({ open, onOpenChange, orderIds, orderNumber, canChangeSender = true }: Props) {
   const { t } = useTranslation();
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   return <Dialog open={open} onOpenChange={onOpenChange}>
@@ -50,13 +52,13 @@ export function DispatchLabelPrintDialog({ open, onOpenChange, orderIds, orderNu
         <DialogTitle>{orderNumber !== undefined ? t("dispatchLabels.titleOne", { number: orderNumber }) : `${t("dispatchLabels.titleMany")} · ${t("dispatchLabels.titleManyCount", { count: orderIds.length })}`}</DialogTitle>
         <DialogDescription>{t("dispatchLabels.description")}</DialogDescription>
       </DialogHeader>
-      <SelectPortalContainer.Provider value={content}><PrintBody orderIds={orderIds} orderNumber={orderNumber} /></SelectPortalContainer.Provider>
+      <SelectPortalContainer.Provider value={content}><PrintBody orderIds={orderIds} orderNumber={orderNumber} canChangeSender={canChangeSender} /></SelectPortalContainer.Provider>
     </DialogContent>
   </Dialog>;
 }
 
 /** Mounted only while the dialog is open, so every opening starts again on the default size. */
-function PrintBody({ orderIds, orderNumber }: Readonly<{ orderIds: readonly string[]; orderNumber: number | undefined }>) {
+function PrintBody({ orderIds, orderNumber, canChangeSender }: Readonly<{ orderIds: readonly string[]; orderNumber: number | undefined; canChangeSender: boolean }>) {
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const [size, setSize] = useState<DispatchLabelSize>(defaultSize);
@@ -131,7 +133,7 @@ function PrintBody({ orderIds, orderNumber }: Readonly<{ orderIds: readonly stri
         </Select>
       </Field>
       <p className="text-xs text-muted-foreground">{t("dispatchLabels.sizeHint")}</p>
-      <Link to={localizedPath(pathname, "/settings/delivery#sender")} className="w-fit text-xs text-primary underline-offset-4 hover:underline">{t("dispatchLabels.changeSender")}</Link>
+      {canChangeSender && <Link to={localizedPath(pathname, "/settings/delivery#sender")} className="w-fit text-xs text-primary underline-offset-4 hover:underline">{t("dispatchLabels.changeSender")}</Link>}
     </div>
     <DialogFooter>
       <Button type="button" variant="outline" disabled={!ready?.url} onClick={download}><Download data-icon="inline-start" aria-hidden="true" />{t("dispatchLabels.download")}</Button>

@@ -55,7 +55,10 @@ test("registration verifies through Mailpit, requires explicit sign-in, and comp
     await page.getByLabel("Correo electrónico").fill(email);
     await page.getByLabel("Contraseña", { exact: true }).fill("test-password-123");
     await page.getByRole("button", { name: "Entrar" }).click();
-    await browserExpect(page).toHaveURL(/\/register$/);
+    // Nobody invited this new account and it did not come from an invitation's link: the company form alone.
+    await browserExpect(page).toHaveURL(/\/invitations\?from=app$/);
+    await browserExpect(page.getByLabel("Nombre de empresa")).toBeVisible();
+    await browserExpect(page.getByText("No hay invitaciones", { exact: false })).toHaveCount(0);
     await page.getByLabel("Nombre de empresa").fill("Empresa Ana");
     await page.getByLabel("País").click();
     await page.getByRole("option", { name: "Perú" }).click();

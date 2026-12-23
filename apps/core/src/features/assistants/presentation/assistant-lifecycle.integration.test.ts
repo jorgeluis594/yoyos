@@ -45,7 +45,7 @@ async function createOwner(name: string, companyId: CompanyId = randomUUID() as 
     await withTenantIsolation(companyId, async () => await createTestCompany({ data: { id: companyId, name: `Tienda ${name}`, country: "PE" } }));
     companyIds.push(companyId);
   }
-  await systemPrisma.user.update({ where: { id: user.id }, data: { emailVerified: true, companyId } });
+  await systemPrisma.user.update({ where: { id: user.id }, data: { emailVerified: true, companyId, companyRole: "admin" } });
   const response = await post("/api/auth/sign-in/email", { email, password }, { accept: "application/json" });
   expect(response.status).toBe(200);
   return { email, userId: user.id as UserId, companyId, cookie: response.headers.get("set-cookie")?.split(";")[0] ?? "" };

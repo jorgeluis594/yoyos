@@ -1,3 +1,7 @@
+/** Core refused what the app still offers: its access is out of date. */
+export const accessRefusalCodes = ["ACCESS_DEACTIVATED", "PERMISSION_DENIED", "FEATURE_OFF"] as const;
+export type AccessRefusalCode = (typeof accessRefusalCodes)[number];
+
 export type TransportError = Readonly<{
   code:
     | "UNAUTHENTICATED"
@@ -11,6 +15,9 @@ export type TransportError = Readonly<{
     | "SERVICE_UNAVAILABLE"
     | "NETWORK_ERROR"
     | "RATE_LIMITED"
+    | "ACCESS_DEACTIVATED"
+    | "PERMISSION_DENIED"
+    | "FEATURE_OFF"
     | "SERVER_ERROR"
     | "INVALID_RESPONSE"
     | "OPERATION_CANCELLED"

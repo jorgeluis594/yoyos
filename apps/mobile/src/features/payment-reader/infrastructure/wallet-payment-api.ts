@@ -18,6 +18,9 @@ function classify(error: TransportError): SendFailure {
     case "OPERATION_CANCELLED":
     case "SECURE_STORAGE_ERROR":
       return { code: "no_session", message: error.message };
+    case "PERMISSION_DENIED":
+    case "ACCESS_DEACTIVATED":
+      return { code: "not_allowed", message: error.message };
     case "RATE_LIMITED":
     case "SERVER_ERROR":
     case "SERVICE_UNAVAILABLE":

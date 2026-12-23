@@ -1,13 +1,13 @@
 import express, { type Response } from "express";
 import { createDispatchLabelsRequestSchema, createDispatchLabelsResponseSchema } from "@shared/contracts/dispatch-labels";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { dispatchLabels } from "@core/src/features/dispatch-labels/composition";
 
 export const dispatchLabelRoutes = express.Router();
 
 /** Web panel only (mobile prints through the Brother SDK). Read-only: the orders are never changed. */
-dispatchLabelRoutes.post("/", async (request, response: Response<unknown, PrivateLocals>) => {
+dispatchLabelRoutes.post("/", requireApiPermission("orders.dispatch"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const input = createDispatchLabelsRequestSchema.safeParse(request.body);
   if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid dispatch labels request");

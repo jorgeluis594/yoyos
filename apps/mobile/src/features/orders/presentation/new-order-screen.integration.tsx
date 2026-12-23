@@ -76,7 +76,7 @@ jest.mock("@expo/ui", () => {
   return { Host: View, Picker };
 });
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
-  status: "ready", company: { id: process.env.ORDER_JOURNEY_COMPANY, name: "Journey company", country: "PE" }, user: { id: "seller" },
+  status: "ready", permissions: jest.requireActual("@mobile/features/users/application/permissions.fixture").adminPermissions, company: { id: process.env.ORDER_JOURNEY_COMPANY, name: "Journey company", country: "PE" }, user: { id: "seller" },
 } }) }));
 jest.mock("@mobile/features/orders/presentation/order-draft-guard", () => ({ useOrderDraft: () => ({ dirty: false, setDirty: jest.fn(), discardVersion: 0 }) }));
 jest.mock("@mobile/features/orders/presentation/order-result", () => ({ useOrderResult: () => ({ show: jest.fn() }) }));

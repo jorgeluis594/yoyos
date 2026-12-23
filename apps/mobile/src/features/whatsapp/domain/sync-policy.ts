@@ -26,11 +26,11 @@ export function classifyFailure(failure: SyncFailure): SyncDecision {
   if (failure.code === "INVALID_IMAGE") return { action: "reject", code: "INVALID_INPUT" };
   if (failure.code === "IMAGE_TOO_LARGE") return { action: "reject", code: "PAYLOAD_TOO_LARGE" };
   if (failure.code === "UNSUPPORTED_MEDIA_TYPE") return { action: "reject", code: "UNSUPPORTED_MEDIA_TYPE" };
-  if (blockingCodes.includes(failure.code)) return { action: "block" };
+  // A 403 refuses the person or the company, never the message, whatever its code.
+  if (blockingCodes.includes(failure.code) || failure.httpStatus === 403) return { action: "block" };
   if (failure.code === "API_ERROR") {
     if (failure.httpStatus === 400) return { action: "reject", code: "INVALID_INPUT" };
     if (failure.httpStatus === 413) return { action: "reject", code: "PAYLOAD_TOO_LARGE" };
-    if (failure.httpStatus === 403) return { action: "block" };
     // The only 404 of POST /api/messages is IMAGE_NOT_FOUND.
     if (failure.httpStatus === 404) return { action: "reupload" };
   }

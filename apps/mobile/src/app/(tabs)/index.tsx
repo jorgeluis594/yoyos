@@ -13,6 +13,7 @@ import { paymentReaderControllerFor } from '@mobile/composition/payment-reader-c
 import { readerOwnerKey } from '@mobile/features/payment-reader/domain/reader-owner';
 import { ReaderIndicator } from '@mobile/features/payment-reader/presentation/reader-indicator';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
+import { useCan } from '@mobile/features/users/presentation/use-can';
 import { useTheme } from '@mobile/hooks/use-theme';
 
 export default function HomeScreen() {
@@ -20,9 +21,11 @@ export default function HomeScreen() {
   const router = useRouter();
   const theme = useTheme();
   const { t } = useTranslation();
+  const canManageProducts = useCan('products.manage');
+  const canUseReader = useCan('payment_reader.use');
   const accountKey = state.status === 'ready' ? readerOwnerKey(state.user.id, state.company.id) : null;
   const country = state.status === 'ready' ? state.company.country : null;
-  const readerController = useMemo(() => (accountKey && country ? paymentReaderControllerFor({ accountKey, country }) : null), [accountKey, country]);
+  const readerController = useMemo(() => (canUseReader && accountKey && country ? paymentReaderControllerFor({ accountKey, country }) : null), [canUseReader, accountKey, country]);
   if (state.status !== 'ready') return null;
 
   return <ThemedView style={styles.page}>
@@ -44,11 +47,13 @@ export default function HomeScreen() {
         </View>
         <View style={styles.section}>
           <ThemedText type="subtitle" accessibilityRole="header">{t('catalogTitle')}</ThemedText>
-          <ThemedText themeColor="textSecondary">{t('catalogDescription')}</ThemedText>
+          <ThemedText themeColor="textSecondary">{t(canManageProducts ? 'catalogDescription' : 'catalogReadOnlyDescription')}</ThemedText>
           <View style={[styles.actions, { backgroundColor: theme.backgroundElement }]}>
             <ListRow title={t('viewProducts')} leading={<SymbolView name={{ ios: 'archivebox', android: 'inventory_2' }} size={24} tintColor={theme.text} />} onPress={() => router.navigate('/products')} />
-            <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }} />
-            <ListRow title={t('addProduct')} leading={<SymbolView name={{ ios: 'plus.square', android: 'add_box' }} size={24} tintColor={theme.text} />} onPress={() => router.push('/products/new')} />
+            {canManageProducts ? <>
+              <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderColor: theme.border }} />
+              <ListRow title={t('addProduct')} leading={<SymbolView name={{ ios: 'plus.square', android: 'add_box' }} size={24} tintColor={theme.text} />} onPress={() => router.push('/products/new')} />
+            </> : null}
           </View>
         </View>
         <View style={styles.account}>

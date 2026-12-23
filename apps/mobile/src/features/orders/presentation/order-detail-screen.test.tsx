@@ -1,4 +1,5 @@
 import { AccessibilityInfo, Alert, Linking, Platform, ScrollView, Share, StyleSheet } from "react-native";
+import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
 import * as Clipboard from "expo-clipboard";
 import { act, configure, fireEvent, render, waitFor } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -82,8 +83,9 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   listWalletCandidates: async () => ({ success: true, data: [] }),
   receiptUrl: async () => ({ success: true, data: "https://images.example/receipt.jpg" }),
 } }));
+let mockPermissions: readonly string[] | null = null;
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
-  status: "ready", user: { id: mockUserId }, company: { id: "00000000-0000-4000-8000-000000000001", country: mockCountry },
+  status: "ready", permissions: mockPermissions ?? jest.requireActual("@mobile/features/users/application/permissions.fixture").adminPermissions, user: { id: mockUserId }, company: { id: "00000000-0000-4000-8000-000000000001", country: mockCountry },
 } }) }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({
   useNotices: () => ({ watchArrivals: (listener: (destination: unknown) => void) => { mockArrival = listener; return mockStopArrivals; } }),
@@ -1919,4 +1921,16 @@ test("registers a payment with the chosen method id, shows its name and keeps th
   mockRegisterPayment.mockResolvedValueOnce({ success: true, data: { order: paidOrder } });
   fireEvent.press(screen.getByRole("button", { name: /^Registrar S/ }));
   expect(await screen.findByText("Yape Rosa")).toBeTruthy();
+});
+
+test("the order hides cancel and void and says who can void", async () => {
+  mockPermissions = sellerPermissions;
+  mockOrder = { ...initialOrder, status: "active", completedAt: null, deliveryStatus: "pending" };
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText("Total");
+  expect(screen.getByText("Si un pago tiene un error, pide a quien administra la tienda que lo anule.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Anular pago" })).toBeNull();
+  expect(screen.queryByText("Anular pago")).toBeNull();
+  expect(screen.queryByText("Cancelar pedido")).toBeNull();
+  mockPermissions = null;
 });

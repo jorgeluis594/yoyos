@@ -36,7 +36,9 @@ export type SendFailureKind =
   /** `429`, `5xx` or an answer that is not understood: core may accept it later. */
   | "retryable"
   /** Any other `4xx`: resending the same payment will not help. */
-  | "refused";
+  | "refused"
+  /** Core says this account may not use the reader: nothing it read is to be sent. */
+  | "not_allowed";
 
 export type SendFailure = Readonly<{ code: SendFailureKind; message: string }>;
 export type SendAnswer = Readonly<{ status: "created" | "duplicate" | "expired"; receivedAt: Date }>;

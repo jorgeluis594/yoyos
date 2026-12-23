@@ -23,7 +23,7 @@ const documentTypes = ["national_id", "passport", "foreign_id"] as const;
 const blankPlace = { districtCode: null, rateId: "", agencyId: "", ratePrice: undefined, address: "", instructions: "" } as const;
 
 type Props = Readonly<{
-  state: OrderViewState; settings: DeliverySettingsResponse | null; invalid: readonly InvalidField[]; settingsHref: string;
+  state: OrderViewState; settings: DeliverySettingsResponse | null; invalid: readonly InvalidField[]; settingsHref: string | null;
   onChange: (delivery: DeliveryDraft) => void; onDeliverImmediatelyChange: (checked: boolean) => void;
   /** A saved order's edit: **Listo** and **Cancelar** under the fields. */
   actions?: ReactNode;
@@ -111,7 +111,8 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
       {lockedNote && <p role="status" className="text-sm text-muted-foreground">{lockedNote}</p>}
       {methods.length === 0 && !savedHasDelivery
         ? <div className="flex flex-col gap-2 text-sm"><p className="text-muted-foreground">{t(settings ? "orderDelivery.disabled" : "deliverySettings.loadError")}</p>
-          <TextLink asChild><Link to={settingsHref}>{t("orderDelivery.configure")}</Link></TextLink></div>
+          {settingsHref === null ? <p className="text-muted-foreground">{t("sectionRefused.askAdministrator")}</p>
+            : <TextLink asChild><Link to={settingsHref}>{t("orderDelivery.configure")}</Link></TextLink>}</div>
         : <FieldSet disabled={frozen} className="flex min-w-0 flex-col gap-4">
           <Tabs value={tab} onValueChange={value => { if (value !== tab) onChange(withTab(delivery, value as DeliveryTab, customer, saved)); }}>
             <TabsList className="w-full flex-wrap group-data-horizontal/tabs:h-auto">{tabs.map(item => <TabsTrigger key={item.value} value={item.value} className="min-h-touch" disabled={item.disabled || lock !== null}>{item.label}</TabsTrigger>)}</TabsList>

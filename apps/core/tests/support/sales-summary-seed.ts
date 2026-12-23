@@ -25,7 +25,7 @@ export async function createSalesStore(name: string): Promise<SalesStore> {
   const sellerId = `seller-${companyId}`;
   await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name, country: "PE" } }); });
   const variantId = await withTenantIsolation(companyId, async () => {
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, emailVerified: true, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, emailVerified: true, companyId, companyRole: "admin" } });
     return [...(await seedProduct({ variants: [{ attributes: { Talla: "M" }, stock: 10 }] })).variantIds][0] as string;
   });
   const methodIds = new Map<string, string>();

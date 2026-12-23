@@ -36,9 +36,10 @@ import { Button } from "@mobile/components/ui/button";
 import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { addDraftItem, catalogVariantPricing, changeDraftQuantity, newDraftItem, draftPaidAmount, emptyOrderDraft, exceedsShownStock, paymentsDeductStock, prepareOrder, removeDraftItem, type RatedDeliveryAssignment,
   type OrderDraft } from "@mobile/features/orders/domain/order-draft";
-import type { ConfirmOrderOutcome, ConfirmOrderError } from "@mobile/features/orders/application/order-operations";
+import { isHeldSale, type ConfirmOrderOutcome, type ConfirmOrderError } from "@mobile/features/orders/application/order-operations";
 import { useOrderDraft } from "@mobile/features/orders/presentation/order-draft-guard";
 import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -69,6 +70,8 @@ function CompanyOrderScreen() {
   const navigation = useNavigation();
   const network = Network.useNetworkState();
   const { state } = useAccess();
+  const canConfigure = useCan("settings.manage");
+  const errorKey = (code: string) => code === "DELIVERY_METHOD_DISABLED" && !canConfigure ? "orderDeliveryDisabledAskAdmin" : errorKeys[code];
   const { dirty, setDirty, discardVersion } = useOrderDraft();
   const { show } = useOrderResult();
   const { open: openPrint } = useDispatchPrint();
@@ -83,6 +86,8 @@ function CompanyOrderScreen() {
   const [shippingCollapsed, setShippingCollapsed] = useState(false);
   const { pending, refresh: refreshPending, trigger: syncPending } = usePendingOrders();
   const [reviewingOrder, setReviewingOrder] = useState(false);
+  const [reviewingId, setReviewingId] = useState("");
+  const [discarded, setDiscarded] = useState(false);
   const [unavailableVariants, setUnavailableVariants] = useState<readonly string[]>([]);
   const [unavailableLabels, setUnavailableLabels] = useState<Readonly<Record<string, string>>>({});
   const [checking, setChecking] = useState(false);
@@ -234,7 +239,7 @@ function CompanyOrderScreen() {
         setError(missing
           ? translations.t('itemNoLongerAvailable', { name: Object.values(missing.variantAttributes).join(" / ") || missing.productName })
           : shipping && result.error.code === "PAYMENT_REQUIRED" ? translations.t('shipNeedsPayment')
-          : translations.t(errorKeys[result.error.code] ?? 'confirmOrderError'));
+          : translations.t(errorKey(result.error.code) ?? 'confirmOrderError'));
         if (["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED"].includes(result.error.code)) {
           setQuoteResult(null);
           const latest = await deliverySettings.get();
@@ -263,7 +268,7 @@ function CompanyOrderScreen() {
   const startNewSale = () => {
     leaveAllowed.current = true;
     setDraft(emptyOrderDraft()); setStage("products"); setInitialDelivery(null);
-    setReviewingOrder(false); setUnavailableVariants([]); setUnavailableLabels({}); setError(""); setProblemVariantId(null); setProblemCode(null);
+    setReviewingOrder(false); setReviewingId(""); setUnavailableVariants([]); setUnavailableLabels({}); setError(""); setProblemVariantId(null); setProblemCode(null);
     scroll.current?.scrollTo({ y: 0, animated: true });
   };
   const restoreDelivery = (selection: RatedDeliveryAssignment["delivery"], currency: Money["currency"]) => {
@@ -282,10 +287,10 @@ function CompanyOrderScreen() {
     const result = await orders.loadPendingOrderReview(companyId, id);
     if (activeCompany.current !== companyId) return;
     setChecking(false);
-    if (!result.success) { setError(translations.t(errorKeys[result.error.code] ?? 'reviewSaleUnavailable')); return; }
+    if (!result.success) { setError(translations.t(errorKey(result.error.code) ?? 'reviewSaleUnavailable')); return; }
     if (result.data.kind === "completed") { void refreshPending(); openCompleted(result.data); return; }
     if (result.data.kind !== "review") return;
-    setDraft(result.data.draft); setQueuedNotice(false);
+    setDraft(result.data.draft); setQueuedNotice(false); setDiscarded(false); setReviewingId(id);
     setUnavailableVariants(result.data.unavailableVariantIds); setUnavailableLabels(result.data.unavailableLabels ?? {});
     setReviewingOrder(true); setStage("review"); setError("");
     const delivery = result.data.pending.request.delivery?.delivery;
@@ -296,7 +301,7 @@ function CompanyOrderScreen() {
     const result = addDraftItem(draft, newDraftItem({ variantId: variant.id, productName: product.name, variantAttributes: variant.attributes,
       sku: variant.sku, shownStock: variant.stock, quantity: 1 }, catalogVariantPricing(product.currency, variant)),
       () => Crypto.randomUUID());
-    if (result.success) { setDraft(result.data); setSelected(null); setPickerOpen(false); setError(""); setQueuedNotice(false); }
+    if (result.success) { setDraft(result.data); setSelected(null); setPickerOpen(false); setError(""); setQueuedNotice(false); setDiscarded(false); }
     else setError(variant.stock === 0 ? t('outOfStock') : t('variantAlreadyAdded'));
   };
   const changeQuantity = (variantId: string, quantity: number) => {
@@ -327,6 +332,16 @@ function CompanyOrderScreen() {
       ? { ...current, name: customer.name, phone: customer.phone } : current);
   };
   const rejected = pending?.success ? pending.data.filter(sale => sale.rejection) : [];
+  const reviewingHeld = reviewingOrder && rejected.some(sale => sale.id === reviewingId && isHeldSale(sale));
+  const discardSale = (id: string) => showConfirmation({ title: t('discardSaleTitle'), description: t('discardSaleHint'),
+    confirmLabel: t('discardSale'), cancelLabel: t('keepSale'), destructive: true,
+    onConfirm: () => { void orders.discardHeldSale(companyId, id).then((result) => {
+      if (activeCompany.current !== companyId) return;
+      if (!result.success) { setError(translations.t('discardSaleError')); return; }
+      if (reviewingOrder) startNewSale();
+      setError(""); setDiscarded(true);
+      void refreshPending();
+    }); } });
   const discardUnreadable = () => { void orders.discardPendingOrderConfirmation(companyId).then((result) => {
     if (result.success) { void refreshPending(); syncPending(); setError(""); }
     else setError(translations.t('pendingStorageUnavailable'));
@@ -342,6 +357,7 @@ function CompanyOrderScreen() {
       <View style={styles.heading}><Button variant="ghost" onPress={stage === "review" ? backToProducts : () => router.back()}>{t(stage === "review" ? 'editProducts' : 'backToOrders')}</Button>
         <ThemedText type="title" accessibilityRole="header">{t('newOrder')}</ThemedText></View>
       {queuedNotice ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite">{t(queuedNotice === "label" ? 'labelQueued' : 'saleQueued')}</ThemedText> : null}
+      {discarded ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite">{t('saleDiscarded')}</ThemedText> : null}
       {pending && !pending.success ? <View style={[styles.card, card]}>
           <ThemedText type="smallBold" accessibilityRole="header">{t('pendingReadError')}</ThemedText>
           {pending.error.code === "INVALID_PENDING_DATA" ? <>
@@ -350,13 +366,14 @@ function CompanyOrderScreen() {
           </> : <Button variant="secondary" onPress={() => void refreshPending()}>{t('retry')}</Button>}
         </View> : null}
       {!reviewingOrder ? rejected.map(sale => <View key={sale.id} testID="rejected-sale" style={[styles.card, card]}>
-          <ThemedText type="smallBold" accessibilityRole="header">{t('rejectedSale')}</ThemedText>
-          <ThemedText type="small">{sale.rejection?.code === "VARIANT_NOT_FOUND" && sale.rejection.variantId && sale.itemLabels?.[sale.rejection.variantId]
+          <ThemedText type="smallBold" accessibilityRole="header">{t(isHeldSale(sale) ? 'unconfirmedSale' : 'rejectedSale')}</ThemedText>
+          <ThemedText type="small">{isHeldSale(sale) ? t('unconfirmedSaleHint') : sale.rejection?.code === "VARIANT_NOT_FOUND" && sale.rejection.variantId && sale.itemLabels?.[sale.rejection.variantId]
             ? translations.t('itemNoLongerAvailable', { name: sale.itemLabels[sale.rejection.variantId] })
-            : translations.t(errorKeys[sale.rejection?.code ?? ""] ?? 'confirmOrderError')}</ThemedText>
+            : translations.t(errorKey(sale.rejection?.code ?? "") ?? 'confirmOrderError')}</ThemedText>
           <View style={styles.amountRow}><ThemedText>{t('itemCount', { count: sale.request.items.reduce((count, item) => count + item.quantity, 0) })}</ThemedText>
             <ThemedText style={styles.amount}>{money(sale.shownTotal.amount, sale.shownTotal.currency, locale)}</ThemedText></View>
           <Button variant="secondary" loading={checking} disabled={!!sending || draft.kind === "items"} onPress={() => void reviewSavedOrder(sale.id)}>{t('reviewRejectedSale')}</Button>
+          {isHeldSale(sale) ? <Button variant="ghost" disabled={checking || !!sending} onPress={() => discardSale(sale.id)}>{t('discardSale')}</Button> : null}
         </View>) : null}
       <OrderCustomerCard customer={draft.customer} busy={!!sending} onChange={changeCustomer} />
       {stage === "products" ? <View style={[styles.card, card]}>
@@ -411,7 +428,7 @@ function CompanyOrderScreen() {
                   rates={rates} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation} />
                 <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setQuoteAttempt(value => value + 1); }}>{t('removeShippingDetails')}</Button>
               </> : null}
-            </> : <ThemedText themeColor="textSecondary">{t(settings ? 'orderDeliveryDisabled' : 'loadOrderDeliveryError')}</ThemedText>}
+            </> : <ThemedText themeColor="textSecondary">{t(!settings ? 'loadOrderDeliveryError' : canConfigure ? 'orderDeliveryDisabled' : 'orderDeliveryDisabledAskAdmin')}</ThemedText>}
             {dispatchApplies && Platform.OS === "android" ? <>
               <View style={[styles.divider, { borderColor: theme.border }]} />
               <DeliveryRow symbol={deliveryRowSymbols.label} label={t('rowLabel')} value={sending === "label" ? t('dispatchPreparing') : t('rowLabelPrint')}
@@ -438,8 +455,10 @@ function CompanyOrderScreen() {
             {paidAmount ? <View style={styles.amountRow}><ThemedText>{t('initialPaid')}</ThemedText><ThemedText style={styles.amount}>{money(paidAmount.amount, paidAmount.currency, locale)}</ThemedText></View> : null}
             {balance?.success ? <View style={styles.amountRow}><ThemedText>{t('estimatedBalance')}</ThemedText><ThemedText style={styles.amount}>{money(Math.max(0, balance.data.amount), balance.data.currency, locale)}</ThemedText></View> : null}
             <ThemedText themeColor="textSecondary">{t('creationPriceHint')}</ThemedText>
+            {reviewingHeld ? <ThemedText accessibilityRole="alert" style={{ color: theme.warning }}>{t('unconfirmedSaleHint')}</ThemedText> : null}
             <Button disabled={saveBlocked || !!sending} loading={sending === "save"} onPress={() => void complete()}>{t(reviewingOrder ? 'saveReviewedOrder' : 'saveOrder')}</Button>
             {offline ? <ThemedText type="small" accessibilityRole="alert">{t('offlineEditing')}</ThemedText> : null}
+            {reviewingHeld ? <Button variant="ghost" disabled={!!sending} onPress={() => discardSale(reviewingId)}>{t('discardSale')}</Button> : null}
             </View>
           </View>}
       {error && !pickerOpen ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.error, { color: theme.error }]}>{error}</ThemedText> : null}

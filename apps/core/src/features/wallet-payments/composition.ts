@@ -20,6 +20,8 @@ import {
 /** Only countries with a phone payment reader are listed; composition is the one place that chooses by country. */
 const readerProvidersByCountry: Partial<Readonly<Record<Country, readonly WalletProvider[]>>> = { PE: peruWalletReaderProviders };
 
+export const offersPaymentReader = (country: Country) => readerProvidersByCountry[country] !== undefined;
+
 /** Ingestion transaction: short, so lock and statement waits are bounded (initial values, adjustable). */
 const ingestionTransaction = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 3000 } as const;
 

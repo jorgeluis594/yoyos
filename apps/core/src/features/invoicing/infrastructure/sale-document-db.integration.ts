@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { sealToken, type PlainToken } from "@core/src/shared/infrastructure/token-seal";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 /** Test-only database fixture of the invoicing integration tests: companies with a product, paid orders and their cleanup. */
 export const sentinel = "factpro-sentinel-token-5d4c3b";
@@ -14,7 +15,7 @@ const storePickup = { method: "store", recipient: { name: "Luis Soto", phone: "+
 const unpricedHome = { method: "home", recipient: { name: "Luis Soto", phone: "+519****1222", identity: { kind: "absent" } }, recordedBy: { kind: "buyer" },
   destination: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima", address: "Av. Larco 123", instructions: null },
   pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "at_destination", extraFee: null } };
-export const contextOf = (company: Company) => ({ get: () => ({ company: { id: company.id, name: "TaxSubmissions test", country: company.country }, user: { id: company.sellerId } }) });
+export const contextOf = (company: Company) => ({ get: () => ({ company: { id: company.id, name: "TaxSubmissions test", country: company.country }, user: { id: company.sellerId }, permissions: permissionsOf("admin") }) });
 export const asSeller = <T>(company: Company, run: () => Promise<T>) => withTenantIsolation(company.id, run);
 
 /** A fiscal profile already set up at the provider, with the sentinel as its company token: what a company that completed the onboarding has. */
@@ -36,7 +37,7 @@ export async function newCompany(country = "PE", withProfile = true): Promise<Co
   const company = { id: randomUUID(), country, productId: randomUUID(), variantId: randomUUID(), sellerId: randomUUID() };
   await withTenantIsolation(company.id, async () => {
     await prisma.company.create({ data: { id: company.id, name: "TaxSubmissions test", country } });
-    await systemPrisma.user.create({ data: { id: company.sellerId, name: "Seller", email: `${company.sellerId}@example.test`, companyId: company.id } });
+    await systemPrisma.user.create({ data: { id: company.sellerId, name: "Seller", email: `${company.sellerId}@example.test`, companyId: company.id, companyRole: "admin" } });
     await seedProduct({ id: company.productId, name: "Traje de Príncipe Azul", qrCode: company.productId, variants: [{ id: company.variantId, attributes: { Talla: "M" }, sku: "TP-M", salePrice: 89, qrCode: company.variantId, stock: 50n }] });
   });
   companies.push(company);

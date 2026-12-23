@@ -4,7 +4,7 @@ import {
 } from "@shared/contracts/stock";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { TransportError } from "@mobile/shared/application/transport-error";
+import { accessRefusalCodes, type TransportError } from "@mobile/shared/application/transport-error";
 import type { AdjustmentOutcome, StockAdjustmentRequest, AdjustmentRejection, MovementListQuery, StockApi, StockLoadError } from "../application/stock-operations";
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
@@ -25,6 +25,7 @@ async function offline(): Promise<boolean> {
 }
 
 function adjustmentFailure(error: TransportError): AdjustmentOutcome {
+  if (accessRefusalCodes.some((code) => code === error.code)) return { status: "refused" };
   const status = error.http?.status;
   if (status === undefined) return neverLeftThePhone.has(error.code) ? { status: "not_sent" } : { status: "in_doubt" };
   // The server answered that it did not process the request at all.

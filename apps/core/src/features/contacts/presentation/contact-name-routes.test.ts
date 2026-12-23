@@ -2,10 +2,12 @@ import express from "express";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createContactNameRoutes } from "@core/src/features/contacts/presentation/contact-name-routes";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 async function start(findContactNames: Parameters<typeof createContactNameRoutes>[0]["findContactNames"]) {
   const app = express();
   app.use(express.json());
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin") }; next(); });
   app.use("/api/contacts", createContactNameRoutes({ findContactNames }));
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));

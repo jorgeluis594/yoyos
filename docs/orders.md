@@ -73,6 +73,7 @@ An order has three independent dimensions plus a derived status:
 - Voiding a confirmed payment can return the order from `completed` to `active`. It never restores stock.
 - Delivery details (home, agency or store pickup) can change only while delivery is `pending`; afterwards they return `DELIVERY_LOCKED`.
 - A dispatch date can be scheduled only while delivery is `pending`.
+- Only an administrator cancels an order or voids a payment ([Access](access.md)); a seller's order shows neither action.
 - Cancelling is allowed only while delivery is `pending`. Cancelling publishes `order_cancelled`, whose handler restores deducted stock.
 - Payment is recorded in Yoyos; no external charge is processed.
 
@@ -149,7 +150,7 @@ Transitions: `reported → confirmed`, `reported → rejected`, `confirmed → v
 - **Cancelled order:** reports cannot be approved or rejected (`409 ORDER_CANCELLED`) and no manual payment is recorded; a pending report stays visible, read-only.
 - **Several reports:** each report is decided on its own. The checkout lets the buyer have one pending report at a time, as a display rule; core does not refuse a second report.
 - **Partial stock choice:** clients offer the partial deduction box only when stock is not yet deducted and the typed amount is below the pending balance (`offersPartialStockDeduction` in `shared/orders-payment.ts`, used by web and mobile); a hidden box sends `deductStockIfPartial: false`. Reason: when the amount covers the balance stock is deducted anyway, so the box only adds noise. It compares with the balance, not the total, so earlier payments count. Web labels it «Descontar stock aunque sea un abono parcial»; mobile «Descontar stock con abono parcial» in the register sheet, the review sheet and the «Nueva venta» payment card. With short stock it leaves the order waiting instead of failing.
-- Only the seller of the order's company can approve, reject, record or void; an order of another company answers as missing.
+- Any active person of the order's company can approve, reject and record; only an administrator can void ([Access](access.md)); an order of another company answers as missing.
 
 ### Web «Pago» card
 

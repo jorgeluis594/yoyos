@@ -18,7 +18,7 @@ async function scenario<T>(stocks: number[], work: (ctx: { companyId: CompanyId;
   await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } }); });
   return withTenantIsolation(companyId, async () => {
     const sellerId = randomUUID();
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const seeded = await seedProduct({ variants: stocks.map((stock, index) => ({ attributes: { Talla: `T${index}` }, stock })) });
     const variants = [...seeded.variantIds] as VariantId[];
     const seed = async (order: SeedOrder) => {

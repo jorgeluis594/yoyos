@@ -6,6 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createRoutesStub } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { permissionsOf, type Role } from "@core/src/features/users/domain/role-permissions";
 
 vi.mock("@core/app/private-access", () => ({ middleware: [] }));
 vi.mock("@core/src/features/whatsapp-link/link-qr-dialog", () => ({ LinkQrDialog: () => null }));
@@ -20,12 +21,12 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-async function mount(path: string, lng = "es") {
+async function mount(path: string, lng = "es", role: Role = "admin") {
   await i18n.changeLanguage(lng);
   const Stub = createRoutesStub([{
     path: "/",
     Component: PrivateLayout,
-    loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos" }),
+    loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos", permissions: permissionsOf(role) }),
     children: [
       // A page that names itself in the breadcrumb, as the order detail does.
       { path: "es-PE/orders/:orderId", Component: () => <p>Pedido</p>, loader: () => ({ order: { number: 1126 } }),
@@ -42,7 +43,7 @@ const breadcrumb = () => container.querySelector('nav[aria-label="Ruta de navega
 
 test("shows Publicaciones en redes right after Ventas with its breadcrumb when on the route", async () => {
   await mount("/es-PE/social-publications");
-  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Clientes", "Publicaciones en redes", "Modalidades de entrega", "Medios de cobro", "Apariencia de la tienda", "Catálogo", "Asistentes de IA"].map((name) => expect.stringContaining(name)));
+  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Clientes", "Publicaciones en redes", "Modalidades de entrega", "Medios de cobro", "Apariencia de la tienda", "Catálogo", "Equipo", "Asistentes de IA"].map((name) => expect.stringContaining(name)));
   const publications = links()[4]!;
   expect(publications.getAttribute("href")).toBe("/es-PE/social-publications");
   expect(publications.getAttribute("aria-current")).toBe("page");
@@ -83,4 +84,14 @@ test("shows Clientes right after Ventas, marked current on the list and the deta
   }
   await mount("/es-PE/orders");
   expect(links()[3]!.getAttribute("aria-current")).toBeNull();
+});
+
+test("the seller's menu shows only Inicio, Productos, Ventas and Clientes", async () => {
+  await mount("/es-PE/orders", "es", "seller");
+  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Clientes"].map((name) => expect.stringContaining(name)));
+});
+
+test("a refused action shows the role notice and reloads the page", async () => {
+  await mount("/es-PE/orders?page=2&denied=role", "es", "seller");
+  await vi.waitFor(() => expect(document.body.querySelector('[data-slot="toast-message"]')?.textContent).toBe("Tu rol ya no permite esta acción."));
 });

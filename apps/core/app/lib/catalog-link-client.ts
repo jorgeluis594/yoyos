@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { privateFetch } from "@core/app/lib/private-fetch";
 import {
   catalogSettingsErrorSchema, catalogSettingsSchema, subdomainAvailabilitySchema,
   type CatalogSettingsErrorResponse, type CatalogSettingsResponse, type SubdomainAvailabilityResponse,
@@ -28,7 +29,7 @@ async function send<T>(path: string, schema: z.ZodType<T>, init: RequestInit, si
   if (navigator.onLine === false) return notSent;
   const timeout = AbortSignal.timeout(linkRequestTimeoutMs);
   try {
-    const response = await fetch(path, { ...init, credentials: "same-origin", headers: { Accept: "application/json", ...init.headers }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    const response = await privateFetch(path, { ...init, credentials: "same-origin", headers: { Accept: "application/json", ...init.headers }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (response.status >= 500) return noResponse;
     const body: unknown = await response.json();
     if (response.ok) {

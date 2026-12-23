@@ -123,6 +123,17 @@ test("stops with SESSION_BLOCKED without changing any message", async () => {
   expect(rows.get(message(1).id)?.sync.state).toBe("pending");
 });
 
+test("stops after one send when Core refuses the access, leaving every message untouched", async () => {
+  for (const code of ["ACCESS_DEACTIVATED", "PERMISSION_DENIED", "FEATURE_OFF"] as const) {
+    const { worker, sent, marks, retries, timers } = setup([message(1), message(2)], () => failure(code, 403));
+    expect(await worker.runOnce()).toMatchObject({ success: false, error: { code: "SESSION_BLOCKED" } });
+    expect(sent).toHaveLength(1);
+    expect(marks).toEqual([]);
+    expect(retries).toEqual([]);
+    expect(timers).toEqual([]);
+  }
+});
+
 test("returns NO_SESSION and sends nothing without a session", async () => {
   const { worker, sent, setSession } = setup([message(1)], () => stored());
   setSession(null);

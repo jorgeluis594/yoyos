@@ -24,9 +24,17 @@ export const currentAccessDtoSchema = z.discriminatedUnion("status", [
     status: z.literal("ready"),
     user: z.object({ ...accessUserFields, companyId: z.uuid() }).readonly(),
     company: companyDtoSchema,
+    // Lists of strings on purpose: a client ignores a value it does not know, so a new one does not break an installed app.
+    permissions: z.array(z.string()),
+    features: z.array(z.string()),
+  }),
+  z.object({
+    status: z.literal("deactivated"),
+    user: z.object({ ...accessUserFields, companyId: z.uuid() }).readonly(),
+    company: companyDtoSchema,
   }),
 ]).refine(
-  (value) => value.status !== "ready" || value.user.companyId === value.company.id,
+  (value) => value.company === null || value.user.companyId === value.company.id,
   { message: "Company must match the user link", path: ["company", "id"] },
 ).readonly();
 
@@ -55,6 +63,8 @@ export const apiErrorCodeSchema = z.enum([
   "INVALID_PAYMENT_QR", "QR_CHECK_UNAVAILABLE",
   "WALLET_READER_UNAVAILABLE", "WALLET_PAYMENT_CONFLICT", "INVALID_WALLET_PAYMENT", "WALLET_PAYMENT_UNAVAILABLE",
   "FORMAT_NOT_AVAILABLE", "ORDERS_NOT_FOUND",
+  "ACCESS_DEACTIVATED", "PERMISSION_DENIED", "FEATURE_OFF",
+  "INVITATION_UNAVAILABLE", "ALREADY_IN_COMPANY", "INVITATION_NOT_FOUND", "INVITATION_LIMIT_REACHED", "MEMBER_NOT_FOUND", "OWN_ACCESS", "LAST_ADMINISTRATOR",
 ]);
 export const apiErrorResponseSchema = z.object({
   error: z.string(),

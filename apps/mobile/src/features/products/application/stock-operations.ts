@@ -10,7 +10,7 @@ export type AdjustmentRejection = "insufficient_stock" | "variant_not_found" | "
 export type RejectedLine = Readonly<{ variantId: string; available?: number }>;
 
 /**
- * What the adjustment attempt came to. `not_sent` and `rejected` are definite answers (nothing was saved); `in_doubt` is a request that left
+ * What the adjustment attempt came to. `not_sent`, `rejected` and `refused` are definite answers (nothing was saved); `in_doubt` is a request that left
  * the phone and got no usable answer, so it may or may not have been saved and only a retry with the same id settles it.
  */
 export type AdjustmentOutcome =
@@ -18,6 +18,8 @@ export type AdjustmentOutcome =
   | Readonly<{ status: "already_saved" }>
   | Readonly<{ status: "rejected"; reason: AdjustmentRejection; lines: readonly RejectedLine[] }>
   | Readonly<{ status: "not_sent" }>
+  /** Core refused it for who is asking: nothing was saved, and the access notice already says why. */
+  | Readonly<{ status: "refused" }>
   | Readonly<{ status: "in_doubt" }>;
 
 export type StockApi = Readonly<{

@@ -57,7 +57,7 @@ export function addVariant(current: OrderViewState, { product, variant }: Picker
 type Props = Readonly<{
   state: OrderViewState; onChange: (state: OrderViewState) => void;
   /** The view mounts the catalog search, so its cache outlives the picker. */
-  search: CatalogSearch; pickerOpen: boolean; onPickerOpenChange: (open: boolean) => void; createProductHref: string;
+  search: CatalogSearch; pickerOpen: boolean; onPickerOpenChange: (open: boolean) => void; createProductHref: string | null;
   /** The variant that a save answered «ya no está disponible» for: its line carries the message. */
   unavailableVariantId?: string | null;
   /** The reasons of the «Con duda» marks, by saved item id. */

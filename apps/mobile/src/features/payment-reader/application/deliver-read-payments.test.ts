@@ -1,4 +1,6 @@
-import { ok } from "@shared/functional";
+import { err, ok } from "@shared/functional";
+import { createWalletPaymentApi } from "../infrastructure/wallet-payment-api";
+import { releaseReaderOnSignOut } from "./reconcile-reader-account";
 import type { WalletNotificationRules } from "../domain/read-payment";
 import { createDeliveryRunner, deliverReadPayments, type DeliverDependencies } from "./deliver-read-payments";
 import { createFakeNativeReader, createFakeSender, createFakeStateStore, failWith, ownerKey } from "./fakes";
@@ -29,6 +31,7 @@ function setup(initial: QueuedCapture[] = [capture("a")]) {
     store: state.store,
     rulesFor: () => rules,
     now: () => now,
+    release: jest.fn(async () => undefined),
   };
   return { native, sender, state, dependencies, run: () => deliverReadPayments(dependencies) };
 }
@@ -201,4 +204,15 @@ test("a request made right as a drain ends still gets its own drain", async () =
   await first;
   await runner.requestDrain();
   expect(sender.sent.map((payment) => payment.id)).toEqual(["a", "late"]);
+});
+
+test("a refused read payment turns the reader off from the headless task", async () => {
+  const { native, state, dependencies } = setup([capture("00000000-0000-4000-8000-000000000001"), capture("00000000-0000-4000-8000-000000000002")]);
+  const request = jest.fn(async () => err({ code: "PERMISSION_DENIED" as const, message: "Refused", http: { status: 403, body: {} } }));
+  const release = () => releaseReaderOnSignOut({ native: native.reader, store: state.store, drain: async () => undefined });
+  const runner = createDeliveryRunner({ ...dependencies, send: createWalletPaymentApi(request), release });
+  await createReaderTask(runner.requestDrain)();
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(native.state.configuration).toMatchObject({ enabled: false, ownerKey: "none" });
+  expect(native.state.queue).toEqual([]);
 });

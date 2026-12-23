@@ -6,13 +6,14 @@ import { privateUserContext } from "@core/app/private-user-context";
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 vi.mock("@core/src/shared/infrastructure/logger", async (importOriginal) => ({
   ...await importOriginal<typeof import("@core/src/shared/infrastructure/logger")>(), bindRequestOperation: vi.fn(),
 }));
 
 const companyId = "00000000-0000-4000-8000-000000000001";
-const args = { context: { get: (key: unknown) => (key === privateUserContext ? { company: { id: companyId } } : undefined) } } as unknown as LoaderFunctionArgs;
+const args = { context: { get: (key: unknown) => (key === privateUserContext ? { company: { id: companyId }, permissions: permissionsOf("admin") } : undefined) } } as unknown as LoaderFunctionArgs;
 const card = { id: "00000000-0000-4000-8000-000000000002" as ProductId, name: "Polo", imageUrl: null, price: { kind: "single" as const, amount: { amount: 10, currency: "PEN" as const } }, soldOut: false };
 afterEach(() => vi.restoreAllMocks());
 

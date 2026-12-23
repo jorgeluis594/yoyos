@@ -122,6 +122,10 @@ yoyos-web's container labels are custom ("Readonly labels" off): Coolify's label
 
 [`compose.prod.yaml`](compose.prod.yaml) describes the previous single Compose application (database, migration, web and worker together). A Compose deploy in Coolify stops every service before starting the new ones, so it takes the application down for about two minutes.
 
+## Business features
+
+`pnpm features:switch` switches a feature on or off for one business. How it works and how to run it in production and locally: [Access · Business features](docs/access.md#business-features).
+
 ## Catalog brand hosts
 
 Production serves each published catalog at `https://{subdomain}.yoyos.lat/` ([public catalog](docs/public-catalog.md#brand-host)). The chain is: Cloudflare (proxied wildcard record, Universal SSL for `*.yoyos.lat`, Always Use HTTPS) → Coolify's Traefik (the `yoyos-stores` routers, Traefik's default certificate) → `web`, which picks the store from the host. `app.yoyos.lat` keeps its own Coolify domain and Let's Encrypt certificate.
