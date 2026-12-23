@@ -1,0 +1,136 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { createMemoryRouter, Outlet, RouterProvider } from "react-router";
+import { afterEach, expect, test, vi } from "vitest";
+import resources from "@core/app/locales";
+import InStoreSale, { clientLoader } from "@core/app/routes/in-store-sale";
+import type { RegisterState } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
+
+// The server loader is stubbed: the route's server composition is not loaded.
+vi.mock("@core/src/features/cash-register/composition", () => ({ cashRegister: {} }));
+vi.mock("@core/app/private-access", () => ({ middleware: [] }));
+vi.mock("@core/app/private-user-context", () => ({ privateUserContext: {} }));
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+const i18n = createInstance();
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
+
+let root: Root | undefined;
+let container: HTMLDivElement;
+afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
+
+const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const money = (amount: number) => ({ amount, currency: "PEN" });
+const polo = { variantId: uuid(1), productName: "Polo", variantAttributes: {}, sku: "POLO", unitPrice: money(59), available: 20, volumePrices: [] };
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+const open: RegisterState = { kind: "open", shiftId: uuid(20) };
+const closed: RegisterState = { kind: "closed" };
+/** The lost opening was saved after all: a shift other than the one the charge found closed. */
+const reopened: RegisterState = { kind: "open", shiftId: uuid(21) };
+const lost = (): never => { throw new TypeError("Failed to fetch"); };
+
+/**
+ * The page where it lives: root (with its error boundary) > private layout (a loader that fails once the connection does, no boundary) > the
+ * real route, with its real clientLoader. The first read finds the register open; each later one takes the next of `rereads`.
+ * The first charge is refused because the register was closed, and no opening gets its answer back.
+ */
+async function mount(rereads: (() => RegisterState)[]) {
+  let reads = 0;
+  let disconnected = false;
+  let charges = 0;
+  const serverLoader = async () => {
+    let register = open;
+    if (reads++ > 0) {
+      const next = rereads.shift() ?? lost;
+      try { register = next(); disconnected = false; } catch (cause) { disconnected = true; throw cause; }
+    }
+    return { register, person: { id: "ana", name: "Ana" }, currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", orders: "/orders" } };
+  };
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.startsWith("/api/company/payment-methods")) return json({ methods: [{ id: uuid(10), kind: "cash", name: "Efectivo", version: 1 }], limit: 20 });
+    if (url.startsWith("/es-PE/in-store-sale/variants")) return json({ match: { status: "sellable", variant: polo } });
+    if (url === "/es-PE/in-store-sale/charge") return charges++ === 0 ? json({ error: { code: "REGISTER_CLOSED" } }, 409)
+      : json({ sale: { orderId: uuid(30), number: 1042, total: money(59) } }, 201);
+    return lost();
+  }));
+  window.history.replaceState(null, "", "/es-PE/in-store-sale");
+  const router = createMemoryRouter([{ path: "/", ErrorBoundary: () => <p>ROOT_BOUNDARY</p>, children: [{ Component: Outlet,
+    loader: () => { if (disconnected) lost(); return null; },
+    children: [{ path: "es-PE/in-store-sale", Component: InStoreSale, loader: (args) => clientLoader({ ...args, serverLoader } as never) }] }] }],
+  { initialEntries: ["/es-PE/in-store-sale"] });
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+}
+
+const text = () => document.body.textContent!.replace(/\s/g, " ");
+const button = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((element) => element.textContent?.replace(/\s/g, " ").startsWith(name));
+const click = async (name: string) => act(async () => { button(name)!.click(); });
+const lines = () => document.body.querySelectorAll("li[data-variant]");
+
+/** A sale of one Polo whose charge finds the register closed. */
+async function chargeOnClosedRegister() {
+  await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
+  await act(async () => { for (const key of ["P", "O", "L", "O", "Enter"]) document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+  await vi.waitFor(() => expect(button("Cobrar S/")).toBeDefined());
+  await click("Cobrar S/");
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click("Confirmar cobro");
+}
+async function loseTheOpening() {
+  await vi.waitFor(() => expect(button("Abrir caja")).toBeDefined());
+  const amount = document.body.querySelector<HTMLInputElement>('[role=dialog] input[inputmode="decimal"]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount, "50"); amount.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click("Abrir caja");
+}
+function expectTheSaleUnread() {
+  expect(text()).toContain("No pudimos revisar la caja.");
+  expect(text()).not.toContain("ROOT_BOUNDARY");
+  expect(lines()).toHaveLength(1);
+}
+
+test("a lost opening whose register cannot be read keeps the sale and says so", async () => {
+  await mount([() => closed, lost]);
+  await chargeOnClosedRegister();
+  await loseTheOpening();
+  await vi.waitFor(() => expectTheSaleUnread());
+});
+
+test("Reintentar reads the register again and the same sale can be charged", async () => {
+  await mount([() => closed, lost, () => reopened]);
+  await chargeOnClosedRegister();
+  await loseTheOpening();
+  await vi.waitFor(() => expectTheSaleUnread());
+  await click("Reintentar");
+  await vi.waitFor(() => expect(button("Cobrar S/")?.disabled).toBe(false));
+  await click("Cobrar S/");
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click("Confirmar cobro");
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+});
+
+test("a lost opening read as closed says nothing was saved", async () => {
+  await mount([() => closed, () => closed]);
+  await chargeOnClosedRegister();
+  await loseTheOpening();
+  await vi.waitFor(() => expect(text()).toContain("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."));
+  expect(lines()).toHaveLength(1);
+});
+
+test("a register closed meanwhile that cannot be read again keeps the sale", async () => {
+  await mount([lost]);
+  await chargeOnClosedRegister();
+  await vi.waitFor(() => expectTheSaleUnread());
+});
+
+test("only a lost re-read is answered as unavailable", async () => {
+  const run = (path: string, cause: unknown) => clientLoader({ request: new Request(`http://test${path}`), serverLoader: async () => { throw cause; } } as never);
+  await expect(run("/es-PE/in-store-sale?register=1", new TypeError("Failed to fetch"))).resolves.toEqual({ register: { kind: "unavailable" } });
+  await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 502 }))).resolves.toEqual({ register: { kind: "unavailable" } });
+  await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 404 }))).rejects.toMatchObject({ status: 404 });
+  await expect(run("/es-PE/in-store-sale", new TypeError("Failed to fetch"))).rejects.toThrow("Failed to fetch");
+});

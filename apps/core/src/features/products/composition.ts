@@ -23,7 +23,7 @@ import type { ListImageDependencies, ListImageFailure } from "@core/src/features
 import { z } from "zod";
 import { identifyProductsInImage, type IdentifyInput, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
-import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantPricing } from "@core/src/features/products/infrastructure/order-stock";
+import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantPricing, searchSaleVariants } from "@core/src/features/products/infrastructure/order-stock";
 import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { brightenDimPhoto } from "@core/src/features/products/infrastructure/product-matching/dim-photo";
@@ -311,6 +311,10 @@ export const products = {
   findOfferedVariants,
   /** Sale price and tiers of any variant of the company, active or not, in one statement; absent variants are simply missing. */
   findVariantPricing,
+  /** The in-store sale's search by name or SKU, one row per sellable variant. */
+  searchSaleVariants,
+  /** The variant of a scanned code; `null` when no variant has it. */
+  findVariantByCode,
   listForCatalog: (criteria: Parameters<typeof listCatalogProducts>[0]) =>
     listCatalogProducts(criteria, { repository: catalogProductRepository, images: listImages }),
   /** The public URL of each image in one lookup; unresolved ids and a failed lookup are reported once and left out of the map. */

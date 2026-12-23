@@ -14,6 +14,11 @@ const config: KnipConfig = {
     "app/routes/cash-register.tsx",
     "app/routes/cash-register-shifts.tsx",
     "app/routes/cash-register-shift.tsx",
+    // Same for the in-store sale.
+    "app/routes/in-store-sale.tsx",
+    "app/routes/in-store-sale-variants.ts",
+    "app/routes/in-store-sale-charge.ts",
+    "app/routes/in-store-sale-status.ts",
     "tests/e2e/server.ts",
     // The wallet E2E spec starts it as its own process.
     "tests/e2e/matching-worker.ts",

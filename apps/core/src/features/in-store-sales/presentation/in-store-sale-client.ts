@@ -1,0 +1,86 @@
+import { localizedPath } from "@core/app/locale";
+import {
+  chargeErrorSchema, codeResponseSchema, saleResponseSchema, searchResponseSchema,
+  type ChargedSaleJson, type ChargeErrorJson, type ChargeRequest, type CodeMatchJson, type SearchJson,
+} from "@core/src/features/in-store-sales/presentation/schemas";
+
+/** Initial values, adjustable: how long each request waits, and how a charge without an answer is looked for. */
+const requestTimeoutMs = 15_000;
+export const verifyEveryMs = 2_000;
+export const verifyForMs = 10_000;
+
+/** Under the page's own locale: without the prefix the access guard redirects and the browser repeats a POST as a GET. */
+const localized = (target: string) => localizedPath(window.location.pathname, target);
+
+const read = (url: string, signal?: AbortSignal) => {
+  const timeout = AbortSignal.timeout(requestTimeoutMs);
+  return fetch(localized(url), { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+};
+
+export type ChargeOutcome =
+  | Readonly<{ kind: "charged"; sale: ChargedSaleJson }>
+  | Readonly<{ kind: "refused"; error: ChargeErrorJson }>
+  /** NOT_SENT: nothing left the browser. IN_DOUBT: it may have been recorded, so it has to be read. */
+  | Readonly<{ kind: "not_sent" }>
+  | Readonly<{ kind: "in_doubt" }>;
+
+export async function chargeRequest(input: ChargeRequest): Promise<ChargeOutcome> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return { kind: "not_sent" };
+  try {
+    const response = await fetch(localized("/in-store-sale/charge"), { method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(input), signal: AbortSignal.timeout(requestTimeoutMs) });
+    const body: unknown = await response.json();
+    if (response.ok) {
+      const parsed = saleResponseSchema.safeParse(body);
+      return parsed.success ? { kind: "charged", sale: parsed.data.sale } : { kind: "in_doubt" };
+    }
+    const refused = chargeErrorSchema.safeParse(body);
+    // A server failure may have come after the commit.
+    return refused.success && response.status < 500 ? { kind: "refused", error: refused.data.error } : { kind: "in_doubt" };
+  } catch {
+    return { kind: "in_doubt" };
+  }
+}
+
+export async function readSaleRequest(orderId: string): Promise<ChargedSaleJson | "missing" | "unknown"> {
+  try {
+    const response = await read(`/in-store-sale/sales/${encodeURIComponent(orderId)}`);
+    if (response.status === 404) return "missing";
+    if (!response.ok) return "unknown";
+    const parsed = saleResponseSchema.safeParse(await response.json());
+    return parsed.success ? parsed.data.sale : "unknown";
+  } catch { return "unknown"; }
+}
+
+export type Verification = Readonly<{ kind: "recorded"; sale: ChargedSaleJson }> | Readonly<{ kind: "not_recorded" }> | Readonly<{ kind: "unverified" }>;
+
+/** Reads the sale at once and every 2 s until 10 s have passed since the charge was sent; only then is it «not recorded». */
+export async function verifySale(orderId: string, sentAt: number): Promise<Verification> {
+  for (;;) {
+    const found = await readSaleRequest(orderId);
+    if (typeof found !== "string") return { kind: "recorded", sale: found };
+    if (Date.now() - sentAt >= verifyForMs) return { kind: found === "missing" ? "not_recorded" : "unverified" };
+    await new Promise((resolve) => setTimeout(resolve, verifyEveryMs));
+  }
+}
+
+/** `null` when the search could not be read. */
+export async function searchVariantsRequest(text: string, signal: AbortSignal): Promise<SearchJson | null> {
+  try {
+    const response = await read(`/in-store-sale/variants?${new URLSearchParams({ text })}`, signal);
+    if (!response.ok) return null;
+    const parsed = searchResponseSchema.safeParse(await response.json());
+    return parsed.success ? parsed.data : null;
+  } catch { return null; }
+}
+
+export type CodeLookup = Readonly<{ kind: "found"; match: CodeMatchJson }> | Readonly<{ kind: "failed" }>;
+
+export async function findCodeRequest(code: string): Promise<CodeLookup> {
+  try {
+    const response = await read(`/in-store-sale/variants?${new URLSearchParams({ code })}`);
+    if (!response.ok) return { kind: "failed" };
+    const parsed = codeResponseSchema.safeParse(await response.json());
+    return parsed.success ? { kind: "found", match: parsed.data.match } : { kind: "failed" };
+  } catch { return { kind: "failed" }; }
+}
