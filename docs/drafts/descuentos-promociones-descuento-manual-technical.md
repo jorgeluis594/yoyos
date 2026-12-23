@@ -1,6 +1,6 @@
 # Discounts (product promotions, free delivery and manual discount): technical design
 
-**Status:** draft; the design gate answered its question in round 1 and the implementation plan is under review again (section 17). 2026-12-23. Based on [descuentos-promociones-descuento-manual.md](descuentos-promociones-descuento-manual.md). Base: `descuentos-promociones-descuento-manual` at `68034a03` (main at `f3f186e2`). Permissions are designed on PR #661 (`funcionalidades-activables-por-negocio-y`), still open.
+**Status:** design closed, pending implementation; the review gate approved it in round 2 and answered its question (section 17), which the founder confirms in the final pull request. 2026-12-23. Based on [descuentos-promociones-descuento-manual.md](descuentos-promociones-descuento-manual.md). Base: `descuentos-promociones-descuento-manual` at `68034a03` (main at `f3f186e2`). Permissions are designed on PR #661 (`funcionalidades-activables-por-negocio-y`), still open.
 
 ## 1. Technical goal
 
@@ -107,7 +107,8 @@ The SQL discards what ended before today or is switched off, only to read less; 
 
 ### 5.2 Modified, in `features/orders`
 
-- **`createOrder`** receives `pricing`, `discounts?: { lines, order }` and new dependencies `activePromotions`, `activeFreeDeliveries`, `sellerDiscountCap`. It prices each line with `priceLine`, applies the order discount, checks the limit and the cap, and builds the aggregate. `createCompleteOrder` then sets the delivery, decides the free delivery and records the payments, as today.
+- **`createOrder`** receives `pricing`, `discounts?: { lines, order }` and new dependencies `activePromotions` and `sellerDiscountCap`. It prices each line with `priceLine`, applies the order discount, checks the limit and the cap, and builds the aggregate.
+- **`createCompleteOrder`** separates its own fields (`payments`, `delivery`, `deliverImmediately`, `shipImmediately`) and passes all the rest of its input to `createOrder`, plus the `homeDelivery` it derives. Today it copies a fixed list, where a new optional field is lost without a type error. When the sale has a delivery, it reads `activeFreeDeliveries` before creating and hands them to `setDelivery`, which decides the free delivery. It then records the payments, as today.
 - **`createCatalogOrder`**: lines gain `expectedUnitPrice?: Money`. Flow: an existing order with that id is returned as today; otherwise the variants and promotions are read, availability is checked, and a line whose price differs answers `PRICES_CHANGED` without allocating a number. The existing order needs no comparison, because a changed price gives the cart a new id.
 - **`editOrder`**, in order, inside the transaction and under the order lock:
   1. Load, drop the parts already applied, check locks and revisions, as today. A discount-only change is a change of `items`.
@@ -117,10 +118,10 @@ The SQL discards what ended before today or is switched off, only to read less; 
   5. `checkDiscountCap` against the order before the edit. Refuse with `SELLER_DISCOUNT_LIMIT`.
   6. Set the delivery when it is part of the edit, then `settleFreeDelivery`. A loss with `"refuse"` answers `FREE_DELIVERY_LOST`.
   7. Write, publish `order_edited`, answer. An error rolls everything back.
-- **`setOrderDelivery`, `confirmCheckoutDelivery`**: `settleFreeDelivery` after the rate is resolved. The checkout then compares `expectedTotal` as today. Keeping the delivery in the checkout decides nothing.
+- **`setOrderDelivery`, `confirmCheckoutDelivery`**: `settleFreeDelivery` after the rate is resolved. `setOrderDelivery` uses the free deliveries it receives, and reads them only when there are none given. The checkout then compares `expectedTotal` as today. Keeping the delivery in the checkout decides nothing.
 - **`confirmOrderReview`**: its corrections run steps 2 to 7.
 - **`applyChatMessage`**: `priceAppliedLines` receives promotions and stored discounts. After it, `settleMessageDiscounts` removes the order discount, then the manual product ones, when the products reach 0.00, and one whose amount reaches a changed price. What it removes is stored with the message. It never checks the cap. A loss of the free delivery is charged.
-- **`undoMessageChanges`**: restores the lines with their stored prices and the discounts the message removed. It adds the refusal `discounts_cover_products`. When the message removed discounts, undoing is refused with `later_change` if the order, or a line that lost its own, has a discount now: restoring would overwrite what someone gave later. A line that the message changed counts as moved also when its manual discount is another.
+- **`undoMessageChanges`**: restores the lines with their stored prices and the discounts the message removed. It adds the refusal `discounts_cover_products`. Undoing is refused with `later_change` if someone changed, after the message, a discount that undoing would restore: the message removed the order discount and the order has one again, or a line whose manual discount the message removed or changed no longer has what the message left on it. A discount that undoing does not restore never blocks: an order discount that the message left in place stays as it is.
 - **`previewOrderTotal`** receives the order's products after discounts and the free deliveries, and answers `{ deliveryCharge, total }`.
 - **`readDiscountLimit(access)`**, new: `unlimited`, `percent` or `none`, for the screens.
 
@@ -203,7 +204,7 @@ Messages do change the variant of a line, through `replaceItemVariant`:
 | Case | Promotion | Manual discount |
 | --- | --- | --- |
 | The new variant was not in the order | The best of those stored on that product's lines, or none | The replaced line's, with who gave it |
-| It was: the quantities add up on its line | The same | Of the two lines', the one that takes off the most at the new regular price; a tie is the remaining line's |
+| It was: the quantities add up on its line | The same | Of the two lines', the one that takes off the most at the new regular price; a tie is the remaining line's. It covers all the units, also when only one of the lines had one |
 
 In both the regular price is the current one for the resulting quantity, and undoing the message restores the lines as they were.
 
@@ -437,7 +438,7 @@ Never logged: amounts, percentages, names of promotions or people, reasons, cred
 - `test("removing a manual discount returns to the promotion the line entered with")`
 - `test("another size of a product already in the order keeps its promotion")`
 - `test("a size replaced in an edit does not keep the manual discount")`
-- `test("two lines that a message turns into one keep the largest manual discount")`
+- `test("two lines that a message turns into one keep the largest manual discount for all the units, also when only one had it")`
 - `test("a new product in an edit takes the active promotion")`
 - `test("an unchanged discount keeps who gave it and a new value takes the person who saves")`
 - `test("a discount that leaves the products at zero is refused")`
@@ -451,6 +452,7 @@ Never logged: amounts, percentages, names of promotions or people, reasons, cred
 - `test("undoing that message restores the line and the discount")`
 - `test("a message is not undone over a discount given after it")`
 - `test("choosing store pickup leaves the discounted products to charge and the order is paid and delivered")`
+- `test("a complete creation passes every field of the order to createOrder")`
 - `test("a cart with a changed price creates no order and takes no number")`
 - `test("an order without discounts keeps its items revision")`
 - `test("the net lines and their tax add up to the order total")`
@@ -541,7 +543,7 @@ The line counts are estimates made before writing code. A task that passes 1,500
 | `orders/composition.ts` | T2 creates `orders/discount-composition.ts` with the reads and the log callbacks, and spreads it in the wiring of every order use case. Later tasks add a dependency only to the type of their use case |
 | `orders/presentation/api-routes.ts` | T2 moves `PUT /:id/delivery` to `order-delivery-routes.ts` (T5), as `order-items-routes.ts` does, and creates `order-discount-errors.ts` with the HTTP answer of each error. `api-routes.ts` is then only T4's |
 
-`order-state-machine.ts` and `order-repository.ts` are complete in T2; no later task writes them.
+`order-state-machine.ts`, `order-repository.ts` and `create-complete-order.ts` are complete in T2; no later task writes them. `create-order.ts` passes from T2 to T4, and `set-delivery.ts` from T2 to T5, one wave later.
 
 **What cannot ship before T10:**
 
@@ -593,18 +595,20 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 
 ### T2. Orders that hold discounts
 
-**Scope:** the order types, invariants and persistence, `saveItemChanges` included; the items revision; the shares; `setDelivery`, `settleFreeDelivery`, `previewOrderTotal` and `replaceItemVariant` with discounts; the zone in the resolved rate; `createOrder` with `pricing` and active promotions; both versions of the aggregate, the sale catalog and the variant prices; `discount-composition.ts`, `order-delivery-routes.ts` and `order-discount-errors.ts`.
-**Out of scope:** manual discounts in a request; deciding a free delivery in a use case; catalog orders, which keep the regular price until T3.
+**Scope:** the order types, invariants and persistence, `saveItemChanges` included; the items revision; the shares; `setDelivery`, `settleFreeDelivery`, `previewOrderTotal` and `replaceItemVariant` with discounts; the zone in the resolved rate; `createOrder` with `pricing` and active promotions; `createCompleteOrder` passing its whole input, as in 5.2, and handing over the free deliveries; the types of `discounts` in `CreateOrderInput` and of the free deliveries in `SetDeliveryInput`; both versions of the aggregate, the sale catalog and the variant prices; `discount-composition.ts`, `order-delivery-routes.ts` and `order-discount-errors.ts`.
+**Out of scope:** applying the `discounts` of a creation, which the strict schema of `createOrder` refuses until T4; deciding a free delivery in a use case; catalog orders, which keep the regular price until T3.
 **Acceptance criteria:**
 1. With an active promotion of 20 %, `POST /api/orders` with 2 polos at S/ 50.00 stores S/ 80.00, the regular price 50.00 and the promotion.
 2. Without the header, that order parses with today's schema and the sale catalog shows S/ 40.00; a sale paid in full with those prices is accepted.
 3. An order stored with a line discount, an order discount and a given delivery reads back equal and totals S/ 82.00 in the reference case.
 4. An order without discounts reads as before and keeps its items revision.
 5. `PUT /:id/delivery` answers as before from its new file.
+6. `createCompleteOrder` hands `createOrder` every field of `CreateOrderInput`, `pricing` and the line and order discounts included. The test's input is typed `Required<CreateOrderInput>`, so a field added later does not compile until the test covers it.
+7. A sale with a delivery reads the free deliveries once, before it takes its number, and `setDelivery` receives them.
 
-**Tests:** from core unit, the total of 82 and the items revision; from integration, the header for order, catalog and prices, and the installed app's paid sale.
-**Files:** modifies `orders/domain/{order,order-state-machine,order-revisions}.ts`, `orders/application/{create-order,register-immediate-sale,resolve-delivery-selection}.ts`, `orders/infrastructure/order-repository.ts`, `orders/presentation/{order-json,api-routes}.ts`, `orders/composition.ts`, `delivery-settings/domain/selected-delivery-rate.ts`. Creates `orders/infrastructure/order-discounts-row.ts`, `orders/discount-composition.ts`, `orders/presentation/{order-delivery-routes,order-discount-errors}.ts`. Pattern: how the extra fee entered the aggregate.
-**Implementation notes:** in a creation, promotions are read before `allocateOrderNumber`, which locks the company's row until the commit. `saveItemChanges` keeps its single batched `UPDATE … FROM (VALUES …)` when it writes the discounts and shares of every line.
+**Tests:** from core unit, the total of 82, the items revision and the complete creation; from integration, the header for order, catalog and prices, and the installed app's paid sale.
+**Files:** modifies `orders/domain/{order,order-state-machine,order-revisions}.ts`, `orders/application/{create-order,create-complete-order,register-immediate-sale,resolve-delivery-selection,set-delivery}.ts`, `orders/infrastructure/order-repository.ts`, `orders/presentation/{order-json,api-routes}.ts`, `orders/composition.ts`, `delivery-settings/domain/selected-delivery-rate.ts`. Creates `orders/infrastructure/order-discounts-row.ts`, `orders/discount-composition.ts`, `orders/presentation/{order-delivery-routes,order-discount-errors}.ts`. Pattern: how the extra fee entered the aggregate.
+**Implementation notes:** in a creation, promotions and free deliveries are read before `allocateOrderNumber`, which locks the company's row until the commit. `saveItemChanges` keeps its single batched `UPDATE … FROM (VALUES …)` when it writes the discounts and shares of every line.
 **Review:** own — money, concurrency and contract with installed apps.
 **Depends on:** T0.
 
@@ -660,8 +664,8 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 7. The storefront preview's rows add up to its total.
 
 **Tests:** the unit ones of free delivery and store pickup; the integration one of the additional charge.
-**Files:** modifies `orders/application/{create-complete-order,set-delivery,checkout}.ts`, `orders/domain/checkout.ts`, `orders/presentation/order-delivery-routes.ts`, `delivery-settings/domain/quotation.ts`, `delivery-settings/presentation/quotation-routes.ts`, `delivery-settings/infrastructure/quotation-api.ts`, `app/routes/checkout.tsx`, `app/components/checkout-*.tsx`, `app/checkout-customer-texts.ts`, `store-appearance/presentation/preview-fixtures.ts`. Pattern: how `extraFee` reaches the quotation and the checkout.
-**Implementation notes:** in a creation with delivery, the free deliveries are read before `allocateOrderNumber`.
+**Files:** modifies `orders/application/{set-delivery,checkout}.ts`, `orders/domain/checkout.ts`, `orders/presentation/order-delivery-routes.ts`, `delivery-settings/domain/quotation.ts`, `delivery-settings/presentation/quotation-routes.ts`, `delivery-settings/infrastructure/quotation-api.ts`, `app/routes/checkout.tsx`, `app/components/checkout-*.tsx`, `app/checkout-customer-texts.ts`, `store-appearance/presentation/preview-fixtures.ts`. Pattern: how `extraFee` reaches the quotation and the checkout.
+**Implementation notes:** a creation already hands over the free deliveries that T2 reads before `allocateOrderNumber`; `setOrderDelivery` does not read them again.
 **Review:** own — money, concurrency, contract.
 **Depends on:** T2.
 
@@ -727,14 +731,14 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 1. «Quiero un polo» with 20 % active creates the order at S/ 40.00; «¿me haces un descuento?» changes no price.
 2. The mentioned price note disappears when the promotion already gives it.
 3. Polo S/ 50.00, «Gorra» S/ 20.00 and S/ 30.00 off: the message that removes the polo leaves the «Gorra» at S/ 20.00 without a discount, «Con duda»; undoing it restores the three.
-4. In that same order, someone gives S/ 5.00 off after the message: undoing it is refused with `later_change` and the S/ 5.00 stay.
-5. A message changes M, with 10 % by hand, to L, with 20 % by hand and already in the order: one line of L remains with both quantities and 20 %. Undoing it restores both.
+4. In that same order, someone gives S/ 5.00 off after the message: undoing it is refused with `later_change` and the S/ 5.00 stay. A message that removed only a product discount, with the order discount in place and untouched, is undone.
+5. A message changes M, with 10 % by hand, to L, with 20 % by hand and already in the order: one line of L remains with both quantities and 20 %. If only M had one, of 30 % on 1 unit, and L had 10 units, the 11 have 30 %. Undoing it restores both lines.
 6. A message that would exceed the cap is applied.
 7. Undoing a message that would leave the products at zero is not offered.
 8. Without the header, that review parses with today's schema.
 
 **Tests:** the unit ones of messages and undo; the header test for review and undo.
-**Files:** modifies `orders/domain/{chat-order,message-changes,order-review}.ts`, `orders/domain/reader/decision.ts`, `orders/application/{apply-chat-message,undo-message-changes,load-order-review}.ts`, the repository that stores a message's changes, `orders/presentation/{order-review-json,order-review-routes,order-review-texts,message-undo-routes}.ts`, `message-discount-texts.ts`. Creates `orders/domain/message-discounts.ts`. Pattern: `price_noted` in the same files.
+**Files:** modifies `orders/domain/{chat-order,message-changes,order-review}.ts`, `orders/domain/reader/decision.ts`, `orders/application/{apply-chat-message,undo-message-changes,load-order-review}.ts`, `orders/infrastructure/message-change-repository.ts` (it stores and reads `discountsBefore`), `orders/presentation/{order-review-json,order-review-routes,order-review-texts,message-undo-routes}.ts`, `message-discount-texts.ts`. Creates `orders/domain/message-discounts.ts`. Pattern: `price_noted` in the same files.
 **Review:** own — money, concurrency and contract.
 **Depends on:** T4.
 
@@ -761,17 +765,19 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 - The pending manual checks of section 14.
 - The product's rules pass to the permanent documents its status line names, and both drafts are deleted.
 
-## 17. For the founder's confirmation
+## 17. Questions decided by the review gate
 
-### Answered by the design gate
+The founder confirms them in the final pull request.
 
 | Question | Answer | Decided by | Reason | Discarded |
 | --- | --- | --- | --- | --- |
-| How do discounts reach the invoicing provider and the tax authority? | Net prices: each product is sent at what was charged for it | Design reviewer, round 1 | The total and the tax reconcile to the cent by construction, and no undocumented field is used | Discount fields: v2 documents only the order one, and its amounts exclude tax, which can move the total by a cent |
+| How do discounts reach the invoicing provider and the tax authority? | Net prices: each product is sent at what was charged for it | Design reviewer in round 1, kept on approving round 2 | The total and the tax reconcile to the cent by construction, and no undocumented field is used | Discount fields: v2 documents only the order one, and its amounts exclude tax, which can move the total by a cent |
 
 **What the founder confirms with it:** the electronic document (XML), which the seller can download, and the tax authority's lookup show the reduced price and do not say that there was a discount. The PDF that Yoyos draws, the one sellers and buyers get for boletas, facturas and sales notes, does show each discount.
 
 ### Decided unless objected
+
+Routine decisions the founder can still change; the review gate did not object to any:
 
 - Installed apps are recognized by the absence of a header and keep today's shapes; they see reduced prices as normal prices.
 - In an installed app, a full payment that includes a delivery that turns out free is refused with today's message.
@@ -779,8 +785,8 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 - The notice of losing the free delivery appears after core answers, with its amounts, and not before sending.
 - An order keeps one promotion per product line: the one that took off the most when it entered.
 - Changing the size of a product on the seller's screens is removing one line and adding another: it keeps the promotion but not the discount given by hand. A seller whose cap is lower than that discount, or who has none, cannot give it back. By chat it keeps both.
-- When a message turns two sizes into one line, that line keeps, for all its units, the manual discount that takes off the most of the two.
-- A message is not undone if someone changed, after it, a discount that undoing would restore.
+- When a message turns two sizes into one line, that line keeps, for all its units, the manual discount that takes off the most of the two. Also when only one had it: 30 % given on 1 unit of M reaches the 10 units of L that were already in the order, so 11 units are charged with 30 % off.
+- A message is not undone if someone changed, after it, a discount that undoing would restore. A discount that undoing does not restore never blocks it.
 - A manual discount that takes off nothing, or no more than the promotion, is not stored.
 - Orders with a delivery set before this feature only win free deliveries for all zones.
 - «Descuentos» is not a feature that a business switches on: every business has it.
