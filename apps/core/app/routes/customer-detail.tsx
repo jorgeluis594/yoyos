@@ -17,10 +17,13 @@ import { runCustomerEdit } from "@core/src/features/customers/presentation/custo
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { toOrderAggregateListJson } from "@core/src/features/orders/presentation/order-json";
 import { toCustomerDetailLoaderJson } from "@core/src/features/customers/presentation/customer-section-json";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 const pageSchema = z.coerce.number().int().positive().max(1_000_000).catch(1);
 
 export async function loader({ params, request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "customers.manage");
   const started = Date.now();
   const url = new URL(request.url);
   const { company, user } = context.get(privateUserContext);
@@ -45,6 +48,7 @@ export async function loader({ params, request, context }: LoaderFunctionArgs) {
 }
 
 export async function action({ params, request, context }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "customers.manage");
   const { company, user } = context.get(privateUserContext);
   const body: unknown = await request.json().catch(() => null);
   const { status, body: result } = await runCustomerEdit({ customerId: params.customerId ?? "", body }, { companyId: company.id, userId: user.id });
@@ -105,5 +109,7 @@ function DetailLoadError({ missing }: Readonly<{ missing: boolean }>) {
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <DetailLoadError missing={isRouteErrorResponse(error) && error.status === 404} />;
 }

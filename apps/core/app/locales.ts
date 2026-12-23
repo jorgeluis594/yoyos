@@ -25,7 +25,7 @@ const es = {
   },
   nav: {
     main: "Navegación principal", home: "Inicio", products: "Productos", orders: "Ventas", paymentSettings: "Medios de cobro", storeAppearance: "Apariencia de la tienda", catalogSettings: "Catálogo", assistants: "Asistentes de IA", socialPublications: "Publicaciones en redes", newProduct: "Nuevo producto", product: "Producto",
-    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo oscuro", signingOut: "Cerrando sesión…", signOut: "Cerrar sesión", signOutError: "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo oscuro", signingOut: "Cerrando sesión…", signOut: "Cerrar sesión", roleRefused: "Tu rol ya no permite esta acción.", signOutError: "No se pudo cerrar la sesión. Inténtalo de nuevo.",
     skipContent: "Saltar al contenido", mainMenu: "Menú principal", closeMenu: "Cerrar menú", openMenu: "Abrir menú", breadcrumb: "Ruta de navegación",
     greeting: "Hola, {{name}}", ready: "Tu espacio de trabajo está listo.",
   },
@@ -242,7 +242,7 @@ const es = {
     allow: "Permitir acceso", allowing: "Conectando…", deny: "No permitir", done: "Listo. Ya puedes volver a tu asistente.", denied: "No diste acceso. Ya puedes volver a tu asistente.",
     notSent: "No pudimos enviarlo. Revisa tu conexión y vuelve a tocar Permitir acceso.", inDoubt: "No sabemos si se conectó. Revisa tu asistente; si no aparece conectado, conecta de nuevo desde ahí.",
     noCompany: "Primero crea tu tienda en Yoyos. Después vuelve a tu asistente y conecta de nuevo.", createStore: "Crear mi tienda",
-    invalidRequest: "Este enlace de conexión no es válido. Vuelve a tu asistente y conecta de nuevo.", expiredRequest: "Esta solicitud venció. Vuelve a tu asistente y conecta de nuevo.", unavailable: "No pudimos cargar la solicitud. Vuelve a tu asistente y conecta de nuevo.",
+    notAllowed: "Solo quien administra la tienda puede conectar un asistente.", invalidRequest: "Este enlace de conexión no es válido. Vuelve a tu asistente y conecta de nuevo.", expiredRequest: "Esta solicitud venció. Vuelve a tu asistente y conecta de nuevo.", unavailable: "No pudimos cargar la solicitud. Vuelve a tu asistente y conecta de nuevo.",
   },
   catalogSettings: { title: "Catálogo", description: "Comparte un link con tus productos para que tus clientes hagan pedidos.", publish: "Publicar catálogo", publishHint: "Cualquier persona con el link podrá ver tus productos y hacer pedidos.", link: "Link de tu catálogo", copy: "Copiar link", copied: "Link copiado", view: "Ver catálogo", published: "Catálogo publicado", hidden: "Catálogo oculto", saveError: "No pudimos guardar el cambio", retry: "Reintentar", loadError: "No pudimos cargar la configuración del catálogo", hideTitle: "¿Ocultar tu catálogo?", hideDescription: "Quienes abran el link verán que no está disponible. Los pedidos ya hechos no cambian.", hide: "Ocultar catálogo", keepPublished: "Mantener publicado", savedInstantly: "Este cambio se guarda al momento.", hideFromAppearance: "Para cambiar el link u ocultar tu catálogo, ve a Apariencia de la tienda.", hiddenNotice: "Tu catálogo está oculto. Publícalo desde Apariencia de la tienda.", hiddenNoLinkNotice: "Tu catálogo está oculto. Elige su link y publícalo desde Apariencia de la tienda.", goToAppearance: "Ir a Apariencia de la tienda" },
   catalogLink: { label: "Link de tu catálogo", help: "Usa el nombre de tu marca: letras, números y guiones.", checking: "Revisando…", available: "{{address}} está disponible", inUse: "{{address}} ya está en uso. Prueba con otro.", taken: "Alguien acaba de tomar {{address}}. Prueba con otro.", reserved: "Ese nombre está reservado. Prueba con otro.", saved: "Link guardado", current: "Es tu link actual", checkFailed: "No pudimos revisar si está disponible.", retry: "Reintentar", save: "Guardar link", saving: "Guardando…", saveHint: "El link se guarda con este botón.", yourLink: "Tu link", changeTitle: "¿Cambiar el link de tu catálogo?", changeDescription: "{{address}} dejará de ser tuyo y otra tienda podrá usarlo. Los links de tu catálogo y de tus pedidos que ya compartiste dejarán de funcionar.", change: "Cambiar link", keepCurrent: "Mantener link actual", saveFailed: "No pudimos guardar tu link. Revisa tu conexión.", saveRejected: "No pudimos guardar tu link. Inténtalo de nuevo.", inDoubt: "No sabemos si tu link se guardó. Lo estamos revisando…", inDoubtFailed: "No sabemos si tu link se guardó. Revisa tu conexión.", notSaved: "Tu link no se guardó.", subdomainRequired: "Elige el link de tu catálogo para poder publicarlo.", reason: { contains_domain: "Escribe solo el nombre, sin https:// ni .{{domain}}.", contains_space: "Sin espacios: usa guiones en su lugar.", invalid_character: "Usa solo letras sin tildes, números y guiones.", too_long: "Usa hasta 30 caracteres.", hyphen_edge: "No puede empezar ni terminar con guion.", double_hyphen: "No uses dos guiones seguidos.", too_short: "Usa el nombre de tu marca: letras, números y guiones." } },
@@ -672,6 +672,7 @@ const es = {
     labelNoFit: "El contenido no cabe completo en esta etiqueta.", variantDeleted: "Variante eliminada.",
     deleteBlockedByEdits: "Guarda o descarta los cambios del producto para eliminar esta variante.",
   },
+  productRead: { photo: "{{name}}, foto {{number}}", status: "Estado", active: "Activada", volumeTier: "Desde {{quantity}} unidades: {{amount}}" },
   volumePrices: {
     linkAdd: "+ Precios por volumen",
     linkCount_one: "Precios por volumen · {{count}} tramo", linkCount_other: "Precios por volumen · {{count}} tramos",
@@ -754,6 +755,7 @@ const es = {
     },
     payments: {
       paid: "Pagado", review: "Pago por revisar",
+      voidByAdministrator: "Si un pago tiene un error, pide a quien administra la tienda que lo anule.",
       configure: "Configurar medios de cobro", needProducts: "Agrega productos para registrar pagos.",
       received: "Importe recibido", partialStock: "Descontar stock aunque sea un abono parcial", remove: "Quitar",
       confirmed: "Confirmado", reported: "Por revisar", rejected: "Rechazado", voided: "Anulado",
@@ -836,7 +838,7 @@ const pt = {
   whatsappLinkQr: { title: "Vincule seu WhatsApp", description: "Escaneie este código com o celular onde está o seu WhatsApp.", qrLabel: "Código QR para vincular o WhatsApp", expiresIn: "O código expira em {{seconds}} s.", expired: "O código expirou. Peça um novo no app Yoyos do seu celular.", stepOpen: "Abra o WhatsApp no seu celular.", stepDevices: "Toque em Dispositivos conectados e depois em Conectar um aparelho.", stepScan: "Aponte a câmera para este código.", close: "Fechar" },
   nav: {
     main: "Navegação principal", home: "Início", products: "Produtos", orders: "Vendas", paymentSettings: "Meios de pagamento", storeAppearance: "Aparência da loja", catalogSettings: "Catálogo", assistants: "Assistentes de IA", socialPublications: "Publicações nas redes", newProduct: "Novo produto", product: "Produto",
-    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo escuro", signingOut: "Saindo…", signOut: "Sair", signOutError: "Não foi possível sair. Tente novamente.",
+    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo escuro", signingOut: "Saindo…", signOut: "Sair", roleRefused: "Sua função não permite mais esta ação.", signOutError: "Não foi possível sair. Tente novamente.",
     skipContent: "Ir para o conteúdo", mainMenu: "Menu principal", closeMenu: "Fechar menu", openMenu: "Abrir menu", breadcrumb: "Caminho de navegação",
     greeting: "Olá, {{name}}", ready: "Seu espaço de trabalho está pronto.",
   },
@@ -1053,7 +1055,7 @@ const pt = {
     allow: "Permitir acesso", allowing: "Conectando…", deny: "Não permitir", done: "Pronto. Você já pode voltar ao seu assistente.", denied: "Você não deu acesso. Você já pode voltar ao seu assistente.",
     notSent: "Não foi possível enviar. Verifique sua conexão e toque em Permitir acesso novamente.", inDoubt: "Não sabemos se conectou. Verifique seu assistente; se não aparecer conectado, conecte novamente por lá.",
     noCompany: "Primeiro crie sua loja no Yoyos. Depois volte ao assistente e conecte novamente.", createStore: "Criar minha loja",
-    invalidRequest: "Este link de conexão não é válido. Volte ao seu assistente e conecte novamente.", expiredRequest: "Esta solicitação venceu. Volte ao seu assistente e conecte novamente.", unavailable: "Não foi possível carregar a solicitação. Volte ao seu assistente e conecte novamente.",
+    notAllowed: "Só quem administra a loja pode conectar um assistente.", invalidRequest: "Este link de conexão não é válido. Volte ao seu assistente e conecte novamente.", expiredRequest: "Esta solicitação venceu. Volte ao seu assistente e conecte novamente.", unavailable: "Não foi possível carregar a solicitação. Volte ao seu assistente e conecte novamente.",
   },
   catalogSettings: { title: "Catálogo", description: "Compartilhe um link com seus produtos para que seus clientes façam pedidos.", publish: "Publicar catálogo", publishHint: "Qualquer pessoa com o link poderá ver seus produtos e fazer pedidos.", link: "Link do seu catálogo", copy: "Copiar link", copied: "Link copiado", view: "Ver catálogo", published: "Catálogo publicado", hidden: "Catálogo oculto", saveError: "Não foi possível salvar a alteração", retry: "Tentar novamente", loadError: "Não foi possível carregar a configuração do catálogo", hideTitle: "Ocultar seu catálogo?", hideDescription: "Quem abrir o link verá que ele não está disponível. Os pedidos já feitos não mudam.", hide: "Ocultar catálogo", keepPublished: "Manter publicado", savedInstantly: "Esta alteração é salva na hora.", hideFromAppearance: "Para alterar o link ou ocultar seu catálogo, vá para Aparência da loja.", hiddenNotice: "Seu catálogo está oculto. Publique-o em Aparência da loja.", hiddenNoLinkNotice: "Seu catálogo está oculto. Escolha o link e publique-o em Aparência da loja.", goToAppearance: "Ir para Aparência da loja" },
   catalogLink: { label: "Link do seu catálogo", help: "Use o nome da sua marca: letras, números e hifens.", checking: "Verificando…", available: "{{address}} está disponível", inUse: "{{address}} já está em uso. Tente outro.", taken: "Alguém acabou de pegar {{address}}. Tente outro.", reserved: "Esse nome está reservado. Tente outro.", saved: "Link salvo", current: "É o seu link atual", checkFailed: "Não foi possível verificar se está disponível.", retry: "Tentar novamente", save: "Salvar link", saving: "Salvando…", saveHint: "O link é salvo com este botão.", yourLink: "Seu link", changeTitle: "Alterar o link do seu catálogo?", changeDescription: "{{address}} deixará de ser seu e outra loja poderá usá-lo. Os links do seu catálogo e dos seus pedidos que você já compartilhou deixarão de funcionar.", change: "Alterar link", keepCurrent: "Manter link atual", saveFailed: "Não foi possível salvar seu link. Verifique sua conexão.", saveRejected: "Não foi possível salvar seu link. Tente novamente.", inDoubt: "Não sabemos se seu link foi salvo. Estamos verificando…", inDoubtFailed: "Não sabemos se seu link foi salvo. Verifique sua conexão.", notSaved: "Seu link não foi salvo.", subdomainRequired: "Escolha o link do seu catálogo para poder publicá-lo.", reason: { contains_domain: "Escreva apenas o nome, sem https:// nem .{{domain}}.", contains_space: "Sem espaços: use hifens no lugar.", invalid_character: "Use apenas letras sem acento, números e hifens.", too_long: "Use até 30 caracteres.", hyphen_edge: "Não pode começar nem terminar com hífen.", double_hyphen: "Não use dois hifens seguidos.", too_short: "Use o nome da sua marca: letras, números e hifens." } },
@@ -1483,6 +1485,7 @@ const pt = {
     labelNoFit: "O conteúdo não cabe por completo nesta etiqueta.", variantDeleted: "Variante excluída.",
     deleteBlockedByEdits: "Salve ou descarte as alterações do produto para excluir esta variante.",
   },
+  productRead: { photo: "{{name}}, foto {{number}}", status: "Estado", active: "Ativada", volumeTier: "A partir de {{quantity}} unidades: {{amount}}" },
   volumePrices: {
     linkAdd: "+ Preços por volume",
     linkCount_one: "Preços por volume · {{count}} faixa", linkCount_other: "Preços por volume · {{count}} faixas",
@@ -1565,6 +1568,7 @@ const pt = {
     },
     payments: {
       paid: "Pago", review: "Pagamento para revisar",
+      voidByAdministrator: "Se um pagamento tiver um erro, peça a quem administra a loja que o anule.",
       configure: "Configurar meios de pagamento", needProducts: "Adicione produtos para registrar pagamentos.",
       received: "Valor recebido", partialStock: "Baixar estoque mesmo sendo um pagamento parcial", remove: "Remover",
       confirmed: "Confirmado", reported: "Para revisar", rejected: "Rejeitado", voided: "Anulado",

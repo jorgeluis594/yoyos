@@ -22,7 +22,7 @@ type Order = ReturnType<typeof order1042>;
 type LoaderData = { order: Order; revisions: typeof revisions; lineCatalog: typeof lineCatalog | null; saleDocumentCard: SaleDocumentCardJson | null };
 const loaderData = (patch: Partial<LoaderData> = {}) => ({ order: order1042(), revisions, lineCatalog, base: "/es-PE/orders", manualPaymentId: "00000000-0000-4000-8000-0000000000f2",
   receiptUrls: {}, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", link: { kind: "unavailable" as const },
-  saleDocumentCard: { kind: "unavailable" } as SaleDocumentCardJson | null, saleDocumentsPath: `/es-PE/orders/${orderId}/sale-documents`, invoicingSettingsPath: "/es-PE/settings/invoicing", ...patch });
+  saleDocumentCard: { kind: "unavailable" } as SaleDocumentCardJson | null, saleDocumentsPath: `/es-PE/orders/${orderId}/sale-documents`, invoicingSettingsPath: "/es-PE/settings/invoicing", canCancel: true, canVoidPayments: true, canCreateProducts: true, canChangeSender: true, ...patch });
 const raisedDeadpool = (order: Order, quantity = 2): Order => ({ ...order, total: pen(298 + 120 * (quantity - 1)), itemsTotal: pen(298 + 120 * (quantity - 1)), balanceDue: pen(148 + 120 * (quantity - 1)),
   items: order.items.map((item) => item.variantId === deadpoolM ? { ...item, quantity, subtotal: pen(120 * quantity) } : item) });
 

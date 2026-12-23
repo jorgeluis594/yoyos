@@ -2,7 +2,7 @@ import express, { type Response } from "express";
 import {
   saveCatalogSubdomainSchema, setCatalogPublicationSchema, subdomainAvailabilityQuerySchema, subdomainAvailabilitySchema,
 } from "@shared/contracts/catalog";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { catalogSettings } from "@core/src/features/catalog/composition";
 import type { CatalogSettingsAccess } from "@core/src/features/catalog/application/catalog-settings";
 import { allowSubdomainCheck } from "@core/src/features/catalog/presentation/rate-limit";
@@ -14,12 +14,12 @@ const unavailable = (response: Response<unknown, PrivateLocals>) => apiError(res
 
 export const catalogRoutes = express.Router();
 
-catalogRoutes.get("/settings", async (_request, response: Response<unknown, PrivateLocals>) => {
+catalogRoutes.get("/settings", requireApiPermission("settings.manage"), async (_request, response: Response<unknown, PrivateLocals>) => {
   const result = await catalogSettings.get(accessOf(response));
   return result.success ? response.json(toCatalogSettingsResponse(result.data)) : unavailable(response);
 });
 
-catalogRoutes.put("/settings", async (request, response: Response<unknown, PrivateLocals>) => {
+catalogRoutes.put("/settings", requireApiPermission("settings.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = setCatalogPublicationSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_CATALOG_SETTINGS", "Invalid catalog settings");
@@ -28,7 +28,7 @@ catalogRoutes.put("/settings", async (request, response: Response<unknown, Priva
   return result.error.code === "SUBDOMAIN_REQUIRED" ? apiError(response, 409, "SUBDOMAIN_REQUIRED", "Choose the catalog link before publishing") : unavailable(response);
 });
 
-catalogRoutes.get("/subdomain-availability", async (request, response: Response<unknown, PrivateLocals>) => {
+catalogRoutes.get("/subdomain-availability", requireApiPermission("settings.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
   const access = accessOf(response);
   if (!allowSubdomainCheck(access.userId)) return apiError(response, 429, "RATE_LIMITED", "Too many checks");
   const query = subdomainAvailabilityQuerySchema.safeParse({ value: request.query.value });
@@ -37,7 +37,7 @@ catalogRoutes.get("/subdomain-availability", async (request, response: Response<
   return result.success ? response.json(subdomainAvailabilitySchema.parse(result.data)) : unavailable(response);
 });
 
-catalogRoutes.put("/subdomain", async (request, response: Response<unknown, PrivateLocals>) => {
+catalogRoutes.put("/subdomain", requireApiPermission("settings.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = saveCatalogSubdomainSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_CATALOG_SETTINGS", "Invalid catalog settings");

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import express, { type Response } from "express";
 import { openQuestionsRequestSchema, openQuestionsResponseSchema } from "@shared/contracts/message-questions";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { Result } from "@shared/result";
 import { orders } from "@core/src/features/orders/composition";
@@ -33,7 +33,7 @@ export function questionPointId(messageId: string, index: number): string {
 /** Authenticated: mounted after `requireApiCompany`. `POST /api/messages/questions`: 200, 400, 503. Never cached: the answer changes with the chat. */
 export function createMessageQuestionRoutes(deps: MessageQuestionRoutesDependencies) {
   const router = express.Router();
-  router.post("/questions", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/questions", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
     const input = openQuestionsRequestSchema.safeParse(request.body);
     if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid message ids");
     const found = await deps.findOpenQuestions([...new Set(input.data.messageIds)] as ChatMessageId[]);

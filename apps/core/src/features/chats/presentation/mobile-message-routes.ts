@@ -1,7 +1,7 @@
 import express, { type Response } from "express";
 import { registerWhatsAppMessageRequestSchema, registerWhatsAppMessageResponseSchema } from "@shared/contracts/whatsapp-messages";
 import type { Result } from "@shared/result";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
 import { toMobileMessageInput } from "@core/src/features/chats/presentation/mobile-message-schemas";
 import type { CompanyId, MobileMessageInput, RegisterMobileMessageError, RegisterOutcome, RegistrationContext } from "@core/src/features/chats/domain/mobile-message";
@@ -38,7 +38,7 @@ mobileMessageParser.use((error: unknown, _request: express.Request, response: ex
 
 export function mobileMessageRoutes(register: RegisterMobileMessage) {
   const router = express.Router();
-  router.post("/", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
     const parsed = registerWhatsAppMessageRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       const issues = parsed.error.issues.map((issue) => ({

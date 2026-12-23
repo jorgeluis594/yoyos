@@ -119,7 +119,7 @@ function FulfillmentFoot({ order, unsaved, busy, onFulfill }: Readonly<{ order: 
 type Props = Readonly<{
   state: OrderViewState; settings: DeliverySettingsResponse | null;
   /** Marks of a refused page save: they open the fields. */
-  invalid: readonly InvalidField[]; settingsHref: string;
+  invalid: readonly InvalidField[]; settingsHref: string | null;
   onChange: (delivery: DeliveryDraft) => void;
   /** «Nueva venta»: **Marcar como entregado al guardar** takes the place of the fulfillment foot. */
   onDeliverImmediatelyChange: (checked: boolean) => void;

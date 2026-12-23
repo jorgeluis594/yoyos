@@ -2,7 +2,7 @@ import express, { type Response } from "express";
 import { z } from "zod";
 import { undoMessageErrorSchema, undoMessageResponseSchema } from "@shared/contracts/order-message-undo";
 import type { Result } from "@shared/result";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { orders } from "@core/src/features/orders/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -25,7 +25,7 @@ const paramsSchema = z.strictObject({ orderId: z.uuid(), messageId: z.uuid() });
 /** Authenticated: mounted after `requireApiCompany`. `POST /api/orders/:orderId/messages/:messageId/undo`: 200, 409 refused, 404, 503. */
 export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
   const router = express.Router();
-  router.post("/:orderId/messages/:messageId/undo", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/:orderId/messages/:messageId/undo", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
     const params = paramsSchema.safeParse(request.params);
     if (!params.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order or message id");
     const access = { companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId };

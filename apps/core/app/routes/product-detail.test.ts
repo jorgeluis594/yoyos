@@ -1,3 +1,4 @@
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActionFunctionArgs, ClientActionFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -8,7 +9,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import type { SavedProduct } from "@core/src/features/products/application/save-product";
 
 const id = "00000000-0000-4000-8000-000000000099";
-const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" } }) } as unknown as ActionFunctionArgs["context"];
+const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as ActionFunctionArgs["context"];
 const valid = { structureVersion: 3, name: "Nuevo", description: null, options: [], variants: [], newVariants: [], deletedVariantIds: [] };
 const put = (body: unknown, path = "/es-PE/products/1") => new Request(`http://localhost${path}`, { method: "PUT", body: JSON.stringify(body) });
 const run = (request: Request) => action({ request, context, params: { productId: id } } as unknown as ActionFunctionArgs);

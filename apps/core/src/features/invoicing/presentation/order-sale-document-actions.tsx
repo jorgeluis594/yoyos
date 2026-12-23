@@ -43,7 +43,8 @@ export type OrderSaleDocumentActionsProps = Readonly<{
   /** The order customer's name: «Cliente» of the nota de venta dialog starts with it. */
   customerName: string;
   orderCancelled: boolean;
-  settingsHref: string;
+  /** `null` for a person who cannot configure invoicing. */
+  settingsHref: string | null;
   money: (amount: number) => string;
   /** Confirmed payments and the total of the order: below the total, issuing asks for confirmation first. */
   payments: Readonly<{ confirmed: number; total: number }>;
@@ -239,7 +240,8 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     return { number: joined(null), menuItems: [], notices: failures, overlays, button: menuButton(issueLabel, <>
       {blocked && <DropdownMenuLabel>{t(cancelled ? "saleDocument.orderCancelled" : "saleDocument.nothingToInvoice")}</DropdownMenuLabel>}
       {!blocked && !card.profileComplete && <DropdownMenuLabel>{t("saleDocument.header.noProfile")}</DropdownMenuLabel>}
-      {!blocked && !card.profileComplete && <DropdownMenuItem asChild><a href={settingsHref}>{t("saleDocument.configure")}</a></DropdownMenuItem>}
+      {!blocked && !card.profileComplete && (settingsHref === null ? <DropdownMenuLabel>{t("sectionRefused.askAdministrator")}</DropdownMenuLabel>
+        : <DropdownMenuItem asChild><a href={settingsHref}>{t("saleDocument.configure")}</a></DropdownMenuItem>)}
       {(blocked || card.profileComplete) && (["consumer", "business"] as const).map((type) => <DropdownMenuItem key={type} disabled={blocked}
         onSelect={() => startIssue({ type, buyer: billingBuyerOf(billing, type) })}>{t(`saleDocument.typeTitle.${type}`)}</DropdownMenuItem>)}
       {salesNote

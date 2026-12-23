@@ -1,7 +1,7 @@
 import express, { type Response } from "express";
 import { customerConflictsRequestSchema, customerConflictsResponseSchema, customerSearchRequestSchema, customerSearchResponseSchema } from "@shared/contracts/customers";
 import { dialCodeOf } from "@shared/phone";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { findCustomerConflicts, searchCustomers } from "@core/src/features/customers/composition";
 import { parseCustomerDocument, type CustomerSearchQuery, type PhoneNumber } from "@core/src/features/customers/domain/customer";
@@ -15,7 +15,7 @@ function failure(response: Response, error: { code: string }, event: string) {
   return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
 }
 
-customerRoutes.post("/search", async (request, response: Response<unknown, PrivateLocals>) => {
+customerRoutes.post("/search", requireApiPermission("customers.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = customerSearchRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid customer search");
@@ -34,7 +34,7 @@ customerRoutes.post("/search", async (request, response: Response<unknown, Priva
   }));
 });
 
-customerRoutes.post("/conflicts", async (request, response: Response<unknown, PrivateLocals>) => {
+customerRoutes.post("/conflicts", requireApiPermission("customers.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = customerConflictsRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid customer conflicts request");

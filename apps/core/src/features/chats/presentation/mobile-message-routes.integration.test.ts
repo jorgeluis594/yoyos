@@ -7,6 +7,7 @@ import { createEventBusRuntime } from "@core/src/composition/event-bus";
 import { registerMobileMessage } from "@core/src/features/chats/register-mobile-message";
 import { mobileMessageParser, mobileMessageRoutes } from "@core/src/features/chats/presentation/mobile-message-routes";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const events = globalThis as typeof globalThis & { __yoyosEvents?: ReturnType<typeof createEventBusRuntime> };
 const nativeId = (protocol: string) => `wa-message:v1:${Buffer.from(JSON.stringify(["123@lid", "456@lid", protocol])).toString("base64url")}`;
@@ -20,7 +21,7 @@ test("POST /api/messages stores the registering session and publishes message_cr
   const publish = vi.spyOn(runtime.provider, "publish");
   let sessionId = "session-1";
   const app = express();
-  app.use((_request, response, next) => { response.locals.auth = { status: "ready", company: { id: companyId }, user: { id: "test-user" }, sessionId }; next(); });
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: "test-user" }, sessionId }; next(); });
   app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage));
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -61,7 +62,7 @@ test("storing an incoming message sets the chat's first incoming time in the sam
   events.__yoyosEvents = runtime;
   await runtime.provider.start();
   const app = express();
-  app.use((_request, response, next) => { response.locals.auth = { status: "ready", company: { id: companyId }, user: { id: "test-user" }, sessionId: "session-1" }; next(); });
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: "test-user" }, sessionId: "session-1" }; next(); });
   app.use("/api/messages", mobileMessageParser, mobileMessageRoutes(registerMobileMessage));
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));

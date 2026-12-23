@@ -5,8 +5,9 @@ import { storeAppearance } from "@core/src/features/store-appearance/composition
 import { catalogSettings } from "@core/src/features/catalog";
 import type { StoreAppearance, ImageId } from "@core/src/features/store-appearance/domain/store-appearance";
 import * as logger from "@core/src/shared/infrastructure/logger";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
-const access = { company: { id: "00000000-0000-4000-8000-000000000001", name: "Lima Studio" }, user: { id: "user-1" } };
+const access = { company: { id: "00000000-0000-4000-8000-000000000001", name: "Lima Studio" }, user: { id: "user-1" }, permissions: permissionsOf("admin") };
 const context = { get: () => access } as unknown as ActionFunctionArgs["context"];
 const logoId = "00000000-0000-4000-8000-0000000000aa" as ImageId;
 const appearance: StoreAppearance = { logoImageId: logoId, theme: "antojo" };

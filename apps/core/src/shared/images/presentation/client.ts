@@ -1,6 +1,7 @@
 import { imageResponseSchema, type ImageResponse } from "@shared/contracts/images";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 export type UploadImageError = Readonly<{ code: string; message: string; status?: number }>;
 export type UploadImageOptions = Readonly<{ signal?: AbortSignal }>;
@@ -15,7 +16,7 @@ export async function uploadImageFile(file: File, options: UploadImageOptions = 
   body.set("file", file);
   let response: Response;
   try {
-    response = await fetch("/api/images", { method: "POST", body, signal: options.signal });
+    response = await privateFetch("/api/images", { method: "POST", body, signal: options.signal });
   } catch {
     if (options.signal?.aborted) return err({ code: "ABORTED", message: "Image upload was aborted" });
     return err({ code: "IMAGE_UPLOAD_UNAVAILABLE", message: "Unable to reach the image service" });

@@ -47,7 +47,8 @@ function CopyLink({ link, review }: Readonly<{ link: OrderLink; review: OrderLin
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const className = cn(textLinkClass, "inline-flex items-center gap-1 font-normal no-underline hover:underline aria-disabled:cursor-not-allowed aria-disabled:opacity-50");
-  if (link.kind === "subdomain_required") return <Link to={link.appearancePath} className={className}>{t("orderSaved.header.chooseStoreLink")}</Link>;
+  if (link.kind === "subdomain_required") return link.appearancePath === null ? <span className="text-muted-foreground">{t("sectionRefused.askAdministrator")}</span>
+    : <Link to={link.appearancePath} className={className}>{t("orderSaved.header.chooseStoreLink")}</Link>;
   if (link.kind !== "ready") return null;
   const blocked = review?.gated && review.blocked;
   async function copy(url: string) {
@@ -110,7 +111,7 @@ export type SavedHeaderProps = Readonly<{
   link: OrderLink; linkReview: OrderLinkReview | null;
   /** The sale document's button, items and number; `null` before it is known. */
   saleDocument: HeaderSaleDocument | null;
-  onPrint: () => void; onDiscard: () => void; onSave: () => void; onCancel: () => void;
+  onPrint: () => void; onDiscard: () => void; onSave: () => void; onCancel?: () => void;
 }>;
 
 /** «Pedido #N»: its labels, one line with the customer, date, origin, sale document and **Copiar enlace**, and the actions. */
@@ -124,10 +125,10 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
     ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />,
       ...(order.buyerContact?.phone ? [<SendLink key="send" link={link} phone={order.buyerContact.phone} review={linkReview} />] : [])] : [])];
   const pending = unsaved && !order.cancelled;
-  const canCancel = !order.cancelled && order.status === "active" && order.deliveryStatus === "pending";
+  const canCancel = onCancel !== undefined && !order.cancelled && order.status === "active" && order.deliveryStatus === "pending";
   const menuItems = [
     ...(canCancel ? [<DropdownMenuItem key="cancel" variant="destructive" aria-disabled={pending || busy || undefined} aria-describedby={pending ? "order-cancel-blocked" : undefined}
-      className="aria-disabled:opacity-50" onSelect={(event) => { if (pending || busy) event.preventDefault(); else onCancel(); }}>{t("orderCancellation.cancel")}</DropdownMenuItem>] : []),
+      className="aria-disabled:opacity-50" onSelect={(event) => { if (pending || busy) event.preventDefault(); else onCancel?.(); }}>{t("orderCancellation.cancel")}</DropdownMenuItem>] : []),
     ...(saleDocument?.menuItems ?? []),
   ];
   return <div ref={headerRef} className="flex flex-col gap-3">

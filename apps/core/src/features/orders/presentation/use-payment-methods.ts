@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { paymentMethodsResponseSchema } from "@shared/contracts/payment-methods";
 import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 const timeoutMs = 15000;
 type Loaded = Readonly<{ kind: "loading" }> | Readonly<{ kind: "unavailable" }> | Extract<PaymentMethodsState, { kind: "ready" }>;
 
 /** Reads the company's method list once the screen mounts. A failed read is «unavailable» until **Reintentar**; a loaded list stays. */
-export async function readPaymentMethods(fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<Loaded> {
+export async function readPaymentMethods(fetcher: typeof fetch = privateFetch, signal?: AbortSignal): Promise<Loaded> {
   try {
     const timeout = AbortSignal.timeout(timeoutMs);
     const response = await fetcher("/api/company/payment-methods", { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" },
@@ -22,7 +23,7 @@ export function usePaymentMethods(): PaymentMethodsState {
   const [state, setState] = useState<Loaded>({ kind: "loading" });
   useEffect(() => {
     const controller = new AbortController();
-    void readPaymentMethods(fetch, controller.signal).then((next) => { if (!controller.signal.aborted) setState(next); });
+    void readPaymentMethods(privateFetch, controller.signal).then((next) => { if (!controller.signal.aborted) setState(next); });
     return () => controller.abort();
   }, [attempt]);
   const retry = useCallback(() => { setState({ kind: "loading" }); setAttempt((count) => count + 1); }, []);

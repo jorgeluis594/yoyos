@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type ClientLoaderFunctionArgs, type LoaderFunctionArgs, useRouteError } from "react-router";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { privateUserContext } from "@core/app/private-user-context";
@@ -9,12 +9,15 @@ import { Button } from "@core/app/components/ui/button";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { categoryActionSchema, type CategoryActionResult } from "@core/src/features/products/presentation/category-schemas";
 import { CategoriesScreen } from "@core/src/features/products/presentation/categories-screen";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 /**
  * Serves the screen and the product form's category search (through a fetcher). `productCount` counts every product of the category.
  * The form asks with `?form=1`: a fetcher error would reach the page's error boundary and lose the open form, so a failed read answers `failed` instead.
  */
-export async function loader({ request }: LoaderFunctionArgs) {
+export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "products.manage");
   const forForm = new URL(request.url).searchParams.get("form") === "1";
   try {
     const result = await productCategories.list();
@@ -30,6 +33,7 @@ export async function loader({ request }: LoaderFunctionArgs) {
 const reply = (body: CategoryActionResult, status = 200) => data(body, { status });
 
 export async function action({ request, context }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "products.manage");
   const userId = context.get(privateUserContext).user.id as UserId;
   let raw: unknown;
   try { raw = await request.json(); } catch { return reply({ ok: false, code: "INVALID_INPUT" }, 400); }
@@ -106,6 +110,9 @@ export default function ProductCategories() {
 
 export function ErrorBoundary() {
   const { t } = useTranslation();
+  const error = useRouteError();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <ErrorState title={t("productCategories.loadError")}
     action={<Button asChild variant="outline"><a href="">{t("productCategories.retry")}</a></Button>} />;
 }

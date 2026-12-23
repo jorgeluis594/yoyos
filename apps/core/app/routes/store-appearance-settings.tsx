@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { RotateCcw, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { data, isRouteErrorResponse, useBlocker, useFetcher, useLoaderData, useRevalidator, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs } from "react-router";
+import { data, isRouteErrorResponse, useBlocker, useFetcher, useLoaderData, useRevalidator, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs, useRouteError } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
@@ -27,6 +27,8 @@ import { baselineOf, resetDraft, resetDraftOf, sameAppearance, type EditorDraft 
 import { logoTypes, uploadLogo, type LogoUploadFailure } from "@core/src/features/store-appearance/presentation/logo-upload";
 import { CatalogPublicationCard } from "@core/app/components/catalog-publication-card";
 import { editorActionSchema, type AppearancePart, type EditorActionResult, type EditorIntent, type PublicationPart } from "@core/app/components/store-appearance-editor-actions";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 const failureStatus = { INVALID_STORE_APPEARANCE: 422, INVALID_IMAGE: 422, INVALID_STORED_DATA: 503, PERSISTENCE_UNAVAILABLE: 503 } as const;
 
@@ -51,6 +53,7 @@ async function readPublication(access: CatalogSettingsAccess): Promise<Publicati
 
 /** The two parts load together and fail on their own: neither one hides the other. */
 export async function loader({ context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "settings.manage");
   const { companyId, access } = sessionOf(context);
   const [appearance, publication] = await Promise.all([
     readAppearance(companyId),
@@ -92,6 +95,7 @@ async function setPublication(context: ActionFunctionArgs["context"], published:
 }
 
 export async function action({ context, request }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "settings.manage");
   const body = editorActionSchema.safeParse(await request.json().catch(() => null));
   if (!body.success) return data({ error: "INVALID_INPUT" as const }, { status: 400 });
   return body.data.intent === "save-appearance" ? saveAppearance(context, body.data.appearance) : setPublication(context, body.data.published);
@@ -125,6 +129,9 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: Shou
 
 export function ErrorBoundary() {
   const { t } = useTranslation();
+  const error = useRouteError();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <ErrorState title={t("storeAppearance.loadError")} description={t("storeAppearance.loadErrorDescription")}
     action={<Button onClick={() => window.location.reload()}>{t("storeAppearance.retry")}</Button>} />;
 }

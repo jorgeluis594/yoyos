@@ -2,11 +2,12 @@ import { err, ok } from "@shared/functional";
 import { getPeruDistrict } from "@shared/peru-geography";
 import type { Result } from "@shared/result";
 import { agencyCatalogSchema, type AgencyCatalogResponse } from "@shared/contracts/delivery-settings";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 export type AgencyCatalogClientError = Readonly<{ code: "NOT_FOUND" | "UNAUTHENTICATED" | "SERVICE_UNAVAILABLE" | "INVALID_RESPONSE"; message: string }>;
 
 /** Browser reader of the agency catalog; no screen consumes it yet. */
-export async function readAgencyCatalog(courierId: string, fetcher: typeof fetch = fetch): Promise<Result<AgencyCatalogResponse, AgencyCatalogClientError>> {
+export async function readAgencyCatalog(courierId: string, fetcher: typeof fetch = privateFetch): Promise<Result<AgencyCatalogResponse, AgencyCatalogClientError>> {
   let response: Response;
   try {
     response = await fetcher(`/api/delivery-settings/agency-catalog?courierId=${encodeURIComponent(courierId)}`,

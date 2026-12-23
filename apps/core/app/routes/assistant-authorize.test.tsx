@@ -7,6 +7,7 @@ import { createRoutesStub } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const resolveCurrentAccess = vi.fn();
 vi.mock("@core/src/shared/infrastructure/current-user", () => ({ resolveCurrentAccess }));
@@ -236,7 +237,7 @@ test("forbids framing the authorization screen", () => {
   expect(headers.get("cache-control")).toBe("no-store");
 });
 
-const rosa = { status: "ready", user: { id: "user-1", name: "Rosa" }, company: { id: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002", name: "Tienda Rosa" } };
+const rosa = { status: "ready", permissions: permissionsOf("admin"), user: { id: "user-1", name: "Rosa" }, company: { id: "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002", name: "Tienda Rosa" } };
 const loaderRequest = (path = "/assistants/authorize") => new Request(`http://localhost${path}?client_id=c1&exp=9&sig=abc`);
 const callLoader = (request: Request) => authorizeModule.loader({ request, params: {}, context: {} } as never);
 
@@ -345,4 +346,18 @@ test("the action logs the answer only when it is allowed, denied, invalid or exp
     await post({ intent: "allow", request: "client_id=c1&sig=abc" });
     expect(answers()).toEqual(["allowed", "denied", "expired", "invalid"]);
   } finally { info.mockRestore(); }
+});
+
+test("a seller cannot authorize an assistant", async () => {
+  const ana = { ...rosa, permissions: permissionsOf("seller"), user: { id: "user-2", name: "Ana" } };
+  authorization.allow.mockClear();
+  authorization.deny.mockClear();
+  sessionOf(ana);
+  expect(await callLoader(loaderRequest())).toEqual({ state: "not_allowed" });
+  for (const intent of ["allow", "deny"]) expect(await post({ intent, request: "client_id=c1&sig=abc" })).toMatchObject({ data: { error: "not_allowed" }, init: { status: 403 } });
+  expect(authorization.allow).not.toHaveBeenCalled();
+  expect(authorization.deny).not.toHaveBeenCalled();
+  await mount({ state: "not_allowed" });
+  expect(container.textContent).toContain("Solo quien administra la tienda puede conectar un asistente.");
+  expect(button("Permitir acceso")).toBeUndefined();
 });

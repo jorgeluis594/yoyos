@@ -35,15 +35,27 @@ export async function loadApiAccess(request: Request, response: Response<unknown
   return next();
 }
 
+/** What a private route asks for. The route coverage test fails for a route without one. */
+export type RoutePermission = Permission | "any_active_person";
+
 /** After `requireApiCompany`: refuses a person whose role does not grant the permission. */
 export function requireApiPermission(permission: Permission) {
-  return (_request: Request, response: Response<unknown, PrivateLocals>, next: NextFunction) => {
+  // `any` leaves each route to type its own path parameters from its path.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const guard = (_request: Request<any>, response: Response<unknown, PrivateLocals>, next: NextFunction) => {
+    // A router mounted without the access load answers as without a session.
+    if (!response.locals.auth) return apiError(response, 401, "UNAUTHENTICATED", "Unauthorized");
     const { permissions, company, user } = response.locals.auth;
     if (permissions.includes(permission)) return next();
     log.info({ event: "access_refused", companyId: company.id, userId: user.id, permission }, "access_refused");
     return apiError(response, 403, "PERMISSION_DENIED", "Permission denied");
   };
+  return Object.assign(guard, { permission: permission as RoutePermission });
 }
+
+/** Declares that any active person of the company may use what follows. */
+export const anyActivePerson = Object.assign((_request: Request, _response: Response, next: NextFunction) => next(),
+  { permission: "any_active_person" as RoutePermission });
 
 export function requireApiCompany(_request: Request, response: Response<unknown, AuthenticatedLocals>, next: NextFunction) {
   const result = requireCompany(response.locals.auth);

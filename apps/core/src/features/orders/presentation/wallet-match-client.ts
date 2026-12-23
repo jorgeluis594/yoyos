@@ -4,6 +4,7 @@ import { walletCandidatesResponseSchema } from "@shared/contracts/wallet-payment
 import { moneySchema } from "@shared/contracts/money";
 import type { Money } from "@shared/money";
 import { lostResponse } from "@core/app/routes/lost-response";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 export type WalletCandidate = z.infer<typeof walletCandidatesResponseSchema>["candidates"][number];
 export type CandidatesRead = Readonly<{ kind: "loaded"; candidates: readonly WalletCandidate[] }> | Readonly<{ kind: "failed" }>;
@@ -25,7 +26,7 @@ const walletPaymentsPath = (orderId: string, paymentId: string) => `/api/orders/
 export async function readWalletCandidates(orderId: string, paymentId: string, signal?: AbortSignal): Promise<CandidatesRead> {
   try {
     const timeout = AbortSignal.timeout(timeoutMs);
-    const response = await fetch(`${walletPaymentsPath(orderId, paymentId)}/wallet-candidates`, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" },
+    const response = await privateFetch(`${walletPaymentsPath(orderId, paymentId)}/wallet-candidates`, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" },
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (!response.ok) return { kind: "failed" };
     const parsed = walletCandidatesResponseSchema.safeParse(await response.json());
@@ -38,7 +39,7 @@ export async function pickWalletPayment(orderId: string, paymentId: string, wall
   if (typeof navigator !== "undefined" && navigator.onLine === false) return { kind: "not_sent" };
   let response: Response;
   try {
-    response = await fetch(`${walletPaymentsPath(orderId, paymentId)}/wallet-match`, { method: "POST", credentials: "same-origin", cache: "no-store",
+    response = await privateFetch(`${walletPaymentsPath(orderId, paymentId)}/wallet-match`, { method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { Accept: "application/json", "Content-Type": "application/json" }, body: JSON.stringify({ walletPaymentId }), signal: AbortSignal.timeout(timeoutMs) });
   } catch (cause) { return lostResponse(cause) === "offline" ? { kind: "not_sent" } : { kind: "no_answer" }; }
   try {

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CreateCourierUploadFileRequest } from "@core/src/features/courier-upload-files/presentation/schemas";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 /** Initial value, adjustable. */
 export const courierUploadFilesTimeoutMs = 30_000;
@@ -33,7 +34,7 @@ async function errorCode(response: Response): Promise<string> {
 export async function requestCourierUploadFile(request: CreateCourierUploadFileRequest, signal?: AbortSignal): Promise<Result<CourierUploadFile, CourierUploadRequestError>> {
   const timeout = AbortSignal.timeout(courierUploadFilesTimeoutMs);
   try {
-    const response = await fetch("/api/courier-upload-files", { method: "POST", credentials: "same-origin",
+    const response = await privateFetch("/api/courier-upload-files", { method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(request),
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     if (!response.ok) return err({ code: await errorCode(response), message: `Courier upload files answered ${response.status}` });
