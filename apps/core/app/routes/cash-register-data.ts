@@ -3,6 +3,8 @@ import { z } from "zod";
 import { countryCurrencies, isCountry } from "@shared/country";
 import type { CompanyId, UserId } from "@shared/identity";
 import { privateUserContext } from "@core/app/private-user-context";
+import { resourceRefusal } from "@core/app/page-access";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { cashRegister } from "@core/src/features/cash-register/composition";
 import type { CloseRegisterError } from "@core/src/features/cash-register/application/close-register";
 import type { RecordExpenseError, VoidExpenseError } from "@core/src/features/cash-register/application/expenses";
@@ -47,6 +49,8 @@ const unknownCountry = () => refusal({ code: "INVALID_STORED_DATA", message: "Un
 
 /** The register as it stands, or with `shiftId` the summary of one closed shift. */
 export async function loader({ context, request }: LoaderFunctionArgs) {
+  const forbidden = resourceRefusal(context, "orders.sell", inStoreSalesFeature);
+  if (forbidden) return forbidden;
   const access = accessOf(context);
   if (!access) return unknownCountry();
   const shiftId = new URL(request.url).searchParams.get("shiftId");
@@ -65,6 +69,9 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
 
 export async function action({ context, request }: ActionFunctionArgs) {
   const input = cashRegisterActionSchema.safeParse(await request.json().catch(() => null));
+  // Voiding an expense is the administrator's, like voiding a payment; anything else, a body that says nothing included, is selling.
+  const forbidden = resourceRefusal(context, input.data?.intent === "void_expense" ? "payments.void" : "orders.sell", inStoreSalesFeature);
+  if (forbidden) return forbidden;
   if (!input.success) return refusal({ code: "INVALID_REQUEST" });
   const access = accessOf(context);
   if (!access) return unknownCountry();

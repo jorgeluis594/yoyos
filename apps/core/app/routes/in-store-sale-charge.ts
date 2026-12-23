@@ -8,6 +8,8 @@ import type { OrderId, PaymentId, PositiveInteger, RegisterShiftId } from "@core
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { resourceRefusal } from "@core/app/page-access";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 
 export { middleware } from "@core/app/private-access";
 
@@ -36,6 +38,8 @@ function toInput(request: ChargeRequest): ChargeInStoreSaleInput {
 }
 
 export async function action({ context, request }: ActionFunctionArgs) {
+  const forbidden = resourceRefusal(context, "orders.sell", inStoreSalesFeature);
+  if (forbidden) return forbidden;
   const input = chargeRequestSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return refusal({ code: "INVALID_SALE" });
   const { company, user } = context.get(privateUserContext);

@@ -1,13 +1,17 @@
 import { useLoaderData, useLocation, type LoaderFunctionArgs } from "react-router";
 import { companyPath } from "@core/app/locale";
+import { requirePageFeature, requirePagePermission } from "@core/app/page-access";
 import { privateUserContext } from "@core/app/private-user-context";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { CashRegisterScreen } from "@core/src/features/cash-register/presentation/cash-register-screen";
 
-export { middleware } from "@core/app/private-access";
-
-/** What the person may do here. Every signed-in person may until roles are connected (in-store sale, last wave). */
 export function loader({ context }: LoaderFunctionArgs) {
-  return { country: context.get(privateUserContext).company.country, canVoidExpenses: true, mayReviewShifts: true };
+  requirePagePermission(context, "orders.sell");
+  requirePageFeature(context, inStoreSalesFeature);
+  const { company, permissions } = context.get(privateUserContext);
+  // Voiding an expense and reading earlier shifts are for who voids payments.
+  const reviews = permissions.includes("payments.void");
+  return { country: company.country, canVoidExpenses: reviews, mayReviewShifts: reviews };
 }
 
 export default function CashRegister() {

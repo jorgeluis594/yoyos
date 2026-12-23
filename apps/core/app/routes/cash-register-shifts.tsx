@@ -1,8 +1,11 @@
 import { useTranslation } from "react-i18next";
-import { redirect, useLoaderData, useLocation, type LoaderFunctionArgs } from "react-router";
+import { redirect, useLoaderData, useLocation, useRouteError, type LoaderFunctionArgs } from "react-router";
 import type { CompanyId } from "@shared/identity";
 import { companyPath } from "@core/app/locale";
+import { requirePageFeature, requirePagePermission } from "@core/app/page-access";
 import { privateUserContext } from "@core/app/private-user-context";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { cashRegister } from "@core/src/features/cash-register/composition";
@@ -10,9 +13,9 @@ import { shiftsPageSize } from "@core/src/features/cash-register/application/rea
 import { shiftListSchema } from "@core/src/features/cash-register/presentation/schemas";
 import { ShiftsList } from "@core/src/features/cash-register/presentation/shifts-list";
 
-export { middleware } from "@core/app/private-access";
-
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "payments.void");
+  requirePageFeature(context, inStoreSalesFeature);
   const { company } = context.get(privateUserContext);
   const url = new URL(request.url);
   const base = companyPath(url.pathname, company.country, "/cash-register/shifts");
@@ -36,5 +39,7 @@ export default function CashRegisterShifts() {
 export function ErrorBoundary() {
   const { t } = useTranslation();
   const { pathname, search } = useLocation();
+  const refusal = sectionRefusalOf(useRouteError());
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <ErrorState title={t("cashRegister.shifts.loadError")} action={<Button asChild variant="outline"><a href={`${pathname}${search}`}>{t("cashRegister.retry")}</a></Button>} />;
 }
