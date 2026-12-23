@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { afterAll, describe, expect, test } from "vitest";
-import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, UserId } from "@core/src/features/orders/domain/order";
 import type { SalesFigures, SalesSummary, SummarizeSalesInput } from "@core/src/features/orders/application/summarize-sales";
@@ -25,6 +27,24 @@ const amounts = (figures: SalesFigures | undefined) => figures && ({
 });
 
 describe("the sales summary read", () => {
+  test("the summary and the best sellers count what was charged", async () => {
+    const store = await newStore("Descuentos");
+    const createdAt = lima("2026-10-05T10:00");
+    const id = randomUUID();
+    // 2 polos at S/ 50.00 with 20 %, 10 % on the order and S/ 10.00 of delivery.
+    await withTenantIsolation(store.companyId, async () => {
+      await prisma.order.create({ data: { id, number: 1001n, currency: "PEN", total: new Prisma.Decimal(82), itemsTotal: new Prisma.Decimal(80),
+        discount: { value: { kind: "percent", percent: 10 }, reason: null, givenBy: { userId: store.sellerId, name: "Seller" } }, discountAmount: new Prisma.Decimal(8),
+        deliveryCost: new Prisma.Decimal(10), deliveryCharge: new Prisma.Decimal(10), createdAt, sellerId: store.sellerId } });
+      await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: store.variantId, productName: "Polo", variantAttributes: { Talla: "M" }, quantity: 2n,
+        unitPrice: new Prisma.Decimal(40), subtotal: new Prisma.Decimal(80), regularUnitPrice: new Prisma.Decimal(50), orderDiscountShare: new Prisma.Decimal(8) } });
+    });
+    expect(amounts(pen((await summarize(store)).current))).toMatchObject({ orders: 1, items: 72, charges: 10, total: 82 });
+    const sold = await withTenantIsolation(store.companyId, () => orders.summarizeSoldVariants({ window: october.current }, { companyId: store.companyId as CompanyId, userId: store.sellerId as UserId }));
+    expect(sold.success && sold.data.variants.map((row) => [row.units, row.amount.amount])).toEqual([[2, 72]]);
+    expect(sold.success && sold.data.currencies.map((row) => row.amount.amount)).toEqual([72]);
+  });
+
   test("sums the October example: voided, rejected and reported payments add nothing and the unconfirmed catalog order does not exist", async () => {
     const store = await newStore("Tienda Rosa");
     await seedOctoberExample(store);

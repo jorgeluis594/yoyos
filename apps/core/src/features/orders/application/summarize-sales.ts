@@ -15,7 +15,7 @@ export type SalesFigures = Readonly<{
   cancelled: Readonly<{ orders: number; total: Money; confirmed: Money }>;
 }>;
 export type SalesSummary = Readonly<{
-  current: readonly SalesFigures[]; previous: readonly SalesFigures[];      // `items` is `Order.itemsTotal` summed; one entry per currency with orders (sales or cancelled) in that window
+  current: readonly SalesFigures[]; previous: readonly SalesFigures[];      // `items` is what the products charged, `Order.itemsTotal` minus the order discount, summed; one entry per currency with orders (sales or cancelled) in that window
   pendingReports: Readonly<{ reports: number; orders: number }>;           // current window, not cancelled
   storeHasOrders: boolean;                                                  // an order visible to the seller exists, in any date
 }>;
