@@ -4,6 +4,7 @@ import { err } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import { RouterContextProvider } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
+import { permissionsOf } from "@core/src/features/users";
 import { action, loader } from "@core/app/routes/cash-register-data";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -25,7 +26,7 @@ async function createStore() {
   await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: "Closing", country: "PE" } }); });
   const user = async (name: string) => {
     const id = `closing-${randomUUID()}` as UserId;
-    await systemPrisma.user.create({ data: { id, name, email: `${id}@example.test`, emailVerified: true, companyId } });
+    await systemPrisma.user.create({ data: { id, name, email: `${id}@example.test`, emailVerified: true, companyId, companyRole: "seller" } });
     return id;
   };
   const ana = await user("Ana"), rosa = await user("Rosa");
@@ -276,7 +277,7 @@ test("an id of a closed shift is refused on opening, and a repeated opening keep
 test("the data route answers the register through the schemas of the web", async () => {
   const store = await createStore();
   const context = new RouterContextProvider();
-  context.set(privateUserContext, { company: { id: store.companyId, country: "PE" }, user: { id: store.ana } } as never);
+  context.set(privateUserContext, { permissions: permissionsOf("admin"), features: ["in_store_sales"], company: { id: store.companyId, country: "PE" }, user: { id: store.ana } } as never);
   const call = async (handler: typeof loader | typeof action, path: string, body?: unknown) => await inStore(store, async () =>
     await handler({ context, params: {}, request: new Request(`http://localhost${path}`, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }) } as never) as Response);
   const state = async () => registerStateSchema.parse(await (await call(loader, "/cash-register/data")).json());

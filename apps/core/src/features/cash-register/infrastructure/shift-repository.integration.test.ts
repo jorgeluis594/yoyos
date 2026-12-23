@@ -13,7 +13,7 @@ async function createStore() {
   await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: "Register", country: "PE" } }); });
   const user = async (name: string) => {
     const id = `register-${randomUUID()}` as UserId;
-    await systemPrisma.user.create({ data: { id, name, email: `${id}@example.test`, emailVerified: true, companyId } });
+    await systemPrisma.user.create({ data: { id, name, email: `${id}@example.test`, emailVerified: true, companyId, companyRole: "seller" } });
     return id;
   };
   const ana = await user("Ana");

@@ -10,7 +10,7 @@ import { createTestCompany, deleteSeededProducts, seedProduct, type SeedProduct 
 import { cashRegister } from "@core/src/features/cash-register/composition";
 import type { RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
 import type { CompanyId, UserId } from "@core/src/features/orders/domain/order";
-import type { ReadyAccess } from "@core/src/features/users";
+import { permissionsOf, type ReadyAccess } from "@core/src/features/users";
 import type { ChargeRequest, CodeMatchJson, SearchJson } from "@core/src/features/in-store-sales/presentation/schemas";
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -21,7 +21,7 @@ afterAll(async () => {
 
 const person = async (companyId: string, name: string) => {
   const id = `in-store-${randomUUID()}` as UserId;
-  await systemPrisma.user.create({ data: { id, name, email: `${id}@example.test`, emailVerified: true, companyId } });
+  await systemPrisma.user.create({ data: { id, name, email: `${id}@example.test`, emailVerified: true, companyId, companyRole: "seller" } });
   return id;
 };
 
@@ -53,7 +53,7 @@ type Store = Awaited<ReturnType<typeof createStore>>;
 
 function routeArgs(store: Store, url: string, init?: RequestInit, params: Record<string, string> = {}) {
   const context = new RouterContextProvider();
-  context.set(privateUserContext, { company: { id: store.companyId, country: "PE" }, user: { id: store.ana, name: "Ana" } } as unknown as ReadyAccess);
+  context.set(privateUserContext, { permissions: permissionsOf("seller"), features: ["in_store_sales"], company: { id: store.companyId, country: "PE" }, user: { id: store.ana, name: "Ana" } } as unknown as ReadyAccess);
   return { context, params, request: new Request(`http://localhost${url}`, init) };
 }
 
