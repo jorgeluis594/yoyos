@@ -5,7 +5,8 @@ export type Role = (typeof roles)[number];
 const sellerPermissions = ["orders.view", "orders.sell", "orders.dispatch", "payments.record", "sale_documents.issue",
   "customers.manage", "chats.attend", "products.view"] as const;
 const adminOnlyPermissions = ["orders.cancel", "payments.void", "products.manage", "products.view_cost", "stock.adjust",
-  "settings.manage", "publications.manage", "payment_reader.use", "assistants.manage", "team.manage"] as const;
+  "settings.manage", "publications.manage", "payment_reader.use", "assistants.manage", "team.manage",
+  "discounts.manage"] as const;
 export type Permission = (typeof sellerPermissions)[number] | (typeof adminOnlyPermissions)[number];
 
 const permissionsByRole: Readonly<Record<Role, readonly Permission[]>> = {
