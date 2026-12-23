@@ -135,13 +135,12 @@ describe("an order that holds discounts", () => {
     expect(merged.items[0]).toMatchObject({ id: itemId(4), quantity: 2, unitPrice: pen(unitPrice), subtotal: pen(unitPrice * 2), discounts: { regularUnitPrice: pen(regular), promotion: { id: promotionId } } });
   });
 
-  test("two lines that become one drop a promotion that does not apply to the current price, and keep the existing price without any discount", () => {
+  test("two lines that become one keep stored a promotion that does not apply to the current price, and keep the existing price without any discount", () => {
     const amountOff: Promotion = { id: id(72), name: "Menos 20", value: { kind: "amount", amount: pen(20) } };
     const replacement = (price: number) => ({ variantId: id(104) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, unitPrice: pen(price) });
     const promotedOrder = build([{ n: 3, quantity: 1, unitPrice: 30, discounts: { ...promoted(50), promotion: amountOff } }, { n: 4, quantity: 1, unitPrice: 50 }]);
     const cheaper = unwrap(orderStateMachine.replaceItemVariant(promotedOrder, itemId(3), replacement(15), null, () => itemId(5)));
-    expect(cheaper.items[0]).toMatchObject({ unitPrice: pen(15), subtotal: pen(30) });
-    expect(cheaper.items[0]).not.toHaveProperty("discounts");
+    expect(cheaper.items[0]).toMatchObject({ unitPrice: pen(15), subtotal: pen(30), discounts: { regularUnitPrice: pen(15), promotion: amountOff, manual: null } });
     const plain = build([{ n: 3, quantity: 1, unitPrice: 50 }, { n: 4, quantity: 1, unitPrice: 50 }]);
     const joined = unwrap(orderStateMachine.replaceItemVariant(plain, itemId(3), replacement(45), null, () => itemId(5)));
     expect(joined.items[0]).toMatchObject({ unitPrice: pen(50), subtotal: pen(100) });

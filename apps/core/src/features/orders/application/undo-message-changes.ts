@@ -84,7 +84,7 @@ export async function undoMessageChanges(input: UndoMessageInput, access: OrderA
     const now = deps.clock();
     const plan = undoPlan({ order, message: message.data, pendings: stored.data.pendings, pendingTtlMs: deps.pendingTtlMs, now, newItemId: deps.newItemId });
     if (!plan.success) return plan;
-    const itemsChanged = plan.data.changes.added.length + plan.data.changes.updated.length + plan.data.changes.removedItemIds.length > 0;
+    const itemsChanged = Boolean(message.data.discountsBefore) || plan.data.changes.added.length + plan.data.changes.updated.length + plan.data.changes.removedItemIds.length > 0;
     if (itemsChanged) {
       const saved = await deps.saveItemChanges(plan.data.order, plan.data.changes);
       if (!saved.success) return saved;

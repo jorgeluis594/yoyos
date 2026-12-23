@@ -16,6 +16,7 @@ import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastruc
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
+import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { findVariantPricing, findProductIdsOfVariants, findSellableVariantsByQrCodes } from "@core/src/features/products";
 import { products } from "@core/src/features/products/composition";
 import { loadReadingContext, orders, saveChatItemChanges } from "@core/src/features/orders/composition";
@@ -83,6 +84,7 @@ async function message(f: Fixture, content: { codes: readonly string[] } | { tex
 function dependencies(f: Fixture, over: Partial<ApplyChatMessageDependencies> = {}): ApplyChatMessageDependencies {
   const companyId = f.companyId as CompanyId;
   return {
+    ...orderDiscountDependencies,
     findOutcome,
     findSourceMessage: async (id) => {
       const row = await prisma.chatMessage.findFirst({ where: { id }, include: { chat: true } });
