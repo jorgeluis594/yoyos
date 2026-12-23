@@ -398,6 +398,8 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 - Mobile: `returning to the app takes the new access without unmounting it`; `a failed refresh keeps the current screen`; `an ACCESS_DEACTIVATED answer shows the deactivated screen`; `retrying without connection says so and stays`.
 
 **Files:** modifies `prisma/schema.prisma`, `src/features/users/{application/load-user-access,application/user-access,infrastructure/user-repository,index}.ts`, `src/features/companies/infrastructure/company-repository.ts`, `src/shared/infrastructure/{current-user,api-auth-middleware}.ts`, `src/composition/assistant-account-access.ts`, `src/features/assistants/application/{resolve-assistant-access,disconnect-assistant}.ts`, `src/features/notifications/infrastructure/push-device-repository.ts`, `src/features/whatsapp-link/link-qr-socket.ts`, `src/app.ts`, `app/{private-access.ts,routes.ts,locales.ts}`, `package.json`, `shared/contracts/registration.ts`, the fixtures, and in mobile the first four rows of §10. Creates the migration, `users/domain/role-permissions.ts`, `business-features/`, `app/page-access.ts`, `app/routes/{private-section,access-deactivated}.tsx`, `shared/contracts/invitations.ts`, `access-deactivated-screen.tsx`. Pattern to follow: `orders/presentation/{cases-command,cases-cli}.ts` for the command, `app/routes/check-email.tsx` for the page.
+**Implementation notes:**
+- `findCompanyAccess` runs on every private request and every assistant call. Outside a transaction each `prisma` operation opens its own tenant transaction, so read the company and its features in one statement (one raw query with the features aggregated), not in two operations or a relation select that issues a second query.
 **Review:** own — permissions, sessions, data migration and a web-mobile contract.
 **Depends on:** nothing.
 
@@ -437,6 +439,8 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 - Web E2E: `an administrator invites a seller, who registers, joins and sees the store's orders`.
 
 **Files:** modifies `src/app.ts`, `app/{routes.ts,locales.ts}`, `app/routes/{private-layout,register,assistant-authorize}.tsx`, `assistants/{composition,infrastructure/connection-repository,application/disconnect-assistant}.ts`, `wallet-payments/composition.ts`, `prisma/schema.prisma`, `docs/email-module.md`. Creates the migration, `team/`, `app/routes/{team,invitations}.tsx`, `shared/contracts/team.ts`. Pattern to follow: `companies/presentation/{payment-method-routes,payment-methods-client}.ts` for API and client, `users/infrastructure/emails/` for the email, `chats/infrastructure/chat-repository.ts` for the lock.
+**Implementation notes:**
+- `loadTeam` reads members, invitations and accounts with assistants inside one tenant transaction, one query each and none per member. Members select only `id`, `name`, `email`, role and access. Accounts with assistants are a distinct read of `authorizedByUserId` by `companyId`, which the existing index `(companyId, authorizedByUserId)` serves.
 **Review:** own — concurrency, isolation between companies, permissions and an external integration.
 **Depends on:** T1.
 
@@ -469,6 +473,8 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 **Test titles (Jest):** `a new sale keeps its product and payment names`; `a sale saved by the previous version is still read`; `learning of the deactivation marks every kept sale before showing the screen`; `a marked sale is not sent after reactivation`; `the sync stops at the first deactivated answer`; `the deactivated screen lists each sale with quantities, total and payments`; `a missing name reads Producto 1`; `another person of the company finds the same card`; `reviewing a sale that had arrived opens the order and clears the card`; `the notice stays next to the button that saves`; `discarding asks first and removes only that sale`; `other refused sales offer no discard`; `a failed mark is retried on Volver a intentar`; `a sale of someone who becomes seller is sent as always`.
 
 **Files:** modifies `features/orders/{infrastructure/pending-order-confirmation,application/order-operations,application/pending-order-sync}.ts`, `features/orders/presentation/{new-order-screen,pending-order-sync-provider}.tsx`, the orders translations, `features/users/presentation/access-deactivated-screen.tsx`, `composition/access-gate.ts`. Creates `features/orders/presentation/unsent-sales.tsx`. Pattern to follow: the `rejected-sale` card and its tests in `new-order-screen.test.tsx`.
+**Implementation notes:**
+- `hold(companyId)` rewrites only the entries that are not marked yet: it runs again on each start and before each **Volver a intentar**, and every rewrite is a write to secure storage.
 **Review:** own — money and stock: a duplicated or lost sale.
 **Depends on:** T1.
 
