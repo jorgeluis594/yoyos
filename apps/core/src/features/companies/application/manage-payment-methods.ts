@@ -123,7 +123,7 @@ export async function updatePaymentMethod(input: unknown, access: SellerAccess &
 // 5.4 setPaymentMethodVisibility
 export type SetVisibilityError = PaymentMethodError | NotFound | Changed | StorageFailure;
 export type SetVisibilityDependencies = Readonly<{
-  /** One conditional UPDATE (current, not cash) returning the row; null when no row matched. */
+  /** One conditional UPDATE (current wallet or transfer) returning the row; null when no row matched. */
   setVisibility: (id: PaymentMethodId, visibleToBuyers: boolean, companyId: CompanyId) => Promise<Result<PaymentMethod | null, StorageFailure>>;
   findById: (id: PaymentMethodId, companyId: CompanyId) => Promise<Result<Found, StorageFailure>>;
 }>;
@@ -137,7 +137,7 @@ export async function setPaymentMethodVisibility(input: Readonly<{ visibleToBuye
   if (found.data === null) return failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
   // A deleted method answers as changed whenever the delete landed, so the client always shows «changed in another tab».
   if (isDeleted(found.data)) return failure("PAYMENT_METHOD_CHANGED", "The payment method changed since it was read");
-  return found.data.kind === "cash" ? failure("INVALID_PAYMENT_METHOD", "Cash is never shown to buyers") : failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
+  return found.data.kind === "cash" || found.data.kind === "card" ? failure("INVALID_PAYMENT_METHOD", "Cash and card are never shown to buyers") : failure("PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
 }
 
 // 5.5 reorderPaymentMethods

@@ -274,3 +274,10 @@ test("refuses a copied method whose kind differs from the payment kind", () => {
 test("refuses cash without the copy of the method that received it", () => {
   expect(confirmPayment({ ...manual, method: "cash" }, null)).toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
 });
+
+test("a card payment requires a listed method", () => {
+  const stored = { id: paymentId, orderId, status: "confirmed", amount: input.amount, method: "card", deductStockIfPartial: false,
+    data: { confirmedAt, confirmedBy: sellerActor, evidence: { kind: "manual" } } };
+  expect(parsePayment(stored)).toMatchObject({ success: false, error: { code: "INVALID_PAYMENT" } });
+  expect(parsePayment({ ...stored, paymentMethod: { id: id(9), name: "Tarjeta", kind: "card" } })).toMatchObject({ success: true, data: { method: "card" } });
+});

@@ -4,7 +4,7 @@ import { createCompleteOrder, type CreateCompleteOrderDependencies, type CreateC
 import { createOrder } from "@core/src/features/orders/application/create-order";
 import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
@@ -171,4 +171,14 @@ test("refuses a new sale with a payment whose method is not found and records no
     .toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND", paymentMethodId: id(999) } });
   expect(f.registerPayment).not.toHaveBeenCalled();
   expect(f.create).not.toHaveBeenCalled();
+});
+
+test("a total different from the expected one refuses the order", async () => {
+  const f = fixture();
+  const inStore = { shiftId: id(60) as RegisterShiftId, sellerId: context.userId, expectedTotal: { amount: 9, currency: "PEN" as const } };
+  expect(await createCompleteOrder({ ...input, inStore, payments: [payment], deliverImmediately: true }, context, f.deps)).toMatchObject({ success: false,
+    error: { code: "TOTAL_CHANGED", total: { amount: 10, currency: "PEN" }, lines: [{ variantId: input.items[0].variantId, quantity: 1, unitPrice: { amount: 10 }, subtotal: { amount: 10 } }] } });
+  expect(f.registerPayment).not.toHaveBeenCalled();
+  expect(f.deliver).not.toHaveBeenCalled();
+  expect(await createCompleteOrder({ ...input, inStore: { ...inStore, expectedTotal: { amount: 10, currency: "PEN" } } }, context, f.deps)).toMatchObject({ success: true });
 });

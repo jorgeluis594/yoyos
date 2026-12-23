@@ -2,7 +2,7 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createOrder, type CreateOrderDependencies, type CreateOrderInput, type OrderAccess } from "@core/src/features/orders/application/create-order";
-import type { CompanyId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderId, OrderItemId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { BuyerName, PhoneNumber as BuyerPhone } from "@core/src/features/orders/domain/checkout";
 import type { Customer, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
@@ -163,4 +163,13 @@ test("a failed customer step reports the write and saves no order", async () => 
   expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
   expect(saveOrder).not.toHaveBeenCalled();
   expect(reportCustomer).toHaveBeenCalledWith({ kind: "write_failed", orderNumber: 1001, operation: "settle_typed_customer", errorCode: "PERSISTENCE_UNAVAILABLE" });
+});
+
+test("the seller of an in-store order is the chosen person and the cashier is who charges", async () => {
+  const { deps, saveOrder } = dependencies();
+  const result = await createOrder({ ...input, inStore: { shiftId: id(60) as RegisterShiftId, sellerId: "luis" as UserId, expectedTotal: { amount: 0.58, currency: "PEN" } } },
+    { companyId, userId: "ana" as UserId }, deps);
+  const stored = { sellerId: "luis", inStore: { shiftId: id(60), cashierId: "ana" } };
+  expect(result).toMatchObject({ success: true, data: stored });
+  expect(saveOrder).toHaveBeenCalledWith(expect.objectContaining(stored));
 });

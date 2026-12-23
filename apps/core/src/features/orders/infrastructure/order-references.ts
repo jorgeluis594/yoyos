@@ -7,14 +7,14 @@ import type { OrderId } from "@core/src/features/orders/domain/order";
 import { orderSource } from "@core/src/features/orders/domain/order-state-machine";
 
 /** What a stock movement shows of the order it came from. */
-export type OrderReference = Readonly<{ number: number; source: "catalog" | "whatsapp" | "manual"; sellerId: UserId | null }>;
+export type OrderReference = Readonly<{ number: number; source: ReturnType<typeof orderSource>; sellerId: UserId | null }>;
 type ReferenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
 
 /** The company's orders among these ids, in one query; an order that no longer exists (an expired catalog order) is absent. */
 export async function findOrderReferences(orderIds: readonly OrderId[]): Promise<Result<ReadonlyMap<OrderId, OrderReference>, ReferenceError>> {
   if (orderIds.length === 0) return ok(new Map());
   try {
-    const rows = await prisma.order.findMany({ where: { id: { in: [...orderIds] } }, select: { id: true, number: true, fromCatalog: true, chatId: true, sellerId: true } });
+    const rows = await prisma.order.findMany({ where: { id: { in: [...orderIds] } }, select: { id: true, number: true, fromCatalog: true, chatId: true, registerShiftId: true, sellerId: true } });
     const references = new Map<OrderId, OrderReference>();
     for (const row of rows) {
       if (row.number > BigInt(Number.MAX_SAFE_INTEGER) || row.number < 1n) {
