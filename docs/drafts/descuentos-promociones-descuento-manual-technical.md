@@ -762,6 +762,24 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 **Review:** own — permissions.
 **Depends on:** T1, T7, T8, T9 and PR #661 in main.
 
+### T11. Join the in-store sale of main
+
+**Added by the coordinator:** the in-store sale and the cash register (PR #672) reached main before this branch.
+
+**Scope:** merge `origin/main` into the branch of this task and resolve its conflicts keeping both behaviors. The in-store sale charges the normal price and holds no discount.
+**Out of scope:** discounts in the in-store sale; any other change.
+**Acceptance criteria:**
+1. An in-store sale of a product in promotion charges its normal price, by quantity included, and stores no discount and no free delivery (product criterion 29): it passes `pricing: "regular"`.
+2. If an order of an in-store sale can be edited or corrected afterwards, that edit gives it no automatic promotion and core refuses a manual discount on it; its screens offer none.
+3. The cash register, its closing amounts, the sales summary and the documents count what was charged, for in-store sales and for orders with discounts.
+4. The permissions of both features hold for the administrator and for the seller, in the role map, the menu and the coverage tests.
+5. The migrations of main stay untouched, the one of this branch sorts after them, and a new database and one with main's migrations end with the same schema.
+
+**Tests:** core integration of criteria 1 and 2; the existing ones of both features pass.
+**Files:** those of the merge.
+**Review:** own — money, permissions and migration.
+**Depends on:** T10.
+
 ### Final verification
 
 - The 42 criteria of the product with an administrator and a seller; criterion 29 only if the in-store sale is in main.
