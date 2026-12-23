@@ -1,4 +1,4 @@
-import { parseDeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
+import { orderStateMachine, parseDeliverySnapshot, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
@@ -534,4 +534,40 @@ test("the seller's billing prefill reaches the checkout view only while pending"
   expect(document).toMatchObject({ data: { checkout: { buyer: { name: null, phone: null, document: dni("45678912") } } } });
   const confirmed = await getOrderCheckout(access, fixture({ ...base, billing: kira, buyer: { contactId: null, name: "Ana", phone: buyer.phone }, checkoutConfirmedAt: now }).deps);
   expect(confirmed.success && confirmed.data.checkout).not.toHaveProperty("invoice");
+});
+
+test("choosing store pickup leaves the discounted products to charge and the order is paid and delivered", async () => {
+  const f = deliveryFixture();
+  const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+  const discounted = { ...f.order, items: [{ ...f.order.items[0], quantity: 1 as PositiveInteger, unitPrice: pen(50), subtotal: pen(50),
+    discounts: { regularUnitPrice: pen(50), promotion: null, manual: null, orderShare: pen(49) } }] as const, itemsTotal: pen(50),
+    discounts: { order: { value: { kind: "amount" as const, amount: pen(49) }, reason: "Por qué", givenBy: { userId: "seller", name: "Rosa" }, amount: pen(49) }, freeDelivery: null },
+    deliveryCost: pen(10), deliveryCharge: pen(10), total: pen(11),
+    delivery: { method: "home" as const, recipient: f.input.delivery.selection.recipient,
+      destination: { address: "Street", country: "PE" as const, districtCode: "150101", district: "District", province: "Lima", department: "Lima", instructions: null },
+      pricing: { quotationId: uuid(20), rateId: uuid(21), optionId: uuid(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
+      recordedBy: { kind: "seller" as const, userId: seller.userId } } };
+  const result = await confirmCheckoutDelivery({ ...f.input, expectedTotal: pen(1) }, access, now,
+    { ...f.deps, findOrderForUpdate: async () => ok(discounted as unknown as typeof f.order) });
+  expect(result).toMatchObject({ data: { checkout: { total: pen(1), discountAmount: pen(49) } } });
+  expect(JSON.stringify(result)).not.toMatch(/Rosa|Por qué/);
+  const [, , saved] = vi.mocked(f.deps.saveDelivery).mock.calls[0];
+  const paid = { ...discounted, ...saved, payments: [{ id: uuid(40), orderId: access.orderId, amount: pen(1), status: "confirmed", method: "digital_wallet", deductStockIfPartial: false,
+    data: { confirmedAt: now, confirmedBy: { kind: "seller", userId: seller.userId }, evidence: { kind: "manual" } } }], stockDeducted: true, stockDeductedAt: now } as unknown as OrderAggregate;
+  expect(orderStateMachine.getPaymentSummary(paid)).toMatchObject({ data: { status: "paid", balanceDue: pen(0) } });
+  expect(orderStateMachine.registerDelivery(paid, now)).toMatchObject({ success: true, data: { deliveryStatus: "delivered" } });
+});
+
+test("a free delivery that ended before confirming answers the new total and records nothing", async () => {
+  const f = deliveryFixture();
+  const offer = { id: uuid(50), name: "Free", minimum: { amount: 50, currency: "PEN" as const }, zones: { kind: "all" as const } };
+  const deps = { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ method: "home" as const, quotationId: uuid(20), rateId: uuid(21), optionId: uuid(22), settingsVersion: 1,
+    price: { amount: 12, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, zoneId: uuid(23) } as never) };
+  const input = { ...f.input, expectedTotal: { amount: 100, currency: "PEN" as const }, delivery: { kind: "replace" as const, expectedPrice: { amount: 12, currency: "PEN" as const },
+    selection: { method: "home" as const, rateId: uuid(21), recipient: f.input.delivery.selection.recipient, destination: { districtCode: "150122", address: "Street", instructions: null } } } } as unknown as Parameters<typeof confirmCheckoutDelivery>[0];
+  expect(await confirmCheckoutDelivery(input, access, now, deps)).toMatchObject({ error: { code: "TOTAL_CHANGED" } });
+  expect(f.deps.saveDelivery).not.toHaveBeenCalled();
+  expect(f.deps.saveConfirmed).not.toHaveBeenCalled();
+  expect(await confirmCheckoutDelivery(input, access, now, { ...deps, activeFreeDeliveries: async () => ok([offer]) }))
+    .toMatchObject({ data: { checkout: { total: { amount: 100 }, deliveryCharge: { amount: 0 } } } });
 });

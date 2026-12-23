@@ -11,7 +11,7 @@ import { storefrontThemeIds } from "@core/src/features/store-appearance/domain/p
 import { previewCheckout } from "@core/src/features/store-appearance/presentation/preview-fixtures";
 
 const i18n = createInstance();
-await i18n.use(initReactI18next).init({ lng: "es", resources });
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 const withI18n = (element: React.ReactElement) => <I18nextProvider i18n={i18n}>{element}</I18nextProvider>;
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -117,7 +117,7 @@ describe("CheckoutOrderSummary", () => {
   test("the delivery row shows the fee with the paid-at-destination icon instead of free", () => {
     const draft = { delivery: { kind: "replace" }, price: { amount: 0, currency: "PEN" }, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination", extraFee: null } as unknown as CheckoutDeliveryDraft;
     const { container, unmount } = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={{ ...draft, price: { amount: 12, currency: "PEN" } }} />);
-    const row = container.querySelector("dl")!.children[1]!;
+    const row = container.querySelector("dl")!.children[2]!;
     expect(row.textContent).toContain("12.00");
     expect(row.textContent).toContain("Pago en destino");
     expect(row.textContent).not.toContain("Gratis");
@@ -131,10 +131,10 @@ describe("CheckoutOrderSummary", () => {
       extraFee: { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "at_destination" } } as unknown as CheckoutDeliveryDraft;
     const { container, unmount } = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={draft} />);
     const rows = [...container.querySelector("dl")!.children];
-    expect(rows[2]?.textContent).toContain("Embalaje");
-    expect(rows[2]?.textContent).toContain("5.00");
+    expect(rows[3]?.textContent).toContain("Embalaje");
+    expect(rows[3]?.textContent).toContain("5.00");
+    expect(rows[3]?.textContent).toContain("Pago en destino");
     expect(rows[2]?.textContent).toContain("Pago en destino");
-    expect(rows[1]?.textContent).toContain("Pago en destino");
     expect(container.querySelector("[data-store-part=total-amount]")?.textContent).toContain(String(pending.itemsTotal.amount));
     unmount();
   });
@@ -142,7 +142,7 @@ describe("CheckoutOrderSummary", () => {
   test("checkout summary shows Se paga en destino and the core total", () => {
     const draft = { delivery: { kind: "replace" }, price: null, orderTotal: pending.itemsTotal, deliveryPayment: "at_destination", extraFee: null } as unknown as CheckoutDeliveryDraft;
     const { container, unmount } = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={draft} />);
-    const row = container.querySelector("dl")!.children[1]!;
+    const row = container.querySelector("dl")!.children[2]!;
     expect(row.textContent).toContain("Se paga en destino");
     expect(row.textContent).not.toContain("Pago en destino");
     expect(row.textContent).not.toContain("Gratis");
@@ -154,12 +154,12 @@ describe("CheckoutOrderSummary", () => {
     const base = { delivery: { kind: "replace" }, price: { amount: 12, currency: "PEN" }, orderTotal: { amount: pending.itemsTotal.amount + 17, currency: "PEN" }, deliveryPayment: "prepaid" };
     const fee = { ...base, extraFee: { name: "Gestión", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" } } as unknown as CheckoutDeliveryDraft;
     const first = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={fee} />);
-    const row = first.container.querySelector("dl")!.children[2]!;
+    const row = first.container.querySelector("dl")!.children[3]!;
     expect(row.textContent).toContain("Gestión");
     expect(row.textContent).not.toContain("Pago en destino");
     first.unmount();
     const second = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={{ ...fee, extraFee: null } as unknown as CheckoutDeliveryDraft} />);
-    expect(second.container.querySelector("dl")!.children).toHaveLength(3);
+    expect(second.container.querySelector("dl")!.children).toHaveLength(4);
     second.unmount();
   });
 
@@ -170,6 +170,25 @@ describe("CheckoutOrderSummary", () => {
       expect(container.querySelector("section[aria-label='Total del pedido']")).not.toBeNull();
       unmount();
     }
+  });
+
+  test("a delivery covered by free delivery shows its cost struck through and «Gratis»; one paid at destination never does", () => {
+    const covered = { ...replace, deliveryCharge: { amount: 0, currency: "PEN" } } as CheckoutDeliveryDraft;
+    const free = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={covered} />);
+    const value = free.container.querySelector("[data-store-part=free]")!;
+    expect(value.querySelector("s")?.textContent?.replaceAll("\u00a0", " ")).toBe("S/ 10.00");
+    expect(value.querySelector(".sr-only")?.textContent?.replaceAll("\u00a0", " ")).toBe("Antes S/ 10.00, ahora Gratis");
+    free.unmount();
+    const atDestination = render(<CheckoutOrderSummary checkout={withPhotos} deliveryDraft={{ ...covered, deliveryPayment: "at_destination" }} />);
+    expect(atDestination.container.textContent).not.toContain("Gratis");
+    atDestination.unmount();
+  });
+
+  test("a confirmed order with free delivery shows its cost struck through", () => {
+    const { container, unmount } = render(<CheckoutOrderSummary deliveryDraft={null} checkout={{ ...withPhotos, state: { kind: "confirmed", confirmedAt: "2026-10-30T12:00:00.000Z" },
+      deliveryCost: { amount: 12, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" } }} />);
+    expect(container.querySelector("[data-store-part=free] s")?.textContent?.replaceAll("\u00a0", " ")).toBe("S/ 12.00");
+    unmount();
   });
 
   test("marks the totals with their theme hooks", () => {
@@ -184,7 +203,7 @@ describe("CheckoutOrderSummary", () => {
   const sameText = [
       "Lima Studio", "Pedido #1001", "Revisa los productos y el total de tu pedido.", "Tus datos", "Nombre", "Celular",
       "Datos del comprador", "Nombre", "Ana Pérez", "Celular", "+51987654321", "Productos",
-      "Polo básico", "M", "2 × S/ 49.00", "S/ 98.00", "Taza blanca", "1 × S/ 20.00", "S/ 20.00", "Subtotal de productos", "S/ 118.00",
+      "Polo básico", "M", "2 × S/ 49.00", "S/ 98.00", "Taza blanca", "1 × Antes S/ 25.00, ahora S/ 20.00", "S/ 25.00", "S/ 20.00", "S/ 20.00", "Subtotal de productos", "S/ 118.00", "Descuento", "−S/ 8.00",
       "Entrega", "Selecciona una opción", "Total a pagar", "Selecciona entrega",
     ].join("");
 

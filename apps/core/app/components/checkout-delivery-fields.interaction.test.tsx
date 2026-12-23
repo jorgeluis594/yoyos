@@ -21,8 +21,8 @@ vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const instances = { es: createInstance(), pt: createInstance() };
-await instances.es.use(initReactI18next).init({ lng: "es", resources });
-await instances.pt.use(initReactI18next).init({ lng: "pt", resources });
+await instances.es.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
+await instances.pt.use(initReactI18next).init({ lng: "pt", resources, interpolation: { escapeValue: false } });
 
 const total = { amount: 10, currency: "PEN" as const };
 const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, buyer: null, delivery: null,
@@ -501,4 +501,26 @@ test("the preselection-only message has the same look as the group hint and the 
   expect(empty.textContent).toBe("");
   // The empty region pulls up by the fieldset gap it would otherwise add, so no blank row separates methods and fields.
   expect(empty.className).toContain("-mb-4");
+});
+
+test("a rate covered by free delivery reads «Gratis», shows its cost struck through once chosen and reports no charge", async () => {
+  requests.mockResolvedValue(ok({ rates: [{ ...motorizado, orderTotal: { amount: 100, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] } as never));
+  await mount(optionsOf(lima, null), { ...checkout, lastDelivery: { method: "home", districtCode: "150122", address: "Av. Larco 123", recipientDocument: null } });
+  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
+  expect(rates.textContent).toContain("Motorizado · Gratis");
+  await act(async () => { rates.value = motorizado.id; rates.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(document.querySelector("[data-slot=reduced-price] s")?.textContent?.replaceAll("\u00a0", " ")).toBe("S/ 10.00");
+});
+
+test("store pickup on an order with an order discount totals the products after it", async () => {
+  const onChange = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push(() => root.unmount());
+  await act(async () => root.render(<I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001"
+    checkout={{ ...checkout, itemsTotal: { amount: 50, currency: "PEN" }, discountAmount: { amount: 49, currency: "PEN" }, total: { amount: 11, currency: "PEN" } }}
+    options={{ home: { offered: false }, agency: { offered: false }, store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } } }}
+    recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} /></I18nextProvider>));
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ orderTotal: { amount: 1, currency: "PEN" } }));
 });
