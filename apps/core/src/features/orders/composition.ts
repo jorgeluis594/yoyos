@@ -14,6 +14,7 @@ import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/
 import { createInTransactionPublisher, type InTransactionRegistry } from "@core/src/shared/events/application/in-transaction-events";
 import { recoverDueStockDeductions, STOCK_DEDUCTION_FAILURE_QUARANTINE_MINUTES, STOCK_DEDUCTION_RECOVERY_LAST_PASS_START_MS, STOCK_DEDUCTION_RECOVERY_PASS_BUDGET, STOCK_DEDUCTION_RECOVERY_PASS_OFFSETS_MS, type RecoverDueStockDeductionsDependencies } from "@core/src/features/orders/application/recover-due-stock-deductions";
 import { containedDeductionOutcome, containedServeOutcome, deductDueOrderStock, serveWaitingOrders, type DeductDueStockDependencies, type DeductionOutcome, type ServeOutcome, type StockEvent } from "@core/src/features/orders/application/deduct-due-stock";
+import type { RegisterShiftId } from "@core/src/features/orders/domain/order";
 import { getOrderAggregateByNumber } from "@core/src/features/orders/application/get-order-by-number";
 import { salesSnapshot, type SalesReadError } from "@core/src/features/orders/infrastructure/sales-read";
 import { countSalesPerBucket } from "@core/src/features/orders/infrastructure/sales-per-bucket-read";
@@ -31,7 +32,7 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import { describeDispatchReadiness, toReadinessSubject, type DispatchStock } from "@core/src/features/orders/domain/dispatch-readiness";
 import { describeOrderStockDue } from "@core/src/features/orders/application/describe-order-stock-due";
 import { parseStockQuantity, type NonNegativeInteger, type StockDue, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
-import { existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
+import { existsOrder, findCheckoutPaymentChoice, findOrderCustomer, findPaymentMethodNames, findDispatchCandidates, findOrderAggregateByNumber as findAnyOrderAggregateByNumber, summarizeUnpaidOrders as summarizeUnpaidInDatabase, listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveLineDeductions, saveStockDeductions, readShiftSales } from "@core/src/features/orders/infrastructure/order-repository";
 import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
@@ -967,6 +968,8 @@ async function lineCatalog(order: Pick<OrderAggregate, "id" | "items" | "cancell
 }
 
 export const orders = {
+  /** Read-only: what the confirmed payments of a register shift's orders add up to, per order, method and seller. Runs inside the company's tenant context. */
+  readShiftSales: (shiftId: RegisterShiftId) => readShiftSales(shiftId, getCompanyId() as CompanyId),
   // Capabilities of invoicing (section 5.9): they run inside the company's tenant context and use its active transaction when there is one.
   findOrderForSaleDocument: (orderId: OrderId) => findSaleDocumentOrder(orderId, getCompanyId() as CompanyId),
   lockOrderTaxSubmissionLock: (orderId: OrderId, options: Readonly<{ skipLocked: boolean }>) => lockTaxSubmissionLock(orderId, getCompanyId() as CompanyId, options),

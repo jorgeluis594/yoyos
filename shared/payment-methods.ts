@@ -11,9 +11,16 @@ export function paymentMethodNameKey(name: string): string {
   return comparableText(name);
 }
 
+export type PaymentMethodKind = "digital_wallet" | "bank_transfer" | "cash" | "card";
+
+/** Wallets and transfers can be shown to buyers; cash and card only record a payment. */
+export function isBuyerFacingKind(kind: PaymentMethodKind): kind is "digital_wallet" | "bank_transfer" {
+  return kind === "digital_wallet" || kind === "bank_transfer";
+}
+
 export type PresettablePaymentMethod = Readonly<{
   id: string;
-  kind: "digital_wallet" | "bank_transfer" | "cash";
+  kind: PaymentMethodKind;
   visibleToBuyers?: boolean;
   walletProvider?: WalletProvider | null;
 }>;
@@ -24,7 +31,7 @@ export type PresetContext =
 
 /**
  * The method a payment form starts with. Record: the first one. Approve: the single wallet of the notice's provider
- * (hidden ones count), else the first visible wallet or transfer, else none; cash never comes out of an approval.
+ * (hidden ones count), else the first visible wallet or transfer, else none; cash and card never come out of an approval.
  */
 export function presetPaymentMethod(methods: readonly PresettablePaymentMethod[], context: PresetContext): string | null {
   if (context.kind === "record") return methods[0]?.id ?? null;
@@ -34,5 +41,5 @@ export function presetPaymentMethod(methods: readonly PresettablePaymentMethod[]
     const [only, ...others] = ofProvider;
     if (only && others.length === 0) return only.id;
   }
-  return methods.find((method) => method.kind !== "cash" && method.visibleToBuyers === true)?.id ?? null;
+  return methods.find((method) => isBuyerFacingKind(method.kind) && method.visibleToBuyers === true)?.id ?? null;
 }

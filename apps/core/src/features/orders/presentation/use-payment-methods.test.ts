@@ -8,7 +8,7 @@ const answer = (body: unknown, status = 200) => vi.fn(async () => new Response(J
 test("reads the company's methods from the management endpoint", async () => {
   const fetcher = answer({ methods: [wallet], limit: 20 });
   expect(await readPaymentMethods(fetcher)).toEqual({ kind: "ready", methods: [wallet] });
-  expect(fetcher).toHaveBeenCalledWith("/api/company/payment-methods", expect.objectContaining({ credentials: "same-origin", cache: "no-store" }));
+  expect(fetcher).toHaveBeenCalledWith("/api/company/payment-methods?include=card", expect.objectContaining({ credentials: "same-origin", cache: "no-store" }));
 });
 
 test("a list that is empty is ready, never unavailable", async () => {

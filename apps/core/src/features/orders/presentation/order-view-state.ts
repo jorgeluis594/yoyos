@@ -565,7 +565,7 @@ const customerValueOf = (customer: CustomerDraft) => {
 };
 
 /** The customer of a new sale in the shape of `orderCustomerInputSchema`: picked by id, or typed with its optional document. */
-function createCustomerOf(customer: CustomerDraft) {
+export function createCustomerOf(customer: CustomerDraft) {
   const value = customerValueOf(customer);
   if (value === null) return null;
   if (customer.kind === "picked") return { customerId: customer.customerId, ...value };

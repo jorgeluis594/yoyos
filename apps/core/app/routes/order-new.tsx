@@ -73,7 +73,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     deliverImmediately: parsed.data.deliverImmediately },
   { companyId: access.company.id, userId: access.user.id });
   if (!result.success) return orderActionErrorSchema.parse({ code: result.error.code,
-    ...(result.error.code === "TOTAL_CHANGED" ? { currentPrice: result.error.currentPrice } : {}),
+    ...(result.error.code === "TOTAL_CHANGED" && "currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}),
     ...(result.error.code === "VARIANT_NOT_FOUND" && "variantId" in result.error ? { variantId: result.error.variantId } : {}),
     ...(result.error.code === "SELLER_DISCOUNT_LIMIT" ? { cause: result.error.cause, maximum: result.error.maximum, discounts: result.error.discounts } : {}), error: result.error.code === "INSUFFICIENT_STOCK" ? "No hay stock suficiente para uno de los productos." :
     result.error.code === "ORDER_ALREADY_EXISTS" ? "Esta venta ya se registró. Revisa el historial antes de intentar otra." :

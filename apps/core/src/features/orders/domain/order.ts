@@ -9,6 +9,8 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 
 export type OrderId = string & { readonly __brand: "OrderId" };
+/** A shift of the register (the `cash-register` feature, which parses it); an order id must not pass for one. */
+export type RegisterShiftId = string & { readonly __brand: "RegisterShiftId" };
 export type OrderItemId = string & { readonly __brand: "OrderItemId" };
 export type PaymentId = string & { readonly __brand: "PaymentId" };
 export type ContactId = string & { readonly __brand: "ContactId" };

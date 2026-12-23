@@ -102,6 +102,9 @@ export type HeaderSaleDocument = Readonly<{
   overlays: ReactNode;
 }>;
 
+/** What only an order sold at the counter has: who sold and who charged (`null` when the name could not be read) and its ticket. */
+export type InStoreOrder = Readonly<{ sellerName: string | null; cashierName: string | null; onPrintTicket: () => void }>;
+
 export type SavedHeaderProps = Readonly<{
   order: Order; format: PaymentFormat; headerRef: RefObject<HTMLDivElement | null>;
   /** Unsaved edits of products or delivery: the save buttons replace the label and sale document buttons. */
@@ -112,14 +115,19 @@ export type SavedHeaderProps = Readonly<{
   /** The sale document's button, items and number; `null` before it is known. */
   saleDocument: HeaderSaleDocument | null;
   onPrint: () => void; onDiscard: () => void; onSave: () => void; onCancel?: () => void;
+  /** `null` or absent for an order of any other origin. */
+  inStore?: InStoreOrder | null;
 }>;
 
 /** «Pedido #N»: its labels, one line with the customer, date, origin, sale document and **Copiar enlace**, and the actions. */
-export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, showSave = true, link, linkReview, saleDocument, onPrint, onDiscard, onSave, onCancel }: SavedHeaderProps) {
+export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, showSave = true, link, linkReview, saleDocument, onPrint, onDiscard, onSave, onCancel, inStore }: SavedHeaderProps) {
   const { t, i18n } = useTranslation();
   const labels = savedOrderLabels(order, t, i18n.language);
   const customer = savedCustomerName(order, t);
-  const facts = [customer, format.date(order.createdAt), t(`orderSaved.header.from.${order.source}`)];
+  // Core sends an in-store sale as a manual one, for installed apps: the web knows it from its own loader.
+  const facts = [customer, format.date(order.createdAt), t(`orderSaved.header.from.${inStore ? "in_store" : order.source}`),
+    ...(inStore?.sellerName ? [t("orderSaved.header.soldBy", { name: inStore.sellerName })] : []),
+    ...(inStore?.cashierName ? [t("orderSaved.header.chargedBy", { name: inStore.cashierName })] : [])];
   const parts: ReactNode[] = [...facts,
     ...(saleDocument?.number ? [<span key="sale-document" className="text-foreground" data-testid="header-sale-document-number">{saleDocument.number}</span>] : []),
     ...(!order.cancelled && (link.kind === "ready" || link.kind === "subdomain_required") ? [<CopyLink key="link" link={link} review={linkReview} />,
@@ -130,6 +138,7 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
     ...(canCancel ? [<DropdownMenuItem key="cancel" variant="destructive" aria-disabled={pending || busy || undefined} aria-describedby={pending ? "order-cancel-blocked" : undefined}
       className="aria-disabled:opacity-50" onSelect={(event) => { if (pending || busy) event.preventDefault(); else onCancel?.(); }}>{t("orderCancellation.cancel")}</DropdownMenuItem>] : []),
     ...(saleDocument?.menuItems ?? []),
+    ...(inStore ? [<DropdownMenuItem key="print-ticket" onSelect={inStore.onPrintTicket}>{t("orderSaved.header.printTicket")}</DropdownMenuItem>] : []),
   ];
   return <div ref={headerRef} className="flex flex-col gap-3">
     <PageHeader>

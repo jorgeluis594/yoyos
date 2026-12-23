@@ -12,7 +12,7 @@ export type StoredMovementRow = Readonly<{
   orderId: OrderId | null; userId: UserId | null; note: string | null;
 }>;
 export type MovementCriteria = Readonly<{ variantId: VariantId | null; kind: StockMovementKind | null; page: number; pageSize: number }>;
-export type OrderSource = "catalog" | "whatsapp" | "manual";
+export type OrderSource = "catalog" | "whatsapp" | "manual" | "in_store";
 export type OrderReference = Readonly<{ number: number; source: OrderSource; sellerId: UserId | null }>;
 
 export type ListStockMovementsInput = Readonly<{ variantId: VariantId | null; kind: StockMovementKind | null; page: number }>;
@@ -34,6 +34,9 @@ export type ListStockMovementsDependencies = Readonly<{
   findUserNames: (userIds: readonly UserId[]) => Promise<Result<ReadonlyMap<UserId, string>, ListStockMovementsError>>;
 }>;
 
+/** A manual or in-store sale was typed by the business; a catalog or WhatsApp one by its buyer. */
+const typedBySeller = (order: OrderReference) => order.source === "manual" || order.source === "in_store";
+
 /** Who is shown for a movement: a sale shows the order's seller when the seller typed it and «Cliente» when the buyer did; other kinds show the user who acted. */
 export function describeMovementActor(row: Pick<StoredMovementRow, "kind" | "userId">, order: OrderReference | undefined, names: ReadonlyMap<UserId, string>): MovementActor {
   const user = (userId: UserId | null): MovementActor => {
@@ -42,7 +45,7 @@ export function describeMovementActor(row: Pick<StoredMovementRow, "kind" | "use
   };
   if (row.kind !== "sale") return user(row.userId);
   if (!order) return { kind: "none" };
-  return order.source === "manual" ? user(order.sellerId) : { kind: "customer" };
+  return typedBySeller(order) ? user(order.sellerId) : { kind: "customer" };
 }
 
 export async function listStockMovements(input: ListStockMovementsInput, access: ProductAccess, deps: ListStockMovementsDependencies): Promise<Result<StockMovementPage, ListStockMovementsError>> {
@@ -55,7 +58,7 @@ export async function listStockMovements(input: ListStockMovementsInput, access:
   for (const row of read.data.rows) {
     if (row.kind !== "sale" && row.userId) userIds.add(row.userId);
     const order = row.orderId ? orders.data.get(row.orderId) : undefined;
-    if (row.kind === "sale" && order?.source === "manual" && order.sellerId) userIds.add(order.sellerId);
+    if (row.kind === "sale" && order && typedBySeller(order) && order.sellerId) userIds.add(order.sellerId);
   }
   const names = userIds.size > 0 ? await deps.findUserNames([...userIds]) : ok<ReadonlyMap<UserId, string>>(new Map());
   if (!names.success) return names;

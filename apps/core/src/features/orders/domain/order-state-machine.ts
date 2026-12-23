@@ -6,7 +6,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { type DispatchDate } from "@shared/dispatch-date";
 import { z } from "zod";
-import { buildOrder, orderShareOf, regularUnitPriceOf, type LineDiscounts, type ManualDiscount, type OrderDiscounts, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
+import { buildOrder, type RegisterShiftId, orderShareOf, regularUnitPriceOf, type LineDiscounts, type ManualDiscount, type OrderDiscounts, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
 import { parsePayment, rejectPayment, voidPayment, type ConfirmedPayment, type Payment, type Rejection, type RejectedPayment, type ReportedPayment } from "@core/src/features/orders/domain/payment";
 import { parsePeruDistrictCode, peruDeliveryDistrict, type PeruDistrictCode, type PeruDistrictError } from "@shared/peru-geography";
 import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, DeliveryExtraFee, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
@@ -50,6 +50,8 @@ export function parseTaxSubmissionLock(value: unknown): Result<TaxSubmissionLock
   const parsed = taxSubmissionLockSchema.safeParse(value);
   return parsed.success ? ok(parsed.data) : err({ code: "INVALID_ORDER", message: "Invalid stored tax submission lock" });
 }
+/** Both exist or neither does: only an in-store sale has them. */
+export type InStoreOrigin = Readonly<{ shiftId: RegisterShiftId; cashierId: UserId }>;
 export type OrderAggregate = Readonly<{
   number: OrderNumber;
   id: OrderId;
@@ -64,6 +66,8 @@ export type OrderAggregate = Readonly<{
   chatId?: ChatId | null;
   /** The customer of the order's buyer, read from `Order.customerId`. Internal: the order JSON never exposes it. Absent or null while the order has none. */
   customerId?: CustomerId | null;
+  /** The register shift an in-store sale was charged in and who charged it; absent or null for every other order. Internal: the order JSON never exposes it. */
+  inStore?: InStoreOrigin | null;
   checkoutEnabledAt: Date | null;
   checkoutConfirmedAt: Date | null;
   createdAt: Date;
@@ -123,7 +127,9 @@ export type BuildPendingCatalogOrderInput = Omit<BuildPendingOrderInput, "seller
 export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate">;
 export type FulfillmentChange = Pick<OrderAggregate, "deliveryStatus" | "shippedAt" | "deliveredAt" | "completedAt">;
 
-export function orderSource(order: Readonly<{ fromCatalog: boolean; chatId?: string | null }>) {
+/** Derived, never stored: an order with a register shift comes from the store. A stored row says it with `registerShiftId`. */
+export function orderSource(order: Readonly<{ fromCatalog: boolean; chatId?: string | null; inStore?: InStoreOrigin | null; registerShiftId?: string | null }>) {
+  if (order.inStore || order.registerShiftId) return "in_store" as const;
   return order.fromCatalog ? "catalog" as const : order.chatId ? "whatsapp" as const : "manual" as const;
 }
 

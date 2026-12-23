@@ -5,7 +5,8 @@ import type { PaymentKind, PaymentMethodId, PaymentMethodSnapshot } from "@core/
 export type PaymentMethodSnapshotSource = Readonly<{ id: PaymentMethodId; name: string }> & (
   | Readonly<{ kind: "digital_wallet"; provider: string; holder: string; walletProvider: WalletProvider | null }>
   | Readonly<{ kind: "bank_transfer"; bank: string; holder: string; accountNumber: string; cci: string | null }>
-  | Readonly<{ kind: "cash" }>);
+  | Readonly<{ kind: "cash" }>
+  | Readonly<{ kind: "card" }>);
 
 export type PaymentFromMethod = Readonly<{ method: PaymentKind; walletProvider?: WalletProvider; paymentMethod: PaymentMethodSnapshot }>;
 
@@ -18,6 +19,7 @@ export function paymentMethodSnapshot(source: PaymentMethodSnapshotSource): Paym
     case "bank_transfer":
       return { method: source.kind, paymentMethod: { id: source.id, name: source.name, kind: source.kind, bank: source.bank, holder: source.holder,
         accountNumber: source.accountNumber, cci: source.cci } };
-    case "cash": return { method: source.kind, paymentMethod: { id: source.id, name: source.name, kind: source.kind } };
+    case "cash":
+    case "card": return { method: source.kind, paymentMethod: { id: source.id, name: source.name, kind: source.kind } };
   }
 }

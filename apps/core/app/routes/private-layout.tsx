@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { Check, ChevronRight, House, LogOut, Menu, Moon, Megaphone, ShoppingBag, Sun, Users, ReceiptText, Truck, CreditCard, Palette, Store, Bot, UsersRound, BadgePercent } from "lucide-react";
+import { Check, ChevronRight, House, LogOut, Menu, Moon, Megaphone, ShoppingBag, Sun, Users, ReceiptText, Truck, CreditCard, Palette, Store, Bot, UsersRound, BadgePercent, ScanBarcode, Banknote } from "lucide-react";
 import { Link, Outlet, useLoaderData, useLocation, useMatches, useNavigate, useSearchParams, type LoaderFunctionArgs } from "react-router";
 import { cn } from "@core/app/lib/utils";
 import { BrandLogo } from "@core/app/components/brand-logo";
@@ -17,6 +17,7 @@ import { privateUserContext } from "@core/app/private-user-context";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { companyPath, localizedPath } from "@core/app/locale";
 import { invoicingCountryOf } from "@core/src/features/invoicing/composition";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { LinkQrDialog } from "@core/src/features/whatsapp-link/link-qr-dialog";
 import { PageTitle } from "@core/app/components/page-title";
 import { customerListReturnPath } from "@core/src/features/customers/presentation/customer-breadcrumb";
@@ -24,12 +25,15 @@ import { customerListReturnPath } from "@core/src/features/customers/presentatio
 export { middleware } from "@core/app/private-access";
 
 export function loader({ context, request }: LoaderFunctionArgs) {
-  const { company, user, permissions } = context.get(privateUserContext);
-  return { permissions, company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
+  const { company, user, permissions, features } = context.get(privateUserContext);
+  return { permissions, sellsInStore: features.includes(inStoreSalesFeature) && permissions.includes("orders.sell"), company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
 }
 
-function Navigation({ permissions, name, home, productPath, orderPath, discountsPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, appearancePath, catalogPath, teamPath, assistantsPath, invoicing, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
+function Navigation({ permissions, sellsInStore, inStorePath, registerPath, name, home, productPath, orderPath, discountsPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, appearancePath, catalogPath, teamPath, assistantsPath, invoicing, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
   permissions: readonly Permission[];
+  sellsInStore: boolean;
+  inStorePath: string;
+  registerPath: string;
   name: string;
   home: string;
   productPath: string;
@@ -45,7 +49,7 @@ function Navigation({ permissions, name, home, productPath, orderPath, discounts
   catalogPath: string;
   teamPath: string;
   assistantsPath: string;
-  active: "team" | "home" | "products" | "new" | "detail" | "orders" | "discounts" | "customers" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants";
+  active: "sale" | "register" | "team" | "home" | "products" | "new" | "detail" | "orders" | "discounts" | "customers" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants";
   dark: boolean;
   pending: boolean;
   error: string;
@@ -71,6 +75,8 @@ function Navigation({ permissions, name, home, productPath, orderPath, discounts
           {["products", "new", "detail"].includes(active) && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}
         </Link>
         <Link to={orderPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "orders" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background max-md:min-h-touch ${active === "orders" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><ReceiptText className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.orders")}{active === "orders" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        {sellsInStore && <Link to={inStorePath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "sale" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "sale" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><ScanBarcode className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.inStoreSale")}{active === "sale" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        {sellsInStore && <Link to={registerPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "register" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "register" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Banknote className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.cashRegister")}{active === "register" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
         {permissions.includes("discounts.manage") && <Link to={discountsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "discounts" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "discounts" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><BadgePercent className="size-icon-navigation shrink-0" aria-hidden="true" />{t("discounts.nav")}{active === "discounts" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
         <Link to={customersPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "customers" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background max-md:min-h-touch ${active === "customers" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><Users className="size-icon-navigation shrink-0" aria-hidden="true" />{t("customersSection.list.title")}{active === "customers" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
         {permissions.includes("publications.manage") && <Link to={publicationsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "publications" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "publications" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Megaphone className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.socialPublications")}{active === "publications" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
@@ -102,7 +108,7 @@ function Navigation({ permissions, name, home, productPath, orderPath, discounts
 
 export default function PrivateLayout() {
   const { t } = useTranslation();
-  const { company, home, name, invoicing, permissions } = useLoaderData<typeof loader>();
+  const { company, home, name, invoicing, permissions, sellsInStore } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -159,6 +165,8 @@ export default function PrivateLayout() {
   const productPath = home.replace(/\/dashboard$/, "/products");
   const orderPath = home.replace(/\/dashboard$/, "/orders");
   const discountsPath = home.replace(/\/dashboard$/, "/discounts");
+  const inStorePath = home.replace(/\/dashboard$/, "/in-store-sale");
+  const registerPath = home.replace(/\/dashboard$/, "/cash-register");
   const customersPath = home.replace(/\/dashboard$/, "/customers");
   const publicationsPath = home.replace(/\/dashboard$/, "/social-publications");
   const paymentPath = home.replace(/\/dashboard$/, "/settings/payments");
@@ -168,11 +176,11 @@ export default function PrivateLayout() {
   const catalogPath = home.replace(/\/dashboard$/, "/settings/catalog");
   const teamPath = home.replace(/\/dashboard$/, "/team");
   const assistantsPath = home.replace(/\/dashboard$/, "/settings/assistants");
-  const active: "team" | "home" | "products" | "new" | "detail" | "orders" | "discounts" | "customers" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants" = location.pathname.endsWith("/team") ? "team" : location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/discounts") ? "discounts" : location.pathname.includes("/orders") ? "orders" : location.pathname.includes("/customers") ? "customers" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
+  const active: "sale" | "register" | "team" | "home" | "products" | "new" | "detail" | "orders" | "discounts" | "customers" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants" = location.pathname.includes("/in-store-sale") ? "sale" : location.pathname.includes("/cash-register") ? "register" : location.pathname.endsWith("/team") ? "team" : location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/discounts") ? "discounts" : location.pathname.includes("/orders") ? "orders" : location.pathname.includes("/customers") ? "customers" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
   const customerPage = /\/customers\/[^/]+$/.test(location.pathname);
   const crumb = pageCrumb(useMatches(), t);
-  const section = active === "team" ? t("nav.team") : active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "discounts" ? t("discounts.nav") : active === "customers" ? t("customersSection.list.title") : active === "publications" ? t("nav.socialPublications") : t("nav.product");
-  const navigation = { permissions, name, home, productPath, orderPath, discountsPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, teamPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
+  const section = active === "sale" ? t("nav.inStoreSale") : active === "register" ? t("nav.cashRegister") : active === "team" ? t("nav.team") : active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "discounts" ? t("discounts.nav") : active === "customers" ? t("customersSection.list.title") : active === "publications" ? t("nav.socialPublications") : t("nav.product");
+  const navigation = { permissions, sellsInStore, inStorePath, registerPath, name, home, productPath, orderPath, discountsPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, teamPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">

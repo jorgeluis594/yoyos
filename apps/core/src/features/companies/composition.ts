@@ -145,7 +145,7 @@ export const companyPaymentMethods = {
       return stored.success ? err({ ...created.error, method: stored.data }) : stored;
     }
     const { method, methodsCount } = created.data;
-    log.info({ event: "payment_method_created", companyId, userId, paymentMethodId: method.id, kind: method.kind, visibleToBuyers: method.kind !== "cash" && method.visibleToBuyers,
+    log.info({ event: "payment_method_created", companyId, userId, paymentMethodId: method.id, kind: method.kind, visibleToBuyers: method.kind !== "cash" && method.kind !== "card" && method.visibleToBuyers,
       methodsCount, qr: check.reads.length > 0 ? "read" : "none", qrDurationMs: check.reads[0] ?? null }, "payment_method_created");
     const shown = await withImages(companyId, method);
     return shown.success ? ok({ ...shown.data, methodsCount }) : shown;

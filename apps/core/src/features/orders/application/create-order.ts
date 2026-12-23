@@ -1,15 +1,15 @@
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { z } from "zod";
+import { currencies, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
-import type { CompanyId, DiscountAuthority, DiscountRequest, OrderDiscountError, OrderItem, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, DiscountAuthority, DiscountRequest, OrderDiscountError, OrderItem, OrderId, OrderItemId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import { checkDiscountCap, checkProductsCharged, discountLine, hasManualDiscounts, withRequestedOrderDiscount, type DiscountAuthor } from "@core/src/features/orders/domain/order-discounts";
 import { internationalPhonePattern } from "@shared/phone";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { Promotion } from "@shared/discounts";
-import { currencies } from "@shared/money";
 import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import { resolveLineUnitPrice } from "@shared/volume-prices";
 import type { SaleItem } from "@core/src/features/orders/application/order-snapshots";
@@ -29,7 +29,10 @@ export type CreateOrderDiscounts = Readonly<{ lines: readonly Readonly<{ variant
 export type CreateOrderInput = Readonly<{ id: OrderId; pricing: OrderPricing; discounts?: CreateOrderDiscounts; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
   /** The home delivery the sale is created with, recorded as its customer's last delivery. The delivery itself is saved by the next step. */
   homeDelivery?: CustomerDelivery;
+  /** Set only by the in-store sale: the order joins the shift, `sellerId` sold it and whoever creates it charged it. */
+  inStore?: InStoreSaleInput;
   items: readonly [Readonly<{ variantId: VariantId; quantity: PositiveInteger }>, ...Readonly<{ variantId: VariantId; quantity: PositiveInteger }> []] }>;
+export type InStoreSaleInput = Readonly<{ shiftId: RegisterShiftId; sellerId: UserId; expectedTotal: Money }>;
 export type OrderAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 /** An access that changes a saved order: who a discount is from and whether the sellers' cap bounds it. */
 export type SellingAccess = OrderAccess & Readonly<{ userName: string; discountAuthority: DiscountAuthority }>;
@@ -71,7 +74,8 @@ const discount = z.strictObject({ value: z.union([z.strictObject({ kind: z.liter
 const discountsInput = z.strictObject({ lines: z.array(z.strictObject({ variantId: z.uuid(), discount })), order: discount,
   authorName: z.string(), authority: z.enum(["unlimited", "capped"]) });
 const selection = z.strictObject({ id: z.uuid(), pricing: z.enum(["automatic_discounts", "regular"]), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
-  homeDelivery: z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) }).optional(), discounts: discountsInput.optional(), scheduledDispatchDate: z.string().refine((value) => parseDispatchDate(value).success).optional(), items: z.array(z.strictObject({
+  homeDelivery: z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) }).optional(), discounts: discountsInput.optional(),
+  inStore: z.strictObject({ shiftId: z.uuid(), sellerId: z.string().min(1), expectedTotal: z.strictObject({ amount: z.number().nonnegative(), currency: z.enum(currencies) }) }).optional(), scheduledDispatchDate: z.string().refine((value) => parseDispatchDate(value).success).optional(), items: z.array(z.strictObject({
   variantId: z.uuid(), quantity: z.number().int().positive().safe(),
 })).min(1) });
 /** An entry point may pass an access that also sells (`SellingAccess`). */
@@ -128,7 +132,8 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   const linked = await linkCustomer(input, number.data, deps);
   if (!linked.success) return linked;
   const numbered = { ...discounted.data, number: number.data };
-  const order = linked.data ? { ...numbered, customerId: linked.data.customerId, billing: linked.data.billing } : numbered;
+  const placed = input.inStore ? { ...numbered, inStore: { shiftId: input.inStore.shiftId, cashierId: context.userId } } : numbered;
+  const order = linked.data ? { ...placed, customerId: linked.data.customerId, billing: linked.data.billing } : placed;
   const saved = await deps.saveOrder(order);
   if (!saved.success) return saved;
   const remembered = await rememberDetails(order, input.homeDelivery, deps);
@@ -143,7 +148,7 @@ function discountedOrder(input: CreateOrderInput, context: OrderAccess, items: r
   deps: Pick<CreateOrderDependencies, "newItemId" | "clock">): Result<OrderAggregate, CreateOrderError> {
   if (items.every((item) => item.unitPrice.amount === 0))
     return err({ code: "DISCOUNTS_COVER_PRODUCTS", message: "The discounts cover all the products" });
-  const built = buildPendingOrder({ number: unnumbered, id: input.id, companyId: context.companyId, sellerId: context.userId,
+  const built = buildPendingOrder({ number: unnumbered, id: input.id, companyId: context.companyId, sellerId: input.inStore?.sellerId ?? context.userId,
     customer: input.customer ? { kind: "buyer", name: input.customer.name.trim(), phone: input.customer.phone } : { kind: "general_public" },
     createdAt: deps.clock(), items, scheduledDispatchDate: input.scheduledDispatchDate });
   if (!built.success) return built;

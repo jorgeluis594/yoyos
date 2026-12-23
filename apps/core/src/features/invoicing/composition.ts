@@ -16,6 +16,8 @@ import type { InvoicingCountryRules } from "@core/src/features/invoicing/domain/
 import type { DrawSaleDocumentPdf, DrawSalesNotePdf } from "@core/src/features/invoicing/application/download-sale-document-file";
 import { drawSaleDocumentPdf as drawPeruSaleDocumentPdf } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/draw-sale-document-pdf";
 import { drawSalesNotePdf as drawPeruSalesNotePdf } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/draw-sales-note-pdf";
+import { salesNotePdfContent, saleDocumentPdfContent } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-content";
+import type { PrintableContent } from "@core/src/features/invoicing/application/read-printable-document";
 import { peruRules } from "@core/src/features/invoicing/infrastructure/countries/peru/peru-rules";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
 import { openToken, sealToken, type PlainToken } from "@core/src/shared/infrastructure/token-seal";
@@ -31,6 +33,10 @@ export const saleDocumentPdfDrawerOf = (country: string, enabled: boolean = invo
 
 /** The printed nota de venta of the company's country, selected by the same switch. */
 export const salesNotePdfDrawerOf = (country: string, enabled: boolean = invoicingEnabled): DrawSalesNotePdf | null => enabled && country === "PE" ? drawPeruSalesNotePdf : null;
+
+/** What the printed documents of the company's country say, for a drawing other than the A4; selected by the same switch. */
+export const printableContentOf = (country: string, enabled: boolean = invoicingEnabled): PrintableContent | null =>
+  enabled && country === "PE" ? { taxDocument: saleDocumentPdfContent, salesNote: salesNotePdfContent } : null;
 
 /** The company's profile, validated with the rules of the company's country (the use cases pass the ones `invoicingCountryOf` selected). */
 export const findCompanyFiscalProfile = (companyId: string, rules: InvoicingCountryRules) => findFiscalProfile(companyId, rules.parseFiscalProfile);

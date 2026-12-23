@@ -13,11 +13,13 @@ const wallet = { kind: z.literal("digital_wallet"), name, visibleToBuyers: z.boo
 const transfer = { kind: z.literal("bank_transfer"), name, visibleToBuyers: z.boolean(), bank: text, holder: text,
   accountNumber: shortText, cci: shortText.nullable(), imageId: id.nullable() };
 const cash = { kind: z.literal("cash"), name };
+/** Only the web writes methods: installed apps read the list, which keeps no card. */
+const card = { kind: z.literal("card"), name };
 
 export const createPaymentMethodSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ id, ...wallet }), z.strictObject({ id, ...transfer }), z.strictObject({ id, ...cash })]);
+  z.strictObject({ id, ...wallet }), z.strictObject({ id, ...transfer }), z.strictObject({ id, ...cash }), z.strictObject({ id, ...card })]);
 export const updatePaymentMethodSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ version, ...wallet }), z.strictObject({ version, ...transfer }), z.strictObject({ version, ...cash })]);
+  z.strictObject({ version, ...wallet }), z.strictObject({ version, ...transfer }), z.strictObject({ version, ...cash }), z.strictObject({ version, ...card })]);
 export const setPaymentMethodVisibilitySchema = z.strictObject({ visibleToBuyers: z.boolean() });
 export const reorderPaymentMethodsSchema = z.strictObject({
   ids: z.array(id).min(1).max(100).refine((ids) => new Set(ids).size === ids.length) });
@@ -43,6 +45,12 @@ export const paymentMethodApiErrorSchema = z.strictObject({
   method: paymentMethodSchema.optional(),
 });
 
+/** What the web reads: the schemas above plus cards, which installed apps would not parse. */
+export const webPaymentMethodSchema = z.discriminatedUnion("kind", [...paymentMethodSchema.options, z.strictObject({ ...common, kind: z.literal("card") })]);
+export const webPaymentMethodsResponseSchema = paymentMethodsResponseSchema.extend({ methods: z.array(webPaymentMethodSchema).max(100) });
+export const webPaymentMethodResponseSchema = z.strictObject({ method: webPaymentMethodSchema });
+export const webPaymentMethodApiErrorSchema = paymentMethodApiErrorSchema.extend({ method: webPaymentMethodSchema.optional() });
+
 export const paymentQrCheckSchema = z.strictObject({ imageId: z.uuid() });
 export const paymentQrCheckResponseSchema = z.strictObject({ status: z.enum(["verified", "not_a_qr"]) });
 
@@ -50,3 +58,4 @@ export type CreatePaymentMethodRequest = z.infer<typeof createPaymentMethodSchem
 export type UpdatePaymentMethodRequest = z.infer<typeof updatePaymentMethodSchema>;
 export type PaymentMethodResponse = z.infer<typeof paymentMethodSchema>;
 export type PaymentMethodsResponse = z.infer<typeof paymentMethodsResponseSchema>;
+export type WebPaymentMethodResponse = z.infer<typeof webPaymentMethodSchema>;

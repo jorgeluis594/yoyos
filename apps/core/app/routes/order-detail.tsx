@@ -61,6 +61,9 @@ import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/pre
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import type { Permission } from "@core/src/features/users";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { findUserNames } from "@core/src/features/users/composition";
+import { openTicket, printTicket } from "@core/src/features/in-store-sales/presentation/print-ticket";
+import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 import { discountLimitOf } from "@core/app/lib/discount-limit";
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
@@ -120,6 +123,15 @@ async function paymentNamesOf(orderId: OrderId, seller: Parameters<typeof orders
   }
 }
 
+/** Who sold and who charged an order of the counter, `null` for any other. Names that cannot be read leave the order shown without them. */
+async function inStoreOf(order: OrderAggregate) {
+  if (!order.inStore) return null;
+  const names = await findUserNames([...(order.sellerId ? [order.sellerId] : []), order.inStore.cashierId]);
+  if (!names.success) log.warn({ event: "order_in_store_names_unavailable", orderId: order.id, errorCode: names.error.code }, "order_in_store_names_unavailable");
+  const nameOf = (userId: string | null) => names.success && userId ? names.data.get(userId) ?? null : null;
+  return { sellerName: nameOf(order.sellerId), cashierName: nameOf(order.inStore.cashierId) };
+}
+
 export async function loader({ params, context, request }: LoaderFunctionArgs) {
   requirePagePermission(context, "orders.view");
   const access = context.get(privateUserContext);
@@ -135,10 +147,10 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   const appearancePath = appearance === null ? null : `${appearance}#${catalogPublicationAnchor}`;
   // The aggregate comes first: the line catalog needs its variants. The rest reads in parallel.
   const seller = { companyId: access.company.id, userId: access.user.id };
-  const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, saleDocumentCard, currentCustomer] = await Promise.all([
+  const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, saleDocumentCard, currentCustomer, inStore] = await Promise.all([
     orders.describeStockDue([order]), receiptUrlsOf(order), deliverySettings.get({ companyId: access.company.id, userId: access.user.id }),
     orderLink(order, access.company, appearancePath), lineCatalogOf(order, "detail_loader"), orders.loadOrderReview({ orderId: order.id }, seller), paymentNamesOf(order.id, seller),
-    saleDocumentCardOf(order, context), orders.readCustomer(order.id, seller),
+    saleDocumentCardOf(order, context), orders.readCustomer(order.id, seller), inStoreOf(order),
   ]);
   if (!described.success) throw new Response(described.error.message, { status: 503 });
   // The review loads with the detail and fails with it, like the message rows it shows.
@@ -156,7 +168,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     discountLimit: await discountLimitOf(access),
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
-    canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
+    inStore, canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
 }
 
 /** The link is built here from the company's current subdomain, so the page needs no request of its own to show it. A cancelled order has none. */
@@ -440,6 +452,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const [seenAction, setSeenAction] = useState(rawAction);
   const [printOpen, setPrintOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [ticketFailed, setTicketFailed] = useState(false);
   const money = (amount: { amount: number; currency: string }) => formatCurrency(amount.amount, amount.currency, i18n.language);
   const order = state.loaded?.order ?? loaded.order;
   const saveContext = { t, formatMoney: money };
@@ -564,10 +577,11 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const taxSubmissionLock = saveConfirmLabelOf(order.taxSubmissionLock, saleDocumentCard);
   const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, api: saleDocumentApi, salesNoteApi, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
     money: (amount) => formatCurrency(amount, "PEN", i18n.language), onChange: () => void revalidator.revalidate(),
-    payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null, billing: order.billing ?? null });
+    payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null && !loaded.inStore, billing: order.billing ?? null });
 
   const underHeader = <div className="flex flex-col gap-4 empty:hidden">
     {!order.cancelled && <StockDueNotice order={order} />}
+    {ticketFailed && <Alert variant="destructive"><AlertDescription>{t("orderSaved.header.ticketFailed")}</AlertDescription></Alert>}
     <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("orderCancellation.confirm")}</DialogTitle><DialogDescription>{t(order.stockDeducted ? "orderCancellation.effectsWithStock" : "orderCancellation.effects")}</DialogDescription>
@@ -588,6 +602,13 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     {order.cancelled && <Alert><AlertDescription>{t("orderCancellation.saved")}</AlertDescription></Alert>}
   </div>;
 
+  // Where a hidden frame cannot print, the ticket opens in a tab from this same tap.
+  const printOrderTicket = () => {
+    setTicketFailed(false);
+    if (!canPreviewPdfInline()) { openTicket(order.id); return; }
+    void printTicket(order.id).then((printed) => setTicketFailed(!printed));
+  };
+
   const fulfillmentFeedback = <>
     {fulfillment?.error && <Alert variant="destructive"><AlertDescription>{t(`orderFulfillment.${fulfillment.operation === "ship" && fulfillment.error === "PAYMENT_REQUIRED" ? "SHIP_PAYMENT_REQUIRED" : fulfillment.operation === "deliver" && fulfillment.error === "INSUFFICIENT_STOCK" ? "DELIVER_INSUFFICIENT_STOCK" : fulfillment.error}`, { defaultValue: t("orderFulfillment.saveError") })}</AlertDescription></Alert>}
     {fulfillment?.success && <Alert variant="success"><AlertDescription>{t(`orderFulfillment.${fulfillment.operation}Saved`)}</AlertDescription></Alert>}
@@ -601,6 +622,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, paymentNames, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,
+      inStore: loaded.inStore && { ...loaded.inStore, onPrintTicket: printOrderTicket },
       review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, taxSubmissionLock, saleDocument, onCancel: canCancel ? () => setCancelOpen(true) : undefined, canVoidPayments }} />;
 }
 
