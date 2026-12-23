@@ -133,3 +133,26 @@ test("reviewing a sale that had arrived opens the order and clears the card", as
   expect(await operations.loadPendingOrderReview(companyId, id(3))).toMatchObject({ success: true, data: { kind: "completed", order: { id: id(3) } } });
   expect(await store.list(companyId)).toEqual(ok([]));
 });
+
+/** A phone that cannot store a sale with names. */
+const namelessStorage = () => {
+  const values = new Map<string, string>();
+  return createPendingOrderConfirmationStore({ getItemAsync: async key => values.get(key) ?? null,
+    setItemAsync: async (key, value) => {
+      if (value.includes("productNames") || value.includes("paymentNames")) throw new Error("Value too large");
+      values.set(key, value);
+    }, deleteItemAsync: async key => { values.delete(key); } });
+};
+
+test("a sale the phone cannot store with names is saved and reviewed without them", async () => {
+  const store = namelessStorage();
+  const operations = createOrderOperations(createOrderApi(async path => path === "/api/orders" ? offline() : absent()), store);
+  for (const save of [operations.completeOrder, (next: OrderDraft, company: string) => operations.reviewPendingOrder(company, next)]) {
+    const outcome = await save(draft(), companyId);
+    expect(outcome).toMatchObject({ success: true, data: { kind: "queued", pending: { itemLabels: { [id(2)]: "M" } } } });
+    const kept = await store.read(companyId, id(3));
+    expect(kept).toEqual(ok(outcome.success && outcome.data.kind === "queued" ? outcome.data.pending : null));
+    expect(kept.success && kept.data).not.toHaveProperty("productNames");
+    expect(kept.success && kept.data).not.toHaveProperty("paymentNames");
+  }
+});

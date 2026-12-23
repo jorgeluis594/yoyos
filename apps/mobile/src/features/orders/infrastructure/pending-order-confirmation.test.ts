@@ -127,3 +127,41 @@ test("a sale queued with a method of the list and one queued before the update w
   expect(await store.save(catalog)).toEqual({ success: true, data: catalog });
   expect(await store.list(id(1))).toEqual({ success: true, data: [withMethod, catalog] });
 });
+
+const named = (orderId = id(2)) => ({ ...simple(10, orderId), itemLabels: { [id(3)]: "M" },
+  productNames: { [id(3)]: "Polo" }, paymentNames: { [id(5)]: "Yape" } });
+const unnamed = (orderId = id(2)) => ({ ...simple(10, orderId), itemLabels: { [id(3)]: "M" } });
+const rejecting = (rejects: (key: string, value: string) => boolean) => {
+  const { values, storage } = memory();
+  return createPendingOrderConfirmationStore({ ...storage, setItemAsync: async (key, value) => {
+    if (rejects(key, value)) throw new Error("Cannot save");
+    values.set(key, value);
+  } });
+};
+
+test("a sale the phone cannot store with its names is stored without them and stays replaceable", async () => {
+  const store = rejecting((_key, value) => value.includes("productNames") || value.includes("paymentNames"));
+  expect(await store.save(named())).toEqual({ success: true, data: unnamed() });
+  expect(await store.read(id(1), id(2))).toEqual({ success: true, data: unnamed() });
+  const rejection = { code: "INSUFFICIENT_STOCK", message: "No stock" };
+  const replaced = await store.replace(unnamed(), { ...named(), rejection });
+  expect(replaced).toEqual({ success: true, data: { ...unnamed(), rejection } });
+  if (!replaced.success) return;
+  expect(await store.replace(replaced.data, named())).toEqual({ success: true, data: unnamed() });
+});
+
+test("a sale that cannot be stored even without names is refused and the original stays", async () => {
+  let broken = true;
+  const store = rejecting(() => broken);
+  expect(await store.save(named())).toMatchObject({ success: false, error: { code: "PENDING_STORAGE_UNAVAILABLE" } });
+  broken = false;
+  await store.save(simple());
+  broken = true;
+  expect(await store.replace(simple(), named())).toMatchObject({ success: false, error: { code: "PENDING_STORAGE_UNAVAILABLE" } });
+  expect(await store.read(id(1), id(2))).toEqual({ success: true, data: simple() });
+});
+
+test("a sale that cannot be indexed is still refused", async () => {
+  const store = rejecting(key => key === `yoyos_pending_orders_${id(1)}`);
+  expect(await store.save(named())).toMatchObject({ success: false, error: { code: "PENDING_STORAGE_UNAVAILABLE" } });
+});

@@ -63,6 +63,16 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
     try { await storage.deleteItemAsync(key); return ok(undefined); }
     catch { return unavailable("Cannot clear pending order"); }
   };
+  /** The names only help to register a sale by hand: one the phone cannot store with them is kept without, not refused. */
+  const setEntry = async (entry: PendingOrderConfirmation): StoreResult<PendingOrderConfirmation> => {
+    const key = entryKey(entry.companyId, entry.id);
+    const stored = await set(key, entry);
+    if (stored.success) return ok(entry);
+    const { productNames, paymentNames, ...unnamed } = entry;
+    if (!productNames && !paymentNames) return stored;
+    const retried = await set(key, unnamed);
+    return retried.success ? ok(unnamed) : retried;
+  };
   const parseEntry = (companyId: string, value: unknown): Result<PendingOrderConfirmation, PendingOrderStoreError> => {
     const parsed = pendingSchema.safeParse(value);
     return parsed.success && parsed.data.companyId === companyId ? ok(parsed.data) : invalid();
@@ -125,10 +135,10 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
         if (!existing.success) return existing;
         if (existing.data) return ok(existing.data);
       }
-      const stored = await set(entryKey(pending.companyId, pending.id), parsed.data);
+      const stored = await setEntry(parsed.data);
       if (!stored.success) return stored;
       const indexed = known.data.includes(pending.id) ? ok(undefined) : await set(indexKey(pending.companyId), [...known.data, pending.id]);
-      return indexed.success ? ok(parsed.data) : indexed;
+      return indexed.success ? stored : indexed;
     }),
     replace: (previous: PendingOrderConfirmation, next: PendingOrderConfirmation) => exclusive(async (): StoreResult<PendingOrderConfirmation> => {
       const parsed = pendingSchema.safeParse(next);
@@ -137,8 +147,7 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
       if (!existing.success) return existing;
       if (JSON.stringify(existing.data) !== JSON.stringify(previous))
         return err({ code: "PENDING_CONFIRMATION", message: "Pending attempt changed before review" });
-      const stored = await set(entryKey(previous.companyId, previous.id), parsed.data);
-      return stored.success ? ok(parsed.data) : stored;
+      return setEntry(parsed.data);
     }),
     clear: (companyId: string, id: string) => exclusive(async (): StoreResult<void> => {
       const known = await ids(companyId);
