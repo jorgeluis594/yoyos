@@ -1,6 +1,6 @@
 import { deliverySettingsSchema } from "@shared/contracts/delivery-settings";
 import { mkdir } from "node:fs/promises";
-import { browserExpect, expect, prepareVerifiedCompany, subdomainOf, test } from "@core/tests/e2e/fixtures";
+import { browserExpect, expect, openOptions, prepareVerifiedCompany, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
@@ -240,18 +240,19 @@ test("seller manages overlapping zones with delivery options and preserves an ed
     const buyerPage = await buyer.newPage();
     await buyerPage.goto((await enabled.json()).url);
     await chooseDistrict(buyerPage, "150122");
-    const buyerRates = buyerPage.getByLabel("Tarifa de envío");
-    await browserExpect(buyerRates.locator("option")).toHaveCount(3);
-    await browserExpect(buyerRates).toContainText(/Moto · S\/\s?8[.,]00/);
-    await browserExpect(buyerRates).toContainText(/Camión · S\/\s?12[.,]00/);
+    const buyerRates = await openOptions(buyerPage, "Tarifa de envío");
+    await browserExpect(buyerRates).toHaveCount(2);
+    await browserExpect(buyerRates).toContainText([/Moto · S\/\s?8[.,]00/, /Camión · S\/\s?12[.,]00/]);
+    await buyerPage.keyboard.press("Escape");
     await page.getByRole("button", { name: "Desactivar Cercana", exact: true }).click();
     await browserExpect(page.getByRole("button", { name: "Reactivar Cercana", exact: true })).toBeVisible();
     // Only covered places are offered: move to the other covered district (Arequipa) and back to force a requote of Miraflores.
     await chooseDistrict(buyerPage, "040110");
     await chooseDistrict(buyerPage, "150122");
-    await browserExpect(buyerRates.locator("option")).toHaveCount(2);
-    await browserExpect(buyerRates).toContainText(/Camión/);
-    await browserExpect(buyerRates).not.toContainText(/Moto/);
+    await openOptions(buyerPage, "Tarifa de envío");
+    await browserExpect(buyerRates).toHaveCount(1);
+    await browserExpect(buyerRates).toContainText([/Camión/]);
+    await buyerPage.keyboard.press("Escape");
     const current = await (await page.request.get("/api/delivery-settings")).json();
     const concurrent = await page.request.put("/api/delivery-settings", { data: {
       expectedVersion: current.version, home: current.home, agency: current.agency, store: current.store,
@@ -418,9 +419,9 @@ test("seller creates Zona sur with Arequipa and Cusco complete and a Cayma buyer
     const buyerPage = await buyer.newPage();
     await buyerPage.goto((await link.json()).url);
     await chooseDistrict(buyerPage, "040103");
-    const rates = buyerPage.getByLabel("Tarifa de envío");
-    await browserExpect(rates).toContainText(/Moto sur · S\/\s?15[.,]00/);
-    await browserExpect(rates).toContainText(/Moto · S\/\s?6[.,]00/);
+    const rates = await openOptions(buyerPage, "Tarifa de envío");
+    await browserExpect(rates.filter({ hasText: /Moto sur · S\/\s?15[.,]00/ })).toBeVisible();
+    await browserExpect(rates.filter({ hasText: /Moto · S\/\s?6[.,]00/ })).toBeVisible();
   } finally {
     await buyer.close();
     if (companyId) await withTenantIsolation(companyId, async () => {

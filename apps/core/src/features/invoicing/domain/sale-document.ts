@@ -30,7 +30,19 @@ export type TaxBuyer =
   | Readonly<{ kind: "person"; document: Readonly<{ type: BuyerDocumentType; number: string }>; name: string }>
   | Readonly<{ kind: "business"; taxId: TaxId; legalName: string; address: string | null }>;
 
-export type SaleDocumentLine = Readonly<{ description: string; unit: "product" | "service"; quantity: number; unitPrice: Money; total: Money; base: Money; tax: Money; code: string | null }>;
+/** What discounts took off a whole line, absent when nothing did: `total = unitPrice × quantity − productDiscount − orderDiscountShare`, with `unitPrice` the regular one. */
+export type LineReductions = Readonly<{ productDiscount?: Money; orderDiscountShare?: Money }>;
+/** `total`, `base` and `tax` are what is charged; `unitPrice` is the price before discounts. */
+export type SaleDocumentLine = Readonly<{ description: string; unit: "product" | "service"; quantity: number; unitPrice: Money; total: Money; base: Money; tax: Money; code: string | null }> & LineReductions;
+
+/** The price charged per unit, to the 10 decimals the provider and the tax authority take: times the quantity it gives the line's total to the cent. */
+export const netUnitPriceOf = (line: Pick<SaleDocumentLine, "total" | "quantity">): number => Number((line.total.amount / line.quantity).toFixed(10));
+/** The amount a printed line shows: after the product discount and before the order discount, which has its own row. */
+export const lineAmountOf = (line: Pick<SaleDocumentLine, "total" | "orderDiscountShare">): number =>
+  (Math.round(line.total.amount * 100) + Math.round((line.orderDiscountShare?.amount ?? 0) * 100)) / 100;
+/** The order discount the printed lines carry: their shares added. 0 without one. */
+export const orderDiscountOf = (lines: readonly Pick<SaleDocumentLine, "orderDiscountShare">[]): number =>
+  lines.reduce((sum, line) => sum + Math.round((line.orderDiscountShare?.amount ?? 0) * 100), 0) / 100;
 export type TaxTotals = Readonly<{ taxable: Money; tax: Money; total: Money }>;
 
 /** The frozen snapshot of what is sent. The issuer is what the document was issued with; later profile changes do not alter it. */

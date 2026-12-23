@@ -1699,7 +1699,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     await withTenantIsolation(f.companyId, async () => {
       expect(await confirmCheckoutDelivery({ ...input, expectedTotal: { amount: 0.1, currency: "PEN" } }, failed, new Date(), {
         transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate, ...checkoutCustomerDependencies,
-        saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock, saveBuyer: saveCheckoutBuyer,
+        saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock, saveBuyer: saveCheckoutBuyer, activeFreeDeliveries: async () => ok([]),
         saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Confirmation failed" }),
         getStoreSettings: deliverySettings.getForCompany, resolveSelectedDeliveryRate: deliverySettings.resolveSelectedDeliveryRate,
       })).toMatchObject({ error: { code: "PERSISTENCE_UNAVAILABLE" } });

@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import type { FreeDeliveryTerms } from "@shared/discounts";
 import { err, ok } from "@shared/functional";
 import { buildPendingOrder, parseDeliverySnapshot, parseRatedDeliverySelection, type RatedDeliverySelection, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
@@ -42,7 +43,8 @@ function dependencies(current: OrderAggregate | null, amount = 3) {
   });
   const rememberOrderDetails = vi.fn<SetDeliveryDependencies["rememberOrderDetails"]>(async () => ok(null));
   const deps: SetDeliveryDependencies = { resolveRatedDelivery, transaction: async (_companyId, work) => work(),
-    findOrderForUpdate: async () => ok(current), saveDelivery, publishStockEvent, findVariantStock, rememberOrderDetails };
+    findOrderForUpdate: async () => ok(current), saveDelivery, publishStockEvent, findVariantStock, rememberOrderDetails,
+    activeFreeDeliveries: async () => ok([]), reportFreeDeliveryLossRefused: () => {} };
   return { deps, saveDelivery, publishStockEvent, findVariantStock, resolveRatedDelivery, rememberOrderDetails };
 }
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
@@ -211,4 +213,58 @@ test("a home delivery records the customer's last delivery and agency does not",
   const untied = dependencies(order());
   expect(await setOrderDelivery(input, context, untied.deps)).toMatchObject({ success: true });
   expect(untied.rememberOrderDetails).not.toHaveBeenCalled();
+});
+
+const offer = (minimum: number, zones: FreeDeliveryTerms["zones"] = { kind: "all" }): FreeDeliveryTerms => ({ id: id(20), name: "Free", minimum: money(minimum), zones });
+/** One unit at `price` with an order discount of `off`. */
+function discountedOrder(price: number, off = 0): OrderAggregate {
+  const base = order();
+  const [item] = base.items;
+  return { ...base, itemsTotal: money(price), total: money(price - off),
+    items: [{ ...item, unitPrice: money(price), subtotal: money(price), ...off ? { discounts: { regularUnitPrice: money(price), promotion: null, manual: null, orderShare: money(off) } } : {} }],
+    ...off ? { discounts: { order: { value: { kind: "amount" as const, amount: money(off) }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: money(off) }, freeDelivery: null } } : {} };
+}
+/** An order whose home delivery, of S/ 3.00, was given under `terms`. */
+async function withFreeDelivery(terms: FreeDeliveryTerms): Promise<OrderAggregate> {
+  const given = await setOrderDelivery({ ...input, freeDeliveries: [{ ...terms, minimum: money(1), zones: { kind: "all" } }] }, context, dependencies(order()).deps);
+  if (!given.success) throw new Error("Invalid free delivery fixture");
+  return { ...given.data.order, discounts: { order: null, freeDelivery: terms } };
+}
+
+test("S/ 120.00 with free delivery from S/ 100.00 totals S/ 108.00 with 10 % off and with 20 % off", async () => {
+  const free = await setOrderDelivery({ ...input, expectedPrice: money(12), freeDeliveries: [offer(100)] }, context, dependencies(discountedOrder(120, 12), 12).deps);
+  expect(free).toMatchObject({ success: true, data: { order: { deliveryCost: money(12), deliveryCharge: money(0), total: money(108), discounts: { freeDelivery: offer(100) } } } });
+  const charged = await setOrderDelivery({ ...input, expectedPrice: money(12), freeDeliveries: [offer(100)] }, context, dependencies(discountedOrder(120, 24), 12).deps);
+  expect(charged).toMatchObject({ success: true, data: { order: { deliveryCharge: money(12), total: money(108) } } });
+});
+
+test("the free deliveries are read only when the caller brings none", async () => {
+  const activeFreeDeliveries = vi.fn<SetDeliveryDependencies["activeFreeDeliveries"]>(async () => ok([offer(10)]));
+  expect(await setOrderDelivery({ ...input, freeDeliveries: [] }, context, { ...dependencies(order()).deps, activeFreeDeliveries }))
+    .toMatchObject({ data: { order: { deliveryCharge: money(3), total: money(13) } } });
+  expect(activeFreeDeliveries).not.toHaveBeenCalled();
+  expect(await setOrderDelivery(input, context, { ...dependencies(order()).deps, activeFreeDeliveries }))
+    .toMatchObject({ data: { order: { deliveryCharge: money(0), total: money(10) } } });
+  expect(activeFreeDeliveries).toHaveBeenCalledOnce();
+});
+
+test("an order keeps the free delivery it has once that is no longer offered", async () => {
+  const result = await setOrderDelivery(input, context, dependencies(await withFreeDelivery(offer(10))).deps);
+  expect(result).toMatchObject({ data: { order: { deliveryCharge: money(0), total: money(10), discounts: { freeDelivery: offer(10) } } } });
+});
+
+test("losing the free delivery is refused with its reason and the amounts, or charged", async () => {
+  for (const [terms, reason] of [[offer(100), "minimum"], [offer(10, { kind: "some", zoneIds: [id(30)] }), "option"]] as const) {
+    const kept = await withFreeDelivery(terms);
+    const f = dependencies(kept);
+    const report = vi.fn();
+    expect(await setOrderDelivery({ ...input, freeDeliveryLoss: "refuse" }, context, { ...f.deps, reportFreeDeliveryLossRefused: report }))
+      .toMatchObject({ success: false, error: { code: "FREE_DELIVERY_LOST", reason, minimum: terms.minimum, products: money(10), deliveryCharge: money(3), total: money(13) } });
+    expect(f.saveDelivery).not.toHaveBeenCalled();
+    expect(f.rememberOrderDetails).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledWith({ companyId: context.companyId, orderId: input.orderId, reason });
+    for (const freeDeliveryLoss of ["accept", undefined] as const)
+      expect(await setOrderDelivery({ ...input, freeDeliveryLoss }, context, dependencies(kept).deps))
+        .toMatchObject({ success: true, data: { order: { deliveryCharge: money(3), total: money(13) } } });
+  }
 });

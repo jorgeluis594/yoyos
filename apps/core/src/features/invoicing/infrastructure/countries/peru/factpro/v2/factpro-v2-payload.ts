@@ -1,5 +1,5 @@
 import type { Currency, Money } from "@shared/money";
-import type { TaxBuyer, TaxSnapshot, SaleDocumentLine } from "@core/src/features/invoicing/domain/sale-document";
+import { netUnitPriceOf, type TaxBuyer, type TaxSnapshot, type SaleDocumentLine } from "@core/src/features/invoicing/domain/sale-document";
 
 /**
  * The body of `POST {base}/documentos` of Factpro API v2: lorito-killer's production body field for field (Yoyos shares its Factpro credential, founder decision of
@@ -43,9 +43,10 @@ const amount = (money: Money): number => money.amount;
 /** `valor_unitario` is the unit value without IGV: the line's base over its quantity, to the 10 decimals SUNAT allows (assumption: Factpro accepts them). */
 const unitValueOf = (line: SaleDocumentLine): number => Number((line.base.amount / line.quantity).toFixed(10));
 
+/** Discounts reach the provider as net prices: what was charged per unit, and no discount field. */
 const itemOf = (line: SaleDocumentLine): FactproV2Item => ({
   unidad: line.unit === "product" ? "NIU" : "ZZ", codigo: line.code ?? "", descripcion: line.description, codigo_producto_sunat: "", codigo_producto_gsl: "", cantidad: line.quantity,
-  valor_unitario: unitValueOf(line), precio_unitario: amount(line.unitPrice), tipo_tax: "10", total_base_tax: amount(line.base), porcentaje_tax: 18, total_tax: amount(line.tax), total: amount(line.total),
+  valor_unitario: unitValueOf(line), precio_unitario: netUnitPriceOf(line), tipo_tax: "10", total_base_tax: amount(line.base), porcentaje_tax: 18, total_tax: amount(line.tax), total: amount(line.total),
 });
 
 /** `HH:mm:ss` in America/Lima: the document carries only the date, and v2 asks for the time as lorito-killer sends it. */

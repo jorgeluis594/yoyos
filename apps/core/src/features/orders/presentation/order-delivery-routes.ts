@@ -7,6 +7,7 @@ import { orders } from "@core/src/features/orders/composition";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import { operationError, unexpected } from "@core/src/features/orders/presentation/order-api-errors";
+import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 
 /** Authenticated: mounted after `requireApiCompany`, so every read and write runs in the session's company. */
@@ -21,8 +22,10 @@ orderDeliveryRoutes.put("/:id/delivery", requireApiPermission("orders.sell"), as
   try {
     const selection = parseRatedDeliverySelection(parsed.data.delivery);
     if (!selection.success) return operationError(response, selection.error);
-    const result = await orders.setDelivery({ orderId: parsedId.data as OrderId, delivery: selection.data, expectedPrice: parsed.data.expectedPrice }, context);
+    const result = await orders.setDelivery({ orderId: parsedId.data as OrderId, delivery: selection.data, expectedPrice: parsed.data.expectedPrice,
+      ...parsed.data.freeDeliveryLoss ? { freeDeliveryLoss: parsed.data.freeDeliveryLoss } : {} }, context);
     return result.success ? response.json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) }))
+      : result.error.code === "FREE_DELIVERY_LOST" ? sendOrderDiscountError(response, result.error, readsDiscounts(request))
       : operationError(response, result.error);
   } catch (cause) { return unexpected(response, cause, { operation: "set_order_delivery", orderId: parsedId.data, userId: context.userId }); }
 });

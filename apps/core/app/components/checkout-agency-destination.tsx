@@ -4,7 +4,8 @@ import { Button } from "@core/app/components/ui/button";
 import { chosenAgency, type AgencyChoice, type AgencyChoices } from "@core/app/checkout-agency-choices";
 import { splitAgencyAddress } from "@core/app/agency-address";
 import { titleCase } from "@core/app/components/zone-entries";
-import { deliveryAmountText } from "@core/app/delivery-amount";
+import { deliveryAmountText, isDeliveryGiven } from "@core/app/delivery-amount";
+import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
 
 const status = "rounded-[var(--radius-control)] bg-muted p-4 text-sm text-muted-foreground";
@@ -81,7 +82,7 @@ function AgencyOption({ choice, checked, disabled, onChange }: Readonly<{ choice
       <span className="text-sm font-normal text-muted-foreground">{agency.courier.name}</span>
     </span>
     <span className="flex shrink-0 flex-col items-end text-right">
-      <span data-store-part="option-cost" className={price === null ? "font-normal text-muted-foreground" : "tabular-nums"}>{deliveryAmountText(price, deliveryPayment, t, i18n.language, "checkoutDelivery.free")}</span>
+      <span data-store-part="option-cost" className={price === null ? "font-normal text-muted-foreground" : "tabular-nums"}>{price && isDeliveryGiven(price, choice.deliveryCharge, deliveryPayment) ? <FreeDeliveryPrice cost={price} className="justify-end" /> : deliveryAmountText(price, deliveryPayment, t, i18n.language, "checkoutDelivery.free")}</span>
       {price !== null && deliveryPayment === "at_destination" && <span className="text-muted-foreground font-normal"><PaidAtDestinationMark layout="underLabel" /></span>}
     </span>
   </label>;

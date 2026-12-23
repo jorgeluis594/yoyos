@@ -47,7 +47,10 @@ type PageData = { checkout: PublicCheckoutResponse | null; payment?: BuyerPaymen
 const response = (value: PageData, status = 200) => data(value, { status, headers: privacyHeaders });
 
 function serialize({ checkout, photos }: CheckoutPage): PublicCheckoutResponse {
-  const parsed = publicCheckoutSchema.safeParse({ ...checkout,
+  // The terms of the free delivery are core's, to quote with: the buyer only reads what is charged.
+  const { freeDelivery: _terms, ...view } = checkout;
+  void _terms;
+  const parsed = publicCheckoutSchema.safeParse({ ...view,
     items: checkout.items.map(({ variantId, ...item }) => ({ ...item, imageUrl: photos.get(variantId) ?? null })),
     state: checkout.state.kind === "confirmed" ? { kind: "confirmed", confirmedAt: checkout.state.confirmedAt.toISOString() } : checkout.state });
   if (!parsed.success) {

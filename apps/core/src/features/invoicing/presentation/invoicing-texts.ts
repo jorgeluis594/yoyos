@@ -84,6 +84,7 @@ export const taxSubmissionLockTextsPt = {
 
 /** The seller texts of the order's «Boleta o factura» card and its issue dialog. `{{type}}` is «boleta» or «factura». */
 export const saleDocumentTextsEs = {
+  lineDiscount: "Descuento −{{amount}}", orderDiscount: "Descuento",
   title: "Boleta o factura", type: { consumer: "boleta", business: "factura" }, typeTitle: { consumer: "Boleta", business: "Factura", sales_note: "Nota de venta" },
   noProfile: "Para emitir boletas y facturas, completa tus datos de facturación.", configure: "Configurar facturación",
   none: "Este pedido no tiene boleta ni factura.", issue: "Emitir boleta o factura",
@@ -137,6 +138,7 @@ export const saleDocumentTextsEs = {
 } as const;
 
 export const saleDocumentTextsPt = {
+  lineDiscount: "Desconto −{{amount}}", orderDiscount: "Desconto",
   title: "Boleta ou fatura", type: { consumer: "boleta", business: "fatura" }, typeTitle: { consumer: "Boleta", business: "Fatura", sales_note: "Nota de venda" },
   noProfile: "Para emitir boletas e faturas, complete seus dados de faturamento.", configure: "Configurar faturamento",
   none: "Este pedido não tem boleta nem fatura.", issue: "Emitir boleta ou fatura",
