@@ -1,14 +1,26 @@
 /** What chat messages do to the discounts of an order: the lines they price, what they must remove and what undoing them gives back. */
 import { z } from "zod";
 import { priceLine, type FreeDeliveryTerms, type Promotion } from "@shared/discounts";
-import type { Money } from "@shared/money";
-import { freeDeliveryTermsSchema, manualDiscountSchema } from "@shared/contracts/order-discounts";
+import { currencies, type Money } from "@shared/money";
 import { orderShareOf, regularUnitPriceOf, type BuildOrderError, type ManualDiscount, type OrderItem, type OrderItemId } from "@core/src/features/orders/domain/order";
 import { productsAfterDiscounts } from "@core/src/features/orders/domain/order-discounts";
 import { orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
 import type { Result } from "@shared/result";
 import { err, ok } from "@shared/functional";
 import type { VariantId } from "@core/src/features/products/domain/product";
+
+const uuid = z.uuid();
+export const storedMoneySchema = z.strictObject({ amount: z.number().finite().min(0), currency: z.enum(currencies) });
+const discountValueSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("percent"), percent: z.number().int().min(1).max(100) }),
+  z.strictObject({ kind: z.literal("amount"), amount: storedMoneySchema }),
+]);
+/** The discounts as stored in a message and in its line snapshots; a mismatch on read is invalid stored data. */
+export const storedPromotionSchema = z.strictObject({ id: uuid, name: z.string().min(1), value: discountValueSchema });
+export const storedManualDiscountSchema = z.strictObject({ value: discountValueSchema, reason: z.string().nullable(),
+  givenBy: z.strictObject({ userId: z.string().min(1), name: z.string() }) });
+const storedFreeDeliverySchema = z.strictObject({ id: uuid, name: z.string().min(1), minimum: storedMoneySchema,
+  zones: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("all") }), z.strictObject({ kind: z.literal("some"), zoneIds: z.array(uuid) })]) });
 
 /** The discounts a message removed, stored with it so undoing it gives them back. A free delivery it lost is one of them. */
 export type DiscountsBefore = Readonly<{
@@ -18,9 +30,9 @@ export type DiscountsBefore = Readonly<{
 }>;
 
 export const discountsBeforeSchema: z.ZodType<DiscountsBefore> = z.strictObject({
-  order: manualDiscountSchema.nullable(),
-  lines: z.array(z.strictObject({ itemId: z.uuid().transform((value) => value as OrderItemId), manual: manualDiscountSchema })),
-  freeDelivery: freeDeliveryTermsSchema.nullable(),
+  order: storedManualDiscountSchema.nullable(),
+  lines: z.array(z.strictObject({ itemId: uuid.transform((value) => value as OrderItemId), manual: storedManualDiscountSchema })),
+  freeDelivery: storedFreeDeliverySchema.nullable(),
 });
 
 /** Item ids are never requested here: the items are rebuilt without adding any. */

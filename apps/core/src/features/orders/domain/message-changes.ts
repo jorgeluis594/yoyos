@@ -1,11 +1,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { currencies, type Money } from "@shared/money";
+import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { manualDiscountSchema, promotionSchema } from "@shared/contracts/order-discounts";
-import { removedDiscountsMoved, restoreDiscounts, type DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
+import { removedDiscountsMoved, restoreDiscounts, storedManualDiscountSchema, storedMoneySchema as moneySchema, storedPromotionSchema, type DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
 import { productsAfterDiscounts } from "@core/src/features/orders/domain/order-discounts";
 import type { LineDiscounts } from "@core/src/features/orders/domain/order";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
@@ -42,7 +41,6 @@ export type MessageChanges = Readonly<{ orderId: OrderId; messageId: ChatMessage
   pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[]; supersedes: readonly OrderItemChangeId[]; discountsBefore?: DiscountsBefore | null }>;
 
 const uuid = z.uuid();
-const moneySchema = z.strictObject({ amount: z.number().finite().min(0), currency: z.enum(currencies) });
 
 /** The snapshot stored in `OrderItemChange.before/after`; a mismatch on read is invalid stored data. */
 export const lineSnapshotSchema: z.ZodType<LineSnapshot> = z.strictObject({
@@ -56,7 +54,7 @@ export const lineSnapshotSchema: z.ZodType<LineSnapshot> = z.strictObject({
   mentionedPrice: z.strictObject({ amount: moneySchema, units: z.number().int().min(1) }).nullable(),
   position: z.number().int().min(0),
   regularUnitPrice: moneySchema.optional(),
-  discounts: z.strictObject({ promotion: promotionSchema.nullable(), manual: manualDiscountSchema.nullable() }).optional(),
+  discounts: z.strictObject({ promotion: storedPromotionSchema.nullable(), manual: storedManualDiscountSchema.nullable() }).optional(),
 });
 
 export type UndoRefusal = "order_moved_on" | "later_change" | "would_empty" | "not_sold" | "discounts_cover_products";

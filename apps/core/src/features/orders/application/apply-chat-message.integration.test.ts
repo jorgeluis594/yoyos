@@ -1181,7 +1181,7 @@ test("removing the polo of a discounted order by message leaves the cap without 
     });
     await say(f, "ponme el polo", addProduct(polo.productId), mentionsOf(polo.productId));
     await say(f, "y la gorra", addProduct(cap.productId), mentionsOf(cap.productId));
-    const [{ id: orderId }] = await chatOrders(f) as [Order];
+    const [{ id: orderId }] = await chatOrders(f) as [Awaited<ReturnType<typeof chatOrders>>[number]];
     const read = async () => {
       const found = await inTenant(f, () => findOrderAggregate(orderId as OrderId, f.companyId as CompanyId));
       if (!found.success || !found.data) throw new Error("Expected the order");
