@@ -1,6 +1,5 @@
 /** @jsxImportSource react */
 // Preserve native Pressable style callbacks outside NativeWind interop.
-import type { ReactNode } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
@@ -9,7 +8,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 /** Arrow back, the contact and, under it, the number or username. The contact is one heading for a screen reader. */
-export function ChatHeader({ title, subtitle, onBack, action }: Readonly<{ title: string; subtitle: string | null; onBack: () => void; action?: ReactNode }>) {
+export function ChatHeader({ title, subtitle, onBack }: Readonly<{ title: string; subtitle: string | null; onBack: () => void }>) {
   const { t } = useTranslation();
   const theme = useTheme();
   return (
@@ -22,7 +21,6 @@ export function ChatHeader({ title, subtitle, onBack, action }: Readonly<{ title
         <ThemedText type="subtitle" numberOfLines={1}>{title}</ThemedText>
         {subtitle !== null ? <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>{subtitle}</ThemedText> : null}
       </View>
-      {action}
     </View>
   );
 }
