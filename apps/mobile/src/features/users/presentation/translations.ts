@@ -41,6 +41,10 @@ export const translations = {
     createAnAccount: 'Crear una cuenta',
     alreadyHaveAccount: 'Ya tengo una cuenta',
     backToSignIn: 'Volver a iniciar sesión',
+    accessDeactivatedTitle: 'Tu acceso a {{store}} está desactivado',
+    accessDeactivatedHint: 'Si crees que es un error, habla con quien administra la tienda.',
+    accessDeactivatedRetry: 'Volver a intentar',
+    accessDeactivatedRetrying: 'Comprobando…',
   },
   'pt-BR': {
     countryPE: 'Peru',
@@ -84,5 +88,9 @@ export const translations = {
     createAnAccount: 'Criar uma conta',
     alreadyHaveAccount: 'Já tenho uma conta',
     backToSignIn: 'Voltar para entrar',
+    accessDeactivatedTitle: 'Seu acesso à {{store}} está desativado',
+    accessDeactivatedHint: 'Se você acha que é um erro, fale com quem administra a loja.',
+    accessDeactivatedRetry: 'Tentar novamente',
+    accessDeactivatedRetrying: 'Verificando…',
   },
 } as const;

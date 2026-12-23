@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 import type { CompanyDraft } from '@mobile/features/companies';
 import type { AccessError, AccountError, CompleteCompanyError, RegisterInput, RegistrationAccepted, RegistrationError, SignInError, SignInInput, StorageError, UserAccess } from '@mobile/features/users';
 import type { Result } from '@shared/result';
@@ -12,12 +13,18 @@ type Operations = Readonly<{
   requestPasswordReset: (email: string) => Promise<Result<void, AccountError>>;
   completeCompany: (input: CompanyDraft) => Promise<Result<Extract<UserAccess, { status: 'ready' }>, CompleteCompanyError>>;
   signOut: (clearPrivateState: () => void) => Promise<Result<unknown, StorageError>>;
+  refreshAccess?: () => Promise<Result<UserAccess, AccessError>>;
+  subscribeAccessRefused?: (listener: () => void) => () => void;
+  /** Awaited before the deactivated screen is shown, and again before each later look at the access while it stays. */
+  onDeactivated?: (companyId: string) => Promise<void>;
 }>;
 
 type AccessContextValue = Readonly<{
   state: AccessState;
   companyDraft: CompanyDraft | null;
   restore: () => Promise<void>;
+  /** Asks for the access again without leaving the current screen. A failure keeps what is shown and is returned. */
+  refresh: () => Promise<Result<void, AccessError>>;
   signIn: (input: SignInInput) => ReturnType<Operations['signIn']>;
   register: (input: RegisterInput) => ReturnType<Operations['register']>;
   requestVerification: (email: string) => ReturnType<Operations['requestVerification']>;
@@ -32,27 +39,69 @@ export function AccessProvider({ operations, children }: { operations: Operation
   const [state, setState] = useState<AccessState>({ status: 'checking' });
   const [companyDraft, setCompanyDraft] = useState<CompanyDraft | null>(null);
   const generation = useRef(0);
+  const current = useRef<AccessState>(state);
+  const refreshing = useRef<Promise<Result<void, AccessError>> | null>(null);
+  const show = (next: AccessState) => { current.current = next; setState(next); };
+
+  /** A failure to prepare the deactivated screen is not a reason to keep the person out of it: it is retried later. */
+  const prepareDeactivated = async (companyId: string) => {
+    try { await operations.onDeactivated?.(companyId); }
+    catch { console.error('Unable to prepare the deactivated access'); }
+  };
+  /** Shows an access that was just read, unless a newer operation started meanwhile. */
+  const apply = async (ticket: number, next: AccessState) => {
+    if (next.status === 'deactivated') await prepareDeactivated(next.company.id);
+    if (ticket === generation.current) show(next);
+  };
+  const applyRestored = (ticket: number, result: Awaited<ReturnType<Operations['restoreSession']>>) =>
+    apply(ticket, result.success ? result.data ?? { status: 'signed_out' } : { status: 'unavailable', error: result.error });
+
   const restore = async () => {
     const ticket = ++generation.current;
-    setState({ status: 'checking' });
+    show({ status: 'checking' });
     const result = await operations.restoreSession();
-    if (ticket !== generation.current) return;
-    setState(result.success ? result.data ?? { status: 'signed_out' } : { status: 'unavailable', error: result.error });
+    if (ticket === generation.current) await applyRestored(ticket, result);
   };
   useEffect(() => {
     const currentGeneration = generation;
     const ticket = ++currentGeneration.current;
     void operations.restoreSession().then((result) => {
-      if (ticket === currentGeneration.current) setState(result.success ? result.data ?? { status: 'signed_out' } : { status: 'unavailable', error: result.error });
+      if (ticket === currentGeneration.current) return applyRestored(ticket, result);
     });
     return () => { if (currentGeneration.current === ticket) currentGeneration.current++; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per composition; the helpers only read refs and it
+  }, [operations]);
+
+  const readAgain = async (): Promise<Result<void, AccessError>> => {
+    const before = current.current;
+    // Only a signed-in person with a verified account has an access that another person can change.
+    if (!operations.refreshAccess || before.status !== 'ready' && before.status !== 'deactivated' && before.status !== 'company_required') return { success: true, data: undefined };
+    const ticket = generation.current;
+    if (before.status === 'deactivated') await prepareDeactivated(before.company.id);
+    const result = await operations.refreshAccess();
+    if (ticket !== generation.current) return { success: true, data: undefined };
+    if (!result.success) {
+      if (result.error.code === 'UNAUTHENTICATED') await restore();
+      return result;
+    }
+    if (JSON.stringify(result.data) !== JSON.stringify(current.current)) await apply(ticket, result.data);
+    return { success: true, data: undefined };
+  };
+  const refresh: AccessContextValue['refresh'] = () => refreshing.current ??= readAgain().finally(() => { refreshing.current = null; });
+  const latestRefresh = useRef(refresh);
+  useEffect(() => { latestRefresh.current = refresh; });
+  useEffect(() => {
+    const again = () => { void latestRefresh.current(); };
+    const appState = AppState.addEventListener('change', (next) => { if (next === 'active') again(); });
+    const unsubscribe = operations.subscribeAccessRefused?.(again);
+    return () => { appState.remove(); unsubscribe?.(); };
   }, [operations]);
 
   const signIn: AccessContextValue['signIn'] = async (input) => {
     const ticket = ++generation.current;
     const result = await operations.signIn(input);
     if (ticket === generation.current) {
-      if (result.success) { setCompanyDraft(null); setState(result.data); }
+      if (result.success) { setCompanyDraft(null); await apply(ticket, result.data); }
       else if (result.error.step === 'access') void restore();
     }
     return result;
@@ -61,7 +110,7 @@ export function AccessProvider({ operations, children }: { operations: Operation
     const ticket = ++generation.current;
     const result = await operations.register(input);
     if (ticket === generation.current) {
-      if (result.success) { setCompanyDraft(null); setState({ status: 'check_email', email: input.email }); }
+      if (result.success) { setCompanyDraft(null); show({ status: 'check_email', email: input.email }); }
     }
     return result;
   };
@@ -70,18 +119,18 @@ export function AccessProvider({ operations, children }: { operations: Operation
   const completeCompany: AccessContextValue['completeCompany'] = async (input) => {
     const ticket = ++generation.current;
     const result = await operations.completeCompany(input);
-    if (ticket === generation.current && result.success) { setCompanyDraft(null); setState(result.data); }
+    if (ticket === generation.current && result.success) { setCompanyDraft(null); show(result.data); }
     return result;
   };
   const signOut: AccessContextValue['signOut'] = async () => {
     generation.current++;
     setCompanyDraft(null);
-    setState({ status: 'checking' });
-    const result = await operations.signOut(() => { setCompanyDraft(null); setState({ status: 'checking' }); });
-    setState(result.success ? { status: 'signed_out' } : { status: 'unavailable', error: result.error });
+    show({ status: 'checking' });
+    const result = await operations.signOut(() => { setCompanyDraft(null); show({ status: 'checking' }); });
+    show(result.success ? { status: 'signed_out' } : { status: 'unavailable', error: result.error });
     return result;
   };
-  return <AccessContext.Provider value={{ state, companyDraft, restore, signIn, register, requestVerification, requestPasswordReset, completeCompany, signOut }}>{children}</AccessContext.Provider>;
+  return <AccessContext.Provider value={{ state, companyDraft, restore, refresh, signIn, register, requestVerification, requestPasswordReset, completeCompany, signOut }}>{children}</AccessContext.Provider>;
 }
 
 export function useAccess() {
