@@ -11,7 +11,7 @@ import type { OrderBilling } from "@shared/orders-billing";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const companyId = id(1) as CompanyId;
 const context: OrderAccess = { companyId, userId: "seller" as UserId };
-const input: CreateOrderInput = { id: id(2) as OrderId, 
+const input: CreateOrderInput = { pricing: "automatic_discounts", id: id(2) as OrderId, 
   items: [{ variantId: id(3) as VariantId, quantity: 2 as PositiveInteger }] };
 
 const carlaId = id(50) as CustomerId;
@@ -23,7 +23,7 @@ const typed = (name: string, phone: string) => ({ kind: "typed" as const, name: 
 function dependencies() {
   const saveOrder = vi.fn(async () => ok<null>(null));
   const findVariants = vi.fn(async (variantIds: readonly VariantId[]) => ok(variantIds.map((variantId) => ({ variantId, productName: "Current product",
-    variantAttributes: { Size: "M" }, sku: null, unitPrice: { amount: 0.29, currency: "PEN" as const }, volumePrices: [] }))));
+    variantAttributes: { Size: "M" }, sku: null, productId: variantId, unitPrice: { amount: 0.29, currency: "PEN" as const }, volumePrices: [] }))));
   const scopedCompanies: CompanyId[] = [];
   const transaction: CreateOrderDependencies["transaction"] = async (id, work) => { scopedCompanies.push(id); return work(); };
   const findCustomerForOrder = vi.fn<CreateOrderDependencies["findCustomerForOrder"]>(async () => ok(null));
@@ -31,7 +31,7 @@ function dependencies() {
   const rememberOrderDetails = vi.fn<CreateOrderDependencies["rememberOrderDetails"]>(async () => ok(null));
   const reportCustomer = vi.fn<CreateOrderDependencies["reportCustomer"]>();
   const deps: CreateOrderDependencies = { allocateNumber: async () => ok(1001 as OrderNumber), transaction, orderExists: async () => ok(false), 
-    findVariants, saveOrder, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer,
+    findVariants, activePromotions: async () => ok(new Map()), saveOrder, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer,
     newItemId: () => id(4) as OrderItemId, clock: () => new Date("2026-09-29T12:00:00Z") };
   return { deps, saveOrder, findVariants, scopedCompanies, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer };
 }
@@ -84,7 +84,7 @@ test("resolves every item of a twenty-item order with one lookup and keeps the s
 
 const tier = (minQuantity: number, amount: number) => ({ minQuantity, unitPrice: { amount, currency: "PEN" as const } });
 const tieredVariants = (volumePrices: readonly ReturnType<typeof tier>[]) => async (variantIds: readonly VariantId[]) => ok(variantIds.map((variantId) => ({ variantId, productName: "Polo",
-  variantAttributes: { Size: "M" }, sku: null, unitPrice: { amount: 10, currency: "PEN" as const }, volumePrices })));
+  variantAttributes: { Size: "M" }, sku: null, productId: variantId, unitPrice: { amount: 10, currency: "PEN" as const }, volumePrices })));
 
 test("a seller sale of 12 stores 8.00 and 96.00 for a variant with a 10-unit tier at 8.00", async () => {
   const { deps, saveOrder } = dependencies();

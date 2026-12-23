@@ -7,7 +7,7 @@ import { billingDocumentNumberValid, maxBillingAddress, maxBillingName, type Ord
 import { customerDocumentTypes, normalizeDocumentNumber } from "@shared/customer-identity";
 import type { CustomerDocument, CustomerId, DocumentNumber } from "@core/src/features/customers/domain/customer";
 import type { DeliverySnapshot, TaxSubmissionLock } from "@core/src/features/orders/domain/order-state-machine";
-import type { CompanyId, ContactId, OrderId, OrderItem } from "@core/src/features/orders/domain/order";
+import type { CompanyId, ContactId, OrderDiscounts, OrderId, OrderItem } from "@core/src/features/orders/domain/order";
 
 export type OrderNumber = number & { readonly __brand: "OrderNumber" };
 export type BuyerName = string & { readonly __brand: "BuyerName" };
@@ -52,6 +52,8 @@ export type CheckoutOrder = Readonly<{
   billing: OrderBilling | null;
   items: readonly OrderItem[];
   itemsTotal: Money;
+  /** The order's discounts, when it has them. */
+  discounts?: OrderDiscounts;
   total: Money;
   delivery: DeliverySnapshot | null;
   deliveryCost: Money | null;
@@ -76,6 +78,8 @@ export type CheckoutView = Readonly<{
   lastDelivery?: CheckoutLastDelivery;
   items: readonly Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "quantity" | "unitPrice" | "subtotal">[];
   itemsTotal: Money;
+  /** The order discount, absent without one. */
+  discountAmount?: Money;
   total: Money;
   delivery: CheckoutDelivery | null;
   deliveryCost: Money | null;
@@ -160,7 +164,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
     ...prefill.invoice ? { invoice: prefill.invoice } : {},
     ...!delivery && customer?.lastDelivery ? { lastDelivery: customer.lastDelivery } : {},
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal })),
-    itemsTotal: order.itemsTotal, delivery, deliveryCost: order.deliveryCost, total: order.total, state: state.data });
+    itemsTotal: order.itemsTotal, ...order.discounts?.order ? { discountAmount: order.discounts.order.amount } : {}, delivery, deliveryCost: order.deliveryCost, total: order.total, state: state.data });
 }
 
 export function canAccessBuyerPayment(order: Pick<CheckoutOrder, "checkoutEnabledAt" | "checkoutConfirmedAt" | "cancelled" | "buyer">): Result<null, CheckoutError> {

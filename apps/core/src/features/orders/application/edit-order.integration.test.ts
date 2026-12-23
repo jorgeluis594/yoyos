@@ -42,7 +42,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
   const create = (items: [VariantId, number][] = [[trajeS, 1], [trajeM, 1], [deadpool, 1]]) => run(async () => {
     const id = randomUUID() as OrderId;
     const [first, ...rest] = items.map(([variantId, quantity]) => ({ variantId, quantity: q(quantity) }));
-    const created = await orders.create({ id, items: [first!, ...rest] }, context);
+    const created = await orders.create({ pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
     if (!created.success) throw new Error(created.error.message);
     return id;
   });

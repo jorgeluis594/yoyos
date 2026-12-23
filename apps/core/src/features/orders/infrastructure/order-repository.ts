@@ -16,6 +16,7 @@ import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveT
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
 import { orderForSaleDocumentOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseTaxSubmissionLock, type OrderForSaleDocument, type TaxSubmissionLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
+import { jsonColumn, lineDiscountColumns, lineDiscountsFromRow, orderDiscountColumns, orderDiscountsFromRow } from "@core/src/features/orders/infrastructure/order-discounts-row";
 import { InvalidStoredPaymentError, paymentDataJson, paymentFromRow, paymentMethodColumns } from "@core/src/features/orders/infrastructure/payment-row";
 import type { NamedReport, NamedReportForMatch } from "@core/src/features/orders/domain/wallet-match";
 import type { OrderCriteria } from "@core/src/features/orders/application/read-orders";
@@ -123,7 +124,9 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     const attributes = item.variantAttributes;
     if (!attributes || typeof attributes !== "object" || Array.isArray(attributes) || Object.values(attributes).some((value) => typeof value !== "string"))
       throw new InvalidStoredOrderError("Invalid stored order attributes");
-    return { id: item.id as OrderItemId, variantId: item.variantId as VariantId, productName: item.productName,
+    const discounts = lineDiscountsFromRow(item, row.currency as Currency);
+    if (!discounts) throw new InvalidStoredOrderError("Invalid stored order discounts");
+    return { ...discounts, id: item.id as OrderItemId, variantId: item.variantId as VariantId, productName: item.productName,
       variantAttributes: { ...attributes } as Record<string, string>, sku: item.sku, quantity: Number(item.quantity) as PositiveInteger, stockDeductedQuantity: Number(item.stockDeductedQuantity),
       unitPrice: { amount: item.unitPrice.toNumber(), currency: row.currency }, subtotal: { amount: item.subtotal.toNumber(), currency: row.currency },
       mentionedPrice: item.mentionedPriceAmount === null || item.mentionedPriceUnits === null ? null
@@ -136,6 +139,8 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   const number = parseOrderNumber(Number(row.number));
   if (!number.success) throw new InvalidStoredOrderError("Invalid stored order number");
   const buyerContact = mapBuyerContact(row);
+  const orderDiscounts = orderDiscountsFromRow(row, row.currency);
+  if (!orderDiscounts) throw new InvalidStoredOrderError("Invalid stored order discounts");
   const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
@@ -148,7 +153,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
     deliveryCharge: { amount: row.deliveryCharge.toNumber(), currency: row.currency },
     extraFeeCharge: { amount: row.extraFeeCharge.toNumber(), currency: row.currency },
     total: { amount: row.total.toNumber(), currency: row.currency }, taxSubmissionLock: taxSubmissionLock === null ? null : taxSubmissionLock.data,
-    billing: billing === null ? null : billing.data };
+    billing: billing === null ? null : billing.data, ...orderDiscounts, ...row.deliveryZoneId ? { deliveryZoneId: row.deliveryZoneId } : {} };
   const rebuilt = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId,
     customer: order.buyer?.contactId ? { kind: "contact", contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : { kind: "general_public" }, createdAt: order.createdAt, items: order.items });
   if (!rebuilt.success || rebuilt.data.total.amount !== order.itemsTotal.amount ||
@@ -167,6 +172,17 @@ type SellerUnavailable = Readonly<{ code: "SELLER_UNAVAILABLE"; message: string 
 function mentionedPriceColumns(price: OrderItem["mentionedPrice"]) {
   return price ? { mentionedPriceAmount: new Prisma.Decimal(price.amount.amount.toString()), mentionedPriceUnits: price.units }
     : { mentionedPriceAmount: null, mentionedPriceUnits: null };
+}
+
+/** The discount columns of a new row; a JSON column without value is left out, which stores a SQL null. */
+function newLineDiscountColumns(item: OrderItem) {
+  const { regularUnitPrice, discounts, orderDiscountShare } = lineDiscountColumns(item);
+  return { regularUnitPrice, orderDiscountShare, ...discounts ? { discounts: discounts as Prisma.InputJsonObject } : {} };
+}
+
+function pendingDiscountColumns(order: OrderAggregate) {
+  const { discount, discountAmount, freeDelivery } = orderDiscountColumns(order);
+  return { discountAmount, ...discount ? { discount: discount as Prisma.InputJsonObject } : {}, ...freeDelivery ? { freeDelivery: freeDelivery as Prisma.InputJsonObject } : {} };
 }
 
 /** A variant deleted between the sellable read and the item insert breaks the item's foreign key. */
@@ -192,7 +208,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
       deliveryCost: order.deliveryCost === null ? null : new Prisma.Decimal(order.deliveryCost.amount.toString()),
       deliveryCharge: new Prisma.Decimal(order.deliveryCharge.amount.toString()),
       extraFeeCharge: new Prisma.Decimal(order.extraFeeCharge.amount.toString()),
-      delivery: Prisma.JsonNull,
+      delivery: Prisma.JsonNull, ...pendingDiscountColumns(order),
       deliveryStatus: order.deliveryStatus, stockDeducted: order.stockDeducted, stockDeductedAt: order.stockDeductedAt, cancelled: order.cancelled, cancelledAt: order.cancelledAt,
       createdAt: order.createdAt, scheduledDispatchDate: order.scheduledDispatchDate && new Date(order.scheduledDispatchDate), shippedAt: order.shippedAt, deliveredAt: order.deliveredAt, completedAt: order.completedAt,
 
@@ -205,7 +221,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
         variantAttributes: item.variantAttributes as Prisma.InputJsonObject, sku: item.sku, position: positions.get(item.id) ?? 0, quantity: BigInt(item.quantity),
         stockDeductedQuantity: BigInt(item.stockDeductedQuantity),
         unitPrice: new Prisma.Decimal(item.unitPrice.amount.toString()), subtotal: new Prisma.Decimal(item.subtotal.amount.toString()),
-        ...mentionedPriceColumns(item.mentionedPrice) } });
+        ...mentionedPriceColumns(item.mentionedPrice), ...newLineDiscountColumns(item) } });
     }
     return ok<null>(null);
   } catch (cause) {
@@ -483,7 +499,7 @@ export async function saveStockRestoration(id: OrderId, companyId: CompanyId) {
   }
 }
 
-export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total">) {
+export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total" | "discounts" | "deliveryZoneId">) {
   requireActiveTransaction(companyId);
   if (change.delivery === null || !parseDeliverySnapshot(change.delivery).success) throw new Error("Invalid delivery snapshot");
   try {
@@ -492,7 +508,9 @@ export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pi
         deliveryCost: change.deliveryCost === null ? null : new Prisma.Decimal(change.deliveryCost.amount.toString()),
         deliveryCharge: new Prisma.Decimal(change.deliveryCharge.amount.toString()),
         extraFeeCharge: new Prisma.Decimal(change.extraFeeCharge.amount.toString()),
-        total: new Prisma.Decimal(change.total.amount.toString()) } });
+        total: new Prisma.Decimal(change.total.amount.toString()),
+        freeDelivery: jsonColumn(orderDiscountColumns(change).freeDelivery),
+        ...change.deliveryZoneId !== undefined ? { deliveryZoneId: change.deliveryZoneId } : {} } });
     if (updated.count !== 1) throw new Error("Locked order was not available for delivery update");
     return ok<null>(null);
   } catch (cause) {
@@ -793,9 +811,15 @@ export async function findOpenChatOrderCandidate(chatId: ChatId) {
 
 type ItemChangesFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }> | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: VariantId }>;
 
+/** What an item change can move of the order's discounts; the delivery charge follows a free delivery that was given or taken. */
+function itemDiscountColumns(order: OrderAggregate) {
+  const { discount, discountAmount, freeDelivery } = orderDiscountColumns(order);
+  return { discount: jsonColumn(discount), discountAmount, freeDelivery: jsonColumn(freeDelivery), deliveryCharge: new Prisma.Decimal(order.deliveryCharge.amount.toString()) };
+}
+
 /**
  * Applies the row changes of an item edit to the locked order and stores its recalculated totals, in a fixed number of statements:
- * one delete, one update of every changed quantity, one insert of the added items, one update of the line positions and the totals.
+ * one delete, one update of every kept line (the order discount moves the share of all), one insert of the added items, one update of the line positions and the totals.
  */
 export async function saveItemChanges(order: OrderAggregate, changes: OrderItemChanges): Promise<Result<null, ItemChangesFailure>> {
   requireActiveTransaction(order.companyId);
@@ -804,13 +828,23 @@ export async function saveItemChanges(order: OrderAggregate, changes: OrderItemC
   try {
     // Removals first: a replaced variant frees its (order, variant) pair for the item that takes its place.
     if (changes.removedItemIds.length) await prisma.orderItem.deleteMany({ where: { orderId: order.id, id: { in: [...changes.removedItemIds] } } });
-    if (changes.updated.length) {
-      const values = Prisma.join(changes.updated.map((item) => Prisma.sql`(${item.id}::uuid, ${BigInt(item.quantity)}::bigint, ${money(item.unitPrice.amount).toString()}::numeric(11,2), ${money(item.subtotal.amount).toString()}::numeric(15,2),
-        ${item.mentionedPrice ? money(item.mentionedPrice.amount.amount).toString() : null}::numeric(11,2), ${item.mentionedPrice?.units ?? null}::int)`));
-      const count = await prisma.$executeRaw`UPDATE "OrderItem" i SET quantity = v.quantity, "unitPrice" = v."unitPrice", subtotal = v.subtotal, "mentionedPriceAmount" = v.amount, "mentionedPriceUnits" = v.units
-        FROM (VALUES ${values}) AS v(id, quantity, "unitPrice", subtotal, amount, units)
+    const added = new Set(changes.added.map((item) => item.id));
+    const lines = order.items.filter((item) => !added.has(item.id));
+    // An updated item that is not a line of the order stays in the statement, so the row count refuses it.
+    const lineIds = new Set(lines.map((item) => item.id));
+    const kept = [...lines, ...changes.updated.filter((item) => !lineIds.has(item.id))];
+    if (kept.length) {
+      const values = Prisma.join(kept.map((item) => {
+        const { regularUnitPrice, discounts, orderDiscountShare } = lineDiscountColumns(item);
+        return Prisma.sql`(${item.id}::uuid, ${BigInt(item.quantity)}::bigint, ${money(item.unitPrice.amount).toString()}::numeric(11,2), ${money(item.subtotal.amount).toString()}::numeric(15,2),
+        ${item.mentionedPrice ? money(item.mentionedPrice.amount.amount).toString() : null}::numeric(11,2), ${item.mentionedPrice?.units ?? null}::int,
+        ${regularUnitPrice?.toString() ?? null}::numeric(11,2), ${discounts ? JSON.stringify(discounts) : null}::jsonb, ${orderDiscountShare.toString()}::numeric(15,2))`;
+      }));
+      const count = await prisma.$executeRaw`UPDATE "OrderItem" i SET quantity = v.quantity, "unitPrice" = v."unitPrice", subtotal = v.subtotal, "mentionedPriceAmount" = v.amount, "mentionedPriceUnits" = v.units,
+        "regularUnitPrice" = v.regular, discounts = v.discounts, "orderDiscountShare" = v.share
+        FROM (VALUES ${values}) AS v(id, quantity, "unitPrice", subtotal, amount, units, regular, discounts, share)
         WHERE i.id = v.id AND i."orderId" = ${order.id}::uuid AND i."companyId" = ${order.companyId}::uuid`;
-      if (count !== changes.updated.length) {
+      if (count !== kept.length) {
         log.error({ event: "unable_to_save_item_changes", orderId: order.id, errorCode: "UNEXPECTED_ROW_COUNT" }, "unable_to_save_item_changes");
         return unavailable("Unable to save item changes");
       }
@@ -828,13 +862,13 @@ export async function saveItemChanges(order: OrderAggregate, changes: OrderItemC
     }
     if (inserts.length) await prisma.orderItem.createMany({ data: inserts.map((item) => ({ id: item.id, orderId: order.id, orderCreatedAt: order.createdAt, variantId: item.variantId, productName: item.productName,
       variantAttributes: item.variantAttributes as Prisma.InputJsonObject, sku: item.sku, quantity: BigInt(item.quantity),
-      unitPrice: money(item.unitPrice.amount), subtotal: money(item.subtotal.amount), ...mentionedPriceColumns(item.mentionedPrice) })) });
+      unitPrice: money(item.unitPrice.amount), subtotal: money(item.subtotal.amount), ...mentionedPriceColumns(item.mentionedPrice), ...newLineDiscountColumns(item) })) });
     // The lines keep the order the seller entered them in: the stored position follows the order of the aggregate.
     const places = Prisma.join(order.items.map((item, position) => Prisma.sql`(${item.id}::uuid, ${position}::int)`));
     await prisma.$executeRaw`UPDATE "OrderItem" i SET "position" = v.position FROM (VALUES ${places}) AS v(id, position)
       WHERE i.id = v.id AND i."orderId" = ${order.id}::uuid AND i."companyId" = ${order.companyId}::uuid AND i."position" <> v.position`;
     const updated = await prisma.order.updateMany({ where: { id: order.id, companyId: order.companyId, cancelled: false },
-      data: { itemsTotal: money(order.itemsTotal.amount), total: money(order.total.amount) } });
+      data: { itemsTotal: money(order.itemsTotal.amount), total: money(order.total.amount), ...itemDiscountColumns(order) } });
     if (updated.count !== 1) throw new Error("Locked order was not available for item changes");
     return ok(null);
   } catch (cause) {

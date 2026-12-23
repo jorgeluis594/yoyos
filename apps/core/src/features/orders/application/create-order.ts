@@ -3,10 +3,13 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
-import type { CompanyId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, DiscountRequest, OrderItem, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import { internationalPhonePattern } from "@shared/phone";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
-import type { VariantId } from "@core/src/features/products/domain/product";
+import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { priceLine, type Promotion } from "@shared/discounts";
+import type { Money } from "@shared/money";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/composition";
 import { resolveLineUnitPrice } from "@shared/volume-prices";
 import type { SaleItem } from "@core/src/features/orders/application/order-snapshots";
 import type { OrderCustomerInput } from "@core/src/features/orders/domain/order-customer";
@@ -17,7 +20,11 @@ import type { OrderBilling } from "@shared/orders-billing";
 
 /** Where the sale was typed: the web «Nueva venta» (`seller_sale`) or the installed app's API (`installed_app`). It only labels the customer log. */
 export type CreateOrderSource = "seller_sale" | "installed_app";
-export type CreateOrderInput = Readonly<{ id: OrderId; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
+/** `automatic_discounts` applies the active promotions; `regular` sells at the regular price (the in-store sale). */
+export type OrderPricing = "automatic_discounts" | "regular";
+/** The discounts a person gives in a sale: on lines, by their variant, and on the order. */
+export type CreateOrderDiscounts = Readonly<{ lines: readonly Readonly<{ variantId: VariantId; discount: DiscountRequest }>[]; order: DiscountRequest }>;
+export type CreateOrderInput = Readonly<{ id: OrderId; pricing: OrderPricing; discounts?: CreateOrderDiscounts; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
   /** The home delivery the sale is created with, recorded as its customer's last delivery. The delivery itself is saved by the next step. */
   homeDelivery?: CustomerDelivery;
   items: readonly [Readonly<{ variantId: VariantId; quantity: PositiveInteger }>, ...Readonly<{ variantId: VariantId; quantity: PositiveInteger }> []] }>;
@@ -33,7 +40,9 @@ export type CreateOrderDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CreateOrderError>>) => Promise<Result<T, CreateOrderError>>;
   orderExists: (id: OrderId, companyId: CompanyId) => Promise<Result<boolean, PersistenceError>>;
   /** One lookup for the whole order. Variants that are not sellable are absent from the result. */
-  findVariants: (ids: readonly VariantId[], companyId: CompanyId) => Promise<Result<readonly SaleItem[], PersistenceError>>;
+  findVariants: (ids: readonly VariantId[], companyId: CompanyId) => Promise<Result<readonly (SaleItem & Readonly<{ productId: string }>)[], PersistenceError>>;
+  /** Discounts capability: the promotions active today for these products, in one read. */
+  activePromotions: (productIds: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, readonly Promotion[]>, ActiveDiscountsError>>;
   allocateNumber: (companyId: CompanyId) => Promise<Result<OrderNumber, PersistenceError>>;
   saveOrder: (order: OrderAggregate) => Promise<Result<null, PersistenceError | Readonly<{ code: "ORDER_ALREADY_EXISTS"; message: string }> | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: string }>>>;
   /** Company-scoped: a customer of another company is absent. */
@@ -50,7 +59,8 @@ const customerInput = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("picked"), customerId: z.uuid(), ...buyerFields }),
   z.strictObject({ kind: z.literal("typed"), ...buyerFields, document: z.strictObject({ type: z.enum(["national_id", "foreign_id", "passport"]), number: z.string().min(1) }).nullable() }),
 ]);
-const selection = z.strictObject({ id: z.uuid(), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
+// `discounts` is refused here until the use case applies them.
+const selection = z.strictObject({ id: z.uuid(), pricing: z.enum(["automatic_discounts", "regular"]), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
   homeDelivery: z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) }).optional(), scheduledDispatchDate: z.string().refine((value) => parseDispatchDate(value).success).optional(), items: z.array(z.strictObject({
   variantId: z.uuid(), quantity: z.number().int().positive().safe(),
 })).min(1) });
@@ -71,13 +81,18 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   const found = await deps.findVariants(input.items.map((item) => item.variantId), context.companyId);
   if (!found.success) return found;
   const byId = new Map(found.data.map((variant) => [variant.variantId, variant]));
+  // Read before the number: allocating it locks the company's row until the commit.
+  const promotions = input.pricing === "regular" ? ok(new Map<ProductId, readonly Promotion[]>())
+    : await deps.activePromotions([...new Set(found.data.map((variant) => variant.productId as ProductId))]);
+  if (!promotions.success) return promotions;
   const items = [];
   for (const item of input.items) {
     const variant = byId.get(item.variantId);
     if (!variant) return err({ code: "VARIANT_NOT_FOUND", message: "Variant is not available", variantId: item.variantId });
     const { variantId, productName, variantAttributes, sku } = variant;
-    const unitPrice = resolveLineUnitPrice({ kind: "new", pricing: { salePrice: variant.unitPrice, volumePrices: variant.volumePrices } }, item.quantity);
-    items.push({ variantId, productName, variantAttributes, sku, unitPrice, id: deps.newItemId(), quantity: item.quantity });
+    const regular = resolveLineUnitPrice({ kind: "new", pricing: { salePrice: variant.unitPrice, volumePrices: variant.volumePrices } }, item.quantity);
+    const { unitPrice, discounts } = promotedPrice(regular, promotions.data.get(variant.productId as ProductId) ?? []);
+    items.push({ variantId, productName, variantAttributes, sku, unitPrice, id: deps.newItemId(), quantity: item.quantity, ...discounts ? { discounts } : {} });
   }
   const number = await deps.allocateNumber(context.companyId);
   if (!number.success) return number;
@@ -92,6 +107,12 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   if (!saved.success) return saved;
   const remembered = await rememberDetails(order, input.homeDelivery, deps);
   return remembered.success ? ok(order) : remembered;
+}
+
+/** The price of a new line, and what it keeps of the promotion that gave it. */
+function promotedPrice(regular: Money, promotions: readonly Promotion[]): Readonly<{ unitPrice: Money; discounts?: OrderItem["discounts"] }> {
+  const { unitPrice, promotion } = priceLine({ regularUnitPrice: regular, promotions, manual: null });
+  return promotion ? { unitPrice, discounts: { regularUnitPrice: regular, promotion, manual: null, orderShare: { amount: 0, currency: regular.currency } } } : { unitPrice };
 }
 
 type LinkedCustomer = Readonly<{ customerId: CustomerId; billing: OrderBilling | null }>;
