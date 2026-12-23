@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -28,6 +28,7 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
   const [errors, setErrors] = useState<Readonly<{ amount?: boolean; motive?: boolean }>>({});
   const [said, setSaid] = useState<Said>(null);
   const [busy, setBusy] = useState(false);
+  const amountId = useId(), motiveId = useId();
 
   /** Whether the unanswered expense was stored, before it is offered again. */
   async function check() {
@@ -68,13 +69,13 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
         {said && <Alert variant="destructive"><AlertDescription>{t(said === "not_sent" ? "cashRegister.notSent" : said === "in_doubt" ? "cashRegister.inDoubt" : said === "unverified"
           ? "cashRegister.unverified" : "cashRegister.expense.conflict")}</AlertDescription></Alert>}
         <Field invalid={errors.amount}>
-          <FieldLabel>{t("cashRegister.expense.amount")}</FieldLabel>
-          <Input inputMode="decimal" name="amount" value={amount} aria-invalid={errors.amount || undefined} onChange={(event) => setAmount(event.target.value)} />
+          <FieldLabel htmlFor={amountId}>{t("cashRegister.expense.amount")}</FieldLabel>
+          <Input id={amountId} inputMode="decimal" name="amount" value={amount} aria-invalid={errors.amount || undefined} onChange={(event) => setAmount(event.target.value)} />
           {errors.amount && <FieldError>{t("cashRegister.expense.invalidAmount")}</FieldError>}
         </Field>
         <Field invalid={errors.motive}>
-          <FieldLabel>{t("cashRegister.expense.motive")}</FieldLabel>
-          <Input name="motive" maxLength={maxMotiveLength} value={motive} aria-invalid={errors.motive || undefined} onChange={(event) => setMotive(event.target.value)} />
+          <FieldLabel htmlFor={motiveId}>{t("cashRegister.expense.motive")}</FieldLabel>
+          <Input id={motiveId} name="motive" maxLength={maxMotiveLength} value={motive} aria-invalid={errors.motive || undefined} onChange={(event) => setMotive(event.target.value)} />
           {errors.motive && <FieldError>{t("cashRegister.expense.missingMotive")}</FieldError>}
         </Field>
         <DialogFooter>

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -29,6 +29,7 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
   const [said, setSaid] = useState<Said>(null);
   const [busy, setBusy] = useState(false);
   const counted = amountOf(typed);
+  const countedId = useId();
 
   /** Whether the unanswered closing did close. */
   async function check() {
@@ -76,8 +77,8 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
           <DescriptionTerm>{t("cashRegister.close.expected")}</DescriptionTerm><DescriptionDetails>{money(expected, i18n.language)}</DescriptionDetails>
         </DescriptionItem></DescriptionList>
         <Field invalid={invalid}>
-          <FieldLabel>{t("cashRegister.close.counted")}</FieldLabel>
-          <Input inputMode="decimal" value={typed} aria-invalid={invalid || undefined} onChange={(event) => { setTyped(event.target.value); setInvalid(false); }} />
+          <FieldLabel htmlFor={countedId}>{t("cashRegister.close.counted")}</FieldLabel>
+          <Input id={countedId} inputMode="decimal" value={typed} aria-invalid={invalid || undefined} onChange={(event) => { setTyped(event.target.value); setInvalid(false); }} />
           {invalid && <FieldError>{t("cashRegister.invalidAmount")}</FieldError>}
         </Field>
         <p role="status" className="min-h-5 font-semibold">{counted === null ? "" : differenceText(t,

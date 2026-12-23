@@ -53,6 +53,8 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
   const closeDialog = () => setDialog(null);
   const closedElsewhere = (name: string | null) => {
     closeDialog();
+    // The next shift's expense is a new one, even if this attempt was stored and its answer lost.
+    setExpenseId(null);
     setNotice(name ? t("cashRegister.closedByOther", { name }) : t("cashRegister.closedMeanwhile"));
     load();
   };

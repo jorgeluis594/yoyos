@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -26,6 +26,7 @@ export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt, open = op
   const [said, setSaid] = useState<Said>(null);
   const [saving, setSaving] = useState(false);
   const shiftId = useRef<string | null>(null);
+  const amountId = useId();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,8 +55,8 @@ export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt, open = op
     {(said?.kind === "not_sent" || said?.kind === "in_doubt" || said?.kind === "shift_closed") && <Alert variant="destructive"><AlertDescription>
       {t(said.kind === "not_sent" ? "cashRegister.open.notSent" : said.kind === "in_doubt" ? "cashRegister.open.inDoubt" : "cashRegister.open.shiftClosed")}</AlertDescription></Alert>}
     <Field invalid={said?.kind === "invalid_amount"}>
-      <FieldLabel>{t("cashRegister.open.amount")}</FieldLabel>
-      <Input inputMode="decimal" value={typed} aria-invalid={said?.kind === "invalid_amount" || undefined} onChange={(event) => { setTyped(event.target.value); setSaid(null); }} />
+      <FieldLabel htmlFor={amountId}>{t("cashRegister.open.amount")}</FieldLabel>
+      <Input id={amountId} inputMode="decimal" value={typed} aria-invalid={said?.kind === "invalid_amount" || undefined} onChange={(event) => { setTyped(event.target.value); setSaid(null); }} />
       {said?.kind === "invalid_amount" && <FieldError>{t("cashRegister.open.invalidAmount")}</FieldError>}
     </Field>
     <Button type="submit" className="min-h-control" disabled={saving}>{t(saving ? "cashRegister.open.submitting" : "cashRegister.open.submit")}</Button>

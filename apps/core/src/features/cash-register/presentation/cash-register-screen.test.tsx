@@ -126,3 +126,32 @@ test("a closing whose answer is lost shows the final summary", async () => {
   expect(text()).toContain("Faltan S/ 4.00");
   expect(button("Abrir caja")).toBeDefined();
 });
+
+const labelled = (label: string) => [...document.querySelectorAll("label")].find((element) => element.textContent === label)?.control;
+
+test("every field of the register is named by its label", async () => {
+  await mount(fakeClient({ read: async () => ({ status: "closed" }) }));
+  expect(labelled("Monto inicial")).toBeInstanceOf(HTMLInputElement);
+  act(() => root!.unmount()); container.remove();
+  await mount(fakeClient());
+  await click("Registrar gasto");
+  expect([labelled("Monto"), labelled("Motivo")]).toEqual(dialogInputs());
+  await click("Cancelar");
+  await click("Cerrar caja");
+  expect(labelled("Efectivo contado")).toBe(dialogInputs()[0]);
+});
+
+test("an expense after a shift closed meanwhile gets a new id", async () => {
+  const recordExpense = vi.fn<CashRegisterClient["recordExpense"]>(async () => ({ kind: "refused", error: { code: "SHIFT_CLOSED" } }));
+  await mount(fakeClient({ recordExpense }));
+  const record = async () => {
+    await click("Registrar gasto");
+    const [amount, motive] = dialogInputs();
+    await type(amount!, "15");
+    await type(motive!, "Taxi");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  };
+  await record();
+  await record();
+  expect(recordExpense.mock.calls[1]![0].expenseId).not.toBe(recordExpense.mock.calls[0]![0].expenseId);
+});
