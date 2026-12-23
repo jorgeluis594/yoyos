@@ -1,6 +1,5 @@
 /** The discounts of a sale or an edit on the phone. Every amount comes from the shared engine; core decides when saving. */
-import { orderDiscountAmount, priceLine, type DiscountValue, type Promotion } from "@shared/discounts";
-import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { orderDiscountAmount, priceLine, type DiscountValue, type FreeDeliveryTerms, type Promotion } from "@shared/discounts";
 import type { Money } from "@shared/money";
 
 /** A discount given by hand, as the phone sends it: who gave it is core's. */
@@ -14,7 +13,13 @@ export type LineTerms = Readonly<{ regularUnitPrice: Money; promotion: Promotion
 export type EditDiscounts = Readonly<{ lines: Readonly<Record<string, ManualDiscountInput | null>>; order?: ManualDiscountInput | null }>;
 export const noEditDiscounts: EditDiscounts = { lines: {} };
 
-type Order = Pick<OrderAggregateResponse, "discounts">;
+/** The discounts of a saved order, as far as the phone's estimates read them. */
+export type OrderDiscounts = Readonly<{
+  lines: readonly (LineTerms & Readonly<{ itemId: string }>)[];
+  order: (ManualDiscountInput & Readonly<{ amount: Money }>) | null;
+  freeDelivery: Readonly<{ terms: FreeDeliveryTerms; given: Money }> | null;
+}>;
+type Order = Readonly<{ discounts?: OrderDiscounts }>;
 
 /** The terms of a line with the change being edited, or undefined when it has no discount at all. */
 export function lineTermsOf(order: Order, item: Readonly<{ id: string; unitPrice: Money }>, edit: EditDiscounts = noEditDiscounts): LineTerms | undefined {

@@ -12,7 +12,6 @@ import type { OrderBilling } from "@shared/orders-billing";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 import { priceLine, type Promotion } from "@shared/discounts";
-import { lineDiscountRequestSchema, orderDiscountRequestSchema } from "@shared/contracts/order-discounts";
 import { discountOnProducts, type ManualDiscountInput } from "@mobile/features/orders/domain/order-discounts";
 
 export type OrderDraftItem = Readonly<{
@@ -102,9 +101,17 @@ const submissionPayment = z.union([
   z.strictObject({ paymentId: z.uuid(), amount: draftAmount, method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
     .refine(walletProviderFitsMethod),
 ]);
+/** A discount given by hand as it is sent: a whole percentage up to `maxPercent` or an amount, and an optional reason. `null` removes a stored one. */
+const submissionDiscount = (maxPercent: number) => z.strictObject({
+  value: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("percent"), percent: z.number().int().min(1).max(maxPercent) }),
+    z.strictObject({ kind: z.literal("amount"), amount: z.strictObject({ amount: z.number().finite().positive().max(999999999.99).multipleOf(0.01), currency: z.enum(currencies) }) }),
+  ]),
+  reason: z.string().trim().max(200).nullable().transform((reason) => reason || null),
+}).nullable();
 const submissionSchema = z.strictObject({ id: z.uuid(), customer: orderCustomerInputSchema.optional(),
-  items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe(), discount: lineDiscountRequestSchema.optional() })).min(1),
-  orderDiscount: orderDiscountRequestSchema.optional(),
+  items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe(), discount: submissionDiscount(100).optional() })).min(1),
+  orderDiscount: submissionDiscount(99).optional(),
   payments: z.array(submissionPayment).optional(),
   delivery: ratedDeliveryAssignmentSchema.optional(),
   deliverImmediately: z.boolean().optional(),

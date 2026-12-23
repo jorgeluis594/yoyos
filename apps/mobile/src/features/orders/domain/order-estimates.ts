@@ -1,13 +1,12 @@
 import { add, multiply, subtract, type Money } from "@shared/money";
-import type { OrderAggregateResponse } from "@shared/contracts/orders";
-import { discountOnProducts, lineTermsOf, noEditDiscounts, orderDiscountOf, unitPriceWith, type EditDiscounts, type LineTerms } from "@mobile/features/orders/domain/order-discounts";
+import { discountOnProducts, lineTermsOf, noEditDiscounts, orderDiscountOf, unitPriceWith, type EditDiscounts, type LineTerms, type OrderDiscounts } from "@mobile/features/orders/domain/order-discounts";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 
 /** The part of an order line the estimates read; the contract's line satisfies it structurally. */
 export type EstimatedItem = Readonly<{ variantId: string; quantity: number; unitPrice: Money; subtotal: Money }>;
 /** The part of an order the estimates read. */
-export type EstimatedOrder = Readonly<{ deliveryCharge: Money; extraFeeCharge: Money; total: Money }> &
-  Partial<Pick<OrderAggregateResponse, "discounts" | "delivery" | "deliveryCost">>;
+export type EstimatedOrder = Readonly<{ deliveryCharge: Money; extraFeeCharge: Money; total: Money; discounts?: OrderDiscounts; deliveryCost?: Money | null;
+  delivery?: Readonly<{ method: "store" }> | Readonly<{ method: "home" | "agency"; pricing?: Readonly<{ deliveryPayment?: "prepaid" | "at_destination" | null }> | null }> | null }>;
 type OrderItem = EstimatedItem;
 
 /** What each variant of an order costs now, by variant id. Null when the read failed: lines then keep their stored prices. */
