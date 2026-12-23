@@ -15,7 +15,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   ],
   "orders.sell": [
     "POST /api/orders", "POST /api/orders/pending", "POST /api/orders/immediate-sale", "PUT /api/orders/:id/delivery", "POST /api/orders/:orderId/checkout-link",
-    "PATCH /api/orders/:orderId/items", "POST /api/orders/:orderId/reviews", "POST /api/orders/:orderId/link-actions", "POST /api/orders/:orderId/messages/:messageId/undo",
+    "PATCH /api/orders/:orderId/items", "POST /api/orders/:orderId/reviews", "POST /api/orders/:orderId/link-actions", "GET /api/orders/:orderId/link-message", "POST /api/orders/:orderId/messages/:messageId/undo",
   ],
   "orders.dispatch": [
     "POST /api/orders/:id/ship", "POST /api/orders/:id/deliver", "PATCH /api/orders/:id/shipping", "POST /api/dispatch-labels", "POST /api/courier-upload-files",

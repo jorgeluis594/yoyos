@@ -2,9 +2,10 @@ import express, { type Response } from "express";
 import { z } from "zod";
 import { confirmOrderReviewRequestSchema, confirmOrderReviewResponseSchema, orderReviewErrorSchema } from "@shared/contracts/order-review";
 import { recordLinkActionRequestSchema } from "@shared/contracts/order-link-actions";
+import { orderLinkMessageResponseSchema } from "@shared/contracts/order-link-message";
 import type { Result } from "@shared/result";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
-import { log } from "@core/src/shared/infrastructure/logger";
+import { bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
 import type { ChangeSeq, OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
@@ -15,6 +16,9 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import type { ConfirmOrderReviewError, ConfirmOrderReviewInput, ConfirmedReview } from "@core/src/features/orders/application/confirm-order-review";
 import type { LoadOrderReviewError, LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
 import type { RecordLinkActionError, RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
+import type { LoadOrderLinkMessageError, LoadOrderLinkMessageInput, OrderLinkState } from "@core/src/features/orders/application/load-order-link-message";
+import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
+import { orderSendMessage } from "@core/src/features/orders/presentation/order-send-message-texts";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 import { changeJson, toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
 
@@ -22,6 +26,9 @@ export type OrderReviewRoutesDependencies = Readonly<{
   load: (input: LoadOrderReviewInput, access: OrderAccess) => Promise<Result<OrderReviewProjection, LoadOrderReviewError>>;
   confirm: (input: ConfirmOrderReviewInput, access: OrderAccess) => Promise<Result<ConfirmedReview, ConfirmOrderReviewError>>;
   recordLinkAction: (input: RecordLinkActionInput, access: OrderAccess) => Promise<Result<null, RecordLinkActionError>>;
+  loadLinkMessage: (input: LoadOrderLinkMessageInput, access: OrderAccess) => Promise<Result<OrderLinkState, LoadOrderLinkMessageError>>;
+  /** The language of what the business writes to its buyers, by the company's country. */
+  buyerLanguageOf: (country: PrivateLocals["auth"]["company"]["country"]) => BuyerLanguage;
 }>;
 
 const orderIdSchema = z.uuid();
@@ -29,7 +36,7 @@ const querySchema = z.strictObject({ rows: z.literal("all").optional() });
 const accessOf = (response: Response<unknown, PrivateLocals>): OrderAccess => ({ companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId });
 const refusal = (response: Response, status: 400 | 409 | 422, error: z.input<typeof orderReviewErrorSchema>) => response.status(status).json(orderReviewErrorSchema.parse(error));
 
-/** Authenticated: mounted after `requireApiCompany`. `GET /:orderId/review`, `POST /:orderId/reviews` and `POST /:orderId/link-actions`. */
+/** Authenticated: mounted after `requireApiCompany`. `GET /:orderId/review`, `POST /:orderId/reviews`, `POST /:orderId/link-actions` and `GET /:orderId/link-message`. */
 export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
   const router = express.Router();
 
@@ -67,6 +74,19 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     if (!recorded.success) return recorded.error.code === "ORDER_NOT_FOUND" ? apiError(response, 404, "ORDER_NOT_FOUND", "Order not found") : apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
     return response.status(204).end();
   });
+
+  router.get("/:orderId/link-message", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
+    response.set("Cache-Control", "no-store");
+    const id = orderIdSchema.safeParse(request.params.orderId);
+    if (!id.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order id");
+    const loaded = await deps.loadLinkMessage({ orderId: id.data as OrderId }, accessOf(response));
+    if (!loaded.success) return loaded.error.code === "ORDER_NOT_FOUND" ? apiError(response, 404, "ORDER_NOT_FOUND", "Order not found") : apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
+    const state = loaded.data;
+    bindRequestOperation({ orderNumber: state.number, outcome: state.kind === "ready" ? "loaded" : state.kind === "cancelled" ? "cancelled" : "unavailable" });
+    const { name, country } = response.locals.auth.company;
+    const message = state.kind === "ready" ? { ...state, text: orderSendMessage(deps.buyerLanguageOf(country), { number: state.number, store: name, link: state.url }) } : state;
+    return response.json(orderLinkMessageResponseSchema.parse({ version: 1, message }));
+  });
   return router;
 }
 
@@ -94,4 +114,5 @@ function confirmFailure(response: Response<unknown, PrivateLocals>, input: Confi
   }
 }
 
-export const orderReviewRoutes = createOrderReviewRoutes({ load: orders.loadOrderReview, confirm: orders.confirmOrderReview, recordLinkAction: orders.recordLinkAction });
+export const orderReviewRoutes = createOrderReviewRoutes({ load: orders.loadOrderReview, confirm: orders.confirmOrderReview, recordLinkAction: orders.recordLinkAction,
+  loadLinkMessage: orders.loadOrderLinkMessage, buyerLanguageOf: orders.buyerLanguageOf });
