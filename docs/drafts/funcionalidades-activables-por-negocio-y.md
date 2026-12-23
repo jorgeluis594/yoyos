@@ -1,6 +1,6 @@
 # Features per business and user roles: product definition
 
-**Status:** draft with open questions. 2026-12-22. Todoist task `6jFQ7xmPcXpvvCcV`, whose description fixes the scope. Today every registration creates its own company, every person of a company can do everything, and every company gets the same product. Changes the access rules stated in [assistants.md](../assistants.md), [products.md](../products.md), [orders.md](../orders.md), [social-publications.md](../social-publications.md), [payment-reader.md](../payment-reader.md) and [notifications.md](../notifications.md).
+**Status:** draft in review by the product gate, round 2; its four questions are answered. 2026-12-22. Todoist task `6jFQ7xmPcXpvvCcV`, whose description fixes the scope. Today every registration creates its own company, every person of a company can do everything, and every company gets the same product. Changes the access rules stated in [assistants.md](../assistants.md), [products.md](../products.md), [orders.md](../orders.md), [social-publications.md](../social-publications.md), [payment-reader.md](../payment-reader.md) and [notifications.md](../notifications.md).
 
 ## Problem and situation
 
@@ -42,8 +42,8 @@ Meeting points for later work: a Despacho role is added only by stating its perm
 ## Out of this version
 
 - Despacho role, custom roles, permissions by checkbox, several roles per person, access per store, feature packages, billing, a screen to manage features, multi-warehouse. Decided in the task.
-- Managing the team inside the mobile app. Trigger: administrators asking for it. See question 2.
-- One account in several businesses, or moving an account from one business to another. Trigger: a real person who works for two businesses. **Real risk:** someone who already registered a business with their email, or was deactivated in one, needs another email to join a different one. See question 1.
+- Managing the team inside the mobile app. Trigger: administrators asking for it.
+- One account in several businesses, or moving an account from one business to another. Trigger: a real person who works for two businesses. **Real risk:** someone who already registered a business with their email, or was deactivated in one, needs another email to join a different one.
 - A history of role changes and deactivations. Trigger: an administrator asking who changed an access.
 - Showing which seller made each sale in lists or reports. Trigger: administrators asking to compare sellers. The order already keeps its seller.
 - Copying the catalog link outside Configuración. Trigger: sellers asking for it. Until then the administrator gives them the link, which is public and does not change on its own.
@@ -73,9 +73,10 @@ The email is a notice, not a key. What lets Ana join is having verified the invi
 
 **Deactivating**
 
-1. Rosa taps **Desactivar** on Ana's row and confirms.
+1. Rosa taps **Desactivar** on Ana's row. The confirmation tells her what to do first if chats or pending sales depend on Ana's phone. She confirms.
 2. Ana's next action, on any device, shows «Tu acceso a Kira Store está desactivado».
-3. Ana's orders, payments and movements stay with her name.
+3. Ana's registered orders, payments and movements stay with her name.
+4. If a sale never left Ana's phone, that screen shows it and asks her to tell the administrator.
 
 **Switching a feature**
 
@@ -90,17 +91,27 @@ The email is a notice, not a key. What lets Ana join is having verified the invi
 **Equipo:** menu entry above «Asistentes de IA», administrators only.
 
 - Main action **Invitar persona**.
-- «Personas»: name, email, role and, when it applies, «Desactivado». Active first, then by name. The administrator's own row says «Tú» and has no actions.
+- «Personas»: name, email, role and, when it applies, «Acceso desactivado». Active first, then by name. The administrator's own row says «Tú» and has no actions.
 - Row actions: **Cambiar rol**, **Desactivar**; on a deactivated row only **Reactivar**.
 - «Invitaciones pendientes»: email, role, «Vence el 29/12/2026», **Reenviar** and **Cancelar invitación**. An expired one stays listed as «Vencida» with the same actions, so the administrator notices that the person never joined. Hidden when there are none.
 - States: placeholder while loading; alone, «Por ahora solo estás tú. Invita a tu equipo para que cada persona entre con su propia cuenta.»; failure, «No pudimos cargar tu equipo.» with **Reintentar**. Everyone is listed, without pages.
-- Confirmations of success are toasts.
+- Success toasts: «Ana Pérez ahora es Administrador.», «Desactivaste el acceso de Ana Pérez.», «Ana Pérez puede entrar de nuevo como Vendedor.», «Enviamos de nuevo la invitación a ana@gmail.com.», «Cancelaste la invitación de ana@gmail.com.».
+- **Cancelar invitación** asks «¿Cancelar la invitación de ana@gmail.com?» with «Ya no podrá unirse a Kira Store con ella.» and the buttons **Cancelar invitación** and **Mantener invitación**. **Reenviar** does not ask.
+- While an action is being sent its button shows progress and that row accepts no other.
 
 **Invitar persona (dialog):** «Correo» and «Rol», with one line under each role: Vendedor «Atiende chats, vende, registra pagos y despacha. No ve costos ni configuración.»; Administrador «Ve y hace todo, incluso administrar el equipo.». Button **Enviar invitación**. Closing with an email typed asks before discarding.
 
-**Cambiar rol (dialog):** the two roles with the same lines and **Guardar rol**. When an administrator becomes seller and has connected assistants it adds «Sus asistentes de IA se desconectarán.».
+**Cambiar rol (dialog):** the two roles with the same lines and **Guardar rol**. When an administrator becomes seller and has connected assistants it adds «Sus asistentes de IA se desconectarán.». When an administrator becomes seller in a country with payment reader it also adds «Si Yoyos lee los pagos de Yape y Plin en su celular, dejará de recibirlos. Para no perderlos, activa antes el lector de pagos en el celular de un administrador.».
 
-**Desactivar (confirmation):** «¿Desactivar a Ana Pérez?», «No podrá entrar a Kira Store desde ningún dispositivo. Sus ventas y movimientos se conservan.», plus the assistants sentence when it applies. Buttons **Desactivar a Ana Pérez** and **Mantener acceso**.
+**Desactivar (confirmation):** «¿Desactivar a Ana Pérez?», buttons **Desactivar a Ana Pérez** and **Mantener acceso**. Plain sentences, in this order:
+
+- Always: «No podrá entrar a Kira Store desde ningún dispositivo. Sus ventas ya registradas se conservan.»
+- Always: «Si Yoyos recibe los chats de WhatsApp desde su celular, dejará de recibirlos. Para no perderlos, vincula antes WhatsApp en el celular de otra persona del equipo.»
+- When the person is an administrator, in a country with payment reader: the payment reader sentence of **Cambiar rol**.
+- Always: «Antes de desactivar, pídele que abra la app con conexión para enviar las ventas que tenga pendientes.»
+- When it applies, the assistants sentence.
+
+The dialogs speak in conditional («si…») because Yoyos does not check which phone carries the chats or the payments. Reason: the administrator knows whose phone it is, and the notice is enough to act before confirming.
 
 **Reactivar:** no confirmation. The person returns with the role they had and can be changed afterwards.
 
@@ -108,9 +119,11 @@ The email is a notice, not a key. What lets Ana join is having verified the invi
 
 ### Web and mobile app
 
-**Invitation:** title «Kira Store te invitó como Vendedor», the role's line, **Unirme** and the secondary **Crear mi propia empresa**, plus **Cerrar sesión**. It takes the place of the company form while there is a valid invitation. If invitations cannot be read it says «No pudimos revisar si tienes invitaciones.» with **Reintentar**, and does not show the company form: creating a company by mistake would prevent joining.
+**Invitation:** title «Kira Store te invitó como Vendedor», the role's line, **Unirme** and the secondary **Crear mi propia empresa**, plus **Cerrar sesión**. It takes the place of the company form while there is a valid invitation. If invitations cannot be read it says «No pudimos revisar si tienes invitaciones.» with **Reintentar**, and does not show the company form: creating a company by mistake would prevent joining. While checking it shows «Revisando si tienes invitaciones…» and never the company form first. While joining, **Unirme** shows progress and the other buttons are disabled.
 
-**Access deactivated:** full screen, «Tu acceso a Kira Store está desactivado», «Si crees que es un error, habla con quien administra la tienda.», **Volver a intentar** and **Cerrar sesión**. No menu and no data of the business.
+**Access deactivated:** full screen, «Tu acceso a Kira Store está desactivado», «Si crees que es un error, habla con quien administra la tienda.», **Volver a intentar** and **Cerrar sesión**. **Volver a intentar** shows progress while it asks again; if there is no connection it says so and the screen stays. No menu and no data of the business, except the person's own unsent sales.
+
+**Unsent sales in that screen (mobile app):** when the phone keeps sales of that business without confirmation, it adds «No pudimos confirmar que esta venta llegó a Kira Store» («estas 2 ventas llegaron» when several) and «Muéstrasela a quien administra la tienda para que revise si está en Pedidos y, si falta, la registre.». Each sale shows its customer, products with their combination and quantities, total and recorded payments: what is needed to register it. It offers no action to send or discard. To be resolved in implementation: the phone does not keep every one of those names with the sale today.
 
 ### What the seller sees where something is restricted today
 
@@ -127,6 +140,9 @@ An action the seller cannot do is not shown, rather than shown disabled. Reason:
 | Movimientos de stock | Visible, without **Nuevo ajuste**. It carries no cost |
 | Order | Without **Cancelar pedido** and **Anular pago**, also on a cancelled order. Everything else as today |
 | Links from an order to settings or to creating a product | Not shown. Where the link was the remedy, the text says «Pídeselo a quien administra la tienda.» |
+| Payments of an order | Under the rows, when there is a confirmed payment: «Si un pago tiene un error, pide a quien administra la tienda que lo anule.» |
+| Clientes | Complete, including **Editar datos del cliente** |
+| WhatsApp link screen | Its hints about missing products or photos stay, without **Ir a Productos** and with «Pídeselo a quien administra la tienda.» |
 | Label printing | Without **Cambiar remitente**; prints with the current sender |
 
 Reports have no screen of their own today: sales figures live in the assistants' sales tools and in the weekly view of Publicaciones en redes, which crosses publications with sales. Both are for administrators.
@@ -140,12 +156,13 @@ Reports have no screen of their own today: sales figures live in the assistants'
 | Who is administrator | Every existing user and whoever creates a business. An invited person gets the role in the invitation |
 | Orders | The seller sees and edits every order of the business, whoever recorded it: products, delivery, customer, notes, checkout link, shipping and delivering |
 | Payments | The seller records payments and approves buyer reports. Voiding a confirmed payment is for administrators |
-| Rejecting a buyer's receipt | Allowed to the seller; see question 4 |
-| Boletas, facturas and notas de venta of an order | The seller issues, views and sends them; the fiscal data is configuration. See question 3 |
+| Rejecting a buyer's receipt | Allowed to the seller: a reported payment is not counted yet and the buyer can send the receipt again |
+| Boletas, facturas and notas de venta of an order | The seller issues, views and sends them; the fiscal data is configuration |
 | Cancelling an order | Administrators only. Removing products from an order is editing it and stays allowed; an order never ends without products |
 | Product cost | The variant's purchase price. It never reaches the seller's browser or phone, in any answer, including products inside orders, searches and labels. The delivery cost of an order is not product cost and stays visible, because dispatching needs it |
 | Stock | The seller changes no count by hand. Selling, shipping, delivering or editing an order keeps moving stock as today |
 | Data a seller needs from settings | Payment method names, delivery options and rates, and the label sender are read where selling uses them. They cannot be changed |
+| Customers | The seller sees and edits them as today, in the section and in the order |
 | Chats | The seller links WhatsApp on their own phone, reads and answers the reader's questions, and reviews orders as today |
 | Payment reader | Administrators only, because it is configuration and because a seller's phone would send their personal Yape income to the business. A phone whose user becomes a seller stops sending read payments, and Yoyos refuses any that arrive |
 | How a permission is asked | By what is being done, never by the role's name. All permissions of all roles are stated in one place |
@@ -156,11 +173,11 @@ Reports have no screen of their own today: sales figures live in the assistants'
 | --- | --- |
 | Own access | Nobody changes their own role nor deactivates themselves. To leave the role, another administrator does it. Reason: it keeps at least one active administrator with a rule that is easy to understand |
 | Last administrator | Yoyos refuses any change that would leave the business without an active administrator, also when two administrators demote each other at the same moment: the second one is refused |
-| One business per person | An account belongs to one business. See question 1 |
+| One business per person | An account belongs to one business. Whoever already has one joins with another email |
 | Invitation | One valid invitation per email and business. Inviting the same email again replaces the role and the expiry |
 | Validity | 7 days, initial value. Resending starts them again. Reason: a forgotten invitation must not let someone in months later |
 | Email comparison | Ignores case and surrounding spaces: `Ana@Gmail.com ` is `ana@gmail.com` |
-| Email already in the team | Not invited: «Ana Pérez ya está en tu equipo.», or, when deactivated, «Ana Pérez está desactivada.» with **Reactivar** |
+| Email already in the team | Not invited: «Ana Pérez ya está en tu equipo.», or, when deactivated, «El acceso de Ana Pérez está desactivado.» with **Reactivar** |
 | Email with another business | The administrator gets the same answer as with any email. Reason: inviting must not reveal who uses Yoyos |
 | Sending limit | 20 invitation emails per business per day, resends included, initial value. Reason: Yoyos must not serve to send mail to strangers |
 | Inviter who loses access | Their pending invitations stay valid: they belong to the business. Another administrator can cancel them |
@@ -175,6 +192,21 @@ Reports have no screen of their own today: sales figures live in the assistants'
 | An action already accepted | Finishes. Example: Ana saved a sale one second before being deactivated; the sale exists |
 | Action refused because the role changed | Nothing is saved. «Tu rol ya no permite esta acción.» and the screen takes the new access |
 
+### Sales that did not leave the phone
+
+The mobile app keeps a sale when it was made without connection or its answer was lost, and sends it later by itself.
+
+| Aspect | Behavior |
+| --- | --- |
+| Person deactivated before it is sent | Yoyos does not accept it. The app stops sending it by itself, keeps it on the phone and shows it on the access deactivated screen |
+| Who is told | The administrator, before confirming, by the deactivation dialog; and the person, on opening the app, by that screen. Yoyos cannot tell the administrator that a specific sale is missing, because it never learned of it |
+| How the business gets it | The administrator looks for it in Pedidos and registers it if it is missing. The answer may have been lost after saving it, so it is always looked for first |
+| Person reactivated | The sale is not sent by itself: it appears in «Nueva venta» for review, like a refused sale today, and is saved only if the person confirms. Reason: the administrator may have registered it already. If that same sale had arrived, reviewing it opens the existing order and does not duplicate it |
+| Discarding it in that review | **Descartar venta** asks «¿Descartar esta venta?» with «Hazlo solo si ya está registrada en Pedidos.» and the buttons **Descartar venta** and **Conservar venta**. Today a refused sale can only be saved; without this, one the administrator registered by hand would stay there forever, waiting to be duplicated |
+| Another person of the same business enters on that phone | They find it for review in «Nueva venta», the same way |
+| Signing out | Does not delete it, as today |
+| Role changed to seller | It is sent as always: recording a sale with its payments is allowed to both roles |
+
 ### AI assistants
 
 - Only an administrator opens «Asistentes de IA», authorizes a connection or keeps one working.
@@ -182,6 +214,7 @@ Reports have no screen of their own today: sales figures live in the assistants'
 - When the person who authorized a connection becomes a seller or is deactivated, that connection stops on its next call and ends, like one disconnected by hand. Becoming administrator again does not bring it back: it is connected again. Reason: access given to an external agent is never revived without someone authorizing it.
 - Connections authorized by other administrators keep working.
 - A seller who tries to connect an assistant sees, in place of the authorization, «Solo quien administra la tienda puede conectar un asistente.» and the assistant receives no access.
+- An account without a business that has a valid invitation and tries to connect an assistant sees «Tienes una invitación de Kira Store. Respóndela en Yoyos antes de conectar un asistente.» with **Ver invitación**, instead of the text that asks to create a store.
 - The record of what an assistant changed is kept.
 
 ### Notifications
@@ -238,19 +271,20 @@ An accepted or cancelled invitation disappears from the list: the person in the 
 | Another administrator changed that person meanwhile | The list reloads with the current state. Repeating the same change gives the same result | Continue |
 | Any team action not sent | «No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.» | Repeat without risk |
 | Any team action without an answer | «No sabemos si se guardó.» The list is read again before allowing another action on that row | See the real state |
+| Person deactivated with a sale unsent on the phone | The sale on the access deactivated screen, with what to tell the administrator | Show it; the administrator registers it if it is missing |
 | Seller sends a forbidden action from an old screen | «Tu rol ya no permite esta acción.» Nothing saved, screen updated | Ask the administrator |
 | Yoyos cannot read the person's role or the business's features | The service-unavailable screen of today with **Reintentar**. Never entered as administrator nor as deactivated by assumption | Retry |
 | Command without a clear answer | The error, and that the state must be listed before repeating | List and repeat; repeating is harmless |
 
-On a deactivated person's phone, the app stops receiving WhatsApp messages for the business as when signing out, and deletes nothing local. Messages that arrive meanwhile are not registered in the business.
+On a deactivated person's phone, the app stops receiving WhatsApp messages for the business as when signing out, and deletes nothing local. Messages that arrive meanwhile are not registered in the business, and its payment reader stops too. The business receives again when WhatsApp is linked on the phone of another active person, and the reader is on in an administrator's.
 
 ## Who sees and does what
 
 | Actor | Can see | Can do | Cannot |
 | --- | --- | --- | --- |
 | Administrator | Everything of the business | Everything they can today, plus the team | Change their own access; leave the business without administrators; see or switch features |
-| Seller | Orders, customers, chats, products without cost, stock and its movements | Sell, edit orders, record and approve payments, dispatch, print | Void payments, cancel orders, touch products or stock by hand, open reports, settings, team or assistants |
-| Deactivated person | That their access is deactivated, and the business's name | Sign out | Anything else |
+| Seller | Orders, customers, chats, products without cost, stock and its movements | Sell, edit orders and customers, record, approve and reject payments, issue sale documents, dispatch, print | Void payments, cancel orders, touch products or stock by hand, open reports, settings, team or assistants |
+| Deactivated person | That their access is deactivated, the business's name and their own unsent sales on that phone | Try again, sign out | Anything else |
 | Invited person | The name of the business and the offered role | Join or create their own | See data before joining |
 | Assistant | What its connection allows, while its person is an active administrator | The same | Exceed either limit |
 | Buyer | The same as today | The same | Know who the team is |
@@ -269,6 +303,7 @@ Protections and the risk each closes:
 - Each invitation while pending or expired: email, role, who sent it and until when. Removed when accepted or cancelled.
 - Each business's switched-on features: current value only.
 - Orders, payments, reviews and stock movements keep who made them, with the person's current name, whatever happens to their access.
+- A sale not confirmed stays only on the phone where it was made, until it is saved or discarded in review.
 - Nothing about roles or features is kept on the phone or reused between requests. The app may keep on screen what it last received, never to decide in place of the server.
 
 ## Vocabulary
@@ -289,6 +324,8 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 | Kira Store te invitó como Vendedor | Kira Store convidou você como Vendedor |
 | Unirme / Crear mi propia empresa | Entrar na equipe / Criar minha própria empresa |
 | ¿Desactivar a Ana Pérez? | Desativar Ana Pérez? |
+| Si Yoyos recibe los chats de WhatsApp desde su celular, dejará de recibirlos. | Se o Yoyos recebe as conversas do WhatsApp pelo celular dessa pessoa, deixará de recebê-las. |
+| No pudimos confirmar que esta venta llegó a Kira Store | Não conseguimos confirmar que esta venda chegou à Kira Store |
 | Tu acceso a Kira Store está desactivado | Seu acesso à Kira Store está desativado |
 | No tienes acceso a esta sección | Você não tem acesso a esta seção |
 | Tu rol ya no permite esta acción. | Sua função não permite mais esta ação. |
@@ -307,6 +344,10 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 | A person is deactivated, not deleted | Their orders and movements stay |
 | The seller sees every order, not only their own | Any of the team attends any customer |
 | Joining depends on the verified email, not on a secret link | No key to forward or leak, and the app finds the invitation without the link |
+| A deactivated person's unsent sale is shown to them and never sent by itself afterwards | It is neither lost in silence nor registered twice |
+| One account, one business; whoever has one joins with another email | No data is moved or deleted |
+| The team is managed on the web only | It is occasional and works in the phone's browser |
+| The seller issues sale documents and rejects receipts | Both close or review a sale with the customer waiting |
 | A demoted or deactivated person's assistants end instead of pausing | An external agent's access is never revived without authorizing it |
 
 ## Acceptance criteria
@@ -332,26 +373,21 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 19. With a feature that exists only in the tests, on for Kira Store and off for Moda Ana: Kira Store uses it with a person and without one; Moda Ana finds it nowhere, and cannot read Kira Store's state nor switch its own. Switched off, Kira Store's next request is refused and its data returns when switched on again.
 20. In the shipped product the command lists no features, and an unknown feature or business is refused without changing anything.
 21. Email sending fails when inviting: the invitation is listed as pending with the notice, and **Reenviar** sends it.
+22. Ana saves a sale of S/ 120.00 without connection. Rosa deactivates her before it is sent. When Ana's phone reconnects, the business has no new order and Ana sees the sale, with its products and payments, on the access deactivated screen.
+23. Rosa registers that sale by hand and reactivates Ana two days later: no second order appears by itself; Ana finds the sale in «Nueva venta» for review and can discard it.
+24. The sale of case 22 had been saved and only its answer was lost: Rosa finds it in Pedidos. If Ana, reactivated, opens it for review, the existing order opens and there is still one.
+25. Rosa opens **Desactivar** on Ana: before confirming she reads that WhatsApp chats received on Ana's phone will stop and what to do first, and that Ana should send her pending sales. On Luis, administrator in Peru, she also reads the Yape and Plin sentence.
+26. Rosa opens **Cambiar rol** on Luis and chooses Vendedor: she reads that the payments read on his phone will stop. The chats are not mentioned, because they continue.
+27. The account of an invited person signs in with a slow connection: the company form does not appear before the invitation check ends.
 
-## Open items and questions
+## Questions decided by the review gate
 
-Questions (answer with the option number):
+The founder confirms them in the final pull request. All four were answered by the product reviewer in round 1 and confirmed by the coordinator.
 
-1. What happens when the invited person's account already has its own business?
-   (1) They join with another email. Recommended: no data is moved or deleted, and it is the smallest version.
-   (2) They may leave their business when it has no products or orders, and join. Helps whoever registered by mistake; adds a flow that deletes a company.
-
-2. Where is the team managed?
-   (1) Only on the web, which also works in the phone's browser. Recommended: it is done a few times a year, like Medios de cobro and Asistentes de IA, which are web only.
-   (2) Web and mobile app. Same rules; adds the team screens to the app.
-
-3. Can the seller issue the boleta, factura or nota de venta of an order?
-   (1) Yes. Recommended: it is part of closing the sale with the customer waiting.
-   (2) Only the administrator. Avoids mistaken documents, which cannot be voided in Yoyos today, but the seller depends on someone else to finish each sale.
-
-4. Can the seller reject a receipt sent by the buyer?
-   (1) Yes. Recommended: it reviews a notice, does not take away money already counted, and the buyer can send it again.
-   (2) Only the administrator, like voiding. A wrong receipt stays «Por revisar» until they enter.
+1. **What happens when the invited person's account already has its own business?** They join with another email. Reason: no data is moved or deleted, and it is the smallest version. Discarded: leaving their business when it has no products or orders, which adds deleting a company for a case not yet seen.
+2. **Where is the team managed?** Only on the web, which also works in the phone's browser. Reason: it is occasional, like Asistentes de IA; joining, which the seller needs on the phone, is in the app. Discarded: web and mobile app, which adds the team screens to the app.
+3. **Can the seller issue the boleta, factura or nota de venta of an order?** Yes. Reason: it completes the sale while the customer waits. Discarded: only the administrator, which avoids mistaken documents that Yoyos cannot void today but makes every sale depend on another person.
+4. **Can the seller reject a receipt sent by the buyer?** Yes. Reason: it removes no confirmed money and the buyer can send it again. Discarded: only the administrator, which leaves a wrong receipt «Por revisar» until they enter.
 
 Decided unless objected:
 
@@ -363,6 +399,8 @@ Decided unless objected:
 - The payment reader is for administrators only.
 - The seller sees the delivery cost of an order; «cost» means the product's purchase price.
 - The seller does not get the catalog link inside Yoyos, because it lives in Configuración.
+- The deactivation and role dialogs warn about chats, payments and pending sales without checking whose phone carries them.
+- An unsent sale of a deactivated person is shown to them and, if they return, waits for their review.
 - A demoted or deactivated person's AI connections end and are authorized again if they return.
 - Both roles receive the same chat notices.
 - The list of features ships empty; on and off are proven with a feature that exists only in the tests.
