@@ -21,7 +21,7 @@ export function AccessGate() {
 
 function accessContent(state: ReturnType<typeof useAccess>['state']) {
   // Outside the ready tree, so WhatsApp and notices stop as on sign-out.
-  if (state.status === 'deactivated') return createElement(AccessDeactivatedScreen, { key: state.company.id, companyName: state.company.name });
+  if (state.status === 'deactivated') return createElement(AccessDeactivatedScreen, { key: state.company.id, companyId: state.company.id, companyName: state.company.name });
   return state.status === 'ready' ? createElement(WhatsAppProvider, { getRuntime: getWhatsAppRuntime, key: state.company.id }, createElement(NoticesGate, { companyId: state.company.id }, createElement(RootStack))) : createElement(AccessScreen, { key: state.status });
 }
 
