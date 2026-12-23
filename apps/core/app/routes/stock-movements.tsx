@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { redirect, useLoaderData, type LoaderFunctionArgs } from "react-router";
+import { redirect, useLoaderData, type LoaderFunctionArgs, useRouteError } from "react-router";
 import type { CompanyId, UserId } from "@shared/identity";
 import { stockMovementListQuerySchema, stockMovementListResponseSchema } from "@shared/contracts/stock";
 import { companyPath } from "@core/app/locale";
@@ -11,9 +11,12 @@ import { listConfiguredStockMovements } from "@core/src/composition/stock-moveme
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { StockMovementKind } from "@core/src/features/products/domain/stock-movement";
 import { historyUrl, StockMovementsTable } from "@core/src/features/products/presentation/stock-movements-table";
+import { requirePagePermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 /** The filters come from the address; a value that is not valid is dropped and the address cleaned (an old link keeps working). */
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "products.view");
   const { company, user } = context.get(privateUserContext);
   const url = new URL(request.url);
   const base = companyPath(url.pathname, company.country, "/products/stock-movements");
@@ -49,6 +52,9 @@ export default function StockMovements() {
 /** A failed read shows its own state with a retry, never an empty table. */
 export function ErrorBoundary() {
   const { t } = useTranslation();
+  const error = useRouteError();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <ErrorState title={t("stock.loadError")}
     action={<Button asChild variant="outline"><a href="">{t("stock.retry")}</a></Button>} />;
 }

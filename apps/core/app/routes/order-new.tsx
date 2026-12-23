@@ -6,7 +6,7 @@ import { companyPath } from "@core/app/locale";
 import { formatCurrency } from "@core/app/format-currency";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { data, useActionData, useLoaderData, useNavigate, useNavigation, useSubmit, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { data, useActionData, useLoaderData, useNavigate, useNavigation, useSubmit, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, useRouteError } from "react-router";
 import { countryCurrencies, type Country } from "@shared/country";
 import { completeOrderSchema, newOrderLoaderSchema, orderActionErrorSchema } from "@shared/contracts/orders";
 import { privateUserContext } from "@core/app/private-user-context";
@@ -24,11 +24,14 @@ import { buildCreateRequest, initialDraft, invalidFields, isEmptyDraft, type Ord
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import type { PageCrumb } from "@core/app/routes/private-layout";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 /** The top bar's breadcrumb ends with «Nueva venta», as a saved order's ends with «Pedido #N»: the page itself has no breadcrumb. */
 export const handle: { crumb: PageCrumb } = { crumb: (_data, t) => t("orderView.header.newSale") };
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "orders.sell");
   const access = context.get(privateUserContext);
   const settings = await deliverySettings.get({ companyId: access.company.id, userId: access.user.id });
   const base = companyPath(new URL(request.url).pathname, access.company.country, "/orders");
@@ -37,6 +40,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 }
 
 export async function action({ request, context }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "orders.sell");
   const access = context.get(privateUserContext);
   let raw: unknown;
   try { raw = JSON.parse(String((await request.formData()).get("order"))); }
@@ -156,5 +160,8 @@ export default function OrderNew() {
 
 export function ErrorBoundary() {
   const { t } = useTranslation();
+  const error = useRouteError();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <ErrorState title={t("orders.pointOfSaleError")} description={t("common.retry")} action={<Button asChild variant="outline"><a href="">{t("products.retry")}</a></Button>} />;
 }

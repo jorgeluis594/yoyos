@@ -26,10 +26,11 @@ type Screen =
   | { state: "unverified" }
   | { state: "invalid" }
   | { state: "expired" }
-  | { state: "unavailable" };
+  | { state: "unavailable" }
+  | { state: "not_allowed" };
 type Answer =
   | { answered: "allowed" | "denied"; redirectUrl: string }
-  | { error: "invalid" | "expired" | "not_sent" | "in_doubt" }
+  | { error: "invalid" | "expired" | "not_sent" | "in_doubt" | "not_allowed" }
   | { error: "deactivated"; storeName: string };
 
 /** The screen must not be framed (clickjacking, RFC 6819 §4.4.1.9) and carries a signed request, so it is never cached. */
@@ -53,6 +54,7 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Screen> {
   if (result.data.status === "verification_required") return { state: "unverified" };
   if (result.data.status === "company_required") return { state: "company_required", signed };
   if (result.data.status === "deactivated") return { state: "deactivated", storeName: result.data.company.name };
+  if (!result.data.permissions.includes("assistants.manage")) return { state: "not_allowed" };
   const read = await authorizationFor(request).read(signed as SignedAuthorizationRequest);
   if (!read.success) return read.error.code === "REQUEST_EXPIRED" ? { state: "expired" } : read.error.code === "REQUEST_INVALID" ? { state: "invalid" } : { state: "unavailable" };
   const session = await auth.api.getSession({ headers: request.headers });
@@ -88,6 +90,10 @@ export async function action({ request }: ActionFunctionArgs) {
   }
   if (result.data.status === "deactivated") return data<Answer>({ error: "deactivated", storeName: result.data.company.name }, { status: 403 });
   if (result.data.status !== "ready") return data<Answer>({ error: "invalid" }, { status: 403 });
+  if (!result.data.permissions.includes("assistants.manage")) {
+    log.info({ event: "access_refused", companyId: result.data.company.id, userId: result.data.user.id, permission: "assistants.manage" }, "access_refused");
+    return data<Answer>({ error: "not_allowed" }, { status: 403 });
+  }
   const access: AssistantOwnerAccess = { companyId: result.data.company.id as CompanyId, userId: result.data.user.id as UserId };
   const authorization = authorizationFor(request);
   const outcome = form.data.intent === "allow" ? await authorization.allow(signed, access, form.data.allowWrites === "on") : await authorization.deny(signed, access);
@@ -144,6 +150,9 @@ export default function AssistantAuthorize() {
   const deactivated = (store: string) => <Frame title={t("accessDeactivated.title", { store })}><Message>{t("accessDeactivated.hint")}</Message></Frame>;
   if (screen.state === "deactivated") return deactivated(screen.storeName);
   if (answer && "error" in answer && answer.error === "deactivated") return deactivated(answer.storeName);
+  if (screen.state === "not_allowed" || (answer && "error" in answer && answer.error === "not_allowed")) {
+    return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.notAllowed")}</Message></Frame>;
+  }
   if (screen.state === "invalid") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.invalidRequest")}</Message></Frame>;
   if (screen.state === "expired") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.expiredRequest")}</Message></Frame>;
   if (screen.state === "unavailable") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.unavailable")}</Message></Frame>;

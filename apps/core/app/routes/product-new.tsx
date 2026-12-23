@@ -16,13 +16,16 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { parseRequestJson, toCreateInput } from "@core/src/features/products/presentation/request-input";
 import { createFeedback, type SaveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormSubmission } from "@core/src/features/products/presentation/product-form";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 
 export function loader({ context, request }: LoaderFunctionArgs) {
+  requirePagePermission(context, "products.manage");
   const company = context.get(privateUserContext).company;
   return { currency: countryCurrencies[company.country as Country], catalog: companyPath(new URL(request.url).pathname, company.country, "/products") };
 }
 
 export async function action({ request, context }: ActionFunctionArgs): Promise<Response | SaveFeedback> {
+  requireActionPermission(context, request, "products.manage");
   const language = languageForLocale(new URL(request.url).pathname.split("/")[1]);
   const parsed = parseRequestJson(createProductRequestSchema, await request.text(), "Invalid product input");
   if (!parsed.success) return createFeedback(parsed.error, language);

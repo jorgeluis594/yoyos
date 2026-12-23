@@ -6,6 +6,7 @@ import resources from "@core/app/locales";
 import * as composition from "@core/src/features/orders/composition";
 import { privateUserContext } from "@core/app/private-user-context";
 import type { ReadyAccess } from "@core/src/features/users";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const companyId = "00000000-0000-4000-8000-000000000001";
 const orderId = "00000000-0000-4000-8000-000000000002";
@@ -14,7 +15,7 @@ const input = { id: orderId, items: [{ variantId: "00000000-0000-4000-8000-00000
     destination: { districtCode: "040110", address: " Street ", instructions: null } }, expectedPrice: { amount: 8, currency: "PEN" } } };
 async function save(body: unknown) {
   const context = new RouterContextProvider();
-  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" } } as unknown as ReadyAccess);
+  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin") } as unknown as ReadyAccess);
   return action({ context, request: new Request("http://localhost/es-PE/orders/new", { method: "POST", body: new URLSearchParams({ order: JSON.stringify(body) }) }) } as ActionFunctionArgs);
 }
 afterEach(() => vi.restoreAllMocks());
@@ -80,7 +81,7 @@ test("loads Nueva venta without searching the catalog", async () => {
   const search = vi.spyOn(composition.orders, "searchProducts");
   const settings = vi.spyOn(deliverySettings, "get").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "private" } } as never);
   const context = new RouterContextProvider();
-  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" } } as unknown as ReadyAccess);
+  context.set(privateUserContext, { company: { id: companyId, country: "PE" }, user: { id: "seller" }, permissions: permissionsOf("admin") } as unknown as ReadyAccess);
   const loaded = await loader({ context, request: new Request("http://localhost/es-PE/orders/new?search=cuaderno") } as never);
   expect(search).not.toHaveBeenCalled();
   expect(settings).toHaveBeenCalledOnce();

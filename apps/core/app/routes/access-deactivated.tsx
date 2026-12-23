@@ -28,7 +28,8 @@ export async function loader({ request }: LoaderFunctionArgs) {
 async function canReachServer(): Promise<boolean> {
   try {
     const response = await fetch("/api/me", { cache: "no-store" });
-    return response.ok && currentAccessDtoSchema.safeParse(await response.json()).success;
+    // Without a session the server was reached: the loader sends the person to sign in.
+    return response.status === 401 || (response.ok && currentAccessDtoSchema.safeParse(await response.json()).success);
   } catch {
     return false;
   }

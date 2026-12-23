@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import resources from "@core/app/locales";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const listCustomers = vi.fn();
 vi.mock("@core/src/features/customers/composition", () => ({ listCustomers: (...args: unknown[]) => listCustomers(...args) }));
@@ -15,7 +16,7 @@ vi.mock("@core/app/private-user-context", () => ({ privateUserContext: Symbol("p
 const { default: CustomerListRoute, ErrorBoundary, loader } = await import("@core/app/routes/customer-list");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" } }) } as unknown as LoaderFunctionArgs["context"];
+const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
 const access = { companyId: "company", userId: "seller" };
 const base = "/es-PE/customers";

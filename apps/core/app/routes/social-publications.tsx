@@ -9,6 +9,7 @@ import { publicationWeeks } from "@core/src/composition/publication-weeks";
 import { socialAccounts } from "@core/src/features/social-publications/composition";
 import { PublicationWeeksScreen } from "@core/src/features/social-publications/presentation/publication-weeks-screen";
 import { parseConnectResult, socialConnectionJsonSchema, toSocialConnectionJson, type SocialConnectionActionData, type SocialConnectionJson } from "@core/src/features/social-publications/presentation/social-connection-json";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 
 function ownerOf(context: LoaderFunctionArgs["context"]) {
   const { company, user } = context.get(privateUserContext);
@@ -20,6 +21,7 @@ function ownerOf(context: LoaderFunctionArgs["context"]) {
  * so the route error boundary never replaces the page title. Only the connection is awaited: read fresh on every load (never cached), so the weekly queries never wait a round trip for it.
  */
 export async function loader({ context, request }: LoaderFunctionArgs) {
+  requirePagePermission(context, "publications.manage");
   const owner = ownerOf(context);
   const weeks = publicationWeeks.read(owner);
   const read = await socialAccounts.read({ channel: "tiktok" }, owner);
@@ -31,6 +33,7 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
 const actionSchema = z.object({ intent: z.enum(["connect", "disconnect"]) });
 
 export async function action({ context, request }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "publications.manage");
   const owner = ownerOf(context);
   const parsed = actionSchema.safeParse(Object.fromEntries(await request.formData()));
   if (!parsed.success) return data<SocialConnectionActionData>({ intent: "connect", result: "start_failed" }, { status: 400 });

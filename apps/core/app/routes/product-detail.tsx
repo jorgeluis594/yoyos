@@ -26,10 +26,13 @@ import { ProductForm, type ProductFormSubmission, type ProductFormValues } from 
 import { variantFetcherKey } from "@core/src/features/products/presentation/variant-actions";
 import type { VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loader({ context, params, request }: LoaderFunctionArgs) {
+  requirePagePermission(context, "products.view");
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const { company, permissions } = context.get(privateUserContext);
   try {
@@ -64,6 +67,7 @@ async function currencyOfRefusedSalePrice(error: { code: string }, productId: Pr
 }
 
 export async function action({ request, context, params }: ActionFunctionArgs): Promise<Response | SaveFeedback> {
+  requireActionPermission(context, request, "products.manage");
   const language = languageForLocale(new URL(request.url).pathname.split("/")[1]);
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const parsed = parseRequestJson(saveProductRequestSchema, await request.text(), "Invalid product update");
@@ -174,6 +178,8 @@ export default function ProductDetail() {
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
   const location = useLocation();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   const missing = isRouteErrorResponse(error) && error.status === 404;
   return (
     <ErrorState

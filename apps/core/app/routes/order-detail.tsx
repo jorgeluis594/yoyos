@@ -59,6 +59,9 @@ import { ErrorState } from "@core/app/components/ui/error-state";
 import type { PageCrumb } from "@core/app/routes/private-layout";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
+import type { Permission } from "@core/src/features/users";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
 async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" | "save_result") {
@@ -116,6 +119,7 @@ async function paymentNamesOf(orderId: OrderId, seller: Parameters<typeof orders
 }
 
 export async function loader({ params, context, request }: LoaderFunctionArgs) {
+  requirePagePermission(context, "orders.view");
   const access = context.get(privateUserContext);
   const result = await orders.getAggregate((params.orderId ?? "") as OrderId,
     { companyId: access.company.id, userId: access.user.id });
@@ -309,12 +313,23 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { ac
     ? false : defaultShouldRevalidate;
 }
 
+/** Without an operation name, the form registers or reads a payment. */
+function operationPermission(operation: FormDataEntryValue | null): Permission {
+  if (operation === "cancel") return "orders.cancel";
+  if (operation === "void") return "payments.void";
+  return operation === "ship" || operation === "deliver" ? "orders.dispatch" : "payments.record";
+}
+
 export async function action({ params, context, request }: ActionFunctionArgs) {
-  if (request.headers.get("content-type")?.includes("application/json")) return saveChangesAction({ params, context, request } as ActionFunctionArgs);
+  if (request.headers.get("content-type")?.includes("application/json")) {
+    requireActionPermission(context, request, "orders.sell");
+    return saveChangesAction({ params, context, request } as ActionFunctionArgs);
+  }
   const access = context.get(privateUserContext);
   const id = z.uuid().safeParse(params.orderId);
   const fields = await request.formData();
   const operation = fields.get("operation");
+  requireActionPermission(context, request, operationPermission(operation));
   if (operation === "cancel") {
     const orderId = params.orderId ?? "";
     if (!isOrderId(orderId)) return { operation: "cancel", result: err({ code: "INVALID_INPUT", message: "Invalid order ID" }) } satisfies CancelOrderActionResult;
@@ -575,6 +590,8 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
 
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   const missing = isRouteErrorResponse(error) && error.status === 404;
   return <ErrorState title={missing ? t("orders.missing") : t("orders.loadError")} description={missing ? t("orders.missingHint") : t("common.retry")} action={<Button asChild variant="outline"><a href="../">{t("orders.view")}</a></Button>} />;
 }

@@ -4,6 +4,7 @@ import { saleDocuments } from "@core/src/features/invoicing/sale-document-compos
 import { cardRowOf, saleDocumentErrorStatus, toPreviewJson, toSaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { saleDocumentActionSchema } from "@core/src/features/invoicing/presentation/schemas";
 import { noStore, sellerOf } from "@core/app/routes/invoicing-seller";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 
 export { middleware } from "@core/app/private-access";
 export const headers = () => noStore;
@@ -21,6 +22,7 @@ const notFound = () => refusal({ code: "ORDER_NOT_FOUND", message: "Order not fo
 
 /** The card of the order's tax document: the cheap refresh of an existing document, or the order's blocking reason. */
 export async function loader({ context, params }: LoaderFunctionArgs) {
+  requirePagePermission(context, "sale_documents.issue");
   if (!params.orderId || !isOrderId(params.orderId)) return notFound();
   const card = await saleDocuments.readSaleDocumentCard(sellerOf(context), params.orderId);
   if (!card.success) return refusal(card.error);
@@ -29,6 +31,7 @@ export async function loader({ context, params }: LoaderFunctionArgs) {
 
 /** `preview` shows the document; `issue` stores it queued, without waiting for the provider, and answers the document's card (a replay answers the stored one). */
 export async function action({ context, params, request }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "sale_documents.issue");
   if (!params.orderId || !isOrderId(params.orderId)) return notFound();
   const parsed = saleDocumentActionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return refusal({ code: "INVALID_REQUEST", message: "Invalid request" });

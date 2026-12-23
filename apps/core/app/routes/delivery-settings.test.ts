@@ -4,8 +4,9 @@ import { action, loader } from "@core/app/routes/delivery-settings";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { dispatchSender } from "@core/src/features/dispatch-sender/composition";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
-const access = { company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "00000000-0000-4000-8000-000000000002" } };
+const access = { company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "00000000-0000-4000-8000-000000000002" }, permissions: permissionsOf("admin") };
 const context = { get: () => access } as unknown as ActionFunctionArgs["context"];
 const input = { expectedVersion: 0, agency: { enabled: false }, home: { enabled: false }, store: { enabled: true, pickupPoint: { name: " Store ", address: " Lima ", instructions: null } } };
 function save(body: unknown) {

@@ -10,6 +10,7 @@ import { storefrontLayouts } from "@core/app/storefront/layouts";
 import type { StorePreviewMessage } from "@core/app/components/store-preview/store-preview-schemas";
 import { CheckoutPreviewPage } from "@core/src/features/store-appearance/presentation/checkout-preview-page";
 import { announcePreviewReady, listenForPreviewUpdates } from "@core/app/components/store-preview/preview-protocol";
+import { requirePagePermission } from "@core/app/page-access";
 
 export { middleware } from "@core/app/private-access";
 export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
@@ -17,6 +18,7 @@ export const handle = { colorScheme: () => "fixed" } satisfies ColorSchemeHandle
 export const meta = () => [{ title: "Vista previa de la tienda" }, { name: "robots", content: "noindex, nofollow" }];
 
 export async function loader({ context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "settings.manage");
   bindRequestOperation({ operation: "get_store_preview" });
   const { company } = context.get(privateUserContext);
   const companyId = parseCompanyId(company.id);

@@ -34,6 +34,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
   }
   const { company, user } = ready.data;
   bindCompanyToRequest(company.id);
+  // Nothing is connected without the permission; the publications page says why.
+  if (!ready.data.permissions.includes("publications.manage")) {
+    log.info({ event: "access_refused", companyId: company.id, userId: user.id, permission: "publications.manage" }, "access_refused");
+    throw redirect(companyPath("/", company.country, "/social-publications"), { headers: { "Set-Cookie": clearedConnectRequestCookie() } });
+  }
 
   const params = new URL(request.url).searchParams;
   const query = callbackQuerySchema.parse({ state: params.get("state") || null, code: params.get("code") || null, error: params.get("error") || null });

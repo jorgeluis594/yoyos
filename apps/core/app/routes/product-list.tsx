@@ -19,8 +19,11 @@ import type { CategoryId } from "@core/src/features/products/domain/category";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { privateUserContext } from "@core/app/private-user-context";
 import { productEditing } from "@core/src/features/products/product-editing";
+import { requirePagePermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "products.view");
   const company = context.get(privateUserContext).company;
   const query = new URL(request.url).searchParams;
   const numberParam = (key: string) => { const value = query.get(key); return value && /^[1-9]\d*$/.test(value) ? Number(value) : NaN; };
@@ -154,6 +157,8 @@ export default function ProductList() {
 
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   const invalid = isRouteErrorResponse(error) && error.status === 400;
   return (
     <ErrorState

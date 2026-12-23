@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const { resolveCurrentAccess, requireCompany, bindCompanyToRequest, complete } = vi.hoisted(() => ({ resolveCurrentAccess: vi.fn(), requireCompany: vi.fn(), bindCompanyToRequest: vi.fn(), complete: vi.fn() }));
 vi.mock("@core/src/shared/infrastructure/current-user", () => ({ resolveCurrentAccess }));
@@ -8,7 +9,7 @@ vi.mock("@core/src/features/social-publications/composition", () => ({ socialAcc
 const { loader } = await import("./social-account-callback");
 
 const company = { id: "11111111-1111-4111-8111-111111111111", country: "PE" };
-const signedIn = () => { resolveCurrentAccess.mockResolvedValue({ success: true, data: {} }); requireCompany.mockReturnValue({ success: true, data: { company, user: { id: "user-1" } } }); };
+const signedIn = () => { resolveCurrentAccess.mockResolvedValue({ success: true, data: {} }); requireCompany.mockReturnValue({ success: true, data: { company, user: { id: "user-1" }, permissions: permissionsOf("admin") } }); };
 const call = (url: string, headers: Record<string, string> = {}) => loader({ request: new Request(`https://app.yoyos.lat${url}`, { headers }), params: {}, context: {} } as never);
 const redirected = async (promise: Promise<unknown>) => { const outcome = await promise.then((value) => value, (thrown) => thrown) as Response; return { status: outcome.status, location: outcome.headers.get("location"), cookie: outcome.headers.get("set-cookie") }; };
 beforeEach(() => { vi.clearAllMocks(); });

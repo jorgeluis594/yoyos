@@ -10,15 +10,19 @@ import { toProductDetailResponse } from "@core/src/features/products/presentatio
 import { saveErrors } from "@core/src/features/products/presentation/messages";
 import { inDoubtOutcome, offlineOutcome, outcomeFor, parseVariantAction, type VariantIntent, type VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The variant has no page of its own any more: the web edits it in the «Precio y stock» card of the product form, and this route is where the card sends its status and delete actions. */
 export function loader({ context, params, request }: LoaderFunctionArgs) {
+  requirePagePermission(context, "products.view");
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const company = context.get(privateUserContext).company;
   // A product of another company or a missing one answers its 404 through the product page itself.
-  return redirect(companyPath(new URL(request.url).pathname, company.country, `/products/${params.productId}`));
+  const url = new URL(request.url);
+  // The query stays: it carries why a refused action came back here.
+  return redirect(companyPath(url.pathname, company.country, `/products/${params.productId}`) + url.search);
 }
 
 /** The intent a rejected body names, so its error lands where that action shows errors. */
@@ -38,6 +42,7 @@ async function currentProduct(productId: ProductId, canSeeCost: boolean) {
 }
 
 export async function action({ request, params, context }: ActionFunctionArgs): Promise<Response | VariantOutcome> {
+  requireActionPermission(context, request, "products.manage");
   const language = languageForLocale(new URL(request.url).pathname.split("/")[1]);
   if (!params.productId || !uuid.test(params.productId) || !params.variantId || !uuid.test(params.variantId)) throw new Response("Not found", { status: 404 });
   const body = await request.text();

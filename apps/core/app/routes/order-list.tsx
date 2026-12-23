@@ -34,8 +34,11 @@ import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/pre
 import { OrderLabelSelectionBar } from "@core/src/features/orders/presentation/order-label-selection-bar";
 import { pageSelectionState, selectionScope, skipReason, summarizeSelection, type SelectedOrder } from "@core/src/features/orders/presentation/order-label-selection";
 import { useOrderLabelSelection } from "@core/src/features/orders/presentation/use-order-label-selection";
+import { requirePagePermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "orders.view");
   const url = new URL(request.url);
   const parsed = parseOrderListQuery(url.searchParams);
   if (!parsed.success) throw new Response("INVALID_FILTERS", { status: 400 });
@@ -304,6 +307,8 @@ function SkipWarning({ item, selected }: { item: SelectedOrder; selected: boolea
 
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   const invalid = isRouteErrorResponse(error) && error.status === 400;
   return <ErrorState title={invalid ? t("orders.invalidFilters") : t("orders.listError")} description={invalid ? t("orders.invalidFiltersHint") : t("common.retry")} action={<Button asChild variant="outline"><a href="?">{t("orders.backSales")}</a></Button>} />;
 }
