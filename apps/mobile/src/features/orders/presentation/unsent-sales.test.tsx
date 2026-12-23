@@ -4,6 +4,7 @@ import "@mobile/i18n";
 import { AccessProvider, useAccess } from "@mobile/features/users/presentation/access-provider";
 import { AccessDeactivatedScreen } from "@mobile/features/users/presentation/access-deactivated-screen";
 import { pendingOrderStore } from "@mobile/features/orders/composition-pending-sales";
+import { UnsentSales } from "@mobile/features/orders/presentation/unsent-sales";
 
 const mockValues = new Map<string, string>();
 let mockFailingWrites = 0;
@@ -31,7 +32,9 @@ const named = { productNames: { [id(2)]: "Polo", [id(4)]: "Gorra" }, itemLabels:
 const held = async () => { await pendingOrderStore.hold(companyId); };
 function Gate() {
   const { state } = useAccess();
-  return state.status === "deactivated" ? <AccessDeactivatedScreen companyId={state.company.id} companyName={state.company.name} /> : null;
+  if (state.status !== "deactivated") return null;
+  const { id: companyId, name } = state.company;
+  return <AccessDeactivatedScreen companyName={name} unsentSales={attempt => <UnsentSales companyId={companyId} companyName={name} attempt={attempt} />} />;
 }
 function open(onDeactivated: (id: string) => Promise<void> = held) {
   const unused = jest.fn();
@@ -88,6 +91,8 @@ test("a failed mark is retried on Volver a intentar", async () => {
   open();
   await screen.findByText("No pudimos confirmar que esta venta llegó a Kira Store");
   expect(await pendingOrderStore.read(companyId, id(3))).toEqual(ok(sale(3)));
+  await pendingOrderStore.save(sale(5));
   await act(async () => { fireEvent.press(screen.getByText("Volver a intentar")); });
+  await screen.findByText("No pudimos confirmar que estas 2 ventas llegaron a Kira Store");
   expect(await pendingOrderStore.read(companyId, id(3))).toMatchObject({ success: true, data: { rejection: { code: "ACCESS_DEACTIVATED" } } });
 });

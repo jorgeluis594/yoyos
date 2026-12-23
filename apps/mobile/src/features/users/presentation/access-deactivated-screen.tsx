@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,10 +7,13 @@ import { Button } from '@mobile/components/ui/button';
 import { FieldError } from '@mobile/components/ui/field';
 import { useTheme } from '@mobile/hooks/use-theme';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
-import { UnsentSales } from '@mobile/features/orders/presentation/unsent-sales';
 
 /** A deactivated person sees no menu and no data of the business, except their own unsent sales. */
-export function AccessDeactivatedScreen({ companyId, companyName }: Readonly<{ companyId: string; companyName: string }>) {
+export function AccessDeactivatedScreen({ companyName, unsentSales }: Readonly<{
+  companyName: string;
+  /** The list is read again when `attempt` changes, after each retry. */
+  unsentSales: (attempt: number) => ReactNode;
+}>) {
   const access = useAccess();
   const theme = useTheme();
   const { t } = useTranslation();
@@ -28,7 +31,7 @@ export function AccessDeactivatedScreen({ companyId, companyName }: Readonly<{ c
   return <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><ScrollView contentContainerStyle={styles.content}>
     <ThemedText type="subtitle" accessibilityRole="header">{t('accessDeactivatedTitle', { store: companyName })}</ThemedText>
     <ThemedText themeColor="textSecondary">{t('accessDeactivatedHint')}</ThemedText>
-    <UnsentSales companyId={companyId} companyName={companyName} attempt={attempt} />
+    {unsentSales(attempt)}
     {failure ? <FieldError>{t(failure)}</FieldError> : null}
     <Button disabled={retrying} onPress={() => void retry()}>{retrying ? t('accessDeactivatedRetrying') : t('accessDeactivatedRetry')}</Button>
     <Button variant="ghost" onPress={() => void access.signOut()}>{t('signOut')}</Button>
