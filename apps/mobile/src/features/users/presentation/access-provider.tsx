@@ -94,7 +94,12 @@ export function AccessProvider({ operations, children }: { operations: Operation
     if (JSON.stringify(result.data) !== JSON.stringify(current.current)) await apply(ticket, result.data);
     return { success: true, data: undefined };
   };
-  const refresh: AccessContextValue['refresh'] = () => refreshing.current ??= readAgain().finally(() => { refreshing.current = null; });
+  const refresh: AccessContextValue['refresh'] = () => {
+    if (refreshing.current) return refreshing.current;
+    // A newer read may have taken the place of this one by the time it ends: that one stays.
+    const read: Promise<Result<void, AccessError>> = readAgain().finally(() => { if (refreshing.current === read) refreshing.current = null; });
+    return refreshing.current = read;
+  };
   const refreshAfterChange: AccessContextValue['refreshAfterChange'] = () => {
     generation.current++;
     refreshing.current = null;

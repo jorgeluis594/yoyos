@@ -154,3 +154,21 @@ test('an older company_required answer cannot replace the ready access of a crea
   await act(async () => answer(ok(pending)));
   expect(screen.getByText('ready')).toBeTruthy();
 });
+
+test('an older read that ends does not let a newer one be asked twice', async () => {
+  const ops = operations();
+  const answers: (() => void)[] = [];
+  ops.refreshAccess.mockImplementation(() => new Promise((resolve) => { answers.push(() => resolve(ok(ready))); }));
+  let access: ReturnType<typeof useAccess> | null = null;
+  function Capture() {
+    access = useAccess();
+    return <Text>{access.state.status}</Text>;
+  }
+  render(<AccessProvider operations={ops}><Capture /></AccessProvider>);
+  await screen.findByText('ready');
+  act(() => { void access!.refresh(); void access!.refreshAfterChange(); });
+  await act(async () => answers[0]!());
+  act(() => { void access!.refresh(); });
+  expect(ops.refreshAccess).toHaveBeenCalledTimes(2);
+  await act(async () => answers[1]!());
+});
