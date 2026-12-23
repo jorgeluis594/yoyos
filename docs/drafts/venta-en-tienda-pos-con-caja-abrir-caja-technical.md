@@ -489,6 +489,8 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 - Component: `the opening form accepts zero and refuses a negative amount`; `the opening form says who opened the register first`.
 
 **Files:** modifies `prisma/schema.prisma`, `knip.ts`, `app/locales.ts` and, from the table of section 12, the rows of `orders`, `companies`, `assistants` and `products` (except `order-stock.ts`). Creates the migrations, `cash-register/` (domain, `open-register.ts`, `shift-repository.ts`, `schemas.ts`, `cash-register-client.ts`, `open-register-form.tsx`, texts, composition), `app/routes/cash-register-data.ts`, `webPaymentMethodsResponseSchema` in `shared/contracts/payment-methods.ts`. Pattern to follow: `orders/presentation/order-payment-methods-json.ts` for the projections, `companies/infrastructure/payment-method-repository.ts` for the repository.
+**Implementation notes** (performance, from the design review):
+- Validate the new `Order` constraints and foreign keys in a second transaction of the migration file, as `20261213013516_add_customer_identity_columns` does. In the same transaction, the lock taken to add them lasts while the table is scanned.
 **Review:** own — migration, isolation, money, contract with the installed apps.
 **Depends on:** nothing.
 
@@ -510,6 +512,9 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 - Component: `the closing dialog says how much is missing or left over`; `the counted amount stays when the expected cash changed`; `a load failure is never shown as a closed register`; `only who can void sees Anular gasto`; `an unanswered expense is verified before it is offered again`.
 
 **Files:** modifies `orders/composition.ts`, `orders/infrastructure/order-repository.ts` (one read), `cash-register/{composition,infrastructure/shift-repository,presentation/schemas,presentation/cash-register-client,presentation/cash-register-texts}.ts`, `app/routes/cash-register-data.ts`, `knip.ts`. Creates the rest of `cash-register/` and `app/routes/cash-register{,-shifts,-shift}.tsx`. Pattern to follow: `orders/infrastructure/sales-summary-repository.ts` for the totals, `companies/presentation/payment-methods-screen.tsx` for the screen.
+**Implementation notes** (performance, from the design review):
+- `listShifts` selects the columns it shows, without the whole `summary` of 20 shifts, and reads all the names of the page in one `findUserNames` call.
+- `closeRegister` holds the shift alone while it reads: one statement for sales, one for expenses and one for all the names, none per sale, method or person.
 **Review:** own — money and concurrency.
 **Depends on:** T1.
 
@@ -534,6 +539,12 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 - Component: `a scan with Cobrar open adds nothing and says why`; `Enter does not confirm the charge`; `the notice of missing cash tells a seller whom to ask`; `the seller returns to the person charging after a sale`; `the change stays on screen until the next product`; `leaving with products asks first`.
 
 **Files:** modifies `products/{composition.ts,infrastructure/order-stock.ts}`, `users/composition.ts`, `app/locales.ts`, `knip.ts`. Creates `in-store-sales/` except the voucher and ticket files, `users/infrastructure/active-people-repository.ts`, `app/routes/in-store-sale{.tsx,-variants.ts,-charge.ts,-status.ts}`. Pattern to follow: `app/routes/order-new.tsx` for the lost answer, `orders/presentation/product-picker-dialog.tsx` for the search, `orders/application/create-complete-order.ts` for the use case.
+**Implementation notes** (performance, from the design review):
+- After `INSUFFICIENT_STOCK`, read the availability with `findSellableVariantStock`: one light statement, while `findSellableVariants` also loads photos, tiers and attributes. It is not capped at 99 either, so a line of 120 with 200 in stock is not marked as short because another line is.
+- The sale page reads the open shift of T1, not `readRegister`, which computes the summary of the whole shift.
+- `searchSaleVariants` filters by company, limits to 21 variants in the database and loads their stock, volume prices and attributes in batch, never per row. The screen waits for a pause in typing and cancels the previous request.
+- `findActivePerson` uses the tenant client inside the charge transaction, so it takes no second connection, and filters by `companyId`, because `user` has no RLS.
+- Payments are recorded one by one while the company counter is locked: the charge schema limits the number of payments and uses `maxOrderLines` for the items.
 **Review:** own — money, stock and concurrency.
 **Depends on:** T1.
 
