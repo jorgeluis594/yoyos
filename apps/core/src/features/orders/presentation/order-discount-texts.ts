@@ -13,6 +13,7 @@ export const orderDiscountTextsEs = {
       leaveSomething: "Deja al menos {{minimum}} por cobrar en productos.", promotion: "La promoción de este producto ya rebaja lo mismo o más.", nothing: "Este descuento no rebaja nada.",
     },
   },
+  review: { willRemove: "Los descuentos dados a mano se quitarán al confirmar." },
   refusal: {
     covers: { title: "Los descuentos cubren todo el pedido", body: "Quita todos los descuentos dados a mano o cambia los productos." },
     given: { title: "Supera tu máximo", body: "Tu máximo para este pedido: {{maximum}} en total." },
@@ -45,6 +46,7 @@ export const orderDiscountTextsPt: typeof orderDiscountTextsEs = {
       leaveSomething: "Deixe pelo menos {{minimum}} a cobrar em produtos.", promotion: "A promoção deste produto já dá o mesmo desconto ou mais.", nothing: "Este desconto não reduz nada.",
     },
   },
+  review: { willRemove: "Os descontos dados manualmente serão removidos ao confirmar." },
   refusal: {
     covers: { title: "Os descontos cobrem todo o pedido", body: "Remova todos os descontos dados manualmente ou troque os produtos." },
     given: { title: "Ultrapassa o seu máximo", body: "Seu máximo para este pedido: {{maximum}} no total." },
