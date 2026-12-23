@@ -11,6 +11,9 @@ const config: KnipConfig = {
     "scripts/*.ts",
     // The register has no URL until features and roles are connected (in-store sale, last wave): add these to app/routes.ts then and drop them here.
     "app/routes/cash-register-data.ts",
+    "app/routes/cash-register.tsx",
+    "app/routes/cash-register-shifts.tsx",
+    "app/routes/cash-register-shift.tsx",
     // Same for the in-store sale.
     "app/routes/in-store-sale.tsx",
     "app/routes/in-store-sale-variants.ts",
