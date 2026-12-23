@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { browserExpect, chooseOption, prepareVerifiedCompany, test } from "./fixtures";
+import type { Server } from "node:http";
+import { afterAll, beforeAll } from "vitest";
+import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
+import { startFakeS3 } from "./fake-s3";
+import { browserExpect, chooseOption, expect, prepareVerifiedCompany, storeUrl, subdomainOf, test } from "./fixtures";
+import { addToOrder, copyOrderLink, orderTotal } from "./order-view-helpers";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { formatCurrency } from "@core/app/format-currency";
 
 test("an administrator manages promotions, a lost answer included, and the sellers' cap", async ({ page }) => {
   const email = `discounts-${randomUUID()}@example.test`;
@@ -96,5 +102,125 @@ test("an administrator manages promotions, a lost answer included, and the selle
       await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
+  }
+});
+
+const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg==", "base64");
+
+// Receipts are uploaded to the object storage the e2e server uses (server-setup.ts points R2_ENDPOINT at port + 1000).
+let storage: Server;
+beforeAll(async () => { storage = await startFakeS3(Number(process.env.CORE_E2E_PORT ?? "4173") + 1000); });
+afterAll(async () => { await new Promise<void>((resolve) => storage?.close(() => resolve())); });
+
+/** A company with a store address and one product, so the buyer can open the link of a sale. */
+async function sellingCompany(page: Parameters<typeof prepareVerifiedCompany>[0], email: string, salePrice: number) {
+  const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Descuentos", companyName: "Empresa Descuentos", country: "PE" });
+  await withTenantIsolation(companyId, async () => {
+    await prisma.company.update({ where: { id: companyId }, data: { catalogSubdomain: subdomainOf(companyId) } });
+    await seedProduct({ name: "Polo básico", variants: [{ salePrice, stock: 5 }] });
+  });
+  return companyId;
+}
+
+async function offerStorePickup(page: Parameters<typeof prepareVerifiedCompany>[0]) {
+  expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, home: { enabled: false }, agency: { enabled: false },
+    store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Arequipa 123, Lima", instructions: null } } } })).ok()).toBe(true);
+}
+
+async function removeSellingCompany(companyId: string, email: string) {
+  await withTenantIsolation(companyId, async () => {
+    await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
+    await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany(); await prisma.companyDeliverySettings.deleteMany(); await prisma.productPromotion.deleteMany();
+    await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
+    await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+  });
+}
+
+test("a promotion is created and the buyer pays the reduced total", async ({ page }) => {
+  const email = `discounts-buyer-${randomUUID()}@example.test`;
+  const companyId = await sellingCompany(page, email, 50);
+  try {
+    await withTenantIsolation(companyId, () => seedTransferMethod("BCP", { position: 0 }));
+    await offerStorePickup(page);
+    await page.goto("/es-PE/discounts/promotions/new");
+    await page.getByLabel("Nombre").fill("Semana del polo");
+    await page.getByLabel("Porcentaje de rebaja").fill("20");
+    await page.getByLabel("Hasta").fill("2030-12-27");
+    await page.getByRole("button", { name: "Elegir productos" }).click();
+    await page.getByRole("combobox", { name: "Buscar por nombre" }).click();
+    await page.getByRole("option", { name: "Polo básico" }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Listo · 1 elegido" }).click();
+    await page.getByRole("button", { name: "Crear promoción" }).click();
+    await browserExpect(page.getByText("Promoción creada.", { exact: true })).toBeVisible();
+
+    await page.goto("/es-PE/orders/new");
+    await addToOrder(page, "Polo básico");
+    await page.getByLabel(/^Cantidad: Polo básico/).fill("2");
+    await browserExpect(page.getByText("Promoción Semana del polo", { exact: false })).toBeVisible();
+    await browserExpect(orderTotal(page)).toHaveText("S/ 80.00");
+    await page.getByRole("button", { name: "Guardar venta" }).click();
+    await browserExpect(page.getByText("Venta guardada.")).toBeVisible();
+    const orderId = page.url().split("/").at(-1)!;
+
+    const checkout = storeUrl(subdomainOf(companyId), `/checkout/${orderId}`);
+    await page.goto(checkout);
+    await page.getByLabel("Nombre", { exact: true }).fill("Ana Torres");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
+    await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
+    await browserExpect(page.getByText(formatCurrency(80, "PEN", "es")).first()).toBeVisible();
+    const imageId = randomUUID();
+    await withTenantIsolation(companyId, async () => await prisma.image.create({ data: { id: imageId, storageKey: `test/${imageId}` } }));
+    await page.route(`**/api/buyer/orders/${orderId}/images`, (route) => route.fulfill({ status: 201, contentType: "application/json",
+      body: JSON.stringify({ id: imageId, url: `http://127.0.0.1:${process.env.CORE_E2E_PORT ?? "4173"}/test-images/test%2F${imageId}` }) }));
+    await page.getByLabel("Captura del pago").setInputFiles({ name: "pago.png", mimeType: "image/png", buffer: png });
+    await page.getByRole("button", { name: "Ya pagué" }).click();
+    await browserExpect(page.getByRole("heading", { name: "Recibimos tu comprobante" })).toBeVisible();
+
+    await page.goto(`/es-PE/orders/${orderId}`);
+    await page.getByRole("button", { name: /^Ver captura del/ }).click();
+    const dialog = page.getByRole("dialog", { name: "Comprobante de pago" });
+    await dialog.getByRole("button", { name: "Aprobar", exact: true }).click();
+    await browserExpect(dialog.getByLabel("Importe recibido")).toHaveValue("80.00");
+  } finally {
+    await removeSellingCompany(companyId, email);
+  }
+});
+
+test("a seller gives a discount and the order, the link and the document show it", async ({ page }) => {
+  const email = `discounts-seller-${randomUUID()}@example.test`;
+  const companyId = await sellingCompany(page, email, 40);
+  try {
+    await offerStorePickup(page);
+    await page.goto("/es-PE/orders/new");
+    await addToOrder(page, "Polo básico");
+    await page.getByLabel(/^Cantidad: Polo básico/).fill("2");
+    await page.getByRole("button", { name: "Agregar descuento" }).click();
+    const dialog = page.getByRole("dialog", { name: "Descuento" });
+    await dialog.getByRole("textbox", { name: "Porcentaje" }).fill("10");
+    await browserExpect(dialog.getByRole("status")).toHaveText("Rebaja S/ 8.00. Quedan S/ 72.00.");
+    await dialog.getByRole("button", { name: "Aplicar descuento" }).click();
+    await browserExpect(page.locator("dl dt", { hasText: /^Descuento/ }).locator("xpath=following-sibling::dd")).toHaveText("−S/ 8.00");
+    await browserExpect(orderTotal(page)).toHaveText("S/ 72.00");
+    await page.getByRole("button", { name: "Guardar venta" }).click();
+    await browserExpect(page.getByText("Venta guardada.")).toBeVisible();
+    const orderId = page.url().split("/").at(-1)!;
+
+    await page.reload();
+    await browserExpect(orderTotal(page)).toHaveText("S/ 72.00");
+    await browserExpect(page.getByRole("button", { name: "Editar descuento", exact: true })).toBeVisible();
+    expect(await copyOrderLink(page)).toMatch(new RegExp(`/checkout/${orderId}$`));
+    // The buyer's link shows the discounted total. The sale document belongs to its own journey.
+    await page.goto(storeUrl(subdomainOf(companyId), `/checkout/${orderId}`));
+    await page.getByLabel("Nombre", { exact: true }).fill("Ana Torres");
+    await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
+    await page.getByRole("radio", { name: "Recojo en tienda · Gratis" }).check();
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("heading", { name: "Cómo pagar" })).toBeVisible();
+    await browserExpect(page.getByText(formatCurrency(72, "PEN", "es")).first()).toBeVisible();
+  } finally {
+    await removeSellingCompany(companyId, email);
   }
 });
