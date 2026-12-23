@@ -53,7 +53,7 @@ export const registerWhatsAppMessageRequestSchema = z.strictObject({
   message: messageEnvelope.extend({
     contact: contactReportSchema.optional(),
     // Who sent the message from the app, who may not be the person who registers it. Absent when it was not sent from the app.
-    sentFromApp: z.strictObject({ userId: z.string().min(1).max(128) }).optional(),
+    sentFromApp: z.strictObject({ userId: limitedText(128) }).optional(),
     content: z.discriminatedUnion("type", [
       z.strictObject({ type: z.literal("text"), text: messageTextSchema }),
       z.strictObject({ type: z.literal("image"), imageId: z.uuid(), caption: messageTextSchema.optional() }),
