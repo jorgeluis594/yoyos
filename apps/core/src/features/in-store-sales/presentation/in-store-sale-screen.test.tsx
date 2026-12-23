@@ -263,3 +263,27 @@ test("a sale recorded while leaving is shown and never offered for discard", asy
   expect(text()).not.toContain("Si sales, revísalo en Ventas.");
   expect(router.state.location.pathname).toBe("/es-PE/in-store-sale");
 });
+
+test("removing every product forgets a Cobrar that was waiting for a scan", async () => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await mount({ lookup: (code) => code === "GORRA" ? held.then(() => json({ match: { status: "sellable", variant: catalog[1] } })) : undefined });
+  await addPolo();
+  await scan("GORRA");
+  await click(button("Cobrar S/"));
+  await click(document.body.querySelector('button[aria-label="Quitar Polo"]')!);
+  await act(async () => release());
+  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 30.00"));
+  expect(text()).not.toContain("Confirmar cobro");
+});
+
+test("a unit past the maximum quantity is said, not dropped in silence", async () => {
+  await mount();
+  await addPolo();
+  const input = document.body.querySelector<HTMLInputElement>('input[aria-label="Cantidad de Polo"]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "9999"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(text()).toContain("Máximo 9999 unidades por producto.");
+  await scan("POLO");
+  await vi.waitFor(() => expect(text()).toContain("No se agregó Polo: ya tiene el máximo de 9999 unidades."));
+  expect(quantity()).toBe("9999");
+});

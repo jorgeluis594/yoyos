@@ -10,13 +10,15 @@ export const inStoreSaleTextsEs = {
   scan: {
     unknownCode: "No existe un producto con el código {{code}}.", deactivated: "{{name}} está desactivado y no se vende.",
     failed: "No pudimos buscar el código {{code}}. Escanéalo de nuevo.",
+    maxLines: "No se agregó {{name}}: una venta admite hasta {{max}} productos distintos.",
+    maxQuantity: "No se agregó {{name}}: ya tiene el máximo de {{max}} unidades.",
     closeCharge: "Cierra el cobro para agregar productos.", closeWindow: "Cierra esta ventana para agregar productos.",
   },
   lines: {
     title: "Productos de la venta", empty: "Escanea un producto o búscalo para empezar.", unitPrice: "{{price}} c/u", quantity: "Cantidad de {{name}}",
     less: "Quitar una unidad de {{name}}", more: "Agregar una unidad de {{name}}", remove: "Quitar {{name}}",
     short_one: "Solo hay {{count}} disponible.", short_other: "Solo hay {{count}} disponibles.", unavailable: "{{name}} ya no está disponible.",
-    total: "Total", charge: "Cobrar {{total}}", resolving: "Buscando códigos…",
+    total: "Total", charge: "Cobrar {{total}}", resolving: "Buscando códigos…", maxQuantity: "Máximo {{max}} unidades por producto.",
   },
   methods: {
     empty: "Agrega tus medios de cobro para vender en tienda.", noCash: "Para cobrar en efectivo, agrega Efectivo en Medios de cobro.",
@@ -55,13 +57,15 @@ export const inStoreSaleTextsPt: typeof inStoreSaleTextsEs = {
   scan: {
     unknownCode: "Não existe um produto com o código {{code}}.", deactivated: "{{name}} está desativado e não é vendido.",
     failed: "Não conseguimos buscar o código {{code}}. Escaneie novamente.",
+    maxLines: "{{name}} não foi adicionado: uma venda aceita até {{max}} produtos diferentes.",
+    maxQuantity: "{{name}} não foi adicionado: já tem o máximo de {{max}} unidades.",
     closeCharge: "Feche a cobrança para adicionar produtos.", closeWindow: "Feche esta janela para adicionar produtos.",
   },
   lines: {
     title: "Produtos da venda", empty: "Escaneie um produto ou busque-o para começar.", unitPrice: "{{price}} cada", quantity: "Quantidade de {{name}}",
     less: "Remover uma unidade de {{name}}", more: "Adicionar uma unidade de {{name}}", remove: "Remover {{name}}",
     short_one: "Só há {{count}} disponível.", short_other: "Só há {{count}} disponíveis.", unavailable: "{{name}} não está mais disponível.",
-    total: "Total", charge: "Cobrar {{total}}", resolving: "Buscando códigos…",
+    total: "Total", charge: "Cobrar {{total}}", resolving: "Buscando códigos…", maxQuantity: "Máximo de {{max}} unidades por produto.",
   },
   methods: {
     empty: "Adicione seus meios de cobrança para vender na loja.", noCash: "Para cobrar em dinheiro, adicione Dinheiro em Meios de cobrança.",

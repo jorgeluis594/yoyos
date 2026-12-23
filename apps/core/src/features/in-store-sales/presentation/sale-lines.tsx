@@ -46,10 +46,11 @@ export function SaleLines({ lines, dispatch }: Readonly<{ lines: readonly SaleLi
             disabled={line.quantity <= 1} onClick={() => quantity(line.quantity - 1)}><Minus aria-hidden="true" /></Button>
           <Quantity line={line} label={t("inStoreSale.lines.quantity", { name })} onChange={quantity} />
           <Button type="button" variant="outline" size="icon" className="min-h-touch min-w-touch" aria-label={t("inStoreSale.lines.more", { name })}
-            onClick={() => quantity(line.quantity + 1)}><Plus aria-hidden="true" /></Button>
+            disabled={line.quantity >= maxOrderLineQuantity} onClick={() => quantity(line.quantity + 1)}><Plus aria-hidden="true" /></Button>
           <Button type="button" variant="ghost" size="icon" className="ml-auto min-h-touch min-w-touch" aria-label={t("inStoreSale.lines.remove", { name })}
             onClick={() => dispatch({ type: "remove", variantId })}><Trash2 aria-hidden="true" /></Button>
         </div>
+        {line.quantity >= maxOrderLineQuantity && <p className="text-sm text-muted-foreground">{t("inStoreSale.lines.maxQuantity", { max: maxOrderLineQuantity })}</p>}
         {line.unavailable && <p role="alert" className="text-sm text-destructive">{t("inStoreSale.lines.unavailable", { name })}</p>}
         {!line.unavailable && short !== null && <p role="alert" className="text-sm text-destructive">{t("inStoreSale.lines.short", { count: short })}</p>}
       </li>;

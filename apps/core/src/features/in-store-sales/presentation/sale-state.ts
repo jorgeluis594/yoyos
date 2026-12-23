@@ -53,18 +53,25 @@ function repriced(line: SaleLine, unitPrice: Money): SaleLine {
 
 const bounded = (quantity: number) => Math.min(maxOrderLineQuantity, Math.max(1, quantity));
 
+/** Which limit keeps one more unit of a variant out of the sale, if any. */
+export function limitReached(lines: readonly SaleLine[], variantId: string): "lines" | "quantity" | null {
+  const line = lines.find((item) => item.variant.variantId === variantId);
+  if (line) return line.quantity >= maxOrderLineQuantity ? "quantity" : null;
+  return lines.length >= maxOrderLines ? "lines" : null;
+}
+
 export function saleReducer(lines: readonly SaleLine[], action: SaleAction): readonly SaleLine[] {
   const change = (variantId: string, apply: (line: SaleLine) => SaleLine) => lines.map((line) => line.variant.variantId === variantId ? apply(line) : line);
   switch (action.type) {
     case "add": {
       const { variantId } = action.variant;
       if (lines.some((line) => line.variant.variantId === variantId))
-        return change(variantId, (line) => ({ variant: action.variant, quantity: bounded(line.quantity + 1), short: line.short, unavailable: false }));
+        return change(variantId, (line) => ({ variant: action.variant, quantity: bounded(line.quantity + 1), short: null, unavailable: false }));
       return lines.length >= maxOrderLines ? lines : [...lines, { variant: action.variant, quantity: 1, short: null, unavailable: false }];
     }
     case "quantity": return change(action.variantId, (line) => ({ ...line, quantity: bounded(action.quantity) }));
     case "remove": return lines.filter((line) => line.variant.variantId !== action.variantId);
-    case "short": return lines.map((line) => ({ ...line, short: action.lines.find((short) => short.variantId === line.variant.variantId)?.available ?? line.short }));
+    case "short": return lines.map((line) => ({ ...line, short: action.lines.find((short) => short.variantId === line.variant.variantId)?.available ?? null }));
     case "unavailable": return change(action.variantId, (line) => ({ ...line, unavailable: true }));
     case "repriced": return lines.map((line) => {
       const priced = action.lines.find((item) => item.variantId === line.variant.variantId);

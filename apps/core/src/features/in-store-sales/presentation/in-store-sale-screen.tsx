@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useRevalidator } from "react-router";
 import type { Currency } from "@shared/money";
 import { salesTimeZone } from "@shared/orders-date";
+import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
@@ -15,7 +16,7 @@ import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-
 import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type PaymentRow, type SaleMethodsState } from "@core/src/features/in-store-sales/presentation/charge-state";
 import { chargeRequest, findCodeRequest, verifySale, type CodeLookup } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { SaleLines } from "@core/src/features/in-store-sales/presentation/sale-lines";
-import { saleReducer, totalOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
+import { limitReached, saleReducer, totalOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
 import type { ChargedSaleJson, ChargeErrorJson, ChargeRequest, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
 import { VariantSearch } from "@core/src/features/in-store-sales/presentation/variant-search";
@@ -37,7 +38,9 @@ export type InStoreSaleScreenProps = Readonly<{
 
 /** Who opened the register first, when and with how much. */
 export type OpenedByOther = Readonly<{ openedByName: string; openedAt: string; openingAmount: Readonly<{ amount: number; currency: string }> }>;
-export type OpeningHandlers = Readonly<{ onOpened: () => void; onAlreadyOpen: (details: OpenedByOther) => void; onInDoubt: () => void }>;
+export type OpeningHandlers = Readonly<{ onOpened: () => void; onAlreadyOpen: (details: OpenedByOther) => void;
+  /** Reads the register again; `true` says it was read, so a form that is still there opened nothing. */
+  onInDoubt: () => Promise<boolean> }>;
 export type PaymentMethodsReader = () => Promise<Exclude<SaleMethodsState, { kind: "unavailable" }> | Readonly<{ kind: "unavailable" }>>;
 
 /** The methods list, read again when the window regains focus: they are configured in another tab. */
@@ -107,6 +110,8 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
     if (action.type === "quantity" && typed?.variantId === action.variantId)
       typed.before ??= current.current.find((line) => line.variant.variantId === action.variantId)?.quantity ?? null;
     dispatchSale(action);
+    // With no products left there is nothing to charge: a **Cobrar** still waiting for a scan is forgotten.
+    if (current.current.length === 0) setChargeRequested(false);
   };
   const addVariant = (variant: SaleVariantJson) => {
     // The first product of the next sale takes the last one's number and change away.
@@ -125,7 +130,13 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
     if (lookup.kind === "failed") return addedNothing(t("inStoreSale.scan.failed", { code }));
     if (!lookup.match) return addedNothing(t("inStoreSale.scan.unknownCode", { code }));
     if (lookup.match.status === "deactivated") return addedNothing(t("inStoreSale.scan.deactivated", { name: lookup.match.name }));
-    addVariant(lookup.match.variant);
+    add(lookup.match.variant);
+  };
+  const add = (variant: SaleVariantJson) => {
+    const limit = limitReached(current.current, variant.variantId);
+    if (limit === "lines") return addedNothing(t("inStoreSale.scan.maxLines", { name: variant.productName, max: maxOrderLines }));
+    if (limit === "quantity") return addedNothing(t("inStoreSale.scan.maxQuantity", { name: variant.productName, max: maxOrderLineQuantity }));
+    addVariant(variant);
   };
   // Created by the first scan. `found` only reaches setters and refs, so that render's one stays good for the queue's whole life.
   const queue = useRef<((code: string) => void) | null>(null);
@@ -137,7 +148,7 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
   };
   const pick = (variant: SaleVariantJson) => {
     clearSaid();
-    addVariant(variant);
+    add(variant);
   };
 
   useScanner((code) => {
