@@ -98,8 +98,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const [refusedShift, setRefusedShift] = useState<string | null>(null);
   const [customer, setCustomer] = useState<CustomerDraft>(noCustomer);
   const [customerOpen, setCustomerOpen] = useState(false);
-  /** The chosen seller; `null` is the person charging. */
-  const [sellerId, setSellerId] = useState<string | null>(null);
+  /** The chosen seller, with the name they had when chosen; `null` is the person charging. */
+  const [chosenSeller, setChosenSeller] = useState<Readonly<{ id: string; name: string }> | null>(null);
   const [voucher, setVoucher] = useState(untouchedVoucher);
   const [issues, setIssues] = useState<readonly BuyerIssue[]>([]);
   const [printFailed, setPrintFailed] = useState(false);
@@ -110,7 +110,10 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     window.addEventListener("focus", reloadOptions);
     return () => window.removeEventListener("focus", reloadOptions);
   }, [reloadOptions]);
-  const sellers = people.some((item) => item.id === person.id) ? people : [person, ...people];
+  const seller = chosenSeller ?? person;
+  const team = people.some((item) => item.id === person.id) ? people : [person, ...people];
+  // A later read can lack the chosen one: they stay until the charge refuses them.
+  const sellers = team.some((item) => item.id === seller.id) ? team : [...team, seller];
   const voucherKind = voucherOptions === null ? "none" : voucherKindOf(voucher.kind, voucherOptions, rememberedVoucherKind());
   const voucherFields = prefilled(customer);
 
@@ -192,7 +195,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   }, () => {
     // A closed select changes by typing, and a quantity field takes the first digits of a numeric code: put both back.
     const before = editedRows;
-    const [seller, chosenVoucher] = [sellerId, voucher];
+    const [sellerBefore, voucherBefore] = [chosenSeller, voucher];
     const focused = document.activeElement;
     const variantId = focused instanceof HTMLInputElement ? focused.closest<HTMLElement>("li[data-variant]")?.dataset.variant : undefined;
     const typed = burst.current = variantId ? { variantId, before: null } : null;
@@ -200,10 +203,14 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       burst.current = null;
       if (typed && typed.before !== null) dispatchSale({ type: "quantity", variantId: typed.variantId, quantity: typed.before });
       setRows(before);
-      setSellerId(seller);
-      setVoucher(chosenVoucher);
+      setChosenSeller(sellerBefore);
+      setVoucher(voucherBefore);
     };
   });
+
+  /** A corrected field loses its error; the document number's depends on the document type too. */
+  const clearCorrected = (before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>) => setIssues((all) => all.filter((issue) =>
+    before[issue.field] === after[issue.field] && !(issue.field === "documentNumber" && before.documentType !== after.documentType)));
 
   const openCharge = () => {
     setNotice(null);
@@ -221,7 +228,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const emptySale = () => {
     dispatchSale({ type: "clear" });
     setCustomer(noCustomer);
-    setSellerId(null);
+    setChosenSeller(null);
     setVoucher(untouchedVoucher);
     dismissCharge();
   };
@@ -234,7 +241,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   /** The sale is recorded: its voucher is issued with the id created before charging, and then the ticket prints. */
   const recorded = async (sale: ChargedSaleJson, attempt: Attempt, sent: Sent) => {
     dispatch({ type: "recorded", sale });
-    rememberVoucherKind(sent.voucher.kind);
+    // Where nothing was offered, nobody chose «Sin comprobante».
+    if (voucherOptions !== "unavailable") rememberVoucherKind(sent.voucher.kind);
     let printable = true;
     if (sent.voucher.kind !== "none") {
       setNotice(null);
@@ -271,8 +279,9 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
         setRows(rows?.map((row) => row.paymentMethodId === error.paymentMethodId ? { ...row, paymentMethodId: null } : row) ?? null);
         return setNotice(t("inStoreSale.refused.method"));
       case "SELLER_NOT_ACTIVE":
-        setNotice(t("inStoreSale.refused.seller", { name: sellers.find((item) => item.id === (sellerId ?? person.id))?.name ?? person.name }));
-        return reloadOptions();
+        setChosenSeller(null);
+        reloadOptions();
+        return close(t("inStoreSale.refused.seller", { name: seller.name }));
       case "INVALID_BUYER": return setIssues(error.issues);
       case "PROFILE_INCOMPLETE": case "TOKEN_REFUSED": case "INVOICING_UNAVAILABLE":
         setNotice(t(error.code === "PROFILE_INCOMPLETE" ? "inStoreSale.voucher.incomplete" : "inStoreSale.voucher.unavailable"));
@@ -298,7 +307,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     const [first, ...rest] = lines;
     if (!first) return;
     const buyer = createCustomerOf(customer);
-    const request: ChargeRequest = { orderId: attempt.orderId, shiftId, sellerId: sellerId ?? person.id, expectedTotal: total,
+    const request: ChargeRequest = { orderId: attempt.orderId, shiftId, sellerId: seller.id, expectedTotal: total,
       voucher: voucherRequestOf(voucherKind, voucher, customer), ...(buyer ? { customer: buyer } : {}),
       items: [first, ...rest].map((line) => ({ variantId: line.variant.variantId, quantity: line.quantity })),
       payments: rows.map((row, index) => ({ paymentId: attempt.paymentIds[index]!, paymentMethodId: row.paymentMethodId!,
@@ -382,7 +391,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
         </div>
         <Field>
           <FieldLabel>{t("inStoreSale.seller.label")}</FieldLabel>
-          <Select items={sellers.map((item) => ({ value: item.id, label: item.name }))} value={sellerId ?? person.id} onValueChange={(value) => { if (value) setSellerId(String(value)); }}>
+          <Select items={sellers.map((item) => ({ value: item.id, label: item.name }))} value={seller.id} onValueChange={(value) => { setChosenSeller(sellers.find((item) => item.id === value) ?? null); }}>
             <SelectTrigger className="w-full" aria-label={t("inStoreSale.seller.label")}><SelectValue /></SelectTrigger>
             <SelectContent>{sellers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
           </Select>
@@ -405,8 +414,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       notice={notice} scanNotice={scanBlockedNotice} blocked={voucherOptions === null}
       voucher={<VoucherFields options={voucherOptions} kind={voucherKind} consumer={voucher.consumer ?? voucherFields.consumer} business={voucher.business ?? voucherFields.business}
         issues={issues} disabled={charge.step !== "selling"} canConfigure={canConfigure} invoicingHref={links.invoicingSettings}
-        onKind={(kind) => { setIssues([]); setNotice(null); setVoucher({ ...voucher, kind }); }} onConsumer={(consumer) => setVoucher({ ...voucher, consumer })}
-        onBusiness={(business) => setVoucher({ ...voucher, business })} onRetry={reloadOptions} />}
+        onKind={(kind) => { setIssues([]); setNotice(null); setVoucher({ ...voucher, kind }); }} onConsumer={(consumer) => { clearCorrected(voucher.consumer ?? voucherFields.consumer, consumer); setVoucher({ ...voucher, consumer }); }}
+        onBusiness={(business) => { clearCorrected(voucher.business ?? voucherFields.business, business); setVoucher({ ...voucher, business }); }} onRetry={reloadOptions} />}
       onConfirm={() => void confirm()} onCheckAgain={checkAgain} onClose={dismissCharge} />}
     {customerOpen && <EditCustomerDialog removable={customer.kind !== "none"} markText={null}
       title={customer.kind === "none" ? t("inStoreSale.customer.add") : undefined}

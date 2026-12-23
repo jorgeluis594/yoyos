@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useCallback, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
@@ -33,7 +33,7 @@ const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
 
 type Stubs = Readonly<{
   lookup?: (code: string) => Promise<Response> | undefined; methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response;
-  voucherOptions?: VoucherOptions; reloadOptions?: () => void; note?: (body: Record<string, string>) => Response;
+  voucherOptions?: VoucherOptions; reloadOptions?: () => void; people?: typeof people; laterPeople?: typeof people; note?: (body: Record<string, string>) => Response;
 }>;
 const people = [{ id: "ana", name: "Ana" }, { id: "luis", name: "Luis" }];
 const preview = { series: "NV01", issueDate: "2026-12-23", lines: [], total: 59, digest: "d".repeat(64) };
@@ -61,11 +61,17 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   });
   vi.stubGlobal("fetch", fetchStub);
   window.history.replaceState(null, "", "/es-PE/in-store-sale");
-  const router = createMemoryRouter([
-    { path: "/es-PE/in-store-sale", element: <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
+  /** `laterPeople` is what the next read of the options finds. */
+  function Page() {
+    const [team, setTeam] = useState(stubs.people ?? people);
+    const reload = useCallback(() => { if (stubs.laterPeople) setTeam(stubs.laterPeople); stubs.reloadOptions?.(); }, []);
+    return <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
       canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" }}
-      people={people} voucherOptions={stubs.voucherOptions ?? "unavailable"} reloadOptions={stubs.reloadOptions ?? (() => {})}
-      openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} readPaymentMethods={readMethods} /> },
+      people={team} voucherOptions={stubs.voucherOptions ?? "unavailable"} reloadOptions={reload}
+      openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} readPaymentMethods={readMethods} />;
+  }
+  const router = createMemoryRouter([
+    { path: "/es-PE/in-store-sale", element: <Page /> },
     { path: "/orders", element: <p>Lista de ventas</p> },
   ], { initialEntries: ["/es-PE/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));
@@ -400,6 +406,57 @@ test("an invalid buyer marks the fields and keeps the dialog open", async () => 
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("Completa este campo."));
   expect(field("taxId").getAttribute("aria-invalid")).toBe("true");
+  await type("taxId", "20601234567");
+  expect(field("taxId").getAttribute("aria-invalid")).toBeNull();
+  expect(text()).not.toContain("Completa este campo.");
+});
+
+test("a sale charged with invoicing off does not decide the voucher proposed later", async () => {
+  await mount({ charge: charged });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  act(() => root!.unmount());
+  container.remove();
+  await mount({ voucherOptions: "all" });
+  await openCharge();
+  expect(document.body.querySelector('[aria-label="Comprobante"]')!.textContent).toContain("Nota de venta");
+});
+
+const sellerSelect = () => document.body.querySelector('[aria-label="Vendedor"]')!;
+const refusedSeller = async () => json({ error: { code: "SELLER_NOT_ACTIVE" } }, 422);
+
+test("a seller who is no longer active is named and another can be chosen", async () => {
+  const answers = [refusedSeller, charged];
+  const { fetchStub } = await mount({ people: [...people, { id: "eva", name: "Eva" }], charge: () => answers.shift()!() });
+  await addPolo();
+  await pick("Vendedor", "Luis");
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Luis ya no está activo. Elige otro vendedor."));
+  expect(button("Confirmar cobro")).toBeUndefined();
+  expect(quantity()).toBe("1");
+  expect(sellerSelect().textContent).toContain("Ana");
+  await pick("Vendedor", "Eva");
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  expect(JSON.parse(String(requested(fetchStub, "/in-store-sale/charge")[1]![1].body))).toMatchObject({ sellerId: "eva" });
+});
+
+test("a chosen seller missing from a later read keeps their name until the charge is refused", async () => {
+  await mount({ laterPeople: [people[0]!], charge: refusedSeller });
+  await addPolo();
+  await pick("Vendedor", "Luis");
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(sellerSelect().textContent).toContain("Luis");
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Luis ya no está activo. Elige otro vendedor."));
+  expect(sellerSelect().textContent).toContain("Ana");
 });
 
 test("the options are read again when the window regains focus", async () => {
