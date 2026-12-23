@@ -755,6 +755,7 @@ const es = {
     },
     payments: {
       paid: "Pagado", review: "Pago por revisar",
+      voidByAdministrator: "Si un pago tiene un error, pide a quien administra la tienda que lo anule.",
       configure: "Configurar medios de cobro", needProducts: "Agrega productos para registrar pagos.",
       received: "Importe recibido", partialStock: "Descontar stock aunque sea un abono parcial", remove: "Quitar",
       confirmed: "Confirmado", reported: "Por revisar", rejected: "Rechazado", voided: "Anulado",
@@ -1567,6 +1568,7 @@ const pt = {
     },
     payments: {
       paid: "Pago", review: "Pagamento para revisar",
+      voidByAdministrator: "Se um pagamento tiver um erro, peça a quem administra a loja que o anule.",
       configure: "Configurar meios de pagamento", needProducts: "Adicione produtos para registrar pagamentos.",
       received: "Valor recebido", partialStock: "Baixar estoque mesmo sendo um pagamento parcial", remove: "Remover",
       confirmed: "Confirmado", reported: "Para revisar", rejected: "Rejeitado", voided: "Anulado",

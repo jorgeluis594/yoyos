@@ -16,7 +16,7 @@ export type PickerChoice = Readonly<{ product: CatalogProduct; variant: CatalogV
 
 /** The search state comes from the view's `useCatalogSearch`; `quantities` is the units of each variant already in the order. */
 type Props = Readonly<{
-  search: CatalogSearch; quantities: ReadonlyMap<string, number>; createProductHref: string;
+  search: CatalogSearch; quantities: ReadonlyMap<string, number>; createProductHref: string | null;
   onAdd: (choice: PickerChoice) => void; onClose: () => void; onCloseAutoFocus?: (event: Event) => void;
 }>;
 
@@ -103,7 +103,8 @@ export function ProductPickerDialog({ search, quantities, createProductHref, onA
         {empty && <div className="grid justify-items-center gap-1 py-6 text-center">
           <p className="font-medium">{text.trim() ? t("orderView.picker.noResults", { query: text.trim() }) : t("orderView.picker.emptyCatalog")}</p>
           {text.trim() && <p className="text-muted-foreground">{t("orderView.picker.noResultsHint")}</p>}
-          <TextLink href={createProductHref} target="_blank" rel="noopener noreferrer">{t("orderView.picker.createTab")}</TextLink></div>}
+          {createProductHref === null ? <p className="text-muted-foreground">{t("sectionRefused.askAdministrator")}</p>
+            : <TextLink href={createProductHref} target="_blank" rel="noopener noreferrer">{t("orderView.picker.createTab")}</TextLink>}</div>}
         {listShown && <ul id={listId} role="listbox" aria-label={t("orderView.picker.searchLabel")} aria-busy={status === "loading"} className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {products.map((product, index) => {
             const options = hasOptions(product);

@@ -50,7 +50,8 @@ type Common = Readonly<{
   busy?: boolean;
   /** The company's «Medio de pago» list, and where its methods are configured. */
   paymentMethods: PaymentMethodsState;
-  paymentSettingsHref: string;
+  /** `null` for a person who cannot configure the methods. */
+  paymentSettingsHref: string | null;
 }>;
 /** The money rows of «Pago»: the saved order's, or the estimate while products or delivery have unsaved changes. */
 export type PaymentTotals = Readonly<{ subtotal: Money; delivery: Money; total: Money; excess: Money; units: number;
@@ -67,6 +68,8 @@ type SavedProps = Readonly<{
   totals: PaymentTotals; estimated: boolean;
   /** The name each confirmed or voided payment copied from its method, by payment id; a payment without one shows today's label. */
   paymentNames?: Readonly<Record<string, string>>;
+  /** False for a person who cannot void: the note says who can. */
+  canVoid?: boolean;
 }>;
 type NewProps = Readonly<{
   mode: "new"; payments: readonly PaymentRow[]; onChange: (payments: readonly PaymentRow[]) => void; estimate: Estimate;
@@ -208,7 +211,7 @@ function paymentLabel(order: Order, reviewPending: boolean, t: TFunction, format
 }
 
 /** **Registrar pago** ▾: one item per method, or the catalog with the settings link while the loaded list is empty. Disabled while the list loads or cannot be read; blocked by unsaved changes, it only says why. */
-function RegisterPayment({ methods, settingsHref, blockedNote, disabled, onPick }: { methods: PaymentMethodsState; settingsHref: string; blockedNote: string | null; disabled: boolean; onPick: (choice: PaymentChoiceFields, element: HTMLElement) => void }) {
+function RegisterPayment({ methods, settingsHref, blockedNote, disabled, onPick }: { methods: PaymentMethodsState; settingsHref: string | null; blockedNote: string | null; disabled: boolean; onPick: (choice: PaymentChoiceFields, element: HTMLElement) => void }) {
   const { t } = useTranslation();
   const noteId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -223,12 +226,13 @@ function RegisterPayment({ methods, settingsHref, blockedNote, disabled, onPick 
     <DropdownMenuTrigger asChild><Button ref={trigger} id="payment-actions" type="button" variant="outline" disabled={disabled} className="max-sm:flex-1">{label}</Button></DropdownMenuTrigger>
     <DropdownMenuContent>
       {options.map(option => <DropdownMenuItem key={option.key} onSelect={() => { if (trigger.current) onPick(option.fields, trigger.current); }}>{option.label}</DropdownMenuItem>)}
-      {methods.kind === "ready" && methods.methods.length === 0 && <DropdownMenuItem asChild><Link to={settingsHref}>{t("orderView.payments.configure")}</Link></DropdownMenuItem>}
+      {methods.kind === "ready" && methods.methods.length === 0 && (settingsHref === null ? <DropdownMenuItem disabled>{t("sectionRefused.askAdministrator")}</DropdownMenuItem>
+        : <DropdownMenuItem asChild><Link to={settingsHref}>{t("orderView.payments.configure")}</Link></DropdownMenuItem>)}
     </DropdownMenuContent>
   </DropdownMenu>;
 }
 
-function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentMethods, paymentSettingsHref, totals: shown, estimated, paymentNames = {} }: Common & SavedProps) {
+function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentMethods, paymentSettingsHref, totals: shown, estimated, paymentNames = {}, canVoid = true }: Common & SavedProps) {
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const submit = useSubmit();
@@ -342,7 +346,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
                 onClick={event => { if (!blockedNote && !paidAlready) open("approve", payment.id, event.currentTarget); }}>{t("orderView.payments.approve")}</Button>}
             </div>
             {amount && <span className={cn("min-w-22 text-right text-sm font-semibold tabular-nums max-sm:col-start-2 max-sm:row-start-1 max-sm:min-w-0", payment.status === "voided" && "text-muted-foreground line-through")}>{format.amount(amount)}</span>}
-            {actions.void && <DropdownMenu>
+            {actions.void && canVoid && <DropdownMenu>
               <DropdownMenuTrigger asChild><Button id={`payment-more-${payment.id}`} type="button" variant="ghost" size="icon-sm" aria-label={t("orderSaved.payment.rowMenu", { date: when })} disabled={!idle}
                 className={cn("text-muted-foreground max-sm:col-start-3 max-sm:row-start-1 max-sm:-my-2", "md:pointer-fine:min-h-0! md:pointer-fine:min-w-0!")}><Ellipsis aria-hidden="true" /></Button></DropdownMenuTrigger>
               <DropdownMenuContent>
@@ -355,6 +359,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
           {actions.approve && candidatesFor(payment)}
         </li>;
       })}</ul>}
+      {!canVoid && history.some(payment => rowActions(payment, order).void) && <p className="text-sm text-muted-foreground">{t("orderView.payments.voidByAdministrator")}</p>}
       {paidAlready && history.some(payment => rowActions(payment, order).approve) && <p id={paidNoteId} className="text-sm text-muted-foreground">{t("orders.paymentPaidAlready")}</p>}
       {blockedNote && history.some(payment => rowActions(payment, order).approve) && <p id={approveNoteId} className="sr-only">{blockedNote}</p>}
       {canAdd && <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-3.5">

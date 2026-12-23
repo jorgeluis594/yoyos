@@ -36,7 +36,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const settings = await deliverySettings.get({ companyId: access.company.id, userId: access.user.id });
   const base = companyPath(new URL(request.url).pathname, access.company.country, "/orders");
   return { ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
-    settings: settings.success ? toDeliverySettingsResponse(settings.data) : null };
+    settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
+    canConfigure: access.permissions.includes("settings.manage"), canCreateProducts: access.permissions.includes("products.manage") };
 }
 
 export async function action({ request, context }: ActionFunctionArgs) {
@@ -151,7 +152,9 @@ export default function OrderNew() {
 
   const notice: ViewNotice | null = doubt ? { kind: "doubt", checking: doubt === "checking" } : outcome?.notice ?? null;
   return <OrderView state={state} onStateChange={setState} settings={loaded.settings} paymentMethods={paymentMethods}
-    links={{ sales: loaded.base, deliverySettings: loaded.base.replace(/\/orders$/, "/settings/delivery"), paymentSettings: loaded.base.replace(/\/orders$/, "/settings/payments"), createProduct: loaded.base.replace(/\/orders$/, "/products") + "/new" }}
+    links={{ sales: loaded.base, deliverySettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/delivery") : null,
+      paymentSettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/payments") : null,
+      createProduct: loaded.canCreateProducts ? loaded.base.replace(/\/orders$/, "/products") + "/new" : null }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={notice} attempts={attempts}
     unavailableVariantId={outcome?.unavailableVariantId ?? null} coverRequired={outcome?.coverRequired ?? false}
     format={{ amount: money, date: (iso) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(iso)) }}
