@@ -11,10 +11,10 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
-import { askFreeDeliveryLoss } from "@mobile/features/orders/presentation/discount-dialogs";
-import { discountRefusalText, lineMark } from "@mobile/features/orders/presentation/discount-model";
+import { askDiscountRefusal, askFreeDeliveryLoss } from "@mobile/features/orders/presentation/discount-dialogs";
+import { lineMark } from "@mobile/features/orders/presentation/discount-model";
 import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
-import { lineTermsOf } from "@mobile/features/orders/domain/order-discounts";
+import { lineTermsOf, noEditDiscounts, type EditDiscounts } from "@mobile/features/orders/domain/order-discounts";
 import { isLostAnswer } from "@mobile/features/orders/application/in-doubt";
 import { DoubtBadge } from "@mobile/features/orders/presentation/doubt-badge";
 import { estimatedAmount, estimatedOrderTotal, estimatedUnitPrice, type VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
@@ -65,6 +65,9 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
   const alertBox = useRef<View>(null);
   // The client id of the confirmation: kept while its answer is unknown, new when the corrections change.
   const reviewId = useRef<string | null>(null);
+  // «Quitar descuentos»: every discount given by hand goes with the confirmation.
+  const [removeDiscounts, setRemoveDiscounts] = useState(false);
+  const discountEdit: EditDiscounts = removeDiscounts ? { lines: Object.fromEntries(order.items.map((item) => [item.id, null])), order: null } : noEditDiscounts;
   useEffect(() => { focusOn(title.current); }, []);
   useEffect(() => { if (notice?.tone === "alert") focusOn(alertBox.current); }, [notice]);
 
@@ -78,14 +81,14 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
   const lockText = readOnly ? t(order.cancelled ? "itemsEdit.saveCancelled" : order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered") : null;
   const marks = doubtsByItem(review);
   const controlled = (item: Order["items"][number]) => !readOnly && marks.has(item.id);
-  const corrected = hasCorrections(draft, order.items);
+  const corrected = removeDiscounts || hasCorrections(draft, order.items);
   const corrections = correctionsToSend(draft, order.items);
   const remaining = remainingCount(draft, order.items);
   const money = (amount: number) => format({ amount, currency: order.total.currency });
   const reasonContext = { t, money };
   const quantityOf = (item: Order["items"][number]) => typedQuantity(quantityTextOf(draft, item)) ?? item.quantity;
   // The estimate: corrected lines of variants with volume prices show the resolved price; core decides on confirming.
-  const shownTotal = estimatedOrderTotal(order, order.items.filter((item) => !isRemoved(draft, item)).map((item) => ({ item, quantity: quantityOf(item) })), pricing).amount;
+  const shownTotal = estimatedOrderTotal(order, order.items.filter((item) => !isRemoved(draft, item)).map((item) => ({ item, quantity: quantityOf(item) })), pricing, discountEdit).amount;
   const edit = (itemId: string, change: { quantity?: string; removed?: boolean }, item: Order["items"][number]) => {
     reviewId.current = null;
     setDraft((current) => ({ ...current, [itemId]: { quantity: change.quantity ?? quantityTextOf(current, item), removed: change.removed ?? isRemoved(current, item) } }));
@@ -105,7 +108,7 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
     if (busy || corrections === null) return;
     setBusy("saving"); setNotice(null);
     reviewId.current ??= Crypto.randomUUID();
-    const result = await confirmReview(order.id, { id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections, freeDeliveryLoss }, () => setNotice({ text: t("orderReview.inDoubt"), tone: "polite" }));
+    const result = await confirmReview(order.id, { id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections, freeDeliveryLoss, ...(removeDiscounts ? { removeDiscounts: true as const } : {}) }, () => setNotice({ text: t("orderReview.inDoubt"), tone: "polite" }));
     if (result.success) { setBusy(null); onConfirmed(result.data, { amount: shownTotal, currency: order.total.currency }); return; }
     const { code } = result.error;
     if (code === "REVIEW_OUTDATED") await reloadKeeping(new Set(result.error.affectedItemIds ?? []), t("orderReview.messageArrived"));
@@ -117,10 +120,8 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
     }
     else if (code === "FREE_DELIVERY_LOST" && result.error.freeDeliveryLoss)
       askFreeDeliveryLoss(result.error.freeDeliveryLoss, !!order.taxSubmissionLock, t, format, () => void confirm("accept"), () => {});
-    else if (code === "DISCOUNTS_COVER_PRODUCTS" || code === "SELLER_DISCOUNT_LIMIT") {
-      const refusal = discountRefusalText(code, result.error.discountLimit, t, format);
-      setNotice({ text: `${refusal.title}. ${refusal.text}`, tone: "alert" });
-    }
+    else if (code === "DISCOUNTS_COVER_PRODUCTS" || code === "SELLER_DISCOUNT_LIMIT")
+      askDiscountRefusal(code, result.error.discountLimit, t, format, () => { reviewId.current = null; setRemoveDiscounts(true); setNotice({ text: t("orderDiscounts.removedOnConfirm"), tone: "polite" }); });
     else if (code === "LAST_ITEM") setNotice({ text: t("itemsEdit.lastItem"), tone: "alert" });
     else if (code === "VARIANT_NOT_FOUND") setNotice({ text: t("itemsEdit.deactivated"), tone: "alert" });
     else if (isLostAnswer(code) || code === "SERVICE_UNAVAILABLE" || code === "RATE_LIMITED") setNotice({ text: t("orderReview.notSent"), tone: "alert" });
@@ -201,8 +202,8 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
             return <View key={change.id} style={[styles.card, cardStyle]}>
               <View accessible accessibilityLabel={t("orderReview.doubtOf", { item: lineLabel(change.after, t, item.quantity), reason }) + (quote ? `. ${t("orderReview.quote", { quote })}` : "")} style={styles.section}>
                 <DoubtBadge />
-                <ThemedText style={styles.strong}>{lineLabel(change.after, t, item.quantity)} · {format(estimatedAmount(item, quantityOf(item), pricing, lineTermsOf(order, item)))}</ThemedText>
-                {quantityOf(item) !== item.quantity && !removed ? <ThemedText type="small" themeColor="textSecondary">{quantityOf(item)} × {format(estimatedUnitPrice(item, quantityOf(item), pricing, lineTermsOf(order, item)))}</ThemedText> : null}
+                <ThemedText style={styles.strong}>{lineLabel(change.after, t, item.quantity)} · {format(estimatedAmount(item, quantityOf(item), pricing, lineTermsOf(order, item, discountEdit)))}</ThemedText>
+                {quantityOf(item) !== item.quantity && !removed ? <ThemedText type="small" themeColor="textSecondary">{quantityOf(item)} × {format(estimatedUnitPrice(item, quantityOf(item), pricing, lineTermsOf(order, item, discountEdit)))}</ThemedText> : null}
                 <ThemedText type="small" themeColor="textSecondary">{reason}</ThemedText>
                 {quote ? <ThemedText type="small" themeColor="textSecondary">{t("orderReview.quote", { quote })}</ThemedText> : null}
                 {touched.has(item.id) ? <ThemedText type="small" style={{ color: theme.warning }}>{t("orderReview.changedWhileReviewing")}</ThemedText> : null}
@@ -230,9 +231,9 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
               <View style={styles.flex}>
                 <ThemedText style={styles.strong}>{item.productName}</ThemedText>
                 {Object.values(item.variantAttributes).length ? <ThemedText type="small" themeColor="textSecondary">{Object.values(item.variantAttributes).join(" · ")}</ThemedText> : null}
-                <LineDiscount order={order} item={item} format={format} />
+                <LineDiscount order={order} item={item} edit={discountEdit} pricing={pricing} format={format} />
               </View>
-              <ThemedText style={styles.strong}>{format(item.subtotal)}</ThemedText>
+              <ThemedText style={styles.strong}>{format(removeDiscounts ? estimatedAmount(item, item.quantity, pricing, lineTermsOf(order, item, discountEdit)) : item.subtotal)}</ThemedText>
             </View>
             {changedIds.has(item.id) ? <View style={styles.inline}><SymbolView name={{ ios: "clock.arrow.circlepath", android: "history" }} size={16} tintColor={theme.textSecondary} />
               <ThemedText type="small" themeColor="textSecondary">{t("orderReview.changedSince")}</ThemedText></View> : null}
@@ -246,21 +247,23 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
           <ThemedText style={styles.strong}>{money(shownTotal)}</ThemedText>
         </View>
         {corrected ? <ThemedText type="small" themeColor="textSecondary">{t("orderReview.estimateNote")}</ThemedText> : null}
-        {corrected ? <Button variant="secondary" disabled={busy !== null} onPress={() => { reviewId.current = null; setDraft({}); setNotice(null); setTouched(new Set()); }}>{t("orderReview.discardCorrections")}</Button> : null}
+        {corrected ? <Button variant="secondary" disabled={busy !== null} onPress={() => { reviewId.current = null; setDraft({}); setRemoveDiscounts(false); setNotice(null); setTouched(new Set()); }}>{t("orderReview.discardCorrections")}</Button> : null}
         <Button loading={busy === "saving"} disabled={busy !== null || corrections === null} onPress={() => void confirm()}>{t("orderReview.confirm")}</Button>
       </View>
     </SafeAreaView></ThemedView>
   </Modal>;
 }
 
-/** «2 × S/ 40.00» of an unmarked product, with its price before and the discount that reached it. */
-function LineDiscount({ order, item, format }: Readonly<{ order: Order; item: Order["items"][number]; format: (value: Money) => string }>) {
+/** «2 × S/ 40.00» of an unmarked product, with its price before and the discount that reaches it. */
+function LineDiscount({ order, item, edit, pricing, format }: Readonly<{ order: Order; item: Order["items"][number]; edit: EditDiscounts; pricing: VariantPricingById | null; format: (value: Money) => string }>) {
   const { t } = useTranslation();
-  const line = order.discounts?.lines.find((candidate) => candidate.itemId === item.id);
-  const mark = line ? lineMark({ ...line, unitPrice: item.unitPrice }, t, format) : null;
-  if (!line || !mark) return <ThemedText type="small" themeColor="textSecondary">{item.quantity} × {format(item.unitPrice)}</ThemedText>;
+  const terms = lineTermsOf(order, item, edit);
+  const unitPrice = terms ? estimatedUnitPrice(item, item.quantity, pricing, terms) : item.unitPrice;
+  const stored = order.discounts?.lines.find((line) => line.itemId === item.id)?.manual;
+  const mark = terms ? lineMark({ ...terms, unitPrice, manual: terms.manual && stored ? stored : terms.manual }, t, format) : null;
+  if (!terms || !mark) return <ThemedText type="small" themeColor="textSecondary">{item.quantity} × {format(unitPrice)}</ThemedText>;
   return <>
-    <DiscountPrice before={line.regularUnitPrice} after={item.unitPrice} format={format} prefix={`${item.quantity} × `} />
+    <DiscountPrice before={terms.regularUnitPrice} after={unitPrice} format={format} prefix={`${item.quantity} × `} />
     <ThemedText type="small" themeColor="textSecondary">{mark}</ThemedText>
   </>;
 }
