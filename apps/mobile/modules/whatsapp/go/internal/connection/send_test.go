@@ -155,6 +155,7 @@ type sendHarness struct {
 	ackTime    string
 	silentAck  bool
 	silentKeys bool
+	keyError   string // "query": the key query fails; "buyer": only the buyer's entry does
 	dropOnSend bool
 	onKeys     func()
 	devicesLag time.Duration
@@ -213,10 +214,20 @@ func (h *sendHarness) answer(conn *fakeConn, node *waBinary.Node) bool {
 		if h.silentKeys {
 			return true
 		}
+		failure := waBinary.Node{Tag: "error", Attrs: waBinary.Attrs{"code": "500", "text": "internal-server-error"}}
+		if h.keyError == "query" {
+			_ = conn.sendNode(context.Background(), waBinary.Node{Tag: "iq", Attrs: waBinary.Attrs{"id": id, "type": "error"}, Content: []waBinary.Node{failure}})
+			return true
+		}
 		var users []waBinary.Node
 		query := node.GetChildByTag("key")
 		for _, user := range query.GetChildren() {
-			users = append(users, h.keys.node(user.Attrs["jid"].(types.JID)))
+			jid := user.Attrs["jid"].(types.JID)
+			if h.keyError == "buyer" && strings.HasPrefix(buyerChat, jid.User+"@") {
+				users = append(users, waBinary.Node{Tag: "user", Attrs: waBinary.Attrs{"jid": jid}, Content: []waBinary.Node{failure}})
+				continue
+			}
+			users = append(users, h.keys.node(jid))
 		}
 		reply(waBinary.Node{Tag: "list", Content: users})
 		return true
@@ -365,12 +376,30 @@ func TestAFrameIsNotWrittenAfterTheTimeLimit(t *testing.T) {
 }
 
 func TestAFailedKeyFetchDoesNotMarkTheMessageAsLeft(t *testing.T) {
-	h := newSendHarness(t)
-	h.set(func() { h.silentKeys = true })
-	if got := h.send(firstID, time.Second); got.Kind != NotSent {
-		t.Fatalf("%+v", got)
+	// An unanswered query ends by the time limit; an answered failure has to be noticed well before it.
+	for name, test := range map[string]struct {
+		limit  time.Duration
+		broken func(*sendHarness)
+	}{
+		"unanswered query":           {time.Second, func(h *sendHarness) { h.silentKeys = true }},
+		"the query answers an error": {10 * time.Second, func(h *sendHarness) { h.keyError = "query" }},
+		"only the buyer has no keys": {10 * time.Second, func(h *sendHarness) { h.keyError = "buyer" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newSendHarness(t)
+			h.set(func() { test.broken(h) })
+			if got := h.send(firstID, test.limit); got.Kind != NotSent {
+				t.Fatalf("%+v", got)
+			}
+			h.expectNoFrame()
+
+			h.set(func() { h.silentKeys, h.keyError = false, "" })
+			if got := h.send(firstID, 10*time.Second); got.Kind != Accepted {
+				t.Fatalf("resend: %+v", got)
+			}
+			h.expectFrame(firstID)
+		})
 	}
-	h.expectNoFrame()
 }
 
 func TestADisconnectionATimeoutAndARetiredGenerationAfterTheFrameAreUnconfirmed(t *testing.T) {

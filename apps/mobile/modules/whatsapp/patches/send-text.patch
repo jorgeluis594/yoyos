@@ -57,7 +57,7 @@ index c495274..a445428 100644
  		encrypted, err = cli.encryptMessageForDeviceV3(ctx, &waMsgTransport.MessageTransport_Payload{
  			ApplicationPayload: &waCommon.SubProtocol{
 diff --git c/send.go i/send.go
-index 92be8cb..dc45fad 100644
+index 92be8cb..ec2fe35 100644
 --- c/send.go
 +++ i/send.go
 @@ -129,6 +129,9 @@ type SendResponse struct {
@@ -78,17 +78,26 @@ index 92be8cb..dc45fad 100644
  		err = fmt.Errorf("%w %d", ErrServerReturnedError, errorCode)
  	}
  	expectedPHash := ag.OptionalString("phash")
-@@ -905,6 +909,9 @@ func (cli *Client) sendDM(
+@@ -905,6 +909,18 @@ func (cli *Client) sendDM(
  		})
  	}
  
++	// A device that could not be encrypted for is skipped. When that leaves the recipient with none,
++	// nobody there can read the message, so it must not leave.
++	participants := node.GetChildByTag("participants")
++	if !slices.ContainsFunc(participants.GetChildren(), func(child waBinary.Node) bool {
++		jid, ok := child.Attrs["jid"].(types.JID)
++		return ok && jid.User == to.User
++	}) {
++		return "", nil, fmt.Errorf("%w: no device of the recipient could be encrypted for", ErrNoSession)
++	}
 +	if err = runMessageFrameHook(ctx); err != nil {
 +		return "", nil, err
 +	}
  	start = time.Now()
  	data, err := cli.sendNodeAndGetData(ctx, *node)
  	timings.Send = time.Since(start)
-@@ -1108,7 +1115,9 @@ func (cli *Client) preparePeerMessageNode(
+@@ -1108,7 +1124,9 @@ func (cli *Client) preparePeerMessageNode(
  		}
  	}
  	start = time.Now()
@@ -98,7 +107,7 @@ index 92be8cb..dc45fad 100644
  	timings.PeerEncrypt = time.Since(start)
  	if err != nil {
  		return nil, fmt.Errorf("failed to encrypt peer message for %s: %v", to, err)
-@@ -1329,18 +1338,26 @@ func (cli *Client) encryptMessageForDevices(
+@@ -1329,18 +1347,26 @@ func (cli *Client) encryptMessageForDevices(
  		sessionAddressToJID[addr] = jid
  	}
  
@@ -130,7 +139,7 @@ index 92be8cb..dc45fad 100644
  	for _, jid := range allDevices {
  		plaintext := msgPlaintext
  		if jid == ownJID || jid == ownLID {
-@@ -1349,8 +1366,12 @@ func (cli *Client) encryptMessageForDevices(
+@@ -1349,8 +1375,12 @@ func (cli *Client) encryptMessageForDevices(
  		if (jid.User == ownJID.User || jid.User == ownLID.User) && dsmPlaintext != nil {
  			plaintext = dsmPlaintext
  		}

@@ -327,7 +327,7 @@ The library depends on a pinned whatsmeow revision (`v0.0.0-20261006124319-93992
 | `pre-decrypt-context.patch` | `PreDecryptMessage` and `MessageReceiveFinished` hooks, a single decryption transaction covering app-state and recovery writes, `store.ErrLocalStorage`, buffered-event and precommitted-protocol support. |
 | `wa05-socket-ownership.patch` | Socket identity for handlers (`CurrentSocketID`), so late handlers of a closed socket cannot act on a new one. |
 | `wa08-history-batch.patch` | `WithMediaDownloadLimit` (bytes actually received decide), `StageHistorySync` to apply history protocol effects inside a transaction, and manual history flags. |
-| `send-text.patch` | A hook right before the message frame is sent (`WithMessageFrameHook`), WhatsApp's error code in the send response, and the session lock (`SessionLocker`) around the encryption of outgoing messages and retries. |
+| `send-text.patch` | A hook right before the message frame is sent (`WithMessageFrameHook`), a refusal to send a message that no device of the recipient could be encrypted for, WhatsApp's error code in the send response, and the session lock (`SessionLocker`) around the encryption of outgoing messages and retries. |
 
 Because of these patches, **do not run `go test` or `go vet` directly in `go/`**: `protocolstore` does not compile against the unpatched module in Go's cache. Use the scripts below, which apply the patches to a temporary copy.
 
