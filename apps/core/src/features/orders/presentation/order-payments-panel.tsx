@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigation, useRevalidator, useSubmit } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -97,22 +97,24 @@ function methodLabel(t: TFunction, row: Pick<PaymentRow, "method" | "walletProvi
 /** The money rows of «Pago»: subtotal, delivery and total, the excess, and the note while the total is an estimate. */
 function TotalsRows({ totals, estimated, format, discountRow }: { totals: PaymentTotals; estimated: boolean; format: PaymentFormat; discountRow?: OrderDiscountRow }) {
   const { t } = useTranslation();
-  const row = (text: string, amount: Money, strong = false) => <DescriptionItem className={cn(strong && "text-base font-semibold")}>
-    <DescriptionTerm className={cn(strong && "text-foreground")}>{text}</DescriptionTerm><DescriptionDetails>{format.amount(amount)}</DescriptionDetails></DescriptionItem>;
+  // The amount keeps the right column at any width: the label shrinks and breaks instead of pushing it to its own line.
+  const amountRow = (term: ReactNode, amount: ReactNode, strong = false) => <DescriptionItem className={cn("group-data-[orientation=horizontal]/description-list:flex-nowrap", strong && "text-base font-semibold")}>
+    <DescriptionTerm className={cn("min-w-0 break-words", strong && "text-foreground")}>{term}</DescriptionTerm><DescriptionDetails className="shrink-0">{amount}</DescriptionDetails></DescriptionItem>;
+  const row = (text: string, amount: Money, strong = false) => amountRow(text, format.amount(amount), strong);
   return <div className="grid gap-1 border-t pt-3.5">
     <DescriptionList className="gap-1.5">
       {row(t("orderSaved.payment.subtotal", { count: totals.units }), totals.subtotal)}
-      {discountRow?.mark ? <DescriptionItem><DescriptionTerm>{t("orderDiscounts.totals.row")}
+      {discountRow?.mark ? amountRow(<>{t("orderDiscounts.totals.row")}
         <span className="block text-xs break-words">{discountRow.mark}</span>
-        {discountRow.onEdit && <Button type="button" variant="link" size="inline" className="max-md:min-h-touch" onClick={discountRow.onEdit}>{t("orderDiscounts.totals.edit")}</Button>}</DescriptionTerm>
-        <DescriptionDetails>{totals.discount ? `−${format.amount(totals.discount)}` : null}</DescriptionDetails></DescriptionItem>
+        {discountRow.onEdit && <Button type="button" variant="link" size="inline" className="max-md:min-h-touch" onClick={discountRow.onEdit}>{t("orderDiscounts.totals.edit")}</Button>}</>,
+        totals.discount ? `−${format.amount(totals.discount)}` : null)
         : discountRow?.onEdit && <DescriptionItem><DescriptionTerm><Button type="button" variant="link" size="inline" className="max-md:min-h-touch" onClick={discountRow.onEdit}>{t("orderDiscounts.totals.add")}</Button></DescriptionTerm></DescriptionItem>}
-      {totals.freeDelivery && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}<span className="block text-xs">{t("orderDiscounts.totals.freeDelivery", { minimum: format.amount(totals.freeDelivery.terms.minimum) })}</span></DescriptionTerm>
-        <DescriptionDetails><FreeDeliveryPrice cost={totals.freeDelivery.cost} className="justify-end" /></DescriptionDetails></DescriptionItem>}
+      {totals.freeDelivery && amountRow(<>{t("orderView.products.delivery")}<span className="block text-xs">{t("orderDiscounts.totals.freeDelivery", { minimum: format.amount(totals.freeDelivery.terms.minimum) })}</span></>,
+        <FreeDeliveryPrice cost={totals.freeDelivery.cost} className="justify-end" />)}
       {totals.delivery.amount > 0 && row(t("orderView.products.delivery"), totals.delivery)}
-      {totals.destinationUnpriced && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}</DescriptionTerm><DescriptionDetails>{t("paidAtDestination.unpriced")}</DescriptionDetails></DescriptionItem>}
-      {totals.destinationFee && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}<PaidAtDestinationMark layout="underLabel" /></DescriptionTerm><DescriptionDetails>{format.amount(totals.destinationFee)}</DescriptionDetails></DescriptionItem>}
-      {totals.extraFee && <DescriptionItem><DescriptionTerm>{totals.extraFee.name}{totals.extraFee.payment === "at_destination" && <PaidAtDestinationMark layout="underLabel" />}</DescriptionTerm><DescriptionDetails>{format.amount(totals.extraFee.amount)}</DescriptionDetails></DescriptionItem>}
+      {totals.destinationUnpriced && amountRow(t("orderView.products.delivery"), t("paidAtDestination.unpriced"))}
+      {totals.destinationFee && amountRow(<>{t("orderView.products.delivery")}<PaidAtDestinationMark layout="underLabel" /></>, format.amount(totals.destinationFee))}
+      {totals.extraFee && amountRow(<>{totals.extraFee.name}{totals.extraFee.payment === "at_destination" && <PaidAtDestinationMark layout="underLabel" />}</>, format.amount(totals.extraFee.amount))}
       {row(t("orderView.products.total"), totals.total, true)}
     </DescriptionList>
     {totals.excess.amount > 0 && <p className="text-sm">{t("orderView.products.excess", { amount: format.amount(totals.excess) })}</p>}

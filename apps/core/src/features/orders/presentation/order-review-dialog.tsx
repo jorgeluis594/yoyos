@@ -139,7 +139,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
       case "FREE_DELIVERY_LOST": setLoss(refusal); return;
       case "DISCOUNTS_COVER_PRODUCTS": case "SELLER_DISCOUNT_LIMIT": setRefused(refusal); return;
       case "REVIEW_OUTDATED": setAffected(refusal.affectedItemIds); setAlert({ text: t("orderReview.outdated"), focus: true }); void refresh(refusal.affectedItemIds); return;
-      case "ORDER_CHANGED": setAffected([]); setAlert({ text: t("orderReview.orderChanged"), focus: true }); void refresh(); return;
+      case "ORDER_CHANGED": setAffected([]); setRemoving(false); setAlert({ text: t("orderReview.orderChanged"), focus: true }); void refresh(); return;
       case "DELIVERY_LOCKED": setAlert({ text: t(order.deliveryStatus === "delivered" ? "orderView.products.lockedDelivered" : "orderView.products.lockedShipped"), focus: false }); return;
       case "ORDER_CANCELLED": setAlert({ text: t("orderView.failure.cancelled"), focus: false }); return;
       case "LAST_ITEM": setAlert({ text: t("orderReview.lastItem"), focus: false }); return;

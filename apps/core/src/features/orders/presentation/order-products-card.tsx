@@ -147,7 +147,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
     const subtotal = quantity === null ? null : multiply(unitPrice)(quantity);
     const lowerBlocked = onlyLine && quantity !== null && quantity <= 1;
     const describedBy = showLastLine ? lastLineNoteId : undefined;
-    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid gap-1 py-2 outline-none">
+    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid grid-cols-1 gap-1 py-2 outline-none">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground">{initialsOf(line.productName)}</span>
         <div className="min-w-0 flex-1 basis-0 max-sm:basis-2/3">
@@ -190,7 +190,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
     const unitPrice = priced.unitPrice;
     const note = savedItem ? mentionedPriceNote({ ...savedItem, unitPrice }) : null;
     const subtotal = quantity === null ? null : multiply(unitPrice)(quantity);
-    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid gap-2 py-3 outline-none">
+    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid grid-cols-1 gap-2 py-3 outline-none">
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground">{initialsOf(line.productName)}</span>
         <div className="min-w-0 flex-1">
@@ -246,8 +246,8 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
       {items.length === 0
         ? <div className="grid justify-items-center gap-1 py-6 text-center"><p className="font-medium">{t("orderView.products.empty")}</p>
           <p className="text-sm text-muted-foreground">{t("orderView.products.emptyHint")}</p></div>
-        : !compact && <ul className="divide-y">{items.map(lineView)}</ul>}
-      {compact && <ul className="divide-y">{items.map(compactLineView)}
+        : !compact && <ul className="min-w-0 divide-y">{items.map(lineView)}</ul>}
+      {compact && <ul className="min-w-0 divide-y">{items.map(compactLineView)}
         {!locked && <li className="pt-2"><Button ref={addRef} type="button" variant="ghost" className="h-8 w-full justify-start px-0 text-primary hover:bg-transparent hover:underline md:pointer-fine:min-h-0!" onClick={() => onPickerOpenChange(true)}>
           <Plus aria-hidden="true" />{t("orderView.products.add")}<kbd aria-hidden="true" className="ml-auto hidden rounded border px-1.5 text-xs font-normal text-muted-foreground [@media(any-pointer:fine)]:inline">/</kbd>
         </Button></li>}</ul>}

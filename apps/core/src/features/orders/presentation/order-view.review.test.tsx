@@ -418,6 +418,22 @@ describe("the review dialog", () => {
     expect(confirm.mock.calls[1]![1]).toMatchObject({ removeDiscounts: true, freeDeliveryLoss: "refuse" });
   });
 
+  test("an order changed meanwhile drops the pending removal of discounts", async () => {
+    const order = discounted();
+    const confirm = vi.fn().mockResolvedValueOnce(refusedWith({ code: "DISCOUNTS_COVER_PRODUCTS", error: "covers" }))
+      .mockResolvedValueOnce(err({ code: "refused" as const, message: "changed", error: { code: "ORDER_CHANGED" as const, error: "changed" } })).mockResolvedValue(ok(confirmed()));
+    const api = fakeApi({ load: vi.fn(async () => ok({ review: reviewJson(), order })), confirm });
+    await open({ api, order });
+    await click(button("Confirmar revisión"));
+    await click(button("Quitar descuentos"));
+    await click(button("Confirmar revisión"));
+    await settle();
+    expect(dialog()!.textContent).not.toContain("Los descuentos dados a mano se quitarán al confirmar.");
+    await click(button("Confirmar revisión"));
+    await gone();
+    expect(confirm.mock.calls[2]![1]).not.toHaveProperty("removeDiscounts");
+  });
+
   test("a correction that loses the free delivery asks first and saves only when accepted", async () => {
     const confirm = vi.fn().mockResolvedValueOnce(refusedWith({ code: "FREE_DELIVERY_LOST", error: "lost", reason: "minimum", minimum: pen(400), products: pen(258), deliveryCharge: pen(10), total: pen(268) })).mockResolvedValue(ok(confirmed()));
     const api = fakeApi({ confirm });
