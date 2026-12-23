@@ -4,6 +4,7 @@ import { orderCatalogSchema } from "@shared/contracts/orders";
 import { catalogResultLimit } from "@shared/catalog-search";
 import type { VariantPricing } from "@shared/volume-prices";
 import { privateFetch } from "@core/app/lib/private-fetch";
+import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 
 export type CatalogProduct = z.infer<typeof orderCatalogSchema>[number];
 export type CatalogVariant = CatalogProduct["variants"][number];
@@ -27,7 +28,7 @@ export { catalogResultLimit };
 
 async function readCatalog(text: string, inStock: boolean, signal: AbortSignal): Promise<readonly CatalogProduct[] | null> {
   const query = new URLSearchParams({ search: text, ...(inStock ? { inStock: "true" } : {}) });
-  const response = await privateFetch(`/api/orders/catalog?${query}`, { signal });
+  const response = await privateFetch(`/api/orders/catalog?${query}`, { signal, headers: discountHeaders });
   if (!response.ok) return null;
   const parsed = orderCatalogSchema.safeParse(await response.json());
   return parsed.success ? parsed.data : null;
