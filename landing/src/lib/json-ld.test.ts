@@ -7,8 +7,8 @@ import fixture from "@landing/src/lib/json-ld.fixture.json";
 const config: SiteConfig = {
   siteUrl: "https://landing.yoyos.lat" as SiteUrl,
   indexing: false,
-  whatsapp: { number: "51977909427" as WhatsappNumber, demoText: "Hola, quiero una demo de Yoyos" },
-  phone: { number: "+51977909427" as CallNumber, display: "+51 977 909 427" },
+  whatsapp: { number: "51993585722" as WhatsappNumber, demoText: "Hola, quiero una demo de Yoyos" },
+  phone: { number: "+51993585722" as CallNumber, display: "+51 993 585 722" },
   appLoginUrl: null,
   demoForm: { kind: "disabled" },
   contactEmail: null,

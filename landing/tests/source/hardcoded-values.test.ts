@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 
 const root = new URL("../..", import.meta.url).pathname;
-const forbidden = ["977909427", "yoyos.lat"];
+const forbidden = ["993585722", "yoyos.lat"];
 // The only exception: the privacy email of the legal pages is legal text, not configuration.
 const allowed = "administracion@yoyos.lat";
 const textExtensions = /\.(astro|ts|js|mjs|css|json|md)$/;

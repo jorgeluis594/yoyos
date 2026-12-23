@@ -4,7 +4,7 @@ import { parseSiteConfig } from "@landing/src/config/site-config";
 
 const required = {
   PUBLIC_SITE_URL: "https://landing.yoyos.lat",
-  PUBLIC_WHATSAPP_NUMBER: "51977909427",
+  PUBLIC_WHATSAPP_NUMBER: "51993585722",
 };
 
 function parseEnvExample(): Record<string, string> {
@@ -34,8 +34,8 @@ describe("parseSiteConfig", () => {
     expect(config).toEqual({
       siteUrl: "https://yoyos.lat",
       indexing: false,
-      whatsapp: { number: "51977909427", demoText: "Hola, quiero una demo de Yoyos" },
-      phone: { number: "+51977909427", display: "+51 977 909 427" },
+      whatsapp: { number: "51993585722", demoText: "Hola, quiero una demo de Yoyos" },
+      phone: { number: "+51993585722", display: "+51 993 585 722" },
       appLoginUrl: "https://app.yoyos.lat/login",
       demoForm: { kind: "disabled" },
       contactEmail: null,
@@ -58,24 +58,24 @@ describe("parseSiteConfig", () => {
   });
 
   test("rejects a WhatsApp number with a plus sign, spaces or letters", () => {
-    for (const number of ["+51977909427", "51 977 909 427", "5197790942a", "", undefined]) {
+    for (const number of ["+51993585722", "51 993 585 722", "5197790942a", "", undefined]) {
       expect(failure({ ...required, PUBLIC_WHATSAPP_NUMBER: number }).variables).toEqual(["PUBLIC_WHATSAPP_NUMBER"]);
     }
   });
 
   test("uses + and the WhatsApp number as the call number when PUBLIC_PHONE_NUMBER is empty", () => {
-    expect(success({ ...required, PUBLIC_PHONE_NUMBER: "" }).phone.number).toBe("+51977909427");
-    expect(success(required).phone.number).toBe("+51977909427");
+    expect(success({ ...required, PUBLIC_PHONE_NUMBER: "" }).phone.number).toBe("+51993585722");
+    expect(success(required).phone.number).toBe("+51993585722");
   });
 
   test("rejects a call number that is not in international format", () => {
-    for (const number of ["977909427", "+51 977 909 427", "51977909427"]) {
+    for (const number of ["993585722", "+51 993 585 722", "51993585722"]) {
       expect(failure({ ...required, PUBLIC_PHONE_NUMBER: number }).variables).toEqual(["PUBLIC_PHONE_NUMBER"]);
     }
   });
 
   test("shows the call number when PUBLIC_PHONE_DISPLAY is empty", () => {
-    expect(success({ ...required, PUBLIC_PHONE_DISPLAY: "" }).phone.display).toBe("+51977909427");
+    expect(success({ ...required, PUBLIC_PHONE_DISPLAY: "" }).phone.display).toBe("+51993585722");
     expect(success({ ...required, PUBLIC_PHONE_NUMBER: "+51912345678" }).phone.display).toBe("+51912345678");
   });
 
