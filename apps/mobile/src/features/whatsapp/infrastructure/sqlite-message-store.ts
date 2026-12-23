@@ -501,16 +501,24 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
     })),
 
     finishAttempt: (id: NativeMessageId, outcome) => guarded(() => sql.transaction(async (tx) => {
-      const row = await tx.first<{ send_may_have_arrived: number; send_delivered: number }>(
-        "SELECT send_may_have_arrived, send_delivered FROM whatsapp_messages WHERE id = ? AND send_state = 'sending'", id,
+      const row = await tx.first<{ company_id: string; chat_id: string; send_may_have_arrived: number; send_delivered: number }>(
+        "SELECT company_id, chat_id, send_may_have_arrived, send_delivered FROM whatsapp_messages WHERE id = ? AND send_state = 'sending'", id,
       );
       if (!row) return null;
       const state = finishAttempt({ mayHaveArrived: row.send_may_have_arrived === 1, delivered: row.send_delivered === 1 }, outcome);
       // WhatsApp's time, when it gave one; otherwise the message keeps its attempt's time.
+      const acceptedAt = outcome.kind === "accepted" ? outcome.timestamp : null;
       await tx.run(
         "UPDATE whatsapp_messages SET send_state = ?, sent_at = COALESCE(?, sent_at) WHERE id = ?",
-        state.kind === "sent" ? "sent" : state.failure, outcome.kind === "accepted" ? outcome.timestamp : null, id,
+        state.kind === "sent" ? "sent" : state.failure, acceptedAt, id,
       );
+      // The ones waiting behind it have not been attempted: they cannot be older, or they would jump above it.
+      if (acceptedAt !== null) {
+        await tx.run(
+          "UPDATE whatsapp_messages SET sent_at = ? WHERE company_id = ? AND chat_id = ? AND send_state = 'sending' AND sent_at < ?",
+          acceptedAt, row.company_id, row.chat_id, acceptedAt,
+        );
+      }
       return state;
     })),
 

@@ -111,6 +111,10 @@ export function createMessageSender(deps: SendMessageDeps) {
     if (!found.success) return fail("LOCAL_STORAGE_FAILED");
     const message = found.data;
     if (!message || message.content.type !== "text") return fail("CHAT_NOT_FOUND");
+    // A retry is the chat's newest row, so one of a previous number would give the chat that number again.
+    const chat = await deps.store.findChat(companyId, message.chatId);
+    if (!chat.success) return fail("LOCAL_STORAGE_FAILED");
+    if (chat.data?.accountId !== message.accountId) return fail("SENDING_UNAVAILABLE");
     // Checked and taken without an await between them: two taps start one attempt.
     if (inFlight.has(message.id)) return fail("ALREADY_SENDING");
     inFlight.add(message.id);

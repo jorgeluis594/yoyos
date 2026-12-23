@@ -322,3 +322,60 @@ test("the draft of each chat is kept until the identity is cleared", async () =>
   runtime.setIdentity(null);
   expect(runtime.drafts.get(chat)).toBe("");
 });
+
+test("a message waiting behind an accepted one stays after it, also when it then fails", async () => {
+  const context = await setup();
+  const order = async () => {
+    const listed = await context.runtime.store.listMessages(company, chat, { before: null, limit: 10 });
+    if (!listed.success) throw new Error(listed.error.code);
+    return listed.data.flatMap((message) => message.direction === "outgoing" && message.content.type === "text" ? [message.content.text] : []).reverse();
+  };
+  const first = await send(context, "uno");
+  context.clock.now = new Date(at("10:00").getTime() + 1000);
+  await send(context, "dos");
+  expect(await order()).toEqual(["uno", "dos"]);
+  context.native.answer({ kind: "accepted", timestamp: at("10:00").getTime() + 2000 });
+  await settle();
+  expect(await order()).toEqual(["uno", "dos"]);
+  context.native.answer(offline);
+  await settle();
+  expect(await order()).toEqual(["uno", "dos"]);
+  expect(await context.states()).toEqual(["sent", "not_connected"]);
+  expect((await context.rows())[0]?.id).toBe(first);
+  const conversations = await context.runtime.store.listConversations(company);
+  expect(conversations.success && conversations.data[0]).toMatchObject({ chatId: chat, lastMessage: { preview: "dos", send: { kind: "failed", failure: "not_connected" } } });
+});
+
+test("a message of a previous number is not retried and the chat keeps its current one", async () => {
+  const context = await setup();
+  context.native.willAnswer(offline);
+  const id = await send(context);
+  const active = await context.runtime.links.active();
+  if (!active.success || !active.data) throw new Error("not linked");
+  await createSqliteMessageStore(createLocalSql(context.database)).saveInboxBatch(
+    {
+      messages: [{
+        id: "wa-message:v1:other-number" as NativeMessageId, accountId: "9@lid" as never, chatId: chat, whatsappMessageId: "IN9" as never,
+        direction: "incoming", sentAt: at("10:05"), content: { type: "text", text: "hola" },
+      }],
+      unresolved: [], mappings: [], profiles: [], deliveries: [],
+    },
+    new Map([["9@lid" as never, { kind: "linked", link: active.data, claim: false }]]), at("10:05"),
+  );
+  const before = await context.rows();
+  expect(await context.runtime.retryMessage({ messageId: id })).toMatchObject({ success: false, error: { code: "SENDING_UNAVAILABLE" } });
+  await settle();
+  expect(context.native.sent).toHaveLength(1);
+  expect(await context.rows()).toEqual(before);
+});
+
+test("a sending row whose delivery signal came before the app closed is recovered as sent", async () => {
+  const context = await setup();
+  await context.runtime.reception.start();
+  await send(context); // never answered
+  context.native.delivered(chat, "3EB0000000000000000001");
+  await settle();
+  runtimeOver(context.database, fakeNative(), context.clock);
+  await settle();
+  expect(await context.states()).toEqual(["sent"]);
+});
