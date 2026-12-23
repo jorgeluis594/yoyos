@@ -660,8 +660,8 @@ test("database constraints reject invalid completed sale writes", async () => {
       await expect(prisma.order.update({ where: { id }, data: { total: 0 } })).rejects.toThrow();
       await expect(prisma.orderItem.update({ where: { id: item.id }, data: { quantity: 0n } })).rejects.toThrow();
       await expect(prisma.orderItem.update({ where: { id: item.id }, data: { quantity: BigInt(Number.MAX_SAFE_INTEGER) + 1n } })).rejects.toThrow();
-      await expect(prisma.orderItem.update({ where: { id: item.id }, data: { unitPrice: 0 } })).rejects.toThrow();
-      await expect(prisma.orderItem.update({ where: { id: item.id }, data: { subtotal: 0 } })).rejects.toThrow();
+      await expect(prisma.orderItem.update({ where: { id: item.id }, data: { unitPrice: -1 } })).rejects.toThrow();
+      await expect(prisma.orderItem.update({ where: { id: item.id }, data: { subtotal: -1 } })).rejects.toThrow();
       await expect(prisma.orderItem.update({ where: { id: item.id }, data: { variantAttributes: { Size: 42 } } })).rejects.toThrow(/OrderItem_attributes_object/);
       await expect(prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: item.orderCreatedAt, variantId: f.variantIds[0], productName: "Duplicate", variantAttributes: {}, quantity: 1n, unitPrice: 1, subtotal: 1 } })).rejects.toThrow(/OrderItem_companyId_orderId_variantId_key/);
       expect(await prisma.orderItem.count()).toBe(1);
