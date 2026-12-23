@@ -16,6 +16,8 @@ model User {
   updatedAt     DateTime  @updatedAt
   companyId     String?   @db.Uuid
   company       Company?  @relation(fields: [companyId], references: [id])
+  companyRole   CompanyRole?
+  companyAccessActive Boolean @default(true)
   sessions      Session[]
   accounts      Account[]
   orders        Order[]
@@ -32,6 +34,21 @@ model User {
 
   @@unique([companyId, id])
   @@map("user")
+}
+
+enum CompanyRole {
+  admin
+  seller
+}
+
+/// One row per switched-on feature of a business; an absent row means off. The application role only reads it.
+model BusinessFeature {
+  companyId    String   @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company      Company  @relation(fields: [companyId], references: [id])
+  feature      String
+  switchedOnAt DateTime @default(now())
+
+  @@id([companyId, feature])
 }
 
 model Session {
@@ -157,6 +174,7 @@ model Company {
   messageMaskedTexts         MessageMaskedText[]
   messageTraceReads          MessageTraceRead[]
   orderBuyers OrderBuyer[]
+  businessFeatures BusinessFeature[]
   orderItems OrderItem[]
   payments Payment[]
   deliverySettings CompanyDeliverySettings?

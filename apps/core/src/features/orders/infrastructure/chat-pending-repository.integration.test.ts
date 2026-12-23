@@ -13,7 +13,7 @@ async function fixture() {
   const sellerId = randomUUID();
   const chatId = await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Pendings", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const contact = await prisma.contact.create({ data: { whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
     return (await prisma.chat.create({ data: { contactId: contact.id } })).id as ChatId;
   });

@@ -23,7 +23,7 @@ async function company(name: string) {
   const contactId = randomUUID();
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name, country: "PE", catalogSubdomain: `t3-${companyId.slice(0, 8)}` } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     await seedProduct({ id: productId, name: "Polo", qrCode: productId, variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 0.1, qrCode: variantId, stock: 3n }] });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: `${contactId}@lid`, whatsappLid: `${contactId}-2@lid` } });
   });

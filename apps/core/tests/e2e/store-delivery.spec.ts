@@ -70,7 +70,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     expect(paid.ok()).toBe(true);
     const signup = await page.request.post("/api/auth/sign-up/email", { data: { name: "Other seller", email: otherEmail, password: "test-password-123" } });
     expect(signup.ok()).toBe(true);
-    const editor = await systemPrisma.user.update({ where: { email: otherEmail }, data: { emailVerified: true, companyId: tenantId } });
+    const editor = await systemPrisma.user.update({ where: { email: otherEmail }, data: { emailVerified: true, companyId: tenantId, companyRole: "admin" } });
     expect((await page.request.post("/api/auth/sign-in/email", { data: { email: otherEmail, password: "test-password-123" } })).ok()).toBe(true);
     await page.goto(`/es-PE/orders/${orderId}`);
     await editDelivery(page);

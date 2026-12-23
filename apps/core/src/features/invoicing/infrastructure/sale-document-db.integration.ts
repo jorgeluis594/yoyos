@@ -36,7 +36,7 @@ export async function newCompany(country = "PE", withProfile = true): Promise<Co
   const company = { id: randomUUID(), country, productId: randomUUID(), variantId: randomUUID(), sellerId: randomUUID() };
   await withTenantIsolation(company.id, async () => {
     await prisma.company.create({ data: { id: company.id, name: "TaxSubmissions test", country } });
-    await systemPrisma.user.create({ data: { id: company.sellerId, name: "Seller", email: `${company.sellerId}@example.test`, companyId: company.id } });
+    await systemPrisma.user.create({ data: { id: company.sellerId, name: "Seller", email: `${company.sellerId}@example.test`, companyId: company.id, companyRole: "admin" } });
     await seedProduct({ id: company.productId, name: "Traje de Príncipe Azul", qrCode: company.productId, variants: [{ id: company.variantId, attributes: { Talla: "M" }, sku: "TP-M", salePrice: 89, qrCode: company.variantId, stock: 50n }] });
   });
   companies.push(company);

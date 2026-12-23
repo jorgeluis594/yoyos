@@ -41,7 +41,7 @@ const photoIds = (productId: string) => withTenantIsolation(companyId, async () 
 beforeAll(async () => {
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Tienda", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test`, companyId, companyRole: "admin" } });
     await prisma.assistantConnection.create({ data: { id: connectionId, authorizedByUserId: userId, oauthClientId, returnKind: "this_device", scopes: ["products:write"], authorizedAt: new Date() } });
   });
 });

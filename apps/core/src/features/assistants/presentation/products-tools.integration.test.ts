@@ -62,7 +62,7 @@ async function call(store: Store, name: string, args: unknown = {}): Promise<Too
 async function createStore(store: Store, name: string, catalog: { published: boolean; linked: boolean }) {
   await withTenantIsolation(store.companyId, async () => {
     await createTestCompany({ data: { id: store.companyId, name, country: "PE", catalogPublished: catalog.published, catalogSubdomain: catalog.linked ? store.subdomain : null } });
-    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId } });
+    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId, companyRole: "admin" } });
     await prisma.assistantConnection.create({ data: {
       id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai",
       scopes: ["orders:read", "products:read", "product_photos:read"], authorizedAt: new Date(Date.now() - 10 * day),

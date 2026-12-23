@@ -41,7 +41,7 @@ export const companyRepository = {
       await systemPrisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT set_config('app.company_id', ${companyId}, true)`;
         await tx.company.create({ data: { id: companyId, name, country } });
-        const linked = await tx.user.updateMany({ where: { id: userId, companyId: null }, data: { companyId } });
+        const linked = await tx.user.updateMany({ where: { id: userId, companyId: null }, data: { companyId, companyRole: "admin" } });
         if (linked.count !== 1) throw alreadyLinked;
       });
       return ok({ status: "created" as const, companyId });

@@ -19,7 +19,7 @@ async function scenario<T>(work: (ctx: { companyId: CompanyId; access: { company
   const sellerId = randomUUID() as UserId;
   /** The company id is random and isolated, so the rows are left behind like the other order integration tests do. */
   return withTenantIsolation(companyId, async () => {
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const seeded = await seedProduct({ variants: [{ attributes: { Talla: "M" }, stock }] });
     const variant = [...seeded.variantIds][0] as VariantId;
     const seed = async (order: SeedOrder) => {

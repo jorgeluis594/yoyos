@@ -88,7 +88,7 @@ const call = (store: Store, name: string, args: unknown) => rpc(store, "tools/ca
 async function createStore(store: Store, name: string, scopes: string[]) {
   await withTenantIsolation(store.companyId, async () => {
     await createTestCompany({ data: { id: store.companyId, name, country: "PE" } });
-    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId } });
+    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId, companyRole: "admin" } });
     await prisma.assistantConnection.create({ data: {
       id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai", scopes, authorizedAt: new Date(Date.now() - 1000),
     } });
