@@ -36,7 +36,7 @@ describe("discounts", () => {
 
   test("Ver pedido shows each discount, its value and what it took off, and the products add up to the total", () => {
     expect(toAssistantOrder(discounted, { stockDue: null }, null, context)).toMatchObject({
-      productos: [{ precio_regular: display.money(pen(50)), precio_unitario: display.money(pen(40)), descuento: `Promoción 20 %: −${display.money(pen(20))}` }],
+      productos: [{ precio_unitario: display.money(pen(40)), descuento: `Promoción 20 %: −${display.money(pen(20))}` }],
       total_productos: display.money(pen(72)), descuento_del_pedido: `Descuento manual 10 %: −${display.money(pen(8))}, ya restado en total_productos`,
       entrega_cobrada: display.money(pen(10)), total: display.money(pen(82)),
     });
@@ -49,7 +49,7 @@ describe("discounts", () => {
       itemsTotal: pen(90), deliveryCost: pen(10), deliveryCharge: pen(0), total: pen(90), discounts: { order: null, freeDelivery: {} },
     });
     const view = toAssistantOrder(given, { stockDue: null }, null, context);
-    expect(view.productos[0]?.descuento).toBe(`Descuento manual ${display.money(pen(5))} por unidad: −${display.money(pen(10))}`);
+    expect(view.productos[0]?.descuento).toBe(`Manual ${display.money(pen(5))} c/u: −${display.money(pen(10))}`);
     expect(view).toMatchObject({ entrega_regalada: display.money(pen(10)) });
     expect(view).not.toHaveProperty("entrega_cobrada");
     expect(view).not.toHaveProperty("descuento_del_pedido");

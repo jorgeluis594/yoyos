@@ -69,7 +69,7 @@ export type AssistantPayment = Readonly<{
 }>;
 export type AssistantItem = Readonly<{
   producto: string; combinacion?: string; cantidad: number; precio_unitario: string; subtotal: string; precio_mencionado?: string;
-  precio_regular?: string; descuento?: string;
+  descuento?: string;
 }>;
 export type AssistantDelivery = Readonly<{
   modalidad: Modality; destino: string; courier?: string; destinatario?: string; telefono?: string; punto_de_recojo?: string;
@@ -152,10 +152,14 @@ const modalityOf = (delivery: ProjectableDelivery | null): Modality =>
 export const maxProductName = 100;
 export const maxCombination = 50;
 export const maxRejectionReason = 100;
+/** A large order with discounts shortens its names further, to make room for the discount of each line. */
+export const largeOrderLines = 30;
+export const maxDiscountedProductName = 50;
+export const maxDiscountedCombination = 40;
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
-const combinationOf = (attributes: Readonly<Record<string, string>>): string | undefined => {
+const combinationOf = (attributes: Readonly<Record<string, string>>, max: number = maxCombination): string | undefined => {
   const values = Object.values(attributes).filter((value) => value.trim() !== "");
-  return values.length === 0 ? undefined : clip(values.join(" · "), maxCombination);
+  return values.length === 0 ? undefined : clip(values.join(" · "), max);
 };
 
 /** «Camisa (M · Azul)», the name the owner sees for a variant. */
@@ -230,23 +234,23 @@ function toAssistantDelivery(delivery: ProjectableDelivery | null): AssistantDel
 const valueText = (value: DiscountValue, display: Display) => (value.kind === "percent" ? `${value.percent} %` : display.money(value.amount));
 
 /** The discount a line kept: the one given by hand, which is only stored when it wins, or else the promotion. */
-function lineDiscount(item: ProjectableOrder["items"][number], display: Display): Pick<AssistantItem, "precio_regular" | "descuento"> {
+function lineDiscount(item: ProjectableOrder["items"][number], display: Display): Pick<AssistantItem, "descuento"> {
   const stored = item.discounts;
   if (!stored) return {};
   const taken = cents(stored.regularUnitPrice) * item.quantity - cents(item.subtotal);
   const applied = stored.manual ?? stored.promotion;
   if (!applied || taken <= 0) return {};
-  const kind = stored.manual ? "Descuento manual" : "Promoción";
-  const value = `${valueText(applied.value, display)}${applied.value.kind === "amount" ? " por unidad" : ""}`;
-  return { precio_regular: display.money(stored.regularUnitPrice), descuento: `${kind} ${value}: −${display.money(moneyOfCents(taken, item.subtotal.currency))}` };
+  const kind = stored.manual ? "Manual" : "Promoción";
+  const value = `${valueText(applied.value, display)}${applied.value.kind === "amount" ? " c/u" : ""}`;
+  return { descuento: `${kind} ${value}: −${display.money(moneyOfCents(taken, item.subtotal.currency))}` };
 }
 
-function toAssistantItem(item: ProjectableOrder["items"][number], display: Display): AssistantItem {
-  const combination = combinationOf(item.variantAttributes);
+function toAssistantItem(item: ProjectableOrder["items"][number], display: Display, short: boolean): AssistantItem {
+  const combination = combinationOf(item.variantAttributes, short ? maxDiscountedCombination : maxCombination);
   const mentioned = item.mentionedPrice;
   const differs = mentioned && Math.round(item.unitPrice.amount * 100) * mentioned.units !== cents(mentioned.amount);
   return {
-    producto: clip(item.productName, maxProductName), ...(combination ? { combinacion: combination } : {}), cantidad: item.quantity,
+    producto: clip(item.productName, short ? maxDiscountedProductName : maxProductName), ...(combination ? { combinacion: combination } : {}), cantidad: item.quantity,
     precio_unitario: display.money(item.unitPrice), subtotal: display.money(item.subtotal), ...lineDiscount(item, display),
     ...(mentioned && differs ? { precio_mencionado: `${display.money(mentioned.amount)} por ${mentioned.units}` } : {}),
   };
@@ -269,11 +273,12 @@ export function toAssistantOrder(order: ProjectableOrder, state: DispatchStockSt
   const discount = order.discounts?.order ?? null;
   const products = discount ? moneyOfCents(cents(order.itemsTotal) - cents(discount.amount), order.itemsTotal.currency) : order.itemsTotal;
   const given = order.discounts?.freeDelivery && order.deliveryCost ? cents(order.deliveryCost) - cents(order.deliveryCharge) : 0;
+  const short = order.items.length > largeOrderLines && order.items.some((item) => item.discounts);
   return {
     ...toAssistantOrderSummary(order, context),
     ...(order.shippedAt ? { despachado: display.dateTime(order.shippedAt) } : {}),
     ...(order.deliveredAt ? { entregado: display.dateTime(order.deliveredAt) } : {}),
-    productos: order.items.map((item) => toAssistantItem(item, display)), total_productos: display.money(products),
+    productos: order.items.map((item) => toAssistantItem(item, display, short)), total_productos: display.money(products),
     ...(discount ? { descuento_del_pedido: `Descuento manual ${valueText(discount.value, display)}: −${display.money(discount.amount)}, ya restado en total_productos` } : {}),
     ...(delivery ? { entrega_cobrada: delivery } : {}),
     ...(given > 0 ? { entrega_regalada: display.money(moneyOfCents(given, order.total.currency)) } : {}),
