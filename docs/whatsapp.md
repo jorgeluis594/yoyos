@@ -149,9 +149,11 @@ Android only. A phone whose native module cannot send (today iPhone) has no box,
 - **Drafts.** Text not sent is kept per chat in memory while the app is open, and dropped on sign-out. Nothing but the seller erases it.
 - **Suggested question.** **Usar pregunta** puts it in the box, below what was written and never twice, and opens the keyboard.
 - **State.** Every outgoing message shows a clock while it is being sent, a check once WhatsApp has it (also those written in WhatsApp) or an error icon with the reason and **Reintentar** under the bubble. A message in doubt says it could not be confirmed and that a retry does not reach the buyer twice. A sent message is never shown as delivered or read.
-- **Connection notice.** A band above the box, in this order of precedence: not linked or linked to another company, session expired, disconnected, connecting (also while the connected number is not known), chat of another number. It blocks **Enviar** and **Reintentar** when no retry could leave from the right number: not linked, expired and other number. Disconnected and connecting only warn; a message sent then fails at once and can be retried.
+- **Connection notice.** A band above the box, in this order of precedence: not linked or linked to another company, session expired, disconnected, connecting (also while the connected number is not known), chat of another number. It blocks **Enviar**, **Enviar link** and **Reintentar** when no retry could leave from the right number: not linked, expired and other number. Disconnected and connecting only warn; a message sent then fails at once and can be retried.
 
-The send rules (identity, order, retries, what reaches core) are enforced below the screen, in `application/send-message.ts`; the screen only shows and disables.
+- **Order link.** **Enviar link** on the order strip sends the order's link through the same send ([checkout](checkout.md#send-link-from-the-chat)).
+
+The send rules (identity, order, retries, what reaches core) are enforced below the screen, in `application/send-message.ts` and `send-order-link.ts`; the screen only shows and disables.
 
 ### Order marks and strip
 
@@ -180,6 +182,7 @@ Cross-feature reads go through capabilities: `contacts` reads names through `cus
 
 `POST /api/messages` ([`mobile-message-routes.ts`](../apps/core/src/features/chats/presentation/mobile-message-routes.ts), use case [`register-mobile-message.ts`](../apps/core/src/features/chats/application/register-mobile-message.ts)). Request and response shapes and limits are in [`shared/contracts/whatsapp-messages.ts`](../shared/contracts/whatsapp-messages.ts).
 
+- A message sent from Yoyos carries who sent it (`sentFromApp`), because another person of the company may be the one who registers it. A core that does not know the field answers `UNKNOWN_FIELD`; the phone then keeps the message pending and retries, so it is delayed and never lost.
 - One message per request, authenticated with the Yoyos session. `companyId`, the uploading user and the registering session come only from the session; the body cannot choose them. The registering session (`registeredBySessionId`, first write wins) is the only recipient of the message's notices. `accountId` is declared provenance, not proof of control of the WhatsApp account.
 - The body is strict JSON of at most 100 KiB: unknown fields, duplicate keys and compressed bodies are rejected; `message.id` must decode to exactly its three identity fields. Responses use `Cache-Control: no-store`.
 - An image message must reference an image already uploaded to core (`imageId`); otherwise the response is 404 `IMAGE_NOT_FOUND`.
