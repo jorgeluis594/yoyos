@@ -794,3 +794,7 @@ Routine decisions the founder can still change; the review gate did not object t
 - Orders with a delivery set before this feature only win free deliveries for all zones.
 - «Descuentos» is not a feature that a business switches on: every business has it.
 - Everything waits in the integration branch until PR #661 is in main.
+
+### Question during implementation: a line at S/ 0.00 and installed apps
+
+**Answer:** the line at S/ 0.00 stays (100 % on one product while others charge). **Decided by:** a product reviewer. **Reason:** installed apps can read it: they parse orders with `orderAggregateSchema`, which accepts zero, checked by running the contracts of app builds v9, v10 and `main`; the order list carries no lines. The screen was not opened in an installed app. **Discarded:** leaving always something to charge on each product, which removes the gift inside an order that the product definition allows. `orderItemSchema` must accept zero, because core answers `GET /api/orders/:id` with it.
