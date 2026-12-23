@@ -23,7 +23,10 @@ import { OptionSelector } from "@mobile/components/ui/option-selector";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { PeruDistrictSelect } from "@mobile/components/peru-district-select";
 import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
-import { add, type Money } from "@shared/money";
+import { add, subtract, type Money } from "@shared/money";
+import { freeDeliveryFor } from "@shared/discounts";
+import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
+import { askFreeDeliveryLoss } from "@mobile/features/orders/presentation/discount-dialogs";
 import type { DeliveryQuotation } from "@mobile/features/delivery-settings";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { agencyOption, documentTypeLabel, orderLanguage, rateLabel } from "@mobile/features/orders/presentation/order-labels";
@@ -112,19 +115,28 @@ export default function OrderDeliveryScreen() {
     setValue("rateId", onlyRate.id); setValue("price", onlyRate.price);
     setValue("agencyId", "agencies" in onlyRate && onlyRate.agencies.length === 1 ? onlyRate.agencies[0].id : "");
   }, [onlyRate, rateId, setValue]);
+  const formatPrice = (price: Money) => new Intl.NumberFormat(i18n.language === "pt-BR" ? "pt-BR" : "es-PE", { style: "currency", currency: price.currency }).format(price.amount);
   const price = method === "store" && order ? { amount: 0, currency: order.total.currency } : selectedRate?.price;
   const atDestination = method !== "store" && selectedRate?.deliveryPayment === "at_destination";
   const extraFee = method !== "store" ? selectedRate?.extraFee ?? null : null;
-  const withDelivery = order && price !== undefined ? add(estimatedDeliveryCharge(price, atDestination ? "at_destination" : null, order.total.currency))(order.itemsTotal) : null;
+  const discount = order?.discounts?.order?.amount ?? null;
+  const afterDiscount = order && discount ? subtract(discount)(order.itemsTotal) : null;
+  const products = afterDiscount?.success ? afterDiscount.data : order?.itemsTotal;
+  const freeFor = (rate: DeliveryQuotation["rates"][number]) => products ? freeDeliveryFor({ offers: quotation?.freeDeliveries ?? [], kept: order?.discounts?.freeDelivery?.terms ?? null,
+    products, zoneId: rate.zoneId ?? null, cost: rate.price, payment: rate.deliveryPayment }) : null;
+  const given = method !== "store" && selectedRate ? freeFor(selectedRate) : null;
+  const withDelivery = products && order && price !== undefined ? add(estimatedDeliveryCharge(given ? null : price, atDestination ? "at_destination" : null, order.total.currency))(products) : null;
   const shownTotal = withDelivery?.success ? add(estimatedExtraFeeCharge(extraFee, withDelivery.data.currency))(withDelivery.data) : withDelivery;
   const agencyChosen = selectedRate?.method === "agency" && selectedRate.agencies.some(agency => agency.id === agencyId);
   const selectionReady = (method === "store" || (!!selectedRate && (method !== "agency" || agencyChosen))) && shownTotal?.success === true;
-  const save = async (request: SetRatedOrderDeliveryRequest) => {
+  const save = async (request: SetRatedOrderDeliveryRequest, freeDeliveryLoss: "refuse" | "accept" = "refuse") => {
     if (inFlight.current || locked || !enabled || !selectionReady || quoting) return;
     inFlight.current = true; setError("");
-    const result = await orders.setDelivery(id, request);
+    const result = await orders.setDelivery(id, { ...request, freeDeliveryLoss });
     if (result.success) { reset(getValues()); setOrder(result.data); router.back(); }
-    else {
+    else if (result.error.code === "FREE_DELIVERY_LOST" && result.error.freeDeliveryLoss) {
+      askFreeDeliveryLoss(result.error.freeDeliveryLoss, !!order?.taxSubmissionLock, t, formatPrice, () => void save(request, "accept"), () => {});
+    } else {
       const code = result.error.code;
       if (["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "DELIVERY_METHOD_DISABLED"].includes(code)) {
         const latest = await deliverySettings.get();
@@ -149,7 +161,6 @@ export default function OrderDeliveryScreen() {
   const districtLabel = district ? `${district.name} · ${getPeruProvinces(district.departmentCode).find(item => item.code === district.provinceCode)?.name} · ${peruDepartments.find(item => item.code === district.departmentCode)?.name}` : "";
   const editable = !locked && (settings.store.enabled || settings.home.enabled || settings.agency.enabled);
   const language = orderLanguage(state.company.country, i18n.language);
-  const formatPrice = (price: Money) => new Intl.NumberFormat(i18n.language === "pt-BR" ? "pt-BR" : "es-PE", { style: "currency", currency: price.currency }).format(price.amount);
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <NativeSafeAreaView style={styles.page} edges={{ bottom: Platform.OS === "ios" }}>
@@ -191,7 +202,7 @@ export default function OrderDeliveryScreen() {
           {!quoting && quotation && rates.length === 0 ? <ThemedText>{t("orderQuotationEmpty")}</ThemedText> : null}
           {rates.length > 0 ? <Field disabled={busy || quoting} required><FieldLabel>{t("orderDeliveryRate")}</FieldLabel>
             <OptionSelector testID="delivery-rate" value={selectedRate?.id ?? null} options={rates.map(rate => ({ value: rate.id,
-              label: rateLabel(rate, rates, rate.price === null ? t("zonesUnpriced") : rate.deliveryPayment === "at_destination" ? `${formatPrice(rate.price)} · ${t("optionPaidAtDestination")}` : rate.price.amount === 0 ? t("zonesFree") : formatPrice(rate.price)) }))}
+              label: rateLabel(rate, rates, rate.price !== null && freeFor(rate) ? t("orderDiscounts.freeOption", { amount: formatPrice(rate.price) }) : rate.price === null ? t("zonesUnpriced") : rate.deliveryPayment === "at_destination" ? `${formatPrice(rate.price)} · ${t("optionPaidAtDestination")}` : rate.price.amount === 0 ? t("zonesFree") : formatPrice(rate.price)) }))}
               onValueChange={id => { const rate = rates.find(rate => rate.id === id); setValue("rateId", rate?.id ?? ""); setValue("price", rate?.price ?? null);
                 setValue("agencyId", rate && "agencies" in rate && rate.agencies.length === 1 ? rate.agencies[0].id : ""); }} />
           </Field> : null}
@@ -224,11 +235,14 @@ export default function OrderDeliveryScreen() {
     {editable ? <View style={[styles.footer, { borderTopColor: theme.border, backgroundColor: theme.background }]}>
       <View testID="delivery-footer-amounts" style={styles.amounts}>
         <ThemedText type="small" themeColor="textSecondary">{t("orderDeliveryProductsAmount", { amount: formatPrice(order.itemsTotal) })}</ThemedText>
-        {price !== undefined && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{price === null ? t("orderDeliveryUnpriced") : t(atDestination ? "orderDeliveryAmountAtDestination" : "orderDeliveryAmount", { amount: formatPrice(price) })}</ThemedText> : null}
+        {discount ? <ThemedText type="small" themeColor="textSecondary">{t("orderDiscounts.rowAmount", { amount: formatPrice(discount) })}</ThemedText> : null}
+        {given && price ? <><DiscountPrice before={price} after={{ ...price, amount: 0 }} afterText={t("orderDiscounts.free")} format={formatPrice} prefix={`${t("delivery")}: `} />
+          <ThemedText type="small" themeColor="textSecondary">{t("orderDiscounts.freeFrom", { amount: formatPrice(given.minimum) })}</ThemedText></>
+          : price !== undefined && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{price === null ? t("orderDeliveryUnpriced") : t(atDestination ? "orderDeliveryAmountAtDestination" : "orderDeliveryAmount", { amount: formatPrice(price) })}</ThemedText> : null}
         {extraFee && shownTotal?.success ? <ThemedText type="small" themeColor="textSecondary">{t(extraFee.payment === "at_destination" ? "orderDeliveryExtraFeeAtDestination" : "orderDeliveryExtraFee", { name: extraFee.name, amount: formatPrice(extraFee.amount) })}</ThemedText> : null}
       </View>
       {shownTotal?.success ? <ThemedText type="subtitle" accessibilityLiveRegion="polite">{t("orderDeliveryTotalAmount", { amount: formatPrice(shownTotal.data) })}</ThemedText> : null}
-      <Button onPress={() => void handleSubmit(save)()} loading={busy} disabled={busy || !enabled || !selectionReady || quoting}>{t("saveOrderDelivery")}</Button>
+      <Button onPress={() => void handleSubmit(request => save(request))()} loading={busy} disabled={busy || !enabled || !selectionReady || quoting}>{t("saveOrderDelivery")}</Button>
     </View> : null}
     </NativeSafeAreaView>
     </KeyboardAvoidingView>

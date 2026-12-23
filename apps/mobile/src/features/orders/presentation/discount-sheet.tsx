@@ -1,0 +1,80 @@
+/** @jsxImportSource react */
+import { useState } from "react";
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useTranslation } from "react-i18next";
+import { maxDiscountReasonLength } from "@shared/contracts/order-discounts";
+import { ThemedText } from "@mobile/components/themed-text";
+import { Button } from "@mobile/components/ui/button";
+import { ChipGroup } from "@mobile/components/ui/chip-group";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
+import { Input } from "@mobile/components/ui/input";
+import { useTheme } from "@mobile/hooks/use-theme";
+import type { ManualDiscountInput } from "@mobile/features/orders/domain/order-discounts";
+import { discountFormOf, readDiscountForm, type DiscountForm, type DiscountTarget, type FormatMoney } from "@mobile/features/orders/presentation/discount-model";
+import tokens from "../../../../../../docs/design-tokens.json";
+
+export type DiscountSheetProps = Readonly<{
+  /** The product's name, or nothing for the order discount. */
+  subject?: string;
+  target: DiscountTarget;
+  current: ManualDiscountInput | null;
+  format: FormatMoney;
+  onApply: (discount: ManualDiscountInput) => void;
+  onRemove: () => void;
+  onClose: () => void;
+}>;
+
+/** The form of a discount given by hand, for a product or for the order. Mount it to open it. */
+export function DiscountSheet({ subject, target, current, format, onApply, onRemove, onClose }: DiscountSheetProps) {
+  const { t } = useTranslation();
+  const theme = useTheme();
+  const [form, setForm] = useState<DiscountForm>(() => discountFormOf(current));
+  const [tried, setTried] = useState(false);
+  const read = readDiscountForm(form, target);
+  // Nothing is complained about while the seller has not typed a value.
+  const error = !read.success && (tried || form.value.trim() !== "") ? read.error.code : null;
+  const currency = target.kind === "line" ? target.regularUnitPrice.currency : target.products.currency;
+  const errorValues = { price: target.kind === "line" ? format(target.regularUnitPrice) : "", minimum: format({ amount: 0.01, currency }) };
+  const valueLabel = t(form.kind === "percent" ? "orderDiscounts.percentValue" : target.kind === "line" ? "orderDiscounts.amountPerUnit" : "orderDiscounts.amountValue");
+  const title = t(current ? "orderDiscounts.edit" : "orderDiscounts.line");
+  return <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+    <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
+      <Pressable style={styles.scrim} accessible={false} importantForAccessibility="no" accessibilityElementsHidden onPress={onClose} />
+      <SafeAreaView edges={["bottom"]} style={[styles.sheet, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+        <View style={styles.header}>
+          <View style={styles.flex}>
+            <ThemedText type="subtitle" accessibilityRole="header">{title}</ThemedText>
+            {subject ? <ThemedText type="small" themeColor="textSecondary">{subject}</ThemedText> : null}
+          </View>
+          <Button variant="ghost" onPress={onClose}>{t("detailClose")}</Button>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+          <FieldGroup>
+            <ChipGroup accessibilityLabel={t("orderDiscounts.kind")} value={form.kind} onValueChange={(kind) => { setTried(false); setForm({ ...form, kind: kind === "amount" ? "amount" : "percent", value: "" }); }}
+              options={[{ value: "percent", label: t("orderDiscounts.percent") }, { value: "amount", label: t("orderDiscounts.amount") }]} />
+            <Field required invalid={!!error}><FieldLabel>{valueLabel}</FieldLabel>
+              <Input value={form.value} onChangeText={(value) => setForm({ ...form, value })} keyboardType="decimal-pad" accessibilityLabel={valueLabel} />
+              {error ? <FieldError>{t(`orderDiscounts.${error}`, errorValues)}</FieldError> : null}
+            </Field>
+            <Field><FieldLabel>{t("orderDiscounts.reason")}</FieldLabel>
+              <Input value={form.reason} onChangeText={(reason) => setForm({ ...form, reason })} maxLength={maxDiscountReasonLength} accessibilityLabel={t("orderDiscounts.reason")} />
+              <FieldDescription>{t("orderDiscounts.reasonHint")}</FieldDescription>
+            </Field>
+          </FieldGroup>
+          {read.success ? <ThemedText accessibilityLiveRegion="polite">{t("orderDiscounts.result", { off: format(read.data.off), rest: format(read.data.rest) })}</ThemedText> : null}
+          <Button onPress={() => { if (read.success) onApply(read.data.discount); else setTried(true); }}>{t("orderDiscounts.apply")}</Button>
+          {current ? <Button variant="ghost" onPress={onRemove}>{t("orderDiscounts.remove")}</Button> : null}
+        </ScrollView>
+      </SafeAreaView>
+    </KeyboardAvoidingView>
+  </Modal>;
+}
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)" },
+  sheet: { maxHeight: "85%", borderTopLeftRadius: tokens.radius.overlay, borderTopRightRadius: tokens.radius.overlay, borderTopWidth: tokens.sizing.borderWidth },
+  header: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], paddingHorizontal: tokens.spacing["4"], paddingTop: tokens.spacing["3"] },
+  content: { gap: tokens.spacing["3"], padding: tokens.spacing["4"] },
+});

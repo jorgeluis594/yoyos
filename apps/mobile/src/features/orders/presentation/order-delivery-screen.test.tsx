@@ -12,6 +12,8 @@ const mockId = "00000000-0000-4000-8000-000000000003";
 const mockBack = jest.fn();
 const mockPush = jest.fn();
 let mockFocus: () => void;
+const mockShowConfirmation = jest.fn();
+jest.mock("@mobile/components/ui/show-confirmation", () => ({ showConfirmation: (...args: unknown[]) => mockShowConfirmation(...args) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: mockPush }), useLocalSearchParams: () => ({ id: mockId }),
   useFocusEffect: (callback: () => void) => { mockFocus = callback; jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: { loadOrderAggregate: jest.fn(), setDelivery: jest.fn() } }));
@@ -58,6 +60,7 @@ const pending: OrderAggregateResponse = { ...initialOrder, status: "active", del
   buyer: { contactId: "00000000-0000-4000-8000-000000000004", name: "Customer", phone: "555001" } };
 beforeEach(() => {
   mockPermissions = null;
+  mockShowConfirmation.mockReset();
   load.mockReset(); save.mockReset(); getSettings.mockReset(); quote.mockReset(); quote.mockResolvedValue(ok(quotation)); mockBack.mockReset(); mockPush.mockReset();
   load.mockResolvedValue(ok(pending)); getSettings.mockResolvedValue(ok({ version: 1, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: true, pickupPoint: point } }));
 });
@@ -77,7 +80,7 @@ test("recipient can differ from buyer; unavailable save preserves data and confi
   expect(screen.queryByText("private")).toBeNull();
   fireEvent.press(screen.getByText("Guardar entrega"));
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
-  expect(save).toHaveBeenLastCalledWith(mockId, { delivery: { method: "store", recipient: { name: "Recipient", phone: "555002", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" } });
+  expect(save).toHaveBeenLastCalledWith(mockId, { delivery: { method: "store", recipient: { name: "Recipient", phone: "555002", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" }, freeDeliveryLoss: "refuse" });
 });
 test("saving a covering delivery with short stock returns to the detail without any stock message (the detail shows the notice)", async () => {
   const waiting: OrderAggregateResponse = { ...pending, stockDeducted: false, paymentStatus: "paid",
@@ -231,7 +234,7 @@ test("seller chooses one home rate, sees products plus one charge, and editing r
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith(mockId, { delivery: { method: "home", rateId: secondRate.id,
     recipient: { name: "Recipient", phone: "555001", identity: { kind: "absent" } },
-    destination: { districtCode: "150122", address: "Final street", instructions: "Side door" } }, expectedPrice: secondRate.price });
+    destination: { districtCode: "150122", address: "Final street", instructions: "Side door" } }, expectedPrice: secondRate.price, freeDeliveryLoss: "refuse" });
 });
 
 test("agency selects district and explicit zero rate without operational fields, and still requires identity", async () => {
@@ -253,7 +256,7 @@ test("agency selects district and explicit zero rate without operational fields,
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   // A rate with a single eligible agency selects it.
   expect(save).toHaveBeenCalledWith(mockId, { delivery: { method: "agency", districtCode: "150122", rateId: agencyRate.id, agencyId: agencyRate.agencies[0].id,
-    recipient: { name: "Customer", phone: "555001", identity: { kind: "document", documentType: "passport", document: "00-A001" } } }, expectedPrice: agencyRate.price });
+    recipient: { name: "Customer", phone: "555001", identity: { kind: "document", documentType: "passport", document: "00-A001" } } }, expectedPrice: agencyRate.price, freeDeliveryLoss: "refuse" });
 });
 
 test("an agency rate with several agencies requires choosing one before saving", async () => {
@@ -396,6 +399,7 @@ test("a single rate for the district is selected", async () => {
   getSettings.mockResolvedValue(ok(allMethods));
   save.mockResolvedValue(ok(pending));
   quote.mockResolvedValue(ok({ ...quotation, rates: [firstRate] }));
+  getSettings.mockResolvedValue(ok(allMethods));
   const screen = render(<OrderDeliveryScreen />);
   await screen.findByText("Current address");
   fireEvent(screen.getByTestId("delivery-method"), "valueChange", 1);
@@ -454,4 +458,40 @@ test("a seller is told the delivery mode is not enabled and to ask the administr
   await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2));
   expect(screen.getByRole("alert")).toHaveTextContent(text);
   expect(screen.queryByText(/Revisa la configuración/)).toBeNull();
+});
+
+test("losing the free delivery asks before saving", async () => {
+  const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+  save.mockResolvedValueOnce(err({ code: "FREE_DELIVERY_LOST", message: "private", freeDeliveryLoss: { reason: "minimum",
+    minimum: pen(20), products: pen(12), deliveryCharge: pen(8), total: pen(20) } })).mockResolvedValueOnce(ok(pending));
+  const screen = render(<OrderDeliveryScreen />);
+  await screen.findByText("Current address");
+  fireEvent.press(screen.getByText("Guardar entrega"));
+  await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledTimes(1));
+  expect(mockBack).not.toHaveBeenCalled();
+  expect(save).toHaveBeenLastCalledWith(mockId, expect.objectContaining({ freeDeliveryLoss: "refuse" }));
+  const question = mockShowConfirmation.mock.calls[0]![0] as { title: string; confirmLabel: string; onConfirm: () => void };
+  expect(question).toMatchObject({ title: "Este pedido pierde la entrega gratis", confirmLabel: "Guardar y cobrar entrega" });
+  act(() => question.onConfirm());
+  await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+  expect(save).toHaveBeenLastCalledWith(mockId, expect.objectContaining({ freeDeliveryLoss: "accept" }));
+});
+
+test("the rows add up to the total with an order discount", async () => {
+  const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+  load.mockResolvedValue(ok({ ...pending, total: pen(10.8), discounts: { lines: [], freeDelivery: null,
+    order: { value: { kind: "percent", percent: 10 }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: pen(1.2) } } }));
+  quote.mockResolvedValue(ok({ ...quotation, rates: [firstRate] }));
+  getSettings.mockResolvedValue(ok(allMethods));
+  const screen = render(<OrderDeliveryScreen />);
+  await screen.findByText("Current address");
+  fireEvent(screen.getByTestId("delivery-method"), "valueChange", 1);
+  selectDistrict(screen);
+  await screen.findByTestId("delivery-rate");
+  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  const amounts = within(screen.getByTestId("delivery-footer-amounts"));
+  expect(amounts.getByText(/12\.00/)).toBeTruthy();
+  expect(amounts.getByText(/−S\/\s?1\.20/)).toBeTruthy();
+  expect(amounts.getByText(/8\.00/)).toBeTruthy();
+  expect(screen.getByText(/18\.80/)).toBeTruthy();
 });

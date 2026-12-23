@@ -52,3 +52,12 @@ test("the extra fee counts in the estimate only when it is prepaid, as core char
   expect(estimatedExtraFeeCharge(null, "PEN")).toEqual(pen(0));
   expect(estimatedOrderTotal({ ...order, extraFeeCharge: pen(5) }, [{ item: item(3, 10), quantity: 12 }], withTiers)).toEqual(pen(106));
 });
+
+test("a new quantity of a discounted line with price by quantity keeps its manual discount", () => {
+  const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+  const item = { variantId: "v", quantity: 1, unitPrice: pen(9), subtotal: pen(9) };
+  const pricing = new Map([["v", { salePrice: pen(10), volumePrices: [{ minQuantity: 10, unitPrice: pen(8) }] }]]);
+  const terms = { regularUnitPrice: pen(10), promotion: null, manual: { value: { kind: "percent" as const, percent: 10 }, reason: null } };
+  expect(estimatedUnitPrice(item, 12, pricing, terms)).toEqual(pen(7.2));
+  expect(estimatedAmount(item, 12, pricing, terms)).toEqual(pen(86.4));
+});
