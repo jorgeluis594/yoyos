@@ -5,6 +5,7 @@ import { sendEmail } from "@core/src/shared/emails/composition";
 import { emailAddressSchema, accountVerificationUrlSchema, passwordResetUrlSchema } from "@core/src/features/users/application/account-links";
 import { createAccountEmails } from "@core/src/features/users/infrastructure/emails/account-emails";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { findActivePerson as findActivePersonOfCompany } from "@core/src/features/users/infrastructure/active-people-repository";
 import { userRepository } from "@core/src/features/users/infrastructure/user-repository";
 
 const emails = createAccountEmails(sendEmail);
@@ -38,3 +39,5 @@ function sendReset(to: unknown, url: unknown): void {
 export const accountEmails = { sendVerification, sendReset };
 
 export const findUserNames = userRepository.findUserNames;
+/** The person of the current company who can be named as seller, or null; inside a transaction it uses its connection. */
+export const findActivePerson = findActivePersonOfCompany;
