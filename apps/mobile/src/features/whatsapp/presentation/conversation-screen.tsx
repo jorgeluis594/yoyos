@@ -278,9 +278,9 @@ export default function ConversationScreen() {
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
         <KeyboardAvoidingView style={styles.root} behavior="padding">
-        <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
-        {orders.orderInProgress !== null ? <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)} /> : null}
-        {content}
+          <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
+          {orders.orderInProgress !== null ? <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)} /> : null}
+          {content}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </ThemedView>
