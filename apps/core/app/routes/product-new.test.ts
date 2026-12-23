@@ -1,3 +1,4 @@
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActionFunctionArgs, ClientActionFunctionArgs } from "react-router";
@@ -5,7 +6,7 @@ import { action, clientAction } from "@core/app/routes/product-new";
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { ProductId } from "@core/src/features/products/domain/product";
 
-const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" } }) } as unknown as ActionFunctionArgs["context"];
+const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as ActionFunctionArgs["context"];
 const valid = {
   id: "00000000-0000-4000-8000-000000000001", name: "Cuaderno", description: null, photoIds: [], hidden: false, currency: "PEN", options: [],
   variants: [{ values: [], sku: null, salePrice: 12.5, purchasePrice: null, initialStock: 0 }],

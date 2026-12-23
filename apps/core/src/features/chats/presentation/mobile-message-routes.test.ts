@@ -4,6 +4,7 @@ import { mobileMessageParser, mobileMessageRoutes, type RegisterMobileMessage } 
 import { app as fullApp } from "@core/src/app";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { Server } from "node:http";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const body = { version: 1, message: { id: "wa-message:v1:WyIxQGxpZCIsIjJAbGlkIiwiQUJDIl0", accountId: "1@lid", chatId: "2@lid", whatsappMessageId: "ABC", direction: "incoming", timestamp: 0, content: { type: "text", text: "hello" } } };
@@ -13,7 +14,7 @@ afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new 
 async function serve(register: RegisterMobileMessage) {
   const app = express();
   app.use("/api/messages", mobileMessageParser);
-  app.use((_request, response, next) => { response.locals.auth = { status: "ready", company: { id }, user: { id: "u1" }, sessionId: "s1" }; next(); });
+  app.use((_request, response, next) => { response.locals.auth = { status: "ready", permissions: permissionsOf("admin"), company: { id }, user: { id: "u1" }, sessionId: "s1" }; next(); });
   app.use("/api/messages", mobileMessageRoutes(register));
   const server = app.listen(0);
   servers.push(server);

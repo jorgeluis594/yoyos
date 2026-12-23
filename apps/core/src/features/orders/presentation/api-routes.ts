@@ -6,7 +6,7 @@ import { orderCustomerResponseSchema } from "@shared/contracts/customers";
 import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { orders, createConfiguredOrder } from "@core/src/features/orders/composition";
 import { toLegacyOrderJson, toOrderAggregateJson, toOrderAggregateListJson, toOrderListJson } from "@core/src/features/orders/presentation/order-json";
 import type { CreateOrderInput, OrderAccess } from "@core/src/features/orders/application/create-order";
@@ -111,7 +111,7 @@ function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledD
     ...value.customer ? { customer: toOrderCustomerInput(value.customer) } : {}, items: [item(first), ...rest.map(item)] };
 }
 
-orderRoutes.get("/", async (request, response) => {
+orderRoutes.get("/", requireApiPermission("orders.view"), async (request, response) => {
   const query = queryFrom(request, response);
   if (!query) return;
   const parsed = listOrdersSchema.safeParse(query);
@@ -127,7 +127,7 @@ orderRoutes.get("/", async (request, response) => {
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.get("/mixed", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.get("/mixed", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const query = queryFrom(request, response);
   if (!query) return;
   const parsed = listOrderAggregatesSchema.safeParse(query);
@@ -148,7 +148,7 @@ orderRoutes.get("/mixed", async (request, response: Response<unknown, PrivateLoc
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.get("/catalog", async (request, response) => {
+orderRoutes.get("/catalog", requireApiPermission("orders.view"), async (request, response) => {
   const query = queryFrom(request, response);
   if (!query) return;
   const parsed = catalogQuerySchema.safeParse(query);
@@ -160,7 +160,7 @@ orderRoutes.get("/catalog", async (request, response) => {
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.get("/variant-prices", async (request, response) => {
+orderRoutes.get("/variant-prices", requireApiPermission("orders.view"), async (request, response) => {
   const query = queryFrom(request, response);
   if (!query) return;
   const parsed = variantPricesQuerySchema.safeParse(query);
@@ -172,7 +172,7 @@ orderRoutes.get("/variant-prices", async (request, response) => {
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.get("/:id", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.get("/:id", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsed = z.uuid().safeParse(request.params.id);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
   try {
@@ -183,7 +183,7 @@ orderRoutes.get("/:id", async (request, response: Response<unknown, PrivateLocal
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.get("/:id/aggregate", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.get("/:id/aggregate", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsed = orderId(request.params.id);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
   try {
@@ -200,7 +200,7 @@ orderRoutes.get("/:id/aggregate", async (request, response: Response<unknown, Pr
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.get("/:id/customer", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.get("/:id/customer", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsed = orderId(request.params.id);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
   try {
@@ -215,7 +215,7 @@ orderRoutes.get("/:id/customer", async (request, response: Response<unknown, Pri
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.get("/:id/payment-methods", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.get("/:id/payment-methods", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsed = orderId(request.params.id);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
   try {
@@ -224,7 +224,7 @@ orderRoutes.get("/:id/payment-methods", async (request, response: Response<unkno
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/pending", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/pending", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
@@ -234,7 +234,7 @@ orderRoutes.post("/pending", async (request, response: Response<unknown, Private
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/immediate-sale", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/immediate-sale", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = pendingOrderSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
@@ -244,7 +244,7 @@ orderRoutes.post("/immediate-sale", async (request, response: Response<unknown, 
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/:id/payments", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/:id/payments", requireApiPermission("payments.record"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsedId = orderId(request.params.id);
   const parsed = registerPaymentSchema.safeParse(request.body);
@@ -258,7 +258,7 @@ orderRoutes.post("/:id/payments", async (request, response: Response<unknown, Pr
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.put("/:id/delivery", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.put("/:id/delivery", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsedId = orderId(request.params.id);
   const parsed = setRatedOrderDeliverySchema.safeParse(request.body);
@@ -272,7 +272,7 @@ orderRoutes.put("/:id/delivery", async (request, response: Response<unknown, Pri
   } catch (cause) { return unexpected(response, cause, { operation: "set_order_delivery", orderId: parsedId.data, userId: context.userId }); }
 });
 
-orderRoutes.get("/:id/payments/:paymentId/wallet-candidates", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.get("/:id/payments/:paymentId/wallet-candidates", requireApiPermission("payments.record"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsedId = orderId(request.params.id);
   const parsedPaymentId = z.uuid().safeParse(request.params.paymentId);
   if (!parsedId.success || !parsedPaymentId.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment ID");
@@ -283,7 +283,7 @@ orderRoutes.get("/:id/payments/:paymentId/wallet-candidates", async (request, re
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/:id/payments/:paymentId/wallet-match", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/:id/payments/:paymentId/wallet-match", requireApiPermission("payments.record"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsedId = orderId(request.params.id);
   const parsedPaymentId = z.uuid().safeParse(request.params.paymentId);
@@ -297,7 +297,7 @@ orderRoutes.post("/:id/payments/:paymentId/wallet-match", async (request, respon
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/:id/payments/:paymentId/void", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/:id/payments/:paymentId/void", requireApiPermission("payments.void"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsedId = orderId(request.params.id);
   const parsedPaymentId = z.uuid().safeParse(request.params.paymentId);
   if (!parsedId.success || !parsedPaymentId.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment ID");
@@ -307,7 +307,7 @@ orderRoutes.post("/:id/payments/:paymentId/void", async (request, response: Resp
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/:id/payments/:paymentId/reject", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/:id/payments/:paymentId/reject", requireApiPermission("payments.record"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsedId = orderId(request.params.id);
   const parsedPaymentId = z.uuid().safeParse(request.params.paymentId);
@@ -320,10 +320,10 @@ orderRoutes.post("/:id/payments/:paymentId/reject", async (request, response: Re
   } catch (error) { return unexpected(response, error); }
 });
 
-for (const [path, operation] of [
-  ["cancel", orders.cancel], ["ship", orders.ship], ["deliver", orders.deliver],
+for (const [path, operation, permission] of [
+  ["cancel", orders.cancel, "orders.cancel"], ["ship", orders.ship, "orders.dispatch"], ["deliver", orders.deliver, "orders.dispatch"],
 ] as const) {
-  orderRoutes.post(`/:id/${path}`, async (request, response: Response<unknown, PrivateLocals>) => {
+  orderRoutes.post(`/:id/${path}`, requireApiPermission(permission), async (request, response: Response<unknown, PrivateLocals>) => {
     const parsed = orderId(request.params.id);
     if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
     try {
@@ -333,7 +333,7 @@ for (const [path, operation] of [
   });
 }
 
-orderRoutes.patch("/:id/shipping", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.patch("/:id/shipping", requireApiPermission("orders.dispatch"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsedId = orderId(request.params.id);
   const parsed = updateOrderShippingSchema.safeParse(request.body);
@@ -344,7 +344,7 @@ orderRoutes.patch("/:id/shipping", async (request, response: Response<unknown, P
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = createOrderSchema.safeParse(request.body);
   if (!parsed.success) {
@@ -374,7 +374,7 @@ orderRoutes.post("/", async (request, response: Response<unknown, PrivateLocals>
   } catch (error) { return unexpected(response, error); }
 });
 
-orderRoutes.post("/:orderId/checkout-link", async (request, response: Response<unknown, PrivateLocals>) => {
+orderRoutes.post("/:orderId/checkout-link", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
   bindRequestOperation({ operation: "enable_checkout" });
   const id = orderId(request.params.orderId);
   if (!id.success || !z.strictObject({}).safeParse(request.body ?? {}).success) {

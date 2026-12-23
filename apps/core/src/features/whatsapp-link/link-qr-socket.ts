@@ -39,7 +39,9 @@ async function socketAccess(request: IncomingMessage): Promise<SocketAccess> {
   const access = await resolveCurrentAccess(toHeaders(request));
   if (!access.success) return access.error.code === "UNAUTHENTICATED" ? { kind: "denied", status: 401, reason: "Unauthorized" } : { kind: "failed" };
   const ready = requireCompany(access.data);
-  if (ready.success) return { kind: "allowed", companyId: ready.data.company.id };
+  if (ready.success) return ready.data.permissions.includes("chats.attend")
+    ? { kind: "allowed", companyId: ready.data.company.id }
+    : { kind: "denied", status: 403, reason: "Forbidden" };
   return ready.error.code === "ACCESS_DEACTIVATED" ? { kind: "denied", status: 403, reason: "Forbidden" } : { kind: "denied", status: 401, reason: "Unauthorized" };
 }
 

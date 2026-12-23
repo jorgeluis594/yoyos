@@ -5,6 +5,7 @@ import { err, ok } from "@shared/functional";
 import { undoMessageErrorSchema, undoMessageResponseSchema } from "@shared/contracts/order-message-undo";
 import { createMessageUndoRoutes } from "@core/src/features/orders/presentation/message-undo-routes";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const orderId = "00000000-0000-4000-8000-000000000001";
 const messageId = "00000000-0000-4000-8000-000000000201";
@@ -12,7 +13,7 @@ const servers: import("node:http").Server[] = [];
 
 async function post(path: string, deps: Parameters<typeof createMessageUndoRoutes>[0]) {
   const app = express();
-  app.use((_request, response, next) => { response.locals.auth = { company: { id: "00000000-0000-4000-8000-000000000002", country: "PE" }, user: { id: "seller" } }; next(); });
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: "00000000-0000-4000-8000-000000000002", country: "PE" }, user: { id: "seller" } }; next(); });
   app.use("/api/orders", createMessageUndoRoutes(deps));
   const server = app.listen(0);
   servers.push(server);

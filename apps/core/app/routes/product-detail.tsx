@@ -31,12 +31,12 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loader({ context, params, request }: LoaderFunctionArgs) {
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
-  const company = context.get(privateUserContext).company;
+  const { company, permissions } = context.get(privateUserContext);
   try {
     const result = await productEditing.get(params.productId as ProductId);
     if (!result.success) throw new Response("La imagen no está disponible.", { status: 503 });
     if (!result.data) throw new Response("Not found", { status: 404 });
-    const detail = toProductDetailResponse(result.data);
+    const detail = toProductDetailResponse(result.data, permissions.includes("products.view_cost"));
     return {
       product: detail.product,
       categories: result.data.categories.map(({ id, name }) => ({ id, name })),
@@ -58,7 +58,8 @@ async function currencyOfRefusedSalePrice(error: { code: string }, productId: Pr
   if (!issues.some((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE")) return undefined;
   try {
     const result = await productEditing.get(productId);
-    return result.success && result.data ? toProductDetailResponse(result.data).product.currency : undefined;
+    // Only the currency is read, so the cost does not travel.
+    return result.success && result.data ? toProductDetailResponse(result.data, false).product.currency : undefined;
   } catch { return undefined; }
 }
 

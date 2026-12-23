@@ -1,5 +1,5 @@
 import express, { type Response } from "express";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { courierUploadFiles } from "@core/src/features/courier-upload-files/composition";
 import { createCourierUploadFileRequestSchema } from "@core/src/features/courier-upload-files/presentation/schemas";
 
@@ -8,7 +8,7 @@ export const courierUploadFileRoutes = express.Router();
 const xlsxContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /** Web panel only. Read-only: the orders are never changed and nothing about the export is stored. */
-courierUploadFileRoutes.post("/", async (request, response: Response<unknown, PrivateLocals>) => {
+courierUploadFileRoutes.post("/", requireApiPermission("orders.dispatch"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const input = createCourierUploadFileRequestSchema.safeParse(request.body);
   if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid courier upload file request");

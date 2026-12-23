@@ -4,6 +4,7 @@ import { err, ok } from "@shared/functional";
 import { orderReviewErrorSchema, orderReviewResponseSchema } from "@shared/contracts/order-review";
 import { createOrderReviewRoutes, type OrderReviewRoutesDependencies } from "@core/src/features/orders/presentation/order-review-routes";
 import type { OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const orderId = "00000000-0000-4000-8000-000000000001";
 const itemId = "00000000-0000-4000-8000-000000000003";
@@ -17,7 +18,7 @@ const dependencies = (over: Partial<OrderReviewRoutesDependencies> = {}): OrderR
 async function call(method: "GET" | "POST", path: string, deps: OrderReviewRoutesDependencies, body?: unknown) {
   const app = express();
   app.use(express.json());
-  app.use((_request, response, next) => { response.locals.auth = { company: { id: "00000000-0000-4000-8000-000000000002", country: "PE" }, user: { id: "seller" } }; next(); });
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: "00000000-0000-4000-8000-000000000002", country: "PE" }, user: { id: "seller" } }; next(); });
   app.use("/api/orders", createOrderReviewRoutes(deps));
   const server = app.listen(0);
   servers.push(server);

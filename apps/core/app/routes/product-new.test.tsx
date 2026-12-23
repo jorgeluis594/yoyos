@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
@@ -22,7 +23,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 
 const createdId = "00000000-0000-4000-8000-000000000002" as ProductId;
-const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" } }) } as unknown as ActionFunctionArgs["context"];
+const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as ActionFunctionArgs["context"];
 
 let container: HTMLDivElement;
 let root: Root;

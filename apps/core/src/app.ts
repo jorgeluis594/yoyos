@@ -9,7 +9,7 @@ import { paymentMethodRoutes } from "@core/src/features/companies/presentation/p
 import { auth } from "@core/src/shared/infrastructure/auth";
 import { oauthMetadataRoutes } from "@core/src/features/assistants/presentation/oauth-metadata-routes";
 import { assistantMcpRoutes } from "@core/src/composition/assistant-server";
-import { apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { anyActivePerson, apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import type { Response } from "express";
 import { imageRoutes } from "@core/src/shared/images/presentation/routes";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
@@ -148,7 +148,8 @@ app.use("/api/customers", customerRoutes);
 app.use("/api/delivery-settings", deliverySettingsRoutes);
 app.use("/api/catalog", catalogRoutes);
 app.use("/api/store-appearance", storeAppearanceRoutes());
-app.use("/api/images", images);
+// Receipts and product photos share these routes, which the public buyer pages mount too.
+app.use("/api/images", express.Router().use(anyActivePerson, images));
 
 app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
   apiError(response, 404, "NOT_FOUND", "Not found");
