@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, useRevalidator } from "react-router";
+import { Link, useNavigate, useRevalidator } from "react-router";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
@@ -21,17 +21,24 @@ export function TextField({ id, label, value, onChange, error, hint, ...input }:
   </Field>;
 }
 
-/** Why the save did not happen, for failures that no field explains. A change by someone else offers to read the discount again. */
-export function SaveFailure({ failure, verifying, fieldShown }: Readonly<{ failure: DiscountFailure | null; verifying: boolean; fieldShown: boolean }>) {
+/**
+ * Why the save did not happen, for failures that no field explains. A change by someone else offers to read the discount again;
+ * `createdPath`, set when what was sent was new, is where that discount is read.
+ */
+export function SaveFailure({ failure, verifying, fieldShown, createdPath }: Readonly<{
+  failure: DiscountFailure | null; verifying: boolean; fieldShown: boolean; createdPath?: string;
+}>) {
   const { t } = useTranslation();
   const revalidator = useRevalidator();
+  const navigate = useNavigate();
+  const reload = () => void (createdPath ? navigate(createdPath, { replace: true }) : revalidator.revalidate());
   if (verifying) return <p role="status" className="text-sm text-muted-foreground">{t("discounts.verifying")}</p>;
   if (!failure || fieldShown) return null;
   const changed = failure.code === "DISCOUNT_CHANGED" || failure.code === "DISCOUNT_ENDED";
   const message = failure.code === "DISCOUNT_CHANGED" ? t("discounts.changed") : failure.code === "DISCOUNT_ENDED" ? t("discounts.ended") : t("discounts.notSaved");
   return <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">
     {message}
-    {changed && <Button type="button" variant="outline" size="sm" disabled={revalidator.state !== "idle"} onClick={() => void revalidator.revalidate()}>{t("discounts.reload")}</Button>}
+    {changed && <Button type="button" variant="outline" size="sm" disabled={revalidator.state !== "idle"} onClick={reload}>{t("discounts.reload")}</Button>}
   </AlertDescription></Alert>;
 }
 

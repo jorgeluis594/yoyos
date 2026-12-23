@@ -7,7 +7,8 @@ import type { SellerCap } from "@core/src/features/discounts/domain/seller-cap";
 
 /** The JSON bodies of the web actions of «Descuentos». Business limits are the domain's; these only fix the shape. */
 const id = z.uuid();
-const day = z.string().max(10);
+/** Only a bound: whether it is a day, a year of five digits included, is the domain's answer, which names the field. */
+const day = z.string().max(40);
 const version = z.number().int().positive().nullable();
 
 export const listActionSchema = z.discriminatedUnion("intent", [

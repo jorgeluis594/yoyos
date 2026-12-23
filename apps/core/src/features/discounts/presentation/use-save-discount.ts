@@ -4,6 +4,7 @@ import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsave
 import type { DiscountKind } from "@core/src/features/discounts/domain/discount";
 import type { DiscountActionResult, DiscountFailure } from "@core/src/features/discounts/presentation/discount-actions";
 import type { Verification } from "@core/src/features/discounts/presentation/discount-model";
+import { discountPath } from "@core/src/features/discounts/presentation/discount-paths";
 import { useCheck } from "@core/src/features/discounts/presentation/use-check";
 
 /** The message the list shows after a save, carried in the navigation state. */
@@ -46,14 +47,17 @@ export function useSaveDiscount<B extends Body, Stored>({ kind, formPath, listPa
   useCheck<Stored | null>(verifying && sent ? `${formPath}?check=${sent.id}` : null, onAnswer);
 
   const busy = fetcher.state !== "idle" || verifying || done !== null;
-  const guard = useUnsavedChangesGuard({ dirty: done === null && dirty, inDoubt: done === null && (verifying || fetcher.state !== "idle") });
+  // A creation may be stored although it looked lost: «Recargar» then opens that discount, so nothing is created twice.
+  const createdPath = sent && sent.version === null ? discountPath(kind, listPath, sent.id) : undefined;
+  const guard = useUnsavedChangesGuard({ dirty: done === null && dirty, inDoubt: done === null && (verifying || fetcher.state !== "idle"),
+    allowedPath: createdPath });
 
   useEffect(() => {
     if (done) void navigate(listPath, { state: { notice: { kind, done } satisfies DiscountNotice } });
   }, [done, navigate, listPath, kind]);
 
   return {
-    busy, verifying, failure, guard,
+    busy, verifying, failure, guard, createdPath,
     save(body: B) { setSent(body); setFailure(null); void fetcher.submit(body, { method: "post", encType: "application/json" }); },
     clearFailure: () => setFailure(null),
   };

@@ -66,7 +66,7 @@ export function PromotionForm({ data }: Readonly<{ data: PromotionFormData }>) {
   };
   const unavailable = new Set([...draft.missingIds, ...draft.products.filter((product) => !product.sellable).map((product) => product.id),
     ...(failure?.code === "PRODUCTS_UNAVAILABLE" ? failure.productIds ?? [] : [])]);
-  const fieldShown = failure?.code === "AMOUNT_REACHES_PRICE" || failure?.code === "PRODUCTS_UNAVAILABLE" || failure?.code === "INVALID_DISCOUNT";
+  const fieldShown = failure?.code === "AMOUNT_REACHES_PRICE" || failure?.code === "PRODUCTS_UNAVAILABLE" || (failure?.code === "INVALID_DISCOUNT" && failure.field !== undefined);
 
   function submit(event: FormEvent) {
     event.preventDefault();
@@ -133,7 +133,7 @@ export function PromotionForm({ data }: Readonly<{ data: PromotionFormData }>) {
         {chosen > 0 && <ul className="divide-y">{draft.products.map((product) => row(product.id, product))}{draft.missingIds.map((id) => row(id, null))}</ul>}
       </CardContent></Card>
     </fieldset>
-    <SaveFailure failure={failure} verifying={saving.verifying} fieldShown={fieldShown} />
+    <SaveFailure failure={failure} createdPath={saving.createdPath} verifying={saving.verifying} fieldShown={fieldShown} />
     <FormActions listPath={data.listPath} readOnly={readOnly} busy={saving.busy} submit={promotion ? t("discounts.form.save") : t("discounts.form.createPromotion")} />
     {picking && <ProductPickerDialog formPath={data.formPath} chosen={draft.products} onChange={(products) => edit({ products })} onClose={() => setPicking(false)} />}
     <DiscardDialog guard={saving.guard} />

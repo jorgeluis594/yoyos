@@ -97,7 +97,7 @@ export function FreeDeliveryForm({ data }: Readonly<{ data: FreeDeliveryFormData
         <p className="text-sm text-muted-foreground">{t("discounts.form.deliveryHint")}</p>
       </FieldGroup></CardContent></Card>
     </fieldset>
-    <SaveFailure failure={failure} verifying={saving.verifying} fieldShown={failure?.code === "INVALID_DISCOUNT" || failure?.code === "ZONES_UNAVAILABLE"} />
+    <SaveFailure failure={failure} createdPath={saving.createdPath} verifying={saving.verifying} fieldShown={(failure?.code === "INVALID_DISCOUNT" && failure.field !== undefined) || failure?.code === "ZONES_UNAVAILABLE"} />
     <FormActions listPath={data.listPath} readOnly={readOnly} busy={saving.busy} submit={freeDelivery ? t("discounts.form.save") : t("discounts.form.createFreeDelivery")} />
     <DiscardDialog guard={saving.guard} />
   </form>;

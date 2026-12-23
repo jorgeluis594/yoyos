@@ -16,6 +16,7 @@ import type { DiscountKind } from "@core/src/features/discounts/domain/discount"
 import type { SellerCap } from "@core/src/features/discounts/domain/seller-cap";
 import type { DiscountActionResult, ListActionBody } from "@core/src/features/discounts/presentation/discount-actions";
 import { formatAmount, formatDay, valueText } from "@core/src/features/discounts/presentation/discount-format";
+import { discountPath } from "@core/src/features/discounts/presentation/discount-paths";
 import { SellerCapCard } from "@core/src/features/discounts/presentation/seller-cap-card";
 import { useCheck } from "@core/src/features/discounts/presentation/use-check";
 import type { DiscountNotice } from "@core/src/features/discounts/presentation/use-save-discount";
@@ -28,8 +29,6 @@ export type DiscountListData = Readonly<{
 }>;
 
 const stateBadge = { active: "success", scheduled: "info", off: "secondary", ended: "outline" } as const satisfies Record<DiscountState, string>;
-const promotionPath = (listPath: string, id: string) => `${listPath}/promotions/${id}`;
-const freeDeliveryPath = (listPath: string, id: string) => `${listPath}/free-deliveries/${id}`;
 const discountOf = (row: DiscountRow) => row.kind === "promotion" ? row.promotion : row.freeDelivery;
 
 export function DiscountListScreen({ data }: Readonly<{ data: DiscountListData }>) {
@@ -56,8 +55,8 @@ function NewDiscountMenu({ listPath }: Readonly<{ listPath: string }>) {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild><Button type="button">{t("discounts.create")}</Button></DropdownMenuTrigger>
     <DropdownMenuContent>
-      <DropdownMenuItem asChild><Link to={promotionPath(listPath, "new")}>{t("discounts.newPromotion")}</Link></DropdownMenuItem>
-      <DropdownMenuItem asChild><Link to={freeDeliveryPath(listPath, "new")}>{t("discounts.newFreeDelivery")}</Link></DropdownMenuItem>
+      <DropdownMenuItem asChild><Link to={discountPath("promotion", listPath, "new")}>{t("discounts.newPromotion")}</Link></DropdownMenuItem>
+      <DropdownMenuItem asChild><Link to={discountPath("free_delivery", listPath, "new")}>{t("discounts.newFreeDelivery")}</Link></DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
 }
@@ -132,7 +131,7 @@ function DiscountList({ list, listPath }: Readonly<{ list: DiscountPage | null; 
     { id: "state", header: t("discounts.columns.state"), mobile: "value", cell: (row) => <Badge variant={stateBadge[row.state]}>{t(`discounts.states.${row.state}`)}</Badge> },
     { id: "actions", header: t("discounts.columns.actions"), mobile: "actions", align: "right", cell: (row) => {
       const { id, name } = discountOf(row);
-      const href = row.kind === "promotion" ? promotionPath(listPath, id) : freeDeliveryPath(listPath, id);
+      const href = discountPath(row.kind, listPath, id);
       const ended = row.state === "ended";
       const on = row.state === "off";
       return <div className="flex flex-wrap justify-end gap-2">
