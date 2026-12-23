@@ -126,7 +126,7 @@ describe("the product write tools through /mcp", () => {
   test("a full create, edit and variant edit through /mcp with a write connection", async () => {
     const listed = await rpc(writer, "tools/list", {}) as unknown as { tools: { name: string }[] };
     expect(listed.tools.map((tool) => tool.name).slice(-3)).toEqual(["crear_producto", "editar_producto", "editar_variante"]);
-    expect(listed.tools).toHaveLength(13);
+    expect(listed.tools).toHaveLength(11);
 
     const created = await call(writer, "crear_producto", {
       clave: `key-${randomUUID()}`, nombre: "Blusa lino", en_catalogo: "sí", fotos: ["https://proveedor.test/a.jpg", "https://proveedor.test/b.jpg"],

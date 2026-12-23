@@ -82,7 +82,7 @@ test("the owner connects an assistant with the switch on and the row says it can
     const text = await listed.text();
     const payload = JSON.parse(listed.headers()["content-type"]?.includes("text/event-stream") ? text.split("\n").find((line) => line.startsWith("data:"))!.slice(5) : text);
     const tools: { name: string; annotations: { readOnlyHint: boolean } }[] = payload.result.tools;
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(11);
     expect(tools.filter((tool) => !tool.annotations.readOnlyHint).map((tool) => tool.name)).toEqual(["crear_producto", "editar_producto", "editar_variante"]);
 
     await page.goto("/es-PE/settings/assistants");

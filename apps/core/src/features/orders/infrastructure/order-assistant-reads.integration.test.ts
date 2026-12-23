@@ -121,10 +121,10 @@ test("summarizes count, owed amount and pending reports over every unpaid order"
     await seed({ number: 1062, total: 80, payments: [{ amount: 80 }] });
     await seed({ number: 1063, total: 80, cancelled: true });
     await seed({ number: 1070, total: 90, fromCatalog: true, confirmed: false });
-    expect(await orders.summarizeUnpaid({}, access)).toEqual({ success: true, data: { count: 2, withPendingReport: 1, owed: [{ amount: 150, currency: "PEN" }] } });
+    expect(await orders.summarizeUnpaid(page(), access)).toEqual({ success: true, data: { count: 2, withPendingReport: 1, owed: [{ amount: 150, currency: "PEN" }] } });
   });
   await scenario(async ({ access }) => {
-    expect(await orders.summarizeUnpaid({}, access)).toEqual({ success: true, data: { count: 0, withPendingReport: 0, owed: [] } });
+    expect(await orders.summarizeUnpaid(page(), access)).toEqual({ success: true, data: { count: 0, withPendingReport: 0, owed: [] } });
   });
 });
 
@@ -154,7 +154,7 @@ test("dispatch candidates exclude cancelled, delivered, future and unconfirmed c
     await seed({ number: 1054, total: 80, date: "2026-10-30", delivery: null });
     await seed({ number: 1055, total: 80, date: "2026-10-30", delivery: storePickup, quantity: 2 });
     const today = "2026-10-30" as DispatchDate;
-    const queue = await orders.listDispatchQueue({ today, page: 1 }, access);
+    const queue = await orders.listDispatchQueue({ today, criteria: page() }, access);
     if (!queue.success) throw new Error(queue.error.message);
     expect(queue.data.entries.map((entry) => [Number(entry.order.number), entry.group, entry.readiness.kind])).toEqual([
       [1048, "overdue", "ready"], [1054, "today", "delivery_unassigned"], [1055, "today", "blocked"]]);
@@ -171,9 +171,9 @@ test("answers queue too large above the candidate ceiling through the composed o
     const through = "2026-10-30" as DispatchDate;
     const { findDispatchCandidates } = await import("@core/src/features/orders/infrastructure/order-repository");
     const { withinReadSnapshot } = await import("@core/src/shared/infrastructure/persistance");
-    const tooMany = await withinReadSnapshot(() => findDispatchCandidates(through, 3, access.companyId));
+    const tooMany = await withinReadSnapshot(() => findDispatchCandidates(through, page(), 3, access.companyId));
     expect(tooMany).toEqual({ success: true, data: "too_many" });
-    const exact = await withinReadSnapshot(() => findDispatchCandidates(through, 4, access.companyId));
+    const exact = await withinReadSnapshot(() => findDispatchCandidates(through, page(), 4, access.companyId));
     expect(exact.success && exact.data !== "too_many" && exact.data.map((candidate) => candidate.number)).toEqual([1001, 1002, 1003, 1004]);
   });
 });
@@ -189,7 +189,7 @@ test("lists the product's example queue in order with the expected reasons", asy
     await seed({ number: 1052, total: 880, quantity: 11, date: "2026-10-30", delivery: home, payments: [{ amount: 880 }] });
     await seed({ number: 1053, total: 80, date: "2026-10-30", delivery: storePickup });
     await seed({ number: 1054, total: 80, date: "2026-10-30", delivery: home, payments: [{ amount: 0, status: "reported" }] });
-    const queue = await orders.listDispatchQueue({ today: "2026-10-30" as DispatchDate, page: 1 }, access);
+    const queue = await orders.listDispatchQueue({ today: "2026-10-30" as DispatchDate, criteria: page() }, access);
     if (!queue.success) throw new Error(queue.error.message);
     expect(queue.data.entries.map((entry) => [Number(entry.order.number), entry.readiness])).toEqual([
       [1048, { kind: "ready", operation: "ship" }],
@@ -207,7 +207,7 @@ test("lists the product's example queue in order with the expected reasons", asy
 test("a partially paid home delivery with more items than stock waits for stock naming the variant", async () => {
   await scenario(async ({ seed, access, variant }) => {
     await seed({ number: 1080, total: 80, quantity: 4, date: "2026-10-30", delivery: home, payments: [{ amount: 30 }] });
-    const queue = await orders.listDispatchQueue({ today: "2026-10-30" as DispatchDate, page: 1 }, access);
+    const queue = await orders.listDispatchQueue({ today: "2026-10-30" as DispatchDate, criteria: page() }, access);
     if (!queue.success) throw new Error(queue.error.message);
     expect(queue.data.entries.map((entry) => entry.readiness)).toEqual([{ kind: "blocked", operation: "ship", reason: { code: "STOCK_WAITING", variantIds: [variant] } }]);
     const detail = await orders.getAggregateByNumber({ number: 1080 as OrderNumber }, access);

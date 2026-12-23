@@ -207,13 +207,13 @@ describe("product tools through the MCP server", () => {
     // Mara has her own store, so using up her minute window touches no other test; fill it with mixed calls until one is refused.
     let refused: ToolResult | undefined;
     for (let attempt = 0; attempt < 70 && !refused; attempt++) {
-      const result = await call(mara, attempt % 2 === 0 ? "buscar_productos" : "pedidos_por_cobrar", attempt % 2 === 0 ? { texto: "polo" } : {});
+      const result = await call(mara, attempt % 2 === 0 ? "buscar_productos" : "buscar_pedidos", attempt % 2 === 0 ? { texto: "polo" } : { pago: "por cobrar" });
       if (result.isError && /límite de 60 consultas/.test(result.content[0].text)) refused = result;
     }
     expect(refused).toBeDefined();
     const tools = info.mock.calls.map(([fields]) => fields as { event?: string; tool?: string; outcome?: string }).filter((fields) => fields.event === "assistant_tool_called");
     expect(tools.some((fields) => fields.tool === "buscar_productos" && fields.outcome !== "rate_limited")).toBe(true);
-    expect(tools.some((fields) => fields.tool === "pedidos_por_cobrar")).toBe(true);
+    expect(tools.some((fields) => fields.tool === "buscar_pedidos")).toBe(true);
     expect(tools.at(-1)).toMatchObject({ outcome: "rate_limited" });
     // Another store keeps answering: the limit is per store.
     const other = await call(luis, "buscar_productos", { texto: "polo" });

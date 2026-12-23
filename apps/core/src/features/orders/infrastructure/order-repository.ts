@@ -668,17 +668,20 @@ export async function existsOrder(companyId: CompanyId) {
 
 const unpaidSummaryRow = z.object({ currency: z.string(), count: z.number().int().nonnegative(), pendingReports: z.number().int().nonnegative(), owed: z.string().regex(/^\d+(\.\d+)?$/) });
 
-/** One aggregate over every unpaid order (the `unpaid` view's predicate): count, balance per currency and how many have a payment report waiting. */
-export async function summarizeUnpaidOrders(companyId: CompanyId) {
+/** One aggregate over the unpaid orders (the `unpaid` view's predicate) matching the filters: count, balance per currency and how many have a payment report waiting. */
+export async function summarizeUnpaidOrders(criteria: AggregateCriteria, companyId: CompanyId) {
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     // Payments are grouped once and hash-joined: a correlated sum per order costs about 2.5x more at 50 000 orders.
     const balance = orderBalance(Prisma.sql`o.total`, Prisma.sql`coalesce(c.confirmed, 0)`);
+    // The balance is applied from the joined payments, so the `view` predicate (a correlated sum) is left out.
+    const predicates = aggregatePredicates({ ...criteria, view: "all" }, companyId);
     const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`WITH paid AS (SELECT p."orderId", coalesce(sum(p.amount) FILTER (WHERE p.status = 'confirmed'), 0) AS confirmed,
         coalesce(bool_or(p.status = 'reported'), false) AS reported FROM "Payment" p WHERE p."companyId" = ${companyId}::uuid GROUP BY p."orderId")
       SELECT o.currency, count(*)::int AS count, (count(*) FILTER (WHERE coalesce(c.reported, false)))::int AS "pendingReports", sum(${balance.owed})::text AS owed
       FROM "Order" o LEFT JOIN paid c ON c."orderId" = o.id
-      WHERE o."companyId" = ${companyId}::uuid AND ${visibleOrder} AND o.cancelled = false AND ${balance.unpaid}
+      LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"
+      WHERE ${Prisma.join(predicates, " AND ")} AND o.cancelled = false AND ${balance.unpaid}
       GROUP BY o.currency ORDER BY o.currency`);
     const parsed = z.array(unpaidSummaryRow).safeParse(rows);
     if (!parsed.success || parsed.data.some((row) => !isCurrency(row.currency))) {
@@ -702,10 +705,10 @@ const dispatchCandidateRow = z.object({
 });
 
 /**
- * Pending, not cancelled orders scheduled through `through`, oldest date first, as light rows (items and confirmed payments aggregated in SQL).
+ * Pending, not cancelled orders scheduled through `through` that match the listing filters, oldest date first, as light rows (items and confirmed payments aggregated in SQL).
  * `"too_many"` when more than `max` match. The `Order_dispatch_queue_idx` predicate is repeated with literals so a generic plan can use the partial index.
  */
-export async function findDispatchCandidates(through: DispatchDate, max: number, companyId: CompanyId) {
+export async function findDispatchCandidates(through: DispatchDate, criteria: AggregateCriteria, max: number, companyId: CompanyId) {
   if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
   try {
     const raw = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT o.id, o.number::text AS number, o."createdAt", o."scheduledDispatchDate"::text AS "scheduledDispatchDate",
@@ -714,11 +717,12 @@ export async function findDispatchCandidates(through: DispatchDate, max: number,
          FROM "OrderItem" i WHERE i."companyId" = o."companyId" AND i."orderId" = o.id) AS items,
       pay.confirmed AS payments
       FROM "Order" o
+      LEFT JOIN "OrderBuyer" b ON b."orderId" = o.id AND b."companyId" = o."companyId"
       CROSS JOIN LATERAL (SELECT coalesce(json_agg(json_build_object('amount', p.amount, 'currency', p.currency, 'deductStockIfPartial', p."deductStockIfPartial") ORDER BY p.id)
           FILTER (WHERE p.status = 'confirmed'), '[]'::json) AS confirmed, coalesce(bool_or(p.status = 'reported'), false) AS reported
         FROM "Payment" p WHERE p."companyId" = o."companyId" AND p."orderId" = o.id) pay
-      WHERE o."companyId" = ${companyId}::uuid AND NOT o.cancelled AND o."deliveryStatus" = 'pending'
-        AND o."scheduledDispatchDate" <= ${through}::date AND ${visibleOrder}
+      WHERE ${Prisma.join(aggregatePredicates(criteria, companyId), " AND ")} AND NOT o.cancelled AND o."deliveryStatus" = 'pending'
+        AND o."scheduledDispatchDate" <= ${through}::date
       ORDER BY o."scheduledDispatchDate", o.number LIMIT ${max + 1}`);
     if (raw.length > max) return ok<readonly DispatchCandidate[] | "too_many">("too_many");
     const candidates = raw.map((row): DispatchCandidate => {
@@ -744,20 +748,6 @@ export async function findDispatchCandidates(through: DispatchDate, max: number,
     if (!knownFailure(cause)) throw cause;
     log.error({ event: "unable_to_find_dispatch_candidates", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_find_dispatch_candidates");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the dispatch queue" });
-  }
-}
-
-/** Pending orders with no scheduled dispatch date; same index and literal predicate as `findDispatchCandidates`. */
-export async function countUndatedPendingOrders(companyId: CompanyId) {
-  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
-  try {
-    const [row] = await prisma.$queryRaw<{ count: number }[]>(Prisma.sql`SELECT count(*)::int AS count FROM "Order" o
-      WHERE o."companyId" = ${companyId}::uuid AND NOT o.cancelled AND o."deliveryStatus" = 'pending' AND o."scheduledDispatchDate" IS NULL AND ${visibleOrder}`);
-    return ok(row?.count ?? 0);
-  } catch (cause) {
-    if (!knownFailure(cause)) throw cause;
-    log.error({ event: "unable_to_count_undated_pending_orders", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_count_undated_pending_orders");
-    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to count undated orders" });
   }
 }
 

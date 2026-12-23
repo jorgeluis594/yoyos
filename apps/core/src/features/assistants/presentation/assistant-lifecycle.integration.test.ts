@@ -13,7 +13,7 @@ import type { SignedAuthorizationRequest } from "@core/src/features/assistants/a
 import { toolModules } from "@core/src/composition/assistant-tools";
 
 // The seven order and product tools plus whatever the sales module registers; the ten names are pinned by the sales acceptance test.
-const expectedToolNames = [...["buscar_pedidos", "buscar_productos", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "ver_categorias", "ver_pedido", "ver_producto"],
+const expectedToolNames = [...["buscar_pedidos", "buscar_productos", "ver_categorias", "ver_pedido", "ver_producto"],
   ...toolModules.filter((module) => module.scopes.includes("orders:read") && module.scopes.includes("products:read")).flatMap((module) => module.tools.map((tool) => tool.name))].sort();
 
 const baseUrl = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
@@ -300,14 +300,14 @@ test("answers the product's examples through tools/call without any phone, stree
   expect((await callTool(rosaToken, "ver_pedido", { numero: "1003" })).structuredContent!.cliente).toBe("Público general");
   expect((await callTool(rosaToken, "buscar_pedidos", { texto: "987654789" })).structuredContent).toMatchObject({ total: 0, mensaje: "No hay pedidos con esos filtros." });
 
-  const unpaid = (await callTool(rosaToken, "pedidos_por_cobrar")).structuredContent!;
+  const unpaid = (await callTool(rosaToken, "buscar_pedidos", { pago: "por cobrar" })).structuredContent!;
   expect(unpaid.resumen).toBe("6 pedidos, S/ 350.00 por cobrar. 2 tienen un pago por revisar");
   expect(unpaid.pedidos.map((order: { numero: string }) => order.numero)).not.toContain("#1070");
   expect(unpaid.pedidos.find((order: { numero: string }) => order.numero === "#1061")).toMatchObject({ pago_por_revisar: true, por_cobrar: "S/ 50.00" });
   const catalog = await callTool(rosaToken, "ver_pedido", { numero: "#1070" });
   expect(catalog.content[0]!.text).toBe("No hay un pedido #1070 en tu tienda.");
 
-  const queue = (await callTool(rosaToken, "pedidos_por_despachar_hoy")).structuredContent!;
+  const queue = (await callTool(rosaToken, "buscar_pedidos", { orden: "despacho" })).structuredContent!;
   expect(queue.resumen).toMatch(/^Atrasados: 1, 1 listo\. Para hoy: 4, 2 listos\.$/);
   const rows = queue.pedidos as { numero: string; grupo: string; preparacion: { listo: boolean; texto: string }; por_cobrar?: string }[];
   expect(rows.map((row) => `${row.grupo}:${row.numero}`)).toEqual(["Atrasados:#1048", "Para hoy:#1001", "Para hoy:#1053", "Para hoy:#1051", "Para hoy:#1052"]);
@@ -324,7 +324,7 @@ test("answers the product's examples through tools/call without any phone, stree
   expect((await callTool(rosaToken, "buscar_pedidos", { entrega: "entregada", creado_desde: "2026-10-01", creado_hasta: "2026-10-07" })).structuredContent!.mensaje).toBe("No hay pedidos con esos filtros.");
   const emptyToken = await connectAgent(empty, await registerClient());
   expect((await callTool(emptyToken, "buscar_pedidos", { entrega: "entregada" })).structuredContent!.mensaje).toBe("Tu tienda todavía no tiene pedidos.");
-  expect((await callTool(emptyToken, "pedidos_por_cobrar")).structuredContent!.mensaje).toBe("No tienes pedidos por cobrar.");
+  expect((await callTool(emptyToken, "buscar_pedidos", { pago: "por cobrar" })).structuredContent!.mensaje).toBe("No tienes pedidos por cobrar.");
 });
 
 test("never returns a complete phone in a customer name and never finds a customer by digits", async () => {
@@ -353,7 +353,7 @@ test("never returns a complete phone in a customer name and never finds a custom
   expect(await found("tienda")).toEqual(["#2008"]);
   expect(await found("#2001")).toEqual(["#2001"]);
   expect(await found("2008")).toEqual(["#2008"]);
-  const everything = JSON.stringify([(await callTool(token, "buscar_pedidos")).structuredContent, (await callTool(token, "pedidos_por_cobrar")).structuredContent]);
+  const everything = JSON.stringify([(await callTool(token, "buscar_pedidos")).structuredContent, (await callTool(token, "buscar_pedidos", { pago: "por cobrar" })).structuredContent]);
   expect(everything.replace(/https?:\/\/\S+?"/g, "")).not.toMatch(/\d{6}/);
   const customers = Object.fromEntries(await Promise.all([2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014].map(async (number) =>
     [number, (await callTool(token, "ver_pedido", { numero: String(number) })).structuredContent!.cliente])));
@@ -384,7 +384,7 @@ test("answers agency orders, unassigned delivery, short stock, cancelled orders 
   ], 3);
   const token = await connectAgent(rosa, await registerClient());
 
-  const queue = (await callTool(token, "pedidos_por_despachar_hoy")).structuredContent!;
+  const queue = (await callTool(token, "buscar_pedidos", { orden: "despacho" })).structuredContent!;
   const rows = Object.fromEntries((queue.pedidos as { numero: string; modalidad: string; courier?: string; preparacion: { texto: string } }[]).map((row) => [row.numero, row]));
   expect(Object.keys(rows).sort()).toEqual(["#1054", "#3001", "#3002"]);
   expect(rows["#1054"]).toMatchObject({ modalidad: "Agencia", courier: olva!.name, preparacion: { texto: "Se requiere al menos un pago para enviar. Tiene un pago por revisar." } });
@@ -394,6 +394,8 @@ test("answers agency orders, unassigned delivery, short stock, cancelled orders 
   expect(cancelled).toMatchObject({ estado: "Cancelado" });
   expect(cancelled).not.toHaveProperty("preparacion");
 
+  const toShipByCourier = (await callTool(token, "buscar_pedidos", { orden: "despacho", courier: olva!.name })).structuredContent!;
+  expect(toShipByCourier).toMatchObject({ total: 1, resumen: "Atrasados: 0, 0 listos. Para hoy: 1, 0 listos.", pedidos: [{ numero: "#1054" }] });
   const byCourier = (await callTool(token, "buscar_pedidos", { courier: "Shalom", entrega: "enviada" })).structuredContent!;
   expect(byCourier.pedidos.map((order: { numero: string }) => order.numero)).toEqual(["#1030"]);
   const unknown = await callTool(token, "buscar_pedidos", { courier: "Olba" });

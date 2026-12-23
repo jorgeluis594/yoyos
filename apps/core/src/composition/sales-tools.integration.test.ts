@@ -21,7 +21,7 @@ let rosa: SalesStore;
 let limited: SalesStore;
 
 const tenTools = [
-  "buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy", "buscar_productos", "ver_producto", "ver_categorias",
+  "buscar_pedidos", "ver_pedido", "buscar_productos", "ver_producto", "ver_categorias",
   "resumen_de_ventas", "lo_mas_vendido", "productos_sin_ventas",
 ];
 const october = { desde: "2026-10-01", hasta: "2026-10-31" };

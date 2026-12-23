@@ -42,15 +42,15 @@ function setup(overrides: Partial<OrderToolsDependencies> = {}) {
 }
 
 describe("buscar_pedidos", () => {
-  test("lists exactly the four tools of the orders scope", () => {
-    expect(setup().module.tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido", "pedidos_por_cobrar", "pedidos_por_despachar_hoy"]);
+  test("lists exactly the two tools of the orders scope", () => {
+    expect(setup().module.tools.map((tool) => tool.name)).toEqual(["buscar_pedidos", "ver_pedido"]);
     expect(setup().module).toMatchObject({ scopes: ["orders:read"], access: "read" });
   });
 
   test("states today's Lima date in every list", async () => {
     const { call } = setup();
-    for (const name of ["buscar_pedidos", "pedidos_por_cobrar", "pedidos_por_despachar_hoy"]) {
-      const answer = await call(name, {});
+    for (const input of [{}, { pago: "por cobrar" }, { orden: "despacho" }]) {
+      const answer = await call("buscar_pedidos", input);
       expect(answer.run?.success && answer.run.data.output).toMatchObject({ hoy: "Hoy es 30/10/2026" });
     }
   });
@@ -150,38 +150,63 @@ describe("ver_pedido", () => {
   });
 });
 
-describe("pedidos_por_cobrar", () => {
-  test("summarizes every unpaid order before the page and counts reported payments", async () => {
-    const { call } = setup({
-      summarizeUnpaid: vi.fn(async () => ok({ count: 2, withPendingReport: 1, owed: [pen(150)] })),
-      listOrders: vi.fn(async () => ok({ items: [order(1060, { total: pen(100) })], page: 1, total: 2 })),
-    });
-    const answer = await call("pedidos_por_cobrar", {});
+describe("buscar_pedidos with pago «por cobrar»", () => {
+  const owing = () => vi.fn(async () => ok({ count: 2, withPendingReport: 1, owed: [pen(150)] }));
+
+  test("summarizes everything the filters match, not the page, and counts reported payments", async () => {
+    const { call, deps } = setup({ summarizeUnpaid: owing(), listOrders: vi.fn(async () => ok({ items: [order(1060, { total: pen(100) })], page: 1, total: 2 })) });
+    const answer = await call("buscar_pedidos", { pago: "por cobrar", texto: "carla" });
     expect(answer.run).toMatchObject({ data: { output: { resumen: "2 pedidos, S/ 150.00 por cobrar. 1 tiene un pago por revisar", total: 2 } } });
+    expect(deps.summarizeUnpaid).toHaveBeenCalledWith(expect.objectContaining({ search: "carla", view: "unpaid" }), access);
   });
 
-  test("answers No tienes pedidos por cobrar for an empty summary", async () => {
-    expect((await setup({ listOrders: vi.fn(async () => ok({ items: [], page: 1, total: 0 })) }).call("pedidos_por_cobrar", {})).run).toMatchObject({ data: { empty: true, output: { mensaje: "No tienes pedidos por cobrar." } } });
+  test("reads no summary for another search", async () => {
+    const { call, deps } = setup();
+    await call("buscar_pedidos", { pago: "pagado" });
+    expect(deps.summarizeUnpaid).not.toHaveBeenCalled();
+    expect(deps.listDispatchQueue).not.toHaveBeenCalled();
+  });
+
+  test("answers No tienes pedidos por cobrar only when nothing else narrows the search", async () => {
+    const nothing = { listOrders: vi.fn(async () => ok({ items: [], page: 1, total: 0 })) };
+    expect((await setup(nothing).call("buscar_pedidos", { pago: "por cobrar" })).run).toMatchObject({ data: { empty: true, output: { mensaje: "No tienes pedidos por cobrar." } } });
+    expect((await setup(nothing).call("buscar_pedidos", { pago: "por cobrar", texto: "carla" })).run).toMatchObject({ data: { output: { mensaje: "No hay pedidos con esos filtros." } } });
   });
 });
 
-describe("pedidos_por_despachar_hoy", () => {
-  test("summarizes, repeats the undated line and uses the Lima day of the clock", async () => {
+describe("buscar_pedidos with orden «despacho»", () => {
+  const emptyQueue = { entries: [], page: 1, total: 0, summary: { overdue: 0, overdueReady: 0, today: 0, todayReady: 0 }, undatedPending: 5 };
+
+  test("asks for the pending orders up to the Lima day of the clock and keeps the queue's lines", async () => {
     const queue = {
       entries: [{ group: "overdue" as const, order: order(1048, { scheduledDispatchDate: "2026-10-28", payments: [{ status: "confirmed" as const, amount: pen(80), method: "digital_wallet" as const, data: { confirmedAt: new Date(), evidence: { kind: "manual" as const } } }] }), readiness: { kind: "ready" as const, operation: "ship" as const } }],
-      page: 1, total: 1, summary: { overdue: 1, overdueReady: 1, today: 0, todayReady: 0 }, undatedPending: 1,
+      page: 2, total: 21, summary: { overdue: 1, overdueReady: 1, today: 0, todayReady: 0 }, undatedPending: 1,
     };
     const { call, deps } = setup({ listDispatchQueue: vi.fn(async () => ok(queue)) });
-    const answer = await call("pedidos_por_despachar_hoy", {});
-    expect(deps.listDispatchQueue).toHaveBeenCalledWith("2026-10-30", 1, access);
+    const answer = await call("buscar_pedidos", { orden: "despacho", courier: "olva", pagina: 2 });
+    expect(deps.listDispatchQueue).toHaveBeenCalledWith(expect.objectContaining({ page: 2, courierId: "c-olva", deliveryStatus: "pending", scheduled: { through: "2026-10-30", unscheduled: false } }), "2026-10-30", access);
+    expect(deps.listOrders).not.toHaveBeenCalled();
     expect(answer.run).toMatchObject({ data: { output: {
       resumen: "Atrasados: 1, 1 listo. Para hoy: 0, 0 listos.", sin_fecha_de_despacho: "Además hay 1 pedido pendiente sin fecha de despacho.",
       pedidos: [{ grupo: "Atrasados", numero: "#1048", despacho_programado: "28/10/2026", preparacion: { listo: true, texto: "Listo para enviar" } }],
     } } });
   });
 
-  test("answers No tienes pedidos para despachar hoy plus the undated line", async () => {
-    const { call } = setup({ listDispatchQueue: vi.fn(async () => ok({ entries: [], page: 1, total: 0, summary: { overdue: 0, overdueReady: 0, today: 0, todayReady: 0 }, undatedPending: 5 })) });
-    expect((await call("pedidos_por_despachar_hoy", {})).run).toMatchObject({ data: { empty: true, output: { mensaje: "No tienes pedidos para despachar hoy.", sin_fecha_de_despacho: "Además hay 5 pedidos pendientes sin fecha de despacho." } } });
+  test("tells an empty queue from an empty filtered queue, with the undated line", async () => {
+    const { call } = setup({ listDispatchQueue: vi.fn(async () => ok(emptyQueue)) });
+    expect((await call("buscar_pedidos", { orden: "despacho" })).run).toMatchObject({ data: { empty: true, output: { mensaje: "No tienes pedidos para despachar hoy.", sin_fecha_de_despacho: "Además hay 5 pedidos pendientes sin fecha de despacho." } } });
+    expect((await call("buscar_pedidos", { orden: "despacho", courier: "olva" })).run).toMatchObject({ data: { output: { mensaje: "No hay pedidos para despachar hoy con esos filtros." } } });
+  });
+
+  test("refuses filters that a pending dispatch cannot have", async () => {
+    const { call, deps } = setup();
+    for (const [filter, conflict] of [
+      [{ entrega: "enviada" }, "entrega «enviada»"], [{ incluir_cancelados: true }, "incluir_cancelados"], [{ sin_fecha_de_despacho: true }, "sin_fecha_de_despacho"],
+      [{ despachado_desde: "2026-10-01" }, "despachado_desde ni despachado_hasta"], [{ despacho_programado_hasta: "2026-10-31" }, "un despacho programado posterior a hoy"],
+    ] as const) {
+      expect((await call("buscar_pedidos", { orden: "despacho", ...filter })).run).toEqual({ success: false, error: { code: "INVALID_INPUT",
+        message: `orden «despacho» solo lista pedidos con entrega pendiente y despacho programado hasta hoy: no se combina con ${conflict}.` } });
+    }
+    expect(deps.listDispatchQueue).not.toHaveBeenCalled();
   });
 });
