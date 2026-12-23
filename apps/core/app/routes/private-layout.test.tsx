@@ -43,7 +43,7 @@ const breadcrumb = () => container.querySelector('nav[aria-label="Ruta de navega
 
 test("shows Publicaciones en redes right after Ventas with its breadcrumb when on the route", async () => {
   await mount("/es-PE/social-publications");
-  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Clientes", "Publicaciones en redes", "Modalidades de entrega", "Medios de cobro", "Apariencia de la tienda", "Catálogo", "Asistentes de IA"].map((name) => expect.stringContaining(name)));
+  expect(links().map((link) => link.textContent)).toEqual(["Inicio", "Productos", "Ventas", "Clientes", "Publicaciones en redes", "Modalidades de entrega", "Medios de cobro", "Apariencia de la tienda", "Catálogo", "Equipo", "Asistentes de IA"].map((name) => expect.stringContaining(name)));
   const publications = links()[4]!;
   expect(publications.getAttribute("href")).toBe("/es-PE/social-publications");
   expect(publications.getAttribute("aria-current")).toBe("page");

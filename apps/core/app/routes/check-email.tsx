@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { localizedPath } from "@core/app/locale";
+import { keepingOrigin } from "@core/app/invitation-origin";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation } from "react-router";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
@@ -22,7 +23,7 @@ export default function CheckEmail() {
   async function resend(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setPending(true); setMessage(""); setError("");
     try {
-      const result = await authClient.sendVerificationEmail({ email, callbackURL: `${window.location.origin}${path("/account-verified")}` });
+      const result = await authClient.sendVerificationEmail({ email, callbackURL: `${window.location.origin}${path(keepingOrigin("/account-verified", location.search))}` });
       if (result.error) setError(t("auth.requestError"));
       else setMessage(t("auth.verificationSent"));
     } catch { setError(t("auth.requestError")); }
@@ -36,6 +37,6 @@ export default function CheckEmail() {
       {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
       <Button type="submit" disabled={pending}>{pending ? t("common.sending") : t("auth.resendVerification")}</Button>
     </form>
-    <AuthLayoutFooter><TextLink asChild><Link to={path("/login")}>{t("common.login")}</Link></TextLink><TextLink asChild><Link to={path("/forgot-password")}>{t("common.forgotPassword")}</Link></TextLink></AuthLayoutFooter>
+    <AuthLayoutFooter><TextLink asChild><Link to={path(keepingOrigin("/login", location.search))}>{t("common.login")}</Link></TextLink><TextLink asChild><Link to={path("/forgot-password")}>{t("common.forgotPassword")}</Link></TextLink></AuthLayoutFooter>
   </AuthLayout>;
 }

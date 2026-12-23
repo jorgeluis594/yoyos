@@ -5,6 +5,12 @@ import { app } from "@core/src/app";
 import { action as salesNoteAction } from "@core/app/routes/order-sales-note";
 import { loader as orderLoader } from "@core/app/routes/order-detail";
 import { loader as productLoader } from "@core/app/routes/product-detail";
+import { loader as productListLoader } from "@core/app/routes/product-list";
+import { loader as newSaleLoader } from "@core/app/routes/order-new";
+import { loader as stockMovementsLoader } from "@core/app/routes/stock-movements";
+import { loader as newAdjustmentLoader } from "@core/app/routes/stock-adjustment-new";
+import { loader as customerListLoader } from "@core/app/routes/customer-list";
+import { loader as customerLoader } from "@core/app/routes/customer-detail";
 import { privateUserContext } from "@core/app/private-user-context";
 import { permissionsOf } from "@core/src/features/users";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -170,7 +176,26 @@ test("no answer to a seller contains a purchase price", async () => {
   const pageArgs = (path: string, params: Record<string, string>) => ({ context, params, request: new Request(`${origin}${path}`) }) as unknown as LoaderFunctionArgs;
   const pages = await inTenant(async () => [await productLoader(pageArgs(`/es-PE/products/${productId}`, { productId })), await orderLoader(pageArgs(`/es-PE/orders/${orderId}`, { orderId }))]);
   for (const page of pages) expect(costsIn(JSON.parse(JSON.stringify(page)))).toEqual([]);
+  // The other private pages a seller opens.
+  const customer = await inTenant(() => prisma.customer.create({ data: { id: randomUUID(), companyId, name: "Carla Ruiz", createdAt: new Date() } }));
+  const others = await inTenant(async () => ({
+    products: await productListLoader(pageArgs("/es-PE/products", {})),
+    newSale: await newSaleLoader(pageArgs("/es-PE/orders/new", {})),
+    movements: await stockMovementsLoader(pageArgs("/es-PE/products/stock-movements", {})),
+    customers: await customerListLoader(pageArgs("/es-PE/customers", {})),
+    customer: await customerLoader(pageArgs(`/es-PE/customers/${customer.id}`, { customerId: customer.id })),
+  }));
+  for (const [name, page] of Object.entries(others)) expect(costsIn(await pageData(page)), name).toEqual([]);
+  // A new adjustment is not the seller's: the page is refused before it reads anything.
+  await expect((async () => newAdjustmentLoader(pageArgs("/es-PE/products/stock-movements/new", {})))()).rejects.toMatchObject({ init: { status: 403 }, data: { reason: "section_forbidden" } });
 });
+
+/** What a loader sends to the browser, whether it answers data, a response or `data()` with a status. */
+async function pageData(page: unknown): Promise<unknown> {
+  if (page instanceof Response) return page.json();
+  const value = typeof page === "object" && page !== null && "data" in page && "type" in page ? (page as { data: unknown }).data : page;
+  return JSON.parse(JSON.stringify(value));
+}
 
 test("an administrator still sees the purchase price", async () => {
   const response = await call(`/api/products/${productId}`, rosa.cookie);

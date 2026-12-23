@@ -16,6 +16,8 @@ const signOut = vi.fn();
 vi.mock("@core/src/shared/infrastructure/auth", () => ({ auth: { api: { getSession, signOut } } }));
 const authorization = { read: vi.fn(), allow: vi.fn(), deny: vi.fn() };
 vi.mock("@core/src/features/assistants/composition", () => ({ authorizationFor: () => authorization }));
+const accountInvitations = vi.fn();
+vi.mock("@core/src/features/team/composition", () => ({ accountInvitations }));
 const redirectBrowser = vi.fn();
 vi.mock("@core/app/lib/redirect-browser", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/app/lib/redirect-browser")>(), redirectBrowser }));
 const authorizeModule = await import("@core/app/routes/assistant-authorize");
@@ -26,7 +28,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 let root: Root | undefined;
 let container: HTMLDivElement;
-beforeEach(() => { for (const mock of [redirectBrowser, resolveCurrentAccess, getSession, signOut, authorization.read, authorization.allow, authorization.deny]) mock.mockReset(); });
+beforeEach(() => { for (const mock of [redirectBrowser, resolveCurrentAccess, accountInvitations, getSession, signOut, authorization.read, authorization.allow, authorization.deny]) mock.mockReset(); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
 const ready = { state: "ready" as const, agentName: "ChatGPT", returnTarget: { kind: "web" as const, domain: "chatgpt.com" }, storeName: "Tienda Rosa", email: "rosa@ejemplo.com", signed: "client_id=c1&sig=abc" };
@@ -277,8 +279,22 @@ test("the loader shows the invalid, expired and no store states", async () => {
   authorization.read.mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "" } });
   expect(await callLoader(loaderRequest())).toEqual({ state: "unavailable" });
   resolveCurrentAccess.mockResolvedValue({ success: true, data: { status: "company_required", user: { id: "u" }, company: null } });
+  accountInvitations.mockResolvedValue({ success: true, data: [] });
   expect(await callLoader(loaderRequest())).toMatchObject({ state: "company_required" });
   expect(authorization.read).toHaveBeenCalledTimes(3);
+});
+
+test("an account with a pending invitation is sent to it before connecting an assistant", async () => {
+  resolveCurrentAccess.mockResolvedValue({ success: true, data: { status: "company_required", user: { id: "u" }, company: null } });
+  const invitation = (companyName: string, sentAt: string) => ({ companyId: "c", companyName, role: "seller", sentAt: new Date(sentAt) });
+  accountInvitations.mockResolvedValue({ success: true, data: [invitation("Moda Ana", "2026-12-20"), invitation("Kira Store", "2026-12-22")] });
+  expect(await callLoader(loaderRequest())).toEqual({ state: "invitation_pending", storeName: "Kira Store" });
+  accountInvitations.mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "" } });
+  expect(await callLoader(loaderRequest())).toEqual({ state: "unavailable" });
+  await mount({ state: "invitation_pending", storeName: "Kira Store" });
+  expect(container.textContent).toContain("Tienes una invitación de Kira Store. Respóndela en Yoyos antes de conectar un asistente.");
+  expect(container.querySelector("a")?.getAttribute("href")).toBe("/invitations?from=app");
+  expect(authorization.read).not.toHaveBeenCalled();
 });
 
 function post(fields: Record<string, string>, path = "/assistants/authorize") {

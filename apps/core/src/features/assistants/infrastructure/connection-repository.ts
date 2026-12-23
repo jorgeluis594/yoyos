@@ -3,14 +3,14 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { afterTransactionCommit, prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import {
   isConnectionActive, permissionOf,
   type AssistantConnectionId, type ConnectionWithPasswordChange, type NewAssistantConnection,
 } from "@core/src/features/assistants/domain/assistant-connection";
 import type { AuthorizeAssistantError, SaveConnectionOutcome } from "@core/src/features/assistants/application/authorize-assistant";
-import type { EndedConnection, PersistenceError } from "@core/src/features/assistants/application/disconnect-assistant";
+import type { ConnectionEndReason, EndedConnection, PersistenceError } from "@core/src/features/assistants/application/disconnect-assistant";
 import type { ListConnectionsError } from "@core/src/features/assistants/application/list-assistant-connections";
 import { assistantScopes } from "@core/src/features/assistants/domain/scopes";
 import { assistantConfig } from "@core/src/features/assistants/infrastructure/assistant-config";
@@ -126,18 +126,29 @@ async function deleteConnection(id: AssistantConnectionId, companyId: CompanyId)
   }
 }
 
-async function deleteAccountConnections(companyId: CompanyId, userId: UserId): Promise<Result<readonly EndedConnection[], PersistenceError>> {
+/** Joins the caller's transaction when there is one, so the connections end with the change that ends them. */
+async function deleteAccountConnections(companyId: CompanyId, userId: UserId, reason: ConnectionEndReason): Promise<Result<readonly EndedConnection[], PersistenceError>> {
   try {
     const rows = await withTenantIsolation(companyId, async () => await prisma.$queryRaw<unknown[]>(Prisma.sql`
       DELETE FROM "AssistantConnection" WHERE "companyId" = ${companyId}::uuid AND "authorizedByUserId" = ${userId}
       RETURNING "id", "companyId", "oauthClientId", "authorizedByUserId"`));
     const ended = endedOf(rows);
     if (!ended.success) return ended;
-    for (const row of ended.data) log.info({ event: "assistant_connection_ended", companyId, connectionId: row.id, reason: "password_reset" }, "assistant_connection_ended");
+    afterTransactionCommit(() => { for (const row of ended.data) log.info({ event: "assistant_connection_ended", companyId, connectionId: row.id, reason }, "assistant_connection_ended"); });
     return ended;
   } catch (cause) {
     return err(persistenceFailure("assistant_connection_delete_failed", cause));
   }
 }
 
-export const connectionRepository = { saveConnection, findConnections, deleteConnection, deleteAccountConnections };
+/** The accounts of the company that authorized an assistant, one row each. */
+async function findAuthorizingAccounts(companyId: CompanyId): Promise<Result<ReadonlySet<UserId>, PersistenceError>> {
+  try {
+    const rows = await withTenantIsolation(companyId, async () => await prisma.assistantConnection.findMany({ where: { companyId }, distinct: ["authorizedByUserId"], select: { authorizedByUserId: true } }));
+    return ok(new Set(rows.map((row) => row.authorizedByUserId as UserId)));
+  } catch (cause) {
+    return err(persistenceFailure("assistant_connection_list_failed", cause));
+  }
+}
+
+export const connectionRepository = { saveConnection, findConnections, deleteConnection, deleteAccountConnections, findAuthorizingAccounts };

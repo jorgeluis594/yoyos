@@ -58,5 +58,8 @@ test("register sends a deactivated person to that page and not to the company fo
   resolveCurrentAccess.mockResolvedValue(deactivated);
   expect(await redirectOf(call(registerLoader, "/es-PE/register"))).toBe("/es-PE/access-deactivated");
   resolveCurrentAccess.mockResolvedValue({ success: true, data: { status: "company_required", company: null } });
-  expect(await call(registerLoader, "/register")).toEqual({ pendingCompany: true });
+  // A verified account without company reads its invitations first; the form is opened on purpose.
+  expect(await redirectOf(call(registerLoader, "/register"))).toBe("/invitations?from=app");
+  expect(await redirectOf(call(registerLoader, "/register?from=invitation"))).toBe("/invitations");
+  expect(await call(registerLoader, "/register?create=1")).toEqual({ pendingCompany: true });
 });

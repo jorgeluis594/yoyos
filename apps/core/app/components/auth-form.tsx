@@ -1,7 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { localizedPath } from "@core/app/locale";
+import { cameFromInvitation, keepingOrigin } from "@core/app/invitation-origin";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutDescription, AuthLayoutFooter, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { TextLink } from "@core/app/components/ui/text-link";
@@ -24,7 +25,8 @@ const authResultSchema = z.object({ error: z.looseObject({ code: z.string().opti
 // Signing in from an agent request: Better Auth continues the authorization and answers where to go next.
 const continuationSchema = z.object({ redirect: z.literal(true), url: z.string().min(1) });
 
-export function AuthForm({ mode, pendingCompany = false }: { mode: "login" | "register"; pendingCompany?: boolean }) {
+/** `notice` is what the page says above the company form. */
+export function AuthForm({ mode, pendingCompany = false, notice }: { mode: "login" | "register"; pendingCompany?: boolean; notice?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const regionNames = new Intl.DisplayNames([i18n.language], { type: "region" });
   const countryItems = [{ value: null, label: t("auth.selectCountry") }, ...countries.map((country) => ({ value: country, label: regionNames.of(country) ?? country }))];
@@ -57,9 +59,9 @@ export function AuthForm({ mode, pendingCompany = false }: { mode: "login" | "re
           name: String(data.get("name") ?? ""),
           email: String(data.get("email") ?? ""),
           password: String(data.get("password") ?? ""),
-        });
+        }, location.search);
         if (!result.success) { setError(result.error.code === "INVALID_INPUT" ? t("auth.invalidAccount") : t("auth.registerError")); return; }
-        navigate(path("/check-email"), { state: { email: String(data.get("email") ?? "") } });
+        navigate(path(keepingOrigin("/check-email", location.search)), { state: { email: String(data.get("email") ?? "") } });
         return;
       } else {
         const credentials = credentialsSchema.safeParse({ email: data.get("email"), password: data.get("password") });
@@ -77,7 +79,8 @@ export function AuthForm({ mode, pendingCompany = false }: { mode: "login" | "re
         const continuation = continuationSchema.safeParse(result.data.data);
         if (agentRequest && continuation.success && isWebUrl(continuation.data.url)) { redirectBrowser(continuation.data.url); return; }
       }
-      navigate(path("/dashboard"));
+      // The company form also lives on `/invitations`, so only signing in goes back to it.
+      navigate(path(mode === "login" && cameFromInvitation(location.search) ? "/invitations" : "/dashboard"));
     } catch {
       setError(t("auth.connectionError"));
     } finally { setPending(false); }
@@ -90,6 +93,7 @@ export function AuthForm({ mode, pendingCompany = false }: { mode: "login" | "re
       <AuthLayoutDescription>{pendingCompany ? t("auth.companyDescription") : isRegister ? t("auth.registerDescription") : t("auth.loginDescription")}</AuthLayoutDescription>
       {agentRequest && <p className="text-sm font-medium">{t("assistants.loginHint")}</p>}
     </AuthLayoutHeader>
+    {notice}
     <form onSubmit={submit} className="flex flex-col gap-4">
       {isRegister && <Field><FieldLabel htmlFor="name">{t("common.name")}</FieldLabel><Input id="name" name="name" autoComplete="name" required /></Field>}
       {!pendingCompany && <>
@@ -108,7 +112,7 @@ export function AuthForm({ mode, pendingCompany = false }: { mode: "login" | "re
       <Button type="submit" disabled={pending}>{pending ? t("auth.wait") : pendingCompany ? t("auth.createCompany") : isRegister ? t("auth.createAccount") : t("auth.enter")}</Button>
     </form>
     {!pendingCompany && <AuthLayoutFooter>
-      <p>{isRegister ? t("auth.hasAccount") : t("auth.noAccount")}<TextLink asChild><Link to={path(isRegister ? "/login" : "/register")}>{isRegister ? t("auth.loginLink") : t("auth.register")}</Link></TextLink></p>
+      <p>{isRegister ? t("auth.hasAccount") : t("auth.noAccount")}<TextLink asChild><Link to={path(keepingOrigin(isRegister ? "/login" : "/register", location.search))}>{isRegister ? t("auth.loginLink") : t("auth.register")}</Link></TextLink></p>
       {!isRegister && <TextLink asChild><Link to={path("/forgot-password")}>{t("auth.forgotLink")}</Link></TextLink>}
     </AuthLayoutFooter>}
   </AuthLayout>;
