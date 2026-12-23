@@ -16,6 +16,8 @@ import {
   type Corrections, type PricingByVariant,
 } from "@core/src/features/orders/presentation/order-review-corrections";
 import { lineLabel, lineName, lineVariant, messageSummary, reasonText, type ReviewChange, type ReviewMoney } from "@core/src/features/orders/presentation/order-review-texts";
+import { FreeDeliveryLossDialog, type FreeDeliveryLoss } from "@core/src/features/orders/presentation/free-delivery-loss-dialog";
+import { saleDocumentSaveConfirmText } from "@core/src/features/orders/presentation/sale-document-text";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
 
 export type ReviewOrigin = "link" | "detail";
@@ -66,6 +68,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
   const [alert, setAlert] = useState<Alert | null>(null);
   const [phase, setPhase] = useState<"idle" | "saving" | "in_doubt">("idle");
   const [leaving, setLeaving] = useState(false);
+  const [loss, setLoss] = useState<FreeDeliveryLoss | null>(null);
   const [undoing, setUndoing] = useState<Readonly<{ row: MessageRow; progress: UndoProgress }> | null>(null);
   const [undoDone, setUndoDone] = useState(false);
   const reviewId = useRef(crypto.randomUUID());
@@ -113,13 +116,14 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
 
   const closeRequest = () => { if (corrected) setLeaving(true); else onClose({ kind: "closed" }); };
 
-  async function confirm() {
+  async function confirm(freeDeliveryLoss: "refuse" | "accept" = "refuse") {
+    setLoss(null);
     const request = toRequest(corrections);
     if (!request) { document.querySelector<HTMLElement>(`[data-quantity-item="${invalidItems(corrections)[0]}"]`)?.focus(); return; }
     setAlert(null);
     setPhase("saving");
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setAlert({ text: t("orderReview.saveFailed"), focus: false }); setPhase("idle"); return; }
-    const result = await untilAnswered(() => api.confirm(orderId, { version: 1, id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections: [...request] }), retryDelaysMs, () => setPhase("in_doubt"));
+    const result = await untilAnswered(() => api.confirm(orderId, { version: 1, id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections: [...request], ...request.length > 0 ? { freeDeliveryLoss } : {} }), retryDelaysMs, () => setPhase("in_doubt"));
     setPhase("idle");
     if (result.success) { onClose({ kind: "confirmed", changedMeanwhile: result.data.changedMeanwhile, total: result.data.total, shownTotal }); return; }
     const error = result.error;
@@ -128,6 +132,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     reviewId.current = crypto.randomUUID();
     const refusal = error.error;
     switch (refusal.code) {
+      case "FREE_DELIVERY_LOST": setLoss(refusal); return;
       case "REVIEW_OUTDATED": setAffected(refusal.affectedItemIds); setAlert({ text: t("orderReview.outdated"), focus: true }); void refresh(refusal.affectedItemIds); return;
       case "ORDER_CHANGED": setAffected([]); setAlert({ text: t("orderReview.orderChanged"), focus: true }); void refresh(); return;
       case "DELIVERY_LOCKED": setAlert({ text: t(order.deliveryStatus === "delivered" ? "orderView.products.lockedDelivered" : "orderView.products.lockedShipped"), focus: false }); return;
@@ -152,7 +157,8 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     setUndoing({ row, progress: "failed" });
   }
 
-  const shownTotal = estimatedTotal(order.total, order.items, corrections, pricing);
+  const shownTotal = estimatedTotal(order.total, order.items, corrections, pricing, order.discounts,
+    { cost: order.deliveryCost, atDestination: order.delivery !== null && order.delivery.method !== "store" && order.delivery.pricing.deliveryPayment === "at_destination" });
   const estimate = shownTotal.amount;
 
   const allCorrected = marks.some((mark) => mark.item) && marks.every((mark) => !mark.item || corrections[mark.itemId] !== undefined);
@@ -185,7 +191,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     const lastItem = itemsLeft(order.items, corrections) <= 1 && !removed;
     const quantity = parseQuantity(text);
     const set = (value: string) => setCorrections(typeQuantity(corrections, item, value.replace(/\D/g, "").slice(0, 7)));
-    const shown = correctedLine(item, corrections, pricing) ?? item;
+    const shown = correctedLine(item, corrections, pricing, order.discounts) ?? item;
     return <li key={mark.itemId} className="grid gap-2 py-3" data-item={item.id}>
       <div className="min-w-0">
         <p className="font-medium">{item.productName}</p>
@@ -272,6 +278,8 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
         </div>
       </DialogContent>
     </Dialog>
+    {loss && <FreeDeliveryLossDialog loss={loss} money={(value) => money(value.amount, value.currency)} documentSentence={order.taxSubmissionLock ? saleDocumentSaveConfirmText(t, null).body : null}
+      onAccept={() => void confirm("accept")} onBack={() => setLoss(null)} />}
     {undoing && <UndoConfirmDialog changes={undoing.row.changes} pendings={undoing.row.pendings} progress={undoing.progress} onApply={() => void undo(undoing.row)} onKeep={() => setUndoing(null)} />}
   </>;
 }
