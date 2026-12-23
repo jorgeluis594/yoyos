@@ -390,6 +390,76 @@ test("a re-quotation caused by a confirmation recovery is quoted with trigger au
   expect(calls()).toEqual([["150122", "picked"], ["150122", "automatic"]]);
 });
 
+/** One quotation of the option the buyer picks and another one: every call creates new rate ids. */
+const quoted = (suffix: string, charge: number, orderTotal: number, optionId = "00000000-0000-4000-8000-0000000000e1") => ok({ rates: [
+  { id: `00000000-0000-4000-8000-0000000000${suffix}`, optionId, name: "Motorizado", zoneName: "Lima", method: "home" as const,
+    price: { amount: 10, currency: "PEN" as const }, deliveryCharge: { amount: charge, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null,
+    orderTotal: { amount: orderTotal, currency: "PEN" as const } },
+] } as never);
+
+async function mountRecovering(options: CheckoutDeliveryOptions) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push(() => root.unmount());
+  const onChange = vi.fn();
+  const render = (recoveryVersion: number | object) => act(async () => root.render(<I18nextProvider i18n={instances.es}>
+    <CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={checkout} options={options}
+      recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} recoveryVersion={recoveryVersion} /></I18nextProvider>));
+  await render(0);
+  return { render, prepared: () => onChange.mock.calls.at(-1)![0] };
+}
+const writeAddress = () => typed(document.querySelector<HTMLInputElement>("#delivery-address")!, "Av. Larco 100");
+
+test("the re-quotation of a recovery keeps the chosen home option and shows its new total", async () => {
+  requests.mockResolvedValueOnce(quoted("c1", 0, 120)).mockResolvedValueOnce(quoted("c2", 10, 130));
+  const { render, prepared } = await mountRecovering(optionsOf(lima, null));
+  await choose(input("district"), "miraflores");
+  await chooseRate("Motorizado");
+  await writeAddress();
+  expect(prepared()).toMatchObject({ orderTotal: { amount: 120 } });
+  await render({});
+  expect(ratesTrigger().textContent).toMatch(/Motorizado · S\/\s10\.00/);
+  expect(prepared()).toMatchObject({ orderTotal: { amount: 130 }, delivery: { selection: { rateId: "00000000-0000-4000-8000-0000000000c2", destination: { address: "Av. Larco 100" } } } });
+});
+
+test("the re-quotation of a recovery leaves the rate empty when the chosen option is not in it", async () => {
+  requests.mockResolvedValueOnce(quoted("c1", 0, 120)).mockResolvedValueOnce(quoted("c2", 10, 130, "00000000-0000-4000-8000-0000000000e2"));
+  const { render, prepared } = await mountRecovering(optionsOf(lima, null));
+  await choose(input("district"), "miraflores");
+  await chooseRate("Motorizado");
+  await writeAddress();
+  await render({});
+  expect(ratesTrigger().textContent).toContain("Selecciona una tarifa");
+  expect(prepared()).toBeNull();
+});
+
+test("changing the district still clears the chosen home option", async () => {
+  requests.mockResolvedValue(quoted("c1", 0, 120));
+  const { prepared } = await mountRecovering(optionsOf(lima, null));
+  await choose(input("district"), "miraflores");
+  await chooseRate("Motorizado");
+  await writeAddress();
+  await choose(input("district"), "barranco");
+  expect(ratesTrigger().textContent).toContain("Selecciona una tarifa");
+  expect(prepared()).toBeNull();
+});
+
+test("the re-quotation of a recovery keeps the chosen agency and shows its new total", async () => {
+  const agencyOf = (id: string, name: string) => ({ id, name, address: `${name} 229`, courier: { id: "00000000-0000-4000-8000-0000000000c1", name: "Shalom" },
+    location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } });
+  const quotedAgencies = (suffix: string, orderTotal: number) => ok({ rates: [{ ...motorizado, id: `00000000-0000-4000-8000-0000000000${suffix}`, method: "agency",
+    deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: orderTotal, currency: "PEN" },
+    agencies: [agencyOf("00000000-0000-4000-8000-0000000000b1", "Miraflores Uno"), agencyOf("00000000-0000-4000-8000-0000000000b2", "Miraflores Dos")] }] } as never);
+  requests.mockResolvedValueOnce(quotedAgencies("d1", 120)).mockResolvedValueOnce(quotedAgencies("d2", 130));
+  const { render, prepared } = await mountRecovering(optionsOf(null, lima));
+  await choose(input("district"), "miraflores");
+  await act(async () => document.querySelector<HTMLElement>('input[value="00000000-0000-4000-8000-0000000000b2"]')!.click());
+  await typed(document.querySelector<HTMLInputElement>("#delivery-document")!, "73210567");
+  await render({});
+  expect(prepared()).toMatchObject({ orderTotal: { amount: 130 }, delivery: { selection: { rateId: "00000000-0000-4000-8000-0000000000d2", agencyId: "00000000-0000-4000-8000-0000000000b2" } } });
+});
+
 test("Pasar a Entrega a domicilio is absent from the no-agencies message when home is not offered", async () => {
   await mount(optionsOf(null, places({ districtCodes: ["150122"] })));
   expect(document.body.textContent).toContain("No hay agencias disponibles para envío a MIRAFLORES.");

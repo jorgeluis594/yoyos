@@ -24,7 +24,7 @@ import type { BuyerQuotationResponse } from "@shared/contracts/quotations";
 import { rateLabel } from "@core/app/rate-label";
 import { requestBuyerDeliveryQuotation, type QuotationRequestError } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 
-const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "store"]), location: z.custom<PeruArea | null>(), districtSource: z.enum(["picked", "automatic"]), rateId: z.string(), agencyId: z.string(),
+const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "store"]), location: z.custom<PeruArea | null>(), districtSource: z.enum(["picked", "automatic"]), optionId: z.string(), agencyId: z.string(),
   address: z.string(), instructions: z.string(), document: z.string(),
   documentType: z.enum(["national_id", "passport", "foreign_id"]) });
 type Draft = z.infer<typeof draftSchema>;
@@ -67,7 +67,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const [inFlight, setInFlight] = useState(false);
   const form = useForm<Draft>({ resolver: zodResolver(draftSchema), defaultValues: {
     mode: initial.mode, location: initial.location, districtSource: "automatic",
-    rateId: "", agencyId: last?.method === "agency" ? last.agencyId : "",
+    optionId: "", agencyId: last?.method === "agency" ? last.agencyId : "",
     address: saved?.method === "home" ? saved.destination.address : last?.method === "home" ? last.address : "", instructions: saved?.method === "home" ? saved.destination.instructions ?? "" : "",
     documentType: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.documentType : lastDocument?.documentType ?? "national_id",
     document: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.document : lastDocument?.document ?? "",
@@ -82,7 +82,9 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const known = districtCode ? getPeruDistrict(districtCode) : null;
   const buyerDistrict = known ? peruDeliveryDistrict(known.code) : null;
   const homeRates = useMemo(() => rates.filter(item => item.method === "home"), [rates]);
-  const rate = draft.mode === "home" && homeEnabled ? homeRates.find(item => item.id === draft.rateId) : undefined;
+  // The buyer chooses an option, not a quotation's rate: each quotation creates new rate ids, so the re-quotation after a recovery finds the choice again.
+  const chosen = draft.mode === "home" && homeEnabled ? homeRates.filter(item => item.optionId === draft.optionId) : [];
+  const rate = chosen.length === 1 ? chosen[0] : undefined;
   const choices = useMemo(() => draft.mode === "agency" && districtCode ? agencyChoices(rates, districtCode) : { level: "none" as const }, [draft.mode, districtCode, rates]);
   const choice = draft.mode === "agency" && agencyEnabled ? chosenAgency(choices, draft.agencyId ?? "") : null;
   const quoting = (draft.mode === "home" && homeEnabled) || (draft.mode === "agency" && agencyEnabled);
@@ -146,12 +148,12 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const changeMode = (mode: Draft["mode"]) => {
     const entered = placesOf(mode);
     if (entered) applyStep(enterLocationMethod(entered, form.getValues("location"))); else setNotice({ kind: "none" });
-    form.setValue("mode", mode); form.setValue("rateId", ""); form.setValue("agencyId", ""); setReceived(null);
+    form.setValue("mode", mode); form.setValue("optionId", ""); form.setValue("agencyId", ""); setReceived(null);
   };
   const changeLocation = (next: PeruArea | null, level: "department" | "province" | "district") => {
     if (places && next && isNewUpperPeruPlace(form.getValues("location"), next, level)) applyStep(chooseUpperLevel(places, next));
     else { form.setValue("location", next); form.setValue("districtSource", level === "district" && next?.kind === "district" ? "picked" : "automatic"); setNotice({ kind: "none" }); }
-    form.setValue("rateId", ""); form.setValue("agencyId", "");
+    form.setValue("optionId", ""); form.setValue("agencyId", "");
   };
   const noticeDistrict = notice.kind === "cleared" ? getPeruDistrict(notice.place.code) : null;
   const noticeParams = { method: draft.mode === "agency" ? t("checkoutDelivery.method.agency") : t("checkoutDelivery.method.home"), district: noticeDistrict ? titleCase(noticeDistrict.name) : "" };
@@ -186,8 +188,8 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     {quoting && <>
       {current && !current.success && <div className="flex flex-col items-start gap-2"><p role="alert" className="text-sm text-[var(--error)]">{t("checkoutDelivery.ratesError")}</p><Button type="button" variant="outline" onClick={() => setRevision(value => value + 1)}>{t("checkoutDelivery.retry")}</Button></div>}
       {draft.mode === "home" && current?.success && homeRates.length === 0 && <p role="status" className="rounded-[var(--radius-control)] bg-muted p-4 text-sm text-muted-foreground">{t(options.store.enabled ? "checkoutDelivery.noRatesOrStore" : "checkoutDelivery.noRates")}</p>}
-      {draft.mode === "home" && homeRates.length > 0 && <Controller name="rateId" control={form.control} render={({ field }) => <div data-store-part="field-group" className="flex flex-col gap-4"><Field data-store-part="field"><FieldLabel htmlFor="delivery-rate">{t("checkoutDelivery.rate")}</FieldLabel>
-        <Select value={rate?.id ?? null} disabled={disabled} onValueChange={(value) => field.onChange(value ?? "")}>
+      {draft.mode === "home" && homeRates.length > 0 && <Controller name="optionId" control={form.control} render={({ field }) => <div data-store-part="field-group" className="flex flex-col gap-4"><Field data-store-part="field"><FieldLabel htmlFor="delivery-rate">{t("checkoutDelivery.rate")}</FieldLabel>
+        <Select value={rate?.id ?? null} disabled={disabled} onValueChange={(value) => field.onChange(homeRates.find(item => item.id === value)?.optionId ?? "")}>
           {/* Without a chosen rate the value has no children, so the placeholder shows. */}
           <SelectTrigger id="delivery-rate" onBlur={field.onBlur}><SelectValue className="flex overflow-hidden" placeholder={t("checkoutDelivery.selectRate")}>{rate
             ? <><span className="truncate">{rateLabel(rate, homeRates)}</span><span className="shrink-0 whitespace-pre"> · {ratePrice(rate)}</span></> : undefined}</SelectValue></SelectTrigger>
