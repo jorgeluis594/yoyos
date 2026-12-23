@@ -53,6 +53,7 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
   const check = checkRows(rows, total, cash);
   const busy = step === "charging" || step === "verifying" || step === "unverified" || step === "issuing";
   const list = methods.kind === "ready" ? methods.methods : [];
+  const items = list.map((method) => ({ value: method.id, label: method.name }));
   const change = (index: number, patch: Partial<PaymentRow>) => onRows(withRemainder(rows.map((row, at) => at === index ? { ...row, ...patch } : row), total));
   const known = (id: string | null) => list.some((method) => method.id === id) ? id! : "";
 
@@ -77,9 +78,9 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
           return <div key={index} data-row={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-start gap-2">
             <Field>
               <FieldLabel>{t("inStoreSale.charge.method")}</FieldLabel>
-              <Select value={known(row.paymentMethodId)} onValueChange={(paymentMethodId) => change(index, { paymentMethodId: String(paymentMethodId), received: "" })} disabled={busy}>
+              <Select items={items} value={known(row.paymentMethodId)} onValueChange={(paymentMethodId) => change(index, { paymentMethodId: String(paymentMethodId), received: "" })} disabled={busy}>
                 <SelectTrigger className="w-full" aria-label={t("inStoreSale.charge.method")}><SelectValue placeholder={t("inStoreSale.charge.selectMethod")} /></SelectTrigger>
-                <SelectContent>{list.map((method) => <SelectItem key={method.id} value={method.id}>{method.name}</SelectItem>)}</SelectContent>
+                <SelectContent>{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
               </Select>
             </Field>
             <Field invalid={invalid}>
