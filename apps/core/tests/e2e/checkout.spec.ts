@@ -356,13 +356,15 @@ test("pending submit is disabled and browser history cannot reopen confirmed buy
 
 test("buyer selects a district rate, preserves the form on price conflict and continues to payment", async ({ page }) => {
   const f = await fixture("none", true, false);
+  // The longest name a rate may have: the list wraps it, the closed control keeps one line.
+  const rateName = "Motorizado a domicilio para Lima Metropolitana ".repeat(3).slice(0, 120).trim().padEnd(120, "s");
   const quoted: string[] = [];
   page.on("request", request => { if (request.url().endsWith("/api/quotations")) quoted.push(request.postData() ?? ""); });
   try {
     const zones = await withTenantIsolation(f.companyId, async () => {
       const access = { companyId: f.companyId, userId: f.userId };
       const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [8, 8].map(amount => ({ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"],
-        options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] })) }, access);
+        options: [{ kind: "new", method: "home", name: rateName, enabled: true, price: { amount, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] })) }, access);
       if (!saved.success) throw new Error(saved.error.message);
       expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
         store: { enabled: true, pickupPoint: { name: "Shop", address: "Pickup address", instructions: "Door 2" } } }, access)).success).toBe(true);
@@ -383,12 +385,19 @@ test("buyer selects a district rate, preserves the form on price conflict and co
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const options = await openOptions(page, "Tarifa de envío");
     await browserExpect(options).toHaveCount(2);
+    // Taller than one line of text.
+    expect((await options.nth(0).boundingBox())!.height).toBeGreaterThan(48);
     await options.nth(0).click();
     const firstRateId = await rateValue(page).inputValue();
     await chooseOption(page, "Tarifa de envío", 1);
     await browserExpect(rateValue(page)).not.toHaveValue(firstRateId);
     await chooseOption(page, "Tarifa de envío", 0);
     await browserExpect(rateValue(page)).toHaveValue(firstRateId);
+    // The closed control keeps one line, with the price whole inside it.
+    const control = page.getByRole("combobox", { name: "Tarifa de envío", exact: true });
+    expect(await control.evaluate(element => element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth)).toBe(true);
+    const [controlBox, priceBox] = [await control.boundingBox(), await control.getByText(/8[.,]00/).boundingBox()];
+    expect(priceBox!.x + priceBox!.width).toBeLessThanOrEqual(controlBox!.x + controlBox!.width);
     expect(quoted).toHaveLength(1);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
     await browserExpect(page.getByLabel("Otra persona recibe el pedido")).not.toBeChecked();

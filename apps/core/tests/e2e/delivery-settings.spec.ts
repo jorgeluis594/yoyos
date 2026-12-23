@@ -241,6 +241,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
     await buyerPage.goto((await enabled.json()).url);
     await chooseDistrict(buyerPage, "150122");
     const buyerRates = await openOptions(buyerPage, "Tarifa de envío");
+    await browserExpect(buyerRates).toHaveCount(2);
     await browserExpect(buyerRates).toContainText([/Moto · S\/\s?8[.,]00/, /Camión · S\/\s?12[.,]00/]);
     await buyerPage.keyboard.press("Escape");
     await page.getByRole("button", { name: "Desactivar Cercana", exact: true }).click();
@@ -249,6 +250,7 @@ test("seller manages overlapping zones with delivery options and preserves an ed
     await chooseDistrict(buyerPage, "040110");
     await chooseDistrict(buyerPage, "150122");
     await openOptions(buyerPage, "Tarifa de envío");
+    await browserExpect(buyerRates).toHaveCount(1);
     await browserExpect(buyerRates).toContainText([/Camión/]);
     await buyerPage.keyboard.press("Escape");
     const current = await (await page.request.get("/api/delivery-settings")).json();

@@ -134,9 +134,9 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const amount = (price: Money | null, deliveryPayment: DeliveryPayment | null = null) => price !== null && deliveryPayment === "at_destination"
     ? `${formatCurrency(price.amount, price.currency, i18n.language)} · ${t("paidAtDestination.label")}`
     : deliveryAmountText(price, deliveryPayment, t, i18n.language, "checkoutDelivery.free");
-  // What the list and the closed control show of a home rate.
-  const rateOption = (item: (typeof homeRates)[number]) => <span>{rateLabel(item, homeRates)} · {item.price && isDeliveryGiven(item.price, item.deliveryCharge, item.deliveryPayment)
-    ? <FreeDeliveryPrice cost={item.price} /> : amount(item.price, item.deliveryPayment)}</span>;
+  // The price of a home rate, the same in the list and in the closed control.
+  const ratePrice = (item: (typeof homeRates)[number]) => item.price && isDeliveryGiven(item.price, item.deliveryCharge, item.deliveryPayment)
+    ? <FreeDeliveryPrice cost={item.price} /> : amount(item.price, item.deliveryPayment);
   const placesOf = (mode: Draft["mode"]) => mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : undefined;
   const places = placesOf(draft.mode ?? "");
   const applyStep = (step: Readonly<{ location: PeruArea | null; notice: LocationNotice }>) => {
@@ -189,8 +189,9 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
       {draft.mode === "home" && homeRates.length > 0 && <Controller name="rateId" control={form.control} render={({ field }) => <div data-store-part="field-group" className="flex flex-col gap-4"><Field data-store-part="field"><FieldLabel htmlFor="delivery-rate">{t("checkoutDelivery.rate")}</FieldLabel>
         <Select value={rate?.id ?? null} disabled={disabled} onValueChange={(value) => field.onChange(value ?? "")}>
           {/* Without a chosen rate the value has no children, so the placeholder shows. */}
-          <SelectTrigger id="delivery-rate" onBlur={field.onBlur}><SelectValue placeholder={t("checkoutDelivery.selectRate")}>{rate ? rateOption(rate) : undefined}</SelectValue></SelectTrigger>
-          <SelectContent>{homeRates.map(item => <SelectItem key={item.id} value={item.id}>{rateOption(item)}</SelectItem>)}</SelectContent>
+          <SelectTrigger id="delivery-rate" onBlur={field.onBlur}><SelectValue className="flex overflow-hidden" placeholder={t("checkoutDelivery.selectRate")}>{rate
+            ? <><span className="truncate">{rateLabel(rate, homeRates)}</span><span className="shrink-0 whitespace-pre"> · {ratePrice(rate)}</span></> : undefined}</SelectValue></SelectTrigger>
+          <SelectContent>{homeRates.map(item => <SelectItem key={item.id} value={item.id}><span>{rateLabel(item, homeRates)} · {ratePrice(item)}</span></SelectItem>)}</SelectContent>
         </Select></Field></div>} />}
       {draft.mode === "agency" && current?.success && buyerDistrict && <CheckoutAgencyDestination choices={choices} buyerDistrict={buyerDistrict} value={draft.agencyId ?? ""} homeOffered={homeEnabled} disabled={disabled}
         onChange={agencyId => form.setValue("agencyId", agencyId)} onChangeDistrict={changeDistrict} onSwitchToHome={() => changeMode("home")} />}
