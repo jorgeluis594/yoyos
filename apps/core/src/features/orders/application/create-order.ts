@@ -1,9 +1,10 @@
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { z } from "zod";
+import { currencies, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
-import type { CompanyId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderId, OrderItemId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import { internationalPhonePattern } from "@shared/phone";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -20,7 +21,10 @@ export type CreateOrderSource = "seller_sale" | "installed_app";
 export type CreateOrderInput = Readonly<{ id: OrderId; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
   /** The home delivery the sale is created with, recorded as its customer's last delivery. The delivery itself is saved by the next step. */
   homeDelivery?: CustomerDelivery;
+  /** Set only by the in-store sale: the order joins the shift, `sellerId` sold it and whoever creates it charged it. */
+  inStore?: InStoreSaleInput;
   items: readonly [Readonly<{ variantId: VariantId; quantity: PositiveInteger }>, ...Readonly<{ variantId: VariantId; quantity: PositiveInteger }> []] }>;
+export type InStoreSaleInput = Readonly<{ shiftId: RegisterShiftId; sellerId: UserId; expectedTotal: Money }>;
 export type OrderAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 export type CreateOrderError = Readonly<{ code: "INVALID_ORDER" | "CURRENCY_MISMATCH" | "ORDER_ALREADY_EXISTS" | "VARIANT_NOT_FOUND" | "CUSTOMER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA";
   message: string; variantId?: string; item?: number }>;
@@ -51,7 +55,8 @@ const customerInput = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("typed"), ...buyerFields, document: z.strictObject({ type: z.enum(["national_id", "foreign_id", "passport"]), number: z.string().min(1) }).nullable() }),
 ]);
 const selection = z.strictObject({ id: z.uuid(), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
-  homeDelivery: z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) }).optional(), scheduledDispatchDate: z.string().refine((value) => parseDispatchDate(value).success).optional(), items: z.array(z.strictObject({
+  homeDelivery: z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) }).optional(),
+  inStore: z.strictObject({ shiftId: z.uuid(), sellerId: z.string().min(1), expectedTotal: z.strictObject({ amount: z.number().nonnegative(), currency: z.enum(currencies) }) }).optional(), scheduledDispatchDate: z.string().refine((value) => parseDispatchDate(value).success).optional(), items: z.array(z.strictObject({
   variantId: z.uuid(), quantity: z.number().int().positive().safe(),
 })).min(1) });
 const access = z.strictObject({ companyId: z.uuid(), userId: z.string().min(1) });
@@ -83,11 +88,12 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   if (!number.success) return number;
   const linked = await linkCustomer(input, number.data, deps);
   if (!linked.success) return linked;
-  const built = buildPendingOrder({ number: number.data, id: input.id, companyId: context.companyId, sellerId: context.userId,
+  const built = buildPendingOrder({ number: number.data, id: input.id, companyId: context.companyId, sellerId: input.inStore?.sellerId ?? context.userId,
     customer: input.customer ? { kind: "buyer", name: input.customer.name.trim(), phone: input.customer.phone } : { kind: "general_public" },
     createdAt: deps.clock(), items, scheduledDispatchDate: input.scheduledDispatchDate });
   if (!built.success) return built;
-  const order = linked.data ? { ...built.data, customerId: linked.data.customerId, billing: linked.data.billing } : built.data;
+  const placed = input.inStore ? { ...built.data, inStore: { shiftId: input.inStore.shiftId, cashierId: context.userId } } : built.data;
+  const order = linked.data ? { ...placed, customerId: linked.data.customerId, billing: linked.data.billing } : placed;
   const saved = await deps.saveOrder(order);
   if (!saved.success) return saved;
   const remembered = await rememberDetails(order, input.homeDelivery, deps);

@@ -35,6 +35,7 @@ import { OrderLabelSelectionBar } from "@core/src/features/orders/presentation/o
 import { pageSelectionState, selectionScope, skipReason, summarizeSelection, type SelectedOrder } from "@core/src/features/orders/presentation/order-label-selection";
 import { useOrderLabelSelection } from "@core/src/features/orders/presentation/use-order-label-selection";
 import { requirePagePermission } from "@core/app/page-access";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
@@ -43,7 +44,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const parsed = parseOrderListQuery(url.searchParams);
   if (!parsed.success) throw new Response("INVALID_FILTERS", { status: 400 });
   const filters = parsed.data;
-  const { company, user, permissions } = context.get(privateUserContext);
+  const { company, user, permissions, features } = context.get(privateUserContext);
   const access = { companyId: company.id, userId: user.id };
   const today = limaCalendarDay(new Date());
   const criteria = orderListCriteria(filters, today);
@@ -62,7 +63,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   return { ...orderListLoaderSchema.parse({ list: { ...list, items }, filters, base: companyPath(url.pathname, company.country, "/orders"),
     counts: { unpaid: total(unpaid), undelivered: total(undelivered) },
     categories: categories.data.map(({ id, name }) => ({ id, name })), today,
-    courierUploadFormats: courierUploadFiles.formats(company.country) }), canChangeSender: permissions.includes("settings.manage") };
+    courierUploadFormats: courierUploadFiles.formats(company.country) }), canChangeSender: permissions.includes("settings.manage"),
+    offersInStoreOrigin: features.includes(inStoreSalesFeature) };
 }
 
 type LoaderData = Awaited<ReturnType<typeof loader>>;
@@ -82,7 +84,7 @@ function OrderLink({ sale, base }: { sale: Sale; base: string }) {
 
 export default function OrderList() {
   const { t, i18n } = useTranslation();
-  const { list, filters, base, counts, categories, today, courierUploadFormats, canChangeSender } = useLoaderData<typeof loader>();
+  const { list, filters, base, counts, categories, today, courierUploadFormats, canChangeSender, offersInStoreOrigin } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const labels = useOrderLabelSelection(selectionScope(base, filters));
   const [printIds, setPrintIds] = useState<readonly string[]>([]);
@@ -130,7 +132,7 @@ export default function OrderList() {
           {(["unpaid", "undelivered"] as const).map((toggle) => <QuickToggle key={toggle} pressed={filters[toggle]} count={counts[toggle]} label={t(`orderList.${toggle}`)}
             onPressedChange={() => navigate(listUrl({ ...filters, [toggle]: !filters[toggle], page: 1 }))} />)}
         </div>
-        <OrderFilterSheet key={JSON.stringify(filters)} filters={filters} base={base} categories={categories} onApply={(next) => navigate(listUrl(next))} />
+        <OrderFilterSheet key={JSON.stringify(filters)} filters={filters} base={base} categories={categories} offersInStoreOrigin={offersInStoreOrigin} onApply={(next) => navigate(listUrl(next))} />
       </div>} />
     <AppliedFilters filters={filters} categories={categories} today={today} listUrl={listUrl} />
     <div className="order-list-section mt-6">
@@ -187,7 +189,7 @@ const optionKeys = {
   payment: { none: "orderList.payment.none", partial: "orderList.payment.partial", paid: "orderList.payment.paid" },
   delivery: { pending: "orderList.delivery.pending", shipped: "orderList.delivery.shipped", delivered: "orderList.delivery.delivered" },
   method: { home: "orderList.method.home", agency: "orderList.method.agency", store: "orderList.method.store" },
-  source: { manual: "orderList.source.manual", whatsapp: "orderList.source.whatsapp", catalog: "orderList.source.catalog" },
+  source: { manual: "orderList.source.manual", whatsapp: "orderList.source.whatsapp", catalog: "orderList.source.catalog", in_store: "orderList.source.in_store" },
 } as const;
 type OptionGroup = keyof typeof optionKeys;
 type OptionKey = { [G in OptionGroup]: (typeof optionKeys)[G][keyof (typeof optionKeys)[G]] }[OptionGroup];
@@ -241,7 +243,7 @@ const toggled = <T extends string>(values: readonly T[] | undefined, value: T): 
   return next.length ? next : undefined;
 };
 
-function OrderFilterSheet({ filters, base, categories, onApply }: { filters: OrderListFilters; base: string; categories: readonly Category[]; onApply: (next: OrderListFilters) => void }) {
+function OrderFilterSheet({ filters, base, categories, offersInStoreOrigin, onApply }: { filters: OrderListFilters; base: string; categories: readonly Category[]; offersInStoreOrigin: boolean; onApply: (next: OrderListFilters) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => draftOf(filters));
@@ -278,7 +280,7 @@ function OrderFilterSheet({ filters, base, categories, onApply }: { filters: Ord
           {multi("payment", ["none", "partial", "paid"])}
           {multi("delivery", ["pending", "shipped", "delivered"])}
           {multi("method", ["home", "agency", "store"])}
-          {multi("source", ["manual", "whatsapp", "catalog"])}
+          {multi("source", offersInStoreOrigin ? ["manual", "whatsapp", "catalog", "in_store"] : ["manual", "whatsapp", "catalog"])}
           <Field className="border-b pb-5"><FieldLabel htmlFor="order-filter-category">{t("orderList.group.category")}</FieldLabel>
             <Select items={categoryItems} value={draft.category ?? "all"} onValueChange={(value) => set({ category: value === "all" ? undefined : String(value) })}>
               <SelectTrigger id="order-filter-category"><SelectValue /></SelectTrigger>

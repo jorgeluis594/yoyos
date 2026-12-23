@@ -21,6 +21,7 @@ const llmsTxtContent: LlmsTxtContent = {
   summary: "El sistema para emprendedores que venden por redes sociales.",
   audience: { title: "Para quién es", text: "Emprendedores de Perú." },
   includes: { title: "Qué incluye", pillars },
+  guides: { title: "Guías", pages: [{ label: "Guía de prueba", path: "/guia", summary: "Resumen." }] },
   price: { title: "Precio", text: "S/ 50 al mes + IGV. Sin comisión por venta." },
   contact: { title: "Contacto", whatsapp: "WhatsApp", phone: "Teléfono", email: "Correo", tiktok: "TikTok", instagram: "Instagram" },
   links: { title: "Enlaces", home: "Sitio web", faq: "Preguntas frecuentes", terms: "Términos de uso", privacy: "Política de privacidad" },

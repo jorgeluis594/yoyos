@@ -1,3 +1,4 @@
+import { contentPath, publishedPages } from "@landing/src/content/pages/registry";
 import { pillars } from "@landing/src/content/pillars";
 import { heroContent } from "@landing/src/content/sections/hero";
 import { includesContent } from "@landing/src/content/sections/includes";
@@ -23,6 +24,10 @@ export const llmsTxtContent: LlmsTxtContent = {
     email: "Correo",
     tiktok: footerContent.socialLabels.tiktok,
     instagram: footerContent.socialLabels.instagram,
+  },
+  guides: {
+    title: footerContent.guides.title,
+    pages: publishedPages.map((page) => ({ label: page.label, path: contentPath(page), summary: page.summary })),
   },
   links: {
     title: "Enlaces",

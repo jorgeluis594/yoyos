@@ -20,7 +20,12 @@ model User {
   companyAccessActive Boolean @default(true)
   sessions      Session[]
   accounts      Account[]
-  orders        Order[]
+  orders        Order[]             @relation("OrderSeller")
+  chargedOrders Order[]             @relation("OrderCashier")
+  openedShifts  RegisterShift[]     @relation("ShiftOpener")
+  closedShifts  RegisterShift[]     @relation("ShiftCloser")
+  recordedExpenses RegisterExpense[] @relation("ExpenseRecorder")
+  voidedExpenses   RegisterExpense[] @relation("ExpenseVoider")
   pushDevices   PushDevice[]
   oauthclients  OauthClient[]
   oauthrefreshtokens OauthRefreshToken[]
@@ -175,6 +180,9 @@ model Company {
   socialAccountConnections SocialAccountConnection[]
   socialPublicationProducts SocialPublicationProduct[]
   orders Order[]
+  cashRegisters CashRegister[]
+  registerShifts RegisterShift[]
+  registerExpenses RegisterExpense[]
   assistantConnections AssistantConnection[]
   assistantWriteAudits AssistantWriteAudit[]
   assistantCreateKeys AssistantCreateKey[]
@@ -890,7 +898,12 @@ model Order {
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company Company @relation(fields: [companyId], references: [id])
   sellerId String?
-  seller User? @relation(fields: [companyId, sellerId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  seller User? @relation("OrderSeller", fields: [companyId, sellerId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  /// Set together with `cashierId`, only on in-store sales: the shift of the register the sale was charged in.
+  registerShiftId String? @db.Uuid
+  registerShift RegisterShift? @relation(fields: [companyId, registerShiftId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  cashierId String?
+  cashier User? @relation("OrderCashier", fields: [companyId, cashierId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   fromCatalog Boolean @default(false)
   buyer OrderBuyer?
   checkoutEnabledAt DateTime?
@@ -937,6 +950,8 @@ model Order {
   @@index([companyId, completedAt(sort: Desc), id])
   @@index([companyId, customerId, createdAt(sort: Desc), id])
   @@index([fromCatalog, checkoutConfirmedAt, createdAt])
+  // Built in SQL as (companyId, registerShiftId) WHERE registerShiftId IS NOT NULL (migration add_order_register_shift_index); Prisma cannot declare the WHERE, so it is a plain index here.
+  @@index([companyId, registerShiftId])
 }
 
 model Payment {
@@ -1644,4 +1659,62 @@ model SocialPublicationProduct {
 
   @@id([companyId, publicationId, productId])
   @@index([companyId, productId])
+}
+
+/// The store's drawer. One main row per company; branches would add rows.
+model CashRegister {
+  id        String          @id @db.Uuid
+  companyId String          @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company   Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  isMain    Boolean
+  createdAt DateTime        @db.Timestamptz(3)
+  shifts    RegisterShift[]
+
+  @@unique([companyId, id])
+  // Also UNIQUE (companyId) WHERE isMain, built only in SQL (migration add_cash_register_and_in_store_sales).
+}
+
+model RegisterShift {
+  id              String            @id @db.Uuid
+  companyId       String            @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company         Company           @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  registerId      String            @db.Uuid
+  register        CashRegister      @relation(fields: [companyId, registerId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  currency        String
+  openingAmount   Decimal           @db.Decimal(15, 2)
+  openedAt        DateTime          @db.Timestamptz(3)
+  openedByUserId  String
+  openedBy        User              @relation("ShiftOpener", fields: [companyId, openedByUserId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  closedAt        DateTime?         @db.Timestamptz(3)
+  closedByUserId  String?
+  closedBy        User?             @relation("ShiftCloser", fields: [companyId, closedByUserId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  countedAmount   Decimal?          @db.Decimal(15, 2)
+  expectedCash    Decimal?          @db.Decimal(15, 2)
+  difference      Decimal?          @db.Decimal(15, 2)
+  /// The frozen summary of a closed shift, names included.
+  summary         Json?
+  orders          Order[]
+  expenses        RegisterExpense[]
+
+  @@unique([companyId, id])
+  // Also UNIQUE (companyId, registerId) WHERE closedAt IS NULL (one open shift), built only in SQL.
+  @@index([companyId, closedAt(sort: Desc), id])
+}
+
+model RegisterExpense {
+  id               String        @id @db.Uuid
+  companyId        String        @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company          Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  shiftId          String        @db.Uuid
+  shift            RegisterShift @relation(fields: [companyId, shiftId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  amount           Decimal       @db.Decimal(15, 2)
+  motive           String        @db.VarChar(200)
+  recordedAt       DateTime      @db.Timestamptz(3)
+  recordedByUserId String
+  recordedBy       User          @relation("ExpenseRecorder", fields: [companyId, recordedByUserId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+  voidedAt         DateTime?     @db.Timestamptz(3)
+  voidedByUserId   String?
+  voidedBy         User?         @relation("ExpenseVoider", fields: [companyId, voidedByUserId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([companyId, shiftId, recordedAt])
 }

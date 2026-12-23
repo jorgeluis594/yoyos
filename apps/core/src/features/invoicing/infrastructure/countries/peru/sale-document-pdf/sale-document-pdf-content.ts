@@ -1,23 +1,10 @@
 import type { TaxSnapshot, TaxTotals } from "@core/src/features/invoicing/domain/sale-document";
 import type { SalesNoteSnapshot } from "@core/src/features/invoicing/domain/sales-note";
+import type { PrintableSaleDocument } from "@core/src/features/invoicing/application/printable-sale-document";
 import type { DrawSaleDocumentPdf } from "@core/src/features/invoicing/application/download-sale-document-file";
 import { amountInWords } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/amount-in-words";
 import { saleDocumentPdfTexts as texts } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-texts";
 import { taxAuthorityQrContent } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/tax-authority-qr";
-
-/** Everything the document prints, already formatted: the drawing only places it. */
-export type SaleDocumentPdfContent = Readonly<{
-  /** A nota de venta of a company without a fiscal profile has neither a tax id line nor an address. */
-  header: Readonly<{ tradeName: string | null; legalName: string; taxIdLine: string | null; address: string | null; title: string; documentId: string }>;
-  meta: readonly string[];
-  /** `unit` is `null` for a document without a unit column (the nota de venta). */
-  columns: Readonly<{ quantity: string; unit: string | null; description: string; unitPrice: string; amount: string }>;
-  rows: readonly Readonly<{ quantity: string; unit: string | null; description: string; unitPrice: string; amount: string }>[];
-  totals: readonly Readonly<{ label: string; value: string; strong: boolean }>[];
-  inWords: string;
-  stamp: Readonly<{ hashLine: string; qr: string }> | null;
-  footer: string;
-}>;
 
 const money = (value: number) => `${texts.currencySymbol} ${value.toFixed(2)}`;
 /** The stored issue date `2026-12-18` as printed: `18/12/2026`. The send date never reaches it. */
@@ -32,7 +19,7 @@ function buyerLines(document: TaxSnapshot): readonly string[] {
   }
 }
 
-export function saleDocumentPdfContent(input: Parameters<DrawSaleDocumentPdf>[0]): SaleDocumentPdfContent {
+export function saleDocumentPdfContent(input: Parameters<DrawSaleDocumentPdf>[0]): PrintableSaleDocument {
   const { document, stamp } = input;
   const totals: TaxTotals = input.totals;
   const { issuer } = document;
@@ -52,7 +39,7 @@ export function saleDocumentPdfContent(input: Parameters<DrawSaleDocumentPdf>[0]
 }
 
 /** The nota de venta: the issuer, the customer, the lines and the total in words; never a tax breakdown, a QR or a hash. */
-export function salesNotePdfContent(note: SalesNoteSnapshot): SaleDocumentPdfContent {
+export function salesNotePdfContent(note: SalesNoteSnapshot): PrintableSaleDocument {
   const { issuer } = note;
   const fiscal = issuer.kind === "fiscal" ? issuer : null;
   return {

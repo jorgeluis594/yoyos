@@ -8,12 +8,15 @@ import { visibleOrder } from "@core/src/features/orders/infrastructure/order-vis
 import { orderBalance } from "@core/src/features/orders/infrastructure/order-balance";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { isCurrency, type Currency, type Money } from "@shared/money";
+import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
+import { centsText, moneyOfCents } from "@core/src/features/orders/infrastructure/sales-cents";
+import type { ShiftSale } from "@core/src/features/orders/domain/shift-sale";
+import type { ShiftSalesFailure } from "@core/src/features/orders/application/read-shift-sales";
 import { orderBillingSchema, type OrderBilling } from "@shared/orders-billing";
 import { customerDocumentTypes } from "@shared/customer-identity";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
-import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId } from "@core/src/features/orders/domain/order";
+import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId, type RegisterShiftId } from "@core/src/features/orders/domain/order";
 import { orderForSaleDocumentOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseTaxSubmissionLock, type OrderForSaleDocument, type TaxSubmissionLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import { InvalidStoredPaymentError, paymentDataJson, paymentFromRow, paymentMethodColumns } from "@core/src/features/orders/infrastructure/payment-row";
@@ -135,11 +138,13 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   const scheduledDispatchDate = parsedDate ? parsedDate.data : null;
   const number = parseOrderNumber(Number(row.number));
   if (!number.success) throw new InvalidStoredOrderError("Invalid stored order number");
+  if ((row.registerShiftId === null) !== (row.cashierId === null)) throw new InvalidStoredOrderError("Invalid stored in-store sale");
   const buyerContact = mapBuyerContact(row);
   const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
     ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
+    ...(row.registerShiftId && row.cashierId ? { inStore: { shiftId: row.registerShiftId as RegisterShiftId, cashierId: row.cashierId as UserId } } : {}),
     checkoutEnabledAt: row.checkoutEnabledAt, checkoutConfirmedAt: row.checkoutConfirmedAt,
     createdAt: row.createdAt, scheduledDispatchDate, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
     delivery: delivery === null ? null : delivery.data, deliveryStatus: row.deliveryStatus, stockDeducted: row.stockDeducted, stockDeductedAt: row.stockDeductedAt,
@@ -185,6 +190,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
     await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
       ...(source ? { chatId: source.chatId, customerId: source.customerId } : order.customerId ? { customerId: order.customerId } : {}),
       ...(order.billing ? { billing: order.billing } : {}),
+      ...(order.inStore ? { registerShiftId: order.inStore.shiftId, cashierId: order.inStore.cashierId } : {}),
       buyer: order.buyer ? { create: { contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } } : undefined,
       checkoutEnabledAt: order.checkoutEnabledAt, checkoutConfirmedAt: order.checkoutConfirmedAt,
       currency: order.total.currency, total: new Prisma.Decimal(order.total.amount.toString()),
@@ -513,7 +519,7 @@ export async function findOrders(criteria: OrderCriteria) {
   try {
     const [rows, total] = await Promise.all([
       prisma.order.findMany({ where, orderBy: [{ completedAt: "desc" }, { id: "asc" }], skip: (criteria.page - 1) * 20, take: 20,
-        select: { number: true, id: true, completedAt: true, buyer: true, chatId: true, fromCatalog: true, sellerId: true, currency: true, total: true } }),
+        select: { number: true, id: true, completedAt: true, buyer: true, chatId: true, fromCatalog: true, registerShiftId: true, sellerId: true, currency: true, total: true } }),
       prisma.order.count({ where }),
     ]);
     return ok({ items: rows.map((row) => {
@@ -547,7 +553,8 @@ const paymentPredicates = {
 const sourcePredicates = {
   catalog: Prisma.sql`o."fromCatalog"`,
   whatsapp: Prisma.sql`(NOT o."fromCatalog" AND o."chatId" IS NOT NULL)`,
-  manual: Prisma.sql`(NOT o."fromCatalog" AND o."chatId" IS NULL)`,
+  manual: Prisma.sql`(NOT o."fromCatalog" AND o."chatId" IS NULL AND o."registerShiftId" IS NULL)`,
+  in_store: Prisma.sql`o."registerShiftId" IS NOT NULL`,
 } as const;
 
 /** The WHERE predicates of the mixed listing over `"Order" o LEFT JOIN "OrderBuyer" b`. */
@@ -907,7 +914,7 @@ export async function findOrderContact(id: OrderId, companyId: CompanyId): Promi
 const currentCustomerRowSchema = z.object({ orderId: z.uuid(), customerId: z.uuid().nullable(), name: z.string().nullable(), phone: z.string().nullable(), documentType: z.enum(customerDocumentTypes).nullable(), documentNumber: z.string().regex(/^[A-Z0-9]{1,12}$/).nullable(),
   favoritePaymentMethodId: z.uuid().nullable() }).refine((row) => (row.documentType === null) === (row.documentNumber === null));
 
-const paymentMethodNameRowSchema = z.object({ orderId: z.string(), paymentId: z.string().nullable(), method: z.enum(["digital_wallet", "bank_transfer", "cash"]).nullable(),
+const paymentMethodNameRowSchema = z.object({ orderId: z.string(), paymentId: z.string().nullable(), method: z.enum(["digital_wallet", "bank_transfer", "cash", "card"]).nullable(),
   paymentMethodId: z.string().nullable(), paymentMethodName: z.string().nullable() });
 export type OrderPaymentMethodName = Readonly<{ paymentId: PaymentId; kind: PaymentKind; paymentMethod: Readonly<{ id: PaymentMethodId; name: string }> | null }>;
 
@@ -1295,4 +1302,34 @@ export async function findReportForMatch(orderId: OrderId, paymentId: PaymentId)
     if (!parsed.success || !report) return invalidMatchRow("wallet_match_report_invalid");
     return ok({ report, eligible: parsed.data.status === "reported" && !parsed.data.cancelled && !parsed.data.hasConfirmed });
   } catch (cause) { return matchReadFailure(cause, "unable_to_find_report_for_match"); }
+}
+
+const shiftSaleRowSchema = z.object({ orderId: z.uuid(), sellerId: z.string().min(1), paymentMethodId: z.uuid().nullable(), paymentMethodName: z.string().nullable(),
+  method: z.enum(["digital_wallet", "bank_transfer", "cash", "card"]), currency: z.enum(currencies), cents: centsText });
+
+/**
+ * The confirmed payments of a shift's orders, one row per order, method and copied name, in one statement so its caller sees a single snapshot.
+ * `confirmedAt` is inside `data`; the ISO text of every payment sorts as time.
+ */
+export async function readShiftSales(shiftId: RegisterShiftId, companyId: CompanyId): Promise<Result<readonly ShiftSale[], ShiftSalesFailure>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id AS "orderId", o."sellerId", p."paymentMethodId", p."paymentMethodName", p.method, p.currency,
+        round(sum(p.amount) * 100)::bigint::text AS cents
+      FROM "Order" o JOIN "Payment" p ON p."companyId" = o."companyId" AND p."orderId" = o.id AND p.status = 'confirmed'
+      WHERE o."companyId" = ${companyId}::uuid AND o."registerShiftId" = ${shiftId}::uuid
+      GROUP BY o.id, o."sellerId", p."paymentMethodId", p."paymentMethodName", p.method, p.currency
+      ORDER BY min(p.data->>'confirmedAt'), o.id`;
+    const parsed = z.array(shiftSaleRowSchema).safeParse(rows);
+    if (!parsed.success) {
+      log.error({ event: "invalid_stored_payment", companyId, shiftId, operation: "read_shift_sales", errorCode: "INVALID_STORED_DATA" }, "invalid_stored_payment");
+      return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored payment" });
+    }
+    return ok(parsed.data.map((row) => ({ orderId: row.orderId as OrderId, sellerId: row.sellerId as UserId,
+      method: { id: row.paymentMethodId as PaymentMethodId | null, name: row.paymentMethodName, kind: row.method }, amount: moneyOfCents(row.cents, row.currency) })));
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_shift_sales", companyId, shiftId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_shift_sales");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the shift's sales" });
+  }
 }

@@ -1,0 +1,94 @@
+---
+import CtaLink from "@landing/src/components/cta-link.astro";
+import {
+  exampleBalance, exampleOrders, exampleTotal, templateColumns, templateFile, type ExampleOrder, type TemplateColumnKey,
+} from "@landing/src/content/orders-template";
+
+const soles = (value: number) => `S/ ${value.toFixed(2)}`;
+const day = (iso: string) => iso.split("-").reverse().join("/");
+const cell = (order: ExampleOrder, key: TemplateColumnKey): string => {
+  if (key === "total") return soles(exampleTotal(order));
+  if (key === "balance") return soles(exampleBalance(order));
+  if (key === "date") return day(order.date);
+  if (key === "quantity") return String(order.quantity);
+  if (key === "unitPrice" || key === "advance" || key === "rest") return soles(order[key]);
+  return order[key];
+};
+const active = exampleOrders.filter((order) => order.status !== "Anulado");
+const open = active.filter((order) => order.status !== "Entregado");
+const sum = (list: readonly ExampleOrder[], value: (order: ExampleOrder) => number) =>
+  list.reduce((total, order) => total + value(order), 0);
+const summary = [
+  { label: "Vendido", value: soles(sum(active, exampleTotal)) },
+  { label: "Pagado", value: soles(sum(active, (order) => order.advance + order.rest)) },
+  { label: "Por cobrar", value: soles(sum(active, exampleBalance)) },
+  { label: "Por entregar", value: `${open.length} pedidos` },
+];
+---
+
+<p class="answer">
+  Descarga esta plantilla de control de pedidos y ventas diarias: es gratis, no pide tus datos y funciona en Excel y en
+  Google Sheets. Anotas cada pedido en una fila y el total, el saldo y el resumen se calculan solos.
+</p>
+
+<p class="download">
+  <CtaLink href={templateFile.path}>Descargar plantilla (.xlsx)</CtaLink>
+</p>
+
+<h2>Cómo se ve</h2>
+<p>Hoja «Pedidos», con datos de ejemplo. Desliza la tabla hacia los lados para ver todas las columnas.</p>
+<div class="table-scroll" role="region" aria-label="Vista de la plantilla con datos de ejemplo">
+  <table>
+    <thead>
+      <tr>{templateColumns.map((column) => <th scope="col">{column.header}</th>)}</tr>
+    </thead>
+    <tbody>
+      {exampleOrders.map((order) => (
+        <tr>{templateColumns.map((column) => <td>{cell(order, column.key)}</td>)}</tr>
+      ))}
+    </tbody>
+  </table>
+</div>
+
+<p>Hoja «Resumen», con esos mismos ejemplos:</p>
+<dl class="summary">
+  {summary.map((item) => (
+    <div>
+      <dt>{item.label}</dt>
+      <dd>{item.value}</dd>
+    </div>
+  ))}
+</dl>
+<p>También puedes escribir una fecha y ver cuántos pedidos hiciste y cuánto vendiste ese día.</p>
+
+<h2>Cómo usarla</h2>
+<ol>
+  <li>Descarga el archivo y borra las filas amarillas: son ejemplos.</li>
+  <li>Escribe un pedido por fila: fecha, cliente, producto, cantidad y precio unitario.</li>
+  <li>Anota el adelanto y cómo te pagó: Yape, Plin, efectivo o transferencia.</li>
+  <li>Cuando te paguen el resto, escríbelo en «Pago del saldo». El saldo baja solo.</li>
+  <li>Elige el courier (Shalom, Olva, motorizado o recojo), escribe el destino y marca el estado.</li>
+  <li>Marca si ya diste la boleta. La plantilla no la emite.</li>
+</ol>
+
+<h3>En Google Sheets</h3>
+<ol>
+  <li>Sube el archivo a Google Drive y ábrelo.</li>
+  <li>En el menú, elige Archivo y luego «Guardar como Hojas de cálculo de Google».</li>
+</ol>
+
+<h2>¿Te basta el Excel o necesitas Yoyos?</h2>
+<h3>El Excel te basta si</h3>
+<ul>
+  <li>Haces pocos pedidos al día y los anotas al momento.</li>
+  <li>Solo tú vendes y revisas el archivo.</li>
+  <li>No te cuesta revisar quién ya te pagó.</li>
+</ul>
+<h3>Conviene Yoyos si</h3>
+<ul>
+  <li>Se te hace pesado pasar cada pedido del chat a la hoja. Yoyos arma el pedido cuando tu cliente te manda la foto del producto.</li>
+  <li>Vuelves a pedir direcciones. Con Yoyos compartes un link y tu cliente completa sus datos, elige el envío y sube su comprobante de Yape o Plin.</li>
+  <li>Escribes los rótulos a mano. Yoyos los imprime en lote.</li>
+  <li>Quieres emitir boletas y facturas electrónicas desde el mismo pedido, en la versión web.</li>
+</ul>
+<p>Yoyos cuesta S/ 50 al mes + IGV. No hay versión gratis: la plantilla sí lo es.</p>

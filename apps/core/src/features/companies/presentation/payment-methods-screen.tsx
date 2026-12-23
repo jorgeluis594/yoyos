@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PaymentMethodResponse } from "@shared/contracts/payment-methods";
+import type { WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
 import { buyersSeeNothing, move } from "./payment-method-form";
 import { PaymentMethodDialog, type DialogMode } from "./payment-method-dialog";
 import { actionsTriggerId, PaymentMethodRow } from "./payment-method-row";
@@ -13,16 +13,16 @@ import { PageHeader } from "@core/app/components/ui/page-header";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { SuccessToast } from "@core/app/components/ui/toast";
 
-type ListState = Readonly<{ status: "loading" } | { status: "error" } | { status: "loaded"; methods: readonly PaymentMethodResponse[]; limit: number }>;
+type ListState = Readonly<{ status: "loading" } | { status: "error" } | { status: "loaded"; methods: readonly WebPaymentMethodResponse[]; limit: number }>;
 type Toast = Readonly<{ id: number; text: string; tone: "success" | "error" }>;
 type Opener = Readonly<{ id: string | null }>;
 
 /** «Medios de cobro»: the client side of the management API. The loader only checks the session. */
-export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client?: PaymentMethodsClient }) {
+export function PaymentMethodsScreen({ client = paymentMethodsClient, cardsEnabled = false }: { client?: PaymentMethodsClient; cardsEnabled?: boolean }) {
   const { t } = useTranslation();
   const [list, setList] = useState<ListState>({ status: "loading" });
   const [dialog, setDialog] = useState<{ mode: DialogMode; opener: Opener } | null>(null);
-  const [deleting, setDeleting] = useState<{ method: PaymentMethodResponse; opener: Opener } | null>(null);
+  const [deleting, setDeleting] = useState<{ method: WebPaymentMethodResponse; opener: Opener } | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
@@ -30,10 +30,10 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
   const busy = useRef(false);
   // The delete dialog empties itself when it closes, so the button that opened it is remembered apart.
   const deleteOpener = useRef<Opener>({ id: null });
-  const [dragOrder, setDragOrder] = useState<readonly PaymentMethodResponse[] | null>(null);
+  const [dragOrder, setDragOrder] = useState<readonly WebPaymentMethodResponse[] | null>(null);
 
   const notify = useCallback((text: string, tone: Toast["tone"] = "success") => setToast({ id: Date.now(), text, tone }), []);
-  const load = useCallback(async (): Promise<readonly PaymentMethodResponse[] | null> => {
+  const load = useCallback(async (): Promise<readonly WebPaymentMethodResponse[] | null> => {
     const loaded = await client.list();
     if (!loaded.success) return null;
     setList({ status: "loaded", methods: loaded.data.methods, limit: loaded.data.limit });
@@ -52,12 +52,12 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
 
   const methods = list.status === "loaded" ? list.methods : [];
   const limit = list.status === "loaded" ? list.limit : 0;
-  const setMethods = (next: readonly PaymentMethodResponse[]) => setList((current) => current.status === "loaded" ? { ...current, methods: next } : current);
+  const setMethods = (next: readonly WebPaymentMethodResponse[]) => setList((current) => current.status === "loaded" ? { ...current, methods: next } : current);
 
   async function retry() { setList({ status: "loading" }); if ((await load()) === null) setList({ status: "error" }); }
 
   /** An optimistic change: the row goes back to where it was when the server does not confirm it. */
-  async function applyOptimistic(next: readonly PaymentMethodResponse[], send: () => Promise<{ ok: boolean; reload: boolean; methods?: readonly PaymentMethodResponse[] }>) {
+  async function applyOptimistic(next: readonly WebPaymentMethodResponse[], send: () => Promise<{ ok: boolean; reload: boolean; methods?: readonly WebPaymentMethodResponse[] }>) {
     if (busy.current) return;
     busy.current = true;
     const previous = methods;
@@ -70,13 +70,13 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
     if (outcome.reload) void reload();
   }
 
-  const reorderTo = (next: readonly PaymentMethodResponse[]) => applyOptimistic(next, async () => {
+  const reorderTo = (next: readonly WebPaymentMethodResponse[]) => applyOptimistic(next, async () => {
     const saved = await client.reorder(next.map((method) => method.id));
     return saved.success ? { ok: true, reload: false, methods: saved.data.methods } : { ok: false, reload: saved.error.code === "PAYMENT_METHODS_CHANGED" };
   });
 
-  function setVisibility(method: PaymentMethodResponse, visible: boolean) {
-    if (method.kind === "cash") return;
+  function setVisibility(method: WebPaymentMethodResponse, visible: boolean) {
+    if (method.kind === "cash" || method.kind === "card") return;
     void applyOptimistic(methods.map((current) => current.id === method.id ? { ...method, visibleToBuyers: visible } : current), async () => {
       const saved = await client.setVisibility(method.id, visible);
       if (!saved.success) return { ok: false, reload: saved.error.code === "PAYMENT_METHOD_CHANGED" || saved.error.code === "PAYMENT_METHOD_NOT_FOUND" };
@@ -84,7 +84,7 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
     });
   }
 
-  function moveBy(method: PaymentMethodResponse, direction: "up" | "down") {
+  function moveBy(method: WebPaymentMethodResponse, direction: "up" | "down") {
     const index = methods.findIndex((current) => current.id === method.id);
     void reorderTo(move(methods, method.id, direction === "up" ? index - 1 : index + 1));
   }
@@ -110,7 +110,7 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
     target?.focus();
   }
 
-  function dialogSaved(method: PaymentMethodResponse, outcome: "saved" | "already_saved") {
+  function dialogSaved(method: WebPaymentMethodResponse, outcome: "saved" | "already_saved") {
     notify(t(outcome === "saved" ? "paymentMethods.toast.saved" : "paymentMethods.toast.alreadySaved"));
     void reload().then((loaded) => {
       if (loaded === null) setMethods(methods.some((current) => current.id === method.id) ? methods.map((current) => current.id === method.id ? method : current) : [...methods, method]);
@@ -148,12 +148,12 @@ export function PaymentMethodsScreen({ client = paymentMethodsClient }: { client
         onVisibility={(visible) => setVisibility(method, visible)} onEdit={() => openDialog({ kind: "edit", method }, method.id)} onMove={(direction) => moveBy(method, direction)}
         onDelete={() => { deleteOpener.current = { id: method.id }; setDeleting({ method, opener: { id: method.id } }); }} dragging={dragId === method.id}
         onDragStart={() => setDragId(method.id)} onDragOver={() => dragOver(method.id)} onDragEnd={endDrag} />)}</ul>}
-    {dialog && <PaymentMethodDialog mode={dialog.mode} client={client} limit={limit} onClose={() => setDialog(null)} onSaved={dialogSaved}
+    {dialog && <PaymentMethodDialog mode={dialog.mode} client={client} limit={limit} cardsEnabled={cardsEnabled} onClose={() => setDialog(null)} onSaved={dialogSaved}
       onReload={() => void reload()} onCloseAutoFocus={(event) => { event.preventDefault(); focusOpener(dialog.opener); }} />}
     <Dialog open={deleting !== null} onOpenChange={(open) => { if (!open && !deleteBusy) setDeleting(null); }}>
       <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); focusOpener(deleteOpener.current); }}>
         {deleting && <><DialogHeader><DialogTitle>{t("paymentMethods.delete.title", { name: deleting.method.name })}</DialogTitle>
-          <DialogDescription>{t(deleting.method.kind === "cash" ? "paymentMethods.delete.bodyCash" : "paymentMethods.delete.body")}</DialogDescription></DialogHeader>
+          <DialogDescription>{t(deleting.method.kind === "cash" || deleting.method.kind === "card" ? "paymentMethods.delete.bodyCash" : "paymentMethods.delete.body")}</DialogDescription></DialogHeader>
           <DialogFooter><Button type="button" variant="outline" disabled={deleteBusy} onClick={() => setDeleting(null)}>{t("paymentMethods.delete.keep")}</Button>
             <Button type="button" variant="destructive" disabled={deleteBusy} onClick={() => void confirmDelete()}>
               {t(deleteBusy ? "paymentMethods.delete.deleting" : "paymentMethods.delete.confirm")}</Button></DialogFooter></>}

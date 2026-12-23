@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
 import type { FeatureSwitchStore } from "@core/src/features/business-features/application/switch-feature";
-import { defineFeature, declaredFeatures } from "@core/src/features/business-features/domain/feature";
+import { defineFeature, declaredFeatures, inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { runFeaturesCommand } from "@core/src/features/business-features/presentation/features-command";
 
 const companyId = "7d3c2a9e-0f43-4c61-9f0e-2d1b8a5c6e11";
@@ -21,8 +21,8 @@ async function run(args: string[], store: FeatureSwitchStore | null, declared = 
   return { code, output: output.join("\n") };
 }
 
-test("the command lists that no features are declared", async () => {
-  expect(declaredFeatures).toEqual([]);
+test("the command lists the declared features, and says when there are none", async () => {
+  expect(declaredFeatures).toEqual([inStoreSalesFeature]);
   expect(await run(["list", companyId], fakeStore(), [])).toEqual({ code: 0, output: "No hay funcionalidades declaradas." });
 });
 

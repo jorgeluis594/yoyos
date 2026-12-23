@@ -105,7 +105,7 @@ const nameTaken = (): Result<never, NameTaken> => err({ code: "PAYMENT_METHOD_NA
 function stored(method: PaymentMethod, now: Date) {
   const details = Object.fromEntries(Object.entries(paymentMethodDetails(method)).filter(([key]) => key !== "kind"));
   return {
-    kind: method.kind, name: method.name, nameKey: paymentMethodNameKey(method.name), visibleToBuyers: method.kind === "cash" ? false : method.visibleToBuyers,
+    kind: method.kind, name: method.name, nameKey: paymentMethodNameKey(method.name), visibleToBuyers: method.kind === "cash" || method.kind === "card" ? false : method.visibleToBuyers,
     walletProvider: method.kind === "digital_wallet" ? method.walletProvider : null,
     imageId: method.kind === "digital_wallet" ? method.qrImageId : method.kind === "bank_transfer" ? method.imageId : null,
     details, updatedAt: now };
@@ -157,11 +157,11 @@ export async function updateIfVersion(method: PaymentMethod, expectedVersion: nu
   }
 }
 
-/** One UPDATE (current and not cash) returning the row, so the client keeps the new version; null when no row matched. */
+/** One UPDATE (current wallet or transfer) returning the row, so the client keeps the new version; null when no row matched. */
 export async function setVisibility(id: PaymentMethodId, visibleToBuyers: boolean, companyId: CompanyId, now: Date): Promise<Result<PaymentMethod | null, PaymentMethodsReadError>> {
   try {
     const rows = await prisma.$queryRaw<Row[]>`UPDATE "CompanyPaymentMethod" SET "visibleToBuyers" = ${visibleToBuyers}, version = version + 1, "updatedAt" = ${now}
-      WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid AND "deletedAt" IS NULL AND kind <> 'cash'
+      WHERE id = ${id}::uuid AND "companyId" = ${companyId}::uuid AND "deletedAt" IS NULL AND kind IN ('digital_wallet', 'bank_transfer')
       RETURNING id, kind, name, "visibleToBuyers", position, "walletProvider", "imageId", version, details, "deletedAt"`;
     const [row] = rows;
     return row ? method(companyId, row) : ok(null);
