@@ -35,7 +35,7 @@ export async function resolveCurrentAccess(headers: Headers): Promise<Result<Cur
     ? match ? await authenticateJwt(match[1]) : err({ code: "UNAUTHENTICATED" as const, message: "Invalid authorization" })
     : await authenticateCookie(headers);
   if (!principal.success) return principal;
-  const access = await loadUserAccess(principal.data.userId, { ...userRepository, findCompany: companyRepository.findCompany });
+  const access = await loadUserAccess(principal.data.userId, { ...userRepository, findCompanyAccess: companyRepository.findCompanyAccess });
   if (!access.success) return access;
   if (!access.data) return err({ code: "UNAUTHENTICATED", message: "User no longer exists" });
   return ok({ ...access.data, sessionId: principal.data.sessionId });
