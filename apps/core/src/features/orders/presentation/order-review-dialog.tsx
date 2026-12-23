@@ -183,9 +183,12 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     const reasons = mark.changes.flatMap((change) => change.decision.kind === "doubtful" ? [reasonText(change.decision.reason, t, money, currency)] : []);
     if (!item) {
       const line = mark.changes.find((change) => change.before)?.before;
+      // Of the reasons, only the removed discounts say something the line's title does not.
+      const discountsRemoved = line ? mark.changes.find((change) => change.decision.kind === "doubtful" && change.decision.reason.kind === "discounts_removed") : undefined;
       return <li key={mark.itemId} className="grid gap-2 py-3">
         <p className="font-medium">{line ? t("orderReview.removedByMessage", { line: lineLabel(line, t) }) : reasons[0]}</p>
-        {mark.quote && <p className="text-sm italic text-muted-foreground">{t("orderReview.quote", { quote: `“${mark.quote}”` })}</p>}
+        {discountsRemoved ? <DoubtMark reasons={[t("messageDiscounts.discountsRemoved")]} quote={mark.quote} />
+          : mark.quote && <p className="text-sm italic text-muted-foreground">{t("orderReview.quote", { quote: `“${mark.quote}”` })}</p>}
         {undoButton(mark)}
       </li>;
     }

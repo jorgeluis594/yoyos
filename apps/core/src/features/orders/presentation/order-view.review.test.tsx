@@ -259,6 +259,21 @@ describe("the review dialog", () => {
     expect(dialog()!.textContent).toContain("Pregunta copiada");
   });
 
+  test("a line removed by a message shows that the discounts were removed, under its title", async () => {
+    const removed = (reason: Parameters<typeof doubtfulChange>[0]) => doubtfulChange({ kind: "removed", after: null, ...reason });
+    const change = removed({ decision: { kind: "doubtful", reason: { kind: "discounts_removed" } } });
+    const other = removed({ id: "00000000-0000-4000-8000-0000000000c9", before: { ...doubtfulChange().before!, itemId: "00000000-0000-4000-8000-00000000000a", productName: "Gorra" },
+      decision: { kind: "doubtful", reason: { kind: "removed", product: "Gorra" } } });
+    const review = reviewJson({ doubtful: [{ change, quote: "ya no quiero ese" }, { change: other, quote: null }] });
+    await mount({ review, api: fakeApi({ load: vi.fn(async () => ok({ review, order: whatsappOrder() })) }) });
+    await click(button("Copiar enlace"));
+    const rows = [...dialog()!.querySelectorAll("li")].filter((row) => row.textContent!.includes("Quitado por un mensaje"));
+    expect(rows.map((row) => row.querySelector('[data-testid="doubt-mark"]') !== null)).toEqual([true, false]);
+    expect(rows[0]!.textContent).toContain("Se quitaron los descuentos porque cubrían todo el pedido.");
+    expect(rows[0]!.textContent!.match(/ya no quiero ese/g)).toHaveLength(1);
+    expect(rows[1]!.textContent).not.toContain("Un mensaje quitó");
+  });
+
   test("the review dialog moves focus to its title and announces the mark with its item", async () => {
     await mount();
     await click(button("Copiar enlace"));
