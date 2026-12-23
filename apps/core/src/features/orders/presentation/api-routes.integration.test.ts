@@ -46,6 +46,10 @@ async function call(path: string, cookie?: string, input?: unknown, method?: str
     ...(input === undefined ? {} : { body: JSON.stringify(input) }) });
 }
 
+/** The order as the mobile app reads it: with the header that makes core send its discounts. */
+const readAsMobile = async (orderId: string, cookie: string) =>
+  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1" } })).json();
+
 function hostContext(companyId: string) {
   const context = new RouterContextProvider();
   context.set(brandHostCompanyContext, companyId as never);
@@ -186,10 +190,10 @@ test("delivery HTTP resolves real configuration, preserves snapshots, replaces a
   const first = assigned.data;
   expect(first).toMatchObject({ delivery: { method: "store", pickupPoint: store.pickupPoint,
     recordedBy: { kind: "seller", userId: seller.userId } }, total: { amount: 20 }, deliveryCost: { amount: 0 }, deliveryCharge: { amount: 0 } });
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(first);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(first);
   const nextStore = { ...store, pickupPoint: { ...store.pickupPoint, address: "Dirección nueva" } };
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, agency: { enabled: false }, home: { enabled: false }, store: nextStore }, "PUT")).status).toBe(200);
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(first);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(first);
   expect((await call(`/api/orders/${orderId}/payments`, seller.cookie, { paymentId: randomUUID(), amount: { amount: 20, currency: "PEN" },
     method: "digital_wallet", deductStockIfPartial: false })).status).toBe(200);
   await systemPrisma.user.update({ where: { id: second.userId }, data: { companyId: seller.companyId, companyRole: "admin" } });
@@ -537,11 +541,11 @@ test("home HTTP uses persisted enablement, requires district and replaces store 
   expect(assigned).toMatchObject({ delivery: { method: "home", recipient, destination: { address: "Street 123", district: "MIRAFLORES", districtCode: "040110", instructions: null },
     recordedBy: { kind: "seller", userId: seller.userId } }, deliveryCost: { amount: 6 }, deliveryCharge: { amount: 6 }, total: { amount: 16 } });
   expect(assigned.delivery).not.toHaveProperty("pickupPoint");
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(assigned);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(assigned);
   expect((await call("/api/delivery-settings", seller.cookie, { ...settings, expectedVersion: 2, agency: { enabled: false }, home: { enabled: false } }, "PUT")).status).toBe(200);
   const blocked = await call(`/api/orders/${orderId}/delivery`, seller.cookie, home, "PUT");
   expect(blocked.status).toBe(422); expect(await blocked.json()).toMatchObject({ code: "RATE_UNAVAILABLE" });
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(assigned);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(assigned);
   expect(await (await call("/api/delivery-settings", seller.cookie)).json()).toEqual({ version: 3, agency: { enabled: false }, couriers: [], home: { enabled: false }, store });
 });
 
