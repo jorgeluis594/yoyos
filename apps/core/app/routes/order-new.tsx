@@ -20,7 +20,7 @@ import { OrderView, type ViewNotice } from "@core/src/features/orders/presentati
 import { checkOrderExists } from "@core/src/features/orders/presentation/order-existence";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import { applyRateRecovery, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
-import { buildCreateRequest, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { buildCreateRequest, estimate, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import type { PageCrumb } from "@core/app/routes/private-layout";
@@ -122,7 +122,8 @@ export default function OrderNew() {
   // A lost answer is resolved by reading the order with the same id: found, the sale was saved; missing, the form is intact and saving again can never make a second order.
   const orderId = state.draft.orderId;
   const readOrder = useCallback(() => void checkOrderExists(orderId).then((found) => {
-    if (found === "exists") { markSaleSaved(orderId); navigate(orderPath, { replace: true }); return; }
+    // `save()` already marked the sale, with the total the seller saw.
+    if (found === "exists") { navigate(orderPath, { replace: true }); return; }
     if (found === "unknown") { setDoubt("failed"); return; }
     // Missing: the form is intact and saving again can never make a second order.
     setDoubt(null);
@@ -145,7 +146,8 @@ export default function OrderNew() {
     setOutcome(null);
     if (invalidFields(state).length > 0 || !request.success) { setAttempts((count) => count + 1); return; }
     setOutcome(null);
-    markSaleSaved(orderId);
+    const shown = estimate(state);
+    markSaleSaved(orderId, shown.success ? shown.data.total : null);
     submit({ order: JSON.stringify(request.data) }, { method: "post", replace: true });
   }
 

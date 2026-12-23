@@ -152,6 +152,16 @@ describe("saved order route", () => {
     expect(bodies[1]).toMatchObject({ items: { base: "Z".repeat(43) } });
   });
 
+  test("names the stored total when the in-doubt check finds the changes applied at another total", async () => {
+    await mount();
+    const stored = { ...raisedDeadpool(order1042()), total: pen(1) };
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(stored), { status: 200 })));
+    answer = () => data({ operation: "save_changes", lost: "in-doubt" }, { status: 503 });
+    await raiseDeadpool();
+    await click(button("Guardar cambios"));
+    await vi.waitFor(() => expect(container.textContent?.replace(/\u00a0/g, " ")).toContain("Cambios guardados. El total quedó en S/ 1.00 con los precios vigentes."));
+  });
+
   test("shows the conflict alert when the in-doubt check finds the order changed otherwise", async () => {
     await mount();
     const elsewhere = order1042({ items: order1042().items.slice(0, 2) });
@@ -353,11 +363,18 @@ describe("saved order route", () => {
   });
 
   test("announces «Venta guardada.» and focuses the heading when a new sale lands on the saved view", async () => {
-    sessionStorage.setItem("order-view-saved", orderId);
+    sessionStorage.setItem("order-view-saved", JSON.stringify({ orderId, shownTotal: order1042().total }));
     await mount();
     expect(container.textContent).toContain("Venta guardada.");
+    expect(container.textContent).not.toContain("El total quedó en");
     expect(document.activeElement?.id).toBe("order-view-title");
     expect(sessionStorage.getItem("order-view-saved")).toBeNull();
+  });
+
+  test("names the stored total of a new sale when it is not the one the seller saw when saving", async () => {
+    sessionStorage.setItem("order-view-saved", JSON.stringify({ orderId, shownTotal: pen(1) }));
+    await mount();
+    expect(container.textContent?.replace(/\u00a0/g, " ")).toContain(`Venta guardada. El total quedó en S/ ${order1042().total.amount.toFixed(2)} con los precios vigentes.`);
   });
 
   test("the header reads «Por cobrar S/ 35.00» with a balance and «Pagado» without one", async () => {

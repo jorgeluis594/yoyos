@@ -22,6 +22,18 @@ export type SaveOutcome = Readonly<{
 
 const rateGone = ["RATE_UNAVAILABLE", "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED", "INVALID_DISTRICT"];
 
+/** «Cambios guardados.», from the state that was sent and the order core stored. */
+export function changesSavedText(sent: OrderViewState, stored: Readonly<{ total: Money; stockDue?: Readonly<{ kind: string }> | null }>,
+  context: Readonly<{ t: TFunction; formatMoney: (money: Money) => string }>): string {
+  const { t, formatMoney } = context;
+  const waiting = stored.stockDue?.kind === "waiting";
+  const shown = estimate(sent);
+  // The estimate is the total the seller saw when saving: core's total can differ when the prices moved meanwhile, and the seller must know the amount to charge.
+  const differs = shown.success && shown.data.total.currency === stored.total.currency && shown.data.total.amount !== stored.total.amount;
+  return differs ? t(waiting ? "orderView.status.changesSavedTotalWaiting" : "orderView.status.changesSavedTotal", { total: formatMoney(stored.total) })
+    : t(waiting ? "orderView.status.changesSavedWaiting" : "orderView.status.changesSaved");
+}
+
 /** Maps the action's answer to the next state, the status line and the effects. Edits stay on screen unless the save went through. */
 export function saveChangesOutcome(state: OrderViewState, result: SaveChangesResult, context: Readonly<{ t: TFunction; formatMoney: (money: Money) => string }>): SaveOutcome {
   const { t, formatMoney } = context;
@@ -30,13 +42,7 @@ export function saveChangesOutcome(state: OrderViewState, result: SaveChangesRes
   if ("lost" in result) return result.lost === "offline" ? stay(alert(t("orderView.failure.changesOffline"))) : stay({ kind: "doubt", checking: true }, { check: true });
   if ("applied" in result) {
     const saved = { order: result.order, revisions: result.revisions, lineCatalog: result.lineCatalog, applied: result.applied };
-    const waiting = result.order.stockDue?.kind === "waiting";
-    const shown = estimate(state);
-    // The estimate is the total the seller saw when saving: core's total can differ when the prices moved meanwhile, and the seller must know the amount to charge.
-    const differs = shown.success && shown.data.total.currency === result.order.total.currency && shown.data.total.amount !== result.order.total.amount;
-    const text = differs ? t(waiting ? "orderView.status.changesSavedTotalWaiting" : "orderView.status.changesSavedTotal", { total: formatMoney(result.order.total) })
-      : t(waiting ? "orderView.status.changesSavedWaiting" : "orderView.status.changesSaved");
-    return stay({ kind: "success", text },
+    return stay({ kind: "success", text: changesSavedText(state, result.order, context) },
       { state: applySaveResult(state, saved), focusHeading: true, bumpCatalog: true });
   }
   switch (true) {

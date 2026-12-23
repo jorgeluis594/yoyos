@@ -1,4 +1,6 @@
 import type { TFunction } from "i18next";
+import { z } from "zod";
+import { moneySchema } from "@shared/contracts/money";
 import type { Money } from "@shared/money";
 import type { ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import type { DeliveryFields, OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
@@ -67,17 +69,33 @@ export function applyRateRecovery(state: OrderViewState, rate: SaleOutcome["rate
 
 const savedMarkKey = "order-view-saved";
 
-/** A new sale that was saved lands on the saved view, which announces «Venta guardada.»: the mark survives the navigation, which can be the action's own redirect. */
-export function markSaleSaved(orderId: string): void {
-  try { sessionStorage.setItem(savedMarkKey, orderId); } catch { /* storage is optional: the view then only skips the announcement */ }
+const saleSavedSchema = z.strictObject({ orderId: z.string(), shownTotal: moneySchema.nullable() });
+
+/**
+ * A new sale that was saved lands on the saved view, which announces «Venta guardada.»: the mark survives the navigation, which can be the action's own redirect.
+ * It carries the total the seller saw when saving (null when the screen had none), so the view can say that core stored another one.
+ */
+export function markSaleSaved(orderId: string, shownTotal: Money | null): void {
+  try { sessionStorage.setItem(savedMarkKey, JSON.stringify({ orderId, shownTotal })); } catch { /* storage is optional: the view then only skips the announcement */ }
 }
 
-/** Whether the saved view of this order was reached from its own **Guardar venta**. */
-export function readSaleSaved(orderId: string): boolean {
-  try { return sessionStorage.getItem(savedMarkKey) === orderId; } catch { return false; }
+/** The mark of this order's own **Guardar venta**; null for any other visit, an unreadable mark included. */
+export function readSaleSaved(orderId: string): Readonly<{ shownTotal: Money | null }> | null {
+  try {
+    const mark = saleSavedSchema.safeParse(JSON.parse(sessionStorage.getItem(savedMarkKey) ?? "null"));
+    return mark.success && mark.data.orderId === orderId ? { shownTotal: mark.data.shownTotal } : null;
+  } catch { return null; }
 }
 
 /** The saved view consumed the mark: a later visit to the same order is an ordinary one. */
 export function clearSaleSaved(orderId: string): void {
-  try { if (sessionStorage.getItem(savedMarkKey) === orderId) sessionStorage.removeItem(savedMarkKey); } catch { /* nothing to clear */ }
+  try { if (readSaleSaved(orderId)) sessionStorage.removeItem(savedMarkKey); } catch { /* nothing to clear */ }
+}
+
+/** «Venta guardada.», naming the stored total when it is not the one the seller saw: that is the amount to charge. */
+export function saleSavedText(shownTotal: Money | null, storedTotal: Money, context: Readonly<{ t: TFunction; formatMoney: (money: Money) => string }>): string {
+  const { t, formatMoney } = context;
+  const saved = t("orderView.status.saved");
+  return shownTotal && shownTotal.currency === storedTotal.currency && shownTotal.amount !== storedTotal.amount
+    ? `${saved} ${t("orderReview.storedTotal", { total: formatMoney(storedTotal) })}` : saved;
 }
