@@ -272,7 +272,7 @@ test("reviewing a refused sale checks its identity, saves corrections atomically
   expect(await broken.reviewPendingOrder(companyId, corrected)).toMatchObject({ success: false, error: { code: "PENDING_STORAGE_UNAVAILABLE" } });
   expect(await store.read(companyId, id(3))).toEqual(ok(original));
   const { rejection: _rejection, ...current } = original;
-  const next = { ...current, shownTotal: { amount: 20, currency: "PEN" }, request: { ...original.request, items: [{ variantId: id(2), quantity: 2 }] } };
+  const next = { ...current, shownTotal: { amount: 20, currency: "PEN" }, request: { ...original.request, items: [{ variantId: id(2), quantity: 2 }] }, productNames: { [id(2)]: "Sample" } };
   expect(await operations.reviewPendingOrder(companyId, corrected)).toMatchObject({ success: false, error: { code: "INSUFFICIENT_STOCK" } });
   expect(await store.read(companyId, id(3))).toEqual(ok({ ...next, rejection: { code: "INSUFFICIENT_STOCK", message: "Still no stock" } }));
   refuse = false;

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { currencies } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { PendingOrderConfirmation, PendingOrderStoreError } from "@mobile/features/orders/application/order-operations";
+import { heldSaleCode, isHeldSale, type PendingOrderConfirmation, type PendingOrderStoreError } from "@mobile/features/orders/application/order-operations";
 import type { OrderSubmission } from "@mobile/features/orders/domain/order-draft";
 
 // A queued sale carries payments with a method of the list or, from before the list or when it was empty, catalog payments; both are valid.
@@ -16,6 +16,8 @@ const pendingSchema = z.strictObject({
   version: z.literal(2), request: completeOrderSchema.refine(isSubmission),
   rejection: z.strictObject({ code: z.string().min(1).max(64), message: z.string().max(500), variantId: z.uuid().optional() }).optional(),
   itemLabels: z.record(z.uuid(), z.string().max(200)).optional(),
+  productNames: z.record(z.uuid(), z.string().max(120)).optional(),
+  paymentNames: z.record(z.uuid(), z.string().max(120)).optional(),
 }).refine(value => value.request.id === value.id, { message: "Pending order identity mismatch" });
 const indexSchema = z.array(z.uuid());
 
@@ -146,6 +148,20 @@ export function createPendingOrderConfirmationStore(storage: Storage) {
       if (!indexed.success) return indexed;
       await remove(entryKey(companyId, id)); // an orphaned entry outside the index is never read
       return ok(undefined);
+    }),
+    /** Marks every kept sale so none is sent by itself. An unreadable or unsaved one fails the call, after the others. */
+    hold: (companyId: string) => exclusive(async (): StoreResult<void> => {
+      const known = await ids(companyId);
+      if (!known.success) return known;
+      let outcome: Result<void, PendingOrderStoreError> = ok(undefined);
+      for (const id of known.data) {
+        const entry = await readEntry(companyId, id);
+        if (!entry.success) { outcome = entry; continue; }
+        if (!entry.data || isHeldSale(entry.data)) continue;
+        const stored = await set(entryKey(companyId, id), { ...entry.data, rejection: { code: heldSaleCode, message: "" } });
+        if (!stored.success) outcome = stored;
+      }
+      return outcome;
     }),
     /** Drops unreadable sales so the readable ones can still be sent. */
     discard: (companyId: string) => exclusive(async (): StoreResult<void> => {
