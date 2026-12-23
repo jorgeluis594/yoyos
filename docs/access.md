@@ -47,7 +47,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | Permission | Vendedor | Covers | API (`/api`) | Web pages and actions |
 | --- | --- | --- | --- | --- |
 | `orders.view` | Yes | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders`, `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
-| `orders.sell` | Yes | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes | New sale; saving an order |
+| `orders.sell` | Yes | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes | New sale; saving an order; [in-store sale and register](cash-register.md) |
 | `orders.dispatch` | Yes | Shipping, delivering, labels, courier files | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files` | Ship and deliver of an order |
 | `payments.record` | Yes | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
 | `sale_documents.issue` | Yes | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |
@@ -55,7 +55,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | `chats.attend` | Yes | Linking WhatsApp, answering the reader's questions, chat notices | `messages`, `contacts`, `push-devices`, `seller-notices`, `whatsapp-link/qr` and its socket | Link dialog |
 | `products.view` | Yes | Products and stock movements, without cost | `GET` of `products`, variants and `stock` | Product list, product and variant pages, stock movements |
 | `orders.cancel` | No | Cancelling an order | `orders/:id/cancel` | Cancel of an order |
-| `payments.void` | No | Voiding a confirmed payment | `orders/:id/payments/:paymentId/void` | Void of an order |
+| `payments.void` | No | Voiding a confirmed payment or a register expense, and seeing earlier shifts | `orders/:id/payments/:paymentId/void` | Void of an order; **Anular gasto** and «Turnos anteriores» |
 | `products.manage` | No | Creating and editing products, variants and categories | Writes of `products` and variants | New, edit and categories; product and variant actions |
 | `products.view_cost` | No | Seeing the purchase price | — | — |
 | `stock.adjust` | No | Changing a count by hand | `POST stock/adjustments` | New adjustment |
@@ -94,7 +94,7 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 
 | Place | Seller's version |
 | --- | --- |
-| Web menu | Inicio, Productos, Ventas, Clientes |
+| Web menu | Inicio, Productos, Ventas, Clientes; with [in-store sale](cash-register.md) on, also «Venta en tienda» and «Caja» |
 | Mobile tabs | Inicio, Productos, Pedidos, WhatsApp; no Configuración |
 | Mobile Inicio | Without **Agregar producto** and without the payment reader indicator |
 | Product list | Same list, search and filters; without creating, **Gestionar categorías** or **Nuevo ajuste** |
@@ -199,7 +199,9 @@ The app keeps a sale made without connection or whose answer was lost, and sends
 
 The list of features is closed and declared in code (`business-features/domain/feature.ts`). A feature is off for every business until Yoyos switches it on; no screen and no request can do it, and a business cannot read another's. Off means not shown, its actions refused and nothing run for it in the background; its data stays and returns when switched on. Without a person (public catalog, webhooks, workers) only the feature counts.
 
-With no declared feature the command answers «No hay funcionalidades declaradas.»; on and off are tested with a feature that exists only in the tests.
+| Feature | What it switches on |
+| --- | --- |
+| `in_store_sales` («Venta en tienda») | The [in-store sale and cash register](cash-register.md): their screens and actions, the «Venta en tienda» origin filter and adding a «Tarjeta» payment method |
 
 The application database role can only read the features table. The command writes it with the administrator connection `MIGRATION_DATABASE_URL`, never `DATABASE_URL`, and without it changes nothing.
 

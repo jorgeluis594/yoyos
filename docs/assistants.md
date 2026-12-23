@@ -107,7 +107,7 @@ The server instructions, shown to the agent once, say: Yoyos is the store's sale
 | Date inputs | `AAAA-MM-DD`, whole inclusive days in America/Lima; any other format is refused with the remedy. |
 | Dates shown | «30/10/2026», times «30/10/2026 10:42», in America/Lima. «Hoy» is today in Lima whatever the agent's zone; every list states «Hoy es 30/10/2026». |
 | States | The web's words: «Pagado» or «Pago pendiente» with what is owed; «Pendiente», «Enviada», «Entregada»; «Cancelado», «Completado»; «Pago por revisar» while a buyer report awaits review. The checkout confirmation label is not returned. |
-| Source | «Desde el catálogo», «WhatsApp», or «Venta manual» for an order the seller created (the web shows no label for it, and the agent needs a word). |
+| Source | «Desde el catálogo», «WhatsApp», «Venta en tienda» for an [in-store sale](cash-register.md), or «Venta manual» for another order the seller created (the web shows no label for it, and the agent needs a word). |
 | Unconfirmed catalog orders | Do not exist for any tool, as in every Yoyos screen ([Public catalog · Rules](public-catalog.md#rules)); **Ver pedido** answers them like a nonexistent number. Reason: the agent must not see what the owner cannot. |
 | Link | Each order carries its Yoyos web link, `${BETTER_AUTH_URL}/orders/<id>`. |
 | Lists | Newest created first unless the tool says otherwise, 20 per page, with the total (of orders or products, not variants) and «hay más: pide la página 2». |

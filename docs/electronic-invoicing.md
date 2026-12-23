@@ -31,7 +31,7 @@ Out, each with its trigger to revisit:
 - **Any issuing, viewing or downloading on mobile.** Trigger: sellers asking to issue from the phone. A seller on the phone uses the web in the phone's browser; the header button and the dialog work at phone width.
 - **Issuing a replacement through Yoyos after a rejection** (see «A rejected document»), **automatic issue when the order is paid, redrawing documents issued before the own PDF, storing PDFs.**
 - **Voiding or editing a nota de venta.** A mistaken one stays on the order until voiding exists (trigger: voiding scheduled, with the credit notes of tax documents); like every document it is voided and issued again, never edited.
-- **Converting a nota de venta into a boleta or factura** (copying its buyer or content), **a list of documents or reports of notas de venta, more than one nota de venta series per company, a ticket (80 mm) format, sending the PDF from Yoyos.**
+- **Converting a nota de venta into a boleta or factura** (copying its buyer or content), **a list of documents or reports of notas de venta, more than one nota de venta series per company, an 80 mm format outside the [in-store sale ticket](cash-register.md#ticket), sending the PDF from Yoyos.**
 - **Retenciones, percepciones, invoicing per payment.**
 - **Exonerated businesses (Amazonía), IGV rates other than 18 %, Nuevo RUS restrictions.** Trigger: a business in one of those regimes signs up.
 - **Free-transfer lines for gifts at S/ 0.00** (left out of the tax document), **currencies other than soles, credit sales.**
@@ -286,6 +286,8 @@ Cancelling is allowed and does not void the tax document (nor the nota de venta)
 **Mobile** reads `taxSubmissionLock: { status } | null` from the order aggregate it already loads, only to add the cancel line. Mobile does not call invoicing and does not issue tax documents. **Checkout** never sees the tax document.
 
 ## Order view
+
+The [in-store sale](cash-register.md#charging) also issues: the voucher chosen before charging is checked with the same rules before the sale is recorded, issued right after through these same routes, and printed as an 80 mm ticket.
 
 Issuing prints at once: when the dialog's issue answers, the view downloads Yoyos's PDF, and **Imprimir comprobante** prints it again later, in every state. The only server point that decides which PDF is served is `download-sale-document-file.ts`.
 
