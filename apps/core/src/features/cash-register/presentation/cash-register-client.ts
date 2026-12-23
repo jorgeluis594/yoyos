@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { localizedPath } from "@core/app/locale";
 import { cashRegisterErrorSchema, closedShiftResponseSchema, expenseResponseSchema, openShiftResponseSchema, registerStateSchema, type CashRegisterAction, type CashRegisterErrorJson,
   type ClosedShiftJson, type OpenShiftJson, type RegisterStateJson, type ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
 
@@ -6,13 +7,19 @@ import { cashRegisterErrorSchema, closedShiftResponseSchema, expenseResponseSche
 const requestTimeoutMs = 15_000;
 
 /** NOT_SENT: nothing was saved. IN_DOUBT: it may have been; repeating with the same id is safe. */
+/**
+ * The data route under the page's own locale: without the prefix, the access guard redirects and the browser repeats a POST as a GET. Resolved on
+ * each request, because the screen creates its client on import, also on the server.
+ */
+const dataPath = (query = "") => localizedPath(window.location.pathname, `/cash-register/data${query}`);
+
 type Unanswered = Readonly<{ kind: "not_sent" }> | Readonly<{ kind: "in_doubt" }>;
 type Sent<T> = Readonly<{ kind: "ok"; body: T }> | Readonly<{ kind: "refused"; error: CashRegisterErrorJson }> | Unanswered;
 
 async function send<T>(input: CashRegisterAction, schema: z.ZodType<T>, fetcher: typeof fetch): Promise<Sent<T>> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return { kind: "not_sent" };
   try {
-    const response = await fetcher("/cash-register/data", { method: "POST", credentials: "same-origin", cache: "no-store",
+    const response = await fetcher(dataPath(), { method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(input), signal: AbortSignal.timeout(requestTimeoutMs) });
     const body: unknown = await response.json();
     if (response.ok) {
@@ -66,10 +73,10 @@ export const cashRegisterClient = (fetcher: typeof fetch = (...args) => fetch(..
   open: (input: Readonly<{ shiftId: string; openingAmount: number }>) => openRegisterRequest(input, fetcher),
   /** `null` when the register could not be read: that is never «closed». */
   read: async (): Promise<RegisterStateJson | null> => {
-    const answer = await read("/cash-register/data", registerStateSchema, fetcher);
+    const answer = await read(dataPath(), registerStateSchema, fetcher);
     return answer.kind === "ok" ? answer.body : null;
   },
-  readShift: (shiftId: string) => read(`/cash-register/data?${new URLSearchParams({ shiftId })}`, closedShiftResponseSchema, fetcher),
+  readShift: (shiftId: string) => read(dataPath(`?${new URLSearchParams({ shiftId })}`), closedShiftResponseSchema, fetcher),
   recordExpense: (input: Readonly<{ expenseId: string; shiftId: string; amount: number; motive: string }>): Promise<ExpenseOutcome> =>
     send({ intent: "expense", ...input }, expenseResponseSchema, fetcher),
   voidExpense: (expenseId: string): Promise<ExpenseOutcome> => send({ intent: "void_expense", expenseId }, expenseResponseSchema, fetcher),
