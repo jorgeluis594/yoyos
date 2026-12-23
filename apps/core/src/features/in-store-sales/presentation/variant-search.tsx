@@ -59,8 +59,9 @@ export function VariantSearch({ inputRef, onPick, onCode }: Readonly<{
     <Combobox<SaleVariantJson> items={variants} filter={null} value={null} open={listed} inputValue={text}
       itemToStringLabel={variantName} itemToStringValue={variantId} onOpenChange={setOpen}
       onItemHighlighted={(variant) => setHighlighted(variant !== undefined)}
-      // Only typing changes the text: picking or closing never writes a name into the field.
-      onInputValueChange={(next, details) => { if (details.reason === "input-change" || details.reason === "input-clear") { setOpen(true); setText(next); } }}
+      // Only typing changes the text: picking or closing never writes a name into the field. Base UI also asks to empty it
+      // (`input-clear`) when the list closes while the next search is pending; erasing by hand is an `input-change`.
+      onInputValueChange={(next, details) => { if (details.reason === "input-change") { setOpen(true); setText(next); } }}
       onValueChange={(variant) => { if (!variant) return; clear(); onPick(variant); }}>
       <ComboboxInput ref={inputRef} id="in-store-search" showTrigger={false} autoComplete="off" onKeyDown={onKeyDown} />
       <ComboboxContent className="overflow-hidden">
