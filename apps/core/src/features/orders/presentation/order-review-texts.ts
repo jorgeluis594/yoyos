@@ -28,6 +28,7 @@ export function reasonText(reason: ReviewDoubtReason, t: TFunction, money: Revie
     case "removed": return t("orderReview.reason.removed", { product: reason.product });
     case "price_noted": return t("orderReview.reason.price_noted", { count: reason.units, amount: money(reason.amount, currency) });
     case "caption_unread": return t("orderReview.reason.caption_unread");
+    case "discounts_removed": return t("messageDiscounts.discountsRemoved");
     case "inherited": return t("orderReview.reason.inherited", { reason: reasonText(reason.from, t, money, currency) });
   }
 }

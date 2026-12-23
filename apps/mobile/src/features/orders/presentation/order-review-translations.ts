@@ -28,6 +28,7 @@ export const orderReviewTranslations = {
         price_noted_one: 'Un mensaje anotó que el cliente mencionó {{amount}} por unidad. El precio del pedido no cambió.',
         price_noted_other: 'Un mensaje anotó que el cliente mencionó {{amount}} por {{count}}. El precio del pedido no cambió.',
         caption_unread: 'No pudimos leer lo que escribió con la foto',
+        discounts_removed: 'Se quitaron los descuentos porque cubrían todo el pedido.',
       },
       pointDoubt: 'Con duda: {{reason}}',
       articles: { talla: 'la talla', color: 'el color', tamaño: 'el tamaño', modelo: 'el modelo', medida: 'la medida', sabor: 'el sabor', material: 'el material' },
@@ -42,7 +43,7 @@ export const orderReviewTranslations = {
       undoDone: 'Cambios deshechos.', undoFailed: 'No se pudo deshacer. Revisa tu conexión e inténtalo de nuevo.', undoInDoubt: 'No sabemos si se deshizo. Verificando…',
       undoBlockedByCorrections: 'Confirma o descarta tus correcciones antes de deshacer un mensaje.',
       undoRefused: {
-        later_change: 'Un cambio posterior tocó este producto.', order_moved_on: 'El pedido ya avanzó.', would_empty: 'Dejaría el pedido sin productos.',
+        later_change: 'Un cambio posterior tocó este producto.', order_moved_on: 'El pedido ya avanzó.', would_empty: 'Dejaría el pedido sin productos.', discounts_cover_products: 'Los descuentos cubrirían todo el pedido.',
         not_sold: 'Un producto del mensaje ya no se vende.', notSoldNamed: '{{name}} ya no se vende.',
       },
       fragments: {
@@ -88,6 +89,7 @@ export const orderReviewTranslations = {
         price_noted_one: 'Uma mensagem anotou que o cliente mencionou {{amount}} por unidade. O preço do pedido não mudou.',
         price_noted_other: 'Uma mensagem anotou que o cliente mencionou {{amount}} por {{count}}. O preço do pedido não mudou.',
         caption_unread: 'Não conseguimos ler o que escreveu com a foto',
+        discounts_removed: 'Os descontos foram removidos porque cobriam o pedido inteiro.',
       },
       pointDoubt: 'Com dúvida: {{reason}}',
       articles: { tamanho: 'o tamanho', cor: 'a cor', modelo: 'o modelo', medida: 'a medida', sabor: 'o sabor', material: 'o material' },
@@ -102,7 +104,7 @@ export const orderReviewTranslations = {
       undoDone: 'Mudanças desfeitas.', undoFailed: 'Não foi possível desfazer. Verifique sua conexão e tente de novo.', undoInDoubt: 'Não sabemos se foi desfeito. Verificando…',
       undoBlockedByCorrections: 'Confirme ou descarte suas correções antes de desfazer uma mensagem.',
       undoRefused: {
-        later_change: 'Uma mudança posterior alterou este produto.', order_moved_on: 'O pedido já avançou.', would_empty: 'Deixaria o pedido sem produtos.',
+        later_change: 'Uma mudança posterior alterou este produto.', order_moved_on: 'O pedido já avançou.', would_empty: 'Deixaria o pedido sem produtos.', discounts_cover_products: 'Os descontos cobririam o pedido inteiro.',
         not_sold: 'Um produto da mensagem não está mais à venda.', notSoldNamed: '{{name}} não está mais à venda.',
       },
       fragments: {

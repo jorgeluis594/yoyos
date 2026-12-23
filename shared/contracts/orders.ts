@@ -1,5 +1,6 @@
 import { orderBillingSchema } from "@shared/orders-billing";
 import { customerDocumentSchema } from "@shared/contracts/customers";
+import { freeDeliveryLossSchema, freeDeliveryLostDetails, lineDiscountRequestSchema, orderDiscountRequestSchema, orderDiscountsSchema, promotionSchema, sellerDiscountLimitDetails } from "@shared/contracts/order-discounts";
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
@@ -55,6 +56,8 @@ export const ratedDeliverySelectionSchema = z.discriminatedUnion("method", [
 export const setRatedOrderDeliverySchema = z.strictObject({ delivery: ratedDeliverySelectionSchema, expectedPrice: moneySchema.nullable() });
 export type RatedDeliverySelectionRequest = z.infer<typeof ratedDeliverySelectionSchema>;
 export type SetRatedOrderDeliveryRequest = z.infer<typeof setRatedOrderDeliverySchema>;
+/** `PUT /api/orders/:id/delivery`. */
+export const updateOrderDeliveryRequestSchema = setRatedOrderDeliverySchema.extend({ freeDeliveryLoss: freeDeliveryLossSchema.optional() });
 
 /** The customer a seller types by hand when creating an order; saved as the order buyer. */
 export const newOrderCustomerSchema = z.strictObject({ name: z.string().trim().min(1).max(120), phone: z.string().regex(internationalPhonePattern) });
@@ -84,6 +87,8 @@ export const paymentInputSchema = z.union([
 ]);
 
 export const completeOrderSchema = orderSelectionSchema.extend({
+  items: z.array(orderSelectionSchema.shape.items.element.extend({ discount: lineDiscountRequestSchema.optional() })).min(1),
+  orderDiscount: orderDiscountRequestSchema.optional(),
   customer: orderCustomerInputSchema.optional(),
   payments: z.array(paymentInputSchema).optional(),
   delivery: setRatedOrderDeliverySchema.optional(),
@@ -168,6 +173,8 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
   billing: orderBillingSchema.nullable().optional(),
   /** The items revision, the base a mobile edit sends back. */
   revisions: z.strictObject({ items: orderRevisionSchema }),
+  /** Sent only to a client that reads discounts. */
+  discounts: orderDiscountsSchema.optional(),
   /** Only sent by GET /api/orders/:id/aggregate. Missing means unknown, never "no link": the client falls back to POST /checkout-link. */
   checkoutLink: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("ready"), url: z.url(), sendUrl: z.url().nullable() }), z.strictObject({ kind: z.literal("subdomain_required") })]).optional() });
 export type OrderAggregateResponse = z.infer<typeof orderAggregateSchema>;
@@ -248,13 +255,16 @@ export const listOrdersResponseSchema = z.strictObject({ items: z.array(orderSum
 export const orderCatalogSchema = z.array(z.strictObject({ id: z.uuid(), name: z.string(), currency: z.enum(currencies),
   variants: z.array(z.strictObject({ id: z.uuid(), attributes: z.record(z.string(), z.string()), sku: z.string().nullable(), price: z.number().positive(), stock: z.number().int().nonnegative().safe(),
     // Bare numbers in the product's currency, as `price`; sorted by minQuantity, empty when the variant has no tiers.
-    volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: z.number().positive() })) })) }));
+    volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: z.number().positive() })) })),
+  /** The product's active promotions, sent only to a client that reads discounts; the prices above are then the regular ones. */
+  promotions: z.array(promotionSchema).optional() }));
 /** `GET /api/orders/variant-prices?variantIds=a,b`: 1 to maxOrderLines distinct UUIDs, comma separated. */
 export const variantPricesQuerySchema = z.strictObject({ variantIds: z.string().transform((value) => value.split(","))
   .pipe(z.array(z.uuid()).min(1).max(maxOrderLines).refine((values) => new Set(values).size === values.length)) });
 /** Sale price and tiers of the company's variants, any status; only the variants found. Money, as the order item prices the edit screens show next to it. */
 export const variantPricesResponseSchema = z.array(z.strictObject({ variantId: z.uuid(), salePrice: moneySchema,
-  volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: moneySchema })) }));
+  volumePrices: z.array(z.strictObject({ minQuantity: z.number().int().min(2), unitPrice: moneySchema })),
+  promotions: z.array(promotionSchema).optional() }));
 export const orderApiIssueSchema = z.strictObject({
   field: z.string(), reason: z.string(), index: z.number().int().nonnegative().optional(), variantId: z.uuid().optional(),
 });
@@ -268,12 +278,18 @@ export const orderApiErrorSchema = z.strictObject({
     "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "DELIVERY_UNAVAILABLE",
     "DELIVERY_METHOD_DISABLED", "INTERNAL_ERROR", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "SUBDOMAIN_REQUIRED",
     "PAYMENT_EXCEEDS_BALANCE", "CUSTOMER_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND",
+    "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT", "FREE_DELIVERY_LOST",
   ]),
   error: z.string(),
   issues: z.array(orderApiIssueSchema).optional(),
   currentPrice: moneySchema.extend({ amount: z.number().finite().nonnegative().max(9999999999999.99).multipleOf(0.01) }).optional(),
   /** Sent only with PAYMENT_EXCEEDS_BALANCE: what is still left to collect. */
   balanceDue: moneySchema.optional(),
+  /** Sent only with SELLER_DISCOUNT_LIMIT. */
+  cause: sellerDiscountLimitDetails.cause.optional(), maximum: sellerDiscountLimitDetails.maximum.optional(), discounts: sellerDiscountLimitDetails.discounts.optional(),
+  /** Sent only with FREE_DELIVERY_LOST. */
+  reason: freeDeliveryLostDetails.reason.optional(), minimum: freeDeliveryLostDetails.minimum.optional(), products: freeDeliveryLostDetails.products.optional(),
+  deliveryCharge: freeDeliveryLostDetails.deliveryCharge.optional(), total: freeDeliveryLostDetails.total.optional(),
 });
 export type OrderApiError = z.infer<typeof orderApiErrorSchema>;
 export const orderActionErrorSchema = z.strictObject({ code: z.string(), error: z.string(), currentPrice: orderApiErrorSchema.shape.currentPrice, variantId: z.uuid().optional() });

@@ -7,6 +7,7 @@ import { orderBillingSchema } from "@shared/orders-billing";
 import { orderLinesSchema } from "@shared/contracts/order-items-edit";
 import { orderRevisionSchema, orderRevisionsSchema } from "@shared/contracts/order-revisions";
 import { customerDocumentSchema } from "@shared/contracts/customers";
+import { freeDeliveryLossSchema, orderDiscountRequestSchema } from "@shared/contracts/order-discounts";
 
 const reference = z.string().trim().max(1000).nullable().transform((value) => value || null);
 /** What Editar cliente does with the customer link: pick or Cambiar a (`existing`), or Nuevo cliente with its optional personal document (`new`). Absent corrects the current customer. */
@@ -23,7 +24,7 @@ const amendmentSchema = z.discriminatedUnion("method", [
 
 export const editOrderRequestSchema = z.strictObject({
   operation: z.literal("save_changes"),
-  items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema }).optional(),
+  items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema, orderDiscount: orderDiscountRequestSchema.optional() }).optional(),
   /** `billing` absent leaves the order's billing data as it is; `null` clears it. `favoritePaymentMethodId` is the customer's «Pago favorito» (absent: unchanged, `null`: none). */
   customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional(), target: editCustomerTargetSchema.optional(),
     favoritePaymentMethodId: z.uuid().nullable().optional() })
@@ -32,6 +33,7 @@ export const editOrderRequestSchema = z.strictObject({
     z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema.nullable() }),
     z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),
   ]) }).optional(),
+  freeDeliveryLoss: freeDeliveryLossSchema.optional(),
 }).refine((body) => body.items || body.customer || body.delivery);
 export type EditOrderRequest = z.infer<typeof editOrderRequestSchema>;
 
