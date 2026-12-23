@@ -20,6 +20,7 @@ const contentWidth = pageWidth - 2 * margin;
 const bottom = pageHeight - margin - 20;
 /** The totals, the amount in words, the QR zone and the footer. The QR zone is always reserved so a reprint with the stamp keeps the same pages. */
 const totalsHeight = 188;
+const totalRowHeight = 16;
 const withUnit = { quantity: { x: margin, width: 40 }, unit: { x: margin + 40, width: 55 }, description: { x: margin + 95, width: 235 },
   unitPrice: { x: margin + 330, width: 90 }, amount: { x: margin + 420, width: contentWidth - 420 } };
 /** A nota de venta has no unit column: its description takes the room. */
@@ -71,7 +72,8 @@ type Row = SaleDocumentPdfContent["rows"][number];
 
 function lineHeight(pdf: PDFKit.PDFDocument, row: Row, columns: Columns): number {
   pdf.font("regular").fontSize(8.5);
-  return Math.max(14, pdf.heightOfString(row.description, { width: columns.description.width }) + 4);
+  const note = row.note ? pdf.heightOfString(row.note, { width: columns.description.width }) : 0;
+  return Math.max(14, pdf.heightOfString(row.description, { width: columns.description.width }) + note + 4);
 }
 
 function drawLine(pdf: PDFKit.PDFDocument, row: Row, columns: Columns, y: number, height: number): void {
@@ -79,6 +81,7 @@ function drawLine(pdf: PDFKit.PDFDocument, row: Row, columns: Columns, y: number
   pdf.text(row.quantity, columns.quantity.x + 4, y, { width: columns.quantity.width - 4 });
   if (row.unit !== null) pdf.text(row.unit, columns.unit.x, y, { width: columns.unit.width });
   pdf.text(row.description, columns.description.x, y, { width: columns.description.width });
+  if (row.note) pdf.fillColor("#444444").text(row.note, columns.description.x, pdf.y, { width: columns.description.width }).fillColor("#000000");
   pdf.text(row.unitPrice, columns.unitPrice.x, y, { width: columns.unitPrice.width, align: "right" });
   pdf.text(row.amount, columns.amount.x, y, { width: columns.amount.width - 4, align: "right" });
   pdf.moveTo(margin, y + height - 2).lineTo(margin + contentWidth, y + height - 2).lineWidth(0.3).stroke("#cccccc");
@@ -90,7 +93,7 @@ async function drawTotals(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfConte
   for (const { label, value, strong } of content.totals) {
     pdf.font(strong ? "bold" : "regular").fontSize(9.5).fillColor("#000000");
     pdf.text(label, labelX, y, { width: 120 }).text(value, labelX + 120, y, { width: columns.amount.width - 4, align: "right" });
-    y += 16;
+    y += totalRowHeight;
   }
   pdf.font("regular").fontSize(9).text(content.inWords, margin, y + 6, { width: contentWidth });
   const afterWords = pdf.y + 12;
@@ -114,7 +117,7 @@ async function render(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfContent):
     drawLine(pdf, row, columns, y, height);
     y += height;
   }
-  if (y + totalsHeight > bottom) { pdf.addPage(); y = margin; }
+  if (y + totalsHeight + (content.hasOrderDiscount ? totalRowHeight : 0) > bottom) { pdf.addPage(); y = margin; }
   await drawTotals(pdf, content, columns, y + 8);
 }
 

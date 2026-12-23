@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
  */
 export type FakeRequest = Readonly<{ method: string; path: string; authorization: string | null; body: unknown }>;
 type V3Body = Readonly<{ serie: string; numero: number; items: ReadonlyArray<{ cantidad: number; precio: number }>; condicion_de_pago: ReadonlyArray<{ monto: number }> }>;
-type V2Body = Readonly<{ serie: string; numero: string; items: ReadonlyArray<{ cantidad: number; precio_unitario: number }>; totales: Readonly<{ total_venta: number }> }>;
+type V2Body = Readonly<{ serie: string; numero: string; items: ReadonlyArray<{ cantidad: number; precio_unitario: number; total_base_tax?: number; total_tax?: number; total?: number }>; totales: Readonly<{ total_venta: number }> }>;
 /** What the fake registered, in either version's shape. */
 export type DocumentBody = V3Body | V2Body;
 const priceOf = (item: DocumentBody["items"][number]) => "precio" in item ? item.precio : item.precio_unitario;
@@ -32,6 +32,8 @@ export type FakeCompany = {
 };
 /** A call to the onboarding endpoints, for the script to answer with something else than the default (null keeps the default). */
 export type OnboardingCall = Readonly<{ method: string; path: string; body: unknown }>;
+/** How the signed amounts come out: the provider multiplies each price by its quantity, or (v2 only, which sends them) adds the amounts of the items. */
+export type Calculation = "multiply" | "add";
 export type FileBehavior = "ok" | "missing" | "hang" | "hang_after_first_byte" | Readonly<{ kind: "xml"; taxableDelta?: number; id?: string; ruc?: string }>;
 
 export type FakeFactpro = Readonly<{
@@ -55,6 +57,7 @@ export type FakeFactpro = Readonly<{
     /** Waits this long before answering `/consulta`. */
     consultaDelayMs: number;
     empresas: "ok" | "unauthorized" | "down";
+    calculation: Calculation;
     xml: FileBehavior;
     pdf: FileBehavior;
   };
@@ -68,11 +71,18 @@ const centsOf = (amount: number) => BigInt(Math.round(amount * 100));
 const splitIncluded = (cents: bigint) => { const baseCents = (200n * cents + 118n) / 236n; return { baseCents, taxCents: cents - baseCents }; };
 const money = (cents: bigint) => (Number(cents) / 100).toFixed(2);
 
+/** The cents of one item: the price times the quantity rounded to cents, or the amounts the item carries. */
+function itemCents(item: DocumentBody["items"][number], calculation: Calculation) {
+  if (calculation === "add" && "total" in item && item.total !== undefined) return { totalCents: centsOf(item.total), baseCents: centsOf(item.total_base_tax ?? 0), taxCents: centsOf(item.total_tax ?? 0) };
+  const totalCents = centsOf(priceOf(item) * item.cantidad);
+  return { totalCents, ...splitIncluded(totalCents) };
+}
+
 /** A trimmed UBL invoice with the document-level amounts Factpro would sign; `taxableDelta` moves the base by that many cents (the IGV compensates). */
-export function signedXmlFor(document: DocumentBody, options: Readonly<{ taxableDelta?: number; id?: string; ruc?: string }> = {}): string {
-  const total = document.items.reduce((sum, item) => sum + centsOf(priceOf(item)) * BigInt(item.cantidad), 0n);
-  const split = document.items.reduce((sum, item) => { const part = splitIncluded(centsOf(priceOf(item)) * BigInt(item.cantidad)); return { base: sum.base + part.baseCents, tax: sum.tax + part.taxCents }; }, { base: 0n, tax: 0n });
-  const base = split.base + BigInt(options.taxableDelta ?? 0);
+export function signedXmlFor(document: DocumentBody, options: Readonly<{ taxableDelta?: number; id?: string; ruc?: string; calculation?: Calculation }> = {}): string {
+  const items = document.items.map((item) => itemCents(item, options.calculation ?? "multiply"));
+  const total = items.reduce((sum, item) => sum + item.totalCents, 0n);
+  const base = items.reduce((sum, item) => sum + item.baseCents, 0n) + BigInt(options.taxableDelta ?? 0);
   const tax = total - base;
   return `<?xml version="1.0" encoding="UTF-8"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
 <cbc:ID>${options.id ?? `${document.serie}-${document.numero}`}</cbc:ID>
@@ -83,7 +93,7 @@ export function signedXmlFor(document: DocumentBody, options: Readonly<{ taxable
 
 const defaultScript = (): FakeFactpro["script"] => ({
   accountToken: null, onboarding: () => null,
-  token: null, documentos: () => ({ kind: "success" }), consulta: () => null, consultaDelayMs: 0, empresas: "ok", xml: "ok", pdf: "ok",
+  token: null, documentos: () => ({ kind: "success" }), consulta: () => null, consultaDelayMs: 0, empresas: "ok", calculation: "multiply", xml: "ok", pdf: "ok",
 });
 
 async function readBody(request: IncomingMessage): Promise<unknown> {
@@ -187,7 +197,7 @@ export async function startFakeFactpro(port = 0, version: "v2" | "v3" = "v2"): P
       const document = documents.get(id);
       if (path.endsWith(".xml")) {
         response.writeHead(200, { "content-type": "application/xml" });
-        return response.end(document ? signedXmlFor(document, typeof kind === "object" ? kind : {}) : "<html>not found</html>");
+        return response.end(document ? signedXmlFor(document, { ...typeof kind === "object" ? kind : {}, calculation: script.calculation }) : "<html>not found</html>");
       }
       response.writeHead(200, { "content-type": "application/pdf" });
       return response.end(`%PDF-1.4 fake ${id}`);
