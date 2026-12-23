@@ -48,7 +48,7 @@ export type ChargeInStoreSaleDependencies = Readonly<{
   listCurrentPaymentMethods: (access: InStoreSaleAccess) => Promise<Result<ReadonlySet<string>, ReadFailure>>;
   /** The checks issuing makes before numbering: nothing is recorded for a voucher that could not be issued. */
   checkVoucher: (input: Readonly<{ choice: VoucherChoice; total: Money }>, access: InStoreSaleAccess) => Promise<Result<null, VoucherRefusal | ReadFailure>>;
-  createOrder: (input: CreateCompleteOrderInput, access: InStoreSaleAccess) => Promise<Result<OrderWithStockDue, CreateCompleteOrderError>>;
+  createOrder: (input: CreateCompleteOrderInput, access: Readonly<{ companyId: CompanyId; userId: UserId }>) => Promise<Result<OrderWithStockDue, CreateCompleteOrderError>>;
   /** Stock today of the sellable variants; unsellable ones are absent. */
   findSellableVariantStock: (variantIds: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, number>, ReadFailure>>;
 }>;
