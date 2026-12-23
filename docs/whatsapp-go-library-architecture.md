@@ -1,12 +1,12 @@
 # WhatsApp Go library architecture
 
-This document describes the Go library that powers the mobile WhatsApp receiver: the module at `apps/mobile/modules/whatsapp/go` (Go module `yoyos-whatsapp`). It explains how the code is layered, what each package owns, how the main flows work, and the invariants that hold the design together.
+This document describes the Go library that powers the mobile WhatsApp client: the module at `apps/mobile/modules/whatsapp/go` (Go module `yoyos-whatsapp`). It explains how the code is layered, what each package owns, how the main flows work, and the invariants that hold the design together.
 
 For the public TypeScript API, configuration, guarantees and build commands, see [`apps/mobile/modules/whatsapp/README.md`](../apps/mobile/modules/whatsapp/README.md). For the product rules and the end-to-end flow up to core, see [`whatsapp.md`](whatsapp.md).
 
 ## 1. Purpose and boundaries
 
-The library links [whatsmeow](https://github.com/tulir/whatsmeow) into the Expo app through `gomobile bind` and gives the app a **durable, ordered, confirmable stream of received WhatsApp text and image messages**.
+The library links [whatsmeow](https://github.com/tulir/whatsmeow) into the Expo app through `gomobile bind` and gives the app a **durable, ordered, confirmable stream of received WhatsApp text and image messages**, plus the sending of a text to an individual chat.
 
 What it does:
 
@@ -15,10 +15,11 @@ What it does:
 - Commits protocol state and received content **atomically**, through the native encrypted container.
 - Commits every received message to the native **inbox** in the same transaction as the Signal changes that decrypted it, and acknowledges it to WhatsApp right after that commit. The app drains the inbox on its own schedule; Go never waits for JavaScript.
 - Downloads, verifies and deletes private image files under a byte budget.
+- Sends a text to an individual chat of the connected account and records the signals that it was delivered.
 
 What it deliberately does **not** do:
 
-- Send WhatsApp messages, upload anything to core, open a listening port or use an HTTP client of its own.
+- Send anything but a text to an individual chat, queue or resend a message on its own, upload anything to core, open a listening port or use an HTTP client of its own.
 - Persist anything by itself. Go holds no files except images; all session, inbox and capture state lives in the native container (Kotlin/Swift), which Go reaches through synchronous callbacks.
 - Log. Go writes no logs; errors cross the boundary as fixed public codes.
 
@@ -45,7 +46,7 @@ The module has two levels:
 
 The guiding rules, consistent with [`programming-style.md`](programming-style.md):
 
-- **Only versioned JSON crosses gomobile.** Every request and response carries `contractVersion`: 2 for `ReadState`, `ApplyChanges`, `ReadHistoryCaptures` and the pure functions, 1 for `BeginFreshSession`. Responses are decoded strictly: unknown fields, duplicate members, trailing data, wrong key sets or oversized payloads are rejected as `STATE_INVALID`.
+- **Only versioned JSON crosses gomobile.** Every request and response carries `contractVersion`: 2 for `ReadState`, `ApplyChanges`, `ReadHistoryCaptures` and the pure functions, 1 for `BeginFreshSession`, `CreateOutgoingMessage` and `SendText`. Responses are decoded strictly: unknown fields, duplicate members, trailing data, wrong key sets or oversized payloads are rejected as `STATE_INVALID`.
 - **Dependencies are explicit.** Every package receives its collaborators as small interfaces (`Storage`, `Transport`, `Clock`, `Network`, `Remote`, …) or hook structs. No package reaches a global or constructs its own I/O.
 - **Pure where possible.** `protocolstate` and `normalization` do no I/O; `history` decoding and preparation write nothing.
 - **Panics never escape.** Every native callback invocation is wrapped with `recover()` and turned into a storage or consumer failure.
@@ -80,14 +81,14 @@ flowchart TD
 
 ### `bridge` — gomobile boundary
 
-Files: `bridge.go`, `connection.go`, `pure.go`, `images.go`.
+Files: `bridge.go`, `connection.go`, `send.go`, `pure.go`, `images.go`.
 
 Exposes three session types, each opened by a function that returns a `*…Result{Session, Code}` (gomobile cannot return `(T, error)` reliably across both platforms, so errors are explicit codes):
 
 | Session | Opened by | Owns |
 | --- | --- | --- |
 | `ProtocolSession` | `OpenProtocolStore` | A raw protocol store (used by tests and probes). |
-| `ConnectionSession` | `OpenConnection` | The connection controller, the protocol store and device and, through `AttachImages`, image downloads. `InboxBytesChanged(bytes)` tells it how many bytes the native inbox holds after native deleted entries. |
+| `ConnectionSession` | `OpenConnection` | The connection controller, sending (`SendText`), the protocol store and device and, through `AttachImages`, image downloads. `InboxBytesChanged(bytes)` tells it how many bytes the native inbox holds after native deleted entries. |
 | `ImageSession` | `OpenImages` | The private image directory and its budget. |
 
 Native implements the callback interfaces:
@@ -102,11 +103,11 @@ Native implements the callback interfaces:
 - Wires the collaborators: builds a `receive.Receiver` per connection attempt (`newTransport`) and connects its capacity hook to `pauseUntilRoom`, which pauses the controller, waits on the store's `AwaitCapacity` and resumes.
 - Translates internal codes to the 19 public error codes (`publicCode`). For example, `protocolstore.UncertainCommit`, `StaleGeneration` and `SessionRevisionMismatch` all become `SESSION_STORAGE_FAILED`.
 - Rebuilds the store from the last confirmed revision after a `RECOVERY_BUFFER_FULL` pause (the store is latched after a capacity stop).
-- Offers pure functions native may call with no session open: `ValidateProtocolChange`; `CompleteMessages` (drafts plus a chat LID into public messages, `null` for a malformed draft). A malformed request returns an empty string.
+- Offers pure functions native may call with no session open: `CreateOutgoingMessage` (the id of a message to be sent; the name avoids the Objective-C `new` family); `ValidateProtocolChange`; `CompleteMessages` (drafts plus a chat LID into public messages, `null` for a malformed draft). A malformed request returns an empty string.
 
 ### `internal/connection` — connection lifecycle
 
-Files: `controller.go`, `whatsmeow.go`, `history.go`, `media.go`, `suspend.go`, `logout.go`.
+Files: `controller.go`, `whatsmeow.go`, `history.go`, `media.go`, `send.go`, `suspend.go`, `logout.go`.
 
 `Controller` owns **one requested connection** and is a state machine over the public states `disconnected`, `connecting`, `awaitingQr`, `connected`, `reconnecting`, `sessionExpired`.
 
@@ -121,7 +122,9 @@ Key ideas:
 - **Logout.** `Logout(prepare)` invalidates the generation, runs `prepare` (a no-op for the bridge) and asks WhatsApp to unlink through a dedicated unlink transport within `LogoutTimeout` (15 s). Concurrent `Connect`/`Disconnect` calls wait for it.
 - **Events are delivered in order** on a dedicated goroutine (`deliver`), never while holding the controller lock. A QR event is dropped if it is no longer the current, unexpired one.
 
-`whatsmeow.go` configures the pinned client for this receive-only, durability-first model: the controller owns reconnection (whatsmeow auto-reconnect is off), there is no retry message store (receive-only), decrypted content goes through the store's event buffer, the handler result decides the ACK (synchronous ACK with the `PreDecryptMessage` and `MessageReceiveFinished` hooks), and history download and receipt are manual so the library controls their order.
+`whatsmeow.go` configures the pinned client for this durability-first model: the controller owns reconnection (whatsmeow auto-reconnect is off), there is no persisted retry message store (retry requests are answered from memory), decrypted content goes through the store's event buffer, the handler result decides the ACK (synchronous ACK with the `PreDecryptMessage` and `MessageReceiveFinished` hooks), and history download and receipt are manual so the library controls their order.
+
+`send.go` sends one text over the connected generation and classifies what is known afterwards: `not_sent` while the message frame has not been handed to the socket, `refused` when WhatsApp answers with an error code, `unconfirmed` when the frame left and no answer is known. Without a connected generation, or with another account connected, nothing touches the network. The last 256 texts sent are kept in memory, across reconnections, to answer a device that asks for one again; logout empties them.
 
 `media.go` exposes `AdmitMedia`/`AcquireMedia`/`MediaLease`: an image download is admitted against the current generation and its result can only be published while that generation is alive.
 
@@ -139,9 +142,10 @@ Important behaviours:
 - **Optimistic concurrency.** Each request carries `expectedSessionRevision`; native rejects a stale one. Revisions returned must strictly increase, otherwise the result is treated as uncertain.
 - **Uncertain commits.** If `ApplyChanges` panics, errors or returns an incoherent response, the store latches `UNCERTAIN_COMMIT`, drops its cache and re-reads native state. A latched store refuses further reads and writes (`StopReason()`), and the connection stops.
 - **Receive capture.** `CaptureReceive` (called from `PreDecrypt`) copies every encrypted child and its metadata before Signal state advances, and installs a `ReceiveBuilder` that normalizes the plaintext inside the transaction.
-- **Ownership rules.** Outgoing operations return `OUTGOING_UNSUPPORTED`; `DeleteDevice` returns `NATIVE_LOGOUT_REQUIRED` because native owns credential retirement.
+- **Session lock.** Decryption transactions and the encryption of outgoing messages take the same lock over the Signal sessions (`LockSessions`). Reason: both advance the same sessions and a concurrent write would corrupt one. Key fetches happen outside it.
+- **Ownership rules.** whatsmeow's outgoing-event store methods return `OUTGOING_UNSUPPORTED` (sent texts are never persisted); `DeleteDevice` returns `NATIVE_LOGOUT_REQUIRED` because native owns credential retirement.
 - **First link.** `NewFirstLinkDevice` creates pairing keys in memory; after whatsmeow verifies the paired JID/LID the container calls `BeginFreshSession` so native publishes the device and the session in a single commit.
-- **Inbox.** An inbox entry is a payload `{contractVersion: 2, kind, …}` of kind `message` (public message), `unresolvedMessage` (`{accountId, phoneId, whatsappMessageId, draft}` for a chat known only by phone number) or `identityMappings` (`{accountId, mappings: [{phoneId, lid}]}`, at most 500 pairs). Go never reads the inbox back: the cost of a commit does not depend on how many entries wait in it.
+- **Inbox.** An inbox entry is a payload `{contractVersion: 2, kind, …}` of kind `message` (public message), `unresolvedMessage` (`{accountId, phoneId, whatsappMessageId, draft}` for a chat known only by phone number) `identityMappings` (`{accountId, mappings: [{phoneId, lid}]}`, at most 500 pairs), `contactProfiles` or `messageDelivery` (`{accountId, chatId, whatsappMessageIds}`, at most 500 ids). Go never reads the inbox back: the cost of a commit does not depend on how many entries wait in it.
 - **Budget.** `EntrySize` is the payload length plus 28 bytes of AES-GCM nonce and tag. `Decide(limit, used, sizes…)` admits exactly up to the limit, waits when the entry fits an empty inbox and rejects what never fits. Go tracks the inbox size in `inboxMeter` from every response and from `InboxBytesChanged`; `AwaitCapacity` waits on a channel with no polling. Image bytes never count.
 - **History admission.** `AdmitHistoryBatch` commits the batch's protocol effects, all its inbox inserts and the deletion of its own capture in one request; the batch marker is the idempotence guard. A refusal for lack of room never latches the store.
 - **History captures.** A history notification is staged as a capture (`{captureId, accountId, payload}`) instead of an inbox entry. `ReadHistoryCaptures(limit)` and `DeleteCaptures` let the processor read and retire them; the payload holds the notification's `messageInfoJson` and plaintext.
@@ -154,7 +158,7 @@ A pure, versioned codec for the session snapshot: `{protocolSchemaVersion: 1, re
 
 ### `internal/receive` — live receive path
 
-File: `receiver.go`.
+Files: `receiver.go`, `delivery.go`.
 
 `Receiver` plugs into the patched whatsmeow hooks:
 
@@ -164,6 +168,8 @@ File: `receiver.go`.
 | inside the decryption txn | `build` | Classifies identity and normalizes the plaintext; touches no store. |
 | event handler (synchronous ACK) | `Handle` | Returns `true` for every message: the inbox entry (or capture) is already durable, so the ACK is allowed with no other native call. A history notification from me also wakes the history processor. |
 | `MessageReceiveFinished` | `Finished` | Classifies failures: inbox full → `Hooks.Capacity(needed)` pauses until `InboxBytesChanged` frees room (or stops if oversize), local storage → stop. |
+
+`Handle` also turns a delivered, read or played receipt from the other party into a `messageDelivery` inbox entry, committed before the receipt is acknowledged. Only ids of this kind of client count; receipts of the seller's own devices and of groups are ignored, a chat addressed by phone number is resolved to its LID, and the last 4096 ids are not stored twice. With a full inbox the receipt is left unacknowledged instead of stopping reception: the signal is evidence, not content.
 
 A redelivered message is already processed (`GetBufferedEvent` is one keyed `retry-hash` lookup that never reports it as pending), so it is acknowledged without a second inbox entry.
 
@@ -276,6 +282,10 @@ When an admission does not fit the free inbox bytes, `Finished` receives `BUFFER
 
 `ConnectionSession.Logout()` stops reception and asks WhatsApp to unlink within 15 s. It returns `""` (confirmed), `REMOTE_LOGOUT_UNCONFIRMED`, or a storage code (nothing was retired). Native then retires the session and its key. Logout touches neither the inbox nor the captures: inbox entries of the old account stay for the app to drain, and the next session's history processor deletes the foreign captures.
 
+### 4.5 Sending a text
+
+The app asks `CreateOutgoingMessage` for an identity, stores it and calls `SendText`. The controller checks the connected account, whatsmeow encrypts for every device under the session lock, a hook marks the moment the frame is handed to the socket and the answer of WhatsApp gives the outcome. A later delivery receipt reaches the app through the inbox.
+
 ## 5. Native storage
 
 Kotlin and Swift keep the session, the inbox, the history captures and control metadata in one native SQLite database per installation, `whatsapp/state.db` (`StateDatabase.kt`, `StateDatabase.swift`), written only through `NativeStateStore`. The app's own messages live in a different database, `yoyos-whatsapp.db`, owned by the JavaScript feature.
@@ -287,7 +297,7 @@ Kotlin and Swift keep the session, the inbox, the history captures and control m
 - **Reading is indexed and bounded.** `readInbox(limit)` is `ORDER BY sequence LIMIT ?` with `1 ≤ limit ≤ 100`; `deleteInboxEntries` removes 1 to 100 sequences in one transaction, accepts absent ones, and afterwards tells Go the new `inbox_bytes`. Opening a store reads `meta` and `session` only, never an inbox or capture row, and the inbox is never cached, so the cost of a read, a delete or an open does not depend on how many entries wait. Native does not parse payloads; `client.ts` validates every payload with strict Zod schemas and a payload that fails becomes an `unreadable` entry.
 - **`inboxChanged`** is emitted after a commit that inserted inbox rows, coalesced, with no payload.
 - **Logout and QR linking** change only the session table, the session key and the session fields of `meta`: the inbox, the captures, the byte counter, the sequence counter and the data key stay.
-- **Module queues.** No module function runs on Expo's shared `AsyncFunctionQueue`: Android uses its own serial dispatchers (connection functions apart from inbox functions, because `connect` and `logout` can wait up to 15 s), so WhatsApp work never blocks `SecureStore`, orders or sign-out.
+- **Module queues.** No module function runs on Expo's shared `AsyncFunctionQueue`: Android uses its own serial dispatchers (connection functions apart from inbox functions, because `connect` and `logout` can wait up to 15 s), so WhatsApp work never blocks `SecureStore`, orders or sign-out. Sending has a queue of its own, so a slow send delays neither reception nor the connection.
 - **No migration of earlier formats.** A `state.db` in the first format (no `user_version`, a `pending` table) is discarded on open and the seller links again by QR; any other unknown version is kept and fails instead of being discarded. Reason: no installation holds data worth converting.
 - **iOS.** The Swift native module still uses the previous storage and delivery API (pending queue, `confirmMessageStored`); the inbox, the data key and the module queue exist on Android only. The Go library and `client.ts` already speak the inbox contract.
 - **Rollback journal, not WAL**, with `synchronous = FULL` and `secure_delete = ON`: one file plus its journal, and a returned `COMMIT` is durable.
@@ -305,17 +315,19 @@ Rejected alternatives:
 - **Single goroutines own ordered work:** the controller's event delivery goroutine, the history processor's run loop, and the image service's ordered queue.
 - **Receive-goroutine safety.** Stopping the whatsmeow client waits for its handler queue, so decisions made from inside a handler (pause, stop) run on separate goroutines (`callAsync`).
 - **Generations and tokens** replace cancellation flags: stale work checks its generation (controller) or token (consumer) and discards itself.
+- The Signal sessions have one lock shared by decryption and sending, taken before the store's own lock.
 - Wakeups use channels and condition variables; nothing polls.
 
 ## 7. Patched whatsmeow
 
-The library depends on a pinned whatsmeow revision (`v0.0.0-20261006124319-9399289b022b`) plus three patches in `apps/mobile/modules/whatsapp/patches/`:
+The library depends on a pinned whatsmeow revision (`v0.0.0-20261006124319-9399289b022b`) plus four patches in `apps/mobile/modules/whatsapp/patches/`:
 
 | Patch | Adds |
 | --- | --- |
 | `pre-decrypt-context.patch` | `PreDecryptMessage` and `MessageReceiveFinished` hooks, a single decryption transaction covering app-state and recovery writes, `store.ErrLocalStorage`, buffered-event and precommitted-protocol support. |
 | `wa05-socket-ownership.patch` | Socket identity for handlers (`CurrentSocketID`), so late handlers of a closed socket cannot act on a new one. |
 | `wa08-history-batch.patch` | `WithMediaDownloadLimit` (bytes actually received decide), `StageHistorySync` to apply history protocol effects inside a transaction, and manual history flags. |
+| `send-text.patch` | A hook right before the message frame is sent (`WithMessageFrameHook`), WhatsApp's error code in the send response, and the session lock (`SessionLocker`) around the encryption of outgoing messages and retries. |
 
 Because of these patches, **do not run `go test` or `go vet` directly in `go/`**: `protocolstore` does not compile against the unpatched module in Go's cache. Use the scripts below, which apply the patches to a temporary copy.
 
@@ -343,7 +355,7 @@ Testing conventions inside the module:
 
 ## 9. Inbox payload contract
 
-Go writes the inbox payloads and `client.ts` parses them, with no compiler between them, and a strict schema turns any drift into `unreadable` entries that the app deletes. One golden fixture per payload kind (text, image with caption, unknown date, unresolved message, identity mappings, and the `completeMessages` request and response) is committed in `apps/mobile/modules/whatsapp/contract-fixtures/inbox-v2/`. Go generates them deterministically from synthetic events (fixed clock, IDs and keys; JSON encoded from structs, never maps) and its test fails when its output differs; `inbox-contract.fixtures.test.ts` parses each with `parseInboxEntry` or `parseCompletedMessages` and rejects `unreadable`. A payload change regenerates the fixtures and keeps the TypeScript test green in the same change.
+Go writes the inbox payloads and `client.ts` parses them, with no compiler between them, and a strict schema turns any drift into `unreadable` entries that the app deletes. One golden fixture per payload kind (text, image with caption, unknown date, unresolved message, identity mappings, contact profiles, message delivery, and the `completeMessages` request and response) is committed in `apps/mobile/modules/whatsapp/contract-fixtures/inbox-v2/`. Go generates them deterministically from synthetic events (fixed clock, IDs and keys; JSON encoded from structs, never maps) and its test fails when its output differs; `inbox-contract.fixtures.test.ts` parses each with `parseInboxEntry` or `parseCompletedMessages` and rejects `unreadable`. A payload change regenerates the fixtures and keeps the TypeScript test green in the same change.
 
 ## 10. Extending the library
 
