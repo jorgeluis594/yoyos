@@ -368,6 +368,51 @@ test("a refused sale reopened for review shows the tier price for a line of 12",
   expect(prepared).toMatchObject({ success: true, data: { shownTotal: { amount: 96, currency: "PEN" } } });
 });
 
+const catalogOf = (price: number) => ok([{ id: id(9), name: "Sample", currency: "PEN", variants: [{ id: id(2), attributes: {}, sku: null, price, stock: 20, volumePrices: [] }] }]);
+
+test("an offline sale refused by the cap returns for review with its discount", async () => {
+  const store = storage();
+  const discount = { value: { kind: "percent" as const, percent: 50 }, reason: "Regular" };
+  await store.save({ version: 2, companyId, id: id(3), shownTotal: { amount: 5, currency: "PEN" },
+    request: { id: id(3), items: [{ variantId: id(2), quantity: 1, discount }] } });
+  let sends = 0;
+  const api = createOrderApi(async (path, init) => {
+    if (path.startsWith("/api/orders/catalog?")) return catalogOf(10);
+    if (path !== "/api/orders" || init?.method !== "POST") return missing();
+    sends++;
+    return err({ code: "API_ERROR", message: "Over", http: { status: 409, body: { code: "SELLER_DISCOUNT_LIMIT", error: "Over",
+      cause: "given", maximum: { amount: 1, currency: "PEN" }, discounts: { amount: 5, currency: "PEN" } } } });
+  });
+  const operations = createOrderOperations(api, store);
+  await operations.syncPendingOrders(companyId);
+  await operations.syncPendingOrders(companyId);
+  expect(sends).toBe(1);
+  expect(await store.read(companyId, id(3))).toMatchObject({ success: true, data: { rejection: { code: "SELLER_DISCOUNT_LIMIT",
+    discountLimit: { cause: "given", maximum: { amount: 1, currency: "PEN" } } } } });
+  expect(await operations.loadPendingOrderReview(companyId, id(3))).toMatchObject({ success: true,
+    data: { kind: "review", draft: { items: [{ variantId: id(2), discount }] } } });
+});
+
+test("a sale saved by the previous version is still sent", async () => {
+  const request = { id: id(3), items: [{ variantId: id(2), quantity: 1 }] };
+  // The text a phone already holds: no discount field anywhere.
+  const values = new Map<string, string>();
+  const secure = { getItemAsync: async (key: string) => values.get(key) ?? null,
+    setItemAsync: async (key: string, value: string) => { values.set(key, value); }, deleteItemAsync: async (key: string) => { values.delete(key); } };
+  await createPendingOrderConfirmationStore(secure).save({ version: 2, companyId, id: id(3), shownTotal: { amount: 10, currency: "PEN" }, request });
+  const sent: { body: unknown; headers: unknown }[] = [];
+  const api = createOrderApi(async (path, init) => {
+    if (path !== "/api/orders" || init?.method !== "POST") return missing();
+    sent.push({ body: JSON.parse(String(init.body)), headers: init.headers });
+    return ok(completed());
+  });
+  const store = createPendingOrderConfirmationStore(secure);
+  expect(await createOrderOperations(api, store).syncPendingOrders(companyId)).toEqual({ waiting: 0 });
+  expect(sent).toMatchObject([{ body: request, headers: { "x-order-discounts": "1" } }]);
+  expect(sent[0]?.body).toEqual(request);
+  expect(await store.list(companyId)).toEqual(ok([]));
+});
+
 test("maps the answers of Es este pago", async () => {
   const failing = (code: string, status: number, extra: object = {}) => createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status, body: { code, error: "Failed", ...extra } } }));
   const pick = (api: ReturnType<typeof createOrderApi>) => createOrderOperations(api, storage()).confirmWithWalletPayment(id(1), id(2), id(7));

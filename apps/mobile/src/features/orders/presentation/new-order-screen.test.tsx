@@ -28,6 +28,7 @@ let mockDiscardVersion = 0;
 let mockOffline = false;
 let mockStock = 3;
 let mockTiers: { minQuantity: number; unitPrice: number }[] = [];
+let mockPromotions: { id: string; name: string; value: { kind: "percent"; percent: number } }[] = [];
 const mockSetDirty = jest.fn((value: boolean) => { mockDirty = value; });
 const mockDispatch = jest.fn();
 const mockUsePreventRemove = jest.fn();
@@ -49,7 +50,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
   discardHeldSale: (...args: unknown[]) => mockDiscardHeld(...args),
-  searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN",
+  searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN", promotions: mockPromotions,
     variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock: mockStock, volumePrices: mockTiers }] }] }),
   completeOrder: (...args: unknown[]) => mockCompleteOrder(...args),
 } }));
@@ -193,7 +194,7 @@ test("delivered status explains missing payment and allows saving with a payment
 });
 beforeEach(() => { jest.clearAllMocks(); resetPaymentChoices(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
   mockQuotation.mockResolvedValue(ok(quotation));
-  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; });
+  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; mockPromotions = []; });
 
 async function reviewWithQuantity(stock: number, quantity: number) {
   mockStock = stock;
@@ -970,4 +971,20 @@ describe("a sale held by a deactivation", () => {
     expect(screen.getByText("Venta no guardada")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Descartar venta" })).toBeNull();
   });
+});
+
+test("a sale with a promotion, 10 % on the order and a full payment is saved at the total shown", async () => {
+  mockPromotions = [{ id: mockId(50), name: "Liquidación", value: { kind: "percent", percent: 20 } }];
+  mockCompleteOrder.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "Offline" }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: "Agregar descuento" }));
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "10");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  expect(screen.getByText(/^S\/\s?8\.00$/)).toBeTruthy();
+  expect(screen.getByText(/−S\/\s?0\.80/)).toBeTruthy();
+  payFull(screen);
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  await waitFor(() => expect(mockCompleteOrder).toHaveBeenCalledTimes(1));
+  expect(mockCompleteOrder.mock.calls[0]![0]).toMatchObject({ orderDiscount: { value: { kind: "percent", percent: 10 } },
+    payments: [{ amount: "7.20" }] });
 });

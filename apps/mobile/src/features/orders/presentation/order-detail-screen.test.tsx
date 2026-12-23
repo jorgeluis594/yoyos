@@ -1934,3 +1934,13 @@ test("the order hides cancel and void and says who can void", async () => {
   expect(screen.queryByText("Cancelar pedido")).toBeNull();
   mockPermissions = null;
 });
+
+test("the payment card rows add up to the total with an order discount", async () => {
+  mockOrder = { ...initialOrder, total: money(10.8), discounts: { lines: [], freeDelivery: null,
+    order: { value: { kind: "percent", percent: 10 }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: money(1.2) } } };
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByText("Productos");
+  expect(screen.getByText(/−S\/\s?1\.20/)).toBeTruthy();
+  expect(screen.getAllByText(/S\/\s?12\.00/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/S\/\s?10\.80/).length).toBeGreaterThan(0);
+});
