@@ -20,7 +20,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useFocusEffect, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { useTranslation } from "react-i18next";
-import { subtract, type Money } from "@shared/money";
+import { type Money, subtract } from "@shared/money";
+import { sameDiscountValue, type FreeDeliveryLoss, type SellerDiscountLimit } from "@mobile/features/orders/domain/order-discounts";
+import { DiscountSheet } from "@mobile/features/orders/presentation/discount-sheet";
+import { askDiscountRefusal, askFreeDeliveryLoss } from "@mobile/features/orders/presentation/discount-dialogs";
 import { sameMoney, type VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
 import { ok } from "@shared/functional";
 import { offersPartialStockDeduction } from "@shared/orders-payment";
@@ -42,7 +45,7 @@ import { WalletCandidates, type WalletCandidatesState } from "@mobile/features/o
 import { AmountMismatchNotice, type AmountMismatchView } from "@mobile/features/orders/presentation/amount-mismatch-notice";
 import { useDispatchPrint } from "@mobile/features/orders/presentation/dispatch-print-review";
 import { useCopyLink } from "@mobile/features/catalog/presentation/use-copy-link";
-import { OrderItemsEditor, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
+import { OrderItemsEditor, estimateDraft, estimatedDraftTotal, draftLines, isDraftDirty, reconcileLostSave, startItemsDraft, withItemsDiscount, withoutItemsDiscounts, type ItemsDraft, type ItemsLine } from "@mobile/features/orders/presentation/order-items-editor";
 import { isWaitingDue, joinLabels, shortStockLines } from "@mobile/features/orders/presentation/order-stock";
 import { MessageChangesFoot } from "@mobile/features/orders/presentation/message-changes-block";
 import { OrderReviewModal } from "@mobile/features/orders/presentation/order-review-modal";
@@ -87,7 +90,7 @@ const fulfillmentKey = (operation: "ship" | "deliver" | null, code: string) => o
   : operation === "deliver" && code === "INSUFFICIENT_STOCK" ? "DELIVER_INSUFFICIENT_STOCK" : code;
 
 /** What the item edit tells the seller: the bar shows the failures while editing, the products card shows how an edit ended. */
-type ItemsNotice = "saved" | "savedWaiting" | "savedTotal" | "savedWaitingTotal" | "saveShipped" | "saveDelivered" | "saveCancelled" | "conflict" | "offline" | "notFound" | "failed" | "doubt" | "checkFailed" | "deactivated";
+type ItemsNotice = "saved" | "savedWaiting" | "savedTotal" | "savedWaitingTotal" | "saveShipped" | "saveDelivered" | "saveCancelled" | "conflict" | "offline" | "notFound" | "failed" | "doubt" | "checkFailed" | "deactivated" | "invalidDiscount";
 const refusedCancellation = new Set<string>(["PERMISSION_DENIED", "ACCESS_DEACTIVATED", "FEATURE_OFF"]);
 /** Answers that may have been lost after the request left: the order is read to know whether the edit went through. */
 const lostAnswerCodes = new Set<string>(["NETWORK_ERROR", "SERVER_ERROR", "INTERNAL_ERROR", "INVALID_RESPONSE"]);
@@ -169,6 +172,8 @@ function OrderDetail() {
   /** The stored total the last saved edit names when it differs from the estimate shown. */
   const [savedTotal, setSavedTotal] = useState<string>("");
   const sentLines = useRef<ItemsLine[]>([]);
+  const sentOrderDiscount = useRef<ItemsDraft["discounts"]["order"]>(undefined);
+  const [discountingOrder, setDiscountingOrder] = useState(false);
   const itemsDirty = itemsDraft !== null && isDraftDirty(itemsDraft);
   const scope = `${state.status === "ready" ? state.user.id : ""}:${companyId}:${id}`;
   const currentScope = useRef(scope);
@@ -358,11 +363,21 @@ function OrderDetail() {
     const fresh = await readOrder(orderId);
     if (!fresh.success) { setItemsNotice("checkFailed"); return; }
     setOrder(fresh.data);
-    const outcome = reconcileLostSave(lines, base, fresh.data);
+    const outcome = reconcileLostSave(lines, base, fresh.data, sentOrderDiscount.current);
     if (outcome === "saved") endSavedItemsEdit(fresh.data, null);
     else setItemsNotice(outcome === "unchanged" ? "offline" : "conflict");
   }
-  async function itemsRefused(code: string, orderId: string, base: string, lines: readonly ItemsLine[]) {
+  async function itemsRefused(refusal: Readonly<{ code: string; discountLimit?: SellerDiscountLimit; freeDeliveryLoss?: FreeDeliveryLoss }>, orderId: string, base: string, lines: readonly ItemsLine[]) {
+    const { code } = refusal;
+    if (code === "DISCOUNTS_COVER_PRODUCTS" || code === "SELLER_DISCOUNT_LIMIT") {
+      askDiscountRefusal(code, refusal.discountLimit, t, value => money(value.amount, value.currency, locale), () => setItemsDraft(draft => draft ? withoutItemsDiscounts(draft) : draft));
+      return;
+    }
+    if (code === "INVALID_DISCOUNT") { setItemsNotice("invalidDiscount"); return; }
+    if (code === "FREE_DELIVERY_LOST" && refusal.freeDeliveryLoss) {
+      askFreeDeliveryLoss(refusal.freeDeliveryLoss, !!order?.taxSubmissionLock, t, value => money(value.amount, value.currency, locale), () => void saveItems("accept"), () => {});
+      return;
+    }
     if (code === "ORDER_CHANGED") { setItemsNotice("conflict"); return; }
     if (code === "VARIANT_NOT_FOUND") { setItemsNotice("deactivated"); return; }
     if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED") {
@@ -375,16 +390,18 @@ function OrderDetail() {
     if (lostAnswerCodes.has(code)) await verifyLostSave(orderId, base, lines);
     else setItemsNotice(code === "SERVICE_UNAVAILABLE" ? "offline" : code === "ORDER_NOT_FOUND" ? "notFound" : "failed");
   }
-  async function saveItems() {
+  async function saveItems(freeDeliveryLoss: "refuse" | "accept" = "refuse") {
     if (!order || !itemsDraft || savingItems || cancellationLock.current) return;
     const lines = draftLines(itemsDraft);
     if (!lines || !isDraftDirty(itemsDraft)) return;
     sentLines.current = lines;
+    const orderDiscount = itemsDraft.discounts.order;
+    sentOrderDiscount.current = orderDiscount;
     setSavingItems(true); setItemsNotice(null);
     const estimate = estimatedDraftTotal(order, itemsDraft, variantPricing);
-    const result = await orders.editOrderItems(order.id, { base: itemsDraft.base, lines });
+    const result = await orders.editOrderItems(order.id, { base: itemsDraft.base, lines, freeDeliveryLoss, ...(orderDiscount !== undefined ? { orderDiscount } : {}) });
     if (result.success) { setOrder(result.data.order); endSavedItemsEdit(result.data.order, estimate); }
-    else await itemsRefused(result.error.code, order.id, itemsDraft.base, lines);
+    else await itemsRefused(result.error, order.id, itemsDraft.base, lines);
     setSavingItems(false);
   }
   async function reloadAfterConflict() {
@@ -579,12 +596,14 @@ function OrderDetail() {
 
   const format = (value: { amount: number; currency: string }) => money(value.amount, value.currency, locale);
   const language = orderLanguage(state.company.country, i18n.language);
-  const estimate = itemsDirty && itemsDraft ? (() => {
-    const total = estimatedDraftTotal(order, itemsDraft, variantPricing);
-    const withoutDelivery = subtract(order.deliveryCharge)(total);
-    const items = withoutDelivery.success ? subtract(order.extraFeeCharge)(withoutDelivery.data) : withoutDelivery;
-    return { items: items.success ? items.data : order.itemsTotal, total };
-  })() : null;
+  const estimate = itemsDirty && itemsDraft ? estimateDraft(order, itemsDraft, variantPricing) : null;
+  const editedOrderDiscount = itemsDraft ? itemsDraft.discounts.order !== undefined ? itemsDraft.discounts.order : itemsDraft.stored?.order ?? null : null;
+  const discountAuthor = state.user.name;
+  // Who it is from as core will keep it: the stored giver while the value is the same, whoever saves otherwise.
+  const storedGiver = itemsDraft?.stored?.order && editedOrderDiscount && sameDiscountValue(itemsDraft.stored.order.value, editedOrderDiscount.value)
+    ? itemsDraft.stored.order.givenBy : { name: discountAuthor };
+  const editedDiscountBy = editedOrderDiscount ? { ...editedOrderDiscount, givenBy: storedGiver } : null;
+  const orderDiscountProducts = itemsDraft ? estimateDraft(order, itemsDraft, variantPricing)?.items : undefined;
   const units = (itemsDirty && itemsDraft ? draftLines(itemsDraft) ?? [] : order.items).reduce((sum, item) => sum + item.quantity, 0);
   const original = notice?.id === order.id ? notice.shownTotal : null;
   const difference = original?.currency === order.total.currency ? subtract(original)(order.total) : null;
@@ -686,11 +705,12 @@ function OrderDetail() {
         </View> : null}
         <OrderDetailProductsCard order={order} format={format} reasonContext={reasonContext} doubts={marks}
           onEdit={canEditItems && !itemsDraft ? () => startItemsEdit(order) : undefined} editDisabled={writeBusy} lockedText={itemsLockedText} notice={itemsDone}
-          editor={itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} format={(amount, currency) => money(amount, currency, locale)} /> : null}
+          editor={itemsDraft ? <OrderItemsEditor draft={itemsDraft} pricing={variantPricing} onChange={setItemsDraft} disabled={savingItems} authorName={discountAuthor} format={(amount, currency) => money(amount, currency, locale)} /> : null}
           foot={orderReview ? <MessageChangesFoot rows={orderReview.messageRows} moreRows={orderReview.moreRows} locale={locale} namesProduct={order.items.length > 1}
             busy={undoing} disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} onUndo={askUndo} onMore={() => void showAllRows()} loadingMore={loadingRows} /> : null} />
         {undoNotice ? <ThemedText accessibilityRole={undoNotice.tone === "alert" ? "alert" : undefined} accessibilityLiveRegion="polite" style={undoNotice.tone === "alert" ? { color: theme.error } : undefined}>{undoNotice.text}</ThemedText> : null}
         <OrderDetailPaymentCard order={order} locale={locale} format={format} names={names} units={units} estimate={estimate}
+          discountEdit={itemsDraft ? { discount: editedDiscountBy, disabled: savingItems, onPress: () => setDiscountingOrder(true) } : undefined}
           line={paymentLine ? { text: t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded"), success: paymentLine !== "waiting" } : null}
           error={paymentError && !editor ? paymentError : ""} busy={writeBusy} barPaymentId={bar?.kind === "review" ? bar.paymentId : null}
           onReceipt={imageId => void viewReceipt(imageId)} onReview={reviewPayment} onVoid={canVoidPayments ? askVoid : undefined}
@@ -721,7 +741,7 @@ function OrderDetail() {
       </ScrollView>
       {itemsDraft ? <View style={[styles.editBar, cardStyle]}>
         {itemsNotice && !["saved", "savedWaiting", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice) ? <View style={styles.section}>
-          <ThemedText type="small" accessibilityRole="alert">{t(`itemsEdit.${itemsNotice === "doubt" ? "inDoubt" : itemsNotice}`)}</ThemedText>
+          <ThemedText type="small" accessibilityRole="alert">{t(itemsNotice === "invalidDiscount" ? "orderDiscounts.invalid" : `itemsEdit.${itemsNotice === "doubt" ? "inDoubt" : itemsNotice}`)}</ThemedText>
           {itemsNotice === "conflict" ? <Button variant="secondary" disabled={savingItems} onPress={() => showConfirmation({ title: t("itemsEdit.reloadTitle"), confirmLabel: t("itemsEdit.reloadConfirm"), cancelLabel: t("itemsEdit.reloadKeep"), destructive: true, onConfirm: () => void reloadAfterConflict() })}>{t("itemsEdit.reload")}</Button> : null}
           {itemsNotice === "checkFailed" ? <Button variant="secondary" onPress={() => void verifyLostSave(order.id, itemsDraft.base, sentLines.current)}>{t("itemsEdit.checkAgain")}</Button> : null}
         </View> : null}
@@ -746,6 +766,9 @@ function OrderDetail() {
       onClose={closeEditor}
       onReject={() => { setPaymentError(""); setRejection({ reason: "" }); }} /> : null}
     {receiptViewer}
+    {discountingOrder && itemsDraft && orderDiscountProducts ? <DiscountSheet target={{ kind: "order", products: orderDiscountProducts }} current={editedOrderDiscount} format={format}
+      onApply={discount => { setItemsDraft(withItemsDiscount(itemsDraft, null, discount)); setDiscountingOrder(false); }}
+      onRemove={() => { setItemsDraft(withItemsDiscount(itemsDraft, null, null)); setDiscountingOrder(false); }} onClose={() => setDiscountingOrder(false)} /> : null}
     {reviewFlow && orderReview ? <OrderReviewModal origin={reviewFlow.origin} order={order} review={orderReview} format={format}
       onClose={() => setReviewFlow(null)} onConfirmed={reviewConfirmed} onReload={reloadForReview} onUndo={applyUndo} /> : null}
     <PaymentRegisterSheet visible={editor === "manual"} choices={choices} balance={order.balanceDue.amount} currency={order.total.currency}

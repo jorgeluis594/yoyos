@@ -77,7 +77,7 @@ test("recipient can differ from buyer; unavailable save preserves data and confi
   expect(screen.queryByText("private")).toBeNull();
   fireEvent.press(screen.getByText("Guardar entrega"));
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
-  expect(save).toHaveBeenLastCalledWith(mockId, { delivery: { method: "store", recipient: { name: "Recipient", phone: "555002", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" } });
+  expect(save).toHaveBeenLastCalledWith(mockId, { delivery: { method: "store", recipient: { name: "Recipient", phone: "555002", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" }, freeDeliveryLoss: "refuse" });
 });
 test("saving a covering delivery with short stock returns to the detail without any stock message (the detail shows the notice)", async () => {
   const waiting: OrderAggregateResponse = { ...pending, stockDeducted: false, paymentStatus: "paid",
@@ -231,7 +231,7 @@ test("seller chooses one home rate, sees products plus one charge, and editing r
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   expect(save).toHaveBeenCalledWith(mockId, { delivery: { method: "home", rateId: secondRate.id,
     recipient: { name: "Recipient", phone: "555001", identity: { kind: "absent" } },
-    destination: { districtCode: "150122", address: "Final street", instructions: "Side door" } }, expectedPrice: secondRate.price });
+    destination: { districtCode: "150122", address: "Final street", instructions: "Side door" } }, expectedPrice: secondRate.price, freeDeliveryLoss: "refuse" });
 });
 
 test("agency selects district and explicit zero rate without operational fields, and still requires identity", async () => {
@@ -253,7 +253,7 @@ test("agency selects district and explicit zero rate without operational fields,
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   // A rate with a single eligible agency selects it.
   expect(save).toHaveBeenCalledWith(mockId, { delivery: { method: "agency", districtCode: "150122", rateId: agencyRate.id, agencyId: agencyRate.agencies[0].id,
-    recipient: { name: "Customer", phone: "555001", identity: { kind: "document", documentType: "passport", document: "00-A001" } } }, expectedPrice: agencyRate.price });
+    recipient: { name: "Customer", phone: "555001", identity: { kind: "document", documentType: "passport", document: "00-A001" } } }, expectedPrice: agencyRate.price, freeDeliveryLoss: "refuse" });
 });
 
 test("an agency rate with several agencies requires choosing one before saving", async () => {

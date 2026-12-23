@@ -1319,7 +1319,7 @@ test("edit mode lowers a quantity and removes an item and saves them with the ba
   fireEvent.press(screen.getByRole("button", { name: "Quitar Gorra trucker" }));
   expect(screen.getByText("Cambios sin guardar")).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }));
-  await waitFor(() => expect(mockEditItems).toHaveBeenCalledWith(mockId, { base: loadedRevision, lines: [{ variantId: poloVariantId, quantity: 2 }] }));
+  await waitFor(() => expect(mockEditItems).toHaveBeenCalledWith(mockId, { base: loadedRevision, lines: [{ variantId: poloVariantId, quantity: 2 }], freeDeliveryLoss: "refuse" }));
   expect(await screen.findByText("Cambios guardados.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Guardar cambios" })).toBeNull();
   expect(screen.queryByText("Gorra trucker")).toBeNull();

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
 import { useTranslation } from "react-i18next";
@@ -9,6 +10,10 @@ import { ActionMenu } from "@mobile/components/ui/action-menu";
 import { Button } from "@mobile/components/ui/button";
 import { DetailCard, DetailNote } from "@mobile/features/orders/presentation/order-detail-card";
 import { PaymentRow, paymentMethodLabel } from "@mobile/features/orders/presentation/order-payment-parts";
+import type { OrderEstimate } from "@mobile/features/orders/domain/order-estimates";
+import type { ManualDiscountInput } from "@mobile/features/orders/domain/order-discounts";
+import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
+import { manualDetail } from "@mobile/features/orders/presentation/discount-model";
 import { walletPaymentTime } from "@mobile/features/orders/presentation/wallet-labels";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -36,8 +41,10 @@ type Props = Readonly<{
   names: PaymentNames | null;
   /** Units in the order, or in the edit while products are being edited. */
   units: number;
-  /** While products are being edited: the estimated subtotal and total, shown with their note. */
-  estimate: Readonly<{ items: Money; total: Money }> | null;
+  /** While products are being edited: the estimated amounts, shown with their note. */
+  estimate: OrderEstimate | null;
+  /** While products are being edited: the order discount as edited and the action that changes it. */
+  discountEdit?: Readonly<{ discount: (ManualDiscountInput & Readonly<{ givenBy?: Readonly<{ name: string }> }>) | null; disabled: boolean; onPress: () => void }>;
   /** What the last recorded payment left behind. */
   line: Readonly<{ text: string; success: boolean }> | null;
   error: string;
@@ -52,22 +59,22 @@ type Props = Readonly<{
   onCollect?: () => void;
 }>;
 
-function Row({ label, value, strong = false, mark }: { label: string; value: string; strong?: boolean; mark?: string }) {
+function Row({ label, value, strong = false, mark, icon = false }: { label: string; value: ReactNode; strong?: boolean; mark?: string; icon?: boolean }) {
   const theme = useTheme();
   return <View style={styles.row}>
     <View style={styles.label}>
       <ThemedText themeColor={strong ? "text" : "textSecondary"} style={strong ? styles.strongLabel : undefined}>{label}</ThemedText>
       {mark ? <View style={styles.mark}>
-        <ScaledSymbol name={{ ios: "banknote", android: "payments" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} />
+        {icon ? <ScaledSymbol name={{ ios: "banknote", android: "payments" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} /> : null}
         <DetailNote>{mark}</DetailNote>
       </View> : null}
     </View>
-    <ThemedText style={[styles.value, strong && styles.strongValue]}>{value}</ThemedText>
+    {typeof value === "string" ? <ThemedText style={[styles.value, strong && styles.strongValue]}>{value}</ThemedText> : <View>{value}</View>}
   </View>;
 }
 
 /** «Pago»: subtotal, delivery and extra fee, total, received and balance, then every payment with its own actions. */
-export function OrderDetailPaymentCard({ order, locale, format, names, units, estimate, line, error, busy, barPaymentId, onReceipt, onReview, onVoid, onCollect }: Props) {
+export function OrderDetailPaymentCard({ order, locale, format, names, units, estimate, line, error, busy, barPaymentId, onReceipt, onReview, onVoid, onCollect, discountEdit }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const pricing = order.delivery !== null && order.delivery.method !== "store" ? order.delivery.pricing : null;
@@ -75,12 +82,20 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
   const extraFee = pricing?.extraFee ?? null;
   const advances = advancePayments(order);
   const partly = order.paidAmount.amount > 0 && order.balanceDue.amount > 0;
+  const discount = discountEdit ? discountEdit.discount : order.discounts?.order ?? null;
+  const discountAmount = estimate?.discount ?? order.discounts?.order?.amount;
+  const free = (estimate ? estimate.freeDelivery : !!order.discounts?.freeDelivery) ? order.discounts?.freeDelivery : null;
+  const deliveryCharge = estimate?.deliveryCharge ?? order.deliveryCharge;
   return <DetailCard title={t("orderDetail.payment.title")}>
     <Row label={t("orderDetail.payment.subtotal", { count: units })} value={format(estimate?.items ?? order.itemsTotal)} />
-    {atDestination ? order.deliveryCost === null ? <Row label={t("orderDetail.payment.delivery")} value={t("deliveryUnpriced")} />
-      : <Row label={t("orderDetail.payment.delivery")} value={format(order.deliveryCost)} mark={t("detailPaidAtDestination")} />
-      : order.deliveryCharge.amount > 0 ? <Row label={t("orderDetail.payment.delivery")} value={format(order.deliveryCharge)} /> : null}
-    {extraFee ? extraFee.payment === "at_destination" ? <Row label={extraFee.name} value={format(extraFee.amount)} mark={t("detailPaidAtDestination")} />
+    {discount && discountAmount ? <Row label={t("orderDiscounts.row")} value={`−${format(discountAmount)}`} mark={manualDetail(discount, t, format, false)} /> : null}
+    {discountEdit ? <Button variant="ghost" disabled={discountEdit.disabled} onPress={discountEdit.onPress}>{t(discountEdit.discount ? "orderDiscounts.edit" : "orderDiscounts.add")}</Button> : null}
+    {free && order.deliveryCost ? <Row label={t("orderDetail.payment.delivery")} mark={t("orderDiscounts.freeFrom", { amount: format(free.terms.minimum) })}
+      value={<DiscountPrice type="default" before={order.deliveryCost} after={{ ...order.deliveryCost, amount: 0 }} afterText={t("orderDiscounts.free")} format={format} />} />
+      : atDestination ? order.deliveryCost === null ? <Row label={t("orderDetail.payment.delivery")} value={t("deliveryUnpriced")} />
+      : <Row icon label={t("orderDetail.payment.delivery")} value={format(order.deliveryCost)} mark={t("detailPaidAtDestination")} />
+      : deliveryCharge.amount > 0 ? <Row label={t("orderDetail.payment.delivery")} value={format(deliveryCharge)} /> : null}
+    {extraFee ? extraFee.payment === "at_destination" ? <Row label={extraFee.name} value={format(extraFee.amount)} mark={t("detailPaidAtDestination")} icon />
       : <Row label={extraFee.name} value={format(order.extraFeeCharge)} /> : null}
     <Row label={t("orderDetail.payment.total")} value={format(estimate?.total ?? order.total)} strong />
     {estimate ? <DetailNote>{t("itemsEdit.estimateNote")}</DetailNote> : null}

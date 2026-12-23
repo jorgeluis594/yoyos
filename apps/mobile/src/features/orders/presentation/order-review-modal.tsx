@@ -11,6 +11,10 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
+import { askFreeDeliveryLoss } from "@mobile/features/orders/presentation/discount-dialogs";
+import { discountRefusalText, lineMark } from "@mobile/features/orders/presentation/discount-model";
+import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
+import { lineTermsOf } from "@mobile/features/orders/domain/order-discounts";
 import { isLostAnswer } from "@mobile/features/orders/application/in-doubt";
 import { DoubtBadge } from "@mobile/features/orders/presentation/doubt-badge";
 import { estimatedAmount, estimatedOrderTotal, estimatedUnitPrice, type VariantPricingById } from "@mobile/features/orders/domain/order-estimates";
@@ -97,11 +101,11 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
     setNotice({ text: message, tone: "alert" });
   }
 
-  async function confirm() {
+  async function confirm(freeDeliveryLoss: "refuse" | "accept" = "refuse") {
     if (busy || corrections === null) return;
     setBusy("saving"); setNotice(null);
     reviewId.current ??= Crypto.randomUUID();
-    const result = await confirmReview(order.id, { id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections }, () => setNotice({ text: t("orderReview.inDoubt"), tone: "polite" }));
+    const result = await confirmReview(order.id, { id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections, freeDeliveryLoss }, () => setNotice({ text: t("orderReview.inDoubt"), tone: "polite" }));
     if (result.success) { setBusy(null); onConfirmed(result.data, { amount: shownTotal, currency: order.total.currency }); return; }
     const { code } = result.error;
     if (code === "REVIEW_OUTDATED") await reloadKeeping(new Set(result.error.affectedItemIds ?? []), t("orderReview.messageArrived"));
@@ -110,6 +114,12 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
       const fresh = await onReload();
       reviewId.current = null; setDraft({});
       setNotice({ text: t(!fresh || fresh.order.cancelled ? "itemsEdit.saveCancelled" : fresh.order.deliveryStatus === "shipped" ? "itemsEdit.saveShipped" : "itemsEdit.saveDelivered"), tone: "alert" });
+    }
+    else if (code === "FREE_DELIVERY_LOST" && result.error.freeDeliveryLoss)
+      askFreeDeliveryLoss(result.error.freeDeliveryLoss, !!order.taxSubmissionLock, t, format, () => void confirm("accept"), () => {});
+    else if (code === "DISCOUNTS_COVER_PRODUCTS" || code === "SELLER_DISCOUNT_LIMIT") {
+      const refusal = discountRefusalText(code, result.error.discountLimit, t, format);
+      setNotice({ text: `${refusal.title}. ${refusal.text}`, tone: "alert" });
     }
     else if (code === "LAST_ITEM") setNotice({ text: t("itemsEdit.lastItem"), tone: "alert" });
     else if (code === "VARIANT_NOT_FOUND") setNotice({ text: t("itemsEdit.deactivated"), tone: "alert" });
@@ -191,8 +201,8 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
             return <View key={change.id} style={[styles.card, cardStyle]}>
               <View accessible accessibilityLabel={t("orderReview.doubtOf", { item: lineLabel(change.after, t, item.quantity), reason }) + (quote ? `. ${t("orderReview.quote", { quote })}` : "")} style={styles.section}>
                 <DoubtBadge />
-                <ThemedText style={styles.strong}>{lineLabel(change.after, t, item.quantity)} · {format(estimatedAmount(item, quantityOf(item), pricing))}</ThemedText>
-                {quantityOf(item) !== item.quantity && !removed ? <ThemedText type="small" themeColor="textSecondary">{quantityOf(item)} × {format(estimatedUnitPrice(item, quantityOf(item), pricing))}</ThemedText> : null}
+                <ThemedText style={styles.strong}>{lineLabel(change.after, t, item.quantity)} · {format(estimatedAmount(item, quantityOf(item), pricing, lineTermsOf(order, item)))}</ThemedText>
+                {quantityOf(item) !== item.quantity && !removed ? <ThemedText type="small" themeColor="textSecondary">{quantityOf(item)} × {format(estimatedUnitPrice(item, quantityOf(item), pricing, lineTermsOf(order, item)))}</ThemedText> : null}
                 <ThemedText type="small" themeColor="textSecondary">{reason}</ThemedText>
                 {quote ? <ThemedText type="small" themeColor="textSecondary">{t("orderReview.quote", { quote })}</ThemedText> : null}
                 {touched.has(item.id) ? <ThemedText type="small" style={{ color: theme.warning }}>{t("orderReview.changedWhileReviewing")}</ThemedText> : null}
@@ -220,7 +230,7 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
               <View style={styles.flex}>
                 <ThemedText style={styles.strong}>{item.productName}</ThemedText>
                 {Object.values(item.variantAttributes).length ? <ThemedText type="small" themeColor="textSecondary">{Object.values(item.variantAttributes).join(" · ")}</ThemedText> : null}
-                <ThemedText type="small" themeColor="textSecondary">{item.quantity} × {format(item.unitPrice)}</ThemedText>
+                <LineDiscount order={order} item={item} format={format} />
               </View>
               <ThemedText style={styles.strong}>{format(item.subtotal)}</ThemedText>
             </View>
@@ -241,6 +251,18 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
       </View>
     </SafeAreaView></ThemedView>
   </Modal>;
+}
+
+/** «2 × S/ 40.00» of an unmarked product, with its price before and the discount that reached it. */
+function LineDiscount({ order, item, format }: Readonly<{ order: Order; item: Order["items"][number]; format: (value: Money) => string }>) {
+  const { t } = useTranslation();
+  const line = order.discounts?.lines.find((candidate) => candidate.itemId === item.id);
+  const mark = line ? lineMark({ ...line, unitPrice: item.unitPrice }, t, format) : null;
+  if (!line || !mark) return <ThemedText type="small" themeColor="textSecondary">{item.quantity} × {format(item.unitPrice)}</ThemedText>;
+  return <>
+    <DiscountPrice before={line.regularUnitPrice} after={item.unitPrice} format={format} prefix={`${item.quantity} × `} />
+    <ThemedText type="small" themeColor="textSecondary">{mark}</ThemedText>
+  </>;
 }
 
 const styles = StyleSheet.create({

@@ -6,12 +6,15 @@ import type { OrderDraft } from "@mobile/features/orders/domain/order-draft";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
+import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Item = OrderDraft["items"][number];
-type Props = { items: readonly Item[]; total: string | null; format: (amount: number, currency: string) => string; onEdit?: () => void; collapsible?: boolean };
+type Props = { items: readonly Item[]; total: string | null; format: (amount: number, currency: string) => string; onEdit?: () => void; collapsible?: boolean;
+  /** The discount mark of a line, or null. */
+  markOf?: (item: Item) => string | null };
 
-export function OrderItemsCard({ items, total, format, onEdit, collapsible = false }: Props) {
+export function OrderItemsCard({ items, total, format, onEdit, collapsible = false, markOf }: Props) {
   const [open, setOpen] = useState(!collapsible);
   const { t } = useTranslation();
   const theme = useTheme();
@@ -42,7 +45,8 @@ export function OrderItemsCard({ items, total, format, onEdit, collapsible = fal
         <View style={styles.flex}>
           <ThemedText style={styles.name}>{item.productName}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">{Object.entries(item.variantAttributes).map(([key, value]) => `${key}: ${value}`).join(" · ") || item.sku}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary" style={styles.number}>{item.quantity} × {format(item.shownUnitPrice.amount, item.shownUnitPrice.currency)}</ThemedText>
+          <DiscountPrice before={item.regularUnitPrice ?? null} after={item.shownUnitPrice} format={value => format(value.amount, value.currency)} prefix={`${item.quantity} × `} />
+          {markOf?.(item) ? <ThemedText type="small" themeColor="textSecondary">{markOf(item)}</ThemedText> : null}
         </View>
         <ThemedText style={[styles.number, styles.lineTotal]}>{format(item.shownUnitPrice.amount * item.quantity, item.shownUnitPrice.currency)}</ThemedText>
       </View>
