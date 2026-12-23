@@ -52,6 +52,25 @@ describe("an order that holds discounts", () => {
     expect(more.items.map((item) => item.discounts?.orderShare)).toEqual([pen(4), pen(6)]);
   });
 
+  test("fewer units spread the order discount again, also when the old share is larger than the new subtotal", () => {
+    for (const [before, percent, share, total] of [[10, 50, 5, 5], [11, 10, 1, 9]] as const) {
+      const order = withOrderDiscount(build([{ n: 3, quantity: before, unitPrice: 10 }]), given(percent));
+      const lowered = unwrap(orderStateMachine.setItemQuantity(order, itemId(3), 1));
+      expect(lowered).toMatchObject({ itemsTotal: pen(10), total: pen(total), discounts: { order: { amount: pen(share) } } });
+      expect(lowered.items[0].discounts?.orderShare).toEqual(pen(share));
+    }
+  });
+
+  test("an order discount that rounds to nothing after a change is not stored", () => {
+    const order = withOrderDiscount(build([{ n: 3, quantity: 2, unitPrice: 0.4 }, { n: 4, quantity: 1, unitPrice: 0.4 }]), given(1));
+    expect(order.discounts?.order?.amount).toEqual(pen(0.01));
+    const lowered = unwrap(orderStateMachine.removeItem(order, itemId(3)));
+    expect(lowered).toMatchObject({ itemsTotal: pen(0.4), total: pen(0.4) });
+    expect(lowered).not.toHaveProperty("discounts");
+    expect(lowered.items[0]).not.toHaveProperty("discounts");
+    expect(orderStateMachine.getPaymentSummary(lowered)).toMatchObject({ success: true });
+  });
+
   test("an aggregate whose shares or total do not match its discounts is refused", () => {
     const order = reference();
     for (const broken of [{ total: pen(90) }, { items: [{ ...order.items[0], discounts: { ...order.items[0].discounts!, orderShare: pen(7) } }] as const },

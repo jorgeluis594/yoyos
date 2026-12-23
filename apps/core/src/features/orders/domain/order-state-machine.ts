@@ -327,24 +327,32 @@ function withShare(item: OrderItem, share: Money): OrderItem {
 /**
  * Recalculates the order discount over the lines' subtotals and spreads it among them. It never refuses: a discount that reaches the products
  * is left for the caller to remove or refuse, and the order's invariants and the database reject it otherwise.
+ * An order discount that takes off nothing is not stored.
  */
 function spreadShares(discounts: OrderDiscounts | undefined, items: readonly [OrderItem, ...OrderItem[]], products: Money) {
   const given = discounts?.order ?? null;
   const amount = given ? orderDiscountAmount(given.value, products) : { amount: 0, currency: products.currency };
   const shares = spreadOrderDiscount(amount, items.map((item) => item.subtotal));
   const next = items.map((item, index) => withShare(item, shares[index]!)) as [OrderItem, ...OrderItem[]];
-  return { items: next, discounts: given && discounts ? { ...discounts, order: { ...given, amount } } : discounts, amount };
+  if (!given || !discounts) return { items: next, discounts, amount };
+  const stored = amount.amount === 0 ? null : { ...given, amount };
+  return { items: next, discounts: stored || discounts.freeDelivery ? { ...discounts, order: stored } : undefined, amount };
 }
 
 function withItems(order: OrderAggregate, items: readonly OrderItem[]): Result<OrderAggregate, BuildOrderError> {
-  const built = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId, customer: { kind: "general_public" }, createdAt: order.createdAt, items });
+  // The shares of the order discount are cleared first: an old one can be larger than the line's new subtotal, and they are spread again below.
+  const unshared = items.map((item) => withShare(item, { amount: 0, currency: item.unitPrice.currency }));
+  const built = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId, customer: { kind: "general_public" }, createdAt: order.createdAt, items: unshared });
   if (!built.success) return built;
   const spread = spreadShares(order.discounts, built.data.items, built.data.total);
   const products = subtract(spread.amount)(built.data.total);
   if (!products.success) return failure("INVALID_ORDER", "Invalid order discount");
   const total = totalOf(products.data, order.deliveryCharge, order.extraFeeCharge);
   if (!total.success || !validMoney(total.data, false)) return failure("INVALID_ORDER", "Total exceeds supported range");
-  return ok({ ...order, items: spread.items, itemsTotal: built.data.total, total: total.data, ...spread.discounts ? { discounts: spread.discounts } : {} });
+  const next: { -readonly [K in keyof OrderAggregate]: OrderAggregate[K] } = { ...order, items: spread.items, itemsTotal: built.data.total, total: total.data };
+  if (spread.discounts) next.discounts = spread.discounts;
+  else delete next.discounts;
+  return ok(next);
 }
 
 function appendItems(order: OrderAggregate, variants: readonly AppendedVariant[], newItemId: () => OrderItemId): Result<OrderAggregate, BuildOrderError> {
