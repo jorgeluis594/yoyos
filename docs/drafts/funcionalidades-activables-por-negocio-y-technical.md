@@ -1,6 +1,6 @@
 # Features per business and user roles: technical design
 
-**Status:** draft with open questions (section 17). 2026-12-22. Based on [funcionalidades-activables-por-negocio-y.md](funcionalidades-activables-por-negocio-y.md). Base: `funcionalidades-activables-por-negocio-y` at `c6bb7739` (main after PR #649).
+**Status:** draft, pending round 2 of the architecture gate; its two questions are answered (section 17). 2026-12-22. Based on [funcionalidades-activables-por-negocio-y.md](funcionalidades-activables-por-negocio-y.md). Base: `funcionalidades-activables-por-negocio-y` at `c6bb7739` (main after PR #649).
 
 ## 1. Technical goal
 
@@ -18,7 +18,7 @@ cookie | JWT | assistant token
 
 | Topic | Decision |
 | --- | --- |
-| Where role and state live | Two columns on `user`: `companyRole` and `companyAccessActive`. An account has one company, `user.companyId` is already the link, and the row is already read on every request. `companyId` stays on deactivation because orders, payments and movements reference `(companyId, userId)`. See question 1. |
+| Where role and state live | Two columns on `user`: `companyRole` and `companyAccessActive`. An account has one company, `user.companyId` is already the link, and the row is already read on every request. `companyId` stays on deactivation because orders, payments and movements reference `(companyId, userId)`. |
 | Role and permission | `role-permissions.ts` in the users feature is the only place that maps a role to permissions. Guards, web and mobile ask for a permission; none compares a role. The role itself is shown only by the team and invitation screens. |
 | Which actions have a permission | All private routes, including those both roles can use. A new role is then a new entry in the map, and a route without a declared permission fails a test. |
 | Where the permission is enforced | At the presentation entry of core: API route, web loader and web action. Use cases stay unchanged: cancelling and voiding have only those entries, and the assistant tools are closed as a whole by `assistants.manage`. |
@@ -26,11 +26,11 @@ cookie | JWT | assistant token
 | Missing or invalid role | `INVALID_STORED_DATA`, which already gives the service-unavailable screen. Nobody is treated as administrator or as deactivated by assumption. |
 | Purchase price | `toProductDetailResponse` receives whether the reader may see cost and sends `purchasePrice: null` when not. The contract does not change: the field is already nullable. |
 | Clients | `GET /api/me` adds `permissions` and `features` as string lists. Clients ignore values they do not know, so a later permission does not break an installed app. |
-| Features | Closed list in code, empty in production; one row per switched-on feature and company; absent row means off. Switched by a command with the application's database credentials; no route writes the table. |
+| Features | Closed list in code, empty in production; one row per switched-on feature and company; absent row means off. `core_app`, the role of the web and the worker, can only read the table, like `Courier` and `DeliveryAgency`; the command writes it with the administrator role of `MIGRATION_DATABASE_URL`. |
 | Last administrator | Team changes of a company run one at a time under a lock on its `Company` row. The rule is checked under that lock. |
 | Invitation identity | One row per company and email. Joining sends the company, not a token. The verified email of the account is what authorizes it. |
 | Reading invitations across companies | A `SECURITY DEFINER` function that receives the account id and resolves its verified email inside the database. It cannot be asked about another email. |
-| Daily email limit | The existing in-process fixed-window limiter, `TEAM_INVITATION_EMAILS_PER_DAY`, 20 (initial value, adjustable). It starts again on each deploy. See question 2. |
+| Daily email limit | The existing in-process fixed-window limiter, `TEAM_INVITATION_EMAILS_PER_DAY`, 20 (initial value, adjustable). It starts again on each deploy. |
 | Invitation validity | `TEAM_INVITATION_DAYS`, 7 (initial value, adjustable). Expired rows stay until resent or cancelled. |
 | Assistants | The connections of a person are deleted in the same transaction as their role change, deactivation or reactivation, and the grants are revoked after commit. Resolving an assistant's access also asks for `assistants.manage`. |
 | Unsent sales | The phone marks every kept sale of the company with the existing `rejection` field, code `ACCESS_DEACTIVATED`, when it learns of the deactivation. The queue already never sends a sale with `rejection` and already shows it in «Nueva venta». |
@@ -47,13 +47,14 @@ cookie | JWT | assistant token
 | Who loads it | `src/shared/infrastructure/current-user.ts` (web, API, sockets), `src/composition/assistant-account-access.ts` (assistants) | One load per request, no cache |
 | API guard | `src/shared/infrastructure/api-auth-middleware.ts`, mounted in `src/app.ts` | `loadApiAccess`, `requireApiCompany`; every feature router is mounted after them |
 | Web guard | `app/private-access.ts`, `app/private-user-context.ts`, `app/routes/private-layout.tsx` | Middleware redirects to `/login`, `/check-email` or `/register` |
-| Pages that resolve access themselves | `app/routes/{social-account-callback.ts,assistant-authorize.tsx,register.tsx}`, `src/features/whatsapp-link/link-qr-socket.ts` | The socket checks access only when it opens; it has a 30 s heartbeat |
+| Pages that resolve access themselves | `app/routes/{social-account-callback.ts,assistant-authorize.tsx,register.tsx}`, `src/features/whatsapp-link/link-qr-socket.ts` | `register.tsx` shows the company form for any status other than `verification_required` and `ready`; the callback sends any other refusal to `/register`; the socket checks access only when it opens and has a 30 s heartbeat |
 | Company creation | `src/features/companies/infrastructure/company-repository.ts` `createAndLink` | One transaction; links with `updateMany({ id, companyId: null })` |
 | Purchase price output | `src/features/products/presentation/product-presenter.ts`, `shared/contracts/products.ts` (`purchasePrice: moneySchema.nullable()`) | The only contract that carries it; list, search, orders and labels do not |
 | Assistant connections | `src/features/assistants/application/{resolve-assistant-access,disconnect-assistant}.ts`, `infrastructure/connection-repository.ts` `deleteAccountConnections` | Deletes all connections of an account in a store; used on password reset, with that reason fixed in its log |
 | Notices | `src/features/notifications/infrastructure/push-device-repository.ts` `findForSession` | Joins the session's user to the company at sending time |
 | Emails | `src/shared/emails`, `src/features/users/infrastructure/emails/` | React Email with es/pt; `sendEmail` returns a `Result` |
 | Commands | `src/features/orders/presentation/{cases-command,cases-cli}.ts`, `package.json` `cases:report` | Pure command plus thin CLI, run with `tsx` |
+| Database roles | `scripts/{provision-role.sql,provision-role.test.ts,deploy-migrations.ts,start.sh}`, `README.md` (Deployment with Coolify) | `provision-role.sql` gives `core_app` full DML except on an exclusion list; `Courier` and `DeliveryAgency` are read-only. The `yoyos-web` container receives `MIGRATION_DATABASE_URL` (superuser `core`); `start.sh` removes it only from the server process, so a command run inside the container has it |
 | Mobile access | `apps/mobile/src/features/users/presentation/access-provider.tsx`, `composition/{access-gate,create-auth-operations}.ts` | Reads access on start, sign-in and company creation; no refresh on return or on a refusal |
 | Mobile transport | `apps/mobile/src/shared/infrastructure/api-client.ts` | Unknown error codes become `API_ERROR`; `order-api.ts` reads a 403 on cancel as `UNAUTHENTICATED` |
 | Unsent sales | `apps/mobile/src/features/orders/{infrastructure/pending-order-confirmation,application/order-operations}.ts`, `presentation/{pending-order-sync-provider,new-order-screen}.tsx` | Queue per company in secure storage, strict version 2; keeps the variant label but not the product or payment method name; a refused sale waits for review; `loadPendingOrderReview` opens the order when it already arrived |
@@ -83,6 +84,18 @@ All return `Result`. Persistence failures are `PERSISTENCE_UNAVAILABLE` and are 
 - **Flow:** (1) as today until the company is loaded; (2) a linked user without a valid role is `INVALID_STORED_DATA`; (3) inactive returns `deactivated` with the company; (4) active returns `ready` with `permissionsOf(role)` and the features.
 
 `requireCompany` adds `ACCESS_DEACTIVATED`. Both callers, `resolveCurrentAccess` and `loadAccountAccess`, use the same load. `createAndLink` writes `companyRole: "admin"`.
+
+What a deactivated person gets in each entry:
+
+| Entry | Answer |
+| --- | --- |
+| Pages of the private layout and the routes that export its middleware | Redirect to `/access-deactivated` |
+| `/register` | Redirect to `/access-deactivated`; the company form is shown only for `company_required`, by name and not by exclusion |
+| `/tiktok/callback` | Redirect to `/access-deactivated`; the connection is not completed and the request cookie is cleared |
+| `/assistants/authorize` | Page and action: state `deactivated`, with the text of the deactivated screen and no way to authorize; the assistant receives nothing |
+| `POST /api/company` | `403 ACCESS_DEACTIVATED`, before the use case |
+| `/api/invitations` | `403 ACCESS_DEACTIVATED` |
+| Any route after `requireApiCompany`, and the link QR socket | `403 ACCESS_DEACTIVATED`; the socket is not opened |
 
 ### 5.2 Guards (presentation, new)
 
@@ -136,9 +149,17 @@ A connection authorized at the same moment as a demotion can leave a row. It giv
 
 ### 5.6 Business features (new feature `business-features`)
 
-- `isFeatureOn(companyId, feature)`: for public pages, webhooks and workers; reads the row under the tenant. A person's request uses `access.features`.
-- `listCompanyFeatures({ companyId })` and `switchFeature({ companyId, feature, on })`, with `declared: readonly FeatureKey[]` in `deps`. Errors `COMPANY_NOT_FOUND`, `UNKNOWN_FEATURE`. `switchFeature` returns `{ companyName, feature, before, after }`; equal values mean nothing changed. It inserts with `ON CONFLICT DO NOTHING` or deletes.
+- `isFeatureOn(companyId, feature)`: for public pages, webhooks and workers; reads the row under the tenant. A person's request uses `access.features`. This is the only repository method the application has: it writes nothing.
+- `listCompanyFeatures({ companyId })` and `switchFeature({ companyId, feature, on })`, with `declared: readonly FeatureKey[]` and the store in `deps`. Errors `COMPANY_NOT_FOUND`, `UNKNOWN_FEATURE`. `switchFeature` returns `{ companyName, feature, before, after }`; equal values mean nothing changed. It inserts with `ON CONFLICT DO NOTHING` or deletes.
 - `features-command.ts` parses `list <companyId>`, `on <companyId> <feature>` and `off <companyId> <feature>`. With an empty list it answers «No hay funcionalidades declaradas.». Script: `features:switch`.
+- `feature-switch-store.ts` is the command's own adapter: a `pg` client opened with `MIGRATION_DATABASE_URL`, imported only by `features-cli.ts` and never by `composition.ts`. That role is a superuser and RLS does not filter it, so every statement names the `companyId`, and the switch runs in one transaction. Without the variable the command says it is required and changes nothing. It never falls back to `DATABASE_URL`.
+
+How it is run, documented in the README:
+
+| Where | Command |
+| --- | --- |
+| Production | On the server, or in the Coolify terminal of `yoyos-web`: `docker exec <yoyos-web container> pnpm features:switch on <companyId> <feature>`. The container already has the variable; no credential is typed or added |
+| Local | `docker compose exec -e MIGRATION_DATABASE_URL=postgresql://core:core@db:5432/core web pnpm features:switch list <companyId>` |
 
 ## 6. Domain and typing
 
@@ -198,6 +219,7 @@ The exact list of routes is the table of the coverage test (T2), which reads the
 - Data step: `UPDATE "user" SET "companyRole" = 'admin' WHERE "companyId" IS NOT NULL`. `user` has no RLS, so it reaches every row.
 - `CHECK "user_company_role_presence"`: `("companyId" IS NULL) = ("companyRole" IS NULL)`. It keeps an account from being linked without a role. During the deployment, the previous version cannot create a company between the migration and its replacement: that request fails and is repeated.
 - `BusinessFeature`: `companyId` (tenant default), `feature TEXT` with `CHECK (feature ~ '^[a-z][a-z0-9_]{0,59}$')`, `switchedOnAt`; primary key `(companyId, feature)`; foreign key to `Company`; RLS enabled and forced.
+- Grants of `BusinessFeature`: the migration revokes `INSERT`, `UPDATE` and `DELETE` from `core_app` in the transaction that creates the table, because the default privileges grant them at once. `provision-role.sql` adds the table to its read-only list, next to `Courier` and `DeliveryAgency`, because it grants again on every deploy. RLS keeps limiting which company's row is read.
 
 **Migration `add_team_invitations` (T3).**
 
@@ -239,7 +261,7 @@ There is no new event or job: every effect of a team change is either in its tra
 | `accountInvitations(userId)` | team | `assistant-authorize.tsx`, `register.tsx` |
 | `isFeatureOn`, feature guards | business-features | none yet; the first real feature |
 
-`findForSession` of notifications also requires `companyAccessActive`, so a deactivated person's device receives nothing and works again on reactivation. The link QR socket checks access again on each heartbeat and closes when the person can no longer attend chats: at most 30 seconds.
+`findForSession` of notifications also requires `companyAccessActive`, so a deactivated person's device receives nothing and works again on reactivation. The link QR socket checks access again on each heartbeat, at most 30 seconds. The check has three results: allowed keeps it open, denied (session ended, deactivated or without `chats.attend`) closes it, and a load failure keeps it open and asks again on the next heartbeat. The failure is logged. Opening the socket still needs an allowed answer.
 
 | Failure window | What happens | Effect for the user |
 | --- | --- | --- |
@@ -280,11 +302,13 @@ There is no new event or job: every effect of a team change is either in its tra
 **Team change** (invite, resend, cancel, role, access):
 
 1. `withTenantIsolation(companyId)` and `withinTransaction`.
-2. `SELECT … FROM "Company" WHERE id = $1 FOR NO KEY UPDATE`. It serializes the team changes of one company and does not block the sales that reference `Company`, which take `FOR KEY SHARE`. `withLockedForUpdate` is not used because its `FOR UPDATE` would block them. Pattern: `chats/infrastructure/chat-repository.ts`.
+2. `SELECT … FROM "Company" WHERE id = $1 FOR NO KEY UPDATE`. It serializes the team changes of one company and does not block the sales that reference `Company`, which take `FOR KEY SHARE`. `withLockedForUpdate` is not used because its `FOR UPDATE` would block them. Pattern: `lockOrdersSkipLocked` in `orders/infrastructure/order-repository.ts`, without `SKIP LOCKED`.
 3. Load members and apply the rule on what the lock protects. The access loaded by the request is not used for this.
 4. Write, delete assistant connections, commit. Email and grant revocation go after commit: no network call runs with the lock held.
 
 **Joining** takes the same lock, then deletes the invitation and links the user.
+
+**Database client:** the repositories of `team` read and write `user` with the tenant client `prisma`, which joins the active transaction. `systemPrisma`, used today for every access to `user`, takes another connection: its reads would not wait for the lock and its writes would not roll back. `user` has no RLS, so each of these queries filters by `companyId`; the join, whose user has no company yet, filters by the account's id.
 
 | At the same moment | Result |
 | --- | --- |
@@ -309,7 +333,8 @@ apps/core/src/features/
   team/composition.ts
   business-features/domain/feature.ts                 defineFeature, declaredFeatures = []
   business-features/application/{switch-feature,list-company-features}.ts
-  business-features/infrastructure/business-feature-repository.ts
+  business-features/infrastructure/business-feature-repository.ts   read only, core_app
+  business-features/infrastructure/feature-switch-store.ts          the command's, administrator role
   business-features/presentation/{features-command,features-cli}.ts, feature guards
   business-features/composition.ts
 apps/core/app/
@@ -349,7 +374,7 @@ Titles are listed in each task of section 16. By level:
 - **Component (Vitest) and Jest:** seller's version of each screen, states of the new ones.
 - **Web E2E:** one happy path, inviting and joining.
 
-A test-only feature declared with `defineFeature("test_only")` and mounted on an Express application of the test proves on and off. Nothing of it is imported by production code.
+A test-only feature declared with `defineFeature("test_only")` and mounted on an Express application of the test proves on and off. Nothing of it is imported by production code. The tests switch it through the command's store with `MIGRATION_TEST_DATABASE_URL`, because the application role cannot write the table.
 
 Manual checks: Android emulator and web, in **Final verification**.
 
@@ -361,6 +386,7 @@ Manual checks: Android emulator and web, in **Final verification**.
 - Secure storage on iOS warns above 2,048 bytes. Names add up to 120 characters per product and payment. Measure a sale of ten products; if a value does not save, the sale is saved without names rather than refused.
 - The emails of accounts are stored in lowercase by Better Auth; the comparison normalizes both sides anyway.
 - The seller's order screen, product page and any loader must pass through the presenters: no loader may return a domain product.
+- `provision-role.test.ts` creates its tables by hand; it must include `BusinessFeature` and prove the read-only grant after two provisionings.
 - An old installed app does not hold sales or refresh access. Only the new APK does.
 - **Real risk, deferred by the product:** someone who already has a company, or was deactivated in one, needs another email to join a different one.
 - Not included: history of access changes, team in the app, moving accounts between companies.
@@ -371,33 +397,36 @@ Manual checks: Android emulator and web, in **Final verification**.
 
 ```text
 Wave 1:  T1 Access load, deactivated state and features command
-Wave 2:  T2 Seller in core and web   T3 Team and invitations   T4 Seller and invitations in the app   T5 Unsent sales
-         (each depends only on T1; the four run in parallel)
+Wave 2:  T2 Seller in core and web   T4 Seller and invitations in the app   T5 Unsent sales      (each depends on T1)
+Wave 3:  T3 Team and invitations                                                                 (depends on T1 and T2)
 ```
 
-Five tasks, and why not fewer: T1 is the contract, columns and guards the other four need at once. T2 and T3 are both core and web, but each is near 1,500 lines and they work on different folders (existing screens; new feature `team`). T4 and T5 are both mobile and together pass 1,500 lines; they separate by flow, access and screens on one side, the sales queue on the other. The features command does not justify a task and goes in T1.
+Five tasks, and why not fewer: T1 is the contract, columns and guards the others need. T2 and T3 are each near 1,500 lines. T4 and T5 are both mobile and together pass 1,500 lines; they separate by flow, access and screens on one side, the sales queue on the other. The features command does not justify a task and goes in T1.
 
-Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layout.tsx` are touched by T2 and T3; each only adds its own lines. In `assistant-authorize.tsx`, T2 adds `not_allowed` and T3 adds `invitation_pending`. `access-screen.tsx` belongs to T4; `access-deactivated-screen.tsx` and `new-order-screen.tsx` belong to T5 after T1. T1 publishes `shared/contracts/invitations.ts` so that T4 does not wait for T3; T4 is tested against that contract.
+T3 goes after T2 because it builds on what T2 leaves: the menu by permission in `private-layout.tsx`, the screens of `assistant-authorize.tsx`, `private-fetch.ts` for the team's client, and the two coverage tests, where T3 adds its own routes and pages. Moving those pieces to T1 would keep two waves but take T1 well above 1,500 lines.
 
-### T1. Access load, deactivated state and features command (about 1,400 lines)
+The tasks of wave 2 share no file. T2 touches only core. Between T4 and T5: T4 owns `access-screen.tsx`, `create-auth-operations.ts`, `order-api.ts`, `order-detail-*` and `order-detail-translations.ts`; T5 owns `access-deactivated-screen.tsx`, `new-order-screen.tsx`, `order-operations.ts`, `composition/auth.ts` and `orders/presentation/translations.ts`. T1 leaves in `access-provider.tsx` the operation `onDeactivated(companyId)`, awaited before the deactivated screen is shown and empty until T5 connects it. T1 publishes `shared/contracts/invitations.ts`, and T4 is tested against that contract without waiting for T3; the final verification checks both together.
 
-**Scope:** first migration and fixtures; role and permission map; `loadUserAccess` with the four statuses; `/api/me`, error codes and `shared/contracts/invitations.ts`; the guards of §5.2, applied so far only by their tests; `createAndLink` as administrator; `deactivated` in API, web middleware, `/access-deactivated`, socket, notices and assistants, including `assistants.manage` in `resolveAssistantAccess`; the `business-features` feature and its command; in mobile, the new status, codes, `refresh()` and the deactivated screen without sales.
+### T1. Access load, deactivated state and features command (about 1,500 lines)
+
+**Scope:** first migration and fixtures; role and permission map; `loadUserAccess` with the four statuses; `/api/me`, error codes and `shared/contracts/invitations.ts`; the guards of §5.2, applied so far only by their tests; `createAndLink` as administrator; `deactivated` in every entry of the table of §5.1, `/access-deactivated`, socket, notices and assistants, including `assistants.manage` in `resolveAssistantAccess`; the `business-features` feature, its read-only grants, its command and the README steps; in mobile, the new status, codes, `refresh()` and the deactivated screen without sales.
 **Out of scope:** applying permissions to existing routes, hiding anything, team, invitations, unsent sales.
 **Acceptance criteria:**
 1. After the migration every user with a company is `admin` and active; the existing suites pass with no change on screen (product criterion 1).
 2. With Ana's access set to inactive in the database, her next request on web shows «Tu acceso a Kira Store está desactivado» and `GET /api/orders` answers `403 ACCESS_DEACTIVATED`; on the phone, returning to the app shows the same screen. Set active again, **Volver a intentar** enters.
 3. A linked user without a readable role gets the service-unavailable answer.
 4. Ana inactive receives no notice for a new message.
-5. The test-only feature on for Kira Store and off for Moda Ana behaves as in product criterion 19, with and without a person.
-6. `pnpm features:switch list <id>` answers «No hay funcionalidades declaradas.»; `on` with an unknown feature or company changes nothing (criterion 20).
+5. The test-only feature on for Kira Store and off for Moda Ana behaves as in product criterion 19, with and without a person. With Moda Ana's tenant set, `core_app` inserting, updating or deleting a row of `BusinessFeature`, its own included, gets `permission denied`.
+6. `pnpm features:switch list <id>` answers «No hay funcionalidades declaradas.»; `on` with an unknown feature or company changes nothing (criterion 20). Without `MIGRATION_DATABASE_URL` it says so and changes nothing.
+7. Ana, inactive, opens `/register`, `/tiktok/callback` and an assistant's authorization: she never sees the company form, no account is connected and the assistant gets no access. `POST /api/company` answers `403 ACCESS_DEACTIVATED`.
 
 **Test titles:**
-- Unit: `an administrator has every permission and a seller only the selling ones`; `a linked user without a valid role is invalid stored data`; `an inactive person gets the deactivated status with only the company`; `a ready access carries its permissions and the company's features`; `requireCompany refuses a deactivated person`; `the command lists that no features are declared`; `the command refuses an unknown feature and an unknown company`; `switching a feature to its current state reports nothing changed`; `a seller's assistant is not authorized`.
-- Core integration: `the creator of a company is its administrator`; `a user cannot be linked to a company without a role`; `GET /api/me describes a deactivated person`; `every private route refuses a deactivated person`; `a role change applies to the next request of an open session`; `a feature is on for one company and off for another, with and without a person`; `a public page of a feature that is off answers 404`; `switching a feature off keeps its data`; `a company cannot read another company's features`; `a deactivated person's device receives no notice`; `the link QR socket closes after a deactivation`.
-- Component: `the deactivated page names the store and offers to retry and sign out`.
+- Unit: `an administrator has every permission and a seller only the selling ones`; `a linked user without a valid role is invalid stored data`; `an inactive person gets the deactivated status with only the company`; `a ready access carries its permissions and the company's features`; `requireCompany refuses a deactivated person`; `the command lists that no features are declared`; `the command refuses an unknown feature and an unknown company`; `switching a feature to its current state reports nothing changed`; `the command refuses to run without the administrator connection`; `a seller's assistant is not authorized`.
+- Core integration: `the creator of a company is its administrator`; `a user cannot be linked to a company without a role`; `GET /api/me describes a deactivated person`; `every private route refuses a deactivated person`; `a role change applies to the next request of an open session`; `a feature is on for one company and off for another, with and without a person`; `a public page of a feature that is off answers 404`; `switching a feature off keeps its data`; `a company cannot read another company's features`; `the application role cannot switch a feature, not even its own company's`; `provisioning again keeps the features table read-only` (in `provision-role.test.ts`); `the command switches only the named company`; `creating a company is refused to a deactivated person`; `the social callback of a deactivated person connects nothing`; `a deactivated person cannot authorize an assistant`; `a deactivated person's device receives no notice`; `the link QR socket closes after a deactivation`; `the link QR socket stays open when the access check fails`.
+- Component: `the deactivated page names the store and offers to retry and sign out`; `register sends a deactivated person to that page and not to the company form`.
 - Mobile: `returning to the app takes the new access without unmounting it`; `a failed refresh keeps the current screen`; `an ACCESS_DEACTIVATED answer shows the deactivated screen`; `retrying without connection says so and stays`.
 
-**Files:** modifies `prisma/schema.prisma`, `src/features/users/{application/load-user-access,application/user-access,infrastructure/user-repository,index}.ts`, `src/features/companies/infrastructure/company-repository.ts`, `src/shared/infrastructure/{current-user,api-auth-middleware}.ts`, `src/composition/assistant-account-access.ts`, `src/features/assistants/application/{resolve-assistant-access,disconnect-assistant}.ts`, `src/features/notifications/infrastructure/push-device-repository.ts`, `src/features/whatsapp-link/link-qr-socket.ts`, `src/app.ts`, `app/{private-access.ts,routes.ts,locales.ts}`, `package.json`, `shared/contracts/registration.ts`, the fixtures, and in mobile the first four rows of §10. Creates the migration, `users/domain/role-permissions.ts`, `business-features/`, `app/page-access.ts`, `app/routes/{private-section,access-deactivated}.tsx`, `shared/contracts/invitations.ts`, `access-deactivated-screen.tsx`. Pattern to follow: `orders/presentation/{cases-command,cases-cli}.ts` for the command, `app/routes/check-email.tsx` for the page.
+**Files:** modifies `prisma/schema.prisma`, `src/features/users/{application/load-user-access,application/user-access,infrastructure/user-repository,index}.ts`, `src/features/companies/infrastructure/company-repository.ts`, `src/shared/infrastructure/{current-user,api-auth-middleware}.ts`, `src/composition/assistant-account-access.ts`, `src/features/assistants/application/{resolve-assistant-access,disconnect-assistant}.ts`, `src/features/notifications/infrastructure/push-device-repository.ts`, `src/features/whatsapp-link/link-qr-socket.ts`, `src/app.ts`, `app/{private-access.ts,routes.ts,locales.ts}`, `app/routes/{register,assistant-authorize}.tsx`, `app/routes/social-account-callback.ts`, `scripts/{provision-role.sql,provision-role.test.ts}`, `README.md`, `package.json`, `shared/contracts/registration.ts`, the fixtures, and in mobile the first four rows of §10. Creates the migration, `users/domain/role-permissions.ts`, `business-features/`, `app/page-access.ts`, `app/routes/{private-section,access-deactivated}.tsx`, `shared/contracts/invitations.ts`, `access-deactivated-screen.tsx`. Pattern to follow: `orders/presentation/{cases-command,cases-cli}.ts` for the command, `scripts/migrate.ts` for its connection, the `REVOKE` of `20261012022607_add_courier_catalog_and_delivery_options` for the grants, `app/routes/check-email.tsx` for the page.
 **Implementation notes:**
 - `findCompanyAccess` runs on every private request and every assistant call. Outside a transaction each `prisma` operation opens its own tenant transaction, so read the company and its features in one statement (one raw query with the features aggregated), not in two operations or a relation select that issues a second query.
 **Review:** own — permissions, sessions, data migration and a web-mobile contract.
@@ -418,14 +447,14 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 - Core integration: `every private API route declares its permission`; `every private page declares its permission and has a loader when restricted`; `a seller is refused on each administrator route and nothing changes`; `a seller sells, records a payment, ships and issues a document on another person's order`; `no answer to a seller contains a purchase price`; `an administrator still sees the purchase price`; `shipping by a seller deducts stock`; `a seller's read payment is refused and not stored`; `an administrator's read-only connection still cannot edit a product`.
 - Component: `the seller's menu shows only Inicio, Productos, Ventas and Clientes`; `the seller's order has no cancel or void and says who can void`; `a cancelled order offers no void to the seller`; `the seller's product page is read-only and has no cost label`; `links to settings become the hint to ask the administrator`; `labels print without changing the sender`; `a refused action shows the role notice and reloads the page`; `a forbidden section keeps the menu and offers Inicio`; `a seller cannot authorize an assistant`.
 
-**Files:** modifies the routers of §6, `products/presentation/product-presenter.ts`, `app/routes/{private-layout,order-detail,order-new,product-list,product-detail,product-variant,product-new,product-edit,product-categories,stock-movements,stock-adjustment-new,payment-settings,delivery-settings,invoicing-settings,store-appearance-settings,store-appearance-preview,catalog-settings,assistant-settings,assistant-authorize,social-publications}.tsx`, `app/routes/{store-appearance-catalog-cards,social-account-callback,order-sale-documents*,order-sales-note}.ts`, `orders/presentation/{order-view,order-view-saved,order-payments-panel,order-delivery-card,saved-delivery-card,product-picker-dialog}.tsx`, `invoicing/presentation/{order-sale-document-actions,issue-sale-document-dialog}.tsx`, `dispatch-labels/presentation/dispatch-label-print-dialog.tsx`, the private clients, `app/locales.ts`. Creates `app/lib/private-fetch.ts`, the read-only product page and the two coverage tests. Pattern to follow: `app/routes/product-detail.tsx` and `api-auth-middleware.ts`.
+**Files:** modifies the routers of §6, `products/presentation/product-presenter.ts`, `app/routes/{private-layout,dashboard,order-list,order-detail,order-new,customer-list,customer-detail,product-list,product-detail,product-variant,product-new,product-edit,product-categories,stock-movements,stock-adjustment-new,payment-settings,delivery-settings,invoicing-settings,store-appearance-settings,store-appearance-preview,catalog-settings,assistant-settings,assistant-authorize,social-publications}.tsx`, `app/routes/{order-list-count,store-appearance-catalog-cards,social-account-callback,order-sale-documents*,order-sales-note}.ts`, `orders/presentation/{order-view,order-view-saved,order-payments-panel,order-delivery-card,saved-delivery-card,product-picker-dialog}.tsx`, `invoicing/presentation/{order-sale-document-actions,issue-sale-document-dialog}.tsx`, `dispatch-labels/presentation/dispatch-label-print-dialog.tsx`, the private clients, `src/app.ts` (guards on mounted routers), `app/routes.ts` (the private pages go inside `private-section.tsx`), `src/features/whatsapp-link/link-qr-socket.ts`, `app/locales.ts`. Creates `app/lib/private-fetch.ts`, the read-only product page and the two coverage tests. Pattern to follow: `app/routes/product-detail.tsx` and `api-auth-middleware.ts`.
 **Review:** own — permissions and exposure of cost.
 **Depends on:** T1.
 
 ### T3. Team and invitations (about 1,500 lines)
 
 **Scope:** second migration; `team` feature; `/api/team` and `/api/invitations`; **Equipo** page with its dialogs; `/invitations` and the change in `/register`; invitation email in es and pt; end of assistant connections on each access change; `invitation_pending` in the assistant authorization.
-**Out of scope:** the invitation screen of the app (T4), other sections' permissions (T2).
+**Out of scope:** the invitation screen of the app (T4), other sections' permissions (done in T2).
 **Acceptance criteria:**
 1. Product criteria 2 (on web), 3 to 6, 12, 13, 15, 16, 21, 25, 26 and 27.
 2. The invitation 21 of a day answers «Llegaste al límite de invitaciones de hoy. Inténtalo mañana.» and creates no row.
@@ -434,15 +463,15 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 
 **Test titles:**
 - Unit: `the last active administrator cannot be demoted or deactivated`; `nobody changes their own access`; `a person who is no longer administrator changes nothing`; `repeating a change returns the same member`; `an email is compared without case or spaces`; `a failed email leaves the invitation pending`; `the daily limit writes no invitation`; `an email with another company gives the same answer as any`.
-- Core integration: `two administrators who demote each other leave one`; `inviting the same email again replaces role and expiry`; `an expired invitation cannot be accepted until it is resent`; `a cancelled invitation cannot be accepted`; `joining twice joins once`; `joining and creating a company at the same time keeps one`; `an account sees only invitations for its own verified email`; `an unverified account sees no invitations`; `an account with a company cannot join another`; `demoting ends that person's connections and not the others'`; `promoting again revives no connection`; `a deactivated person's orders keep their name`; `another company's administrator cannot see or change this team`.
+- Core integration: `two administrators who demote each other leave one`; `inviting the same email again replaces role and expiry`; `an expired invitation cannot be accepted until it is resent`; `a cancelled invitation cannot be accepted`; `joining twice joins once`; `joining and creating a company at the same time keeps one`; `an account sees only invitations for its own verified email`; `an unverified account sees no invitations`; `an account with a company cannot join another`; `demoting ends that person's connections and not the others'`; `promoting again revives no connection`; `a deactivated person's orders keep their name`; `another company's administrator cannot see or change this team`; `an administrator demoted with Equipo open is refused and told so`; `the application role reads its invitations in a database provisioned before the migration, and after provisioning again` (in `provision-role.test.ts`, like the pgcrypto test).
 - Component: `the own row says Tú and has no actions`; `an expired invitation stays listed`; `the deactivation dialog warns about chats and pending sales`; `the payment reader sentence appears only for an administrator in a country with reader`; `an answer that never came reloads the list before another action`; `the invitation replaces the company form`; `a failed invitation read does not show the company form`; `an account with a pending invitation is sent to it before connecting an assistant`.
 - Web E2E: `an administrator invites a seller, who registers, joins and sees the store's orders`.
 
-**Files:** modifies `src/app.ts`, `app/{routes.ts,locales.ts}`, `app/routes/{private-layout,register,assistant-authorize}.tsx`, `assistants/{composition,infrastructure/connection-repository,application/disconnect-assistant}.ts`, `wallet-payments/composition.ts`, `prisma/schema.prisma`, `docs/email-module.md`. Creates the migration, `team/`, `app/routes/{team,invitations}.tsx`, `shared/contracts/team.ts`. Pattern to follow: `companies/presentation/{payment-method-routes,payment-methods-client}.ts` for API and client, `users/infrastructure/emails/` for the email, `chats/infrastructure/chat-repository.ts` for the lock.
+**Files:** modifies `src/app.ts`, `app/{routes.ts,locales.ts}`, `app/routes/{private-layout,register,assistant-authorize}.tsx`, the two coverage tests of T2, `scripts/provision-role.test.ts`, `assistants/{composition,infrastructure/connection-repository,application/disconnect-assistant}.ts`, `wallet-payments/composition.ts`, `prisma/schema.prisma`, `docs/email-module.md`. Creates the migration, `team/`, `app/routes/{team,invitations}.tsx`, `shared/contracts/team.ts`. Pattern to follow: `companies/presentation/{payment-method-routes,payment-methods-client}.ts` for API and client, `users/infrastructure/emails/` for the email, `lockOrdersSkipLocked` in `orders/infrastructure/order-repository.ts` for the lock.
 **Implementation notes:**
 - `loadTeam` reads members, invitations and accounts with assistants inside one tenant transaction, one query each and none per member. Members select only `id`, `name`, `email`, role and access. Accounts with assistants are a distinct read of `authorizedByUserId` by `companyId`, which the existing index `(companyId, authorizedByUserId)` serves.
 **Review:** own — concurrency, isolation between companies, permissions and an external integration.
-**Depends on:** T1.
+**Depends on:** T1 and T2.
 
 ### T4. Seller and invitations in the app (about 1,100 lines)
 
@@ -456,7 +485,7 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 
 **Test titles (Jest):** `the seller has no Settings tab`; `Inicio hides adding products and the reader indicator`; `the seller's product screen is read-only and has no cost`; `the order hides cancel and void and says who can void`; `a refused action shows the role notice and takes the new access`; `cancelling without permission is not read as a lost session`; `a settings route without permission goes to Inicio`; `invitations are checked before the company form`; `a failed check offers to retry and hides the form`; `several invitations are listed newest first`; `an unavailable invitation says so and offers to create a company`; `creating my own company opens today's form`; `losing the permission turns the reader off and clears its queue`; `a refused read payment turns the reader off from the headless task`.
 
-**Files:** modifies `components/app-tabs.tsx`, `app/(tabs)/index.tsx`, `app/(tabs)/settings/_layout.tsx`, `app/products/*`, `features/products/presentation/{catalog-screen,product-management-screen,stock-movements-screen}.tsx`, `features/orders/presentation/{order-detail-screen,order-delivery-screen}.tsx`, `features/orders/infrastructure/order-api.ts`, `features/whatsapp/presentation/catalog-readiness-hint.tsx`, `features/users/presentation/{access-screen.tsx,translations.ts}`, `composition/{create-auth-operations,payment-reader,reader-account-hooks}.ts`, `features/payment-reader/{application/deliver-read-payments,infrastructure/wallet-payment-api}.ts`. Creates `features/products/presentation/product-read-only-screen.tsx`, `features/users/{presentation/invitations-screen.tsx,infrastructure/invitations-api.ts}`. Pattern to follow: `features/users/presentation/access-screen.tsx` and `features/users/infrastructure/access-api.ts`.
+**Files:** modifies `components/app-tabs.tsx`, `app/(tabs)/index.tsx`, `app/(tabs)/settings/_layout.tsx`, `app/products/*`, `features/products/presentation/{catalog-screen,product-management-screen,stock-movements-screen}.tsx`, `features/orders/presentation/{order-detail-screen,order-delivery-screen}.tsx`, `features/orders/infrastructure/order-api.ts`, `features/whatsapp/presentation/catalog-readiness-hint.tsx`, `features/users/presentation/{access-screen.tsx,translations.ts}`, `home-translations.ts`, `features/products/presentation/{translations,stock-translations}.ts`, `features/orders/presentation/order-detail-translations.ts`, `features/notifications/presentation/translations.ts` (it holds the texts of the catalog hint), `composition/{create-auth-operations,payment-reader,reader-account-hooks}.ts`, `features/payment-reader/{application/deliver-read-payments,infrastructure/wallet-payment-api}.ts`. Creates `features/products/presentation/product-read-only-screen.tsx`, `features/users/{presentation/invitations-screen.tsx,infrastructure/invitations-api.ts}`. Pattern to follow: `features/users/presentation/access-screen.tsx` and `features/users/infrastructure/access-api.ts`.
 **Review:** own — a web-mobile contract, permissions and the reader of payments.
 **Depends on:** T1.
 
@@ -472,7 +501,7 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 
 **Test titles (Jest):** `a new sale keeps its product and payment names`; `a sale saved by the previous version is still read`; `learning of the deactivation marks every kept sale before showing the screen`; `a marked sale is not sent after reactivation`; `the sync stops at the first deactivated answer`; `the deactivated screen lists each sale with quantities, total and payments`; `a missing name reads Producto 1`; `another person of the company finds the same card`; `reviewing a sale that had arrived opens the order and clears the card`; `the notice stays next to the button that saves`; `discarding asks first and removes only that sale`; `other refused sales offer no discard`; `a failed mark is retried on Volver a intentar`; `a sale of someone who becomes seller is sent as always`.
 
-**Files:** modifies `features/orders/{infrastructure/pending-order-confirmation,application/order-operations,application/pending-order-sync}.ts`, `features/orders/presentation/{new-order-screen,pending-order-sync-provider}.tsx`, the orders translations, `features/users/presentation/access-deactivated-screen.tsx`, `composition/access-gate.ts`. Creates `features/orders/presentation/unsent-sales.tsx`. Pattern to follow: the `rejected-sale` card and its tests in `new-order-screen.test.tsx`.
+**Files:** modifies `features/orders/{infrastructure/pending-order-confirmation,application/order-operations,application/pending-order-sync}.ts`, `features/orders/presentation/{new-order-screen,pending-order-sync-provider}.tsx`, `features/orders/presentation/translations.ts`, `features/users/presentation/access-deactivated-screen.tsx`, `composition/{access-gate,auth}.ts`. Creates `features/orders/presentation/unsent-sales.tsx`. Pattern to follow: the `rejected-sale` card and its tests in `new-order-screen.test.tsx`.
 **Implementation notes:**
 - `hold(companyId)` rewrites only the entries that are not marked yet: it runs again on each start and before each **Volver a intentar**, and every rewrite is a write to secure storage.
 **Review:** own — money and stock: a duplicated or lost sale.
@@ -482,16 +511,14 @@ Shared files: `app/locales.ts`, `app/routes.ts`, `src/app.ts` and `private-layou
 
 On the integration branch, with an Android emulator and the web open: product criteria 2, 12, 13, 17, 18 and 22 to 24 from start to end; the seller's screens in es and pt; the team dialogs on a phone-sized browser. The results and captures go in the pull request description. On merge, `docs/{assistants,products,orders,social-publications,payment-reader,notifications,domain}.md` take the new access rules and both drafts are promoted.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-Questions (answer with the option number):
+The founder confirms them in the final pull request.
 
-1. Where are a person's role and state kept?
-   (1) In two columns of the account. **Recommended:** the product closed «one account, one business», the row is already read on every request and nothing else changes.
-   (2) In a table of members per company. It prepares one account in several businesses, but every read of `user.companyId` and the references of orders and payments would have to follow it; about 600 more lines for a case not yet seen.
-2. Does the limit of 20 invitation emails per day have to survive a deploy?
-   (1) No, it is counted in the memory of the web process. **Recommended:** it reuses the existing limiter and needs no table; a deploy gives the business 20 more that day.
-   (2) Yes, it is counted in the database. It is exact also with several web processes; it adds a table and a write per email.
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Where are a person's role and state kept? | In two columns of the account | Reviewer, round 1 | The product closed one account in one business, and the row is already read on every request. Moving to a table later is a direct copy | A table of members per company: about 600 more lines for a case not yet seen |
+| Does the limit of 20 invitation emails per day survive a deploy? | No, it is counted in the memory of the web process | Reviewer, round 1 | It only guards against abuse, there is one web process, and a deploy gives at most 20 more emails that day | Counting it in the database: a table and a write per email |
 
 Decided unless objected:
 
@@ -503,10 +530,10 @@ Decided unless objected:
 - Team changes of one company run one at a time; sales do not wait for them.
 - Joining sends the company, and the account's verified email authorizes it; there is no token.
 - A person's assistant connections are deleted on role change, deactivation and reactivation.
-- The features command uses the application's own database access; no route can write that table.
-- The open WhatsApp QR closes up to 30 seconds after a deactivation.
+- The application can only read the features table. The command writes it with the administrator connection that the `yoyos-web` container already has, and is run inside it.
+- The open WhatsApp QR closes up to 30 seconds after a deactivation; a database failure does not close it.
 - A phone whose user loses the reader permission clears the read payments not yet sent.
 - On deactivation the phone shows and marks all its unsent sales, also those Yoyos had already refused.
 - An unsent sale is kept without names if the phone cannot store them, rather than refused.
 - Who changed an access stays only in the technical log.
-- Five tasks in two waves, all with their own review.
+- Five tasks in three waves, all with their own review.
