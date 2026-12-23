@@ -13,7 +13,10 @@ export async function loader({ request }: { request: Request }) {
   if (result.success && result.data.status === "ready") throw redirect(path("/dashboard"));
   if (result.success && result.data.status === "deactivated") throw redirect(path("/access-deactivated"));
   // Named, not excluded: a new status must not get the company form.
-  return { pendingCompany: result.success && result.data.status === "company_required" };
+  const pendingCompany = result.success && result.data.status === "company_required";
+  // An invitation is offered before the company form, which only «Crear mi propia empresa» opens directly.
+  if (pendingCompany && new URL(request.url).searchParams.get("create") !== "1") throw redirect(path("/invitations"));
+  return { pendingCompany };
 }
 
 export default function Register() {

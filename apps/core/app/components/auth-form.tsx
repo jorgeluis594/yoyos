@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { localizedPath } from "@core/app/locale";
@@ -24,7 +24,8 @@ const authResultSchema = z.object({ error: z.looseObject({ code: z.string().opti
 // Signing in from an agent request: Better Auth continues the authorization and answers where to go next.
 const continuationSchema = z.object({ redirect: z.literal(true), url: z.string().min(1) });
 
-export function AuthForm({ mode, pendingCompany = false }: { mode: "login" | "register"; pendingCompany?: boolean }) {
+/** `notice` is what the page says above the company form. */
+export function AuthForm({ mode, pendingCompany = false, notice }: { mode: "login" | "register"; pendingCompany?: boolean; notice?: ReactNode }) {
   const { t, i18n } = useTranslation();
   const regionNames = new Intl.DisplayNames([i18n.language], { type: "region" });
   const countryItems = [{ value: null, label: t("auth.selectCountry") }, ...countries.map((country) => ({ value: country, label: regionNames.of(country) ?? country }))];
@@ -90,6 +91,7 @@ export function AuthForm({ mode, pendingCompany = false }: { mode: "login" | "re
       <AuthLayoutDescription>{pendingCompany ? t("auth.companyDescription") : isRegister ? t("auth.registerDescription") : t("auth.loginDescription")}</AuthLayoutDescription>
       {agentRequest && <p className="text-sm font-medium">{t("assistants.loginHint")}</p>}
     </AuthLayoutHeader>
+    {notice}
     <form onSubmit={submit} className="flex flex-col gap-4">
       {isRegister && <Field><FieldLabel htmlFor="name">{t("common.name")}</FieldLabel><Input id="name" name="name" autoComplete="name" required /></Field>}
       {!pendingCompany && <>
