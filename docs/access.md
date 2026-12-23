@@ -46,8 +46,8 @@ Permissions are asked by what is being done, never by the role's name; only the 
 
 | Permission | Vendedor | Covers | API (`/api`) | Web pages and actions |
 | --- | --- | --- | --- | --- |
-| `orders.view` | Yes | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders`, `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
-| `orders.sell` | Yes | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes | New sale; saving an order |
+| `orders.view` | Yes | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders` (not the link message), `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
+| `orders.sell` | Yes | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes; `GET orders/:orderId/link-message` | New sale; saving an order |
 | `orders.dispatch` | Yes | Shipping, delivering, labels, courier files | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files` | Ship and deliver of an order |
 | `payments.record` | Yes | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
 | `sale_documents.issue` | Yes | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |

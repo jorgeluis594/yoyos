@@ -107,6 +107,7 @@ import { recordFailedChatMessage } from "@core/src/features/orders/application/r
 import { confirmOrderReview, type ConfirmOrderReviewInput } from "@core/src/features/orders/application/confirm-order-review";
 import { loadOrderReview, type LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
 import { recordLinkAction, type RecordLinkActionInput } from "@core/src/features/orders/application/record-link-action";
+import { loadOrderLinkMessage, type LoadOrderLinkMessageInput } from "@core/src/features/orders/application/load-order-link-message";
 import { findChangesAfter, findChangesByIds, findLinkNoticeArming, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { pointsOfOrder, reviewStatus } from "@core/src/features/orders/domain/order-review";
 import { findLaterChanges, findMessageChanges, findUnverdictedChanges, markMessageUndone, releaseSupersededChanges, saveMessageChanges, saveSellerActedAt, setUndoneVerdicts, setVerdictsForEdit } from "@core/src/features/orders/infrastructure/message-change-repository";
@@ -899,6 +900,14 @@ function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAcc
     findSellableVariants, findProductNames: findProductNoticeNames, clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
 }
 
+/** A seller read, as the detail's: an unconfirmed catalog order does not exist for it. */
+function loadConfiguredOrderLinkMessage(input: LoadOrderLinkMessageInput, access: OrderAccess) {
+  const findOrder = rejectPendingCatalogOrder(findOrderAggregate);
+  return loadOrderLinkMessage(input, access, {
+    findOrder: async (id, companyId) => { const found = await findOrder(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); },
+    loadOrderReview: loadConfiguredOrderReview, checkoutUrl });
+}
+
 /** Review confirmation runs in a producer-style transaction, because its corrections publish stock events like an edit does. */
 async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, access: OrderAccess) {
   const confirmed = await confirmOrderReview(input, access, {
@@ -1006,6 +1015,7 @@ export const orders = {
   edit: (input: EditOrderInput, access: OrderAccess) => editConfiguredOrder(input, access),
   undoMessage: (input: UndoMessageInput, access: OrderAccess) => undoConfiguredMessage(input, access),
   loadOrderReview: loadConfiguredOrderReview,
+  loadOrderLinkMessage: loadConfiguredOrderLinkMessage,
   confirmOrderReview: confirmConfiguredOrderReview,
   recordLinkAction: async (input: RecordLinkActionInput, access: OrderAccess) => {
     const recorded = await recordLinkAction(input, access, { orderExists: async (orderId) => orderExists(orderId), saveLinkAction, clock: () => new Date() });

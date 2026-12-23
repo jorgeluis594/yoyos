@@ -868,6 +868,8 @@ model ChatMessage {
   imageId             String?                   @db.Uuid
   image               Image?                    @relation(fields: [companyId, imageId], references: [companyId, id])
   uploadedByUserId    String
+  /// The person who sent the message from the app; null when it was not sent from it.
+  sentFromAppByUserId String?
   eventDispatchedAt   DateTime?                 @db.Timestamp(3)
   registeredBySessionId String?
   orderMessages       OrderMessage[]

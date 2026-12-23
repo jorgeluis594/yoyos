@@ -155,3 +155,14 @@ test("rejects an empty contact report, a phone without plus sign and an invalid 
   for (const contact of [{}, { phone: "987654321" }, { username: "@carla" }, { username: "carla rios" }, { username: "a".repeat(65) }, { phone: "+51987654321", extra: 1 }])
     expect(valid(withContact(contact))).toBe(false);
 });
+
+test("the new field is refused on incoming and image messages", () => {
+  const sentFromApp = { userId: "seller-1" };
+  const message = (direction: string, content: object) => ({ ...request(), message: { ...request().message, direction, content, sentFromApp } });
+  const text = { type: "text", text: "hola" };
+  expect(parseMobileMessage(message("outgoing", text))).toMatchObject({ sentFromAppByUserId: "seller-1" });
+  expect(valid(message("incoming", text))).toBe(false);
+  expect(valid(message("outgoing", { type: "image", imageId }))).toBe(false);
+  expect(valid({ ...request(), message: { ...request().message, direction: "outgoing", sentFromApp: { userId: "" } } })).toBe(false);
+  expect(parseMobileMessage(request())).not.toHaveProperty("sentFromAppByUserId");
+});
