@@ -1,9 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { err, ok } from "@shared/functional";
-import { currencies, type Money } from "@shared/money";
+import type { Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import { removedDiscountsMoved, restoreDiscounts, storedManualDiscountSchema, storedMoneySchema as moneySchema, storedPromotionSchema, type DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
+import { productsAfterDiscounts } from "@core/src/features/orders/domain/order-discounts";
+import type { LineDiscounts } from "@core/src/features/orders/domain/order";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import { maxChatPendings, type ChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import { isOpenForMessageItems } from "@core/src/features/orders/domain/message-order";
@@ -20,7 +23,9 @@ export type OrderItemChangeId = string & { readonly __brand: "OrderItemChangeId"
 export type ChangeSeq = number & { readonly __brand: "ChangeSeq" };
 
 export type LineSnapshot = Readonly<{ itemId: OrderItemId; variantId: VariantId; productName: string; variantAttributes: Readonly<Record<string, string>>;
-  sku: string | null; quantity: PositiveInteger; unitPrice: Money; mentionedPrice: MentionedPrice | null; position: number }>;
+  sku: string | null; quantity: PositiveInteger; unitPrice: Money; mentionedPrice: MentionedPrice | null; position: number;
+  /** Both absent on a line without discounts. The share of the order discount is not kept: it is spread again. */
+  regularUnitPrice?: Money; discounts?: Pick<LineDiscounts, "promotion" | "manual"> }>;
 export type OrderItemChangeKind = "added" | "removed" | "quantity_changed" | "variant_changed" | "mentioned_price_set";
 export type ChangeVerdict = "kept" | "quantity_changed" | "removed" | "undone" | "not_reviewed";
 /** One row per item change a message made. Marks, «Cambios por mensajes», undo, verdicts and labels derive from it. */
@@ -33,10 +38,9 @@ export type OrderItemChange = Readonly<{
   verdict: Readonly<{ kind: ChangeVerdict; at: Date }> | null; createdAt: Date;
 }>;
 export type MessageChanges = Readonly<{ orderId: OrderId; messageId: ChatMessageId; changes: readonly OrderItemChange[];
-  pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[]; supersedes: readonly OrderItemChangeId[] }>;
+  pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[]; supersedes: readonly OrderItemChangeId[]; discountsBefore?: DiscountsBefore | null }>;
 
 const uuid = z.uuid();
-const moneySchema = z.strictObject({ amount: z.number().finite().min(0), currency: z.enum(currencies) });
 
 /** The snapshot stored in `OrderItemChange.before/after`; a mismatch on read is invalid stored data. */
 export const lineSnapshotSchema: z.ZodType<LineSnapshot> = z.strictObject({
@@ -49,9 +53,11 @@ export const lineSnapshotSchema: z.ZodType<LineSnapshot> = z.strictObject({
   unitPrice: moneySchema,
   mentionedPrice: z.strictObject({ amount: moneySchema, units: z.number().int().min(1) }).nullable(),
   position: z.number().int().min(0),
+  regularUnitPrice: moneySchema.optional(),
+  discounts: z.strictObject({ promotion: storedPromotionSchema.nullable(), manual: storedManualDiscountSchema.nullable() }).optional(),
 });
 
-export type UndoRefusal = "order_moved_on" | "later_change" | "would_empty" | "not_sold";
+export type UndoRefusal = "order_moved_on" | "later_change" | "would_empty" | "not_sold" | "discounts_cover_products";
 
 const sameMoney = (a: Money, b: Money) => a.amount === b.amount && a.currency === b.currency;
 const sameMentionedPrice = (a: MentionedPrice | null | undefined, b: MentionedPrice | null | undefined) =>
@@ -60,16 +66,20 @@ const roundCents = (value: number) => Math.round(value * 100) / 100;
 
 export function snapshotOf(item: OrderItem, position: number): LineSnapshot {
   return { itemId: item.id, variantId: item.variantId, productName: item.productName, variantAttributes: item.variantAttributes, sku: item.sku,
-    quantity: item.quantity, unitPrice: item.unitPrice, mentionedPrice: item.mentionedPrice ?? null, position };
+    quantity: item.quantity, unitPrice: item.unitPrice, mentionedPrice: item.mentionedPrice ?? null, position,
+    ...item.discounts ? { regularUnitPrice: item.discounts.regularUnitPrice, discounts: { promotion: item.discounts.promotion, manual: item.discounts.manual } } : {} };
 }
 
 const sameLine = (item: OrderItem, snapshot: LineSnapshot) => item.variantId === snapshot.variantId && item.quantity === snapshot.quantity
-  && sameMoney(item.unitPrice, snapshot.unitPrice) && sameMentionedPrice(item.mentionedPrice, snapshot.mentionedPrice);
+  && sameMoney(item.unitPrice, snapshot.unitPrice) && sameMentionedPrice(item.mentionedPrice, snapshot.mentionedPrice)
+  && isDeepStrictEqual(item.discounts?.manual ?? null, snapshot.discounts?.manual ?? null);
 
 export function itemOfSnapshot(snapshot: LineSnapshot): OrderItem {
   return { id: snapshot.itemId, variantId: snapshot.variantId, productName: snapshot.productName, variantAttributes: snapshot.variantAttributes, sku: snapshot.sku,
     quantity: snapshot.quantity, unitPrice: snapshot.unitPrice, subtotal: { ...snapshot.unitPrice, amount: roundCents(snapshot.unitPrice.amount * snapshot.quantity) },
-    mentionedPrice: snapshot.mentionedPrice, stockDeductedQuantity: 0 };
+    mentionedPrice: snapshot.mentionedPrice, stockDeductedQuantity: 0,
+    ...snapshot.discounts ? { discounts: { regularUnitPrice: snapshot.regularUnitPrice ?? snapshot.unitPrice, ...snapshot.discounts,
+      orderShare: { amount: 0, currency: snapshot.unitPrice.currency } } } : {} };
 }
 
 export type DiffMessageChangesInput = Readonly<{
@@ -140,7 +150,9 @@ export function nextVerdict(current: ChangeVerdict | null, incoming: ChangeVerdi
 }
 
 /** What undo reads about the message: its changes and the pendings it touched, as `OrderMessage` stores them. */
-export type UndoMessage = Readonly<{ messageId: ChatMessageId; changes: readonly OrderItemChange[]; pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[] }>;
+export type UndoMessage = Readonly<{ messageId: ChatMessageId; changes: readonly OrderItemChange[]; pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[];
+  /** Absent or null when the message removed no discount. */
+  discountsBefore?: DiscountsBefore | null }>;
 export type Undoability = Readonly<{ kind: "available" }> | Readonly<{ kind: "refused"; reason: UndoRefusal; variantId?: VariantId }>;
 
 /** The lines as they were before the message: the newest change is inverted first; lines the message removed come back at their position. */
@@ -159,6 +171,15 @@ function linesBefore(items: readonly OrderItem[], changes: readonly OrderItemCha
   }
   for (const snapshot of restored.sort((a, b) => a.position - b.position)) lines.splice(Math.min(snapshot.position, lines.length), 0, itemOfSnapshot(snapshot));
   return lines;
+}
+
+const snapshottedItems = (changes: readonly OrderItemChange[]): ReadonlySet<OrderItemId> => new Set(changes.flatMap((change) => (change.before ? [change.before.itemId] : [])));
+
+/** The order as the message found it: its lines and discounts back, the totals rebuilt and the free delivery kept only while it is met. */
+function orderBefore(order: OrderAggregate, message: UndoMessage, newItemId: () => OrderItemId): Result<OrderAggregate, OrderDomainError> {
+  const restored = restoreDiscounts(order, linesBefore(order.items, message.changes), snapshottedItems(message.changes), message.discountsBefore ?? null);
+  const rebuilt = orderStateMachine.appendItems(restored, [], newItemId);
+  return rebuilt.success ? orderStateMachine.settleFreeDelivery(rebuilt.data, []) : err(rebuilt.error);
 }
 
 function pendingsMoved(message: UndoMessage, pendings: readonly ChatPending[]): boolean {
@@ -189,9 +210,13 @@ export type UndoabilityInput = Readonly<{ order: OrderAggregate; message: UndoMe
 export function undoability(input: UndoabilityInput): Undoability {
   const { order, message } = input;
   if (!order.chatId || !isOpenForMessageItems(order, order.chatId)) return { kind: "refused", reason: "order_moved_on" };
-  if (linesMoved(message, order, input.laterChanges) || pendingsMoved(message, input.pendings)) return { kind: "refused", reason: "later_change" };
+  if (linesMoved(message, order, input.laterChanges) || pendingsMoved(message, input.pendings)
+    || removedDiscountsMoved(order, snapshottedItems(message.changes), message.discountsBefore ?? null)) return { kind: "refused", reason: "later_change" };
   const restored = linesBefore(order.items, message.changes);
   if (restored.length === 0) return { kind: "refused", reason: "would_empty" };
+  // Restoring adds no line, so no item id is asked for.
+  const previous = orderBefore(order, message, () => { throw new Error("Restoring adds no line"); });
+  if (previous.success && productsAfterDiscounts(previous.data).amount <= 0) return { kind: "refused", reason: "discounts_cover_products" };
   const sold = new Set(input.sellable.map((variant) => variant.variantId));
   const current = new Map(order.items.map((line) => [line.id, line]));
   const unsold = restored.find((line) => line.quantity > (current.get(line.id)?.quantity ?? 0) && !sold.has(line.variantId));
@@ -228,8 +253,8 @@ export function undoPendings(input: Pick<UndoPlanInput, "order" | "message" | "p
 /** The writes of an undo: the lines and the totals, and only the pendings the message touched (plus the one ended to keep the limit). */
 export function undoPlan(input: UndoPlanInput): Result<UndoPlan, OrderDomainError> {
   const { order, message } = input;
-  const rebuilt = orderStateMachine.appendItems({ ...order, items: linesBefore(order.items, message.changes) as unknown as OrderAggregate["items"] }, [], input.newItemId);
-  if (!rebuilt.success) return err(rebuilt.error);
+  const rebuilt = orderBefore(order, message, input.newItemId);
+  if (!rebuilt.success) return rebuilt;
   const previous = new Map(order.items.map((item) => [item.id, item]));
   const kept = new Set(rebuilt.data.items.map((item) => item.id));
   const changes: OrderItemChanges = {

@@ -11,7 +11,7 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import type { UndoMessageError, UndoMessageInput, UndoneMessage } from "@core/src/features/orders/application/undo-message-changes";
 import type { LoadOrderReviewInput } from "@core/src/features/orders/application/load-order-review";
 import type { OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
-import { toOrderReviewJson } from "@core/src/features/orders/presentation/order-review-json";
+import { toOrderReviewJson, undoRefusalJson } from "@core/src/features/orders/presentation/order-review-json";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 
@@ -32,10 +32,10 @@ export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
     const access = { companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId };
     const input = { orderId: params.data.orderId as OrderId, messageId: params.data.messageId as ChatMessageId };
     const undone = await deps.undo(input, access);
-    if (!undone.success) return undoFailure(response, input, undone.error);
+    if (!undone.success) return undoFailure(response, input, undone.error, readsDiscounts(request));
     const review = await deps.loadReview({ orderId: input.orderId }, access);
     if (!review.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Order review unavailable");
-    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request) }), review: toOrderReviewJson(review.data) });
+    const body = undoMessageResponseSchema.safeParse({ order: toOrderAggregateJson(undone.data.order, null, { discounts: readsDiscounts(request) }), review: toOrderReviewJson(review.data, { discounts: readsDiscounts(request) }) });
     if (!body.success) {
       log.error({ event: "order_message_undo_response_invalid", errorCode: "INVALID_STORED_DATA" }, "order_message_undo_response_invalid");
       return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
@@ -45,14 +45,14 @@ export function createMessageUndoRoutes(deps: MessageUndoRoutesDependencies) {
   return router;
 }
 
-function undoFailure(response: Response<unknown, PrivateLocals>, input: UndoMessageInput, error: UndoMessageError) {
+function undoFailure(response: Response<unknown, PrivateLocals>, input: UndoMessageInput, error: UndoMessageError, discounts: boolean) {
   switch (error.code) {
     case "ORDER_NOT_FOUND":
     case "MESSAGE_CHANGES_NOT_FOUND":
       return apiError(response, 404, "NOT_FOUND", "Order or message not found");
     case "UNDO_REFUSED":
       log.info({ event: "order_message_undo_refused", companyId: response.locals.auth.company.id, orderId: input.orderId, messageId: input.messageId, reason: error.reason }, "order_message_undo_refused");
-      return response.status(409).json(undoMessageErrorSchema.parse({ code: "UNDO_REFUSED", error: error.message, reason: error.reason, ...(error.variantId ? { variantId: error.variantId } : {}) }));
+      return response.status(409).json(undoMessageErrorSchema.parse({ code: "UNDO_REFUSED", error: error.message, reason: undoRefusalJson(error.reason, { discounts }), ...(error.variantId ? { variantId: error.variantId } : {}) }));
     default:
       return apiError(response, 503, "SERVICE_UNAVAILABLE", "Undo unavailable");
   }

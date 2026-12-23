@@ -411,7 +411,8 @@ const takenOff = (regular: Money, manual: ManualDiscount | null) => regular.amou
 function withDiscounts(item: OrderItem, regular: Money, promotions: readonly Promotion[], manual: ManualDiscount | null): OrderItem {
   const priced = priceOf(regular, promotions, manual);
   const applied = priced.applied === "manual" ? manual : null;
-  return { ...item, unitPrice: priced.unitPrice, discounts: { regularUnitPrice: regular, promotion: priced.promotion, manual: applied, orderShare: orderShareOf(item) } };
+  // A promotion that does not apply at this price stays stored: a later price can reach it again.
+  return { ...item, unitPrice: priced.unitPrice, discounts: { regularUnitPrice: regular, promotion: priced.promotion ?? promotions[0] ?? null, manual: applied, orderShare: orderShareOf(item) } };
 }
 
 /**
