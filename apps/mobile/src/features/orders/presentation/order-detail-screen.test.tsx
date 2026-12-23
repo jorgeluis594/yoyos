@@ -1944,3 +1944,16 @@ test("the payment card rows add up to the total with an order discount", async (
   expect(screen.getAllByText(/S\/\s?12\.00/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/S\/\s?10\.80/).length).toBeGreaterThan(0);
 });
+
+test("an edit refused for an invalid discount offers to remove the discounts", async () => {
+  mockEditItems.mockResolvedValue({ success: false, error: { code: "INVALID_DISCOUNT" } });
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  const screen = await startEditing();
+  fireEvent.press(screen.getByRole("button", { name: "Disminuir cantidad de Polo básico" }));
+  fireEvent.press(screen.getByRole("button", { name: "Guardar cambios" }));
+  await waitFor(() => expect(alert).toHaveBeenCalled());
+  expect(alert.mock.calls.at(-1)?.[0]).toBe("Revisa los descuentos");
+  expect(alert.mock.calls.at(-1)?.[2]?.[1]?.text).toBe("Quitar descuentos");
+  expect(screen.getByLabelText("Cantidad de Polo básico").props.value).toBe("2");
+  alert.mockRestore();
+});

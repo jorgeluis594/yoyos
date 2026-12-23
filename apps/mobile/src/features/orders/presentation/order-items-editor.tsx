@@ -127,7 +127,7 @@ export function OrderItemsEditor({ draft, pricing, onChange, disabled, format, a
         <View style={styles.identity}>
           <ThemedText style={styles.name}>{item.productName}</ThemedText>
           {variant ? <ThemedText type="small" themeColor="textSecondary">{variant}</ThemedText> : null}
-          <DiscountPrice before={terms ? regular : null} after={unitPrice} format={formatMoney} prefix={`${quantity ?? "—"} × `}
+          <DiscountPrice before={terms ? regular : null} after={unitPrice} format={formatMoney} plainColor="textSecondary" prefix={`${quantity ?? "—"} × `}
             suffix={quantity ? ` = ${format(...shown(estimatedAmount(item, quantity, pricing, terms)))}` : ""} />
           {mark ? <ThemedText type="small" themeColor="textSecondary">{mark}</ThemedText> : null}
         </View>

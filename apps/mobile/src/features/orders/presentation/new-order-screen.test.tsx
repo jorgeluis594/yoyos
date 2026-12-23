@@ -988,3 +988,11 @@ test("a sale with a promotion, 10 % on the order and a full payment is saved at 
   expect(mockCompleteOrder.mock.calls[0]![0]).toMatchObject({ orderDiscount: { value: { kind: "percent", percent: 10 } },
     payments: [{ amount: "7.20" }] });
 });
+
+test("an invalid discount offers to remove the discounts and keeps the sale", async () => {
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_DISCOUNT", message: "Invalid" }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Revisa los descuentos", confirmLabel: "Quitar descuentos" })));
+  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeTruthy();
+});

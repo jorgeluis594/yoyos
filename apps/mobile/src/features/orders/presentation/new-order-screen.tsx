@@ -59,7 +59,7 @@ const errorKeys: Record<string, string> = {
   INVALID_ORDER: 'invalidOrder', PAYMENT_EXCEEDS_BALANCE: 'newSalePaymentsOverTotal', INVALID_PAYMENT: 'invalidOrder', PAYMENT_METHOD_NOT_FOUND: 'paymentMethodNotFound', PAYMENT_REQUIRED: 'immediateRequirements',
   DELIVERY_UNAVAILABLE: 'orderDeliveryUnavailable', DELIVERY_METHOD_DISABLED: 'orderDeliveryDisabled', PENDING_STORAGE_UNAVAILABLE: 'pendingStorageUnavailable',
   INVALID_PENDING_DATA: 'invalidPendingData', PENDING_CONFIRMATION: 'pendingConfirmation',
-  INVALID_DISCOUNT: 'orderDiscounts.invalid', DISCOUNTS_COVER_PRODUCTS: 'orderDiscounts.coverText',
+  INVALID_DISCOUNT: 'orderDiscounts.invalidText', DISCOUNTS_COVER_PRODUCTS: 'orderDiscounts.coverText',
 };
 const discountCodes = ["INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT"];
 
@@ -94,7 +94,7 @@ function CompanyOrderScreen() {
   const { pending, refresh: refreshPending, trigger: syncPending } = usePendingOrders();
   const [reviewingOrder, setReviewingOrder] = useState(false);
   const [reviewingId, setReviewingId] = useState("");
-  /** The line whose discount is being typed; "order" for the order's. */
+  /** Whose discount is being typed: a line's `variantId`, or null for the order's. */
   const [discounting, setDiscounting] = useState<Readonly<{ variantId: string | null }> | null>(null);
   /** The sale under review was refused for its discounts, which are marked. */
   const [discountRefused, setDiscountRefused] = useState(false);
@@ -169,8 +169,8 @@ function CompanyOrderScreen() {
   const currentDiscount = discounting?.variantId === null ? draft.orderDiscount ?? null : discountedItem?.discount ?? null;
   /** A change that leaves the discounts covering everything is not applied unless they go. */
   const applyProducts = (next: OrderDraft) => {
-    if (!draftDiscountsCover(next)) { setDraft(next); setError(""); return; }
-    askDiscountRefusal("DISCOUNTS_COVER_PRODUCTS", undefined, t, format, () => { setDraft(removeDraftDiscounts(next)); setError(""); });
+    if (!draftDiscountsCover(next)) { setDraft(next); setDiscountRefused(false); setError(""); return; }
+    askDiscountRefusal("DISCOUNTS_COVER_PRODUCTS", undefined, t, format, () => { setDraft(removeDraftDiscounts(next)); setDiscountRefused(false); setError(""); });
   };
   const setDiscount = (discount: Parameters<typeof withDraftDiscount>[2]) => {
     if (discounting) setDraft(current => withDraftDiscount(current, discounting.variantId, discount));
@@ -273,7 +273,7 @@ function CompanyOrderScreen() {
         const failingVariantId = "issues" in result.error ? result.error.issues?.find(issue => issue.variantId)?.variantId ?? null : null;
         const missing = result.error.code === "VARIANT_NOT_FOUND" ? draft.items.find(item => item.variantId === failingVariantId) : undefined;
         const limit = result.error.code === "SELLER_DISCOUNT_LIMIT" && "discountLimit" in result.error ? result.error.discountLimit : undefined;
-        if (result.error.code === "SELLER_DISCOUNT_LIMIT" || result.error.code === "DISCOUNTS_COVER_PRODUCTS") {
+        if (result.error.code === "SELLER_DISCOUNT_LIMIT" || result.error.code === "DISCOUNTS_COVER_PRODUCTS" || result.error.code === "INVALID_DISCOUNT") {
           setDiscountRefused(true);
           askDiscountRefusal(result.error.code, limit, translations.t.bind(translations), format, () => { setDraft(current => removeDraftDiscounts(current)); setDiscountRefused(false); setError(""); });
         }
@@ -343,7 +343,7 @@ function CompanyOrderScreen() {
     const result = addDraftItem(draft, newDraftItem({ variantId: variant.id, productName: product.name, variantAttributes: variant.attributes,
       sku: variant.sku, shownStock: variant.stock, quantity: 1, promotions: product.promotions }, catalogVariantPricing(product.currency, variant)),
       () => Crypto.randomUUID());
-    if (result.success) { setDraft(result.data); setSelected(null); setPickerOpen(false); setError(""); setQueuedNotice(false); setDiscarded(false); }
+    if (result.success) { setDraft(result.data); setDiscountRefused(false); setSelected(null); setPickerOpen(false); setError(""); setQueuedNotice(false); setDiscarded(false); }
     else setError(variant.stock === 0 ? t('outOfStock') : t('variantAlreadyAdded'));
   };
   const changeQuantity = (variantId: string, quantity: number) => {
@@ -514,6 +514,7 @@ function CompanyOrderScreen() {
             {reviewingHeld ? <Button variant="ghost" disabled={!!sending} onPress={() => discardSale(reviewingId)}>{t('discardSale')}</Button> : null}
             </View>
           </View>}
+      {draftDiscountsCover(draft) ? <ThemedText accessibilityRole="alert" style={[styles.error, { color: theme.error }]}>{`${t('orderDiscounts.coverTitle')}. ${t('orderDiscounts.coverText')}`}</ThemedText> : null}
       {error && !pickerOpen ? <ThemedText accessibilityRole="alert" accessibilityLiveRegion="polite" style={[styles.error, { color: theme.error }]}>{error}</ThemedText> : null}
     </ScrollView>
     {stage === "products" ? <View style={[styles.footer, { backgroundColor: theme.background, borderColor: theme.border }]}>

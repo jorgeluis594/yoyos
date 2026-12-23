@@ -84,8 +84,11 @@ export function readDiscountForm(form: DiscountForm, target: DiscountTarget): Re
 
 export type DiscountRefusal = Readonly<{ title: string; text: string }>;
 
+export type DiscountRefusalCode = "DISCOUNTS_COVER_PRODUCTS" | "SELLER_DISCOUNT_LIMIT" | "INVALID_DISCOUNT";
+
 /** What a save refused because of the discounts says. */
-export function discountRefusalText(code: "DISCOUNTS_COVER_PRODUCTS" | "SELLER_DISCOUNT_LIMIT", limit: SellerDiscountLimit | undefined, t: TFunction, format: FormatMoney): DiscountRefusal {
+export function discountRefusalText(code: DiscountRefusalCode, limit: SellerDiscountLimit | undefined, t: TFunction, format: FormatMoney): DiscountRefusal {
+  if (code === "INVALID_DISCOUNT") return { title: t("orderDiscounts.invalidTitle"), text: t("orderDiscounts.invalidText") };
   if (code === "DISCOUNTS_COVER_PRODUCTS" || !limit) return { title: t("orderDiscounts.coverTitle"), text: t("orderDiscounts.coverText") };
   const values = { discounts: format(limit.discounts), maximum: limit.maximum ? format(limit.maximum) : "" };
   if (limit.cause === "given") return { title: t("orderDiscounts.givenTitle"), text: t(limit.maximum ? "orderDiscounts.givenText" : "orderDiscounts.givenNoCapText", values) };

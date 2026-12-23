@@ -66,7 +66,7 @@ export function ProductPickerSheet({ visible, search, loading, catalog, selected
               <View style={styles.flex}>
                 <ThemedText type="smallBold">{Object.entries(variant.attributes).map(([key, value]) => `${key}: ${value}`).join(" · ") || variant.sku || t('variant')}</ThemedText>
                 <DiscountPrice before={promotedPrice(selected, variant).regular} after={promotedPrice(selected, variant).reduced}
-                  format={value => format(value.amount, value.currency)} suffix={` · ${t('stockCount', { count: variant.stock })}`} />
+                  format={value => format(value.amount, value.currency)} suffix={` · ${t('stockCount', { count: variant.stock })}`} plainColor="textSecondary" />
               </View>
               <Button variant="secondary" disabled={addedVariantIds.includes(variant.id)} onPress={() => onAdd(selected, variant)}>{t('add')}</Button>
             </View>)}

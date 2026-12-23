@@ -45,7 +45,7 @@ export function OrderItemsCard({ items, total, format, onEdit, collapsible = fal
         <View style={styles.flex}>
           <ThemedText style={styles.name}>{item.productName}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">{Object.entries(item.variantAttributes).map(([key, value]) => `${key}: ${value}`).join(" · ") || item.sku}</ThemedText>
-          <DiscountPrice before={item.regularUnitPrice ?? null} after={item.shownUnitPrice} format={value => format(value.amount, value.currency)} prefix={`${item.quantity} × `} />
+          <DiscountPrice before={item.regularUnitPrice ?? null} after={item.shownUnitPrice} format={value => format(value.amount, value.currency)} prefix={`${item.quantity} × `} plainColor="textSecondary" />
           {markOf?.(item) ? <ThemedText type="small" themeColor="textSecondary">{markOf(item)}</ThemedText> : null}
         </View>
         <ThemedText style={[styles.number, styles.lineTotal]}>{format(item.shownUnitPrice.amount * item.quantity, item.shownUnitPrice.currency)}</ThemedText>

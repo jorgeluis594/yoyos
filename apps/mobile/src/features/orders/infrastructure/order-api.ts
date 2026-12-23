@@ -27,8 +27,8 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 import type { PaymentNames } from "@mobile/features/orders/application/load-order-detail";
 import type { OrderRequestError, WalletCandidate, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
 
-/** The final lines of the order and the items revision they were edited from. */
 export type UpdateOrderDeliveryRequest = z.infer<typeof updateOrderDeliveryRequestSchema>;
+/** The final lines of the order and the items revision they were edited from. */
 export type EditOrderItemsInput = Omit<EditOrderItemsRequest, "version">;
 export type ConfirmOrderReviewInput = Omit<ConfirmOrderReviewRequest, "version">;
 export type RecordLinkActionInput = Omit<RecordLinkActionRequest, "version">;

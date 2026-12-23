@@ -90,7 +90,7 @@ const fulfillmentKey = (operation: "ship" | "deliver" | null, code: string) => o
   : operation === "deliver" && code === "INSUFFICIENT_STOCK" ? "DELIVER_INSUFFICIENT_STOCK" : code;
 
 /** What the item edit tells the seller: the bar shows the failures while editing, the products card shows how an edit ended. */
-type ItemsNotice = "saved" | "savedWaiting" | "savedTotal" | "savedWaitingTotal" | "saveShipped" | "saveDelivered" | "saveCancelled" | "conflict" | "offline" | "notFound" | "failed" | "doubt" | "checkFailed" | "deactivated" | "invalidDiscount";
+type ItemsNotice = "saved" | "savedWaiting" | "savedTotal" | "savedWaitingTotal" | "saveShipped" | "saveDelivered" | "saveCancelled" | "conflict" | "offline" | "notFound" | "failed" | "doubt" | "checkFailed" | "deactivated";
 const refusedCancellation = new Set<string>(["PERMISSION_DENIED", "ACCESS_DEACTIVATED", "FEATURE_OFF"]);
 /** Answers that may have been lost after the request left: the order is read to know whether the edit went through. */
 const lostAnswerCodes = new Set<string>(["NETWORK_ERROR", "SERVER_ERROR", "INTERNAL_ERROR", "INVALID_RESPONSE"]);
@@ -369,11 +369,10 @@ function OrderDetail() {
   }
   async function itemsRefused(refusal: Readonly<{ code: string; discountLimit?: SellerDiscountLimit; freeDeliveryLoss?: FreeDeliveryLoss }>, orderId: string, base: string, lines: readonly ItemsLine[]) {
     const { code } = refusal;
-    if (code === "DISCOUNTS_COVER_PRODUCTS" || code === "SELLER_DISCOUNT_LIMIT") {
+    if (code === "DISCOUNTS_COVER_PRODUCTS" || code === "SELLER_DISCOUNT_LIMIT" || code === "INVALID_DISCOUNT") {
       askDiscountRefusal(code, refusal.discountLimit, t, value => money(value.amount, value.currency, locale), () => setItemsDraft(draft => draft ? withoutItemsDiscounts(draft) : draft));
       return;
     }
-    if (code === "INVALID_DISCOUNT") { setItemsNotice("invalidDiscount"); return; }
     if (code === "FREE_DELIVERY_LOST" && refusal.freeDeliveryLoss) {
       askFreeDeliveryLoss(refusal.freeDeliveryLoss, !!order?.taxSubmissionLock, t, value => money(value.amount, value.currency, locale), () => void saveItems("accept"), () => {});
       return;
@@ -741,7 +740,7 @@ function OrderDetail() {
       </ScrollView>
       {itemsDraft ? <View style={[styles.editBar, cardStyle]}>
         {itemsNotice && !["saved", "savedWaiting", "saveShipped", "saveDelivered", "saveCancelled"].includes(itemsNotice) ? <View style={styles.section}>
-          <ThemedText type="small" accessibilityRole="alert">{t(itemsNotice === "invalidDiscount" ? "orderDiscounts.invalid" : `itemsEdit.${itemsNotice === "doubt" ? "inDoubt" : itemsNotice}`)}</ThemedText>
+          <ThemedText type="small" accessibilityRole="alert">{t(`itemsEdit.${itemsNotice === "doubt" ? "inDoubt" : itemsNotice}`)}</ThemedText>
           {itemsNotice === "conflict" ? <Button variant="secondary" disabled={savingItems} onPress={() => showConfirmation({ title: t("itemsEdit.reloadTitle"), confirmLabel: t("itemsEdit.reloadConfirm"), cancelLabel: t("itemsEdit.reloadKeep"), destructive: true, onConfirm: () => void reloadAfterConflict() })}>{t("itemsEdit.reload")}</Button> : null}
           {itemsNotice === "checkFailed" ? <Button variant="secondary" onPress={() => void verifyLostSave(order.id, itemsDraft.base, sentLines.current)}>{t("itemsEdit.checkAgain")}</Button> : null}
         </View> : null}
