@@ -59,7 +59,7 @@ async function fixture(withCompany = true, country = "PE") {
   const signup = await request("/api/auth/sign-up/email", undefined, { name: "Seller", email, password });
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
-  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId, companyRole: "admin" } });
+  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId, companyRole: companyId ? "admin" : null } });
   const login = await request("/api/auth/sign-in/email", undefined, { email, password });
   expect(login.status).toBe(200);
   const cookie = login.headers.get("set-cookie")?.split(";")[0];

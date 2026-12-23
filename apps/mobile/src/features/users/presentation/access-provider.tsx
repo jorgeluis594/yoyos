@@ -69,7 +69,7 @@ export function AccessProvider({ operations, children }: { operations: Operation
       if (ticket === currentGeneration.current) return applyRestored(ticket, result);
     });
     return () => { if (currentGeneration.current === ticket) currentGeneration.current++; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per composition; the helpers only read refs and it
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per composition: the helpers only read refs and `operations`
   }, [operations]);
 
   const readAgain = async (): Promise<Result<void, AccessError>> => {

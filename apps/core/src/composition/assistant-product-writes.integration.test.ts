@@ -114,9 +114,10 @@ afterAll(async () => {
       await prisma.image.deleteMany({});
       await prisma.assistantConnection.deleteMany({});
       await prisma.warehouse.deleteMany();
+      // The account goes before its company: a linked account keeps its role, so the company cannot be deleted from under it.
+      await systemPrisma.user.deleteMany({ where: { id: store.userId } });
       await prisma.company.deleteMany({ where: { id: store.companyId } });
     });
-    await systemPrisma.user.deleteMany({ where: { id: store.userId } });
   }
   await systemPrisma.$disconnect();
 });

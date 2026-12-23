@@ -119,12 +119,13 @@ const refresh = (clientId: string, refreshToken: string) => fetch(`${api}/api/au
 const codeOf = (redirect: string) => new URL(redirect).searchParams.get("code") ?? "";
 
 afterAll(async () => {
+  // Accounts go first: a linked account keeps its role, so its company cannot be deleted from under it.
+  await systemPrisma.user.deleteMany({ where: { id: { in: userIds } } });
   for (const id of companyIds) await withTenantIsolation(id, async () => {
     await prisma.assistantConnection.deleteMany({});
     await prisma.company.deleteMany({ where: { id } });
   });
   await systemPrisma.oauthClient.deleteMany({ where: { clientId: { in: clientIds } } });
-  await systemPrisma.user.deleteMany({ where: { id: { in: userIds } } });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();
 });
