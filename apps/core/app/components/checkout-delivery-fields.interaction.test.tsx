@@ -73,6 +73,13 @@ const choose = async (field: HTMLInputElement, text: string) => { await typed(fi
 const clear = async (field: HTMLInputElement) => { await typed(field, ""); await enter(field); };
 const open = (field: HTMLInputElement) => act(async () => { field.focus(); field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
 const optionTexts = () => [...document.querySelectorAll('[role="option"]')].map(option => option.textContent);
+// The home rate is a design-system Select: a button that opens the list of rates.
+const ratesTrigger = () => document.querySelector<HTMLElement>("#delivery-rate")!;
+const openRates = () => act(async () => { ratesTrigger().click(); });
+const chooseRate = async (name: string) => {
+  await openRates();
+  await act(async () => { [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent!.includes(name))!.click(); });
+};
 const pickMethod = (value: string) => act(async () => { document.querySelector<HTMLInputElement>(`input[type=radio][value=${value}]`)!.click(); });
 const calls = () => requests.mock.calls.map(([request]) => [request.districtCode, request.trigger]);
 
@@ -411,9 +418,10 @@ test("a store covering the whole department Lima lists its 10 provinces with non
   expect(notice()).toBe("");
   await choose(input("district"), "huamantanga");
   expect(calls()).toEqual([["150403", "picked"]]);
-  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
-  expect(rates.textContent).toContain("Motorizado");
-  expect(rates.textContent).toMatch(/10[.,]00/);
+  await openRates();
+  expect(optionTexts()).toHaveLength(1);
+  expect(optionTexts()[0]).toContain("Motorizado");
+  expect(optionTexts()[0]).toMatch(/10[.,]00/);
 });
 
 test("without a delivery, the form starts home from the customer's last delivery district and address", async () => {
@@ -421,8 +429,7 @@ test("without a delivery, the form starts home from the customer's last delivery
   await mount(optionsOf(lima, null), { ...checkout, lastDelivery: { method: "home", districtCode: "150122", address: "Av. Larco 123", recipientDocument: null } });
   expect(values()).toEqual(["Lima", "Lima", "Miraflores"]);
   expect(calls()).toEqual([["150122", "automatic"]]);
-  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
-  await act(async () => { rates.value = motorizado.id; rates.dispatchEvent(new Event("change", { bubbles: true })); });
+  await chooseRate("Motorizado");
   expect(document.querySelector<HTMLInputElement>("#delivery-address")!.value).toBe("Av. Larco 123");
 });
 
@@ -503,13 +510,17 @@ test("the preselection-only message has the same look as the group hint and the 
   expect(empty.className).toContain("-mb-4");
 });
 
-test("a rate covered by free delivery reads «Gratis», shows its cost struck through once chosen and reports no charge", async () => {
+test("a rate covered by free delivery shows its cost struck through and «Gratis» in the list and once chosen and reports no charge", async () => {
   requests.mockResolvedValue(ok({ rates: [{ ...motorizado, orderTotal: { amount: 100, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] } as never));
   await mount(optionsOf(lima, null), { ...checkout, lastDelivery: { method: "home", districtCode: "150122", address: "Av. Larco 123", recipientDocument: null } });
-  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
-  expect(rates.textContent).toContain("Motorizado · Gratis");
-  await act(async () => { rates.value = motorizado.id; rates.dispatchEvent(new Event("change", { bubbles: true })); });
-  expect(document.querySelector("[data-slot=reduced-price] s")?.textContent?.replaceAll("\u00a0", " ")).toBe("S/ 10.00");
+  const struck = (element: Element) => element.querySelector("[data-slot=reduced-price] s")?.textContent?.replaceAll("\u00a0", " ");
+  await openRates();
+  const option = document.querySelector('[role="option"]')!;
+  expect(struck(option)).toBe("S/ 10.00");
+  expect(option.textContent).toContain("Gratis");
+  await chooseRate("Motorizado");
+  expect(struck(ratesTrigger())).toBe("S/ 10.00");
+  expect(ratesTrigger().textContent).toContain("Gratis");
 });
 
 test("store pickup on an order with an order discount totals the products after it", async () => {

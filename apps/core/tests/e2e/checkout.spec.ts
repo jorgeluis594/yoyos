@@ -3,7 +3,7 @@ import { createOrderApi } from "@mobile/features/orders/infrastructure/order-api
 import { ok, err } from "@shared/functional";
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
-import { browserExpect, expect, prepareVerifiedCompany, publishCatalog, storeUrl, subdomainOf, test, waitForReactHydration } from "@core/tests/e2e/fixtures";
+import { browserExpect, chooseOption, expect, openOptions, prepareVerifiedCompany, publishCatalog, storeUrl, subdomainOf, test, waitForReactHydration } from "@core/tests/e2e/fixtures";
 import { seedWalletMethod } from "@core/tests/support/payment-method-seed";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { deliverySettings } from "@core/src/features/delivery-settings";
@@ -59,6 +59,9 @@ async function fixture(prefill: "none" | "phone" | "full" = "none", enabled = tr
     },
   };
 }
+
+// The hidden input of the home rate Select holds the chosen rate id.
+const rateValue = (page: Page) => page.locator("#delivery-rate ~ input");
 
 test("anonymous mobile buyer reviews fixed products, corrects prefilled data and confirms once", async ({ page }) => {
   const f = await fixture("phone");
@@ -378,13 +381,14 @@ test("buyer selects a district rate, preserves the form on price conflict and co
     expect(department!.x + department!.width, "no overlap").toBeLessThanOrEqual(province!.x);
     expect(province!.x + province!.width).toBeLessThanOrEqual(390);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await browserExpect(page.getByLabel("Tarifa de envío").locator("option")).toHaveCount(3);
-    await page.getByLabel("Tarifa de envío").selectOption({ index: 1 });
-    const rates = page.getByLabel("Tarifa de envío");
-    const firstRateId = await rates.inputValue();
-    await rates.selectOption({ index: 2 });
-    expect(await rates.inputValue()).not.toBe(firstRateId);
-    await rates.selectOption(firstRateId);
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(2);
+    await options.nth(0).click();
+    const firstRateId = await rateValue(page).inputValue();
+    await chooseOption(page, "Tarifa de envío", 1);
+    await browserExpect(rateValue(page)).not.toHaveValue(firstRateId);
+    await chooseOption(page, "Tarifa de envío", 0);
+    await browserExpect(rateValue(page)).toHaveValue(firstRateId);
     expect(quoted).toHaveLength(1);
     await page.getByLabel("Nombre", { exact: true }).fill("Ana");
     await browserExpect(page.getByLabel("Otra persona recibe el pedido")).not.toBeChecked();
@@ -412,8 +416,9 @@ test("buyer selects a district rate, preserves the form on price conflict and co
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("alert")).toContainText("El total cambió");
     await browserExpect(page.getByLabel("Dirección de entrega")).toHaveCount(0);
-    await browserExpect(page.getByLabel("Tarifa de envío").locator("option")).toHaveCount(3);
-    await page.getByLabel("Tarifa de envío").selectOption({ index: 1 });
+    const requoted = await openOptions(page, "Tarifa de envío");
+    await browserExpect(requoted).toHaveCount(2);
+    await requoted.nth(0).click();
     await browserExpect(page.getByLabel("Dirección de entrega")).toHaveValue("Street 123");
     await browserExpect(page.getByLabel("Indicaciones de entrega")).toHaveValue("Door 3");
     await browserExpect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Ana");
@@ -460,9 +465,9 @@ test("buyer of a store covering province Lima sees Lima preselected, picks Miraf
     await page.getByLabel("Otra persona recibe el pedido").check();
     await page.getByLabel("Nombre de quien recibe").fill("Recipient");
     await page.getByLabel("Celular de quien recibe").fill("+51999999999");
-    const rates = page.getByLabel("Tarifa de envío");
-    await browserExpect(rates.locator("option")).toHaveCount(2);
-    await rates.selectOption({ index: 1 });
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
+    await options.nth(0).click();
     await page.getByLabel("Dirección de entrega").fill("Street 123");
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
@@ -693,9 +698,9 @@ test("buyer moves from Cayma to Characato, sees the province agencies and switch
     await mode(page, "home").check();
     await expectDistrict(page, "040105");
     await browserExpect(agency).toHaveCount(0);
-    const rates = page.getByLabel("Tarifa de envío");
-    await browserExpect(rates.locator("option")).toHaveCount(2);
-    await browserExpect(rates).toContainText(/5[.,]00/);
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
+    await browserExpect(options).toContainText([/5[.,]00/]);
   } finally { await f.cleanup(); await deleteAgencies(agencies); }
 });
 
@@ -717,8 +722,9 @@ test("buyer without agencies in the department switches to home delivery from th
     await page.getByRole("button", { name: "Pasar a Entrega a domicilio" }).click();
     await browserExpect(mode(page, "home")).toBeChecked();
     await expectDistrict(page, "040701");
-    await browserExpect(page.getByLabel("Tarifa de envío").locator("option")).toHaveCount(2);
-    await browserExpect(page.getByLabel("Tarifa de envío")).toContainText("Home Mollendo");
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
+    await browserExpect(options).toContainText(["Home Mollendo"]);
   } finally { await f.cleanup(); await deleteAgencies(agencies); }
 });
 
@@ -887,10 +893,10 @@ test("buyer waits for a district and recovers a failed quotation without losing 
     await browserExpect(page.getByRole("status").filter({ hasText: "Consultando opciones de envío…" })).toBeVisible();
     await browserExpect(confirm).toBeDisabled();
     release();
-    const rates = page.getByLabel("Tarifa de envío");
-    await browserExpect(rates.locator("option")).toHaveCount(2);
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
     expect(attempts).toBe(2);
-    await rates.selectOption({ index: 1 });
+    await options.nth(0).click();
     await page.getByLabel("Dirección de entrega").fill("Street 123");
     await browserExpect(confirm).toBeEnabled();
     await confirm.click();
@@ -941,10 +947,10 @@ test("buyer distinguishes uncovered shipping from an explicit free home rate", a
     await browserExpect(page.getByText("Door 2", { exact: true })).toBeVisible();
     await page.getByRole("radiogroup", { name: "Forma de entrega" }).locator('input[value="home"]').check();
     await chooseDistrict(page, "150122");
-    const rates = page.getByLabel("Tarifa de envío");
-    await browserExpect(rates.locator("option")).toHaveCount(2);
-    await browserExpect(rates.locator("option").nth(1)).toContainText("Gratis");
-    await rates.selectOption({ index: 1 });
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
+    await browserExpect(options).toContainText(["Gratis"]);
+    await options.nth(0).click();
     await page.getByLabel("Dirección de entrega").fill("Street 123");
     await browserExpect(page.getByText("Gratis", { exact: true })).toBeVisible();
     await browserExpect(confirm).toBeEnabled();
@@ -997,15 +1003,15 @@ test("buyer keeps the selected district rate when an earlier real quotation arri
     await firstReceived;
     await browserExpect(page.getByRole("button", { name: "Confirmar pedido", exact: true })).toBeDisabled();
     await chooseDistrict(page, "040110");
-    const rates = page.getByLabel("Tarifa de envío");
-    await browserExpect(rates.locator("option")).toHaveCount(2);
-    await rates.selectOption({ index: 1 });
-    const selected = await rates.inputValue();
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
+    await options.nth(0).click();
+    const selected = await rateValue(page).inputValue();
     await page.getByLabel("Dirección de entrega").fill("District B street");
     release();
     await firstDelivered;
-    await browserExpect(rates).toHaveValue(selected);
-    await browserExpect(rates.locator("option").nth(1)).toContainText(/12[.,]00/);
+    await browserExpect(rateValue(page)).toHaveValue(selected);
+    await browserExpect(page.getByRole("combobox", { name: "Tarifa de envío", exact: true })).toContainText(/12[.,]00/);
     await expectDistrict(page, "040110");
     await browserExpect(page.getByText("Total a pagar", { exact: true }).locator("..")).toContainText(/22[.,]00/);
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -1052,9 +1058,10 @@ test("buyer pickup removes the shipping rate and ignores a quotation still in fl
     await page.getByLabel("Celular de quien recibe").fill("+51999999999");
     await chooseDistrict(page, "150122");
     const rate = page.getByLabel("Tarifa de envío");
-    await browserExpect(rate.locator("option")).toHaveCount(2);
-    await rate.selectOption({ index: 1 });
-    const originalRate = await rate.inputValue();
+    const options = await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
+    await options.nth(0).click();
+    const originalRate = await rateValue(page).inputValue();
     await page.getByLabel("Dirección de entrega").fill("Original street");
     await browserExpect(page.getByText("Total a pagar", { exact: true }).locator("..")).toContainText(/18[.,]00/);
     const mode = (value: string) => page.getByRole("radiogroup", { name: "Forma de entrega" }).locator(`input[value="${value}"]`);
@@ -1073,11 +1080,12 @@ test("buyer pickup removes the shipping rate and ignores a quotation still in fl
     await browserExpect(page.getByText("Gratis", { exact: true })).toBeVisible();
     await browserExpect(page.getByText("Total a pagar", { exact: true }).locator("..")).toContainText(/10[.,]00/);
     await mode("home").check();
-    await browserExpect(rate.locator("option")).toHaveCount(2);
-    await browserExpect(rate).toHaveValue("");
+    await browserExpect(rateValue(page)).toHaveValue("");
+    await openOptions(page, "Tarifa de envío");
+    await browserExpect(options).toHaveCount(1);
     expect(attempts).toBe(3);
-    await rate.selectOption({ index: 1 });
-    expect(await rate.inputValue()).not.toBe(originalRate);
+    await options.nth(0).click();
+    await browserExpect(rateValue(page)).not.toHaveValue(originalRate);
     await browserExpect(page.getByLabel("Dirección de entrega")).toHaveValue("Original street");
     await mode("store").check();
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
@@ -1164,11 +1172,11 @@ test("buyer keeps a historical rate after its zone changes or replaces it with a
         await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
         if (replace) {
           await page.getByRole("radiogroup", { name: "Forma de entrega" }).locator('input[value="home"]').check();
-          const rates = page.getByLabel("Tarifa de envío");
-          await browserExpect(rates.locator("option")).toHaveCount(2);
-          await browserExpect(rates).toContainText(/12[.,]00/);
-          await rates.selectOption({ index: 1 });
-          expect(await rates.inputValue()).not.toBe(original);
+          const options = await openOptions(page, "Tarifa de envío");
+          await browserExpect(options).toHaveCount(1);
+          await browserExpect(options).toContainText([/12[.,]00/]);
+          await options.nth(0).click();
+          await browserExpect(rateValue(page)).not.toHaveValue(original);
           await browserExpect(page.getByLabel("Dirección de entrega")).toHaveValue("Historical street");
           await page.getByLabel("Dirección de entrega").fill("Replacement street");
           await browserExpect(page.getByLabel("Otra persona recibe el pedido")).toBeChecked();

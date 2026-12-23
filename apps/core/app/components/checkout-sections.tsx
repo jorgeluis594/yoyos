@@ -127,6 +127,7 @@ export function CheckoutReviewFields({ message, document, name, nameError, phone
   const { t } = useTranslation();
   // The selects open inside the card, so their lists take the store theme instead of the page's default look.
   const [card, setCard] = useState<HTMLElement | null>(null);
+  const [deliveryCard, setDeliveryCard] = useState<HTMLElement | null>(null);
   return <>
     {message && <p role="alert" data-store-part="status" className="rounded-[var(--radius-card)] border border-transparent bg-[var(--error-surface)] p-4 text-[var(--error)]">{message}</p>}
     <section ref={setCard} aria-labelledby="buyer-title" data-store-part="card" className={checkoutCard}><SelectPortalContainer.Provider value={card}><h2 id="buyer-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.yourData")}</h2><div data-store-part="field-group" className="flex flex-col gap-4">
@@ -144,7 +145,7 @@ export function CheckoutReviewFields({ message, document, name, nameError, phone
         </>}
       </>}</div>
     </SelectPortalContainer.Provider></section>
-    <div data-store-part="card" className={checkoutCard}>{delivery}</div>
+    <div ref={setDeliveryCard} data-store-part="card" className={checkoutCard}><SelectPortalContainer.Provider value={deliveryCard}>{delivery}</SelectPortalContainer.Provider></div>
   </>;
 }
 

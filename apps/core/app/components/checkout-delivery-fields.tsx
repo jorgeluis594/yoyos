@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Input } from "@core/app/components/ui/input";
 import { Button } from "@core/app/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Field, FieldLabel, controlClass } from "@core/app/components/ui/field";
 import { PeruLocationFields } from "@core/app/components/peru-district-select";
 import { titleCase } from "@core/app/components/zone-entries";
@@ -133,6 +134,9 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const amount = (price: Money | null, deliveryPayment: DeliveryPayment | null = null) => price !== null && deliveryPayment === "at_destination"
     ? `${formatCurrency(price.amount, price.currency, i18n.language)} · ${t("paidAtDestination.label")}`
     : deliveryAmountText(price, deliveryPayment, t, i18n.language, "checkoutDelivery.free");
+  // What the list and the closed control show of a home rate.
+  const rateOption = (item: (typeof homeRates)[number]) => <span>{rateLabel(item, homeRates)} · {item.price && isDeliveryGiven(item.price, item.deliveryCharge, item.deliveryPayment)
+    ? <FreeDeliveryPrice cost={item.price} /> : amount(item.price, item.deliveryPayment)}</span>;
   const placesOf = (mode: Draft["mode"]) => mode === "home" && options.home.offered ? options.home.places : mode === "agency" && options.agency.offered ? options.agency.places : undefined;
   const places = placesOf(draft.mode ?? "");
   const applyStep = (step: Readonly<{ location: PeruArea | null; notice: LocationNotice }>) => {
@@ -182,9 +186,12 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     {quoting && <>
       {current && !current.success && <div className="flex flex-col items-start gap-2"><p role="alert" className="text-sm text-[var(--error)]">{t("checkoutDelivery.ratesError")}</p><Button type="button" variant="outline" onClick={() => setRevision(value => value + 1)}>{t("checkoutDelivery.retry")}</Button></div>}
       {draft.mode === "home" && current?.success && homeRates.length === 0 && <p role="status" className="rounded-[var(--radius-control)] bg-muted p-4 text-sm text-muted-foreground">{t(options.store.enabled ? "checkoutDelivery.noRatesOrStore" : "checkoutDelivery.noRates")}</p>}
-      {draft.mode === "home" && homeRates.length > 0 && <Controller name="rateId" control={form.control} render={({ field }) => <div data-store-part="field-group" className="flex flex-col gap-4"><Field data-store-part="field"><FieldLabel htmlFor="delivery-rate">{t("checkoutDelivery.rate")}</FieldLabel><select id="delivery-rate" data-slot="select" className={controlClass} value={field.value} onBlur={field.onBlur} onChange={field.onChange}>
-        <option value="">{t("checkoutDelivery.selectRate")}</option>{homeRates.map(item => <option key={item.id} value={item.id}>{rateLabel(item, homeRates)} · {isDeliveryGiven(item.price, item.deliveryCharge, item.deliveryPayment) ? t("checkoutDelivery.free") : amount(item.price, item.deliveryPayment)}</option>)}</select>
-        {rate?.price && isDeliveryGiven(rate.price, rate.deliveryCharge, rate.deliveryPayment) && <p className="text-sm"><FreeDeliveryPrice cost={rate.price} /></p>}</Field></div>} />}
+      {draft.mode === "home" && homeRates.length > 0 && <Controller name="rateId" control={form.control} render={({ field }) => <div data-store-part="field-group" className="flex flex-col gap-4"><Field data-store-part="field"><FieldLabel htmlFor="delivery-rate">{t("checkoutDelivery.rate")}</FieldLabel>
+        <Select value={rate?.id ?? null} disabled={disabled} onValueChange={(value) => field.onChange(value ?? "")}>
+          {/* Without a chosen rate the value has no children, so the placeholder shows. */}
+          <SelectTrigger id="delivery-rate" onBlur={field.onBlur}><SelectValue placeholder={t("checkoutDelivery.selectRate")}>{rate ? rateOption(rate) : undefined}</SelectValue></SelectTrigger>
+          <SelectContent>{homeRates.map(item => <SelectItem key={item.id} value={item.id}>{rateOption(item)}</SelectItem>)}</SelectContent>
+        </Select></Field></div>} />}
       {draft.mode === "agency" && current?.success && buyerDistrict && <CheckoutAgencyDestination choices={choices} buyerDistrict={buyerDistrict} value={draft.agencyId ?? ""} homeOffered={homeEnabled} disabled={disabled}
         onChange={agencyId => form.setValue("agencyId", agencyId)} onChangeDistrict={changeDistrict} onSwitchToHome={() => changeMode("home")} />}
     </>}
