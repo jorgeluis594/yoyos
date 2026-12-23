@@ -34,11 +34,11 @@ test("a screen reader reads the contact with its number grouped", () => {
 describe("message preview", () => {
   const t = (key: string, options?: Record<string, string>) =>
     ({ whatsappImage: "Imagen", whatsappImageSpoken: `Imagen: ${options?.text}`, whatsappSentPreview: `Tú: ${options?.text}` })[key] ?? key;
-  const last = (overrides = {}) => ({ preview: "hola", type: "text" as const, sentAt: null, direction: "incoming" as const, ...overrides });
+  const last = (overrides = {}) => ({ preview: "hola", type: "text" as const, sentAt: null, direction: "incoming" as const, send: { kind: "sent" as const }, ...overrides });
 
   test("shows the text, «Tú:» for the seller's own and an icon with caption or «Imagen» for images", () => {
     expect(messagePreview(last(), t as never)).toEqual({ text: "hola", spoken: "hola", image: false });
-    expect(messagePreview(last({ direction: "outgoing" }), t as never).text).toBe("Tú: hola");
+    expect(messagePreview(last({ direction: "outgoing", send: { kind: "sent" } }), t as never).text).toBe("Tú: hola");
     expect(messagePreview(last({ type: "image", preview: "¿En negro?" }), t as never)).toEqual({ text: "¿En negro?", spoken: "Imagen: ¿En negro?", image: true });
     expect(messagePreview(last({ type: "image", preview: null }), t as never)).toEqual({ text: "Imagen", spoken: "Imagen", image: true });
   });

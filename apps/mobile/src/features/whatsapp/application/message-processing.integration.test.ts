@@ -157,6 +157,7 @@ async function runtimeSetup(responses: (() => Awaited<ReturnType<MessageApi["reg
     const runtime = createWhatsAppRuntime({
       database, gateway: fake.gateway, generation: () => 1, newId: () => `link-${++linkIds}`, now: () => new Date(clock), random: () => 0.5,
       schedule: (ms, run) => { timers.push({ ms, run }); return () => undefined; },
+      onForeground: () => undefined,
       request: request as never,
     });
     runtime.setIdentity({ companyId: "c1", userId: "u1" });

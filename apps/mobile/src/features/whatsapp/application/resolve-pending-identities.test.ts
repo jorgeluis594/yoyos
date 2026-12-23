@@ -10,7 +10,7 @@ const received = (n: number) => ({ id: `wa-message:v1:m${n}`, accountId: "1@lid"
 
 function setup(pages: ResolvableIdentity[][], links: WhatsAppLink[] = [link("1@lid")]) {
   const queue = [...pages];
-  const saveResolved = jest.fn(async (_resolved: unknown, _dropped: unknown, _placements: unknown, _now: Date) => ok({ stored: 1, duplicates: 0, pendingSync: 1 }));
+  const saveResolved = jest.fn(async (_resolved: unknown, _dropped: unknown, _placements: unknown, _now: Date) => ok({ stored: 1, duplicates: 0, settled: 0, pendingSync: 1 }));
   const deps = {
     store: {
       nextResolvable: jest.fn(async (_lookups: unknown, _limit: number) => ok(queue.shift() ?? [])),
@@ -86,7 +86,7 @@ test("sync is woken after each committed page, even when a later page fails", as
   const full = Array.from({ length: 100 }, (_, i) => item(i + 1));
   const { deps, saveResolved } = setup([full, [item(101)]]);
   deps.whatsapp.completeMessages.mockImplementation(async (items: readonly unknown[]) => ok(items.map((_, i) => received(i + 1))) as never);
-  saveResolved.mockResolvedValueOnce(ok({ stored: 100, duplicates: 0, pendingSync: 100 }));
+  saveResolved.mockResolvedValueOnce(ok({ stored: 100, duplicates: 0, settled: 0, pendingSync: 100 }));
   saveResolved.mockResolvedValueOnce(err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x" }) as never);
   expect(await resolvePendingIdentities(deps)(null)).toMatchObject({ success: false });
   expect(deps.wakeSync).toHaveBeenCalledTimes(1);

@@ -66,6 +66,7 @@ async function setup() {
   const runtime = createWhatsAppRuntime({
     database, gateway: fake.gateway, generation: () => 1, newId: () => `link-${++ids}`, now: () => new Date(5000), random: () => 0.5,
     schedule: (_ms, run) => { const handle = setTimeout(run, 0); return () => clearTimeout(handle); },
+    onForeground: () => undefined,
     // Sync waits forever on its first request: this file is about the drain.
     request: () => new Promise(() => undefined),
   });

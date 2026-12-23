@@ -1,10 +1,11 @@
 import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { WhatsAppClient, WhatsAppError } from "@mobile/modules/whatsapp/types";
+import type { SendOutcome, WhatsAppClient, WhatsAppError } from "@mobile/modules/whatsapp/types";
 import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, PhoneId, ProtocolMessageId, UserId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
 import type { ChatOrders } from "@mobile/features/whatsapp/domain/chat-orders";
 import type { ContactProfile, IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
+import type { SendState } from "@mobile/features/whatsapp/domain/outgoing-message";
 import type { Placement, WhatsAppLink } from "@mobile/features/whatsapp/domain/link";
 import type { ConversationContact, ConversationSummary, Page, SortCursor, StoredImage, StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
 import type { RejectCode } from "@mobile/features/whatsapp/domain/sync-policy";
@@ -19,10 +20,30 @@ export type InboxBatch = Readonly<{
   unresolved: readonly UnresolvedInboundMessage[];
   mappings: readonly IdentityMapping[];
   profiles: readonly ContactProfile[];
+  deliveries: readonly DeliverySignal[];
+}>;
+
+/** A buyer's phone says it has these messages of one chat. */
+export type DeliverySignal = Readonly<{ accountId: WhatsAppAccountId; chatId: WhatsAppChatId; whatsappMessageIds: readonly ProtocolMessageId[] }>;
+
+/** A message about to be sent, with the identity every attempt reuses. */
+export type OutgoingMessage = Readonly<{
+  id: NativeMessageId;
+  whatsappMessageId: ProtocolMessageId;
+  companyId: CompanyId;
+  linkId: LinkId;
+  accountId: WhatsAppAccountId;
+  chatId: WhatsAppChatId;
+  text: string;
+  userId: UserId;
 }>;
 
 /** `stored` counts new messages; `pendingSync` those of them placed under a link (they wait for sync). */
-export type SaveBatchOutcome = Readonly<{ stored: number; duplicates: number; pendingSync: number }>;
+export type SaveBatchOutcome = Readonly<{
+  stored: number; duplicates: number; pendingSync: number;
+  /** Messages in doubt that a delivery signal settled as sent. */
+  settled: number;
+}>;
 
 /** An unresolved message is identified by its account, phone and protocol message id. */
 export type PendingIdentityKey = Readonly<{ accountId: WhatsAppAccountId; phoneId: PhoneId; whatsappMessageId: ProtocolMessageId }>;
@@ -34,7 +55,10 @@ export type ResolvedIdentity = Readonly<{ key: PendingIdentityKey; message: Inbo
 export type ContactNameUpdate = Readonly<{ accountId: WhatsAppAccountId; chatId: WhatsAppChatId; customerName: string | null }>;
 
 export type MessageStore = Readonly<{
-  /** One local transaction: mappings, contact profiles, messages (once by id) and pending identities. */
+  /**
+   * One local transaction: mappings, contact profiles, messages (once by id), pending identities and delivery signals.
+   * A signal settles a message in doubt as sent and is remembered by one that is being sent.
+   */
   saveInboxBatch(batch: InboxBatch, placements: ReadonlyMap<WhatsAppAccountId, Placement>, now: Date): Promise<Result<SaveBatchOutcome, StoreError>>;
   /** Pending identities that have a mapping of the same account and phone: of the given pairs, or of all when `null`. */
   nextResolvable(lookups: readonly IdentityLookup[] | null, limit: number): Promise<Result<readonly ResolvableIdentity[], StoreError>>;
@@ -60,6 +84,20 @@ export type MessageStore = Readonly<{
   /** One local transaction: upserts each name and deletes the ones core reports as null. Contacts not listed are untouched. True when some name changed. */
   saveContactNames(companyId: CompanyId, names: readonly ContactNameUpdate[], at: Date): Promise<Result<boolean, StoreError>>;
   findImage(companyId: CompanyId, id: NativeMessageId): Promise<Result<StoredImage | null, StoreError>>;
+  /** Account and link of the chat's latest message in the company, or null when the chat has no message. */
+  findChat(companyId: CompanyId, chatId: WhatsAppChatId): Promise<Result<Readonly<{ accountId: WhatsAppAccountId; linkId: LinkId }> | null, StoreError>>;
+  findMessage(companyId: CompanyId, id: NativeMessageId): Promise<Result<StoredMessage | null, StoreError>>;
+  /** Stores the message as being sent, at the end of its chat. */
+  insertOutgoing(message: OutgoingMessage, now: Date): Promise<Result<void, StoreError>>;
+  /** Moves a failed message back to being sent, at the end of its chat; false when it is not failed. */
+  startRetry(companyId: CompanyId, id: NativeMessageId, now: Date): Promise<Result<boolean, StoreError>>;
+  /** Stores how an attempt ended; null when the message is not being sent. */
+  finishAttempt(id: NativeMessageId, outcome: SendOutcome): Promise<Result<SendState | null, StoreError>>;
+  /**
+   * Settles the messages left as being sent that `inFlight` does not name: in doubt, or sent when their delivery signal
+   * came. `inFlight` is read inside the transaction. Answers how many there were.
+   */
+  recoverInterrupted(inFlight: () => readonly NativeMessageId[]): Promise<Result<number, StoreError>>;
 }>;
 
 export type LinkStore = Readonly<{
@@ -74,7 +112,8 @@ export type Clock = () => Date;
 
 /** The native client operations the feature needs, supplied by composition so use cases run against fakes. */
 export type WhatsAppGateway = Pick<WhatsAppClient,
-  "connect" | "disconnect" | "logout" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage" | "addListener"> & Readonly<{
+  "connect" | "disconnect" | "logout" | "readInbox" | "deleteInboxEntries" | "completeMessages" | "downloadImage" | "deleteDownloadedImage" | "addListener"
+  | "supportsSending" | "newOutgoingMessage" | "sendText"> & Readonly<{
   initialize(): Promise<Result<void, WhatsAppError | GatewayConfigurationError>>;
 }>;
 

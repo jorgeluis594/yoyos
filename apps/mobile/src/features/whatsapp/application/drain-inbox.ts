@@ -1,8 +1,9 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { InboxEntry, WhatsAppError } from "@mobile/modules/whatsapp/types";
-import type { Clock, IdentityLookup, InboxBatch, LinkStore, MessageStore, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import type { Clock, DeliverySignal, IdentityLookup, InboxBatch, LinkStore, MessageStore, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
+import { parseAccountId, parseChatId, parseProtocolMessageId, type ProtocolMessageId } from "@mobile/features/whatsapp/domain/ids";
 import { fromContactProfiles, fromIdentityMappings, type ContactProfile, type IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import { fromReceivedMessage, fromUnresolvedMessage, type InboundMessage, type UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import { placementsByAccount } from "@mobile/features/whatsapp/domain/link";
@@ -13,6 +14,8 @@ export const INBOX_BATCH_SIZE = 100;
 export type DrainStage = "read" | "store" | "delete" | "resolve";
 export type DrainInboxOutcome = Readonly<{
   read: number; stored: number; duplicates: number; unresolved: number; skipped: number; more: boolean;
+  /** Messages in doubt that a delivery signal settled as sent. */
+  settled: number;
   /** The result of the identity resolution this drain triggered, or null when it brought nothing to resolve. */
   resolution: ResolveIdentitiesOutcome | null;
 }>;
@@ -33,12 +36,23 @@ const failed = (stage: DrainStage, error: StoreError | WhatsAppError | ResolveId
 
 type Mapped = Readonly<{ batch: InboxBatch; skipped: number }>;
 
+function toDelivery(entry: Extract<InboxEntry, { kind: "messageDelivery" }>): DeliverySignal | null {
+  const account = parseAccountId(entry.accountId), chat = parseChatId(entry.chatId);
+  const ids = entry.whatsappMessageIds.map((id) => parseProtocolMessageId(id));
+  if (!account.success || !chat.success) return null;
+  return {
+    accountId: account.data, chatId: chat.data,
+    whatsappMessageIds: ids.flatMap((id): ProtocolMessageId[] => id.success ? [id.data] : []),
+  };
+}
+
 /** Maps entries to the domain; an entry that can never be valid is skipped, or it would block the inbox forever. */
 function mapEntries(entries: readonly InboxEntry[]): Mapped {
   const messages: InboundMessage[] = [];
   const unresolved: UnresolvedInboundMessage[] = [];
   const mappings: IdentityMapping[] = [];
   const profiles: ContactProfile[] = [];
+  const deliveries: DeliverySignal[] = [];
   let skipped = 0;
   for (const entry of entries) {
     if (entry.kind === "message") {
@@ -53,9 +67,12 @@ function mapEntries(entries: readonly InboxEntry[]): Mapped {
     } else if (entry.kind === "contactProfiles") {
       const parsed = fromContactProfiles(entry.accountId, entry.profiles);
       if (parsed.success) profiles.push(...parsed.data); else skipped += 1;
+    } else if (entry.kind === "messageDelivery") {
+      const delivery = toDelivery(entry);
+      if (delivery) deliveries.push(delivery); else skipped += 1;
     } else skipped += 1;
   }
-  return { batch: { messages, unresolved, mappings, profiles }, skipped };
+  return { batch: { messages, unresolved, mappings, profiles, deliveries }, skipped };
 }
 
 function lookupsOf(batch: InboxBatch): IdentityLookup[] {
@@ -73,7 +90,7 @@ export async function drainInbox(deps: DrainInboxDependencies): Promise<Result<D
   const read = await deps.inbox.readInbox(INBOX_BATCH_SIZE);
   if (!read.success) return failed("read", read.error);
   const entries = read.data;
-  if (entries.length === 0) return ok({ read: 0, stored: 0, duplicates: 0, unresolved: 0, skipped: 0, more: false, resolution: null });
+  if (entries.length === 0) return ok({ read: 0, stored: 0, duplicates: 0, unresolved: 0, skipped: 0, settled: 0, more: false, resolution: null });
 
   const { batch, skipped } = mapEntries(entries);
   const links = await deps.links.all();
@@ -82,7 +99,7 @@ export async function drainInbox(deps: DrainInboxDependencies): Promise<Result<D
   const saved = await deps.store.saveInboxBatch(batch, placements, deps.now());
   if (!saved.success) return failed("store", saved.error);
   // Right after the commit: a failed delete or resolution must not leave these messages waiting for another wake.
-  if (saved.data.pendingSync > 0) deps.wakeSync();
+  if (saved.data.pendingSync + saved.data.settled > 0) deps.wakeSync();
 
   const deleted = await deps.inbox.deleteInboxEntries(entries.map((entry) => entry.sequence));
   if (!deleted.success) return failed("delete", deleted.error);
@@ -96,7 +113,7 @@ export async function drainInbox(deps: DrainInboxDependencies): Promise<Result<D
     resolution = resolved.data;
   }
   return ok({
-    read: entries.length, stored: saved.data.stored, duplicates: saved.data.duplicates, unresolved: batch.unresolved.length, skipped,
+    read: entries.length, stored: saved.data.stored, duplicates: saved.data.duplicates, unresolved: batch.unresolved.length, skipped, settled: saved.data.settled,
     more: entries.length === INBOX_BATCH_SIZE, resolution,
   });
 }

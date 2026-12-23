@@ -18,7 +18,7 @@ export function createMessageChanges(): MessageChanges {
 }
 
 /**
- * Notifies after the writes that change what a list shows: a stored batch and a sync outcome.
+ * Notifies after the writes that change what a list shows: a stored batch, a send and a sync outcome.
  * markRetry only reschedules, so it does not change the list or the unsynced counter.
  */
 export function withChangeNotifications(store: MessageStore, changes: MessageChanges): MessageStore {
@@ -27,12 +27,32 @@ export function withChangeNotifications(store: MessageStore, changes: MessageCha
     // One notification per batch that stored at least one message: the screens refresh once per batch, not per message.
     async saveInboxBatch(batch, placements, now) {
       const result = await store.saveInboxBatch(batch, placements, now);
-      if (result.success && result.data.stored > 0) changes.notify();
+      if (result.success && result.data.stored + result.data.settled > 0) changes.notify();
       return result;
     },
     async saveResolved(resolved, dropped, placements, now) {
       const result = await store.saveResolved(resolved, dropped, placements, now);
       if (result.success && result.data.stored > 0) changes.notify();
+      return result;
+    },
+    async insertOutgoing(message, now) {
+      const result = await store.insertOutgoing(message, now);
+      if (result.success) changes.notify();
+      return result;
+    },
+    async startRetry(companyId, id, now) {
+      const result = await store.startRetry(companyId, id, now);
+      if (result.success && result.data) changes.notify();
+      return result;
+    },
+    async finishAttempt(id, outcome) {
+      const result = await store.finishAttempt(id, outcome);
+      if (result.success && result.data !== null) changes.notify();
+      return result;
+    },
+    async recoverInterrupted(inFlight) {
+      const result = await store.recoverInterrupted(inFlight);
+      if (result.success && result.data > 0) changes.notify();
       return result;
     },
     async markSynced(id, coreMessageId, at) {
