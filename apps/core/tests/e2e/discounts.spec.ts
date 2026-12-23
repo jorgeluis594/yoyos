@@ -6,13 +6,11 @@ import { seedProduct } from "@core/src/features/products/infrastructure/product-
 test("an administrator manages promotions, a lost answer included, and the sellers' cap", async ({ page }) => {
   const email = `discounts-${randomUUID()}@example.test`;
   const companyId = await prepareVerifiedCompany(page, { email, name: "Ana Descuentos", companyName: "Empresa Descuentos", country: "PE" });
-  const shot = async (name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png`, fullPage: true }); };
   try {
     await withTenantIsolation(companyId, () => seedProduct({ name: "Polo básico", variants: [{ salePrice: 50, stock: 5 }] }));
     await page.goto("/es-PE/dashboard");
     await page.getByRole("link", { name: "Descuentos" }).click();
     await browserExpect(page.getByText("Aún no tienes descuentos.", { exact: false })).toBeVisible();
-    await shot("01-empty");
 
     await page.getByRole("button", { name: "Nuevo descuento" }).first().click();
     await page.getByRole("menuitem", { name: "Promoción de producto" }).click();
@@ -25,11 +23,9 @@ test("an administrator manages promotions, a lost answer included, and the selle
     await page.getByRole("button", { name: "Elegir productos" }).click();
     await page.getByRole("combobox", { name: "Buscar por nombre" }).click();
     await page.getByRole("option", { name: "Polo básico" }).click();
-    await shot("02-picker");
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Listo · 1 elegido" }).click();
     await browserExpect(page.getByText("Antes S/ 50.00, ahora S/ 40.00")).toBeAttached();
-    await shot("03-form");
 
     // The server saves and the answer is lost: the form verifies and ends with one promotion.
     let lost = false;
@@ -45,7 +41,6 @@ test("an administrator manages promotions, a lost answer included, and the selle
     browserExpect(lost).toBe(true);
     await browserExpect(page.getByRole("row", { name: /Semana del polo/ })).toContainText("Activa");
     await withTenantIsolation(companyId, async () => { browserExpect(await prisma.productPromotion.count()).toBe(1); });
-    await shot("04-list");
 
     await page.getByRole("button", { name: "Apagar Semana del polo" }).click();
     await page.getByRole("button", { name: "Apagar promoción" }).click();
@@ -58,7 +53,6 @@ test("an administrator manages promotions, a lost answer included, and the selle
     await withTenantIsolation(companyId, async () => { await prisma.productPromotion.updateMany({ data: { name: "Cambio ajeno", version: 2 } }); });
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await browserExpect(page.getByText("Este descuento cambió mientras lo editabas.")).toBeVisible();
-    await shot("05-changed");
     await page.getByRole("button", { name: "Recargar" }).click();
     await browserExpect(page.getByLabel("Nombre")).toHaveValue("Cambio ajeno");
     await chooseOption(page, "Rebaja", "Monto por unidad");
@@ -92,12 +86,9 @@ test("an administrator manages promotions, a lost answer included, and the selle
     await page.getByRole("button", { name: "Crear entrega gratis" }).click();
     await browserExpect(page.getByText("Elige al menos una zona.")).toBeVisible();
     await page.getByRole("checkbox", { name: "Lima Centro" }).click();
-    await shot("06-free-delivery");
     await page.getByRole("button", { name: "Crear entrega gratis" }).click();
     await browserExpect(page.getByText("Entrega gratis creada.", { exact: true })).toBeVisible();
     await browserExpect(page.getByRole("row", { name: /Entrega gratis Lima/ })).toContainText("Desde S/ 100.00");
-    await page.setViewportSize({ width: 390, height: 844 });
-    await shot("07-list-mobile");
   } finally {
     await withTenantIsolation(companyId, async () => {
       await prisma.productPromotion.deleteMany(); await prisma.freeDelivery.deleteMany(); await prisma.sellerDiscountCap.deleteMany();
