@@ -1,6 +1,6 @@
 # Features per business and user roles: technical design
 
-**Status:** draft, pending round 2 of the architecture gate; its two questions are answered (section 17). 2026-12-22. Based on [funcionalidades-activables-por-negocio-y.md](funcionalidades-activables-por-negocio-y.md). Base: `funcionalidades-activables-por-negocio-y` at `c6bb7739` (main after PR #649).
+**Status:** design closed, pending implementation. The architecture gate rejected round 1 and approved round 2, and answered its two questions (the founder confirms them in the pull request). 2026-12-22. Based on [funcionalidades-activables-por-negocio-y.md](funcionalidades-activables-por-negocio-y.md). Base: `funcionalidades-activables-por-negocio-y` at `c6bb7739` (main after PR #649).
 
 ## 1. Technical goal
 
@@ -509,7 +509,7 @@ The tasks of wave 2 share no file. T2 touches only core. Between T4 and T5: T4 o
 
 ### Final verification
 
-On the integration branch, with an Android emulator and the web open: product criteria 2, 12, 13, 17, 18 and 22 to 24 from start to end; the seller's screens in es and pt; the team dialogs on a phone-sized browser. The results and captures go in the pull request description. On merge, `docs/{assistants,products,orders,social-publications,payment-reader,notifications,domain}.md` take the new access rules and both drafts are promoted.
+On the integration branch, with an Android emulator and the web open: product criteria 2, 12, 13, 17, 18, 22 to 24 and 27 from start to end (27 with the emulator's network slowed down); the seller's screens in es and pt; the team dialogs on a phone-sized browser. The results and captures go in the pull request description. On merge, `docs/{assistants,products,orders,social-publications,payment-reader,notifications,domain}.md` take the new access rules and both drafts are promoted.
 
 ## 17. Questions decided by the review gate
 
@@ -520,7 +520,7 @@ The founder confirms them in the final pull request.
 | Where are a person's role and state kept? | In two columns of the account | Reviewer, round 1 | The product closed one account in one business, and the row is already read on every request. Moving to a table later is a direct copy | A table of members per company: about 600 more lines for a case not yet seen |
 | Does the limit of 20 invitation emails per day survive a deploy? | No, it is counted in the memory of the web process | Reviewer, round 1 | It only guards against abuse, there is one web process, and a deploy gives at most 20 more emails that day | Counting it in the database: a table and a write per email |
 
-Decided unless objected:
+Decided unless objected (the design reviewer had no objections):
 
 - Every private route declares a permission, also those both roles use; a test fails when one does not.
 - Permissions are checked on entering core, not inside each use case.
@@ -537,3 +537,9 @@ Decided unless objected:
 - An unsent sale is kept without names if the phone cannot store them, rather than refused.
 - Who changed an access stays only in the technical log.
 - Five tasks in three waves, all with their own review.
+
+## Deferred items
+
+**Real risk:** someone who already has a company, or was deactivated in one, needs another email to join a different one. Decided by the product, with its trigger in [the product draft](funcionalidades-activables-por-negocio-y.md#out-of-this-version). It has no Todoist task; one is created only if the founder asks.
+
+Improvements only: a history of access changes, managing the team in the app, and counting the invitation limit in the database when there is more than one web process.
