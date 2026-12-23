@@ -19,13 +19,15 @@ import { ErrorState } from "@core/app/components/ui/error-state";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { checkOrderExists } from "@core/src/features/orders/presentation/order-existence";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
-import { applyRateRecovery, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
+import { applyRateRecovery, clearSaleSaved, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { buildCreateRequest, estimate, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import type { PageCrumb } from "@core/app/routes/private-layout";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { discountLimitOf } from "@core/app/lib/discount-limit";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 /** The top bar's breadcrumb ends with «Nueva venta», as a saved order's ends with «Pedido #N»: the page itself has no breadcrumb. */
 export const handle: { crumb: PageCrumb } = { crumb: (_data, t) => t("orderView.header.newSale") };
@@ -38,6 +40,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   return { ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
     userName: access.user.name,
+    discountLimit: await discountLimitOf(access),
     canConfigure: access.permissions.includes("settings.manage"), canCreateProducts: access.permissions.includes("products.manage") };
 }
 
@@ -54,7 +57,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
   const lineDiscounts = parsed.data.items.flatMap((line) => line.discount ? [{ variantId: line.variantId as VariantId, discount: line.discount }] : []);
   const discounts = lineDiscounts.length > 0 || parsed.data.orderDiscount ? { lines: lineDiscounts, order: parsed.data.orderDiscount ?? null,
-    authorName: access.user.name, authority: "unlimited" as const } : undefined;
+    authorName: access.user.name, authority: sellingAccessOf(access).discountAuthority } : undefined;
   let delivery: Omit<RatedSetDeliveryInput, "orderId"> | undefined;
   if (parsed.data.delivery) {
     const input = parsed.data.delivery;
@@ -121,6 +124,8 @@ export default function OrderNew() {
 
   // A lost answer is resolved by reading the order with the same id: found, the sale was saved; missing, the form is intact and saving again can never make a second order.
   const orderId = state.draft.orderId;
+  // A refused save stored nothing: its mark would blame current prices for the total of a later save.
+  useEffect(() => { if (result && "code" in result) clearSaleSaved(orderId); }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
   const readOrder = useCallback(() => void checkOrderExists(orderId).then((found) => {
     // `save()` already marked the sale, with the total the seller saw.
     if (found === "exists") { navigate(orderPath, { replace: true }); return; }
@@ -165,7 +170,7 @@ export default function OrderNew() {
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={notice} attempts={attempts}
     unavailableVariantId={outcome?.unavailableVariantId ?? null} coverRequired={outcome?.coverRequired ?? false}
     format={{ amount: money, date: (iso) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(iso)) }}
-    userName={loaded.userName} onDismissNotice={() => setOutcome((current) => current && { ...current, notice: null })}
+    userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setOutcome((current) => current && { ...current, notice: null })}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")} onDiscard={discard} />;
 }
 

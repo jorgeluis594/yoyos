@@ -726,6 +726,12 @@ export function inDoubtOutcome(reread: Order, draft: OrderViewDraft, base: ViewB
   return outcomes.every((outcome) => outcome === "applied") ? "applied" : "changed";
 }
 
+/** Whether a part the save did not send was saved by somebody else meanwhile. */
+export function changedByOthers(reread: Order, draft: OrderViewDraft, base: ViewBase): boolean {
+  const current = partsOf({ order: reread, lineCatalog: null });
+  return parts.some((part) => !isEdited(part, draft, base) && keyOf(part, current) !== keyOf(part, savedParts(base)));
+}
+
 /** **Quitar descuentos**: every discount given by hand leaves the edit, without saving. Promotions stay. */
 export function removeManualDiscounts(state: OrderViewState): OrderViewState {
   return { ...state, draft: { ...state.draft, orderDiscount: null, items: state.draft.items.map((line) => line.discount ? { ...line, discount: null } : line) } };

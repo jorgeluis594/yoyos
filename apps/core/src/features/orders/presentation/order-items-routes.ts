@@ -7,11 +7,12 @@ import { orders } from "@core/src/features/orders/composition";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { parseOrderLineQuantity, type OrderLineRequest } from "@core/src/features/orders/domain/order-edit";
 import { parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
-import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
+import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 /** Authenticated: mounted after `requireApiCompany`, so every read and write runs in the session's company. */
 export const orderItemsRoutes = express.Router();
@@ -42,7 +43,7 @@ orderItemsRoutes.patch("/:orderId/items", requireApiPermission("orders.sell"), a
   if (!input) return refusal(response, 400, { code: "INVALID_INPUT", error: "Invalid items edit" });
   const { auth } = response.locals;
   try {
-    const result = await orders.edit(input, { companyId: auth.company.id as CompanyId, userId: auth.user.id as UserId, userName: auth.user.name, discountAuthority: "unlimited" });
+    const result = await orders.edit(input, sellingAccessOf(auth));
     if (!result.success) {
       const error = result.error;
       switch (error.code) {

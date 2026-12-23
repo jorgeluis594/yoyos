@@ -29,6 +29,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 const maxCatalogVariantIds = 100;
 const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional() });
@@ -60,8 +61,7 @@ async function sendOrder(response: Response, order: OrderAggregate, options: Rea
 
 export const orderRoutes = express.Router();
 const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess => ({ companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId });
-/** Every person gives discounts without a cap until the permissions of discounts exist. */
-const sellingContext = (response: Response<unknown, PrivateLocals>): SellingAccess => ({ ...orderContext(response), userName: response.locals.auth.user.name, discountAuthority: "unlimited" });
+const sellingContext = (response: Response<unknown, PrivateLocals>): SellingAccess => sellingAccessOf(response.locals.auth);
 
 /** A creation can also be refused for its discounts; an installed app sends none, so it never is. */
 function creationError(response: Response, error: Parameters<typeof operationError>[1] | OrderDiscountError) {

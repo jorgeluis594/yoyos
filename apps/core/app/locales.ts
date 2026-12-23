@@ -765,6 +765,8 @@ const es = {
       saved: "Venta guardada.", changesSaved: "Cambios guardados.", changesSavedWaiting: "Cambios guardados. El pedido queda esperando stock.",
       changesSavedTotal: "Cambios guardados. El total quedó en {{total}} con los precios vigentes.",
       changesSavedTotalWaiting: "Cambios guardados. El total quedó en {{total}} con los precios vigentes. El pedido queda esperando stock.",
+      changesSavedOthers: "Cambios guardados. El total quedó en {{total}}.",
+      changesSavedOthersWaiting: "Cambios guardados. El total quedó en {{total}}. El pedido queda esperando stock.",
       stickyUnsaved: "Cambios sin guardar", stickySaved: "Guardado", stickyVerifying: "Verificando…",
     },
     labels: {
@@ -1617,6 +1619,8 @@ const pt = {
       saved: "Venda salva.", changesSaved: "Alterações salvas.", changesSavedWaiting: "Alterações salvas. O pedido fica aguardando estoque.",
       changesSavedTotal: "Alterações salvas. O total ficou em {{total}} com os preços vigentes.",
       changesSavedTotalWaiting: "Alterações salvas. O total ficou em {{total}} com os preços vigentes. O pedido fica aguardando estoque.",
+      changesSavedOthers: "Alterações salvas. O total ficou em {{total}}.",
+      changesSavedOthersWaiting: "Alterações salvas. O total ficou em {{total}}. O pedido fica aguardando estoque.",
       stickyUnsaved: "Alterações não salvas", stickySaved: "Salvo", stickyVerifying: "Verificando…",
     },
     labels: {

@@ -73,11 +73,13 @@ type Props = Readonly<{
   userName?: string;
   /** **Descuento** on a line. Absent, the action is not offered. */
   onDiscount?: (variantId: string) => void;
+  /** False for a seller without a cap defined: a line without a discount offers none. */
+  canGiveDiscount?: boolean;
   /** A saved order's rows: one line each, a small quantity control, «Agregar producto» as the last row and no totals (they live in «Pago»). */
   compact?: boolean;
 }>;
 
-export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts, userName = "", onDiscount, compact = false }: Props) {
+export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts, userName = "", onDiscount, canGiveDiscount = true, compact = false }: Props) {
   const { t, i18n } = useTranslation();
   /** Compact rows show the only-line note once the seller tries to remove the last line or lower it below 1. */
   const [triedLastLine, setTriedLastLine] = useState(false);
@@ -117,7 +119,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
   /** The one mark of a discounted line and its **Descuento** action. */
   const discountNotes = (line: DraftLine, priced: ReturnType<typeof linePrice>, quantity: number | null) => {
     const mark = lineMarkText(t, priced, line.discount, userName, (value) => money(value.amount, value.currency));
-    const action = onDiscount && !locked && quantity !== null;
+    const action = onDiscount && !locked && quantity !== null && (canGiveDiscount || line.discount);
     if (!mark && !action) return null;
     return <div className="flex flex-wrap items-center justify-between gap-x-3">
       <p className="min-w-0 text-sm break-words text-muted-foreground empty:hidden">{mark}</p>

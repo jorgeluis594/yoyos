@@ -24,12 +24,15 @@ const rateGone = ["RATE_UNAVAILABLE", "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_D
 
 /** «Cambios guardados.», from the state that was sent and the order core stored. */
 export function changesSavedText(sent: OrderViewState, stored: Readonly<{ total: Money; stockDue?: Readonly<{ kind: string }> | null }>,
-  context: Readonly<{ t: TFunction; formatMoney: (money: Money) => string }>): string {
+  context: Readonly<{ t: TFunction; formatMoney: (money: Money) => string }>,
+  /** Somebody else saved another part meanwhile: a different total is named without blaming the prices. */
+  changedByOthers = false): string {
   const { t, formatMoney } = context;
   const waiting = stored.stockDue?.kind === "waiting";
   const shown = estimate(sent);
   // The estimate is the total the seller saw when saving: core's total can differ when the prices moved meanwhile, and the seller must know the amount to charge.
   const differs = shown.success && shown.data.total.currency === stored.total.currency && shown.data.total.amount !== stored.total.amount;
+  if (differs && changedByOthers) return t(waiting ? "orderView.status.changesSavedOthersWaiting" : "orderView.status.changesSavedOthers", { total: formatMoney(stored.total) });
   return differs ? t(waiting ? "orderView.status.changesSavedTotalWaiting" : "orderView.status.changesSavedTotal", { total: formatMoney(stored.total) })
     : t(waiting ? "orderView.status.changesSavedWaiting" : "orderView.status.changesSaved");
 }

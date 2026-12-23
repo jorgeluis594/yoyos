@@ -3,10 +3,13 @@ import { RouterContextProvider, type ActionFunctionArgs, type LoaderFunctionArgs
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { app } from "@core/src/app";
 import { action as salesNoteAction } from "@core/app/routes/order-sales-note";
-import { loader as orderLoader } from "@core/app/routes/order-detail";
+import { action as orderAction, loader as orderLoader } from "@core/app/routes/order-detail";
 import { loader as productLoader } from "@core/app/routes/product-detail";
 import { loader as productListLoader } from "@core/app/routes/product-list";
-import { loader as newSaleLoader } from "@core/app/routes/order-new";
+import { action as newSaleAction, loader as newSaleLoader } from "@core/app/routes/order-new";
+import { action as discountListAction, loader as discountListLoader } from "@core/app/routes/discount-list";
+import { action as promotionAction, loader as promotionLoader } from "@core/app/routes/promotion-form";
+import { action as freeDeliveryAction, loader as freeDeliveryLoader } from "@core/app/routes/free-delivery-form";
 import { loader as stockMovementsLoader } from "@core/app/routes/stock-movements";
 import { loader as newAdjustmentLoader } from "@core/app/routes/stock-adjustment-new";
 import { loader as customerListLoader } from "@core/app/routes/customer-list";
@@ -78,7 +81,10 @@ afterAll(async () => {
     await prisma.payment.deleteMany();
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();
+    await prisma.chat.deleteMany();
+    await prisma.contact.deleteMany();
     await prisma.customer.deleteMany();
+    await prisma.sellerDiscountCap.deleteMany();
     await deleteSeededProducts();
     await prisma.companyPaymentMethod.deleteMany();
   });
@@ -209,4 +215,79 @@ test("a seller's read payment is refused and not stored", async () => {
     code: "482", occurredAt: new Date().toISOString() });
   expect([response.status, (await response.json()).code]).toEqual([403, "PERMISSION_DENIED"]);
   expect(await inTenant(() => prisma.walletPaymentEvent.count())).toBe(0);
+});
+
+const reads = { "x-order-discounts": "1" };
+const pen = (amount: number) => ({ amount, currency: "PEN" });
+const tenPercent = { value: { kind: "percent", percent: 10 }, reason: null };
+const amountOff = (amount: number) => ({ value: { kind: "amount", amount: pen(amount) }, reason: null });
+const setCap = (percent: number | null) => inTenant(() => prisma.sellerDiscountCap.upsert({ where: { companyId },
+  create: { companyId, percent, version: 1 }, update: { percent } }));
+const send = async (path: string, cookie: string, body: unknown, method = "POST", headers: Record<string, string> = reads) => {
+  const response = await fetch(`${base}${path}`, { method, headers: { origin, cookie, "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  return { status: response.status, body: await response.json() };
+};
+
+test("a seller is refused by the server on every route that gives a discount", async () => {
+  await setCap(10);
+  const limitOf = async (cookie: string) => (await call("/api/orders/discount-limit", cookie)).json();
+  expect(await limitOf(rosa.cookie)).toEqual({ kind: "unlimited" });
+  expect(await limitOf(ana.cookie)).toEqual({ kind: "percent", percent: 10 });
+
+  // Creating: two polos are S/ 80.00, so the most is S/ 8.00, also split between a line and the order.
+  const over = { id: randomUUID(), items: [{ variantId, quantity: 2, discount: tenPercent }], orderDiscount: amountOff(1) };
+  const refused = { status: 409, body: { code: "SELLER_DISCOUNT_LIMIT", cause: "given", maximum: pen(8), discounts: pen(9) } };
+  expect(await send("/api/orders", ana.cookie, over)).toMatchObject(refused);
+  expect(await inTenant(() => prisma.order.count({ where: { id: over.id } }))).toBe(0);
+  const form = new URLSearchParams({ order: JSON.stringify({ ...over, id: randomUUID() }) });
+  const webSale = await inTenant(() => newSaleAction({ context: sellerContext(), params: {}, request: new Request(`${origin}/es-PE/orders/new`,
+    { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: form }) } as unknown as ActionFunctionArgs));
+  expect(await pageData(webSale)).toMatchObject({ code: "SELLER_DISCOUNT_LIMIT", maximum: pen(8), discounts: pen(9) });
+
+  // Editing: an order of Rosa's with S/ 30.00 off, which the seller may keep, lower or remove.
+  const orderId = randomUUID();
+  expect((await send("/api/orders", rosa.cookie, { id: orderId, items: [{ variantId, quantity: 2 }], orderDiscount: amountOff(30) })).status).toBe(201);
+  const revision = async () => (await (await call(`/api/orders/${orderId}/aggregate`, ana.cookie)).json()).revisions.items as string;
+  const edit = async (lines: unknown, orderDiscount?: unknown, headers = reads) => send(`/api/orders/${orderId}/items`, ana.cookie,
+    { version: 1, base: await revision(), lines, ...orderDiscount === undefined ? {} : { orderDiscount } }, "PATCH", headers);
+  const two = [{ variantId, quantity: 2 }];
+  expect(await edit(two, amountOff(31))).toMatchObject({ status: 409, body: { code: "SELLER_DISCOUNT_LIMIT", cause: "given", maximum: pen(8), discounts: pen(31) } });
+  expect(await edit([{ variantId, quantity: 1 }])).toMatchObject({ status: 409, body: { cause: "weighs_more", maximum: pen(4), discounts: pen(30) } });
+  // An installed app gets a code it knows.
+  expect(await edit([{ variantId, quantity: 1 }], undefined, {} as typeof reads)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
+  const webEdit = await inTenant(async () => orderAction({ context: sellerContext(), params: { orderId }, request: new Request(`${origin}/es-PE/orders/${orderId}`,
+    { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ operation: "save_changes", items: { base: await revision(), lines: [{ variantId, quantity: 1 }] } }) }) } as unknown as ActionFunctionArgs));
+  expect(await pageData(webEdit)).toMatchObject({ code: "SELLER_DISCOUNT_LIMIT", cause: "weighs_more", maximum: pen(4) });
+
+  // Confirming a review whose correction makes the discount weigh more. Only an order of a chat is reviewed.
+  await inTenant(async () => {
+    const contactId = randomUUID(), chatId = randomUUID();
+    await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "222@lid" } });
+    await prisma.chat.create({ data: { id: chatId, contactId } });
+    await prisma.order.update({ where: { id: orderId }, data: { chatId } });
+  });
+  const seen = await (await call(`/api/orders/${orderId}/aggregate`, ana.cookie)).json();
+  const confirmed = await send(`/api/orders/${orderId}/reviews`, ana.cookie, { version: 1, id: randomUUID(), origin: "detail", linkAction: null,
+    loaded: { changesThrough: 0, changeIds: [], itemsRevision: seen.revisions.items, points: [] }, corrections: [{ itemId: seen.items[0].id, quantity: 1 }] });
+  expect(confirmed).toMatchObject({ status: 409, body: { code: "SELLER_DISCOUNT_LIMIT", maximum: pen(4), discounts: pen(30) } });
+  expect((await inTenant(() => prisma.order.findUniqueOrThrow({ where: { id: orderId } }))).total.toNumber()).toBe(50);
+
+  // Lowering is always allowed; the administrator removes the cap meanwhile and giving is refused.
+  expect((await edit(two, amountOff(20))).status).toBe(200);
+  await setCap(null);
+  expect(await limitOf(ana.cookie)).toEqual({ kind: "none" });
+  expect((await edit(two, amountOff(10))).status).toBe(200);
+  expect(await edit(two, amountOff(12))).toMatchObject({ status: 409, body: { code: "SELLER_DISCOUNT_LIMIT", cause: "given", maximum: null } });
+  expect(await send("/api/orders", ana.cookie, { id: randomUUID(), items: [{ variantId, quantity: 1, discount: tenPercent }] }))
+    .toMatchObject({ status: 409, body: { code: "SELLER_DISCOUNT_LIMIT", maximum: null } });
+});
+
+test("a seller cannot open or call Descuentos", async () => {
+  const pages = [discountListLoader, discountListAction, promotionLoader, promotionAction, freeDeliveryLoader, freeDeliveryAction];
+  for (const run of pages) {
+    const attempt = inTenant(async () => (run as (args: unknown) => unknown)({ context: sellerContext(), params: {},
+      request: new Request(`${origin}/es-PE/discounts`, { method: "POST" }) }));
+    await expect(attempt).rejects.toBeDefined();
+  }
+  expect(await inTenant(() => prisma.productPromotion.count())).toBe(0);
 });
