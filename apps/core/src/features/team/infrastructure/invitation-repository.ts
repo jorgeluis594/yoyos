@@ -48,7 +48,7 @@ export const saveInvitation = (companyId: CompanyId, invitation: Readonly<{ emai
   });
 
 export const renewInvitation = (companyId: CompanyId, id: InvitationId, dates: Readonly<{ expiresAt: Date; sentAt: Date }>) =>
-  inCompany("unable_to_renew_invitation", companyId, async () => parseInvitation(await prisma.teamInvitation.update({ where: { id }, data: dates, select: columns })));
+  inCompany("unable_to_renew_invitation", companyId, async () => parseInvitation(await prisma.teamInvitation.update({ where: { id, companyId }, data: dates, select: columns })));
 
 export const deleteInvitation = (companyId: CompanyId, id: InvitationId) => inCompany("unable_to_delete_invitation", companyId, async () =>
   (await prisma.teamInvitation.deleteMany({ where: { id, companyId } })).count > 0);

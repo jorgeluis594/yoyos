@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { data, Link, redirect, useFetcher, useLoaderData, useLocation, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { z } from "zod";
 import { isLocale, localizedPath } from "@core/app/locale";
+import { invitationsFromApp } from "@core/app/invitation-origin";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { Button } from "@core/app/components/ui/button";
@@ -168,7 +169,7 @@ export default function AssistantAuthorize() {
   if (screen.state === "invitation_pending") {
     return <Frame title={t("assistants.navTitle")}>
       <Message>{t("assistants.invitationPending", { store: screen.storeName })}</Message>
-      <Button asChild className="min-h-touch"><Link to={localizedPath(pathname, "/invitations")}>{t("assistants.viewInvitation")}</Link></Button>
+      <Button asChild className="min-h-touch"><Link to={localizedPath(pathname, invitationsFromApp)}>{t("assistants.viewInvitation")}</Link></Button>
     </Frame>;
   }
   if (screen.state === "company_required") {

@@ -7,6 +7,7 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutDescription, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { Button } from "@core/app/components/ui/button";
 import { companyPath, localizedPath } from "@core/app/locale";
+import { cameFromApp, fromInvitation } from "@core/app/invitation-origin";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-user";
 import { myInvitations } from "@core/src/features/team/composition";
@@ -15,19 +16,20 @@ import { joinCompany } from "@core/src/features/team/presentation/team-client";
 type Offer = Readonly<{ companyId: string; companyName: string; role: "admin" | "seller" }>;
 type Screen =
   | Readonly<{ state: "offered"; invitations: readonly Offer[] }>
-  | Readonly<{ state: "empty"; email: string }>
+  | Readonly<{ state: "empty"; email: string; fromEmail: boolean }>
   | Readonly<{ state: "taken"; current: string; stores: readonly string[] }>
   | Readonly<{ state: "failed" }>;
 
 export async function loader({ request }: LoaderFunctionArgs): Promise<Screen> {
-  const { pathname } = new URL(request.url);
+  const { pathname, search } = new URL(request.url);
+  const fromEmail = !cameFromApp(search);
   const result = await resolveCurrentAccess(request.headers);
   if (!result.success) {
-    if (result.error.code === "UNAUTHENTICATED") throw redirect(localizedPath(pathname, "/register"));
+    if (result.error.code === "UNAUTHENTICATED") throw redirect(localizedPath(pathname, fromEmail ? fromInvitation("/register") : "/register"));
     throw new Response("Service unavailable", { status: 503 });
   }
   const access = result.data;
-  if (access.status === "verification_required") throw redirect(localizedPath(pathname, "/check-email"));
+  if (access.status === "verification_required") throw redirect(localizedPath(pathname, fromEmail ? fromInvitation("/check-email") : "/check-email"));
   if (access.status === "deactivated") throw redirect(companyPath(pathname, access.company.country, "/access-deactivated"));
   const home = () => redirect(access.status === "ready" ? companyPath(pathname, access.company.country, "/dashboard") : localizedPath(pathname, "/dashboard"));
   const listed = await myInvitations.list(access.user.id as UserId);
@@ -38,7 +40,7 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Screen> {
     if (invitations.length === 0 || currentCompanyName === null) throw home();
     return { state: "taken", current: currentCompanyName, stores: invitations.map((invitation) => invitation.companyName) };
   }
-  if (invitations.length === 0) return { state: "empty", email };
+  if (invitations.length === 0) return { state: "empty", email, fromEmail };
   return { state: "offered", invitations: invitations.map(({ companyId, companyName, role }) => ({ companyId, companyName, role })) };
 }
 
@@ -70,7 +72,8 @@ export default function Invitations() {
     try {
       const result = await authClient.signOut();
       if (result.error) throw result.error;
-      await navigate(localizedPath(pathname, "/login"));
+      // Signing in with the invited email comes back here.
+      await navigate(localizedPath(pathname, screen.state === "empty" && screen.fromEmail ? fromInvitation("/login") : "/login"));
     } catch {
       setProblem("nav.signOutError");
       setSigningOut(false);
@@ -83,6 +86,8 @@ export default function Invitations() {
   const createOwn = busy
     ? <Button type="button" variant="outline" className="min-h-touch" disabled>{t("invitations.createOwn")}</Button>
     : <Button asChild variant="outline" className="min-h-touch"><Link to={`${localizedPath(pathname, "/register")}?create=1`}>{t("invitations.createOwn")}</Link></Button>;
+
+  if (screen.state === "empty" && !screen.fromEmail) return <AuthForm mode="register" pendingCompany notice={alert} />;
 
   if (screen.state === "empty") return <AuthForm mode="register" pendingCompany notice={<div className="flex flex-col items-start gap-2">
     {alert}

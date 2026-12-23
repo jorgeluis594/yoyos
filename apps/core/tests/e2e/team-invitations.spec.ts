@@ -43,7 +43,7 @@ test("an administrator invites a seller, who registers, joins and sees the store
     const seller = await sellerContext.newPage();
     // The email's button: without a session it leads to the registration.
     await seller.goto(await emailLink(sellerEmail, "/invitations"));
-    await browserExpect(seller).toHaveURL(/\/register$/);
+    await browserExpect(seller).toHaveURL(/\/register\?from=invitation$/);
     await seller.getByLabel("Nombre", { exact: true }).fill("Ana Pérez");
     await seller.getByLabel("Correo electrónico").fill(sellerEmail);
     await seller.getByLabel("Contraseña", { exact: true }).fill(password);
@@ -72,5 +72,34 @@ test("an administrator invites a seller, who registers, joins and sees the store
     if (companyId) await withTenantIsolation(companyId, async () => { await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await deleteSeededProducts(); await prisma.teamInvitation.deleteMany(); });
     await systemPrisma.user.deleteMany({ where: { email: { in: [adminEmail, sellerEmail] } } });
     if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
+  }
+});
+
+test("someone who opened the link and registered with another email reads that there is no invitation for it", async ({ page }) => {
+  const email = `team-other-${crypto.randomUUID()}@example.test`;
+  const otherBrowser = await page.context().browser()!.newContext({ baseURL: new URL(process.env.BETTER_AUTH_URL!).origin });
+  try {
+    await page.goto("/invitations");
+    // Through «Iniciar sesión» and back, to prove the origin is not lost between the two pages.
+    await page.getByRole("link", { name: "Inicia sesión" }).click();
+    await page.getByRole("link", { name: "Regístrate" }).click();
+    await page.getByLabel("Nombre", { exact: true }).fill("Ana Pérez");
+    await page.getByLabel("Correo electrónico").fill(email);
+    await page.getByLabel("Contraseña", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await browserExpect(page.getByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
+    // The verification email is opened in another browser.
+    const tab = await otherBrowser.newPage();
+    await tab.goto(await emailLink(email, "/api/auth/verify-email"));
+    await tab.getByRole("link", { name: "Iniciar sesión" }).click();
+    await tab.getByLabel("Correo electrónico").fill(email);
+    await tab.getByLabel("Contraseña", { exact: true }).fill(password);
+    await tab.getByRole("button", { name: "Entrar" }).click();
+    await browserExpect(tab.getByText(`No hay invitaciones para ${email}.`, { exact: false })).toBeVisible();
+    await browserExpect(tab.getByLabel("Nombre de empresa")).toBeVisible();
+    await browserExpect(tab.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
+  } finally {
+    await otherBrowser.close();
+    await systemPrisma.user.deleteMany({ where: { email } });
   }
 });

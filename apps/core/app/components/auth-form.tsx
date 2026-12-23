@@ -2,6 +2,7 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useNavigate } from "react-router";
 import { localizedPath } from "@core/app/locale";
+import { cameFromInvitation, keepingOrigin } from "@core/app/invitation-origin";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutDescription, AuthLayoutFooter, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
 import { TextLink } from "@core/app/components/ui/text-link";
@@ -58,9 +59,9 @@ export function AuthForm({ mode, pendingCompany = false, notice }: { mode: "logi
           name: String(data.get("name") ?? ""),
           email: String(data.get("email") ?? ""),
           password: String(data.get("password") ?? ""),
-        });
+        }, location.search);
         if (!result.success) { setError(result.error.code === "INVALID_INPUT" ? t("auth.invalidAccount") : t("auth.registerError")); return; }
-        navigate(path("/check-email"), { state: { email: String(data.get("email") ?? "") } });
+        navigate(path(keepingOrigin("/check-email", location.search)), { state: { email: String(data.get("email") ?? "") } });
         return;
       } else {
         const credentials = credentialsSchema.safeParse({ email: data.get("email"), password: data.get("password") });
@@ -78,7 +79,8 @@ export function AuthForm({ mode, pendingCompany = false, notice }: { mode: "logi
         const continuation = continuationSchema.safeParse(result.data.data);
         if (agentRequest && continuation.success && isWebUrl(continuation.data.url)) { redirectBrowser(continuation.data.url); return; }
       }
-      navigate(path("/dashboard"));
+      // The company form also lives on `/invitations`, so only signing in goes back to it.
+      navigate(path(mode === "login" && cameFromInvitation(location.search) ? "/invitations" : "/dashboard"));
     } catch {
       setError(t("auth.connectionError"));
     } finally { setPending(false); }
@@ -110,7 +112,7 @@ export function AuthForm({ mode, pendingCompany = false, notice }: { mode: "logi
       <Button type="submit" disabled={pending}>{pending ? t("auth.wait") : pendingCompany ? t("auth.createCompany") : isRegister ? t("auth.createAccount") : t("auth.enter")}</Button>
     </form>
     {!pendingCompany && <AuthLayoutFooter>
-      <p>{isRegister ? t("auth.hasAccount") : t("auth.noAccount")}<TextLink asChild><Link to={path(isRegister ? "/login" : "/register")}>{isRegister ? t("auth.loginLink") : t("auth.register")}</Link></TextLink></p>
+      <p>{isRegister ? t("auth.hasAccount") : t("auth.noAccount")}<TextLink asChild><Link to={path(keepingOrigin(isRegister ? "/login" : "/register", location.search))}>{isRegister ? t("auth.loginLink") : t("auth.register")}</Link></TextLink></p>
       {!isRegister && <TextLink asChild><Link to={path("/forgot-password")}>{t("auth.forgotLink")}</Link></TextLink>}
     </AuthLayoutFooter>}
   </AuthLayout>;

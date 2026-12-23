@@ -17,7 +17,7 @@ export function RoleDialog({ member, paymentReaderOffered, busy, onClose, onSave
   const losesReader = paymentReaderOffered && usesReader(member.role) && !usesReader(role);
   const losesAssistants = member.hasAssistants && permissionsOf(member.role).includes("assistants.manage") && !permissionsOf(role).includes("assistants.manage");
   return <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
-    <DialogContent aria-describedby={undefined}>
+    <DialogContent closeLabel={t("team.close")} aria-describedby={undefined}>
       <DialogHeader><DialogTitle>{t("team.roleTitle", { name: member.name })}</DialogTitle></DialogHeader>
       <RoleOptions value={role} disabled={busy} onChange={setRole} />
       {(losesAssistants || losesReader) && <div aria-live="polite" className="flex flex-col gap-2 text-sm text-muted-foreground">

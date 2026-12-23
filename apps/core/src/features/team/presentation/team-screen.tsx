@@ -55,6 +55,7 @@ export function TeamScreen({ store, client = teamClient }: { store: string; clie
     void client.load().then((loaded) => { if (active) setList(loaded.success ? { status: "loaded", team: loaded.data } : { status: "error" }); });
     return () => { active = false; };
   }, [client]);
+  const reload = async () => { if (!await load()) setList({ status: "error" }); };
   async function retry() { setList({ status: "loading" }); if (!await load()) setList({ status: "error" }); }
 
   /** One change per row at a time. The list is read again before the row accepts another one. */
@@ -68,8 +69,8 @@ export function TeamScreen({ store, client = teamClient }: { store: string; clie
       const key = failureKey(result.error.code);
       if (key) notify(t(key), "error");
     }
-    // After a change without an answer, a list that cannot be read offers no action on a state that may be old.
-    if (!await load() && !result.success && result.error.code === "IN_DOUBT") setList({ status: "error" });
+    // After a change that was made, or may have been, a list that cannot be read offers no action on an old state.
+    if (!await load() && (result.success || result.error.code === "IN_DOUBT")) setList({ status: "error" });
     sending.current.delete(row);
     setBusy(new Set(sending.current));
     return result;
@@ -79,6 +80,7 @@ export function TeamScreen({ store, client = teamClient }: { store: string; clie
     (changed) => notify(t("team.accessRestored", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
 
   async function changeRole(member: TeamMember, role: TeamRole) {
+    if (role === member.role) { setOpen(null); return; }
     await run(member.id, () => client.changeRole(member.id, role), (changed) => notify(t("team.roleChanged", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
     setOpen(null);
   }
@@ -147,10 +149,10 @@ export function TeamScreen({ store, client = teamClient }: { store: string; clie
       </Card>}
     </>}
 
-    {open?.kind === "invite" && <InviteDialog client={client} language={language} onClose={() => setOpen(null)} onReload={() => void load()} onSent={(email, emailSent) => {
+    {open?.kind === "invite" && <InviteDialog client={client} language={language} onClose={() => setOpen(null)} onReload={() => void reload()} onSent={(email, emailSent) => {
       notify(emailSent ? t("team.invited", { email }) : t("team.savedNotSent"), emailSent ? "success" : "error");
       setOpen(null);
-      void load();
+      void reload();
     }} onReactivate={(member) => { setOpen(null); void restore(member); }} />}
     {open?.kind === "role" && <RoleDialog member={open.member} paymentReaderOffered={team?.paymentReaderOffered ?? false} busy={busy.has(open.member.id)}
       onClose={() => setOpen(null)} onSave={(role) => void changeRole(open.member, role)} />}

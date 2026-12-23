@@ -293,7 +293,7 @@ test("an account with a pending invitation is sent to it before connecting an as
   expect(await callLoader(loaderRequest())).toEqual({ state: "unavailable" });
   await mount({ state: "invitation_pending", storeName: "Kira Store" });
   expect(container.textContent).toContain("Tienes una invitación de Kira Store. Respóndela en Yoyos antes de conectar un asistente.");
-  expect(container.querySelector("a")?.getAttribute("href")).toBe("/invitations");
+  expect(container.querySelector("a")?.getAttribute("href")).toBe("/invitations?from=app");
   expect(authorization.read).not.toHaveBeenCalled();
 });
 

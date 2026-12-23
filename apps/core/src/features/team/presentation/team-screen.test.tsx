@@ -127,8 +127,17 @@ test("an answer that never came reloads the list before another action", async (
 test("the last administrator refusal is said and nothing changes", async () => {
   await mount({ changeRole: vi.fn(async () => ({ success: false as const, error: { code: "LAST_ADMINISTRATOR" as const, message: "" } })) });
   await click(rowOf("Luis Soto"), "Cambiar rol");
+  await act(async () => { dialog().querySelector<HTMLElement>('[role="radio"][aria-checked="false"]')!.click(); });
   await click(dialog(), "Guardar rol");
   expect(document.body.textContent).toContain("La tienda necesita al menos un administrador activo.");
+});
+
+test("saving the role the person already has changes nothing and says nothing", async () => {
+  const client = await mount();
+  await click(rowOf("Luis Soto"), "Cambiar rol");
+  await click(dialog(), "Guardar rol");
+  expect(client.changeRole).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 test("inviting an address already in the team offers to reactivate it", async () => {

@@ -28,11 +28,11 @@ const invited = { success: true, data: { status: "company_required", user: { id:
 const ana = { companyId: "c1", companyName: "Kira Store", role: "seller" as const };
 const listed = (invitations: readonly object[], currentCompanyName: string | null = null) =>
   ({ success: true, data: { email: "ana@gmail.com", currentCompanyName, invitations } });
-const load = () => loader({ request: new Request("https://app.test/invitations"), params: {}, context: {} } as never);
+const load = (search = "") => loader({ request: new Request(`https://app.test/invitations${search}`), params: {}, context: {} } as never);
 const redirectOf = async (run: Promise<unknown>) => run.then(() => { throw new Error("No redirect"); }, (thrown: Response) => thrown.headers.get("Location"));
 
-async function mount() {
-  const Stub = createRoutesStub([{ path: "/invitations", Component: Invitations, loader: load as never }]);
+async function mount(search = "") {
+  const Stub = createRoutesStub([{ path: "/invitations", Component: Invitations, loader: (() => load(search)) as never }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/invitations"]} /></I18nextProvider>));
@@ -43,7 +43,8 @@ const click = (label: string) => act(async () => { [...container!.querySelectorA
 
 test("sends someone without a session to register, and someone with a business and nothing to read to the home", async () => {
   resolveCurrentAccess.mockResolvedValue({ success: false, error: { code: "UNAUTHENTICATED" } });
-  expect(await redirectOf(load())).toBe("/register");
+  expect(await redirectOf(load())).toBe("/register?from=invitation");
+  expect(await redirectOf(load("?from=app"))).toBe("/register");
   resolveCurrentAccess.mockResolvedValue({ success: true, data: { status: "ready", user: { id: "u" }, company: { country: "PE" } } });
   list.mockResolvedValue(listed([], "Moda Ana"));
   expect(await redirectOf(load())).toBe("/es-PE/dashboard");
@@ -76,6 +77,15 @@ test("without invitations it says so and the company form follows", async () => 
   expect(container!.textContent).toContain("No hay invitaciones para ana@gmail.com.");
   expect(container!.querySelector("#companyName")).not.toBeNull();
   expect(buttons()).toContain("Cerrar sesión");
+});
+
+test("someone who did not come from the email reads nothing about invitations above the company form", async () => {
+  resolveCurrentAccess.mockResolvedValue(invited);
+  list.mockResolvedValue(listed([]));
+  await mount("?from=app");
+  expect(container!.querySelector("#companyName")).not.toBeNull();
+  expect(container!.textContent).not.toContain("invitaciones");
+  expect(buttons()).not.toContain("Cerrar sesión");
 });
 
 test("someone with a business reads why another one cannot be joined", async () => {
