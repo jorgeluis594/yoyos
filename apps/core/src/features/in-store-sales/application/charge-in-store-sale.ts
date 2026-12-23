@@ -110,7 +110,7 @@ export async function chargeInStoreSale(input: ChargeInStoreSaleInput, access: I
       payments: input.payments.map(({ paymentId, paymentMethodId, amount }) => ({ paymentId, amount, deductStockIfPartial: false,
         choice: { kind: "listed" as const, paymentMethodId } })),
       deliverImmediately: true,
-    }, access);
+    }, { companyId: access.companyId, userId: access.userId });
     if (!created.success) return err(refusalOf(created.error));
     const { id, number, total } = created.data.order;
     return ok({ orderId: id, number, total });

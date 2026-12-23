@@ -43,3 +43,13 @@ test("received below the row's amount is an error", () => {
   expect(checkRows([row("cash", "89", true, "100")], total, cash)).toMatchObject({ valid: true, change: { amount: 11 } });
   expect(checkRows([row("cash", "89", true)], total, cash)).toMatchObject({ valid: true, change: { amount: 0 } });
 });
+
+test("a sale with a voucher is issuing until the voucher ends", () => {
+  const attempt = newAttempt(() => "id");
+  const sent = { total: { amount: 89, currency: "PEN" as const }, change: null, at: 0, voucher: { kind: "sales_note" as const }, customerName: "" };
+  const sale = { orderId: "id", number: 1, total: sent.total };
+  const issuing = chargeReducer({ step: "charging", attempt, sent }, { type: "recorded", sale });
+  expect(issuing).toMatchObject({ step: "issuing", attempt, sale });
+  expect(chargeReducer(issuing, { type: "new_sale_started" })).toBe(issuing);
+  expect(chargeReducer(issuing, { type: "voucher_done", outcome: "failed" })).toMatchObject({ step: "charged", voucher: { kind: "sales_note", outcome: "failed" } });
+});
