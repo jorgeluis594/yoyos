@@ -38,3 +38,4 @@ function sendReset(to: unknown, url: unknown): void {
 export const accountEmails = { sendVerification, sendReset };
 
 export const findUserNames = userRepository.findUserNames;
+export const isCompanyUser = userRepository.isCompanyUser;

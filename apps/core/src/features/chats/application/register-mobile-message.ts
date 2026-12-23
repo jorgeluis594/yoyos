@@ -7,6 +7,9 @@ import type { ChatMessageId, ImageId, MobileMessageInput, NewMobileMessage, Regi
 type Failure = RegisterMobileMessageError;
 export type RegisterMobileMessageDependencies = Readonly<{
   findImage: (imageId: ImageId) => Promise<Result<boolean, Failure>>;
+  /** Whether the person belongs to the company. */
+  isCompanyUser: (userId: string, companyId: RegistrationContext["companyId"]) => Promise<Result<boolean, Failure>>;
+  reportUnknownSender: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId) => void;
   storeOnce: (input: NewMobileMessage) => Promise<Result<StoreOutcome, Failure>>;
   markEventDispatched: (companyId: RegistrationContext["companyId"], messageId: ChatMessageId, at: Date) => Promise<Result<void, Failure>>;
   dispatchMessageRecorded: (payload: MessageCreated, metadata: EventMetadata) => Promise<Result<void, Failure>>;
@@ -20,10 +23,19 @@ export async function registerMobileMessage(input: MobileMessageInput, context: 
     if (!image.success) return image;
     if (!image.data) return err({ code: "IMAGE_NOT_FOUND", message: "Image is unavailable" });
   }
-  const stored = await dependencies.storeOnce({ ...input, ...context, id: dependencies.newMessageId(), receivedAt: dependencies.now() });
+  // The sender travels in the body because another person may sync the message. One who is not of the company never blocks it.
+  const sender = input.sentFromAppByUserId ?? null;
+  let knownSender = true;
+  if (sender !== null && sender !== context.uploadedByUserId) {
+    const found = await dependencies.isCompanyUser(sender, context.companyId);
+    if (!found.success) return found;
+    knownSender = found.data;
+  }
+  const stored = await dependencies.storeOnce({ ...input, ...context, sentFromAppByUserId: knownSender ? sender : null, id: dependencies.newMessageId(), receivedAt: dependencies.now() });
   if (!stored.success) return stored;
   const { created, message } = stored.data;
   if (message.companyId !== context.companyId) return err({ code: "INVALID_STORED_DATA", message: "Invalid stored message" });
+  if (created && !knownSender) dependencies.reportUnknownSender(message.companyId, message.id);
   if (!message.eventDispatchedAt) {
     // ponytail: Without another POST a pending event cannot recover; autonomous recovery needs a durable relay.
     const dispatched = await dependencies.dispatchMessageRecorded(
