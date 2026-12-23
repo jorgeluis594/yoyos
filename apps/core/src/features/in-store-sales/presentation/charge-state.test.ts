@@ -4,7 +4,7 @@ import { chargeReducer, checkRows, initialCharge, newAttempt, withRemainder, typ
 let ids = 0;
 const attempt = () => newAttempt(() => `id-${++ids}`);
 const total = { amount: 89, currency: "PEN" as const };
-const sent: Sent = { total, change: { amount: 11, currency: "PEN" }, voucher: { kind: "none" as const }, customerName: "", at: 0 };
+const sent: Sent = { total, change: { amount: 11, currency: "PEN" }, voucher: { kind: "none" as const }, customerName: "", voucherOffered: true, at: 0 };
 const charging = (): ChargeState => chargeReducer(chargeReducer(initialCharge, { type: "open", attempt: attempt() }), { type: "confirm", sent });
 const sale = { orderId: "order", number: 1042, total };
 
@@ -46,7 +46,7 @@ test("received below the row's amount is an error", () => {
 
 test("a sale with a voucher is issuing until the voucher ends", () => {
   const attempt = newAttempt(() => "id");
-  const sent = { total: { amount: 89, currency: "PEN" as const }, change: null, at: 0, voucher: { kind: "sales_note" as const }, customerName: "" };
+  const sent = { total: { amount: 89, currency: "PEN" as const }, change: null, at: 0, voucher: { kind: "sales_note" as const }, customerName: "", voucherOffered: true };
   const sale = { orderId: "id", number: 1, total: sent.total };
   const issuing = chargeReducer({ step: "charging", attempt, sent }, { type: "recorded", sale });
   expect(issuing).toMatchObject({ step: "issuing", attempt, sale });

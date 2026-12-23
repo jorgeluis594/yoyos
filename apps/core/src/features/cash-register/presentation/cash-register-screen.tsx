@@ -32,8 +32,8 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
   const [notice, setNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<Readonly<{ id: number; text: string }> | null>(null);
   const [dialog, setDialog] = useState<Readonly<{ kind: "expense" | "close" } | { kind: "void"; expense: ExpenseJson }> | null>(null);
-  // Renewed only once an expense with it is known to be stored.
-  const [expenseId, setExpenseId] = useState<string | null>(null);
+  // Renewed only once an expense with it is known to be stored, or its shift is gone.
+  const [attempt, setAttempt] = useState<Readonly<{ id: string; shiftId: string; unanswered: boolean }> | null>(null);
 
   /** A read that fails keeps what is on screen, so a form keeps its id and what was typed. */
   const apply = useCallback((state: RegisterStateJson | null) => {
@@ -51,13 +51,27 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
   const load = () => { setView({ status: "loading" }); void reload(); };
   const notify = (text: string) => setToast({ id: Date.now(), text });
   const closeDialog = () => setDialog(null);
-  const closedElsewhere = (name: string | null) => {
+  /** Reads again after a change; what stays on screen when it fails is said to be old. */
+  const refresh = () => void reload().then((state) => { if (!state) setNotice(t("cashRegister.stale")); });
+  const closedElsewhere = (said: string) => {
     closeDialog();
     // The next shift's expense is a new one, even if this attempt was stored and its answer lost.
-    setExpenseId(null);
-    setNotice(name ? t("cashRegister.closedByOther", { name }) : t("cashRegister.closedMeanwhile"));
+    setAttempt(null);
+    setNotice(said);
     load();
   };
+
+  /** **Registrar gasto**. An unanswered attempt that turns out to be stored, or that belongs to another shift, is said before anything new is typed. */
+  function offerExpense(shiftId: string, expenses: readonly ExpenseJson[]) {
+    const stored = attempt !== null && expenses.some((expense) => expense.id === attempt.id);
+    if (stored || (attempt?.unanswered && attempt.shiftId !== shiftId)) {
+      setAttempt(null);
+      setNotice(t(stored ? "cashRegister.expense.storedEarlier" : "cashRegister.expense.maybeInClosedShift"));
+      return;
+    }
+    if (attempt?.shiftId !== shiftId) setAttempt({ id: crypto.randomUUID(), shiftId, unanswered: false });
+    setDialog({ kind: "expense" });
+  }
 
   return <div className="flex flex-col gap-6">
     <PageHeader>
@@ -74,7 +88,7 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
       <PageHeader.Actions>
         {mayReviewShifts && <Button asChild variant="outline"><Link to={shiftsHref}>{t("cashRegister.earlierShifts")}</Link></Button>}
         {view.status === "open" && <>
-          <Button type="button" variant="outline" onClick={() => { setExpenseId((current) => current ?? crypto.randomUUID()); setDialog({ kind: "expense" }); }}>{t("cashRegister.expense.record")}</Button>
+          <Button type="button" variant="outline" onClick={() => offerExpense(view.shift.id, view.summary.expenses)}>{t("cashRegister.expense.record")}</Button>
           <Button type="button" onClick={() => setDialog({ kind: "close" })}>{t("cashRegister.close.title")}</Button>
         </>}
         {view.status === "final" && <Button type="button" onClick={load}>{t("cashRegister.openAgain")}</Button>}
@@ -97,15 +111,17 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
     {view.status === "final" && <ShiftSummaryView summary={view.shift.summary} closing={view.shift} />}
 
     {/* The dialogs stay while the register is read again behind them. */}
-    {dialog?.kind === "expense" && view.status === "open" && expenseId && <ExpenseDialog shiftId={view.shift.id} expenseId={expenseId} client={client} verify={reload} onClose={closeDialog}
-      onRecorded={() => { closeDialog(); setExpenseId(null); setNotice(null); notify(t("cashRegister.expense.recorded")); void reload(); }}
-      onShiftClosed={() => closedElsewhere(null)}
-      onConflict={() => { closeDialog(); setExpenseId(null); setNotice(t("cashRegister.expense.conflict")); void reload(); }} />}
+    {dialog?.kind === "expense" && view.status === "open" && attempt && <ExpenseDialog shiftId={view.shift.id} expenseId={attempt.id} client={client} verify={reload}
+      onClose={() => { closeDialog(); if (attempt.unanswered) refresh(); }}
+      onUnanswered={() => setAttempt((current) => current && { ...current, unanswered: true })}
+      onRecorded={() => { closeDialog(); setAttempt(null); setNotice(null); notify(t("cashRegister.expense.recorded")); refresh(); }}
+      onShiftClosed={(maybeRecorded) => closedElsewhere(t(maybeRecorded ? "cashRegister.expense.maybeInClosedShift" : "cashRegister.closedMeanwhile"))}
+      onConflict={() => { closeDialog(); setAttempt(null); setNotice(t("cashRegister.expense.conflict")); refresh(); }} />}
     {dialog?.kind === "void" && <VoidExpenseDialog expense={dialog.expense} client={client} verify={reload} onClose={closeDialog}
-      onVoided={() => { closeDialog(); setNotice(null); notify(t("cashRegister.expense.voided")); void reload(); }} />}
+      onVoided={() => { closeDialog(); setNotice(null); notify(t("cashRegister.expense.voided")); refresh(); }} />}
     {dialog?.kind === "close" && view.status === "open" && <CloseDialog shiftId={view.shift.id} expected={view.summary.cash.expected} client={client} verify={reload} onClose={closeDialog}
       onClosed={(shift) => { closeDialog(); setNotice(null); setView({ status: "final", shift }); }}
-      onClosedByOther={closedElsewhere} />}
+      onClosedByOther={(name) => closedElsewhere(name ? t("cashRegister.closedByOther", { name }) : t("cashRegister.closedMeanwhile"))} />}
     {toast && <SuccessToast key={toast.id} open onOpenChange={(open) => { if (!open) setToast(null); }}>{toast.text}</SuccessToast>}
   </div>;
 }

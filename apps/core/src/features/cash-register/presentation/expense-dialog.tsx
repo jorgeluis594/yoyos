@@ -5,6 +5,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
+import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
 import type { CashRegisterClient } from "@core/src/features/cash-register/presentation/cash-register-client";
 import { amountOf, money } from "@core/src/features/cash-register/presentation/register-format";
 import type { ExpenseJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
@@ -12,15 +13,21 @@ import type { ExpenseJson, RegisterStateJson } from "@core/src/features/cash-reg
 /** The longest motive the server accepts. */
 const maxMotiveLength = 100;
 
-type Said = "not_sent" | "in_doubt" | "unverified" | "conflict" | null;
+const isRefusal = (said: string): said is AccessRefusal => said in accessRefusalKeys;
+
+type Said = "not_sent" | "in_doubt" | "unverified" | "conflict" | AccessRefusal | null;
 
 /** Reads the register again, which also refreshes the screen; `null` when it could not be read. */
 type Verify = () => Promise<RegisterStateJson | null>;
 
 /** **Registrar gasto**. `expenseId` stays the same until an expense with it is known to be stored, so repeating never records two. */
-export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, onShiftClosed, onConflict, onClose }: Readonly<{
+export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, onUnanswered, onShiftClosed, onConflict, onClose }: Readonly<{
   shiftId: string; expenseId: string; client: Pick<CashRegisterClient, "recordExpense">; verify: Verify;
-  onRecorded: () => void; onShiftClosed: () => void; onConflict: () => void; onClose: () => void;
+  onRecorded: () => void; onConflict: () => void; onClose: () => void;
+  /** The expense may or may not have been stored: its id has to be looked for before another one is offered. */
+  onUnanswered: () => void;
+  /** `true` when the unanswered expense may be in the closed shift. */
+  onShiftClosed: (maybeRecorded: boolean) => void;
 }>) {
   const { t } = useTranslation();
   const [amount, setAmount] = useState("");
@@ -37,7 +44,7 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
     const state = await verify();
     setBusy(false);
     if (!state) setSaid("unverified");
-    else if (state.status === "closed" || state.shift.id !== shiftId) onShiftClosed();
+    else if (state.status === "closed" || state.shift.id !== shiftId) onShiftClosed(true);
     else if (state.summary.expenses.some((expense) => expense.id === expenseId)) onRecorded();
     else setSaid("not_sent");
   }
@@ -55,8 +62,9 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
     setBusy(false);
     if (outcome.kind === "ok") onRecorded();
     else if (outcome.kind === "not_sent") setSaid("not_sent");
-    else if (outcome.kind === "in_doubt") await check();
-    else if (outcome.error.code === "SHIFT_CLOSED") onShiftClosed();
+    else if (outcome.kind === "in_doubt") { onUnanswered(); await check(); }
+    else if (outcome.kind === "refused_access") setSaid(outcome.reason);
+    else if (outcome.error.code === "SHIFT_CLOSED") onShiftClosed(false);
     else if (outcome.error.code === "EXPENSE_ID_CONFLICT") onConflict();
     else if (outcome.error.code === "INVALID_EXPENSE") setErrors({ amount: true });
     else setSaid("not_sent");
@@ -66,7 +74,7 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
     <DialogContent aria-describedby={undefined}>
       <DialogHeader><DialogTitle>{t("cashRegister.expense.record")}</DialogTitle></DialogHeader>
       <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
-        {said && <Alert variant="destructive"><AlertDescription>{t(said === "not_sent" ? "cashRegister.notSent" : said === "in_doubt" ? "cashRegister.inDoubt" : said === "unverified"
+        {said && <Alert variant="destructive"><AlertDescription>{t(isRefusal(said) ? accessRefusalKeys[said] : said === "not_sent" ? "cashRegister.notSent" : said === "in_doubt" ? "cashRegister.inDoubt" : said === "unverified"
           ? "cashRegister.unverified" : "cashRegister.expense.conflict")}</AlertDescription></Alert>}
         <Field invalid={errors.amount}>
           <FieldLabel htmlFor={amountId}>{t("cashRegister.expense.amount")}</FieldLabel>
@@ -92,7 +100,7 @@ export function VoidExpenseDialog({ expense, client, verify, onVoided, onClose }
   expense: ExpenseJson; client: Pick<CashRegisterClient, "voidExpense">; verify: Verify; onVoided: () => void; onClose: () => void;
 }>) {
   const { t, i18n } = useTranslation();
-  const [said, setSaid] = useState<"not_sent" | "in_doubt" | "closed" | null>(null);
+  const [said, setSaid] = useState<"not_sent" | "in_doubt" | "unverified" | "closed" | AccessRefusal | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function confirm() {
@@ -100,11 +108,13 @@ export function VoidExpenseDialog({ expense, client, verify, onVoided, onClose }
     setBusy(true);
     const outcome = await client.voidExpense(expense.id);
     if (outcome.kind === "ok") { onVoided(); return; }
-    if (outcome.kind === "not_sent") { setSaid("not_sent"); setBusy(false); return; }
+    if (outcome.kind === "not_sent" || outcome.kind === "refused_access") { setSaid(outcome.kind === "not_sent" ? "not_sent" : outcome.reason); setBusy(false); return; }
     setSaid(outcome.kind === "in_doubt" ? "in_doubt" : outcome.error.code === "SHIFT_CLOSED" ? "closed" : "not_sent");
     const state = await verify();
     setBusy(false);
-    if (outcome.kind !== "in_doubt" || !state) return;
+    if (outcome.kind !== "in_doubt") return;
+    // Nothing is being checked any more: voiding again is offered, and it voids once.
+    if (!state) { setSaid("unverified"); return; }
     if (state.status === "open" && state.summary.expenses.some((current) => current.id === expense.id && current.voided)) onVoided();
     else setSaid(state.status === "open" ? "not_sent" : "closed");
   }
@@ -115,7 +125,8 @@ export function VoidExpenseDialog({ expense, client, verify, onVoided, onClose }
         <DialogTitle>{t("cashRegister.expense.voidTitle", { amount: money(expense.amount, i18n.language) })}</DialogTitle>
         <DialogDescription>{t("cashRegister.expense.voidBody", { motive: expense.motive })}</DialogDescription>
       </DialogHeader>
-      {said && <Alert variant="destructive"><AlertDescription>{t(said === "not_sent" ? "cashRegister.notSent" : said === "in_doubt" ? "cashRegister.inDoubt" : "cashRegister.expense.voidClosed")}</AlertDescription></Alert>}
+      {said && <Alert variant="destructive"><AlertDescription>{t(isRefusal(said) ? accessRefusalKeys[said] : said === "not_sent" ? "cashRegister.notSent" : said === "in_doubt" ? "cashRegister.inDoubt"
+        : said === "unverified" ? "cashRegister.unverified" : "cashRegister.expense.voidClosed")}</AlertDescription></Alert>}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{t("cashRegister.expense.keep")}</Button>
         {said !== "closed" && <Button type="button" variant="destructive" disabled={busy} onClick={() => void confirm()}>{t(busy ? "cashRegister.expense.voiding" : "cashRegister.expense.void")}</Button>}

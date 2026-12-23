@@ -10,7 +10,9 @@ export const newAttempt = (newId: () => string = () => crypto.randomUUID()): Att
   ({ orderId: newId(), paymentIds: Array.from({ length: maxInStorePayments }, newId), documentId: newId() });
 
 /** What the customer heard when the charge was sent, and what the voucher step needs; the change lives only here. */
-export type Sent = Readonly<{ total: Money; change: Money | null; at: number; voucher: VoucherRequest; customerName: string }>;
+export type Sent = Readonly<{ total: Money; change: Money | null; at: number; voucher: VoucherRequest; customerName: string;
+  /** Whether a voucher could be chosen when it was sent. */
+  voucherOffered: boolean }>;
 export type ChargedVoucher = Readonly<{ kind: VoucherRequest["kind"]; outcome: VoucherOutcome | "none" }>;
 
 export type ChargeState =

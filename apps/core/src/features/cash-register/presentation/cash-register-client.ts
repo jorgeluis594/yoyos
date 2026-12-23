@@ -1,19 +1,20 @@
 import type { z } from "zod";
 import { localizedPath } from "@core/app/locale";
+import { accessRefusalOf, privateFetch, type AccessRefusal } from "@core/app/lib/private-fetch";
 import { cashRegisterErrorSchema, closedShiftResponseSchema, expenseResponseSchema, openShiftResponseSchema, registerStateSchema, type CashRegisterAction, type CashRegisterErrorJson,
   type ClosedShiftJson, type OpenShiftJson, type RegisterStateJson, type ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
 
 /** Initial value, adjustable: how long a save waits before the screen reports it «in doubt». */
 const requestTimeoutMs = 15_000;
 
-/** NOT_SENT: nothing was saved. IN_DOUBT: it may have been; repeating with the same id is safe. */
 /**
  * The data route under the page's own locale: without the prefix, the access guard redirects and the browser repeats a POST as a GET. Resolved on
  * each request, because the screen creates its client on import, also on the server.
  */
 const dataPath = (query = "") => localizedPath(window.location.pathname, `/cash-register/data${query}`);
 
-type Unanswered = Readonly<{ kind: "not_sent" }> | Readonly<{ kind: "in_doubt" }>;
+/** NOT_SENT: nothing was saved. IN_DOUBT: it may have been; repeating with the same id is safe. REFUSED_ACCESS: nothing was saved either. */
+type Unanswered = Readonly<{ kind: "not_sent" }> | Readonly<{ kind: "in_doubt" }> | Readonly<{ kind: "refused_access"; reason: AccessRefusal }>;
 type Sent<T> = Readonly<{ kind: "ok"; body: T }> | Readonly<{ kind: "refused"; error: CashRegisterErrorJson }> | Unanswered;
 
 async function send<T>(input: CashRegisterAction, schema: z.ZodType<T>, fetcher: typeof fetch): Promise<Sent<T>> {
@@ -21,6 +22,8 @@ async function send<T>(input: CashRegisterAction, schema: z.ZodType<T>, fetcher:
   try {
     const response = await fetcher(dataPath(), { method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(input), signal: AbortSignal.timeout(requestTimeoutMs) });
+    const reason = await accessRefusalOf(response);
+    if (reason) return { kind: "refused_access", reason };
     const body: unknown = await response.json();
     if (response.ok) {
       const parsed = schema.safeParse(body);
@@ -45,7 +48,7 @@ export type OpenRegisterOutcome =
   | Readonly<{ kind: "invalid_amount" }>
   | Unanswered;
 
-export async function openRegisterRequest(input: Readonly<{ shiftId: string; openingAmount: number }>, fetcher: typeof fetch = fetch): Promise<OpenRegisterOutcome> {
+export async function openRegisterRequest(input: Readonly<{ shiftId: string; openingAmount: number }>, fetcher: typeof fetch = privateFetch): Promise<OpenRegisterOutcome> {
   const sent = await send({ intent: "open", ...input }, openShiftResponseSchema, fetcher);
   if (sent.kind === "ok") return { kind: "opened", shift: sent.body.shift };
   if (sent.kind !== "refused") return sent;
@@ -69,7 +72,7 @@ async function read<T>(path: string, schema: z.ZodType<T>, fetcher: typeof fetch
 }
 
 /** What the «Caja» screen asks of the server. */
-export const cashRegisterClient = (fetcher: typeof fetch = (...args) => fetch(...args)) => ({
+export const cashRegisterClient = (fetcher: typeof fetch = privateFetch) => ({
   open: (input: Readonly<{ shiftId: string; openingAmount: number }>) => openRegisterRequest(input, fetcher),
   /** `null` when the register could not be read: that is never «closed». */
   read: async (): Promise<RegisterStateJson | null> => {

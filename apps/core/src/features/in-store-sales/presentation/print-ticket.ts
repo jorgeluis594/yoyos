@@ -1,4 +1,5 @@
 import { localizedPath } from "@core/app/locale";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 /** Under the page's own locale: without the prefix the access guard redirects. */
 export const ticketUrl = (orderId: string) => localizedPath(window.location.pathname, `/orders/${encodeURIComponent(orderId)}/ticket`);
@@ -15,7 +16,7 @@ export function openTicket(orderId: string): void {
 export async function printTicket(orderId: string): Promise<boolean> {
   let pdf: Blob;
   try {
-    const response = await fetch(ticketUrl(orderId), { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    const response = await privateFetch(ticketUrl(orderId), { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15_000) });
     if (!response.ok || !response.headers.get("Content-Type")?.startsWith("application/pdf")) return false;
     pdf = await response.blob();
   } catch { return false; }
