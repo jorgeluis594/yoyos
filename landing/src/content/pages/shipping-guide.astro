@@ -1,0 +1,102 @@
+---
+const links = {
+  shalomRates: "https://shalom.com.pe/tarifas",
+  shalomTerms: "https://shalom.com.pe/terminos",
+  shalomPacking:
+    "https://fileserver.shalomcontrol.com/file-view/documents/2026-04-30/wVG0LSaY4ftLKaxC1iUmMANUAL%20DE%20EMBALAJE%20ACTUALIZADO.2.%202026.pdf",
+  shalomLabel:
+    "https://fileserver.shalomcontrol.com/file-view/documents/2024-07-15/G14vRvz2AX2ajLpBfETYROTULO%20ACTUALIZADO.pdf",
+  shalomInsurance: "https://shalom.com.pe/preguntas",
+  olvaRates: "https://www.olvacourier.com/cotizar/",
+  olvaFaq: "https://www.olvacourier.com/preguntas-frecuentes/",
+  olvaPacking: "https://www.olvacourier.com/wp-content/uploads/2026/07/COM-M-03-Manual-para-embalaje-vs04.pdf",
+  olvaAtDestination: "https://www.olvacourier.com/servicios/pago-en-destino/",
+};
+---
+
+<p class="answer">
+  Para enviar a provincia: embala bien tu paquete, ponle un rótulo con los datos de quien recibe, llévalo a una agencia
+  de Shalom o a una tienda de Olva, paga el flete y pásale a tu cliente los datos para recogerlo. El precio depende del
+  origen, el destino, el tamaño y el peso: cotízalo antes de cobrar.
+</p>
+
+<h2>Antes de ir al courier</h2>
+<ul>
+  <li>Pide a tu cliente nombre completo, DNI, celular y agencia o dirección de destino.</li>
+  <li>Usa una caja o bolsa resistente, sin etiquetas viejas. El embalaje es tu responsabilidad.</li>
+  <li>Revisa que tu producto se pueda enviar. Dinero y joyas no se aceptan o tienen restricciones.</li>
+  <li>Cobra tu producto antes de despachar, o ten claro cómo lo vas a cobrar.</li>
+</ul>
+
+<h2>Cómo enviar por Shalom</h2>
+<ol>
+  <li>Cotiza en <a href={links.shalomRates} rel="noopener">tarifas de Shalom</a>.</li>
+  <li>Embala según el <a href={links.shalomPacking} rel="noopener">manual de embalaje (PDF)</a>.</li>
+  <li>Pega el <a href={links.shalomLabel} rel="noopener">rótulo de Shalom (PDF)</a>: origen, destino, nombre completo, DNI o RUC, celular y número de orden. Marca si es entrega a domicilio y escribe la dirección.</li>
+  <li>Lleva el paquete a la agencia y crea la clave de 4 dígitos. La clave la crea quien envía.</li>
+  <li>Pasa a tu cliente los datos del envío y, cuando corresponda, la clave.</li>
+</ol>
+<p>
+  Para recibirlo, tu cliente presenta su documento de identidad original y digita la clave. No publiques la clave ni la
+  des a otra persona: según los <a href={links.shalomTerms} rel="noopener">términos de Shalom</a>, su cuidado es
+  responsabilidad de quien envía, y Shalom no te la pide por llamada ni por mensaje.
+</p>
+
+<h3>Plazos y protección en Shalom</h3>
+<ul>
+  <li>Hay 48 horas de tolerancia para recoger desde que llega. Después cobran almacén.</li>
+  <li>A los 30 días calendario sin recoger, el envío se declara en abandono.</li>
+  <li>Puedes anular y retirar el envío solo dentro de los 30 minutos y si aún no lo embarcaron. Hay un cobro: S/ 7 si el flete es menor a S/ 100, o 10 % del flete si es mayor.</li>
+  <li>Sin garantía contratada, la cubierta es de hasta 10 veces el flete o S/ 500, lo que sea menor.</li>
+  <li>La <a href={links.shalomInsurance} rel="noopener">garantía al contado</a> cuesta el 1 % del valor declarado, para envíos de hasta S/ 20 000.</li>
+</ul>
+
+<h2>Cómo enviar por Olva</h2>
+<ol>
+  <li>Cotiza en el <a href={links.olvaRates} rel="noopener">cotizador de Olva</a>. Sus tarifas son referenciales e incluyen IGV.</li>
+  <li>Embala según el <a href={links.olvaPacking} rel="noopener">manual de embalaje de Olva (PDF)</a>. Olva no embala por ti.</li>
+  <li>Pega el rótulo en el lado izquierdo del paquete, con letra clara. Arriba a la izquierda, tus datos: nombre, dirección, origen y teléfono. Abajo a la derecha, los de tu cliente.</li>
+  <li>Para recojo en tienda: nombre y apellidos, nombre de la tienda Olva, destino (distrito, provincia, departamento) y teléfono. Para domicilio, agrega la dirección completa.</li>
+  <li>Entrégalo en una tienda y guarda el comprobante: ahí está el número de tracking.</li>
+</ol>
+<p>
+  Según las <a href={links.olvaFaq} rel="noopener">preguntas frecuentes de Olva</a>, un envío se queda en tienda hasta 15
+  días hábiles. Si entregas antes de las 4:30 p. m., puede salir a provincia el mismo día.
+</p>
+
+<h3>Seguro en Olva</h3>
+<ul>
+  <li>Producto de menos de S/ 600: S/ 1 + IGV.</li>
+  <li>De S/ 601 a S/ 1000: S/ 2 + IGV.</li>
+  <li>Más de S/ 1001: 1 % del valor del producto.</li>
+</ul>
+<p>Declara el valor real y guarda la boleta o factura: Olva la pide como sustento si hay un reclamo.</p>
+
+<h2>¿Se puede pagar contra entrega?</h2>
+<p>Ojo: «pago en destino» y «cobrar el producto contra entrega» no son lo mismo.</p>
+<ul>
+  <li><strong>Olva, pago en destino:</strong> tu cliente paga <em>el envío</em> al recoger. No cobra tu producto. Es solo para recojo en tiendas habilitadas, hasta S/ 1500 por envío, con 7 días hábiles para recoger. Se paga en efectivo, Yape o Plin, según la tienda. No aplica a domicilio ni a artículos de valor como celulares o laptops. Si no lo recogen, te cobran la ida y el retorno. Revisa las <a href={links.olvaAtDestination} rel="noopener">condiciones y ciudades</a>.</li>
+  <li><strong>Shalom:</strong> sus términos mencionan un servicio de «Gestión de Cobro Seguro» dentro de la app Shalom Pro. La web no publica su comisión ni sus condiciones: consúltalas en Shalom antes de ofrecerlo.</li>
+</ul>
+
+<h2>¿Cuánto cuesta?</h2>
+<p>
+  No hay un precio único a provincia. Cambia por origen, destino, tamaño, peso y entrega en agencia o domicilio. No
+  copies precios de terceros: cotiza en la web de cada courier el mismo día que vendes.
+</p>
+
+<h2>Si envías varios pedidos al día</h2>
+<p>
+  Yoyos deja que tu cliente elija agencia Shalom u Olva, domicilio o recojo desde el link del pedido. Tú imprimes los
+  rótulos en lote y exportas un Excel para la carga masiva de Shalom u Olva desde la web. El rótulo de Yoyos no
+  reemplaza la guía del courier.
+</p>
+
+<h2>Fuentes</h2>
+<ul>
+  <li><a href={links.shalomTerms} rel="noopener">Shalom: términos y condiciones</a> (actualizados el 8 de agosto de 2022).</li>
+  <li><a href={links.shalomPacking} rel="noopener">Shalom: manual de embalaje</a> y <a href={links.shalomLabel} rel="noopener">rótulo</a>.</li>
+  <li><a href={links.shalomInsurance} rel="noopener">Shalom: preguntas sobre garantía</a>.</li>
+  <li><a href={links.olvaFaq} rel="noopener">Olva: preguntas frecuentes</a>, <a href={links.olvaPacking} rel="noopener">manual de embalaje</a> y <a href={links.olvaAtDestination} rel="noopener">pago en destino</a>.</li>
+</ul>
+<p>Las condiciones y precios cambian. Confírmalos en la web o en la agencia antes de enviar.</p>

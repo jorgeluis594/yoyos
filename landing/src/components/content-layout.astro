@@ -1,0 +1,217 @@
+---
+import CtaLink from "@landing/src/components/cta-link.astro";
+import WhatsappIcon from "@landing/src/components/whatsapp-icon.astro";
+import { siteConfig } from "@landing/src/config/site";
+import { contentPath, publishedPages, type ContentPage } from "@landing/src/content/pages/registry";
+import { contentTexts } from "@landing/src/content/pages/shared-texts";
+import { ctaLabels, pageSeo } from "@landing/src/content/site";
+import BaseLayout from "@landing/src/layouts/base-layout.astro";
+import { whatsappUrl } from "@landing/src/lib/contact";
+import { buildContentStructuredData } from "@landing/src/lib/json-ld";
+import type { PageSeo } from "@landing/src/lib/seo";
+
+type Props = Readonly<{ page: ContentPage }>;
+
+const { page } = Astro.props;
+const seo: PageSeo = {
+  path: contentPath(page),
+  title: page.title,
+  description: page.description,
+  socialTitle: page.title,
+  twitterTitle: page.title,
+  twitterDescription: page.description,
+  image: pageSeo.home.image,
+  indexable: page.status === "published",
+};
+const related = publishedPages.filter((other) => other.slug !== page.slug);
+---
+
+<BaseLayout seo={seo} structuredData={buildContentStructuredData(siteConfig, page)}>
+  <article class="section reader">
+    <nav class="breadcrumbs" aria-label={contentTexts.breadcrumbLabel}>
+      <ol>
+        <li><a href="/">{contentTexts.home}</a></li>
+        <li aria-current="page">{page.label}</li>
+      </ol>
+    </nav>
+    {page.status === "draft" && <p class="draft">{contentTexts.draft}</p>}
+    <h1>{page.heading}</h1>
+    <p class="reviewed">{contentTexts.reviewed(page.updatedOn)}</p>
+    <div class="prose">
+      <slot />
+    </div>
+
+    <aside class="cta">
+      <h2>{contentTexts.ctaTitle}</h2>
+      <p>{contentTexts.ctaText}</p>
+      <CtaLink href={whatsappUrl(siteConfig.whatsapp)} event="whatsapp_click" location="guia" newTab>
+        <WhatsappIcon />
+        {ctaLabels.whatsapp}
+      </CtaLink>
+    </aside>
+
+    {related.length > 0 && (
+      <nav class="related" aria-label={contentTexts.related}>
+        <h2>{contentTexts.related}</h2>
+        <ul>
+          {related.map((other) => (
+            <li><a href={contentPath(other)}>{other.label}</a>: {other.summary}</li>
+          ))}
+        </ul>
+      </nav>
+    )}
+  </article>
+</BaseLayout>
+
+<style>
+  .reader {
+    width: 100%;
+    max-width: calc(var(--reader-max-width) + 2 * var(--page-gutter-mobile));
+    margin-inline: auto;
+    padding-inline: var(--page-gutter-mobile);
+  }
+
+  .section {
+    padding-block-start: var(--space-6);
+  }
+
+  .breadcrumbs ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    padding: 0;
+    margin-block-end: var(--space-4);
+    list-style: none;
+    font-size: var(--text-body-compact-size);
+    line-height: var(--text-body-compact-line);
+    color: var(--muted-foreground);
+  }
+
+  .breadcrumbs li + li::before {
+    content: "/";
+    margin-inline-end: var(--space-2);
+  }
+
+  .draft {
+    padding: var(--space-3) var(--space-4);
+    margin-block-end: var(--space-4);
+    border: var(--focus-width) dashed var(--stamp-ink);
+    color: var(--stamp-ink);
+    font-weight: 700;
+  }
+
+  h1 {
+    margin-block-end: var(--space-3);
+    text-wrap: balance;
+  }
+
+  .reviewed {
+    margin-block-end: var(--space-6);
+    color: var(--muted-foreground);
+    font-size: var(--text-body-compact-size);
+    line-height: var(--text-body-compact-line);
+  }
+
+  .prose :global(:is(p, ul, ol, dl, .table-scroll)) {
+    margin-block-end: var(--space-4);
+  }
+
+  .prose :global(:is(ul, ol)) {
+    padding-inline-start: var(--space-6);
+  }
+
+  .prose :global(li + li) {
+    margin-block-start: var(--space-2);
+  }
+
+  .prose :global(h2) {
+    margin-block: var(--space-12) var(--space-4);
+  }
+
+  .prose :global(h3) {
+    margin-block: var(--space-6) var(--space-3);
+  }
+
+  .prose :global(.answer) {
+    font-size: var(--hero-lead-size);
+    font-weight: 500;
+  }
+
+  .prose :global(.table-scroll) {
+    overflow-x: auto;
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--card);
+  }
+
+  .prose :global(table) {
+    border-collapse: collapse;
+    font-size: var(--text-body-compact-size);
+    line-height: var(--text-body-compact-line);
+    white-space: nowrap;
+  }
+
+  .prose :global(:is(th, td)) {
+    padding: var(--space-2) var(--space-3);
+    border-block-end: var(--border-width) solid var(--border);
+    text-align: start;
+  }
+
+  .prose :global(th) {
+    background: var(--kraft-ink);
+    color: var(--paper);
+  }
+
+  .prose :global(.summary) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(calc(var(--space-16) * 2), 1fr));
+    gap: var(--space-3);
+  }
+
+  .prose :global(.summary > div) {
+    padding: var(--space-4);
+    border: var(--border-width) solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--card);
+  }
+
+  .prose :global(dt) {
+    color: var(--muted-foreground);
+  }
+
+  .prose :global(dd) {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--text-section-title-size);
+    font-weight: 800;
+  }
+
+  .cta {
+    display: grid;
+    justify-items: start;
+    gap: var(--space-3);
+    margin-block-start: var(--space-12);
+    padding: var(--space-6);
+    border-radius: var(--sheet-radius);
+    background: var(--paper);
+    box-shadow: var(--shadow-paper);
+    color: var(--kraft-ink);
+  }
+
+  .cta :global(svg) {
+    width: var(--icon-action-size);
+    height: var(--icon-action-size);
+  }
+
+  .related {
+    margin-block-start: var(--space-12);
+  }
+
+  .related ul {
+    display: grid;
+    gap: var(--space-2);
+    padding: 0;
+    margin-block-start: var(--space-3);
+    list-style: none;
+  }
+</style>

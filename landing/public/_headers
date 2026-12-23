@@ -1,2 +1,6 @@
 /_astro/*
   Cache-Control: public, max-age=31536000, immutable
+
+# HTTPS only for the landing host: short max-age on purpose, without includeSubDomains or preload.
+/*
+  Strict-Transport-Security: max-age=86400

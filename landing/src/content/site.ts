@@ -36,6 +36,7 @@ export const footerContent = {
       { label: "Preguntas", anchor: "preguntas" },
     ],
   },
+  guides: { title: "Guías" },
   contact: {
     title: "Contacto",
     whatsapp: "WhatsApp",

@@ -1,5 +1,7 @@
 import type { SiteConfig } from "@landing/src/config/site-config";
 import type { FaqEntry } from "@landing/src/content/faq";
+import { contentPath, type ContentPage } from "@landing/src/content/pages/registry";
+import { contentTexts } from "@landing/src/content/pages/shared-texts";
 import { pillars, pillarSentence } from "@landing/src/content/pillars";
 
 export type JsonLdGraph = Readonly<{ "@context": "https://schema.org"; "@graph": readonly Record<string, unknown>[] }>;
@@ -85,6 +87,37 @@ export function buildHomeStructuredData(config: SiteConfig, faq: readonly FaqEnt
   return {
     "@context": "https://schema.org",
     "@graph": [organization(config), website(config), softwareApplication(config), faqPage(config, faq)],
+  };
+}
+
+/** Content pages: the breadcrumb trail shown on the page and, for guides, the Article. No ratings or reviews. */
+export function buildContentStructuredData(config: SiteConfig, page: ContentPage): JsonLdGraph {
+  const url = `${config.siteUrl}${contentPath(page)}`;
+  const publisher = { "@id": `${config.siteUrl}/#organization` };
+  const breadcrumbs = {
+    "@type": "BreadcrumbList",
+    "@id": `${url}#breadcrumbs`,
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: contentTexts.home, item: `${config.siteUrl}/` },
+      { "@type": "ListItem", position: 2, name: page.label, item: url },
+    ],
+  };
+  const article = {
+    "@type": "Article",
+    "@id": `${url}#article`,
+    headline: page.heading,
+    description: page.description,
+    inLanguage: "es-PE",
+    mainEntityOfPage: url,
+    image: `${config.siteUrl}/og/yoyos-1200x630.png`,
+    datePublished: page.publishedOn,
+    dateModified: page.updatedOn,
+    author: publisher,
+    publisher,
+  };
+  return {
+    "@context": "https://schema.org",
+    "@graph": [organization(config), breadcrumbs, ...(page.kind === "article" ? [article] : [])],
   };
 }
 

@@ -1,6 +1,7 @@
 ---
 import logoLight from "@landing/src/assets/brand/yoyos-logo-light.svg";
 import { siteConfig } from "@landing/src/config/site";
+import { contentPath, publishedPages } from "@landing/src/content/pages/registry";
 import { ctaLabels, footerContent, headerContent } from "@landing/src/content/site";
 import { telUrl, whatsappUrl } from "@landing/src/lib/contact";
 import { kraftTileUrl } from "@landing/src/lib/kraft-tile";
@@ -32,6 +33,15 @@ const socialLinks = [
           <li><a href={anchorHref(link.anchor)}>{link.label}</a></li>
         ))}
         {siteConfig.appLoginUrl && <li><a href={siteConfig.appLoginUrl}>{ctaLabels.login}</a></li>}
+      </ul>
+    </nav>
+
+    <nav aria-label={footerContent.guides.title}>
+      <p class="column-title">{footerContent.guides.title}</p>
+      <ul>
+        {publishedPages.map((page) => (
+          <li><a href={contentPath(page)}>{page.label}</a></li>
+        ))}
       </ul>
     </nav>
 
@@ -168,7 +178,7 @@ const socialLinks = [
     }
 
     .grid {
-      grid-template-columns: 2fr 1fr 1fr;
+      grid-template-columns: 2fr 1fr 1fr 1fr;
       gap: var(--space-12) var(--space-8);
     }
 

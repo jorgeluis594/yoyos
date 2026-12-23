@@ -5,7 +5,14 @@ import { gzipSync } from "node:zlib";
 import { parse, type HTMLElement } from "node-html-parser";
 import type { VariantName } from "./variants";
 
-export const pages = ["index.html", "privacidad.html", "terminos.html", "404.html"] as const;
+export const pages = [
+  "index.html",
+  "privacidad.html",
+  "terminos.html",
+  "plantilla-control-de-pedidos.html",
+  "enviar-por-shalom-y-olva.html",
+  "404.html",
+] as const;
 export type PageFile = (typeof pages)[number];
 
 export const distPath = (variant: VariantName, file = ""): string =>
