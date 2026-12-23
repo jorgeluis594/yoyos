@@ -1,6 +1,6 @@
 import express, { type Response } from "express";
 import { chatOrdersRequestSchema, chatOrdersResponseSchema } from "@shared/contracts/message-orders";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { Result } from "@shared/result";
 import { orders } from "@core/src/features/orders/composition";
@@ -14,7 +14,7 @@ export type MessageOrderRoutesDependencies = Readonly<{
 /** Authenticated: mounted after `requireApiCompany`. `POST /api/messages/orders`: 200, 400, 503. Never cached: marks and the order in progress change with the chat. */
 export function createMessageOrderRoutes(deps: MessageOrderRoutesDependencies) {
   const router = express.Router();
-  router.post("/orders", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/orders", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
     const started = performance.now();
     const input = chatOrdersRequestSchema.safeParse(request.body);
     if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid message ids");

@@ -5,6 +5,7 @@ import { saleDocuments } from "@core/src/features/invoicing/sale-document-compos
 import { saleDocumentErrorStatus, toSalesNotePreviewJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { salesNoteActionSchema, salesNoteIssuedSchema } from "@core/src/features/invoicing/presentation/schemas";
 import { noStore, sellerOf } from "@core/app/routes/invoicing-seller";
+import { requireActionPermission } from "@core/app/page-access";
 
 export { middleware } from "@core/app/private-access";
 export const headers = () => noStore;
@@ -19,6 +20,7 @@ function refusal(error: Refusal): Response {
 
 /** `preview` shows the nota de venta Yoyos would issue; `issue` stores it (a replay answers the stored one) and answers its row. The PDF comes from the download route. */
 export async function action({ context, params, request }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "sale_documents.issue");
   if (!params.orderId || !isOrderId(params.orderId)) return refusal({ code: "ORDER_NOT_FOUND", message: "Order not found" });
   const parsed = salesNoteActionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return refusal({ code: "INVALID_REQUEST", message: "Invalid request" });

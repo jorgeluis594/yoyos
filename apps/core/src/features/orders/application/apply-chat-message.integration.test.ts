@@ -36,6 +36,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import type { VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import { withOrderTableGate } from "@core/tests/support/order-table-lock";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -54,7 +55,7 @@ async function fixture() {
   const variantIds = [randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Message orders", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     await seedProduct({ id: productId, name: "Shirt", qrCode: productId, variants: variantIds.map((variantId, index) => ({
       id: variantId, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${variantId}`, salePrice: index ? 20 : 10, qrCode: variantId })) });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "222@lid" } });
@@ -324,7 +325,7 @@ test("a seller removed from the company fails with SELLER_UNAVAILABLE and writes
   const f = await fixture();
   try {
     const removed = randomUUID();
-    await systemPrisma.user.create({ data: { id: removed, name: "Gone", email: `${removed}@example.test`, companyId: f.companyId } });
+    await systemPrisma.user.create({ data: { id: removed, name: "Gone", email: `${removed}@example.test`, companyId: f.companyId, companyRole: "admin" } });
     const messageId = await message(f, { codes: [f.variantIds[0]!] }, { uploader: removed });
     await systemPrisma.user.delete({ where: { id: removed } });
     expect(await apply(f, messageId)).toMatchObject({ success: false, error: { code: "SELLER_UNAVAILABLE" } });
@@ -827,7 +828,7 @@ async function waitForOrderLockWaiters(f: Fixture, count: number) {
   throw new Error(`Fewer than ${count} backends waited for the order lock`);
 }
 
-test("a message waiting on the order lock applies after an undo and reads the undone order", async () => {
+test("a message waiting on the order lock applies after an undo and reads the undone order", () => withOrderTableGate("shared", async () => {
   const f = await fixture();
   try {
     await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
@@ -859,7 +860,7 @@ test("a message waiting on the order lock applies after an undo and reads the un
     expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 1, [f.variantIds[1]!]: 1 });
     expect((await changesOf(f)).map((change) => change.seq)).toEqual([1, 2, 3]);
   } finally { await f.cleanup(); }
-});
+}));
 
 test("undo restores the pending a message completed, with its earlier last change, and a repeat changes nothing", async () => {
   const f = await fixture();

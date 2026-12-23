@@ -35,7 +35,8 @@ type Props = Readonly<{
   meanwhile: string | null;
   onPress: (button: LinkButton) => void;
   onRetry: () => void;
-  onAppearance: () => void;
+  /** Absent when the person may not change the store's settings. */
+  onAppearance?: () => void;
 }>;
 
 /** The two main buttons of the order and what the link says around them: loading, the review first, copied, a failed copy or send, no store link, an error. */
@@ -69,7 +70,8 @@ export function OrderLinkActions({ link, buttons, printLabel, sendLabel, disable
     {meanwhile ? <ThemedText type="small" accessibilityLiveRegion="polite">{meanwhile}</ThemedText> : null}
     {link?.kind === "subdomain_required" ? <>
       <ThemedText type="small">{t("checkoutSubdomainRequired")}</ThemedText>
-      <Button variant="secondary" onPress={onAppearance}>{t("catalogGoToAppearance")}</Button>
+      {onAppearance ? <Button variant="secondary" onPress={onAppearance}>{t("catalogGoToAppearance")}</Button>
+        : <ThemedText type="small">{t("askAdministrator")}</ThemedText>}
     </> : null}
     {link?.kind === "error" ? <>
       <ThemedText type="small" accessibilityRole="alert">{t("checkoutLinkError")}</ThemedText>

@@ -1,3 +1,4 @@
+import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
 import { StyleSheet } from "react-native";
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -15,7 +16,8 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: mock
   useFocusEffect: (callback: () => void) => { mockFocus = callback; jest.requireActual("react").useEffect(callback, [callback]); } }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: { loadOrderAggregate: jest.fn(), setDelivery: jest.fn() } }));
 jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: { get: jest.fn(), createQuotation: jest.fn() } }));
-jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "company", country: "PE" } } }) }));
+let mockPermissions: readonly string[] | null = null;
+jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", permissions: mockPermissions ?? jest.requireActual("@mobile/features/users/application/permissions.fixture").adminPermissions, company: { id: "company", country: "PE" } } }) }));
 jest.mock("react-native-screens/experimental", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@expo/ui/community/menu", () => {
@@ -55,6 +57,7 @@ const point = { name: "Pickup", address: "Current address", instructions: "Ask f
 const pending: OrderAggregateResponse = { ...initialOrder, status: "active", deliveryStatus: "pending", completedAt: null,
   buyer: { contactId: "00000000-0000-4000-8000-000000000004", name: "Customer", phone: "555001" } };
 beforeEach(() => {
+  mockPermissions = null;
   load.mockReset(); save.mockReset(); getSettings.mockReset(); quote.mockReset(); quote.mockResolvedValue(ok(quotation)); mockBack.mockReset(); mockPush.mockReset();
   load.mockResolvedValue(ok(pending)); getSettings.mockResolvedValue(ok({ version: 1, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: true, pickupPoint: point } }));
 });
@@ -436,4 +439,19 @@ describe("an order with a live sale document", () => {
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
     expect(save).toHaveBeenCalledWith(mockId, expect.objectContaining({ expectedPrice: firstRate.price, delivery: expect.objectContaining({ rateId: firstRate.id }) }));
   });
+});
+
+test("a seller is told the delivery mode is not enabled and to ask the administrator, also on a refused save", async () => {
+  mockPermissions = sellerPermissions;
+  const text = "La modalidad de entrega no está habilitada. Pídeselo a quien administra la tienda.";
+  const settings = { version: 1, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: true, pickupPoint: point } };
+  const none = { ...settings, version: 2, store: { enabled: false as const, pickupPoint: null } };
+  save.mockResolvedValue(err({ code: "DELIVERY_METHOD_DISABLED", message: "Disabled" }));
+  const screen = render(<OrderDeliveryScreen />);
+  await screen.findByTestId("delivery-method");
+  getSettings.mockResolvedValue(ok(none));
+  fireEvent.press(screen.getByRole("button", { name: "Guardar entrega" }));
+  await waitFor(() => expect(screen.getAllByText(text)).toHaveLength(2));
+  expect(screen.getByRole("alert")).toHaveTextContent(text);
+  expect(screen.queryByText(/Revisa la configuración/)).toBeNull();
 });

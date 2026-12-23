@@ -670,3 +670,30 @@ describe("OrderView (save confirmation of an order with a sale document)", () =>
     expect(onSave).toHaveBeenCalledOnce();
   });
 });
+
+describe("OrderView for a seller", () => {
+  const actions = () => [...document.body.querySelectorAll("button")].find((element) => element.getAttribute("aria-label") === "Más acciones");
+  const paymentMenus = () => [...container.querySelectorAll('[id^="payment-more-"]')];
+  const whoVoids = "Si un pago tiene un error, pide a quien administra la tienda que lo anule.";
+
+  test("the seller's order has no cancel or void and says who can void", async () => {
+    await mountSaved(savedState(), {}, { onCancel: undefined, canVoidPayments: false });
+    if (actions()) await openMenu(actions());
+    expect(menuItem("Cancelar pedido")).toBeUndefined();
+    expect(paymentMenus()).toHaveLength(0);
+    expect(container.textContent).toContain(whoVoids);
+  });
+
+  test("a cancelled order offers no void to the seller", async () => {
+    await mountSaved(savedState({ order: { ...order1042(), cancelled: true } }), {}, { onCancel: undefined, canVoidPayments: false });
+    expect(paymentMenus()).toHaveLength(0);
+    expect(container.textContent).toContain(whoVoids);
+  });
+
+  test("links to settings become the hint to ask the administrator", async () => {
+    await mount(empty(), { links: { sales: "/es-PE/orders", deliverySettings: null, paymentSettings: null, createProduct: null } });
+    await click([...container.querySelectorAll("#order-delivery button")].find((element) => element.textContent === "Editar"));
+    expect(container.textContent).toContain("Pídeselo a quien administra la tienda.");
+    expect([...container.querySelectorAll("a")].map((link) => link.getAttribute("href")).join(" ")).not.toMatch(/settings|products\/new/);
+  });
+});

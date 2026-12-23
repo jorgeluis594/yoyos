@@ -16,8 +16,9 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import { orders } from "@core/src/features/orders/composition";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { parseOrderListQuery } from "@core/src/features/orders/presentation/order-list-filters";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
-const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" } }) } as unknown as LoaderFunctionArgs["context"];
+const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
 const access = { companyId: "company", userId: "seller" };
 const category = "00000000-0000-4000-8000-0000000000c1";

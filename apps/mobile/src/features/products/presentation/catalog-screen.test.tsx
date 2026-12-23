@@ -12,7 +12,7 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@mobile/features/products/composition', () => ({ products: { loadProducts: (...args: unknown[]) => mockLoadProducts(...args) } }));
 jest.mock('@mobile/features/users/presentation/access-provider', () => ({
-  useAccess: () => ({ state: { status: 'ready', company: { name: 'Mi tienda' } } }),
+  useAccess: () => ({ state: { status: 'ready', permissions: jest.requireActual('@mobile/features/users/application/permissions.fixture').adminPermissions, company: { name: 'Mi tienda' } } }),
 }));
 jest.mock('@mobile/features/printing/presentation/print-provider', () => ({ usePrint: () => ({ showPrinterPicker: jest.fn() }) }));
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));

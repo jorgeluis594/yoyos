@@ -1,3 +1,4 @@
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { afterEach, expect, test, vi } from "vitest";
 import type { ActionFunctionArgs, ClientActionFunctionArgs, LoaderFunctionArgs } from "react-router";
@@ -8,7 +9,7 @@ import type { Detail } from "@core/src/features/products/application/get";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const productId = id(50), variantId = id(60), color = id(1), azul = id(2);
-const context = { get: () => ({ company: { id: id(9), country: "PE" }, user: { id: "user-1" } }) } as unknown as ActionFunctionArgs["context"];
+const context = { get: () => ({ company: { id: id(9), country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as ActionFunctionArgs["context"];
 const url = `http://localhost/es-PE/products/${productId}/variants/${variantId}`;
 const loadArgs = (variant = variantId, path = url) => ({ context, params: { productId, variantId: variant }, request: new Request(path) }) as unknown as LoaderFunctionArgs;
 const post = (body: unknown) => ({ context, params: { productId, variantId }, request: new Request(url, { method: "POST", body: JSON.stringify(body) }) }) as unknown as ActionFunctionArgs;

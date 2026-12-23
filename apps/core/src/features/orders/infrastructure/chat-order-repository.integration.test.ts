@@ -21,7 +21,7 @@ async function company() {
   companies.push(companyId);
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Chat orders", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
   });
   const run = <T,>(work: () => Promise<T>) => withTenantIsolation(companyId, work);
   const chat = () => run(async () => {

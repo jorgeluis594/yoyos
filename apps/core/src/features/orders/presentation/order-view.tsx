@@ -41,7 +41,8 @@ export type ViewNotice =
   /** The order shipped, was delivered or was cancelled meanwhile; the text follows the order the view shows. */
   | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" }>;
 
-export type OrderViewLinks = Readonly<{ sales: string; deliverySettings: string; paymentSettings: string; createProduct: string; customers?: string }>;
+/** A `null` link leads to what the person cannot do: the view says to ask the administrator instead. */
+export type OrderViewLinks = Readonly<{ sales: string; deliverySettings: string | null; paymentSettings: string | null; createProduct: string | null; customers?: string }>;
 
 /** What a saved order adds to the view: the data its cards need and the actions the route owns. Absent on a new sale. */
 export type SavedViewProps = Readonly<{
@@ -72,8 +73,10 @@ export type SavedViewProps = Readonly<{
   taxSubmissionLock?: SaleDocumentLabel | null;
   /** The boleta or factura in the header: its button, its items in **Más acciones**, its number and notices. Absent before it is read. */
   saleDocument?: HeaderSaleDocument | null;
-  /** **Más acciones** › **Cancelar pedido**: opens the route's confirmation. */
-  onCancel: () => void;
+  /** **Más acciones** › **Cancelar pedido**: opens the route's confirmation. Absent for a person who cannot cancel. */
+  onCancel?: () => void;
+  /** False for a person who cannot void a payment. */
+  canVoidPayments?: boolean;
 }>;
 
 export type OrderViewProps = Readonly<{
@@ -313,7 +316,7 @@ export function OrderView(props: OrderViewProps) {
         <div className={cn("min-w-0", layout.second)}>
           {saved && order
             ? <OrderPaymentsPanel mode="saved" order={order} receiptUrls={saved.receiptUrls} manualPaymentId={saved.manualPaymentId} voidResult={saved.voidResult}
-              unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentNames={saved.paymentNames} paymentSettingsHref={links.paymentSettings} />
+              unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentNames={saved.paymentNames} paymentSettingsHref={links.paymentSettings} canVoid={saved.canVoidPayments} />
             : <OrderPaymentsPanel mode="new" payments={draft.payments} onChange={(payments) => change({ ...state, draft: { ...draft, payments } })}
               estimate={paymentTotals} units={units} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
               hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentSettingsHref={links.paymentSettings} />}

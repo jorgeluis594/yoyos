@@ -36,7 +36,9 @@ function LogoutTrigger() {
   return <Pressable accessibilityRole="button" accessibilityLabel="Test logout" onPress={() => void signOut()} />;
 }
 
-const ready = { status: 'ready' as const, user: { id: 'u', name: 'A', companyId: 'c' }, company: { id: 'c', name: 'Shop', country: 'PE' as const } };
+jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: jest.fn(async () => ({ success: true, data: { email: 'a@example.com', currentCompanyName: null, invitations: [] } })), join: jest.fn() } }));
+
+const ready = { status: 'ready' as const, user: { id: 'u', name: 'A', companyId: 'c' }, company: { id: 'c', name: 'Shop', country: 'PE' as const }, permissions: [], features: [] };
 const operations = {
   restoreSession: jest.fn(async () => ok(ready)),
   signIn: jest.fn(async () => ok(ready)),
@@ -87,7 +89,7 @@ test('the real composed operations connect login to the private gate', async () 
   };
   let active = false;
   const storage = { getItemAsync: async () => null, setItemAsync: async () => {}, deleteItemAsync: async () => {} };
-  const fetcher: typeof fetch = async () => Response.json({ status: 'ready', user: { id: 'u', name: 'A', companyId: id }, company: { id, name: 'Shop', country: 'PE' } });
+  const fetcher: typeof fetch = async () => Response.json({ status: 'ready', user: { id: 'u', name: 'A', companyId: id }, company: { id, name: 'Shop', country: 'PE' }, permissions: [], features: [] });
   const composed = createAuthOperations({ ...client, getSession: async () => ({ data: active ? (await client.getSession()).data : null, error: null }), signIn: async () => { active = true; return client.signIn(); } }, storage, fetcher);
   render(<AccessProvider operations={composed}><AccessGate /></AccessProvider>);
   fireEvent.changeText(await screen.findByLabelText('Correo *'), 'a@example.com');

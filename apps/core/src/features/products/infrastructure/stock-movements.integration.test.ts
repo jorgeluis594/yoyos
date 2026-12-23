@@ -19,7 +19,7 @@ async function store() {
   companies.push(companyId);
   users.push(userId);
   await withTenantIsolation(companyId, async () => { await createTestCompany({ data: { id: companyId, name: companyId, country: "PE" } }); });
-  await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test`, companyId } });
+  await systemPrisma.user.create({ data: { id: userId, name: userId, email: `${userId}@example.test`, companyId, companyRole: "admin" } });
   return { companyId, userId: userId as UserId };
 }
 

@@ -8,8 +8,11 @@ import { listCustomers } from "@core/src/features/customers/composition";
 import { customerListFilter } from "@core/src/features/customers/domain/customer-list-search";
 import { toCustomerListJson } from "@core/src/features/customers/presentation/customer-section-json";
 import { CustomerList, CustomerListError } from "@core/src/features/customers/presentation/customer-list";
+import { requirePagePermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "customers.manage");
   const started = performance.now();
   const url = new URL(request.url);
   const query = customerListQuerySchema.safeParse({ search: url.searchParams.get("search") ?? undefined, page: url.searchParams.get("page") ?? undefined });
@@ -32,5 +35,7 @@ export default function CustomerListRoute() {
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <CustomerListError invalid={isRouteErrorResponse(error) && error.status === 400} />;
 }

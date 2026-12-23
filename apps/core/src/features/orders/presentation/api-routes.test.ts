@@ -5,6 +5,7 @@ import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
 import * as orderComposition from "@core/src/features/orders/composition";
 import { orders } from "@core/src/features/orders/composition";
 import { app as fullApp } from "@core/src/app";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const companyId = "00000000-0000-4000-8000-000000000001";
 const contactId = "00000000-0000-4000-8000-000000000002";
@@ -14,7 +15,7 @@ async function request(path: string, country = "PE", init?: RequestInit) {
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => {
-    response.locals.auth = { company: { id: companyId, country }, user: { id: "seller" } };
+    response.locals.auth = { permissions: permissionsOf("admin"), company: { id: companyId, country }, user: { id: "seller" } };
     next();
   });
   app.use("/api/orders", orderRoutes);

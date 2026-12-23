@@ -40,7 +40,7 @@ async function createOwner(options: { verified?: boolean; withCompany?: boolean 
     await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: "Tienda Rosa", country: "PE" } }));
     companyIds.push(companyId);
   }
-  await systemPrisma.user.update({ where: { id: user.id }, data: { emailVerified: verified, companyId: withCompany ? companyId : null } });
+  await systemPrisma.user.update({ where: { id: user.id }, data: { emailVerified: verified, companyId: withCompany ? companyId : null, companyRole: withCompany ? "admin" : null } });
   const owner = { email, password, userId: user.id as UserId, companyId, cookie: "" };
   return { ...owner, cookie: verified ? await signIn(owner) : "", signedIn: verified };
 }
@@ -119,12 +119,13 @@ const refresh = (clientId: string, refreshToken: string) => fetch(`${api}/api/au
 const codeOf = (redirect: string) => new URL(redirect).searchParams.get("code") ?? "";
 
 afterAll(async () => {
+  // Accounts go first: a linked account keeps its role, so its company cannot be deleted from under it.
+  await systemPrisma.user.deleteMany({ where: { id: { in: userIds } } });
   for (const id of companyIds) await withTenantIsolation(id, async () => {
     await prisma.assistantConnection.deleteMany({});
     await prisma.company.deleteMany({ where: { id } });
   });
   await systemPrisma.oauthClient.deleteMany({ where: { clientId: { in: clientIds } } });
-  await systemPrisma.user.deleteMany({ where: { id: { in: userIds } } });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();
 });
@@ -380,7 +381,7 @@ test("a password reset ends the connections that account authorized and not the 
   const rosa = await createOwner();
   const luis = await createOwner();
   // Luis joins Rosa's store.
-  await systemPrisma.user.update({ where: { id: luis.userId }, data: { companyId: rosa.companyId } });
+  await systemPrisma.user.update({ where: { id: luis.userId }, data: { companyId: rosa.companyId, companyRole: "admin" } });
   const { clientId } = await registerClient();
   const { verifier, challenge } = pkce();
   const tokens = await (await exchange(clientId, codeOf(await connect(rosa, clientId, challenge)), verifier)).json();

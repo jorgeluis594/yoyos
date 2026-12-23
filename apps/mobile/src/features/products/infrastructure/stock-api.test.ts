@@ -62,3 +62,9 @@ test("the history query carries the variant, the type and the page", async () =>
   await createStockApi(request).listMovements({ variantId, kind: "adjustment", page: 2 });
   expect(request).toHaveBeenCalledWith(`/api/stock/movements?page=2&variantId=${variantId}&kind=adjustment`);
 });
+
+test("a refusal by role or access is not in doubt", async () => {
+  const answer = (code: TransportError["code"], status: number) => createStockApi(async () => err({ code, message: "Refused", http: { status, body: { code, error: "Refused" } } })).recordAdjustment(adjustment);
+  for (const code of ["PERMISSION_DENIED", "ACCESS_DEACTIVATED", "FEATURE_OFF"] as const) expect(await answer(code, 403)).toEqual({ status: "refused" });
+  expect(await answer("API_ERROR", 403)).toEqual({ status: "in_doubt" });
+});

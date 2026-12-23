@@ -33,7 +33,7 @@ async function seller() {
   const userId = (await signup.json()).user.id as string;
   const fixture = { companyIds: [companyId], userId };
   fixtures.push(fixture);
-  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId } });
+  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId, companyRole: "admin" } });
   return { companyId, userId, email, fixture, signIn: () => signIn(email) };
 }
 
@@ -104,7 +104,7 @@ test("a device is found only for an unexpired session of a user in that company"
   const otherCompany = randomUUID();
   await withTenantIsolation(otherCompany, async () => await prisma.company.create({ data: { id: otherCompany, name: "Other", country: "PE" } }));
   user.fixture.companyIds.push(otherCompany);
-  await systemPrisma.user.update({ where: { id: user.userId }, data: { companyId: otherCompany } });
+  await systemPrisma.user.update({ where: { id: user.userId }, data: { companyId: otherCompany, companyRole: "admin" } });
   expect(await pushDeviceRepository.findForSession(sessionId, user.companyId)).toEqual({ success: true, data: null });
   expect(await pushDeviceRepository.findForSession(sessionId, otherCompany)).toMatchObject({ success: true, data: { sessionId } });
 

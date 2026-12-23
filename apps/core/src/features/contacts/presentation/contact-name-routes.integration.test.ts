@@ -20,7 +20,7 @@ async function seller() {
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
   fixtures.push({ companyId, userId });
-  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId } });
+  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId, companyRole: "admin" } });
   const login = await fetch(`${base}/api/auth/sign-in/email`, { method: "POST", headers: json, body: JSON.stringify({ email, password: "test-password-123" }) });
   const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";
   const run = <T,>(work: () => Promise<T>) => withTenantIsolation(companyId, work);

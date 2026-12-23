@@ -3,7 +3,7 @@ import { z } from "zod";
 import { confirmOrderReviewRequestSchema, confirmOrderReviewResponseSchema, orderReviewErrorSchema } from "@shared/contracts/order-review";
 import { recordLinkActionRequestSchema } from "@shared/contracts/order-link-actions";
 import type { Result } from "@shared/result";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
@@ -33,7 +33,7 @@ const refusal = (response: Response, status: 400 | 409 | 422, error: z.input<typ
 export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
   const router = express.Router();
 
-  router.get("/:orderId/review", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.get("/:orderId/review", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
     const [id, query] = [orderIdSchema.safeParse(request.params.orderId), querySchema.safeParse(request.query)];
     if (!id.success || !query.success) return apiError(response, 400, "INVALID_INPUT", "Invalid review request");
     const loaded = await deps.load({ orderId: id.data as OrderId, allRows: query.data.rows === "all" }, accessOf(response));
@@ -41,7 +41,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     return response.set("Cache-Control", "no-store").json(toOrderReviewJson(loaded.data));
   });
 
-  router.post("/:orderId/reviews", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/:orderId/reviews", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
     const [id, body] = [orderIdSchema.safeParse(request.params.orderId), confirmOrderReviewRequestSchema.safeParse(request.body)];
     if (!id.success || !body.success) return refusal(response, 400, { code: "INVALID_INPUT", error: "Invalid review" });
     const { loaded } = body.data;
@@ -60,7 +60,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
       order: json, changedMeanwhile: changedMeanwhile.map(changeJson), total, stockDue: json.stockDue ?? null }));
   });
 
-  router.post("/:orderId/link-actions", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/:orderId/link-actions", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
     const [id, body] = [orderIdSchema.safeParse(request.params.orderId), recordLinkActionRequestSchema.safeParse(request.body)];
     if (!id.success || !body.success) return apiError(response, 400, "INVALID_INPUT", "Invalid link action");
     const recorded = await deps.recordLinkAction({ id: body.data.id as OrderLinkActionId, orderId: id.data as OrderId, action: body.data.action }, accessOf(response));

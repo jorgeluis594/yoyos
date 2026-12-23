@@ -104,7 +104,7 @@ export function createPasswordResetCleanup(end: EndAccountConnections) {
 
 const accountConnections: EndAccountAssistantConnectionsDependencies = {
   loadAccess,
-  deleteAccountConnections: (companyId: CompanyId, userId: UserId) => connectionRepository.deleteAccountConnections(companyId, userId),
+  deleteAccountConnections: connectionRepository.deleteAccountConnections,
   revokeClientGrant: revokeEndedConnectionGrant,
 };
 

@@ -1,5 +1,6 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { privateFetch } from "@core/app/lib/private-fetch";
 import { stockAdjustmentResponseSchema, stockApiErrorSchema, stockVariantSearchResponseSchema,
   type StockAdjustmentRequest, type StockAdjustmentResponse, type StockApiError, type StockVariantSearchResponse } from "@shared/contracts/stock";
 
@@ -32,7 +33,7 @@ export const sendAdjustment: SendAdjustment = async (request, signal) => {
   if (offline()) return { kind: "not_sent" };
   let response: Response;
   try {
-    response = await fetch("/api/stock/adjustments", { method: "POST", credentials: "same-origin", cache: "no-store", signal,
+    response = await privateFetch("/api/stock/adjustments", { method: "POST", credentials: "same-origin", cache: "no-store", signal,
       headers: { "content-type": "application/json" }, body: JSON.stringify(request) });
   } catch {
     return offline() ? { kind: "not_sent" } : { kind: "in_doubt" };
@@ -53,7 +54,7 @@ export const sendAdjustment: SendAdjustment = async (request, signal) => {
 /** `GET /api/stock/variants?search=`: products with every variant, its stock and status. */
 export const searchVariants: SearchVariants = async (search, signal) => {
   try {
-    const response = await fetch(`/api/stock/variants?${new URLSearchParams({ search })}`, { credentials: "same-origin", cache: "no-store", signal });
+    const response = await privateFetch(`/api/stock/variants?${new URLSearchParams({ search })}`, { credentials: "same-origin", cache: "no-store", signal });
     if (!response.ok) return err(failed);
     const parsed = stockVariantSearchResponseSchema.safeParse(await response.json());
     return parsed.success ? ok(parsed.data.products) : err(failed);

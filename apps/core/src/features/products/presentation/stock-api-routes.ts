@@ -14,6 +14,7 @@ import type { OrderId } from "@core/src/features/orders";
 import type { RecordStockAdjustmentInput } from "@core/src/features/products/application/record-stock-adjustment";
 import type { StockMovementKind } from "@core/src/features/products/domain/stock-movement";
 import type { PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 
 /** Mounted at `/api/stock`. */
 export const stockRoutes = express.Router();
@@ -44,7 +45,7 @@ function singleValues(request: Request): Record<string, string> | null {
   return values;
 }
 
-stockRoutes.post("/adjustments", async (request, response: Response<unknown, PrivateLocals>) => {
+stockRoutes.post("/adjustments", requireApiPermission("stock.adjust"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return send(response, 415, "INVALID_INPUT", "JSON body required");
   const parsed = stockAdjustmentRequestSchema.safeParse(request.body);
   if (!parsed.success) return send(response, 400, "INVALID_INPUT", "Invalid adjustment", { issues: zodIssues(parsed.error) });
@@ -76,7 +77,7 @@ stockRoutes.post("/adjustments", async (request, response: Response<unknown, Pri
   } catch (error) { return internal(response, error, "stock_adjustment_unexpected_failure"); }
 });
 
-stockRoutes.get("/movements", async (request, response: Response<unknown, PrivateLocals>) => {
+stockRoutes.get("/movements", requireApiPermission("products.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const values = singleValues(request);
   if (!values) return send(response, 400, "INVALID_INPUT", "Invalid query", { issues: [{ field: "query", reason: "DUPLICATE_FIELD" }] });
   const parsed = stockMovementListQuerySchema.safeParse(values);
@@ -95,7 +96,7 @@ stockRoutes.get("/movements", async (request, response: Response<unknown, Privat
   } catch (error) { return internal(response, error, "stock_movements_unexpected_failure"); }
 });
 
-stockRoutes.get("/variants", async (request, response: Response<unknown, PrivateLocals>) => {
+stockRoutes.get("/variants", requireApiPermission("products.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const values = singleValues(request);
   if (!values) return send(response, 400, "INVALID_INPUT", "Invalid query", { issues: [{ field: "query", reason: "DUPLICATE_FIELD" }] });
   const parsed = stockVariantSearchQuerySchema.safeParse(values);

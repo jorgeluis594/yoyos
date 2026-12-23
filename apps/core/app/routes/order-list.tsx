@@ -34,13 +34,16 @@ import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/pre
 import { OrderLabelSelectionBar } from "@core/src/features/orders/presentation/order-label-selection-bar";
 import { pageSelectionState, selectionScope, skipReason, summarizeSelection, type SelectedOrder } from "@core/src/features/orders/presentation/order-label-selection";
 import { useOrderLabelSelection } from "@core/src/features/orders/presentation/use-order-label-selection";
+import { requirePagePermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "orders.view");
   const url = new URL(request.url);
   const parsed = parseOrderListQuery(url.searchParams);
   if (!parsed.success) throw new Response("INVALID_FILTERS", { status: 400 });
   const filters = parsed.data;
-  const { company, user } = context.get(privateUserContext);
+  const { company, user, permissions } = context.get(privateUserContext);
   const access = { companyId: company.id, userId: user.id };
   const today = limaCalendarDay(new Date());
   const criteria = orderListCriteria(filters, today);
@@ -56,10 +59,10 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     ...toOrderListDispatchFields(result.data.items[index]),
   }));
   const total = (count: typeof unpaid) => count === null ? result.data.total : count.success ? count.data : 0;
-  return orderListLoaderSchema.parse({ list: { ...list, items }, filters, base: companyPath(url.pathname, company.country, "/orders"),
+  return { ...orderListLoaderSchema.parse({ list: { ...list, items }, filters, base: companyPath(url.pathname, company.country, "/orders"),
     counts: { unpaid: total(unpaid), undelivered: total(undelivered) },
     categories: categories.data.map(({ id, name }) => ({ id, name })), today,
-    courierUploadFormats: courierUploadFiles.formats(company.country) });
+    courierUploadFormats: courierUploadFiles.formats(company.country) }), canChangeSender: permissions.includes("settings.manage") };
 }
 
 type LoaderData = Awaited<ReturnType<typeof loader>>;
@@ -79,7 +82,7 @@ function OrderLink({ sale, base }: { sale: Sale; base: string }) {
 
 export default function OrderList() {
   const { t, i18n } = useTranslation();
-  const { list, filters, base, counts, categories, today, courierUploadFormats } = useLoaderData<typeof loader>();
+  const { list, filters, base, counts, categories, today, courierUploadFormats, canChangeSender } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const labels = useOrderLabelSelection(selectionScope(base, filters));
   const [printIds, setPrintIds] = useState<readonly string[]>([]);
@@ -166,7 +169,7 @@ export default function OrderList() {
     </Pagination>
     {summary.total > 0 && <OrderLabelSelectionBar summary={summary} onClear={labels.clear} onPrint={() => { setPrintIds(summary.printableIds); setPrintOpen(true); }}
       extraAction={courierUploadFormats.length > 0 ? <CourierUploadButton orderIds={summary.ids} formats={courierUploadFormats} /> : undefined} />}
-    <DispatchLabelPrintDialog open={printOpen} onOpenChange={setPrintOpen} orderIds={printIds} />
+    <DispatchLabelPrintDialog open={printOpen} onOpenChange={setPrintOpen} orderIds={printIds} canChangeSender={canChangeSender} />
   </section>;
 }
 
@@ -304,6 +307,8 @@ function SkipWarning({ item, selected }: { item: SelectedOrder; selected: boolea
 
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   const invalid = isRouteErrorResponse(error) && error.status === 400;
   return <ErrorState title={invalid ? t("orders.invalidFilters") : t("orders.listError")} description={invalid ? t("orders.invalidFiltersHint") : t("common.retry")} action={<Button asChild variant="outline"><a href="?">{t("orders.backSales")}</a></Button>} />;
 }

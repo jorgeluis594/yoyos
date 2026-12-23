@@ -37,7 +37,7 @@ async function fixture({ delivery = true, photos = false }: { delivery?: boolean
   const contactId = randomUUID() as ContactId;
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Tienda con marca", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId, companyRole: "admin" } });
     const addLine = async (name: string, withPhoto: boolean): Promise<OrderLine> => {
       const product = await seedProduct({ name, variants: [{ attributes: { Color: "Azul" }, salePrice: 10, stock: 3 }] });
       const variant = { id: product.variantIds[0] };

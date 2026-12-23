@@ -154,7 +154,7 @@ Both are read from core with the Yoyos session, never stored on the phone, and s
 
 ## Core: reading chat data for conversations
 
-Both routes require the Yoyos session of any user of the company (`requireApiCompany`), run in the request's tenant transaction, answer `Cache-Control: no-store` and use strict Zod contracts, version 1.
+Both routes require the Yoyos session of an active person of the company with `chats.attend` ([Access](access.md)), rechecked while the socket is open, run in the request's tenant transaction, answer `Cache-Control: no-store` and use strict Zod contracts, version 1.
 
 | Route | Contract | Behavior |
 | --- | --- | --- |

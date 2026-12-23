@@ -2,7 +2,7 @@ import type { UserId } from "@shared/identity";
 import express from "express";
 import type { Request, Response } from "express";
 import { changeVariantStatusRequestSchema, updateVariantRequestSchema } from "@shared/contracts/products";
-import { apiError } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, requireApiPermission, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
 import { handleUnexpected, productIdFrom, sendInvalid, sendOperationError, zodIssues } from "@core/src/features/products/presentation/api-errors";
 import { toProductDetailResponse } from "@core/src/features/products/presentation/product-presenter";
@@ -27,7 +27,8 @@ function ids(request: Request, response: Response): { productId: ProductId; vari
 type Outcome = Awaited<ReturnType<typeof productVariantActions.delete>>;
 
 function answer(response: Response, result: Outcome) {
-  if (result.success) return response.json(toProductDetailResponse(result.data));
+  const { permissions } = response.locals.auth as PrivateLocals["auth"];
+  if (result.success) return response.json(toProductDetailResponse(result.data, permissions.includes("products.view_cost")));
   if (result.error.code === "IMAGE_NOT_FOUND") return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
   return sendOperationError(response, result.error);
 }
@@ -42,18 +43,18 @@ async function run(request: Request, response: Response, action: (target: { prod
   }
 }
 
-variantRoutes.patch("/:variantId", async (request, response) => {
+variantRoutes.patch("/:variantId", requireApiPermission("products.manage"), async (request, response) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = updateVariantRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid variant input", zodIssues(parsed.error));
   return run(request, response, (target, userId) => productVariantActions.update({ ...target, ...parsed.data }, userId));
 });
 
-variantRoutes.put("/:variantId/status", async (request, response) => {
+variantRoutes.put("/:variantId/status", requireApiPermission("products.manage"), async (request, response) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = changeVariantStatusRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid status input", zodIssues(parsed.error));
   return run(request, response, (target, userId) => productVariantActions.changeStatus({ ...target, status: parsed.data.status }, userId));
 });
 
-variantRoutes.delete("/:variantId", (request, response) => run(request, response, (target, userId) => productVariantActions.delete(target, userId)));
+variantRoutes.delete("/:variantId", requireApiPermission("products.manage"), (request, response) => run(request, response, (target, userId) => productVariantActions.delete(target, userId)));

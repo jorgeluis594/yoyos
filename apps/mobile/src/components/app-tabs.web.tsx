@@ -14,10 +14,12 @@ import { ThemedView } from './themed-view';
 
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
+import { useCan } from '@mobile/features/users/presentation/use-can';
 
 export default function AppTabs() {
   const { state } = useAccess();
   const { t } = useTranslation();
+  const canConfigure = useCan('settings.manage');
   return (
     <Tabs style={{ flex: 1 }}>
       <TabList asChild>
@@ -31,7 +33,7 @@ export default function AppTabs() {
           {state.status === 'ready' ? <TabTrigger name="orders" href="/orders" asChild>
             <TabButton>{t('orders')}</TabButton>
           </TabTrigger> : null}
-          {state.status === 'ready' ? <TabTrigger name="settings" href="/settings" asChild>
+          {canConfigure ? <TabTrigger name="settings" href="/settings" asChild>
             <TabButton>{t('deliverySettingsNav')}</TabButton>
           </TabTrigger> : null}
         </CustomTabList>

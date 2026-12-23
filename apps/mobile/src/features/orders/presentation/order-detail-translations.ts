@@ -1,8 +1,10 @@
 export const orderDetailTranslations = {
   es: {
+    voidAskAdministrator: 'Si un pago tiene un error, pide a quien administra la tienda que lo anule.',
     itemsEdit: {
       edit: 'Editar productos', quantity: 'Cantidad de {{name}}', decrease: 'Disminuir cantidad de {{name}}', increase: 'Aumentar cantidad de {{name}}',
       remove: 'Quitar', removeLabel: 'Quitar {{name}}', lastItem: 'El pedido necesita al menos un producto. Si ya no va, cancélalo.',
+      lastItemAskAdministrator: 'El pedido necesita al menos un producto. Si ya no va, pide a quien administra la tienda que lo cancele.',
       quantityInvalid: 'Ingresa una cantidad de 1 a 9999.', unsaved: 'Cambios sin guardar', editing: 'Editando productos',
       discard: 'Descartar cambios', save: 'Guardar cambios', saving: 'Guardando…', discardTitle: '¿Descartar los cambios?', keepEditing: 'Seguir editando',
       estimateNote: 'El total final se calcula al guardar con los precios vigentes.',
@@ -84,9 +86,11 @@ export const orderDetailTranslations = {
     },
   },
   'pt-BR': {
+    voidAskAdministrator: 'Se um pagamento tiver um erro, peça a quem administra a loja que o anule.',
     itemsEdit: {
       edit: 'Editar produtos', quantity: 'Quantidade de {{name}}', decrease: 'Diminuir quantidade de {{name}}', increase: 'Aumentar quantidade de {{name}}',
       remove: 'Remover', removeLabel: 'Remover {{name}}', lastItem: 'O pedido precisa de pelo menos um produto. Se não vai mais, cancele-o.',
+      lastItemAskAdministrator: 'O pedido precisa de pelo menos um produto. Se não vai mais, peça a quem administra a loja que o cancele.',
       quantityInvalid: 'Digite uma quantidade de 1 a 9999.', unsaved: 'Alterações não salvas', editing: 'Editando produtos',
       discard: 'Descartar alterações', save: 'Salvar alterações', saving: 'Salvando…', discardTitle: 'Descartar as alterações?', keepEditing: 'Continuar editando',
       estimateNote: 'O total final é calculado ao salvar com os preços vigentes.',

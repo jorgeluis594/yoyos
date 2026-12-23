@@ -26,18 +26,23 @@ import { ProductForm, type ProductFormSubmission, type ProductFormValues } from 
 import { variantFetcherKey } from "@core/src/features/products/presentation/variant-actions";
 import type { VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { ProductReadView } from "@core/src/features/products/presentation/product-read-view";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function loader({ context, params, request }: LoaderFunctionArgs) {
+  requirePagePermission(context, "products.view");
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
-  const company = context.get(privateUserContext).company;
+  const { company, permissions } = context.get(privateUserContext);
   try {
     const result = await productEditing.get(params.productId as ProductId);
     if (!result.success) throw new Response("La imagen no está disponible.", { status: 503 });
     if (!result.data) throw new Response("Not found", { status: 404 });
-    const detail = toProductDetailResponse(result.data);
+    const detail = toProductDetailResponse(result.data, permissions.includes("products.view_cost"));
     return {
+      canManage: permissions.includes("products.manage"),
       product: detail.product,
       categories: result.data.categories.map(({ id, name }) => ({ id, name })),
       catalog: companyPath(new URL(request.url).pathname, company.country, "/products"),
@@ -58,11 +63,13 @@ async function currencyOfRefusedSalePrice(error: { code: string }, productId: Pr
   if (!issues.some((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE")) return undefined;
   try {
     const result = await productEditing.get(productId);
-    return result.success && result.data ? toProductDetailResponse(result.data).product.currency : undefined;
+    // Only the currency is read, so the cost does not travel.
+    return result.success && result.data ? toProductDetailResponse(result.data, false).product.currency : undefined;
   } catch { return undefined; }
 }
 
 export async function action({ request, context, params }: ActionFunctionArgs): Promise<Response | SaveFeedback> {
+  requireActionPermission(context, request, "products.manage");
   const language = languageForLocale(new URL(request.url).pathname.split("/")[1]);
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const parsed = parseRequestJson(saveProductRequestSchema, await request.text(), "Invalid product update");
@@ -107,8 +114,12 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate, formAc
 }
 
 export default function ProductDetail() {
+  const loaded = useLoaderData<typeof loader>();
+  return loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} />;
+}
+
+function ProductEditor({ product, categories, catalog, saved, created, catalogEmptied }: Awaited<ReturnType<typeof loader>>) {
   const { t } = useTranslation();
-  const { product, categories, catalog, saved, created, catalogEmptied } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof clientAction>();
   const submit = useSubmit();
   const navigation = useNavigation();
@@ -173,6 +184,8 @@ export default function ProductDetail() {
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
   const location = useLocation();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   const missing = isRouteErrorResponse(error) && error.status === 404;
   return (
     <ErrorState

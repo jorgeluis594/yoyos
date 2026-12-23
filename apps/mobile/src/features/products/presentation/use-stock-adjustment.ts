@@ -88,13 +88,15 @@ export function useStockAdjustment({ onFinished }: { onFinished: () => void }) {
     if (outcome.status === "saved") { showToast({ tone: "success", message: t("stockSaved", { count: outcome.variants }) }); onFinished(); return; }
     if (outcome.status === "already_saved") { showToast({ tone: "info", message: t("stockAlreadySaved") }); onFinished(); return; }
     if (outcome.status === "in_doubt") { setPhase("in_doubt"); showToast({ tone: "error", message: t("stockInDoubtToast") }); return; }
+    // No toast for a refusal: it would replace the role notice. A refused retry says nothing about the first attempt.
+    if (outcome.status === "refused" && retrying) { setPhase("in_doubt"); return; }
     // A retry that never left the phone settles nothing: the first attempt may still have been saved, so the form stays locked on the same body.
     if (outcome.status === "not_sent" && retrying) { setPhase("in_doubt"); showToast({ tone: "error", message: t("stockNotSent") }); return; }
     sent.current = null;
     setPhase("editing");
     if (outcome.status === "not_sent") { setNotSent(true); showToast({ tone: "error", message: t("stockNotSent") }); return; }
     setNotSent(false);
-    reject(outcome);
+    if (outcome.status === "rejected") reject(outcome);
   };
 
   return {

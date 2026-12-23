@@ -4,8 +4,10 @@ import { AccessProvider } from './access-provider';
 import { AccessScreen } from './access-screen';
 import i18n from '@mobile/i18n';
 
+jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: jest.fn(async () => ({ success: true, data: { email: 'a@example.com', currentCompanyName: null, invitations: [] } })), join: jest.fn() } }));
+
 const pending = { status: 'company_required' as const, user: { id: 'u', name: 'A', companyId: null }, company: null };
-const ready = { status: 'ready' as const, user: { id: 'u', name: 'A', companyId: 'c' }, company: { id: 'c', name: 'Shop', country: 'PE' as const } };
+const ready = { status: 'ready' as const, user: { id: 'u', name: 'A', companyId: 'c' }, company: { id: 'c', name: 'Shop', country: 'PE' as const }, permissions: [], features: [] };
 function setup(overrides: Partial<React.ComponentProps<typeof AccessProvider>['operations']> = {}) {
   const operations = {
     restoreSession: jest.fn(async () => ok(null)),

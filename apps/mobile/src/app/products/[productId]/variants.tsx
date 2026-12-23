@@ -1,1 +1,6 @@
-export { default } from "@/features/products/presentation/variants-screen";
+import Screen from "@/features/products/presentation/variants-screen";
+import { RequirePermission } from "@mobile/features/users/presentation/use-can";
+
+export default function ProductVariantsRoute() {
+  return <RequirePermission permission="products.manage" fallback="/products"><Screen /></RequirePermission>;
+}

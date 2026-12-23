@@ -32,7 +32,7 @@ test("a product seeded with Color before Talla returns its detail attributes wit
     ] });
     const read = await detail(productId);
     if (!read.success || !read.data) throw new Error("Product was not loaded");
-    const response = toProductDetailResponse(read.data);
+    const response = toProductDetailResponse(read.data, true);
     const names = Object.fromEntries(response.product.options.flatMap((option) => option.values.map((value) => [value.id, value.name])));
     expect(response.product.options.map((option) => option.name)).toEqual(["Color", "Talla"]);
     expect(response.product.variants.map((variant) => variant.combination.map((entry) => names[entry.valueId]))).toEqual([

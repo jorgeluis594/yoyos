@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { PublicationWeeksJson } from "@core/src/features/social-publications/presentation/publication-weeks-json";
 import { failedPayload, weeksPayload } from "@core/src/features/social-publications/presentation/publication-weeks-fixtures";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const { readWeeks, readConnection, startConnection, disconnect } = vi.hoisted(() => ({ readWeeks: vi.fn(), readConnection: vi.fn(), startConnection: vi.fn(), disconnect: vi.fn() }));
 vi.mock("@core/src/composition/publication-weeks", () => ({ publicationWeeks: { read: readWeeks } }));
@@ -67,7 +68,7 @@ test("a rejected stream shows the inline error, not the route error boundary", a
 
 
 // --- The route's own loader and action, with the feature composition mocked ---
-const owner = { company: { id: "11111111-1111-4111-8111-111111111111" }, user: { id: "user-1" } };
+const owner = { company: { id: "11111111-1111-4111-8111-111111111111" }, user: { id: "user-1" }, permissions: permissionsOf("admin") };
 const context = { get: () => owner } as never;
 const requestOf = (url: string, body?: Record<string, string>) => new Request(`https://app.yoyos.lat${url}`, body ? { method: "POST", body: new URLSearchParams(body) } : undefined);
 beforeEach(() => { readWeeks.mockReset(); readConnection.mockReset(); startConnection.mockReset(); disconnect.mockReset(); });

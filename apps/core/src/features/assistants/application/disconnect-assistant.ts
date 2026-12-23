@@ -26,11 +26,13 @@ export async function disconnectAssistant(input: DisconnectAssistantInput, acces
 }
 
 export type AccountAccess =
-  | Readonly<{ status: "ready"; company: Readonly<{ id: string }> }>
+  | Readonly<{ status: "ready" | "deactivated"; company: Readonly<{ id: string }> }>
   | Readonly<{ status: "verification_required" | "company_required"; company: null }>;
+export type ConnectionEndReason = "password_reset" | "access_changed";
+
 export type EndAccountAssistantConnectionsDependencies = Readonly<{
   loadAccess: (userId: UserId) => Promise<Result<AccountAccess | null, PersistenceError>>;
-  deleteAccountConnections: (companyId: CompanyId, userId: UserId) => Promise<Result<readonly EndedConnection[], PersistenceError>>;
+  deleteAccountConnections: (companyId: CompanyId, userId: UserId, reason: ConnectionEndReason) => Promise<Result<readonly EndedConnection[], PersistenceError>>;
   revokeClientGrant: RevokeClientGrant;
 }>;
 
@@ -38,8 +40,8 @@ export type EndAccountAssistantConnectionsDependencies = Readonly<{
 export async function endAccountAssistantConnections(input: Readonly<{ userId: UserId }>, deps: EndAccountAssistantConnectionsDependencies): Promise<Result<number, PersistenceError>> {
   const access = await deps.loadAccess(input.userId);
   if (!access.success) return access;
-  if (access.data === null || access.data.status !== "ready") return ok(0);
-  const deleted = await deps.deleteAccountConnections(access.data.company.id as CompanyId, input.userId);
+  if (access.data === null || access.data.company === null) return ok(0);
+  const deleted = await deps.deleteAccountConnections(access.data.company.id as CompanyId, input.userId, "password_reset");
   if (!deleted.success) return err(deleted.error);
   for (const connection of deleted.data) await deps.revokeClientGrant(connection);
   return ok(deleted.data.length);

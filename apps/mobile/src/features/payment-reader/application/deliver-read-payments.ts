@@ -8,12 +8,14 @@ export type DeliverDependencies = Readonly<{
   store: Pick<ReaderStateStore, "readCountry" | "writeLastReceived">;
   rulesFor: (country: Country) => WalletNotificationRules | null;
   now: () => Date;
+  /** Turns the reader off and drops its queue, when core says the account may not use it. */
+  release: () => Promise<void>;
   /** How long a send may take before it counts as failed; 10 seconds by default. */
   sendTimeoutMs?: number;
 }>;
 
 /** Why a run ended before the end of the queue; `null` when it went through every entry. */
-export type DeliveryStop = "inactive" | "no_connection" | "no_session" | "retryable" | "unreadable";
+export type DeliveryStop = "inactive" | "no_connection" | "no_session" | "retryable" | "unreadable" | "not_allowed";
 export type DeliveryOutcome = Readonly<{ sent: number; stoppedBy: DeliveryStop | null }>;
 
 const defaultSendTimeoutMs = 10_000;
@@ -73,6 +75,9 @@ export async function deliverReadPayments(dependencies: DeliverDependencies): Pr
       case "retryable":
         await native.markFailed([entry.id], "retryable");
         return { sent, stoppedBy: "retryable" };
+      case "not_allowed":
+        await dependencies.release();
+        return { sent, stoppedBy: "not_allowed" };
       case "refused":
         await native.markFailed([entry.id], "refused");
     }

@@ -20,7 +20,7 @@ async function store<T>(work: (store: Store) => Promise<T>, variantCount = 3): P
   const userId = randomUUID() as UserId;
   let number = 1000;
   return withTenantIsolation(companyId, async () => {
-    await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId, companyRole: "admin" } });
     const seeded = await seedProduct({ variants: Array.from({ length: variantCount }, (_, index) => ({ attributes: { Talla: `T${index}` }, stock: 10 })) });
     const sell = async (order: SeedOrder) => {
       const createdAt = new Date(order.createdAt);

@@ -4,8 +4,9 @@ import type { LoaderFunctionArgs } from "react-router";
 import { loader } from "@core/app/routes/product-list";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { productEditing } from "@core/src/features/products/product-editing";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
-const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" } }) } as unknown as LoaderFunctionArgs["context"];
+const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
 
 afterEach(() => vi.restoreAllMocks());

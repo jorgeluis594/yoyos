@@ -2,7 +2,7 @@ import express, { type Response } from "express";
 import { registerWalletPaymentResponseSchema, registerWalletPaymentSchema } from "@shared/contracts/wallet-payments";
 import type { Result } from "@shared/result";
 import type { LimiterDecision } from "@core/src/shared/application/limiter-decision";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { createFixedWindowLimiter } from "@core/src/shared/infrastructure/fixed-window-limiter";
 import { registerWalletPayment } from "@core/src/features/wallet-payments/composition";
@@ -32,7 +32,7 @@ const invalidInput = (response: Response, field: string) => apiError(response, 4
 /** Authenticated: mounted after `requireApiCompany`. `POST /api/wallet-payments`: 201 created, 200 duplicate or expired, 400, 401, 409, 415, 422, 429, 503. */
 export function createWalletPaymentRoutes(deps: WalletPaymentRoutesDependencies) {
   const router = express.Router();
-  router.post("/", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/", requireApiPermission("payment_reader.use"), async (request, response: Response<unknown, PrivateLocals>) => {
     const auth = response.locals.auth;
     if (!auth) return apiError(response, 401, "UNAUTHENTICATED", "Unauthorized");
     const access: SellerAccess = { companyId: auth.company.id as CompanyId, userId: auth.user.id as UserId };

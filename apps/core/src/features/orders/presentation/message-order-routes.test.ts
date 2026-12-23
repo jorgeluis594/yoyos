@@ -2,12 +2,14 @@ import express from "express";
 import { afterAll, describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createMessageOrderRoutes } from "@core/src/features/orders/presentation/message-order-routes";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const messageId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 async function start(findChatOrders: Parameters<typeof createMessageOrderRoutes>[0]["findChatOrders"]) {
   const app = express();
   app.use(express.json());
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin") }; next(); });
   app.use("/api/messages", createMessageOrderRoutes({ findChatOrders }));
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));

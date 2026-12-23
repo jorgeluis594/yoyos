@@ -30,7 +30,7 @@ async function shop() {
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, async () => work());
   const seeded = await run(async () => {
     await createTestCompany({ data: { id: companyId, name: "Screenshot cases", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const traje = await seedProduct({ name: "Traje", variants: [{ attributes: { Talla: "S" }, salePrice: 89, stock: 9 }] });
     const deadpool = await seedProduct({ name: "Deadpool", variants: [{ attributes: { Talla: "M" }, salePrice: 120, stock: 9 }] });
     const gorra = await seedProduct({ name: "Gorra", variants: [{ attributes: { Color: "Negro" }, salePrice: 20, stock: 9 }] });

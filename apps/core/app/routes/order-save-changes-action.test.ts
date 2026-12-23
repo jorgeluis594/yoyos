@@ -6,9 +6,10 @@ import { RouterContextProvider } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
 import type { ReadyAccess } from "@core/src/features/users";
 import { err } from "@shared/functional";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const orderId = "00000000-0000-4000-8000-000000000003";
-const access = { company: { id: "00000000-0000-4000-8000-000000000001" }, user: { id: "current-seller" } };
+const access = { company: { id: "00000000-0000-4000-8000-000000000001" }, user: { id: "current-seller" }, permissions: permissionsOf("admin") };
 const base = "C".repeat(43);
 const recipient = { name: " Ana ", phone: " 999 ", identity: { kind: "absent" } };
 const pickup = { operation: "save_changes", delivery: { base, change: { kind: "replace", selection: { method: "store", recipient }, expectedPrice: { amount: 0, currency: "PEN" } } } };

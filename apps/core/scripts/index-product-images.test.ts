@@ -49,7 +49,7 @@ test("products:index-images publishes only for products of every company with a 
             VALUES (${partialFirst}::uuid, ${model}, '[1,0]'::vector, now())`;
         }
       });
-      await systemPrisma.user.create({ data: { id: randomUUID(), name: "Seller", email: `${randomUUID()}@yoyos.test`, companyId } });
+      await systemPrisma.user.create({ data: { id: randomUUID(), name: "Seller", email: `${randomUUID()}@yoyos.test`, companyId, companyRole: "admin" } });
     }
 
     expect(run()).toContain(model);

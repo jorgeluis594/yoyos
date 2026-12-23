@@ -2,11 +2,12 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { ActionFunctionArgs } from "react-router";
 import { action, clientAction, clientLoader, shouldRevalidate } from "@core/app/routes/product-categories";
 import { productCategories } from "@core/src/features/products/product-categories";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 afterEach(() => vi.restoreAllMocks());
 
 const id = "00000000-0000-4000-8000-000000000001";
-const send = (body: unknown) => action({ request: new Request("http://localhost/es-PE/products/categories", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json" } }), context: { get: () => ({ user: { id: "user-1" } }) } } as unknown as ActionFunctionArgs);
+const send = (body: unknown) => action({ request: new Request("http://localhost/es-PE/products/categories", { method: "POST", body: typeof body === "string" ? body : JSON.stringify(body), headers: { "content-type": "application/json" } }), context: { get: () => ({ user: { id: "user-1" }, permissions: permissionsOf("admin") }) } } as unknown as ActionFunctionArgs);
 const bodyOf = (result: unknown) => (result as { data: unknown; init: { status: number } });
 
 test("the categories route rejects an unknown intent and a body with extra fields before touching categories", async () => {
@@ -55,7 +56,7 @@ test("the list reloads after a missing category and an answer in doubt, not afte
 test("the form's category search gets a failed flag instead of an error, and the screen still gets the error", async () => {
   vi.spyOn(productCategories, "list").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "x" } });
   const { loader } = await import("@core/app/routes/product-categories");
-  const call = (url: string) => loader({ request: new Request(url) } as never);
+  const call = (url: string) => loader({ request: new Request(url), context: { get: () => ({ permissions: permissionsOf("admin") }) } } as never);
   expect(await call("http://localhost/es-PE/products/categories?form=1")).toEqual({ categories: [], failed: true });
   await expect(call("http://localhost/es-PE/products/categories")).rejects.toMatchObject({ status: 503 });
 });

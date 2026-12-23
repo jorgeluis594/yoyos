@@ -56,11 +56,11 @@ export const pushDeviceRepository = {
     }
   },
 
-  /** The session must be unexpired and its user must belong to `companyId` now, not when the device registered. */
+  /** The session must be unexpired and its user must belong to `companyId` with access now, not when the device registered. */
   async findForSession(sessionId: string, companyId: string): Promise<Result<PushDevice | null, NoticeError>> {
     try {
       const row = await systemPrisma.pushDevice.findFirst({
-        where: { sessionId, session: { expiresAt: { gt: new Date() } }, user: { companyId } },
+        where: { sessionId, session: { expiresAt: { gt: new Date() } }, user: { companyId, companyAccessActive: true } },
         select: { id: true, sessionId: true, userId: true, token: true, platform: true, locale: true },
       });
       if (!row) return ok(null);

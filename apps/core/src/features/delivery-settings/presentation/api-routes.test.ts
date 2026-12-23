@@ -4,6 +4,7 @@ import { deliverySettingsSchema, saveDeliverySettingsSchema, deliveryZonesSchema
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { deliverySettingsRoutes } from "@core/src/features/delivery-settings/presentation/api-routes";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const context = { companyId: "00000000-0000-4000-8000-000000000001", userId: "seller" };
 const store = { enabled: true as const, pickupPoint: { name: "Tienda", address: "Av. Lima 123", instructions: null } };
@@ -14,7 +15,7 @@ async function request(init?: RequestInit, suffix = "") {
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => {
-    response.locals.auth = { company: { id: context.companyId }, user: { id: context.userId } };
+    response.locals.auth = { permissions: permissionsOf("admin"), company: { id: context.companyId }, user: { id: context.userId } };
     next();
   });
   app.use("/api/delivery-settings", deliverySettingsRoutes);

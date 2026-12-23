@@ -35,7 +35,7 @@ Runbook, a company whose `company_created` publication was lost, or one created 
 
 | Aspect | Rule |
 | --- | --- |
-| Access | Any authenticated user of the company can create, view and edit its products. The company comes from the session, never from the request. A product or variant of another company behaves as non-existent, also in the variant detail and in **Cambiar combinación**. An [AI assistant](assistants.md#product-write-tools) authorized by the owner with the write permission creates and edits products of its own store under the same rules (see [Writes by AI assistants](#writes-by-ai-assistants)). |
+| Access | Every active person of the company can view its products; only administrators create and edit them, and only they receive the purchase price ([Access](access.md)). The company comes from the session, never from the request. A product or variant of another company behaves as non-existent, also in the variant detail and in **Cambiar combinación**. An [AI assistant](assistants.md#product-write-tools) authorized by the owner with the write permission creates and edits products of its own store under the same rules (see [Writes by AI assistants](#writes-by-ai-assistants)). |
 | Name | Required, up to 200 characters. Duplicate names are allowed. |
 | Description | Optional, up to 5,000 characters. |
 | Limits | 3 options per product, 30 values per option, 100 variants per product, and 1–30 characters per option or value name after trimming. Reason: they cover clothing and footwear and keep the table and the catalog manageable. They are constants of the shared contract so the editors apply them without a round trip; core validates them again on the final state and on the lists the client sent. |
@@ -265,7 +265,7 @@ A late response of an earlier attempt never changes the screen: each attempt has
 
 ### Visibility and isolation
 
-Any user of the company sees all its movements and records adjustments; nobody edits or voids them. Buyers see nothing of this. The assistant's existing stock writes (`editar_variante`, product creation) are recorded as movements; it cannot record adjustments or read movements. The company and the user come from the session, never from the request; movements are company data under RLS like stock ([RLS with Prisma](rls-with-prisma.md)). Renaming a product or combination shows the current name in old movements.
+Every active person of the company sees all its movements; only administrators record adjustments ([Access](access.md)); nobody edits or voids them. Buyers see nothing of this. The assistant's existing stock writes (`editar_variante`, product creation) are recorded as movements; it cannot record adjustments or read movements. The company and the user come from the session, never from the request; movements are company data under RLS like stock ([RLS with Prisma](rls-with-prisma.md)). Renaming a product or combination shows the current name in old movements.
 
 ### Stock design
 
@@ -358,7 +358,7 @@ Where each reading lives in code: `isOffered` (`domain/product-visibility.ts`) i
 | What hides | The whole product, all its variants. Visibility is per product, not per variant; deactivating a variant already exists. Reason: hiding answers "do not offer this product". |
 | One switch | It covers the catalog and message reading together (rejected: two switches). Reason: both are buyer-initiated sales and the seller's reason to hide one almost always applies to the other. |
 | Default | Visible. A new product and every product that existed before the feature are visible. |
-| Who changes it | Any user of the company who can edit products, on web or mobile. Hiding and showing need no confirmation and can be repeated any number of times. |
+| Who changes it | An administrator of the company, on web or mobile. Hiding and showing need no confirmation and can be repeated any number of times. |
 | What a hidden product leaves | For every read after the save commits: the public catalog grid, its search, the product page by direct URL and the carts holding it; the preview cards; the products message-to-order adds from texts, photos (QR and visual search) and pending completions; and the assistants' «En el catálogo» line and customer link. A page or a message already being read is not interrupted. |
 | What a hidden product keeps | The seller's list (marked «Oculto»), its product page and variants, «Nueva venta» on web and mobile, the point of sale (its QR is read), the order editor picker, printing and every existing order. A hidden product is offered there with no mark: in a sale the seller makes, visibility to buyers does not matter. |
 | Showing it again | Turning the switch off and saving returns it to the catalog and to message reading at once, with nothing else to redo. |

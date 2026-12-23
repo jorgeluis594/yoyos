@@ -1,7 +1,7 @@
 import express, { type Response } from "express";
 import { z } from "zod";
 import { sellerNoticeTargetResponseSchema } from "@shared/contracts/seller-notices";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { orders } from "@core/src/features/orders/composition";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
@@ -11,7 +11,7 @@ export const sellerNoticeRoutes = express.Router();
 
 const messageIdSchema = z.uuid();
 
-sellerNoticeRoutes.get("/:messageId", async (request, response: Response<unknown, PrivateLocals>) => {
+sellerNoticeRoutes.get("/:messageId", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
   const messageId = messageIdSchema.safeParse(request.params.messageId);
   if (!messageId.success) return apiError(response, 400, "INVALID_INPUT", "Invalid message id");
   const found = await orders.findSellerNoticeTarget(messageId.data as ChatMessageId);
