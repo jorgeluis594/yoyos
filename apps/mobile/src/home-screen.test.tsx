@@ -17,6 +17,7 @@ jest.mock('@mobile/features/users/presentation/access-provider', () => ({ useAcc
 
 test('home opens order and catalog tasks and preserves sign out', () => {
   const screen = render(<HomeScreen />);
+  expect(screen.getByText(/o agrega uno nuevo\./)).toBeTruthy();
   fireEvent.press(screen.getByRole('button', { name: /Nueva venta/ }));
   expect(mockPush).toHaveBeenLastCalledWith('/orders/new');
   fireEvent.press(screen.getByRole('button', { name: /Ver pedidos/ }));
@@ -36,5 +37,7 @@ test('Inicio hides adding products and the reader indicator', () => {
   expect(screen.queryByRole('button', { name: /Agregar producto/ })).toBeNull();
   expect(screen.getByRole('button', { name: /Ver productos/ })).toBeTruthy();
   expect(mockController).not.toHaveBeenCalled();
+  expect(screen.getByText('Consulta tus productos y revisa precios y stock.')).toBeTruthy();
+  expect(screen.queryByText(/agrega uno nuevo/)).toBeNull();
   mockPermissions = null;
 });

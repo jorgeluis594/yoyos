@@ -36,6 +36,7 @@ import { Button } from "@mobile/components/ui/button";
 import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { addDraftItem, catalogVariantPricing, changeDraftQuantity, newDraftItem, draftPaidAmount, emptyOrderDraft, exceedsShownStock, paymentsDeductStock, prepareOrder, removeDraftItem, type RatedDeliveryAssignment,
   type OrderDraft } from "@mobile/features/orders/domain/order-draft";
 import { isHeldSale, type ConfirmOrderOutcome, type ConfirmOrderError } from "@mobile/features/orders/application/order-operations";
@@ -69,6 +70,7 @@ function CompanyOrderScreen() {
   const navigation = useNavigation();
   const network = Network.useNetworkState();
   const { state } = useAccess();
+  const canConfigure = useCan("settings.manage");
   const { dirty, setDirty, discardVersion } = useOrderDraft();
   const { show } = useOrderResult();
   const { open: openPrint } = useDispatchPrint();
@@ -425,7 +427,7 @@ function CompanyOrderScreen() {
                   rates={rates} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation} />
                 <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setQuoteAttempt(value => value + 1); }}>{t('removeShippingDetails')}</Button>
               </> : null}
-            </> : <ThemedText themeColor="textSecondary">{t(settings ? 'orderDeliveryDisabled' : 'loadOrderDeliveryError')}</ThemedText>}
+            </> : <ThemedText themeColor="textSecondary">{t(!settings ? 'loadOrderDeliveryError' : canConfigure ? 'orderDeliveryDisabled' : 'askAdministrator')}</ThemedText>}
             {dispatchApplies && Platform.OS === "android" ? <>
               <View style={[styles.divider, { borderColor: theme.border }]} />
               <DeliveryRow symbol={deliveryRowSymbols.label} label={t('rowLabel')} value={sending === "label" ? t('dispatchPreparing') : t('rowLabelPrint')}

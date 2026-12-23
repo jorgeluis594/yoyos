@@ -5,6 +5,7 @@ import NewOrderScreen from "@mobile/features/orders/presentation/new-order-scree
 import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import i18n from "@mobile/i18n";
+import { sellerPermissions } from "@mobile/features/users/application/permissions.fixture";
 import { loadedChoices, resetPaymentChoices, transferMethod, walletMethod } from "@mobile/features/orders/testing/payment-methods-fixtures";
 
 const mockId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -20,6 +21,7 @@ const mockLoadReview = jest.fn();
 const mockReviewOrder = jest.fn();
 const mockDiscardHeld = jest.fn();
 let mockDirty = false;
+let mockPermissions: readonly string[] | null = null;
 let mockCountry = "PE";
 let mockNextId = 3;
 let mockDiscardVersion = 0;
@@ -71,7 +73,8 @@ jest.mock("@expo/ui", () => {
   return { Host: View, Picker };
 });
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: {
-  status: "ready", company: { id: mockId(1), name: "Mi tienda", country: mockCountry }, user: { id: "seller" },
+  status: "ready", permissions: mockPermissions ?? jest.requireActual("@mobile/features/users/application/permissions.fixture").adminPermissions,
+  company: { id: mockId(1), name: "Mi tienda", country: mockCountry }, user: { id: "seller" },
 } }) }));
 jest.mock("@mobile/features/orders/presentation/order-draft-guard", () => ({ useOrderDraft: () => ({
   dirty: mockDirty, setDirty: mockSetDirty, discardVersion: mockDiscardVersion,
@@ -190,7 +193,7 @@ test("delivered status explains missing payment and allows saving with a payment
 });
 beforeEach(() => { jest.clearAllMocks(); resetPaymentChoices(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
   mockQuotation.mockResolvedValue(ok(quotation));
-  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; });
+  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; });
 
 async function reviewWithQuantity(stock: number, quantity: number) {
   mockStock = stock;
@@ -693,6 +696,27 @@ test("disabled delivery after a rejection preserves the form and can be explicit
   fireEvent.press(screen.getByRole("button", { name: "Quitar datos de envío" }));
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
   expect(screen.queryByTestId("delivery-rate")).toBeNull();
+});
+
+test("a seller is told to ask the administrator when the delivery mode is disabled", async () => {
+  mockPermissions = sellerPermissions;
+  const noMethods = { ...allMethods, version: 2, home: { enabled: false }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } };
+  const askAdministrator = "Pídeselo a quien administra la tienda.";
+  mockCompleteOrder.mockResolvedValue(err({ code: "TOTAL_CHANGED", message: "Changed" }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Street");
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
+  selectDistrict(screen);
+  await screen.findByTestId("delivery-rate");
+  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  mockSettingsGet.mockResolvedValue(ok(noMethods));
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  expect(await screen.findByText(askAdministrator)).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Quitar datos de envío" }));
+  expect(screen.getByText(askAdministrator)).toBeTruthy();
+  expect(screen.queryByText(/Revisa la configuración/)).toBeNull();
 });
 
 const stockRejection = { code: "INSUFFICIENT_STOCK", message: "No stock" };

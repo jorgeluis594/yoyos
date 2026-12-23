@@ -47,7 +47,7 @@ export default function HomeScreen() {
         </View>
         <View style={styles.section}>
           <ThemedText type="subtitle" accessibilityRole="header">{t('catalogTitle')}</ThemedText>
-          <ThemedText themeColor="textSecondary">{t('catalogDescription')}</ThemedText>
+          <ThemedText themeColor="textSecondary">{t(canManageProducts ? 'catalogDescription' : 'catalogReadOnlyDescription')}</ThemedText>
           <View style={[styles.actions, { backgroundColor: theme.backgroundElement }]}>
             <ListRow title={t('viewProducts')} leading={<SymbolView name={{ ios: 'archivebox', android: 'inventory_2' }} size={24} tintColor={theme.text} />} onPress={() => router.navigate('/products')} />
             {canManageProducts ? <>
