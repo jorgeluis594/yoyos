@@ -5,7 +5,8 @@ import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/fe
 import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
 import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
-import type { OrderAccess } from "@core/src/features/orders/application/create-order";
+import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import { readDiscountLimit } from "@core/src/features/orders/application/read-discount-limit";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { randomUUID } from "node:crypto";
 import { classifyPersistenceFailure, isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -787,7 +788,7 @@ function logCustomerEvents(companyId: CompanyId, order: OrderAggregate, events: 
   }
 }
 
-export async function editConfiguredOrder(input: EditOrderInput, access: OrderAccess) {
+export async function editConfiguredOrder(input: EditOrderInput, access: SellingAccess) {
   const started = performance.now();
   const observed: { previous: OrderAggregate | null; changes: OrderItemChanges | null; stage: string; lockWaitMs: number; saveItemsMs: number; deductStockMs: number } =
     { previous: null, changes: null, stage: "lock_order", lockWaitMs: 0, saveItemsMs: 0, deductStockMs: 0 };
@@ -809,6 +810,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     },
     findSellableVariants: (ids) => { observed.stage = "resolve_variants"; return findSellableVariants(ids); },
     findVariantPricing: (ids) => { observed.stage = "resolve_variants"; return findVariantPricing(ids); },
+    findProductIdsOfVariants: (ids) => { observed.stage = "resolve_variants"; return findProductIdsOfVariants(ids); },
     resolveRatedDelivery: async (selection, context, currency, expectedPrice) => {
       observed.stage = "resolve_delivery";
       return resolveRatedShippingCost(selection, { companyId: context.companyId, author: { kind: "seller", userId: context.userId } }, currency, expectedPrice, {
@@ -913,12 +915,12 @@ function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAcc
 }
 
 /** Review confirmation runs in a producer-style transaction, because its corrections publish stock events like an edit does. */
-async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, access: OrderAccess) {
+async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, access: SellingAccess) {
   const confirmed = await confirmOrderReview(input, access, {
     ...orderDiscountDependencies,
     transaction: (companyId, work) => producerTransaction(companyId, work),
     findOrderForUpdate, findChatPendingsForUpdate, findLatestChatOrder, findReview, findChangesAfter, findChangesByIds, saveReview, markChangesReviewed, saveChatPendings, saveLinkAction,
-    findSellableVariants, findVariantPricing, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
+    findSellableVariants, findVariantPricing, findProductIdsOfVariants, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
     publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
     publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, variantIds }),
     findVariantStock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
@@ -1018,7 +1020,7 @@ export const orders = {
     return { match: result.data.match };
   },
   setDelivery: (input: SetDeliveryInput, context: OrderAccess) => setConfiguredOrderDelivery(input, context),
-  edit: (input: EditOrderInput, access: OrderAccess) => editConfiguredOrder(input, access),
+  edit: (input: EditOrderInput, access: SellingAccess) => editConfiguredOrder(input, access),
   undoMessage: (input: UndoMessageInput, access: OrderAccess) => undoConfiguredMessage(input, access),
   loadOrderReview: loadConfiguredOrderReview,
   confirmOrderReview: confirmConfiguredOrderReview,
@@ -1174,6 +1176,7 @@ export const orders = {
     return result;
   },
   describeStockDue,
+  readDiscountLimit: (access: Pick<SellingAccess, "discountAuthority">) => readDiscountLimit(access, orderDiscountDependencies),
   create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) =>
     createOrder(input, context, { ...orderDiscountDependencies, transaction: pendingTransaction, orderExists,
       findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,

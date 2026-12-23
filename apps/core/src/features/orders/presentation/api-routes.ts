@@ -12,7 +12,10 @@ import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/or
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { orders, createConfiguredOrder } from "@core/src/features/orders/composition";
 import { toLegacyOrderJson, toOrderAggregateJson, toOrderAggregateListJson, toOrderListJson } from "@core/src/features/orders/presentation/order-json";
-import type { CreateOrderInput, OrderAccess } from "@core/src/features/orders/application/create-order";
+import type { CreateOrderDiscounts, CreateOrderInput, OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
+import type { DiscountRequest, OrderDiscountError } from "@core/src/features/orders/domain/order";
+import { discountLimitSchema } from "@shared/contracts/order-discounts";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import { withSendUrl } from "@core/src/features/orders/presentation/checkout-link-json";
@@ -56,9 +59,23 @@ async function sendOrder(response: Response, order: OrderAggregate, options: Rea
 }
 
 export const orderRoutes = express.Router();
-const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess => ({
-  companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId,
-});
+/** Every person gives discounts without a cap until the permissions of discounts exist. */
+const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess => ({ companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId });
+const sellingContext = (response: Response<unknown, PrivateLocals>): SellingAccess => ({ ...orderContext(response), userName: response.locals.auth.user.name, discountAuthority: "unlimited" });
+
+/** A creation can also be refused for its discounts; an installed app sends none, so it never is. */
+function creationError(response: Response, error: Parameters<typeof operationError>[1] | OrderDiscountError) {
+  return isDiscountError(error) ? sendOrderDiscountError(response, error, readsDiscounts(response.req)) : operationError(response, error);
+}
+const isDiscountError = (error: { code: string }): error is OrderDiscountError =>
+  error.code === "INVALID_DISCOUNT" || error.code === "DISCOUNTS_COVER_PRODUCTS" || error.code === "SELLER_DISCOUNT_LIMIT" || error.code === "FREE_DELIVERY_LOST";
+
+/** The discounts of a creation by variant; none when the request names none. */
+function discountsOf(items: readonly Readonly<{ variantId: string; discount?: DiscountRequest }>[], order: DiscountRequest | undefined,
+  access: SellingAccess): CreateOrderDiscounts | undefined {
+  const lines = items.flatMap((item) => item.discount ? [{ variantId: item.variantId as VariantId, discount: item.discount }] : []);
+  return lines.length > 0 || order ? { lines, order: order ?? null, authorName: access.userName, authority: access.discountAuthority } : undefined;
+}
 const orderId = (value: string | undefined) => z.uuid().safeParse(value);
 /** These routes serve the installed app; the web «Nueva venta» creates its orders through its own action. */
 function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: OrderCustomerInputJson }>): CreateOrderInput {
@@ -130,6 +147,13 @@ orderRoutes.get("/variant-prices", requireApiPermission("orders.view"), async (r
   } catch (error) { return unexpected(response, error); }
 });
 
+orderRoutes.get("/discount-limit", requireApiPermission("orders.view"), async (_request, response: Response<unknown, PrivateLocals>) => {
+  try {
+    const result = await orders.readDiscountLimit(sellingContext(response));
+    return result.success ? response.json(discountLimitSchema.parse(result.data)) : apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
+  } catch (error) { return unexpected(response, error); }
+});
+
 orderRoutes.get("/:id", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsed = z.uuid().safeParse(request.params.id);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order ID");
@@ -188,7 +212,7 @@ orderRoutes.post("/pending", requireApiPermission("orders.sell"), async (request
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
     const result = await orders.create(toCreateOrderInput(parsed.data), orderContext(response));
-    return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
+    return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 
@@ -198,7 +222,7 @@ orderRoutes.post("/immediate-sale", requireApiPermission("orders.sell"), async (
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
     const result = await orders.registerImmediateSale(toCreateOrderInput(parsed.data), orderContext(response));
-    return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
+    return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 
@@ -297,11 +321,12 @@ orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, respo
     return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   }
   try {
-    const input = toCreateOrderInput(parsed.data);
     const context = orderContext(response);
+    const discounts = "payment" in parsed.data ? undefined : discountsOf(parsed.data.items, parsed.data.orderDiscount, sellingContext(response));
+    const input = { ...toCreateOrderInput(parsed.data), ...discounts ? { discounts } : {} };
     if ("payment" in parsed.data) {
       const result = await orders.registerImmediateSale(input, context);
-      return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
+      return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
     }
     let delivery: Omit<RatedSetDeliveryInput, "orderId"> | undefined;
     if (parsed.data.delivery) {
@@ -314,7 +339,7 @@ orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, respo
       payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
         deductStockIfPartial: payment.deductStockIfPartial })), delivery,
       deliverImmediately: parsed.data.deliverImmediately, shipImmediately: parsed.data.shipImmediately }, context);
-    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) })) : operationError(response, result.error);
+    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) })) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 

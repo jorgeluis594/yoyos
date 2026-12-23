@@ -16,7 +16,7 @@ import type { StoredReview } from "@core/src/features/orders/application/confirm
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-10-31T12:00:00Z");
-const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId };
+const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId, userName: "Ana", discountAuthority: "unlimited" as const };
 const chatId = id(9) as ChatId;
 const orderId = id(1) as OrderId;
 const reviewId = id(700) as OrderReviewId;
@@ -48,7 +48,8 @@ function setup(world: World) {
     markChangesReviewed: vi.fn(async () => { writes.push("marked"); return ok(null); }),
     saveChatPendings: vi.fn(async () => { writes.push("pendings"); return ok(null); }),
     saveLinkAction: vi.fn(async () => { writes.push("link"); return ok(null); }),
-    findSellableVariants: async () => ok([]), findVariantPricing: async () => ok(new Map()), newItemId: () => id(990) as OrderItemId,
+    findSellableVariants: async () => ok([]), findVariantPricing: async () => ok(new Map()), findProductIdsOfVariants: async () => ok(new Map()), activePromotions: async () => ok(new Map()),
+    activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {}, reportFreeDeliveryLossRefused: () => {}, newItemId: () => id(990) as OrderItemId,
     saveItemChanges: vi.fn(async () => { writes.push("items"); return ok(null); }), setVerdictsForEdit: vi.fn(async () => { writes.push("edit-verdicts"); return ok(null); }),
     saveSellerActedAt: vi.fn(async () => { writes.push("acted"); return ok(null); }), clock: () => at,
     publishStockEvent: vi.fn(async () => ok({ kind: "not_due" } as never)), publishStockIncreased: vi.fn(async () => ok(null)),

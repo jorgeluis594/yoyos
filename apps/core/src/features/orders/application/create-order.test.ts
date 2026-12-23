@@ -31,7 +31,7 @@ function dependencies() {
   const rememberOrderDetails = vi.fn<CreateOrderDependencies["rememberOrderDetails"]>(async () => ok(null));
   const reportCustomer = vi.fn<CreateOrderDependencies["reportCustomer"]>();
   const deps: CreateOrderDependencies = { allocateNumber: async () => ok(1001 as OrderNumber), transaction, orderExists: async () => ok(false), 
-    findVariants, activePromotions: async () => ok(new Map()), saveOrder, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer,
+    findVariants, activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {}, saveOrder, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer,
     newItemId: () => id(4) as OrderItemId, clock: () => new Date("2026-09-29T12:00:00Z") };
   return { deps, saveOrder, findVariants, scopedCompanies, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer };
 }

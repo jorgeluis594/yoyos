@@ -42,7 +42,7 @@ import { checkOrderBilling } from "@shared/orders-billing";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { orderRevisionsSchema } from "@shared/contracts/order-revisions";
-import { editOrderRequestSchema, editOrderResultSchema, orderLineCatalogSchema, type EditOrderRequest } from "@core/src/features/orders/presentation/order-edit-schemas";
+import { editOrderRequestSchema, editOrderResultSchema, orderLineCatalogSchema, type DiscountRefusalDetails, type EditOrderRequest } from "@core/src/features/orders/presentation/order-edit-schemas";
 import type { OrderId, PaymentId, CompanyId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
@@ -171,7 +171,7 @@ async function orderLink(order: OrderAggregate, company: Readonly<{ id: string; 
   return { kind: "unavailable" };
 }
 
-type SaveChangesFailure = Readonly<{ operation: "save_changes"; code: string; parts?: readonly string[]; variantId?: string; currentPrice?: unknown; customer?: Readonly<{ id: string; name: string | null }> }>;
+type SaveChangesFailure = Readonly<{ operation: "save_changes"; code: string; parts?: readonly string[]; variantId?: string; currentPrice?: unknown; customer?: Readonly<{ id: string; name: string | null }> }> & DiscountRefusalDetails;
 const refused = (code: string, extra: object = {}) => ({ operation: "save_changes" as const, code, ...extra });
 
 /** The customer target of Editar cliente with its brands: the picked id, and the typed personal document through the same parser as the customers feature. */
@@ -191,11 +191,11 @@ function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput |
     for (const line of body.items.lines) {
       const quantity = parseOrderLineQuantity(line.quantity);
       if (!quantity.success) return null;
-      lines.push({ variantId: line.variantId as VariantId, quantity: quantity.data });
+      lines.push({ variantId: line.variantId as VariantId, quantity: quantity.data, ...line.discount !== undefined ? { discount: line.discount } : {} });
     }
     const [first, ...rest] = lines;
     if (!base.success || !first) return null;
-    input.items = { base: base.data, lines: [first, ...rest] };
+    input.items = { base: base.data, lines: [first, ...rest], ...body.items.orderDiscount !== undefined ? { orderDiscount: body.items.orderDiscount } : {} };
   }
   if (body.customer) {
     const base = parseOrderRevision(body.customer.base);
@@ -221,6 +221,7 @@ function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput |
       input.delivery = { base: base.data, change: { kind: "replace", selection: selection.data, expectedPrice: change.expectedPrice } };
     }
   }
+  if (body.freeDeliveryLoss) input.freeDeliveryLoss = body.freeDeliveryLoss;
   return input;
 }
 
@@ -235,12 +236,14 @@ async function saveChangesAction({ params, request, context }: ActionFunctionArg
   if (!input) return refused("INVALID_INPUT");
   const access = context.get(privateUserContext);
   try {
-    const result = await orders.edit(input, { companyId: access.company.id as CompanyId, userId: access.user.id as UserId });
+    const result = await orders.edit(input, { companyId: access.company.id as CompanyId, userId: access.user.id as UserId, userName: access.user.name, discountAuthority: "unlimited" });
     if (!result.success) {
       const error = result.error;
       return refused(error.code, { ...(error.code === "ORDER_CHANGED" ? { parts: error.parts } : {}), ...(error.code === "VARIANT_NOT_FOUND" ? { variantId: error.variantId } : {}),
         ...(error.code === "PHONE_BELONGS_TO_OTHER_CUSTOMER" ? { customer: error.customer } : {}),
-        ...(error.code === "TOTAL_CHANGED" && "currentPrice" in error ? { currentPrice: error.currentPrice } : {}) } satisfies Omit<SaveChangesFailure, "operation" | "code">);
+        ...(error.code === "TOTAL_CHANGED" && "currentPrice" in error ? { currentPrice: error.currentPrice } : {}),
+        ...(error.code === "SELLER_DISCOUNT_LIMIT" ? { cause: error.cause, maximum: error.maximum, discounts: error.discounts } : {}),
+        ...(error.code === "FREE_DELIVERY_LOST" ? { reason: error.reason, minimum: error.minimum, products: error.products, deliveryCharge: error.deliveryCharge, total: error.total } : {}) } satisfies Omit<SaveChangesFailure, "operation" | "code">);
     }
     // After the commit and outside the lock, so the stock warnings reflect the new stock; an unreadable stock never turns a saved order into an error.
     const lineCatalog = await lineCatalogOf(result.data.order, "save_result");

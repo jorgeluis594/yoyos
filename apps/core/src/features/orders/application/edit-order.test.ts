@@ -15,7 +15,7 @@ import type { Customer, CustomerDocument, CustomerId, CustomerName, FavoritePaym
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-09-29T12:00:00Z");
-const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId };
+const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId, userName: "Ana", discountAuthority: "unlimited" as const };
 const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
 const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" } } as const;
@@ -105,7 +105,9 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     correctCustomer: (input) => correctWith(input, store.repository), setFavoritePaymentMethod: store.setFavoritePaymentMethod };
   const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => { calls.push("findOrderForUpdate"); return ok(stored.current); },
     ...customerDependencies,
-    findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
+    findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery,
+    findProductIdsOfVariants: async () => ok(new Map()), activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null),
+    reportDiscountRefused: () => {}, reportFreeDeliveryLossRefused: () => {}, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
     findVariantStock: async () => ok(new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])), newItemId: () => id(900) as OrderItemId, ...overrides };
   return { deps, writes, calls, store, setOrderCustomer, moveContactToCustomer, rememberOrderDetails, ensureCustomerForContact, findOrderContact, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }

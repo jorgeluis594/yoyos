@@ -38,7 +38,7 @@ async function shop(stocks: (number | bigint)[]) {
     const seeded = await seedProduct({ variants: stocks.map((stock, index) => ({ attributes: { Talla: `T${index}` }, salePrice: 10, stock })) });
     return seeded.variantIds as VariantId[];
   });
-  const context = { companyId, userId: sellerId };
+  const context = { companyId, userId: sellerId, userName: "Seller", discountAuthority: "unlimited" as const };
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, work);
   const stock = (index = 0) => run(async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: variants[index]! } })).quantity));
   const create = (lines: [number, number][], createdAt?: Date) => run(async () => {

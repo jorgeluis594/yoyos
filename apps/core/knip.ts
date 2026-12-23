@@ -16,8 +16,6 @@ const config: KnipConfig = {
     "src/shared/images/infrastructure/qr-fixtures/generate-fixtures.mjs",
     // The sales read types are first imported by the sales summary and product reads (MCP 3/4, T1 and T2); drop this entry then.
     "src/features/orders/application/sales-types.ts",
-    // The HTTP answer of the discount errors is first sent by the edit and delivery routes of discounts (T4 and T5); drop this entry then.
-    "src/features/orders/presentation/order-discount-errors.ts",
     // The AI evals run with their own Vitest config (scripts/run-evals.sh), which the Vitest plugin does not read.
     "vitest.evals.config.ts",
     "evals/global-setup.ts",
