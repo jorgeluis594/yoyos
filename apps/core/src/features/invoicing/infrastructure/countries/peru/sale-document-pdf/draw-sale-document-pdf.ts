@@ -4,7 +4,8 @@ import PDFDocument from "pdfkit";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { DrawSaleDocumentPdf } from "@core/src/features/invoicing/application/download-sale-document-file";
-import { saleDocumentPdfContent, type SaleDocumentPdfContent } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-content";
+import { saleDocumentPdfContent } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/sale-document-pdf-content";
+import type { PrintableSaleDocument } from "@core/src/features/invoicing/application/printable-sale-document";
 import { taxAuthorityQrPng } from "@core/src/features/invoicing/infrastructure/countries/peru/sale-document-pdf/tax-authority-qr";
 
 /** The web bundle moves this file, so the fonts are found from the working directory: the server, the worker and the tests all run from `apps/core`, where `assets/` lives. */
@@ -26,9 +27,9 @@ const withUnit = { quantity: { x: margin, width: 40 }, unit: { x: margin + 40, w
 /** A nota de venta has no unit column: its description takes the room. */
 const withoutUnit = { ...withUnit, unit: { x: margin + 40, width: 0 }, description: { x: margin + 40, width: 290 } };
 type Columns = typeof withUnit;
-const columnsOf = (content: SaleDocumentPdfContent): Columns => content.columns.unit === null ? withoutUnit : withUnit;
+const columnsOf = (content: PrintableSaleDocument): Columns => content.columns.unit === null ? withoutUnit : withUnit;
 
-function drawHeader(pdf: PDFKit.PDFDocument, { header }: SaleDocumentPdfContent): number {
+function drawHeader(pdf: PDFKit.PDFDocument, { header }: PrintableSaleDocument): number {
   const boxWidth = 190;
   const textWidth = contentWidth - boxWidth - 16;
   pdf.font("bold").fontSize(13);
@@ -47,7 +48,7 @@ function drawHeader(pdf: PDFKit.PDFDocument, { header }: SaleDocumentPdfContent)
   return Math.max(textBottom, margin + 78) + 14;
 }
 
-function drawMeta(pdf: PDFKit.PDFDocument, { meta }: SaleDocumentPdfContent, top: number): number {
+function drawMeta(pdf: PDFKit.PDFDocument, { meta }: PrintableSaleDocument, top: number): number {
   pdf.font("regular").fontSize(9);
   let y = top;
   for (const line of meta) {
@@ -57,7 +58,7 @@ function drawMeta(pdf: PDFKit.PDFDocument, { meta }: SaleDocumentPdfContent, top
   return y + 8;
 }
 
-function drawTableHead(pdf: PDFKit.PDFDocument, labels: SaleDocumentPdfContent["columns"], columns: Columns, y: number): number {
+function drawTableHead(pdf: PDFKit.PDFDocument, labels: PrintableSaleDocument["columns"], columns: Columns, y: number): number {
   pdf.rect(margin, y, contentWidth, 18).fill("#eeeeee");
   pdf.fillColor("#000000").font("bold").fontSize(8.5);
   pdf.text(labels.quantity, columns.quantity.x + 4, y + 5, { width: columns.quantity.width - 4 });
@@ -68,7 +69,7 @@ function drawTableHead(pdf: PDFKit.PDFDocument, labels: SaleDocumentPdfContent["
   return y + 24;
 }
 
-type Row = SaleDocumentPdfContent["rows"][number];
+type Row = PrintableSaleDocument["rows"][number];
 
 function lineHeight(pdf: PDFKit.PDFDocument, row: Row, columns: Columns): number {
   pdf.font("regular").fontSize(8.5);
@@ -87,7 +88,7 @@ function drawLine(pdf: PDFKit.PDFDocument, row: Row, columns: Columns, y: number
   pdf.moveTo(margin, y + height - 2).lineTo(margin + contentWidth, y + height - 2).lineWidth(0.3).stroke("#cccccc");
 }
 
-async function drawTotals(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfContent, columns: Columns, top: number): Promise<void> {
+async function drawTotals(pdf: PDFKit.PDFDocument, content: PrintableSaleDocument, columns: Columns, top: number): Promise<void> {
   const labelX = margin + 300;
   let y = top;
   for (const { label, value, strong } of content.totals) {
@@ -106,7 +107,7 @@ async function drawTotals(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfConte
   pdf.font("regular").fontSize(8).fillColor("#444444").text(content.footer, margin, footerY, { width: contentWidth });
 }
 
-async function render(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfContent): Promise<void> {
+async function render(pdf: PDFKit.PDFDocument, content: PrintableSaleDocument): Promise<void> {
   pdf.addPage();
   const columns = columnsOf(content);
   let y = drawMeta(pdf, content, drawHeader(pdf, content));
@@ -122,7 +123,7 @@ async function render(pdf: PDFKit.PDFDocument, content: SaleDocumentPdfContent):
 }
 
 /** The A4 document of a country's content. The dates come from the stored document, never the clock, so the same document always draws the same bytes. */
-export async function drawPdfContent(title: string, issuedOn: string, content: SaleDocumentPdfContent): Promise<Result<Uint8Array, Readonly<{ code: "PDF_RENDER_FAILED"; message: string }>>> {
+export async function drawPdfContent(title: string, issuedOn: string, content: PrintableSaleDocument): Promise<Result<Uint8Array, Readonly<{ code: "PDF_RENDER_FAILED"; message: string }>>> {
   try {
     const { regular, bold } = loadFonts();
     const issueDate = new Date(`${issuedOn}T00:00:00Z`);

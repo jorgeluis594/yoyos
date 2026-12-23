@@ -1,4 +1,4 @@
-import type { PaymentMethodResponse } from "@shared/contracts/payment-methods";
+import type { WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
 import { presetPaymentMethod, type PresetContext } from "@shared/payment-methods";
 import { defaultPaymentChoice, paymentChoices, paymentFromChoice, walletProviderLabel, type PaymentChoice, type WalletProvider } from "@shared/wallet-providers";
 
@@ -6,7 +6,7 @@ import { defaultPaymentChoice, paymentChoices, paymentFromChoice, walletProvider
 export type PaymentMethodsState =
   | Readonly<{ kind: "loading" }>
   | Readonly<{ kind: "unavailable"; retry: () => void }>
-  | Readonly<{ kind: "ready"; methods: readonly PaymentMethodResponse[] }>;
+  | Readonly<{ kind: "ready"; methods: readonly WebPaymentMethodResponse[] }>;
 
 /** A list that loaded and is empty: the sale offers the country catalog. */
 export const emptyPaymentMethods: PaymentMethodsState = { kind: "ready", methods: [] };

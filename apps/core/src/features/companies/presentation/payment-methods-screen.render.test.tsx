@@ -44,9 +44,9 @@ function fakeClient(lists: readonly (readonly PaymentMethodResponse[] | "error")
   return client;
 }
 
-async function mount(client: PaymentMethodsClient) {
+async function mount(client: PaymentMethodsClient, cardsEnabled = false) {
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><PaymentMethodsScreen client={client} /></I18nextProvider>));
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><PaymentMethodsScreen client={client} cardsEnabled={cardsEnabled} /></I18nextProvider>));
 }
 const controls = () => [...document.body.querySelectorAll<HTMLElement>("button, [role=menuitem], [role=radio], [role=switch]")];
 const named = (name: string) => controls().find((el) => el.getAttribute("aria-label") === name || el.textContent?.trim() === name);
@@ -389,4 +389,47 @@ test("sends nothing and puts the rows back when a drag ends without a drop", asy
   expect(rowNames()).toEqual(["Yape Rosa", "BCP"]);
   expect(client.reorder).not.toHaveBeenCalled();
   expect(text()).not.toContain("Cambios guardados.");
+});
+
+const card = (n: number, name = "Tarjeta", version = 1) => ({ id: uuid(n), version, kind: "card", name }) as unknown as PaymentMethodResponse;
+
+test("the card form has a name only", async () => {
+  await mount(fakeClient([[]]));
+  await press("Agregar medio de cobro");
+  expect(document.getElementById("pm-kind-card")).toBeNull();
+  act(() => root!.unmount());
+  document.body.innerHTML = "";
+  container = document.body.appendChild(document.createElement("div"));
+  await mount(fakeClient([[]]), true);
+  await press("Agregar medio de cobro");
+  await chooseKind("card");
+  expect(field("pm-name").value).toBe("Tarjeta");
+  expect([...document.body.querySelectorAll('[role=dialog] input:not([type=radio]):not([type=hidden])')].map((input) => input.id)).toEqual(["pm-name"]);
+  expect(document.body.querySelector('[role=dialog] [role=switch]')).toBeNull();
+});
+
+test("the settings screen adds, renames, reorders and deletes a card", async () => {
+  const client = fakeClient([[cash(1)], [cash(1), card(2)], [cash(1), card(2, "Izipay", 2)], [cash(1)]], {
+    create: vi.fn(async () => ok(card(2))), update: vi.fn(async () => ok(card(2, "Izipay", 2))),
+    reorder: vi.fn(async () => ok({ methods: [card(2, "Izipay", 2), cash(1)], limit: 20 })), remove: vi.fn(async () => ok(null)) });
+  await mount(client, true);
+  await press("Agregar medio de cobro");
+  await chooseKind("card");
+  await press("Guardar");
+  expect(client.create).toHaveBeenCalledWith({ id: expect.any(String), kind: "card", name: "Tarjeta" });
+  expect(rowNames()).toEqual(["Efectivo", "Tarjeta"]);
+  expect(rows()[1]!.textContent).toContain("Solo para registrar pagos");
+  await openMenu("Tarjeta");
+  await press("Editar Tarjeta");
+  await typeInto("pm-name", "Izipay");
+  await press("Guardar");
+  expect(client.update).toHaveBeenCalledWith(uuid(2), { version: 1, kind: "card", name: "Izipay" });
+  await openMenu("Izipay");
+  await press("Subir Izipay");
+  expect(client.reorder).toHaveBeenCalledWith([uuid(2), uuid(1)]);
+  expect(rowNames()).toEqual(["Izipay", "Efectivo"]);
+  await openMenu("Izipay");
+  await press("Eliminar Izipay");
+  await press("Eliminar medio");
+  expect(client.remove).toHaveBeenCalledWith(uuid(2));
 });

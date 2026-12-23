@@ -4,7 +4,8 @@ export const orderSavedTextsEs = {
     more: "Más acciones", printShort: "Rótulo", unsaved: "Cambios sin guardar", discard: "Descartar", info: "Datos del pedido",
     copyLink: "Copiar enlace", sendLink: "Enviar enlace", sendLinkLabel: "Enviar enlace por WhatsApp a {{phone}}", copied: "Enlace copiado.", copyFailed: "No se pudo copiar el enlace.", chooseStoreLink: "Elegir link de la tienda",
     generalPublic: "Público general", whatsappCustomer: "Cliente del chat de WhatsApp",
-    from: { manual: "Registrado por el vendedor", catalog: "Desde el catálogo", whatsapp: "Desde WhatsApp" },
+    from: { manual: "Registrado por el vendedor", catalog: "Desde el catálogo", whatsapp: "Desde WhatsApp", in_store: "Venta en tienda" },
+    soldBy: "Vendido por {{name}}", chargedBy: "Cobrado por {{name}}", printTicket: "Imprimir ticket", ticketFailed: "No se pudo preparar el ticket. Inténtalo de nuevo.",
   },
   labels: {
     toCollect: "Por cobrar {{amount}}", review: "Pago por revisar", paid: "Pagado", pending: "Por entregar", shipped: "Enviado", delivered: "Entregado",
@@ -17,7 +18,7 @@ export const orderSavedTextsEs = {
   },
   delivery: {
     edit: "Editar", done: "Listo", cancel: "Cancelar", modality: "Modalidad", address: "Dirección", instructions: "Indicaciones", receives: "Recibe",
-    internalCost: "Costo interno", agency: "Agencia", pickupPoint: "Punto de recojo", undefined: "Entrega por definir",
+    internalCost: "Costo interno", agency: "Agencia", pickupPoint: "Punto de recojo", undefined: "Entrega por definir", inStore: "Entregado en tienda",
     method: { home: "Domicilio", agency: "Agencia", store: "Recojo en tienda" }, shippedOn: "Enviado el {{date}}.",
     needsPayment: { ship: "Se puede enviar cuando haya un pago confirmado.", deliver: "Se puede entregar cuando haya un pago confirmado." },
   },
@@ -41,7 +42,8 @@ export const orderSavedTextsPt = {
     more: "Mais ações", printShort: "Etiqueta", unsaved: "Alterações não salvas", discard: "Descartar", info: "Dados do pedido",
     copyLink: "Copiar link", sendLink: "Enviar link", sendLinkLabel: "Enviar link por WhatsApp para {{phone}}", copied: "Link copiado.", copyFailed: "Não foi possível copiar o link.", chooseStoreLink: "Escolher link da loja",
     generalPublic: "Público geral", whatsappCustomer: "Cliente do chat do WhatsApp",
-    from: { manual: "Registrado pelo vendedor", catalog: "Pelo catálogo", whatsapp: "Pelo WhatsApp" },
+    from: { manual: "Registrado pelo vendedor", catalog: "Pelo catálogo", whatsapp: "Pelo WhatsApp", in_store: "Venda na loja" },
+    soldBy: "Vendido por {{name}}", chargedBy: "Cobrado por {{name}}", printTicket: "Imprimir ticket", ticketFailed: "Não foi possível preparar o ticket. Tente novamente.",
   },
   labels: {
     toCollect: "A receber {{amount}}", review: "Pagamento a revisar", paid: "Pago", pending: "A entregar", shipped: "Enviado", delivered: "Entregue",
@@ -54,7 +56,7 @@ export const orderSavedTextsPt = {
   },
   delivery: {
     edit: "Editar", done: "Pronto", cancel: "Cancelar", modality: "Modalidade", address: "Endereço", instructions: "Instruções", receives: "Recebe",
-    internalCost: "Custo interno", agency: "Agência", pickupPoint: "Ponto de retirada", undefined: "Entrega a definir",
+    internalCost: "Custo interno", agency: "Agência", pickupPoint: "Ponto de retirada", undefined: "Entrega a definir", inStore: "Entregue na loja",
     method: { home: "Domicílio", agency: "Agência", store: "Retirada na loja" }, shippedOn: "Enviado em {{date}}.",
     needsPayment: { ship: "Pode ser enviado quando houver um pagamento confirmado.", deliver: "Pode ser entregue quando houver um pagamento confirmado." },
   },

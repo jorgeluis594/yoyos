@@ -6,7 +6,7 @@ import type { DispatchDate } from "@shared/dispatch-date";
 import type { BuyerName, PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
@@ -179,7 +179,8 @@ test("a complete creation passes every field of the order to createOrder", async
   const f = fixture();
   // `Required`: a field added to the creation does not compile here until this test covers it.
   const selection: Required<CreateOrderInput> = { ...input, pricing: "automatic_discounts", scheduledDispatchDate: "2026-12-30" as DispatchDate, source: "seller_sale",
-    customer: { kind: "typed", name: "Carla" as BuyerName, phone: "+51977909427" as PhoneNumber, document: null }, homeDelivery: { districtCode: "150101", address: "Jr. Lima 456" },
+    customer: { kind: "typed", name: "Carla" as BuyerName, phone: "+51977909427" as PhoneNumber, document: null },
+    inStore: { shiftId: id(60) as RegisterShiftId, sellerId: context.userId, expectedTotal: { amount: 10, currency: "PEN" } }, homeDelivery: { districtCode: "150101", address: "Jr. Lima 456" },
     discounts: { lines: [{ variantId: input.items[0].variantId, discount: { value: { kind: "percent", percent: 10 }, reason: null } }], order: null, authorName: "Ana", authority: "unlimited" } };
   await createCompleteOrder({ ...selection, payments: [payment], deliverImmediately: false, shipImmediately: false }, context, f.deps);
   expect(f.create).toHaveBeenCalledWith(selection, context);
@@ -196,4 +197,14 @@ test("a sale with a delivery reads the free deliveries once, before it takes its
     create: async (selection, access) => { calls.push("create"); return f.deps.create(selection, access); } });
   expect(calls).toEqual(["free_deliveries", "create"]);
   expect(setDelivery).toHaveBeenCalledWith(expect.objectContaining({ freeDeliveries: offers }), context);
+});
+
+test("a total different from the expected one refuses the order", async () => {
+  const f = fixture();
+  const inStore = { shiftId: id(60) as RegisterShiftId, sellerId: context.userId, expectedTotal: { amount: 9, currency: "PEN" as const } };
+  expect(await createCompleteOrder({ ...input, inStore, payments: [payment], deliverImmediately: true }, context, f.deps)).toMatchObject({ success: false,
+    error: { code: "TOTAL_CHANGED", total: { amount: 10, currency: "PEN" }, lines: [{ variantId: input.items[0].variantId, quantity: 1, unitPrice: { amount: 10 }, subtotal: { amount: 10 } }] } });
+  expect(f.registerPayment).not.toHaveBeenCalled();
+  expect(f.deliver).not.toHaveBeenCalled();
+  expect(await createCompleteOrder({ ...input, inStore: { ...inStore, expectedTotal: { amount: 10, currency: "PEN" } } }, context, f.deps)).toMatchObject({ success: true });
 });

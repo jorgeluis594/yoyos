@@ -2,7 +2,7 @@ import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createOrder, type CreateOrderDependencies, type CreateOrderInput, type OrderAccess } from "@core/src/features/orders/application/create-order";
-import type { CompanyId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderId, OrderItemId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { BuyerName, PhoneNumber as BuyerPhone } from "@core/src/features/orders/domain/checkout";
 import type { Customer, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
@@ -180,4 +180,13 @@ test("a sale above the seller's cap is refused before it takes a number", async 
     .toMatchObject({ success: false, error: { code: "SELLER_DISCOUNT_LIMIT", cause: "given" } });
   expect(allocateNumber).not.toHaveBeenCalled();
   expect(saveOrder).not.toHaveBeenCalled();
+});
+
+test("the seller of an in-store order is the chosen person and the cashier is who charges", async () => {
+  const { deps, saveOrder } = dependencies();
+  const result = await createOrder({ ...input, inStore: { shiftId: id(60) as RegisterShiftId, sellerId: "luis" as UserId, expectedTotal: { amount: 0.58, currency: "PEN" } } },
+    { companyId, userId: "ana" as UserId }, deps);
+  const stored = { sellerId: "luis", inStore: { shiftId: id(60), cashierId: "ana" } };
+  expect(result).toMatchObject({ success: true, data: stored });
+  expect(saveOrder).toHaveBeenCalledWith(expect.objectContaining(stored));
 });

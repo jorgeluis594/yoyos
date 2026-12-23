@@ -1,7 +1,8 @@
-import { createPaymentMethodSchema, updatePaymentMethodSchema, paymentMethodNameMaxLength, type PaymentMethodResponse } from "@shared/contracts/payment-methods";
+import { createPaymentMethodSchema, updatePaymentMethodSchema, paymentMethodNameMaxLength, type WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
+import { isBuyerFacingKind } from "@shared/payment-methods";
 import { canSaveWalletQr, walletQrBlockReason, walletQrImageId, type WalletQrState } from "./wallet-qr-field";
 
-export type PaymentMethodKind = PaymentMethodResponse["kind"];
+export type PaymentMethodKind = WebPaymentMethodResponse["kind"];
 
 /** What the seller typed in the add / edit dialog. Texts are kept as typed; they are trimmed when sent. */
 export type PaymentMethodForm = Readonly<{
@@ -25,11 +26,12 @@ export type FormErrors = Partial<Record<FormErrorField, FormErrorKey>>;
 
 const blank = { name: "", provider: "", holder: "", bank: "", accountNumber: "", cci: "", bankImageId: "" };
 
-export function emptyForm(kind: PaymentMethodKind, cashName: string): PaymentMethodForm {
-  return { ...blank, kind, name: kind === "cash" ? cashName : "", nameEdited: false, visibleToBuyers: true };
+/** `defaultName` is what cash and card start with; the other kinds copy their provider or bank. */
+export function emptyForm(kind: PaymentMethodKind, defaultName: string): PaymentMethodForm {
+  return { ...blank, kind, name: kind === "cash" || kind === "card" ? defaultName : "", nameEdited: false, visibleToBuyers: true };
 }
 
-export function formOfMethod(method: PaymentMethodResponse): PaymentMethodForm {
+export function formOfMethod(method: WebPaymentMethodResponse): PaymentMethodForm {
   const base = { ...blank, kind: method.kind, name: method.name, nameEdited: true, visibleToBuyers: true };
   if (method.kind === "digital_wallet") return { ...base, visibleToBuyers: method.visibleToBuyers, provider: method.provider, holder: method.holder };
   if (method.kind === "bank_transfer") return { ...base, visibleToBuyers: method.visibleToBuyers, bank: method.bank, holder: method.holder,
@@ -48,8 +50,8 @@ export function typeInField(form: PaymentMethodForm, field: TextField, value: st
 }
 
 /** Another type while adding: the typed data of the previous type is dropped; a name she wrote stays. */
-export function changeKind(form: PaymentMethodForm, kind: PaymentMethodKind, cashName: string): PaymentMethodForm {
-  const fresh = emptyForm(kind, cashName);
+export function changeKind(form: PaymentMethodForm, kind: PaymentMethodKind, defaultName: string): PaymentMethodForm {
+  const fresh = emptyForm(kind, defaultName);
   return form.nameEdited ? { ...fresh, name: form.name, nameEdited: true, visibleToBuyers: form.visibleToBuyers } : { ...fresh, visibleToBuyers: form.visibleToBuyers };
 }
 
@@ -106,17 +108,17 @@ export function toUpdateRequest(form: PaymentMethodForm, qr: WalletQrState, vers
 export { canSaveWalletQr };
 
 /** Row detail: the holder of a wallet, the bank and the last 4 digits of a transfer's account. */
-export function methodDetail(method: PaymentMethodResponse): { kind: "holder"; holder: string } | { kind: "account"; bank: string; last4: string } | null {
+export function methodDetail(method: WebPaymentMethodResponse): { kind: "holder"; holder: string } | { kind: "account"; bank: string; last4: string } | null {
   if (method.kind === "digital_wallet") return { kind: "holder", holder: method.holder };
   if (method.kind === "bank_transfer") return { kind: "account", bank: method.bank, last4: method.accountNumber.slice(-4) };
   return null;
 }
 
-/** The checkout shows only visible wallets and transfers; cash never. */
-export const buyersSeeNothing = (methods: readonly PaymentMethodResponse[]): boolean =>
-  methods.length > 0 && !methods.some((method) => method.kind !== "cash" && method.visibleToBuyers);
+/** The checkout shows only visible wallets and transfers; cash and card never. */
+export const buyersSeeNothing = (methods: readonly WebPaymentMethodResponse[]): boolean =>
+  methods.length > 0 && !methods.some((method) => isBuyerFacingKind(method.kind) && "visibleToBuyers" in method && method.visibleToBuyers);
 
-export function move(methods: readonly PaymentMethodResponse[], id: string, to: number): PaymentMethodResponse[] {
+export function move(methods: readonly WebPaymentMethodResponse[], id: string, to: number): WebPaymentMethodResponse[] {
   const from = methods.findIndex((method) => method.id === id);
   if (from < 0 || to < 0 || to >= methods.length || from === to) return [...methods];
   const next = [...methods];

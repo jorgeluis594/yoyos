@@ -59,7 +59,7 @@ const viewInput = z.strictObject({ numero: z.string({ error: "Indica el número 
 
 const text = z.string();
 const summarySchema = z.strictObject({
-  numero: text, creado: text, cliente: text, origen: z.enum(["Desde el catálogo", "WhatsApp", "Venta manual"]), total: text, recibido: text,
+  numero: text, creado: text, cliente: text, origen: z.enum(["Desde el catálogo", "WhatsApp", "Venta manual", "Venta en tienda"]), total: text, recibido: text,
   estado_pago: z.enum(["Pagado", "Pago pendiente"]), por_cobrar: text.optional(), pago_por_revisar: z.literal(true).optional(), estado: z.enum(["Cancelado", "Completado"]).optional(),
   estado_entrega: z.enum(["Pendiente", "Enviada", "Entregada"]), modalidad: z.enum(["A domicilio", "Agencia", "Recojo en tienda", "Por definir"]),
   courier: text.optional(), despacho_programado: text.optional(), enlace: text,

@@ -83,3 +83,12 @@ test("leaves out a wallet whose QR image URL does not resolve", () => {
   const methods = [withPlace(parsed(wallet()), 0), withPlace(parsed(transfer()), 1)];
   expect(buyerPaymentMethods(methods, new Map()).map((method) => method.name)).toEqual(["BCP"]);
 });
+
+test("a card is never visible to buyers", () => {
+  const row = { id: id(4), kind: "card", name: "Tarjeta", visibleToBuyers: false, position: 0, walletProvider: null, imageId: null, version: 1, details: {} };
+  const stored = parseStoredPaymentMethod(row);
+  if (!stored.success) throw new Error("Invalid fixture");
+  expect(stored.data).not.toHaveProperty("visibleToBuyers");
+  expect(buyerPaymentMethods([stored.data], new Map(), { includeHidden: true })).toEqual([]);
+  expect(parseStoredPaymentMethod({ ...row, visibleToBuyers: true })).toMatchObject({ success: false });
+});

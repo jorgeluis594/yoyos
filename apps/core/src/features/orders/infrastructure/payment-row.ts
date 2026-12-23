@@ -26,6 +26,7 @@ const copiedMethodData = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("digital_wallet"), provider: copiedText, holder: copiedText }),
   z.strictObject({ kind: z.literal("bank_transfer"), bank: copiedText, holder: copiedText, accountNumber: copiedText, cci: copiedText.nullable() }),
   z.strictObject({ kind: z.literal("cash") }),
+  z.strictObject({ kind: z.literal("card") }),
 ]);
 const confirmationData = z.strictObject({ confirmedAt: dateText, paymentMethod: copiedMethodData.optional(),
   confirmedBy: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("seller"), userId: z.string().min(1) }), z.strictObject({ kind: z.literal("system") }), z.strictObject({ kind: z.literal("legacy") })]),
@@ -39,7 +40,8 @@ function copiedMethodJson(method: PaymentMethodSnapshot): Prisma.InputJsonObject
   switch (method.kind) {
     case "digital_wallet": return { kind: method.kind, provider: method.provider, holder: method.holder };
     case "bank_transfer": return { kind: method.kind, bank: method.bank, holder: method.holder, accountNumber: method.accountNumber, cci: method.cci };
-    case "cash": return { kind: method.kind };
+    case "cash":
+    case "card": return { kind: method.kind };
   }
 }
 
@@ -74,7 +76,7 @@ function mapPaymentUnsafe(row: PaymentRow): Payment {
         rejectedAt: new Date(parsed.data.rejectedAt), rejectedBy: parsed.data.rejectedBy, reason: parsed.data.reason } };
   } else if (row.status === "confirmed" || row.status === "voided") {
     const parsed = (row.status === "confirmed" ? confirmationData : voidedData).safeParse(row.data);
-    if (!parsed.success || row.amount === null || (row.method !== "digital_wallet" && row.method !== "bank_transfer" && row.method !== "cash"))
+    if (!parsed.success || row.amount === null || (row.method !== "digital_wallet" && row.method !== "bank_transfer" && row.method !== "cash" && row.method !== "card"))
       throw new InvalidStoredPaymentError("Invalid stored payment confirmation");
     // The id, the copied name and the copied text data are all present or all absent.
     const copied = [row.paymentMethodId !== null, row.paymentMethodName !== null, parsed.data.paymentMethod !== undefined];

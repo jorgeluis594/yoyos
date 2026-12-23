@@ -1,6 +1,8 @@
 import { err, map, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { CompanyId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, PositiveInteger } from "@core/src/features/orders/domain/order";
+import type { Money } from "@shared/money";
+import type { VariantId } from "@core/src/features/products/domain/product";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { OrderWithStockDue } from "@core/src/features/orders/domain/stock-deduction";
@@ -22,7 +24,11 @@ export type CreateCompleteOrderInput = CreateOrderInput & Readonly<{
   /** Leaves the order shipped in the creation transaction; needs a confirmed payment, delivery data and stock. */
   shipImmediately?: boolean;
 }>;
-export type CreateCompleteOrderError = CreateOrderError | RegisterPaymentError | SetDeliveryError | FulfillOrderError | StockRefusal;
+/** The price of a line as the order recorded it. */
+export type PricedLine = Readonly<{ variantId: VariantId; quantity: PositiveInteger; unitPrice: Money; subtotal: Money }>;
+/** An in-store sale whose total is not the one the customer heard; nothing is stored. */
+export type ExpectedTotalChanged = Readonly<{ code: "TOTAL_CHANGED"; message: string; total: Money; lines: readonly PricedLine[] }>;
+export type CreateCompleteOrderError = CreateOrderError | RegisterPaymentError | SetDeliveryError | FulfillOrderError | StockRefusal | ExpectedTotalChanged;
 export type CreateCompleteOrderDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CreateCompleteOrderError>>) => Promise<Result<T, CreateCompleteOrderError>>;
   create: (input: CreateOrderInput, context: OrderAccess) => Promise<Result<OrderAggregate, CreateOrderError>>;
@@ -45,6 +51,12 @@ function selectionOf(input: CreateCompleteOrderInput): CreateOrderInput {
   delete selection.shipImmediately;
   delete selection.deferStockDeduction;
   return selection as CreateOrderInput;
+}
+
+function expectedTotalChange(order: OrderAggregate, expected: Money): ExpectedTotalChanged | null {
+  if (order.total.amount === expected.amount && order.total.currency === expected.currency) return null;
+  return { code: "TOTAL_CHANGED", message: "The total changed since it was shown", total: order.total,
+    lines: order.items.map(({ variantId, quantity, unitPrice, subtotal }) => ({ variantId, quantity, unitPrice, subtotal })) };
 }
 
 export async function createCompleteOrder(input: CreateCompleteOrderInput, context: OrderAccess,
@@ -74,6 +86,9 @@ export async function createCompleteOrder(input: CreateCompleteOrderInput, conte
     // Everything but what this use case handles itself reaches the creation, so a new field of `CreateOrderInput` is never lost.
     const result = await deps.create({ ...selectionOf(input), ...home ? { homeDelivery: { districtCode: home.districtCode, address: home.address } } : {} }, context);
     if (!result.success) return result;
+    // Compared inside the transaction, before any payment: the prices compared are the ones recorded.
+    const changed = input.inStore ? expectedTotalChange(result.data, input.inStore.expectedTotal) : null;
+    if (changed) return err(changed);
     let current: OrderWithStockDue = { order: result.data, stockDue: null };
     let lastOutcome: DeductionOutcome | null = null;
     if (input.delivery) {

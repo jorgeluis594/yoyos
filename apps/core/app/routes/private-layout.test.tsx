@@ -3,14 +3,15 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
-import { createRoutesStub } from "react-router";
+import { createRoutesStub, RouterContextProvider } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { permissionsOf, type Role } from "@core/src/features/users/domain/role-permissions";
 
 vi.mock("@core/app/private-access", () => ({ middleware: [] }));
 vi.mock("@core/src/features/whatsapp-link/link-qr-dialog", () => ({ LinkQrDialog: () => null }));
-const { default: PrivateLayout } = await import("./private-layout");
+const { default: PrivateLayout, loader: layoutLoader } = await import("./private-layout");
+const { privateUserContext } = await import("@core/app/private-user-context");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 globalThis.matchMedia ??= (() => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof matchMedia;
@@ -21,12 +22,15 @@ let root: Root | undefined;
 let container: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
 
-async function mount(path: string, lng = "es", role: Role = "admin") {
+async function mount(path: string, lng = "es", role: Role = "admin", features: string[] = []) {
+  const context = new RouterContextProvider();
+  context.set(privateUserContext, { company: { name: "Tienda Lucía", country: "PE" }, user: { name: "Lucía Ramos" }, permissions: permissionsOf(role), features } as never);
+  const { sellsInStore } = layoutLoader({ context, request: new Request(`http://localhost${path}`) } as never);
   await i18n.changeLanguage(lng);
   const Stub = createRoutesStub([{
     path: "/",
     Component: PrivateLayout,
-    loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos", permissions: permissionsOf(role) }),
+    loader: () => ({ company: "Tienda Lucía", home: "/es-PE/dashboard", name: "Lucía Ramos", permissions: permissionsOf(role), sellsInStore }),
     children: [
       // A page that names itself in the breadcrumb, as the order detail does.
       { path: "es-PE/orders/:orderId", Component: () => <p>Pedido</p>, loader: () => ({ order: { number: 1126 } }),
@@ -95,4 +99,15 @@ test("the seller's menu shows only Inicio, Productos, Ventas and Clientes", asyn
 test("a refused action shows the role notice and reloads the page", async () => {
   await mount("/es-PE/orders?page=2&denied=role", "es", "seller");
   await vi.waitFor(() => expect(document.body.querySelector('[data-slot="toast-message"]')?.textContent).toBe("Tu rol ya no permite esta acción."));
+});
+
+test("the menu shows Venta en tienda and Caja only with the feature on", async () => {
+  const offered = () => links().map((link) => link.getAttribute("href")).filter((href) => href === "/es-PE/in-store-sale" || href === "/es-PE/cash-register");
+  await mount("/es-PE/dashboard", "es", "seller");
+  expect(offered()).toEqual([]);
+  act(() => root!.unmount());
+  container.remove();
+  await mount("/es-PE/cash-register", "es", "seller", ["in_store_sales"]);
+  expect(offered()).toEqual(["/es-PE/in-store-sale", "/es-PE/cash-register"]);
+  expect(links().find((link) => link.getAttribute("aria-current") === "page")?.textContent).toContain("Caja");
 });

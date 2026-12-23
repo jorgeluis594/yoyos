@@ -12,8 +12,8 @@ type ProjectableOrderDiscounts = Readonly<{ order: Readonly<{ value: DiscountVal
 
 export type ProjectablePayment =
   | Readonly<{ status: "reported"; data: Readonly<{ reportedAt: Date }> }>
-  | Readonly<{ status: "confirmed"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; paymentMethod?: Readonly<{ name: string }>; data: Readonly<{ confirmedAt: Date; evidence: Readonly<{ kind: "manual" | "buyer_report" }> }> }>
-  | Readonly<{ status: "voided"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash"; paymentMethod?: Readonly<{ name: string }>; data: Readonly<{ voidedAt: Date }> }>
+  | Readonly<{ status: "confirmed"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash" | "card"; paymentMethod?: Readonly<{ name: string }>; data: Readonly<{ confirmedAt: Date; evidence: Readonly<{ kind: "manual" | "buyer_report" }> }> }>
+  | Readonly<{ status: "voided"; amount: Money; method: "digital_wallet" | "bank_transfer" | "cash" | "card"; paymentMethod?: Readonly<{ name: string }>; data: Readonly<{ voidedAt: Date }> }>
   | Readonly<{ status: "rejected"; data: Readonly<{ rejectedAt: Date; reason: string | null }> }>;
 
 type ProjectablePricing = Readonly<{ extraFee: Readonly<{ name: string }> | null }>;
@@ -26,6 +26,8 @@ export type ProjectableDelivery =
 export type ProjectableOrder = Readonly<{
   number: number; id: string; createdAt: Date; scheduledDispatchDate: string | null; shippedAt: Date | null; deliveredAt: Date | null;
   completedAt: Date | null; cancelled: boolean; fromCatalog: boolean; chatId?: string | null;
+  /** Present for an in-store sale. */
+  inStore?: object | null;
   buyer: Contact | null;
   /** The chat contact's number, which names a buyer with no data of its own; the username never enters the projection. */
   buyerContact?: Readonly<{ phone: string | null }> | null;
@@ -54,7 +56,7 @@ export type ProjectionContext = Readonly<{
   readinessText: (readiness: ProjectableReadiness, shortItems: readonly string[], owed: string | null) => string;
 }>;
 
-export type OrderSource = "Desde el catálogo" | "WhatsApp" | "Venta manual";
+export type OrderSource = "Desde el catálogo" | "WhatsApp" | "Venta manual" | "Venta en tienda";
 export type Modality = "A domicilio" | "Agencia" | "Recojo en tienda" | "Por definir";
 
 export type AssistantOrderSummary = Readonly<{
@@ -187,7 +189,7 @@ function paymentFigures(order: ProjectableOrder) {
   return { received, balance, paid: balance <= 0 };
 }
 
-const sourceOf = (order: ProjectableOrder): OrderSource => (order.fromCatalog ? "Desde el catálogo" : order.chatId ? "WhatsApp" : "Venta manual");
+const sourceOf = (order: ProjectableOrder): OrderSource => (order.inStore ? "Venta en tienda" : order.fromCatalog ? "Desde el catálogo" : order.chatId ? "WhatsApp" : "Venta manual");
 const deliveryStateWord = { pending: "Pendiente", shipped: "Enviada", delivered: "Entregada" } as const;
 const courierOf = (delivery: ProjectableDelivery | null) => (delivery?.method === "agency" ? delivery.courier.name : undefined);
 
@@ -210,7 +212,7 @@ export function toAssistantOrderSummary(order: ProjectableOrder, context: Projec
   };
 }
 
-const methodWord = { digital_wallet: "Billetera digital", bank_transfer: "Transferencia bancaria", cash: "Efectivo" } as const;
+const methodWord = { digital_wallet: "Billetera digital", bank_transfer: "Transferencia bancaria", cash: "Efectivo", card: "Tarjeta" } as const;
 
 function toAssistantPayment(payment: ProjectablePayment, display: Display): AssistantPayment {
   switch (payment.status) {
