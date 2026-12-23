@@ -51,9 +51,9 @@ function CapForm({ cap, listPath }: Readonly<{ cap: SellerCap; listPath: string 
     else if (result.code === "IN_DOUBT") setVerifying(true);
     else setError(result.code === "DISCOUNT_CHANGED" ? "changed" : result.code === "INVALID_DISCOUNT" ? "invalid" : "notSaved");
   }
-  // The list reloads with what core has, which replaces this form when the version moved.
+  // Core answered again: the field goes back to the last cap read, and the reload replaces it when the write did happen.
   const { revalidate } = revalidator;
-  const onReached = useCallback(() => { setVerifying(false); void revalidate(); }, [revalidate]);
+  const onReached = useCallback(() => { setText(textOf(cap)); setVerifying(false); void revalidate(); }, [cap, revalidate]);
   useCheck(verifying ? `${listPath}?check=1` : null, onReached);
 
   function submit(event: FormEvent) {
@@ -76,7 +76,7 @@ function CapForm({ cap, listPath }: Readonly<{ cap: SellerCap; listPath: string 
     </Field>
     {verifying && <p role="status" className="text-sm text-muted-foreground">{t("discounts.verifying")}</p>}
     <div className="flex flex-wrap gap-3">
-      <Button type="submit" disabled={busy}>{busy ? t("discounts.cap.saving") : t("discounts.cap.save")}</Button>
+      <Button type="submit" disabled={busy || revalidator.state !== "idle"}>{busy ? t("discounts.cap.saving") : t("discounts.cap.save")}</Button>
       {error === "changed" && <Button type="button" variant="outline" onClick={() => void revalidate()}>{t("discounts.reload")}</Button>}
     </div>
     <SuccessToast open={saved} onOpenChange={setSaved}>{t("discounts.toasts.cap")}</SuccessToast>
