@@ -482,6 +482,7 @@ Wave 4   T8 permissions and cap: starts when PR #661 is in main and main is merg
 
 **Tests:** all of `shared/discounts.test.mjs`; from core unit, the total of 82 and the items revision; from integration, the header and the installed app's paid sale.
 **Files:** modifies `apps/core/prisma/schema.prisma`, `shared/contracts/orders.ts`, `orders/domain/{order,order-state-machine,order-revisions}.ts`, `orders/application/{create-order,create-complete-order,register-immediate-sale}.ts`, `orders/infrastructure/order-repository.ts`, `orders/presentation/{order-json,api-routes}.ts`, `orders/composition.ts`. Creates the migration, `shared/discounts.ts`, `shared/contracts/order-discounts.ts`, `discounts/infrastructure/active-discounts.ts`, `discounts/composition.ts`, `orders/infrastructure/order-discounts-row.ts`. Pattern: `shared/volume-prices.ts` and the migration of `ProductVariantVolumePrice`.
+**Implementation notes:** index (`companyId`, `zoneId`) on `FreeDeliveryZone`, because deleting a zone checks its restrict foreign key; in every creation, read promotions, free deliveries and cap before `allocateOrderNumber`, which locks the company's row until the commit.
 **Review:** own — money, migration, isolation, contract with installed apps.
 **Depends on:** nothing.
 
@@ -499,6 +500,7 @@ Wave 4   T8 permissions and cap: starts when PR #661 is in main and main is merg
 
 **Tests:** the integration ones of promotions and isolation.
 **Files:** creates the rest of `features/discounts/` and the three routes; modifies `app/routes.ts`, the private menu, `app/locales.ts`. Pattern: `product-categories.tsx` and the delivery zones editor.
+**Implementation notes:** `listDiscounts` counts the products that an amount does not reach in one aggregated query for the promotions of the page, not one per row.
 **Review:** own — concurrency, idempotency and isolation of new tables.
 **Depends on:** T0.
 
@@ -516,6 +518,7 @@ Wave 4   T8 permissions and cap: starts when PR #661 is in main and main is merg
 
 **Tests:** the cart unit test and the first web E2E, up to the cart.
 **Files:** modifies `products/domain/catalog-product.ts`, `products/infrastructure/catalog-products-repository.ts` (the card's lowest price per variant), `catalog/application/{browse-catalog,continue-to-checkout}.ts`, `catalog/{browse,cart}-composition.ts`, `catalog/presentation/cart-schemas.ts`, `orders/application/create-catalog-order.ts`, `orders/domain/catalog-order.ts`, `app/lib/catalog-cart-storage.ts`, `app/routes/catalog-cart.tsx`, the catalog blocks, `app/storefront/` with its `layouts/`. Creates `reduced-price.tsx`. Pattern: how the cart handles `volumePrices`.
+**Implementation notes:** the product list, each group of home sections and the cart refresh read their promotions with one `activePromotions` call for all the products shown, never one per product or section.
 **Review:** own — prices shown to the buyer and order creation.
 **Depends on:** T0.
 
@@ -535,6 +538,7 @@ Wave 4   T8 permissions and cap: starts when PR #661 is in main and main is merg
 
 **Tests:** the unit ones of edits, limit, cap and free delivery; the integration ones of stock and of the installed app's edit.
 **Files:** modifies `orders/domain/{order-edit,order-state-machine,checkout}.ts`, `orders/application/{create-order,create-complete-order,edit-order,apply-items-edit,set-delivery,checkout,resolve-delivery-selection,confirm-order-review}.ts`, `orders/presentation/{api-routes,order-items-routes,order-review-routes,order-edit-schemas}.ts`, `orders/composition.ts`, `delivery-settings/domain/{quotation,selected-delivery-rate}.ts`, `delivery-settings/presentation/quotation-routes.ts`, `shared/contracts/{orders,order-items-edit,order-review,quotations,order-checkout}.ts`. Creates `orders/domain/order-discounts.ts`. Pattern: `order-edit.ts`.
+**Implementation notes:** `saveItemChanges` keeps its single batched `UPDATE … FROM (VALUES …)` when it writes the discounts and shares of every line.
 **Review:** own — money, concurrency, stock, contract.
 **Depends on:** T0.
 
