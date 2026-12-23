@@ -1,35 +1,86 @@
-import { cashRegisterErrorSchema, openShiftResponseSchema, type OpenShiftJson, type ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
+import type { z } from "zod";
+import { localizedPath } from "@core/app/locale";
+import { cashRegisterErrorSchema, closedShiftResponseSchema, expenseResponseSchema, openShiftResponseSchema, registerStateSchema, type CashRegisterAction, type CashRegisterErrorJson,
+  type ClosedShiftJson, type OpenShiftJson, type RegisterStateJson, type ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
 
 /** Initial value, adjustable: how long a save waits before the screen reports it «in doubt». */
 const requestTimeoutMs = 15_000;
 
-export type OpenRegisterOutcome =
-  | Readonly<{ kind: "opened"; shift: OpenShiftJson }>
-  | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }>
-  | Readonly<{ kind: "invalid_amount" }>
-  /** NOT_SENT: nothing was saved. IN_DOUBT: it may have been; repeating with the same id is safe. */
-  | Readonly<{ kind: "not_sent" }>
-  | Readonly<{ kind: "in_doubt" }>;
+/** NOT_SENT: nothing was saved. IN_DOUBT: it may have been; repeating with the same id is safe. */
+/**
+ * The data route under the page's own locale: without the prefix, the access guard redirects and the browser repeats a POST as a GET. Resolved on
+ * each request, because the screen creates its client on import, also on the server.
+ */
+const dataPath = (query = "") => localizedPath(window.location.pathname, `/cash-register/data${query}`);
 
-export async function openRegisterRequest(input: Readonly<{ shiftId: string; openingAmount: number }>, fetcher: typeof fetch = fetch): Promise<OpenRegisterOutcome> {
+type Unanswered = Readonly<{ kind: "not_sent" }> | Readonly<{ kind: "in_doubt" }>;
+type Sent<T> = Readonly<{ kind: "ok"; body: T }> | Readonly<{ kind: "refused"; error: CashRegisterErrorJson }> | Unanswered;
+
+async function send<T>(input: CashRegisterAction, schema: z.ZodType<T>, fetcher: typeof fetch): Promise<Sent<T>> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return { kind: "not_sent" };
   try {
-    const response = await fetcher("/cash-register/data", { method: "POST", credentials: "same-origin", cache: "no-store",
-      headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ intent: "open", ...input }),
-      signal: AbortSignal.timeout(requestTimeoutMs) });
+    const response = await fetcher(dataPath(), { method: "POST", credentials: "same-origin", cache: "no-store",
+      headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(input), signal: AbortSignal.timeout(requestTimeoutMs) });
     const body: unknown = await response.json();
     if (response.ok) {
-      const parsed = openShiftResponseSchema.safeParse(body);
-      return parsed.success ? { kind: "opened", shift: parsed.data.shift } : { kind: "in_doubt" };
+      const parsed = schema.safeParse(body);
+      return parsed.success ? { kind: "ok", body: parsed.data } : { kind: "in_doubt" };
     }
     const refused = cashRegisterErrorSchema.safeParse(body);
     if (!refused.success) return { kind: "in_doubt" };
-    const { error } = refused.data;
-    if (error.code === "SHIFT_ALREADY_OPEN") return { kind: "already_open", details: error };
-    if (error.code === "INVALID_AMOUNT") return { kind: "invalid_amount" };
+    const { code } = refused.data.error;
     // A server failure rolled back or never committed; the person can repeat without risk.
-    return { kind: "not_sent" };
+    if (code === "PERSISTENCE_UNAVAILABLE" || code === "INVALID_STORED_DATA" || code === "INVALID_REQUEST") return { kind: "not_sent" };
+    return { kind: "refused", error: refused.data.error };
   } catch {
     return { kind: "in_doubt" };
   }
 }
+
+export type OpenRegisterOutcome =
+  | Readonly<{ kind: "opened"; shift: OpenShiftJson }>
+  | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }>
+  /** The id of this attempt belongs to a shift that was already closed: the next one needs a new id. */
+  | Readonly<{ kind: "shift_closed" }>
+  | Readonly<{ kind: "invalid_amount" }>
+  | Unanswered;
+
+export async function openRegisterRequest(input: Readonly<{ shiftId: string; openingAmount: number }>, fetcher: typeof fetch = fetch): Promise<OpenRegisterOutcome> {
+  const sent = await send({ intent: "open", ...input }, openShiftResponseSchema, fetcher);
+  if (sent.kind === "ok") return { kind: "opened", shift: sent.body.shift };
+  if (sent.kind !== "refused") return sent;
+  if (sent.error.code === "SHIFT_ALREADY_OPEN") return { kind: "already_open", details: sent.error };
+  if (sent.error.code === "SHIFT_ALREADY_CLOSED") return { kind: "shift_closed" };
+  return sent.error.code === "INVALID_AMOUNT" ? { kind: "invalid_amount" } : { kind: "not_sent" };
+}
+
+export type ExpenseOutcome = Sent<Readonly<{ expenseId: string }>>;
+export type CloseOutcome = Sent<Readonly<{ shift: ClosedShiftJson }>>;
+
+async function read<T>(path: string, schema: z.ZodType<T>, fetcher: typeof fetch): Promise<Readonly<{ kind: "ok"; body: T }> | Readonly<{ kind: "not_found" | "failed" }>> {
+  try {
+    const response = await fetcher(path, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: AbortSignal.timeout(requestTimeoutMs) });
+    if (response.status === 404) return { kind: "not_found" };
+    const parsed = response.ok ? schema.safeParse(await response.json()) : null;
+    return parsed?.success ? { kind: "ok", body: parsed.data } : { kind: "failed" };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+/** What the «Caja» screen asks of the server. */
+export const cashRegisterClient = (fetcher: typeof fetch = (...args) => fetch(...args)) => ({
+  open: (input: Readonly<{ shiftId: string; openingAmount: number }>) => openRegisterRequest(input, fetcher),
+  /** `null` when the register could not be read: that is never «closed». */
+  read: async (): Promise<RegisterStateJson | null> => {
+    const answer = await read(dataPath(), registerStateSchema, fetcher);
+    return answer.kind === "ok" ? answer.body : null;
+  },
+  readShift: (shiftId: string) => read(dataPath(`?${new URLSearchParams({ shiftId })}`), closedShiftResponseSchema, fetcher),
+  recordExpense: (input: Readonly<{ expenseId: string; shiftId: string; amount: number; motive: string }>): Promise<ExpenseOutcome> =>
+    send({ intent: "expense", ...input }, expenseResponseSchema, fetcher),
+  voidExpense: (expenseId: string): Promise<ExpenseOutcome> => send({ intent: "void_expense", expenseId }, expenseResponseSchema, fetcher),
+  close: (input: Readonly<{ shiftId: string; countedAmount: number; expectedCash: number }>): Promise<CloseOutcome> =>
+    send({ intent: "close", ...input }, closedShiftResponseSchema, fetcher),
+});
+export type CashRegisterClient = ReturnType<typeof cashRegisterClient>;

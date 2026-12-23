@@ -1,0 +1,93 @@
+import { useId, useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { Alert, AlertDescription } from "@core/app/components/ui/alert";
+import { Button } from "@core/app/components/ui/button";
+import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm } from "@core/app/components/ui/description-list";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
+import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
+import { Input } from "@core/app/components/ui/input";
+import type { CashRegisterClient } from "@core/src/features/cash-register/presentation/cash-register-client";
+import { amountOf, differenceText, money } from "@core/src/features/cash-register/presentation/register-format";
+import type { ClosedShiftJson, MoneyJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
+
+type Said = Readonly<{ kind: "not_sent" | "in_doubt" | "unverified" }> | Readonly<{ kind: "changed"; expected: MoneyJson }> | null;
+
+/** **Cerrar caja**. The counted amount stays when closing is refused; after a lost answer the shift is read before anything else is offered. */
+export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed, onClosedByOther, onClose }: Readonly<{
+  shiftId: string; expected: MoneyJson; client: Pick<CashRegisterClient, "close" | "readShift">;
+  /** Reads the register again, which also refreshes the screen; `null` when it could not be read. */
+  verify: () => Promise<RegisterStateJson | null>;
+  onClosed: (shift: ClosedShiftJson) => void;
+  /** `null` when who closed it is not known. */
+  onClosedByOther: (name: string | null) => void;
+  onClose: () => void;
+}>) {
+  const { t, i18n } = useTranslation();
+  const [typed, setTyped] = useState("");
+  const [expected, setExpected] = useState(shown);
+  const [invalid, setInvalid] = useState(false);
+  const [said, setSaid] = useState<Said>(null);
+  const [busy, setBusy] = useState(false);
+  const counted = amountOf(typed);
+  const countedId = useId();
+
+  /** Whether the unanswered closing did close. */
+  async function check() {
+    setBusy(true);
+    setSaid({ kind: "in_doubt" });
+    const found = await client.readShift(shiftId);
+    if (found.kind === "ok") { onClosed(found.body.shift); return; }
+    const state = found.kind === "not_found" ? await verify() : null;
+    setBusy(false);
+    if (!state) setSaid({ kind: "unverified" });
+    else if (state.status === "open" && state.shift.id === shiftId) setSaid({ kind: "not_sent" });
+    else onClosedByOther(null);
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (said?.kind === "unverified") { await check(); return; }
+    if (counted === null) { setInvalid(true); return; }
+    setSaid(null);
+    setBusy(true);
+    const outcome = await client.close({ shiftId, countedAmount: counted, expectedCash: expected.amount });
+    if (outcome.kind === "ok") { onClosed(outcome.body.shift); return; }
+    if (outcome.kind === "in_doubt") { await check(); return; }
+    setBusy(false);
+    if (outcome.kind === "not_sent") { setSaid({ kind: "not_sent" }); return; }
+    const { error } = outcome;
+    if (error.code === "EXPECTED_CASH_CHANGED") { setExpected(error.expectedCash); setSaid({ kind: "changed", expected: error.expectedCash }); void verify(); }
+    else if (error.code === "SHIFT_ALREADY_CLOSED") onClosedByOther(error.closedByName ?? null);
+    else if (error.code === "SHIFT_NOT_FOUND") onClosedByOther(null);
+    else if (error.code === "INVALID_AMOUNT") setInvalid(true);
+    else setSaid({ kind: "not_sent" });
+  }
+
+  return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{t("cashRegister.close.title")}</DialogTitle>
+        <DialogDescription>{t("cashRegister.close.hint")}</DialogDescription>
+      </DialogHeader>
+      <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+        {said && <Alert variant={said.kind === "changed" ? "warning" : "destructive"}><AlertDescription>{said.kind === "changed"
+          ? t("cashRegister.close.changed", { amount: money(said.expected, i18n.language) })
+          : t(said.kind === "not_sent" ? "cashRegister.notSent" : said.kind === "in_doubt" ? "cashRegister.inDoubt" : "cashRegister.unverified")}</AlertDescription></Alert>}
+        <DescriptionList><DescriptionItem>
+          <DescriptionTerm>{t("cashRegister.close.expected")}</DescriptionTerm><DescriptionDetails>{money(expected, i18n.language)}</DescriptionDetails>
+        </DescriptionItem></DescriptionList>
+        <Field invalid={invalid}>
+          <FieldLabel htmlFor={countedId}>{t("cashRegister.close.counted")}</FieldLabel>
+          <Input id={countedId} inputMode="decimal" value={typed} aria-invalid={invalid || undefined} onChange={(event) => { setTyped(event.target.value); setInvalid(false); }} />
+          {invalid && <FieldError>{t("cashRegister.invalidAmount")}</FieldError>}
+        </Field>
+        <p role="status" className="min-h-5 font-semibold">{counted === null ? "" : differenceText(t,
+          { amount: (Math.round(counted * 100) - Math.round(expected.amount * 100)) / 100, currency: expected.currency }, i18n.language)}</p>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{t("cashRegister.close.keep")}</Button>
+          <Button type="submit" disabled={busy}>{t(said?.kind === "unverified" ? "cashRegister.verify" : busy ? "cashRegister.close.submitting" : "cashRegister.close.submit")}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
+}

@@ -8,7 +8,10 @@ import { visibleOrder } from "@core/src/features/orders/infrastructure/order-vis
 import { orderBalance } from "@core/src/features/orders/infrastructure/order-balance";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import { isCurrency, type Currency, type Money } from "@shared/money";
+import { currencies, isCurrency, type Currency, type Money } from "@shared/money";
+import { centsText, moneyOfCents } from "@core/src/features/orders/infrastructure/sales-cents";
+import type { ShiftSale } from "@core/src/features/orders/domain/shift-sale";
+import type { ShiftSalesFailure } from "@core/src/features/orders/application/read-shift-sales";
 import { orderBillingSchema, type OrderBilling } from "@shared/orders-billing";
 import { customerDocumentTypes } from "@shared/customer-identity";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
@@ -1299,4 +1302,34 @@ export async function findReportForMatch(orderId: OrderId, paymentId: PaymentId)
     if (!parsed.success || !report) return invalidMatchRow("wallet_match_report_invalid");
     return ok({ report, eligible: parsed.data.status === "reported" && !parsed.data.cancelled && !parsed.data.hasConfirmed });
   } catch (cause) { return matchReadFailure(cause, "unable_to_find_report_for_match"); }
+}
+
+const shiftSaleRowSchema = z.object({ orderId: z.uuid(), sellerId: z.string().min(1), paymentMethodId: z.uuid().nullable(), paymentMethodName: z.string().nullable(),
+  method: z.enum(["digital_wallet", "bank_transfer", "cash", "card"]), currency: z.enum(currencies), cents: centsText });
+
+/**
+ * The confirmed payments of a shift's orders, one row per order, method and copied name, in one statement so its caller sees a single snapshot.
+ * `confirmedAt` is inside `data`; the ISO text of every payment sorts as time.
+ */
+export async function readShiftSales(shiftId: RegisterShiftId, companyId: CompanyId): Promise<Result<readonly ShiftSale[], ShiftSalesFailure>> {
+  if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT o.id AS "orderId", o."sellerId", p."paymentMethodId", p."paymentMethodName", p.method, p.currency,
+        round(sum(p.amount) * 100)::bigint::text AS cents
+      FROM "Order" o JOIN "Payment" p ON p."companyId" = o."companyId" AND p."orderId" = o.id AND p.status = 'confirmed'
+      WHERE o."companyId" = ${companyId}::uuid AND o."registerShiftId" = ${shiftId}::uuid
+      GROUP BY o.id, o."sellerId", p."paymentMethodId", p."paymentMethodName", p.method, p.currency
+      ORDER BY min(p.data->>'confirmedAt'), o.id`;
+    const parsed = z.array(shiftSaleRowSchema).safeParse(rows);
+    if (!parsed.success) {
+      log.error({ event: "invalid_stored_payment", companyId, shiftId, operation: "read_shift_sales", errorCode: "INVALID_STORED_DATA" }, "invalid_stored_payment");
+      return err({ code: "INVALID_STORED_DATA" as const, message: "Invalid stored payment" });
+    }
+    return ok(parsed.data.map((row) => ({ orderId: row.orderId as OrderId, sellerId: row.sellerId as UserId,
+      method: { id: row.paymentMethodId as PaymentMethodId | null, name: row.paymentMethodName, kind: row.method }, amount: moneyOfCents(row.cents, row.currency) })));
+  } catch (cause) {
+    if (!knownFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_shift_sales", companyId, shiftId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_shift_sales");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read the shift's sales" });
+  }
 }
