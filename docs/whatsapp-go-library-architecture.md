@@ -272,7 +272,7 @@ The ACK follows the native commit, not the app's. A crash before the commit make
 1. Native opens the container and calls `OpenConnection(storage, sink, generationId, accountId, readBytes, newBytes)`:
    - with an empty `accountId`, a first-link device is created in memory (QR linking);
    - otherwise the store is opened and the device restored from the `device` record.
-2. `Connect()` starts the first attempt.
+2. `Connect()` starts the first attempt. The `connected` event carries the account's LID (`accountId`), and `ConnectedAccount()` answers it to a caller that arrives later; the app compares it with a chat's account before offering to send.
 
 ### 4.3 Capacity pause
 

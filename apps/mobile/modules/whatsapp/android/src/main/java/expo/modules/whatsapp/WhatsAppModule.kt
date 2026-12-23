@@ -394,6 +394,7 @@ class WhatsAppModule : Module() {
           ConnectionRuntime.openConnection(context, snapshot)?.let { return@run failure(it) }
           val session = ConnectionRuntime.session ?: return@run failure("NATIVE_CALL_FAILED")
           val state = mutableMapOf<String, Any?>("state" to session.state())
+          session.connectedAccount().takeIf { it.isNotEmpty() }?.let { state["accountId"] = it }
           session.currentQR().takeIf { it.isNotEmpty() }?.let { qr ->
             val value = JSONObject(qr)
             state["qr"] = mapOf("value" to value.getString("value"), "expiresAt" to value.getLong("expiresAt"))

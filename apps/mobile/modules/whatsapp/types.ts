@@ -45,7 +45,8 @@ export type InboxEntry =
   | { sequence: number; kind: "unreadable" };
 export type WhatsAppEvents = {
   qr: { value: string; expiresAt: number };
-  connectionChanged: { state: ConnectionState };
+  /** `accountId` is the connected number, sent with `connected`; iOS does not send it. */
+  connectionChanged: { state: ConnectionState; accountId?: string };
   inboxChanged: Record<string, never>;
   error: WhatsAppError;
 };
