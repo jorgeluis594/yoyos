@@ -16,7 +16,7 @@ export async function loader({ context, params }: LoaderFunctionArgs) {
   const orderId = z.uuid().safeParse(params.orderId);
   if (!orderId.success) return refusal("ORDER_NOT_FOUND", 404);
   const { company, user } = context.get(privateUserContext);
-  const found = await inStoreSales.readSale(orderId.data as OrderId, { companyId: company.id as CompanyId, userId: user.id as UserId });
+  const found = await inStoreSales.readSale(orderId.data as OrderId, { companyId: company.id as CompanyId, userId: user.id as UserId, country: company.country });
   if (!found.success) return refusal(found.error.code, found.error.code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500);
   if (!found.data) return refusal("ORDER_NOT_FOUND", 404);
   return Response.json(saleResponseSchema.parse({ sale: found.data }), { headers: noStore });

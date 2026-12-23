@@ -8,12 +8,13 @@ import type { CreateOrderInput } from "@core/src/features/orders/application/cre
 import type { CreateCompleteOrderError, CreateCompleteOrderInput, PricedLine } from "@core/src/features/orders/application/create-complete-order";
 import type { OrderWithStockDue } from "@core/src/features/orders/domain/stock-deduction";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { VoucherChoice, VoucherRefusal } from "@core/src/features/invoicing/application/voucher-check";
 
 /** Payments are recorded one by one while the company counter is locked, so their number is limited (initial value, adjustable). */
 export const maxInStorePayments = 20;
 
 export type InStorePayment = Readonly<{ paymentId: PaymentId; paymentMethodId: PaymentMethodId; amount: Money }>;
-export type VoucherChoice = Readonly<{ kind: "none" }>;
+export type { VoucherChoice };
 export type ChargeInStoreSaleInput = Readonly<{
   orderId: OrderId;
   shiftId: RegisterShiftId;
@@ -24,7 +25,7 @@ export type ChargeInStoreSaleInput = Readonly<{
   payments: readonly [InStorePayment, ...InStorePayment[]];
   voucher: VoucherChoice;
 }>;
-export type InStoreSaleAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
+export type InStoreSaleAccess = Readonly<{ companyId: CompanyId; userId: UserId; country: string }>;
 export type ChargedSale = Readonly<{ orderId: OrderId; number: number; total: Money }>;
 
 type ReadFailure = Readonly<{ code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA"; message: string }>;
@@ -35,6 +36,7 @@ export type ChargeInStoreSaleError =
   | Readonly<{ code: "INSUFFICIENT_STOCK"; message: string; lines: readonly ShortLine[] }>
   | Readonly<{ code: "VARIANT_NOT_FOUND"; message: string; variantId: VariantId }>
   | Readonly<{ code: "PAYMENT_METHOD_NOT_FOUND"; message: string; paymentMethodId: PaymentMethodId }>
+  | VoucherRefusal
   | ReadFailure;
 
 export type ChargeInStoreSaleDependencies = Readonly<{
@@ -44,6 +46,8 @@ export type ChargeInStoreSaleDependencies = Readonly<{
   findActivePerson: (userId: UserId) => Promise<Result<object | null, ReadFailure>>;
   /** The methods the company offers now; deleted ones are not among them. */
   listCurrentPaymentMethods: (access: InStoreSaleAccess) => Promise<Result<ReadonlySet<string>, ReadFailure>>;
+  /** The checks issuing makes before numbering: nothing is recorded for a voucher that could not be issued. */
+  checkVoucher: (input: Readonly<{ choice: VoucherChoice; total: Money }>, access: InStoreSaleAccess) => Promise<Result<null, VoucherRefusal | ReadFailure>>;
   createOrder: (input: CreateCompleteOrderInput, access: InStoreSaleAccess) => Promise<Result<OrderWithStockDue, CreateCompleteOrderError>>;
   /** Stock today of the sellable variants; unsellable ones are absent. */
   findSellableVariantStock: (variantIds: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, number>, ReadFailure>>;
@@ -91,6 +95,8 @@ export async function chargeInStoreSale(input: ChargeInStoreSaleInput, access: I
   if (!methods.success) return methods;
   const deleted = input.payments.find((payment) => !methods.data.has(payment.paymentMethodId));
   if (deleted) return err({ code: "PAYMENT_METHOD_NOT_FOUND", message: "Payment method is not available", paymentMethodId: deleted.paymentMethodId });
+  const voucher = await deps.checkVoucher({ choice: input.voucher, total: input.expectedTotal }, access);
+  if (!voucher.success) return voucher;
   const charged = await deps.transaction(async () => {
     const shift = await deps.lockOpenShift(input.shiftId);
     if (!shift.success) return shift;

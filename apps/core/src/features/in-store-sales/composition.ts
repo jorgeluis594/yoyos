@@ -10,6 +10,7 @@ import { companyPaymentMethods } from "@core/src/features/companies/composition"
 import { createConfiguredOrder, orders } from "@core/src/features/orders/composition";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import { findSellableVariantStock } from "@core/src/features/products";
+import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { findActivePerson } from "@core/src/features/users/composition";
 
 const unavailable = { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to charge the sale" } as const satisfies ChargeInStoreSaleError;
@@ -38,6 +39,7 @@ const dependencies: ChargeInStoreSaleDependencies = {
     const listed = await reading(companyPaymentMethods.list(companyId, userId));
     return map(listed, ({ methods }) => new Set<string>(methods.map((method) => method.id)));
   },
+  checkVoucher: (input, access) => saleDocuments.checkVoucher(access, input),
   createOrder: createConfiguredOrder,
   findSellableVariantStock: (variantIds) => reading(findSellableVariantStock(variantIds)),
 };
