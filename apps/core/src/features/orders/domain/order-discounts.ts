@@ -188,13 +188,15 @@ type FreeDeliveryLoss = Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST"
 
 /**
  * What a change to an order takes away: the free delivery it had, when it now has none and either Yoyos charges or the buyer
- * pays the courier. A change to store pickup, or to a delivery that costs nothing, loses nothing.
+ * pays the courier. A change to store pickup, or to a delivery that costs nothing whoever it is paid to, loses nothing.
  */
 export function freeDeliveryLossOf(previous: OrderAggregate, changed: OrderAggregate): FreeDeliveryLoss | null {
   const kept = previous.discounts?.freeDelivery;
   if (!kept || changed.discounts?.freeDelivery) return null;
   const atDestination = deliveryPaymentOf(changed.delivery) === "at_destination";
-  if (!atDestination && changed.deliveryCharge.amount === 0) return null;
+  // Paid at destination, Yoyos charges nothing: what the buyer pays the courier is the cost, unknown while unpriced.
+  const free = atDestination ? changed.deliveryCost?.amount === 0 : changed.deliveryCharge.amount === 0;
+  if (free) return null;
   const products = productsAfterDiscounts(changed);
   const reason = atDestination ? "at_destination" : products.amount < kept.minimum.amount ? "minimum" : "option";
   return { code: "FREE_DELIVERY_LOST", message: "The change loses the free delivery", reason, minimum: kept.minimum, products,

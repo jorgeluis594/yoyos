@@ -6,7 +6,7 @@ import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/s
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { DeliverySettingsVersion } from "@core/src/features/delivery-settings";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { freeDeliveryLossOf, setOrderDelivery, type SetDeliveryDependencies } from "@core/src/features/orders/application/set-delivery";
+import { setOrderDelivery, type SetDeliveryDependencies } from "@core/src/features/orders/application/set-delivery";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const context = { companyId: id(1) as CompanyId, userId: "seller" as UserId };
@@ -267,12 +267,4 @@ test("losing the free delivery is refused with its reason and the amounts, or ch
       expect(await setOrderDelivery({ ...input, freeDeliveryLoss }, context, dependencies(kept).deps))
         .toMatchObject({ success: true, data: { order: { deliveryCharge: money(3), total: money(13) } } });
   }
-});
-
-test("a delivery paid at destination tells that the buyer pays it; store pickup loses nothing", async () => {
-  const before = await withFreeDelivery(offer(10));
-  const paidAtDestination = { ...order(), delivery: { method: "home", pricing: { deliveryPayment: "at_destination", extraFee: null } } } as unknown as OrderAggregate;
-  expect(freeDeliveryLossOf(before, paidAtDestination)).toMatchObject({ reason: "at_destination", deliveryCharge: money(0), total: money(10) });
-  expect(freeDeliveryLossOf(before, { ...order(), delivery: { method: "store" } as OrderAggregate["delivery"] })).toBeNull();
-  expect(freeDeliveryLossOf(order(), paidAtDestination)).toBeNull();
 });

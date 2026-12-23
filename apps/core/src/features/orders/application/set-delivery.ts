@@ -2,7 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
-import { deliveryPaymentOf, orderStateMachine, parseRatedDeliverySelection, type RatedDeliverySelection, type OrderAggregate, type OrderDomainError, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
+import { orderStateMachine, parseRatedDeliverySelection, type RatedDeliverySelection, type OrderAggregate, type OrderDomainError, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { CustomerDelivery, CustomerId } from "@core/src/features/customers/domain/customer";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
 import type { CompanyId, OrderDiscountError, OrderId } from "@core/src/features/orders/domain/order";
@@ -13,6 +13,7 @@ import type { TransactionEndingError } from "@core/src/shared/application/contai
 import type { OrderDeliveryChanged } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
+import { freeDeliveryLossOf } from "@core/src/features/orders/domain/order-discounts";
 
 export type RatedSetDeliveryInput = Readonly<{ orderId: OrderId; delivery: RatedDeliverySelection; expectedPrice: Money | null;
   /** What a client that knows the notice asks: «refuse» saves nothing when the change loses the free delivery. Absent charges it. */
@@ -38,23 +39,6 @@ export type SetDeliveryDependencies = Readonly<{
 }>;
 
 type FreeDeliveryLoss = Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }>;
-
-/**
- * What a change of delivery takes away: the free delivery the order had, when it now has none and either Yoyos charges or the buyer
- * pays the courier. A change to store pickup, or to a delivery that costs nothing, loses nothing.
- */
-export function freeDeliveryLossOf(previous: OrderAggregate, changed: OrderAggregate): FreeDeliveryLoss | null {
-  const kept = previous.discounts?.freeDelivery;
-  if (!kept || changed.discounts?.freeDelivery) return null;
-  const atDestination = deliveryPaymentOf(changed.delivery) === "at_destination";
-  if (!atDestination && changed.deliveryCharge.amount === 0) return null;
-  const discount = changed.discounts?.order?.amount;
-  // Cents, as every stored amount; the order discount is always below the items total.
-  const products = { amount: (Math.round(changed.itemsTotal.amount * 100) - Math.round((discount?.amount ?? 0) * 100)) / 100, currency: changed.itemsTotal.currency };
-  const reason = atDestination ? "at_destination" : products.amount < kept.minimum.amount ? "minimum" : "option";
-  return { code: "FREE_DELIVERY_LOST", message: "The change loses the free delivery", reason, minimum: kept.minimum, products,
-    deliveryCharge: changed.deliveryCharge, total: changed.total };
-}
 
 /** The delivery once assigned, with the free delivery it keeps or wins among `offers`. */
 function deliveryWithOffers(order: OrderAggregate, resolved: ResolvedDelivery, offers: readonly FreeDeliveryTerms[]): Result<OrderAggregate, OrderDomainError> {
