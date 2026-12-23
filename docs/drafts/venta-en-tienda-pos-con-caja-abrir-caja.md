@@ -1,6 +1,6 @@
 # In-store sale with cash register: product definition
 
-**Status:** definition revised after round 1 of the review gate, whose three answers are folded in; waiting for its approval. 2026-12-22. Todoist task `6jFQCR52rFgCjfv3`, whose description fixes the scope and most rules. Today a sale is a manual order meant for delivery; there is no cash register, change, card method, scanner entry or narrow ticket. Builds on "Features per business and user roles" (Todoist `6jFQ7xmPcXpvvCcV`, its draft `funcionalidades-activables-por-negocio-y.md` on its own branch), and extends [orders.md](../orders.md), [checkout.md](../checkout.md#payment-methods) and [electronic-invoicing.md](../electronic-invoicing.md).
+**Status:** definition ready to implement; the review gate approved it in round 2 and answered its three questions (the founder confirms them in the pull request). 2026-12-22. Todoist task `6jFQCR52rFgCjfv3`, whose description fixes the scope and most rules. Today a sale is a manual order meant for delivery; there is no cash register, change, card method, scanner entry or narrow ticket. Builds on "Features per business and user roles" (Todoist `6jFQ7xmPcXpvvCcV`, its draft `funcionalidades-activables-por-negocio-y.md` on its own branch), and extends [orders.md](../orders.md), [checkout.md](../checkout.md#payment-methods) and [electronic-invoicing.md](../electronic-invoicing.md).
 
 ## Problem and situation
 
@@ -100,8 +100,9 @@ Decided in the task: several registers, branches, counting by denomination, acco
   | Business | What it shows |
   | --- | --- |
   | Invoicing switched off, or outside Peru | The field is not shown; every sale is without voucher |
-  | Invoicing on, fiscal data incomplete | **Nota de venta** and **Sin comprobante**, with «Para emitir boleta o factura, completa tus datos de facturación.» and **Configurar facturación**, in another tab. A seller reads «Pídeselo a quien administra la tienda.» instead |
+  | Invoicing on, fiscal data incomplete | **Nota de venta** and **Sin comprobante**, with «Para emitir boleta o factura, completa tus datos de facturación.» and **Configurar facturación**, in another tab. A seller reads «Pídeselo a quien administra la tienda.» instead. The choices are read again on returning |
   | Invoicing on, fiscal data complete | **Nota de venta**, **Boleta**, **Factura** and **Sin comprobante** |
+  | The same, but the business is not connected to the invoicing provider yet | The same four, as in the order view today. **Confirmar cobro** with a boleta or factura records nothing, the dialog stays open and says «La facturación electrónica no está disponible en este momento. Escríbenos para revisarlo.», without a configure button. The person charges with another choice |
 
 - Under it, only the fields the choice needs: for a boleta, the optional document and name, required above S/ 700.00; for a factura, RUC, razón social and optional fiscal address. They start with the chosen customer's billing data when it matches. A nota de venta asks nothing: it carries the name of the sale's customer, or «Público general».
 - «Pago»: one row with the first cash method, or the first method of the list without cash, for the whole total. **Agregar otro medio** adds a row with what is left. Each row has method and amount. The dialog always opens this way, with the current total.
@@ -155,6 +156,7 @@ Decided in the task: several registers, branches, counting by denomination, acco
 | Scanning | A code followed by Enter adds one unit of the variant whose SKU is exactly that, ignoring case and surrounding spaces. Scanning it again adds one more. A partial match never adds by itself. Reason: a wrong product charged in silence is worse than a notice |
 | Scanning with the focus elsewhere | A scan is recognized wherever the focus is: it adds its product and the field keeps what it had. Example: Ana types 3 in «Cantidad» and scans the cap; the polo stays at 3 and the cap is added. To be resolved in implementation: telling a reader from a person typing |
 | Scanning while charging | With «Cobrar» open, a scan adds nothing and changes no field: «Cierra el cobro para agregar productos.». Enter never confirms a charge in that dialog; only **Confirmar cobro** does |
+| Scanning with another dialog on top | With the customer search, **Nuevo cliente** or the form to open the register, a scan adds nothing and writes in no field: «Cierra esta ventana para agregar productos.» |
 | Several scans in a row | Each one counts, in order, even if the previous one is still being looked up. **Cobrar** waits until all are resolved. One that could not be looked up says «No pudimos buscar el código 7501234. Escanéalo de nuevo.» |
 | Choosing from results | A click, or the arrows and Enter |
 | Unknown code | «No existe un producto con el código 7501234.». The sale does not change, and the next scan replaces the text |
@@ -185,7 +187,7 @@ Decided in the task: several registers, branches, counting by denomination, acco
 | Money returned after closing | Recorded as an expense of the open shift, with its motive |
 | Expenses | Greater than S/ 0.00. They may exceed the expected cash, which then shows negative. Reason: money already taken out must be recorded |
 | Mistaken expense | The administrator voids it while the shift is open and it is recorded again. It asks for the same permission as voiding a payment. Voiding is final. Example: S/ 150.00 typed instead of S/ 15.00; voided, the expected cash rises S/ 150.00 |
-| Mistaken opening amount | It is not edited. The shift is closed, which records the difference, and another is opened with the right amount. The first shift keeps that false difference |
+| Mistaken opening amount | It is not edited. The shift is closed, which records the difference, and another is opened with the cash the drawer holds at that moment. The first shift keeps that false difference. Example: S/ 500.00 typed instead of S/ 50.00, then a cash sale of S/ 89.00. The first shift closes with S/ 139.00 counted, and the second opens with S/ 139.00, not S/ 50.00 |
 | Difference | Counted − expected. It never blocks closing and asks for no explanation |
 | Long shifts | A shift stays open until someone closes it, even for days. Nothing is closed by itself |
 | Closing against a sale | A sale charged at the moment of closing is either in the shift or refused |
@@ -324,18 +326,22 @@ Criteria 2, 12, 13 and 14 are checked with invoicing switched on; boleta and fac
 27. Rosa voids an expense of S/ 150.00 with the shift open: the expected cash rises S/ 150.00 and the expense stays as «Anulado» with her name. Ana has no such action and the server refuses it. With the shift closed it is refused for Rosa too.
 28. Rosa voids an expense on another device while Ana counts: Ana's closing is refused with the new expected amount. A card sale in the same moment does not refuse it.
 29. Rosa voids yesterday's card payment and Ana records it as cash today: neither yesterday's summary nor today's expected cash changes.
-30. The nota de venta issued with a sale that was later voided stays issued, and the order shows «Por cobrar».
+30. The payment of an in-store sale with nota de venta is voided: the nota de venta stays issued, and the order shows «Por cobrar».
 31. The boleta of an in-store sale is issued from its order: no question about the delivery appears, and the order reads «Entregado en tienda».
+32. Rosa opens with S/ 500.00 by mistake instead of S/ 50.00 and sells S/ 89.00 in cash. She closes counting S/ 139.00 and opens again with S/ 139.00: the second shift expects S/ 139.00.
+33. With **Nuevo cliente** open over a sale, a scan leaves its fields and the sale as they were.
+34. Rosa completes the fiscal data in the tab opened from «Cobrar» and returns: boleta and factura are offered without losing the sale.
+35. With complete fiscal data and no connection to the provider, charging with boleta records nothing and says why; charging with nota de venta works.
 
 ## Questions decided by the review gate
 
-The founder confirms them in the final pull request. The product reviewer decided all three in round 1, choosing the recommended option of each.
+The founder confirms them in the final pull request. The product reviewer decided all three in round 1, choosing the recommended option of each, and confirmed them in round 2.
 
 1. **How is an in-store sale charged by mistake, or returned the same day, undone?** As any delivered order today: the administrator voids the payment and returns the stock with an adjustment. Reason: a delivered order is not cancelled, and an exception for one origin adds a rule before any store has asked for it. The order stays in «Por cobrar» and as a sale in reports, and an issued nota de venta, boleta or factura stays issued, as it also would with the alternative. Trigger to revisit: stores returning goods at the counter. Discarded: letting the administrator cancel it while its shift is open, which leaves sales and reports clean.
 2. **Does a payment recorded after its sale's shift closed enter a shift?** No, it stays in the order only. Reason: the usual case corrects the method of money that came in another day, and today's shift would show a false shortage. Discarded: entering the shift open at that moment, which puts every payment in some shift.
 3. **How is a mistaken expense corrected?** The administrator voids it while the shift is open. Reason: a closed shift cannot be corrected, so a slip must be correctable before closing, with the same rule as payments. Discarded: not correcting it, which leaves a false figure forever.
 
-Decided unless objected:
+Decided unless objected (the product reviewer had no objections):
 
 - A sale «Sin comprobante» also opens the print dialog, with a ticket that says it is not a comprobante de pago.
 - The ticket and the order do not keep the amount received nor the change; the change stays on screen until the next sale.
@@ -351,8 +357,8 @@ Decided unless objected:
 - «Tarjeta» can be added only with the feature on; once added it also works in the other orders on the web, not in installed mobile apps.
 - If the voucher fails, no ticket prints by itself.
 - «Venta en tienda» and «Caja» are two menu entries.
-- A mistaken opening amount is corrected by closing the shift and opening another.
-- A scan while charging adds nothing; the charge is closed first.
+- A mistaken opening amount is corrected by closing the shift and opening another with the cash the drawer holds then.
+- A scan while charging, or with any other dialog open, adds nothing; the dialog is closed first.
 - A nota de venta takes the name of the sale's customer without asking.
 
 To be resolved in implementation: how installed mobile apps read a card payment, its method name and the new origin without failing, how they are kept from receiving card methods, how a scan is told apart from typing, and how the search finds a product by its code.
