@@ -2,6 +2,7 @@ import type { CompanyId } from "@shared/identity";
 import { defaultStoreTheme } from "@shared/store-themes";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
 import { products } from "@core/src/features/products/composition";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { publicStoreAppearanceSchema, type PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
@@ -30,7 +31,8 @@ async function storeAppearanceOf(companyId: CompanyId): Promise<CatalogStoreAppe
 }
 
 const browseDependencies = (storefront: PublishedStorefront) => ({ readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog,
-  listCatalogCategories: products.listCatalogCategories, listNewestPerCategory: products.listNewestPerCategory });
+  listCatalogCategories: products.listCatalogCategories, listNewestPerCategory: products.listNewestPerCategory,
+  activePromotions: discountCapabilities.activePromotions });
 
 export const catalogBrowse = {
   /** The store comes from the resolved storefront, so the request does not read it again. The listing never reads sections. */
@@ -40,8 +42,9 @@ export const catalogBrowse = {
   storeHome: (storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
     browseStoreHome({ companyId: storefront.companyId }, browseDependencies(storefront))),
   getProduct: (productId: ProductId | null, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
-    getCatalogProduct(productId, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), findCatalogProduct: products.findForCatalog })),
+    getCatalogProduct(productId, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), findCatalogProduct: products.findForCatalog,
+      activePromotions: discountCapabilities.activePromotions })),
   previewCards: (access: CatalogAccess) => withTenantIsolation(access.companyId, () =>
-    previewCatalogCards(access, { readStoreCurrency, listCatalogProducts: products.listForCatalog })),
+    previewCatalogCards(access, { readStoreCurrency, listCatalogProducts: products.listForCatalog, activePromotions: discountCapabilities.activePromotions })),
   storeAppearance: storeAppearanceOf,
 };

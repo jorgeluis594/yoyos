@@ -39,9 +39,9 @@ test("catalog selectors follow saved order and hide values without active varian
 });
 
 test("a card is single priced when the active variants share a price and from otherwise", () => {
-  const card = { id: "p1" as ProductId, name: "Polo", imageId: null, currency: "PEN" as const, minPrice: 45, maxPrice: 45, soldOut: false };
+  const card = { id: "p1" as ProductId, name: "Polo", imageId: null, currency: "PEN" as const, prices: [45], soldOut: false };
   expect(toCatalogCard(card, null).price).toEqual({ kind: "single", amount: { amount: 45, currency: "PEN" } });
-  expect(toCatalogCard({ ...card, maxPrice: 49, soldOut: true }, "https://img/a.png")).toMatchObject({ price: { kind: "from" }, soldOut: true, imageUrl: "https://img/a.png" });
+  expect(toCatalogCard({ ...card, prices: [45, 49], soldOut: true }, "https://img/a.png")).toMatchObject({ price: { kind: "from" }, soldOut: true, imageUrl: "https://img/a.png" });
 });
 
 test("the catalog product keeps every category in assignment order", () => {
