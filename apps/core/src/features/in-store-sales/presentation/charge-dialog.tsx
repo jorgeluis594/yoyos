@@ -9,6 +9,7 @@ import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { formatCurrency } from "@core/app/format-currency";
+import { closesOwnPopup } from "@core/src/features/customers/picker-composition";
 import { maxInStorePayments } from "@core/src/features/in-store-sales/application/charge-in-store-sale";
 import { checkRows, withRemainder, type ChargeState, type PaymentRow, type SaleMethod, type SaleMethodsState } from "@core/src/features/in-store-sales/presentation/charge-state";
 
@@ -62,6 +63,7 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent ref={setContent} aria-describedby={undefined} closeLabel={busy ? undefined : t("inStoreSale.charge.close")} onKeyDown={holdEnter}
       onOpenAutoFocus={(event) => { event.preventDefault(); (event.target as HTMLElement).focus(); }}
+      onEscapeKeyDown={(event) => { if (closesOwnPopup(event.target)) event.preventDefault(); }}
       className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
       <SelectPortalContainer.Provider value={content}>
         <DialogHeader><DialogTitle>{t("inStoreSale.charge.title", { total: money(total.amount) })}</DialogTitle></DialogHeader>

@@ -68,6 +68,43 @@ test("a card sale chosen from the list leaves the expected cash unchanged, also 
   await browserExpect(page.locator("dt", { hasText: "Efectivo esperado" }).locator("xpath=following-sibling::dd")).toHaveText("S/ 50.00");
 });
 
+test("a payment is split between two methods chosen with the keyboard, and Escape closes the list before the dialog", async ({ page }) => {
+  const companyId = await prepareStore(page, counterMethods);
+  await openRegister(page);
+  const charge = await startCharge(page);
+  const methods = charge.getByRole("combobox", { name: "Medio de cobro" });
+  const list = page.getByRole("listbox");
+
+  for (const select of [charge.getByRole("combobox", { name: "Comprobante" }), methods]) {
+    await select.click();
+    await browserExpect(list).toBeVisible();
+    await page.keyboard.press("Escape");
+    await browserExpect(list).toHaveCount(0);
+    await browserExpect(charge).toBeVisible();
+  }
+  await page.keyboard.press("Escape");
+  await browserExpect(charge).toBeHidden();
+
+  await page.getByRole("button", { name: "Cobrar S/ 59.00" }).click();
+  await charge.getByRole("button", { name: "Agregar otro medio" }).click();
+  await charge.getByLabel("Monto").first().fill("20");
+  await browserExpect(methods).toContainText(["Efectivo", "Tarjeta"]);
+  await methods.nth(1).focus();
+  await page.keyboard.press("ArrowDown");
+  await browserExpect(page.getByRole("option", { name: "Tarjeta" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await browserExpect(page.getByRole("option", { name: "Transferencia" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await browserExpect(methods).toContainText(["Efectivo", "Transferencia"]);
+  await charge.getByRole("button", { name: "Confirmar cobro" }).click();
+  await browserExpect(page.getByText("Venta #1001 cobrada.")).toBeVisible();
+
+  await withTenantIsolation(companyId, async () => {
+    const payments = await prisma.payment.findMany({ orderBy: { amount: "asc" } });
+    expect(payments.map((payment) => [payment.method, Number(payment.amount)])).toEqual([["cash", 20], ["bank_transfer", 39]]);
+  });
+});
+
 test("the product search keeps what is typed after results appear, and a scan still leaves it empty", async ({ page }) => {
   await prepareStore(page, counterMethods);
   await openRegister(page);
