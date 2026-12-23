@@ -11,7 +11,9 @@ const url = "https://kira.yoyos.lat/checkout/order";
 function dependencies(over: Readonly<{ order?: typeof order | null; toReview?: boolean; entry?: "link" | "detail" }> = {}) {
   return {
     findOrder: vi.fn<LoadOrderLinkMessageDependencies["findOrder"]>(async () => ok(over.order === undefined ? order : over.order)),
-    loadOrderReview: vi.fn<LoadOrderLinkMessageDependencies["loadOrderReview"]>(async () => ok({ status: { toReview: over.toReview ?? false, entry: over.entry ?? "link" } })),
+    loadOrderReview: vi.fn<LoadOrderLinkMessageDependencies["loadOrderReview"]>(async () => ok({ status: {
+      openForMessages: true, toReview: over.toReview ?? false, doubtfulCount: 0, pointCount: 0, entry: over.entry ?? "link", hasPreviousReview: false,
+    } })),
     checkoutUrl: vi.fn<LoadOrderLinkMessageDependencies["checkoutUrl"]>(async () => ok(url)),
   };
 }
