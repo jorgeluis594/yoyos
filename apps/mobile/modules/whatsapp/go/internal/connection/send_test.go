@@ -577,3 +577,36 @@ func TestNoSendOutcomeCarriesTheTextOrAnID(t *testing.T) {
 		}
 	}
 }
+
+type accountTransport struct{ *testTransport }
+
+func (accountTransport) Account() string { return sendAccount }
+func (accountTransport) SendText(context.Context, TextMessage) SendOutcome {
+	return SendOutcome{Kind: NotSent}
+}
+
+func TestTheConnectedEventCarriesTheAccount(t *testing.T) {
+	transport := accountTransport{newTransport()}
+	published := make(chan Event, 16)
+	c := New(func() (Transport, error) { return transport, nil }, func(e Event) { published <- e }, nil)
+	defer c.Close()
+	c.Prepare(true)
+	if code := c.Connect(); code != "" {
+		t.Fatal(code)
+	}
+	channel := started(t, transport.testTransport)
+	if event := receive(t, published); event != (Event{State: Connecting}) || c.ConnectedAccount() != "" {
+		t.Fatalf("an account before connecting: %+v", event)
+	}
+	channel <- TransportEvent{Kind: "connected"}
+	if event := receive(t, published); event != (Event{State: Connected, AccountID: sendAccount}) {
+		t.Fatalf("%+v", event)
+	}
+	if c.ConnectedAccount() != sendAccount {
+		t.Fatal(c.ConnectedAccount())
+	}
+	c.Disconnect()
+	if event := receive(t, published); event != (Event{State: Disconnected}) || c.ConnectedAccount() != "" {
+		t.Fatalf("an account after disconnecting: %+v", event)
+	}
+}

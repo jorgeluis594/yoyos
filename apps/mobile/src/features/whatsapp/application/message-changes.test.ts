@@ -4,8 +4,8 @@ import type { MessageStore } from "@mobile/features/whatsapp/application/ports";
 
 function setup(overrides: Partial<MessageStore> = {}) {
   const raw = {
-    saveInboxBatch: async () => ok({ stored: 1, duplicates: 0, pendingSync: 1 }),
-    saveResolved: async () => ok({ stored: 1, duplicates: 0, pendingSync: 1 }),
+    saveInboxBatch: async () => ok({ stored: 1, duplicates: 0, settled: 0, pendingSync: 1 }),
+    saveResolved: async () => ok({ stored: 1, duplicates: 0, settled: 0, pendingSync: 1 }),
     markSynced: async () => ok(undefined),
     markRetry: async () => ok(undefined),
     markRejected: async () => ok(undefined),
@@ -30,8 +30,8 @@ test("notifies once per stored batch, resolved message, sync and rejection", asy
 
 test("does not notify for duplicates, retries or failed writes", async () => {
   const { store, listener } = setup({
-    saveInboxBatch: async () => ok({ stored: 0, duplicates: 3, pendingSync: 0 }),
-    saveResolved: async () => ok({ stored: 0, duplicates: 0, pendingSync: 0 }),
+    saveInboxBatch: async () => ok({ stored: 0, duplicates: 3, settled: 0, pendingSync: 0 }),
+    saveResolved: async () => ok({ stored: 0, duplicates: 0, settled: 0, pendingSync: 0 }),
     markSynced: async () => err({ code: "LOCAL_STORAGE_FAILED" as const, message: "x" }),
   });
   await store.saveInboxBatch({} as never, new Map(), new Date());

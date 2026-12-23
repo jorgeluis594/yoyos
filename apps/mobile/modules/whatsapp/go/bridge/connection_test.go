@@ -101,3 +101,18 @@ func TestFailedFirstLinkExposesStorageHealth(t *testing.T) {
 		t.Fatalf("first-link failure disappeared: %s", got)
 	}
 }
+
+func TestOnlyTheConnectedEventCarriesTheAccountID(t *testing.T) {
+	for _, tc := range []struct {
+		event connection.Event
+		want  string
+	}{
+		{connection.Event{State: connection.Connected, AccountID: "111@lid"}, `"payload":{"state":"connected","accountId":"111@lid"}`},
+		{connection.Event{State: connection.Disconnected}, `"payload":{"state":"disconnected"}`},
+	} {
+		raw, err := json.Marshal(connectionEvent(tc.event))
+		if err != nil || !bytes.Contains(raw, []byte(tc.want)) {
+			t.Fatalf("%s %v", raw, err)
+		}
+	}
+}

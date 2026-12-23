@@ -136,6 +136,33 @@ const upgradeToV8 = `
   PRAGMA user_version = 8;
 `;
 
+/**
+ * One way: a build that only knows version 8 refuses the database. The link table and its indexes come with this version
+ * although nothing writes them yet.
+ */
+const upgradeToV9 = `
+  ALTER TABLE whatsapp_messages ADD COLUMN send_state TEXT CHECK (send_state IN ('sending','sent','not_connected','refused','in_doubt'));
+  ALTER TABLE whatsapp_messages ADD COLUMN send_may_have_arrived INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE whatsapp_messages ADD COLUMN send_delivered INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE whatsapp_messages ADD COLUMN sent_by_user_id TEXT;
+  CREATE INDEX whatsapp_messages_sending ON whatsapp_messages (company_id) WHERE send_state = 'sending';
+  CREATE TABLE whatsapp_link_messages (
+    message_id TEXT PRIMARY KEY REFERENCES whatsapp_messages(id),
+    company_id TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    order_number INTEGER NOT NULL,
+    taken_state TEXT NOT NULL CHECK (taken_state IN ('none','pending','recorded','dropped')),
+    taken_action_id TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_attempt_at INTEGER,
+    CHECK (taken_state = 'none' OR taken_action_id IS NOT NULL)
+  );
+  CREATE INDEX whatsapp_link_messages_order ON whatsapp_link_messages (company_id, order_id);
+  CREATE INDEX whatsapp_link_messages_taken ON whatsapp_link_messages (company_id, next_attempt_at) WHERE taken_state = 'pending';
+  PRAGMA user_version = 9;
+`;
+
 /** Runs one upgrade atomically: a failure rolls back and leaves `user_version` untouched. */
 async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: string): Promise<void> {
   await database.execAsync("BEGIN IMMEDIATE");
@@ -148,10 +175,10 @@ async function upgrade(database: Pick<SqlDatabase, "execAsync">, statements: str
   }
 }
 
-/** Brings the schema to v8 one version at a time, each step in its own transaction. */
+/** Brings the schema to v9 one version at a time, each step in its own transaction. */
 export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execAsync" | "getFirstAsync">): Promise<void> {
   const version = await database.getFirstAsync<{ user_version: number }>("PRAGMA user_version", []);
-  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
+  if (!version || ![0, 1, 2, 3, 4, 5, 6, 7, 8, 9].includes(version.user_version)) throw new Error("Unsupported WhatsApp database schema");
   // v1 was designed for another stack and never written, so its tables are dropped rather than migrated.
   if (version.user_version < 2) await upgrade(database, `${dropSchemaV1}${schemaV2}PRAGMA user_version = 2;`);
   if (version.user_version < 3) await upgrade(database, upgradeToV3);
@@ -160,4 +187,5 @@ export async function migrateWhatsAppDatabase(database: Pick<SqlDatabase, "execA
   if (version.user_version < 6) await upgrade(database, upgradeToV6);
   if (version.user_version < 7) await upgrade(database, upgradeToV7);
   if (version.user_version < 8) await upgrade(database, upgradeToV8);
+  if (version.user_version < 9) await upgrade(database, upgradeToV9);
 }

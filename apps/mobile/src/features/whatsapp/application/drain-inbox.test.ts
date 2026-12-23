@@ -15,7 +15,7 @@ const mappings = (n: number): InboxEntry => ({ sequence: n, kind: "identityMappi
 
 function setup(entries: readonly InboxEntry[], options: { links?: readonly WhatsAppLink[] } = {}) {
   const calls: string[] = [];
-  const saveInboxBatch = jest.fn(async (_batch: unknown, _placements: unknown, _now: Date) => { calls.push("save"); return ok({ stored: 0, duplicates: 0, pendingSync: 0 }); });
+  const saveInboxBatch = jest.fn(async (_batch: unknown, _placements: unknown, _now: Date) => { calls.push("save"); return ok({ stored: 0, duplicates: 0, pendingSync: 0, settled: 0 }); });
   const deps = {
     inbox: {
       readInbox: jest.fn(async (_limit: number) => { calls.push("read"); return ok(entries); }),
@@ -32,7 +32,7 @@ function setup(entries: readonly InboxEntry[], options: { links?: readonly Whats
 
 test("an empty inbox reads once and does nothing else", async () => {
   const { deps, calls } = setup([]);
-  expect(await drainInbox(deps)).toEqual(ok({ read: 0, stored: 0, duplicates: 0, unresolved: 0, skipped: 0, more: false, resolution: null }));
+  expect(await drainInbox(deps)).toEqual(ok({ read: 0, stored: 0, duplicates: 0, unresolved: 0, skipped: 0, settled: 0, more: false, resolution: null }));
   expect(calls).toEqual(["read"]);
   expect(deps.inbox.readInbox).toHaveBeenCalledWith(INBOX_BATCH_SIZE);
 });
@@ -40,7 +40,7 @@ test("an empty inbox reads once and does nothing else", async () => {
 test("drainInbox stores a batch of 100 in one transaction, then deletes exactly those sequences", async () => {
   const entries = Array.from({ length: 100 }, (_, i) => message(i + 1));
   const { deps, calls, saveInboxBatch } = setup(entries);
-  saveInboxBatch.mockImplementationOnce(async () => { calls.push("save"); return ok({ stored: 100, duplicates: 0, pendingSync: 100 }); });
+  saveInboxBatch.mockImplementationOnce(async () => { calls.push("save"); return ok({ stored: 100, duplicates: 0, pendingSync: 100, settled: 0 }); });
   const result = await drainInbox(deps);
   expect(result).toMatchObject({ success: true, data: { read: 100, stored: 100, more: true } });
   expect(calls).toEqual(["read", "save", "wake", "delete"]);
@@ -57,7 +57,7 @@ test("drainInbox does not delete the batch when the local transaction fails", as
 
 test("sync is woken right after the commit even when the delete fails", async () => {
   const { deps, saveInboxBatch } = setup([message(1)]);
-  saveInboxBatch.mockResolvedValueOnce(ok({ stored: 1, duplicates: 0, pendingSync: 1 }));
+  saveInboxBatch.mockResolvedValueOnce(ok({ stored: 1, duplicates: 0, pendingSync: 1, settled: 0 }));
   deps.inbox.deleteInboxEntries.mockResolvedValueOnce(err({ code: "NATIVE_CALL_FAILED" as const, message: "x" }) as never);
   expect(await drainInbox(deps)).toMatchObject({ success: false, error: { stage: "delete" } });
   expect(deps.wakeSync).toHaveBeenCalledTimes(1);

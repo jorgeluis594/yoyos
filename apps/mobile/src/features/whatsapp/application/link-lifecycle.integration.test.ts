@@ -28,7 +28,7 @@ async function setup() {
   } as unknown as WhatsAppGateway;
   let ids = 0;
   const runtime = createWhatsAppRuntime({
-    database, gateway, generation: () => 1, newId: () => `link-${++ids}`, now: () => new Date(5000), random: () => 0.5, schedule: () => () => undefined,
+    database, gateway, generation: () => 1, newId: () => `link-${++ids}`, now: () => new Date(5000), random: () => 0.5, schedule: () => () => undefined, onForeground: () => undefined,
     request: async () => ok({}),
   });
   runtime.setIdentity({ companyId: "c1", userId: "u1" });

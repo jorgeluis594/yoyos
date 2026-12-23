@@ -60,3 +60,18 @@ test("a new identity is read from Go's answer and needs no prepared session", as
   expect(await client.newOutgoingMessage({ accountId: "111@lid", chatId: "555@lid" })).toEqual({ success: true, data: identity });
   expect(newOutgoingMessage).toHaveBeenCalledWith(answer({ accountId: "111@lid", chatId: "555@lid" }));
 });
+
+test("the connected account reaches the listeners from initialize and from the event", async () => {
+  const handlers = new Map<string, (payload: unknown) => void>();
+  const native = {
+    addListener: (name: string, handler: (payload: unknown) => void) => { handlers.set(name, handler); return { remove() {} }; },
+    initialize: async () => ({ success: true, data: { state: "connected", accountId: "111@lid" } }),
+  };
+  const client = createWhatsAppClient(() => native as never);
+  const states: unknown[] = [];
+  client.addListener("connectionChanged", (state) => states.push(state));
+  await client.initialize();
+  handlers.get("connectionChanged")?.({ state: "reconnecting" });
+  handlers.get("connectionChanged")?.({ state: "connected", accountId: "222@lid" });
+  expect(states).toEqual([{ state: "connected", accountId: "111@lid" }, { state: "reconnecting" }, { state: "connected", accountId: "222@lid" }]);
+});

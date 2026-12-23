@@ -125,7 +125,7 @@ A failed final write is repeated once. If it fails again, the row leaves the in-
 **`retryMessage`**
 - Input: `{ messageId, reviewed }`. `reviewed` is true only right after confirming a review.
 - Errors: those above plus `ALREADY_SENDING`, `REVIEW_DUE`, `ORDER_CANCELLED`, `STORE_LINK_REQUIRED`, `LINK_UNREADABLE`, `LINK_NO_LONGER_WORKS`.
-1. Check the company as `sendText` does, and read the message in it. A text goes straight to step 4.
+1. Check the company as `sendText` does, and read the message in it. A message whose account is not the chat's current one (that of its latest message) answers `SENDING_UNAVAILABLE`, so a retry does not move the chat back to a previous number. A text goes straight to step 4.
 2. For a link message, read the order's current link message from core and apply its conditions.
 3. Certainly not sent: take the current text and link. In doubt: keep text and link when the link is still the current one; otherwise `LINK_NO_LONGER_WORKS`.
 4. Start the attempt with the conditional update (7.1) and enqueue it. No row updated: `ALREADY_SENDING`.
@@ -136,7 +136,7 @@ A failed final write is repeated once. If it fails again, the row leaves the in-
 2. Look for this order's latest link message in the chat that is not sent. One being sent: `ALREADY_SENDING`. One that failed: retry it by the rule of step 3 above. One in doubt whose link changed is skipped.
 3. None to retry: insert a new row and its link record in one transaction, and enqueue.
 
-**`recoverInterrupted`**: any `sending` row this process is not sending becomes `in_doubt`; a link among them counts as taken. It runs when the runtime is created, before any send, and each time the app returns to the foreground.
+**`recoverInterrupted`**: any `sending` row this process is not sending becomes `in_doubt`; a link among them counts as taken. One whose delivery signal was already recorded becomes `sent`, with its attempt's time: the signal proves the buyer has it and may not come again. It runs when the runtime is created, before any send, and each time the app returns to the foreground.
 
 **`settleDelivered`**: called by the inbox drain for `messageDelivery` entries, inside its batch transaction. An `in_doubt` row becomes `sent` with the time it has. A `sending` row records the signal, and its attempt then ends as sent whatever its result. Any other row is untouched. An id that is unknown is ignored.
 
@@ -252,7 +252,7 @@ Store operations:
 
 - **Insert outgoing.** `sync_state` is `pending`. `sent_at` is the later of the phone's time and the chat's latest dated message, so a slow phone clock does not place it above what the buyer already wrote. `arrival_seq` is the next one.
 - **Start a retry.** `UPDATE … SET send_state = 'sending', send_may_have_arrived = (send_state = 'in_doubt'), send_delivered = 0, sent_at, arrival_seq WHERE id AND company_id AND send_state IN ('not_connected','refused','in_doubt')`. `sent_at` and `arrival_seq` follow the insert's rule. For a link that certainly did not leave, the same transaction replaces its text and `url`.
-- **Finish an attempt.** Only from `sending`. `accepted` sets `sent_at` to WhatsApp's time when it has one. An accepted or in-doubt link sets `taken_state = 'pending'` with a new `taken_action_id`: each attempt that counts is a new action, because the seller took the link again.
+- **Finish an attempt.** Only from `sending`. `accepted` sets `sent_at` to WhatsApp's time when it has one, and in the same transaction raises to that time the earlier `sent_at` of the chat's other `sending` rows of the company: they wait behind it, so they stay after it. An accepted or in-doubt link sets `taken_state = 'pending'` with a new `taken_action_id`: each attempt that counts is a new action, because the seller took the link again.
 - **Not sent messages stay out of sync.** `nextPending`, `nextRetryAt` and the `unsynced` count add `send_state IS NULL OR send_state = 'sent'`.
 
 WhatsApp gives times in whole seconds. Two messages in the same second are ordered by `arrival_seq`, which follows the order of the attempts.

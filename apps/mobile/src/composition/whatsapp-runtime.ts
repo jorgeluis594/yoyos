@@ -1,4 +1,5 @@
 import * as Crypto from "expo-crypto";
+import { AppState } from "react-native";
 import { createWhatsAppRuntime, type WhatsAppRuntime } from "@mobile/features/whatsapp/composition";
 import type { WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import { openWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
@@ -19,6 +20,9 @@ const gateway: WhatsAppGateway = {
   downloadImage: (reference) => client.downloadImage(reference),
   deleteDownloadedImage: (messageId) => client.deleteDownloadedImage(messageId),
   addListener: (event, listener) => client.addListener(event, listener),
+  supportsSending: () => client.supportsSending(),
+  newOutgoingMessage: (input) => client.newOutgoingMessage(input),
+  sendText: (input) => client.sendText(input),
 };
 
 let runtime: Promise<WhatsAppRuntime> | undefined;
@@ -35,6 +39,7 @@ export function getWhatsAppRuntime(): Promise<WhatsAppRuntime> {
     random: Math.random,
     debug: __DEV__ ? (event, detail) => console.log(`[whatsapp] ${event}`, detail ?? "") : undefined,
     schedule: (ms, run) => { const handle = setTimeout(run, ms); return () => clearTimeout(handle); },
+    onForeground: (run) => { AppState.addEventListener("change", (state) => { if (state === "active") run(); }); },
   })).catch((error: unknown) => {
     runtime = undefined;
     throw error;
