@@ -72,7 +72,8 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
   /** The payment rows once touched; before that, one row for the current total. */
   const [editedRows, setRows] = useState<readonly PaymentRow[] | null>(null);
   const [pending, setPending] = useState(0);
-  const [scanSaid, setScanSaid] = useState<string | null>(null);
+  /** What the scans that added nothing have to say; one does not replace another. */
+  const [scanSaid, setScanSaid] = useState<readonly string[]>([]);
   const [blockedScan, setBlockedScan] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [refusedShift, setRefusedShift] = useState<string | null>(null);
@@ -107,20 +108,34 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
   const addVariant = (variant: SaleVariantJson) => {
     // The first product of the next sale takes the last one's number and change away.
     dispatch({ type: "new_sale_started" });
-    setScanSaid(null);
     editSale({ type: "add", variant });
     focusSearch();
   };
 
+  /** A product that did not get in: a **Cobrar** that was waiting for it does not open, so it cannot leave uncharged unseen. */
+  const addedNothing = (said: string) => {
+    setScanSaid((all) => [...all, said]);
+    setChargeRequested(false);
+    focusSearch();
+  };
   const found = (code: string, lookup: CodeLookup) => {
-    if (lookup.kind === "failed") { setScanSaid(t("inStoreSale.scan.failed", { code })); return; }
-    if (!lookup.match) { setScanSaid(t("inStoreSale.scan.unknownCode", { code })); return; }
-    if (lookup.match.status === "deactivated") { setScanSaid(t("inStoreSale.scan.deactivated", { name: lookup.match.name })); return; }
+    if (lookup.kind === "failed") return addedNothing(t("inStoreSale.scan.failed", { code }));
+    if (!lookup.match) return addedNothing(t("inStoreSale.scan.unknownCode", { code }));
+    if (lookup.match.status === "deactivated") return addedNothing(t("inStoreSale.scan.deactivated", { name: lookup.match.name }));
     addVariant(lookup.match.variant);
   };
   // Created by the first scan. `found` only reaches setters and refs, so that render's one stays good for the queue's whole life.
   const queue = useRef<((code: string) => void) | null>(null);
-  const enqueue = (code: string) => (queue.current ??= createScanQueue(findCodeRequest, found, setPending))(code);
+  // A new scan or pick clears what was said, unless an earlier one is still being looked up.
+  const clearSaid = () => { if (pending === 0) setScanSaid([]); };
+  const enqueue = (code: string) => {
+    clearSaid();
+    (queue.current ??= createScanQueue(findCodeRequest, found, setPending))(code);
+  };
+  const pick = (variant: SaleVariantJson) => {
+    clearSaid();
+    addVariant(variant);
+  };
 
   useScanner((code) => {
     // With a window over the sale a scan adds nothing; the screen says which one to close.
@@ -258,8 +273,8 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
     {methodsNotice}
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="min-w-0">
-        <VariantSearch inputRef={searchRef} onPick={addVariant} onCode={enqueue} />
-        {scanSaid && <Alert className="mt-2"><AlertDescription>{scanSaid}</AlertDescription></Alert>}
+        <VariantSearch inputRef={searchRef} onPick={pick} onCode={enqueue} />
+        {scanSaid.length > 0 && <Alert className="mt-2"><AlertDescription>{scanSaid.map((said, index) => <p key={index}>{said}</p>)}</AlertDescription></Alert>}
       </div>
       <div className="flex min-w-0 flex-col gap-3">
         {charge.step === "charged" && <Alert><AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">

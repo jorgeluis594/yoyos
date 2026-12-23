@@ -27,7 +27,7 @@ const catalog = [variant(1, "Polo", 59), variant(2, "Gorra", 30), { ...variant(3
 const cashMethod = { id: uuid(10), kind: "cash", name: "Efectivo", version: 1 };
 const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
 
-type Stubs = Readonly<{ methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response }>;
+type Stubs = Readonly<{ lookup?: (code: string) => Promise<Response> | undefined; methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response }>;
 const readMethods = () => readPaymentMethods();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -37,6 +37,8 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
     if (url.startsWith("/api/company/payment-methods")) return json({ methods: stubs.methods ?? [cashMethod, walletless], limit: 20 });
     if (url.startsWith("/es-PE/in-store-sale/variants")) {
       const code = new URL(url, "http://test").searchParams.get("code");
+      const answer = stubs.lookup?.(code!);
+      if (answer) return answer;
       const found = catalog.find((item) => item.sku === code);
       return json({ match: found ? { status: "sellable", variant: found } : null });
     }
@@ -220,4 +222,29 @@ test.each(["", "0"])("a numeric scan leaves an empty or invalid quantity as it w
   await typedScan("7501234567890");
   await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 207.00"));
   expect(input.value).toBe("3");
+});
+
+test.each([
+  ["failed", () => json({}, 500), "No pudimos buscar el código XXXX1. Escanéalo de nuevo."],
+  ["unknown", () => json({ match: null }), "No existe un producto con el código XXXX1."],
+  ["deactivated", () => json({ match: { status: "deactivated", name: "Casaca" } }), "Casaca está desactivado y no se vende."],
+])("Cobrar does not open when a pending scan added nothing (%s)", async (_, answer, said) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await mount({ lookup: (code) => code === "XXXX1" ? held.then(answer) : undefined });
+  await addPolo();
+  await scan("XXXX1");
+  await click(button("Cobrar S/"));
+  await act(async () => release());
+  await vi.waitFor(() => expect(text()).toContain(said));
+  expect(text()).not.toContain("Confirmar cobro");
+  expect(button("Cobrar S/")!.disabled).toBe(false);
+});
+
+test("a scan that failed is still said after a good one that followed", async () => {
+  await mount();
+  await addPolo();
+  await act(async () => { for (const key of [..."XXXX1", "Enter", ..."GORRA", "Enter"]) press(key); });
+  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 89.00"));
+  expect(text()).toContain("No existe un producto con el código XXXX1.");
 });
