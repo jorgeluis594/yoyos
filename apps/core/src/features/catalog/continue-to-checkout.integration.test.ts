@@ -8,6 +8,7 @@ import { loader as catalogLoader } from "@core/app/routes/catalog";
 import { action as checkoutAction, loader as checkoutLoader } from "@core/app/routes/checkout";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { catalogCart } from "@core/src/features/catalog/cart-composition";
+import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { catalogStorefront } from "@core/src/features/catalog/composition";
 import type { PublishedStorefront } from "@core/src/features/catalog/application/resolve-storefront";
 import { action as cartAction, loader as cartLoader } from "@core/app/routes/catalog-cart";
@@ -92,6 +93,7 @@ async function store(published = true, volumePrices?: readonly Readonly<{ minQua
     await prisma.orderBuyer.deleteMany();
     await prisma.orderItem.deleteMany();
     await prisma.order.deleteMany();
+    await prisma.productPromotion.deleteMany();
     await deleteSeededProducts();
     await prisma.customer.deleteMany();
     await deleteTestSeller();
@@ -164,9 +166,9 @@ test("an unpublished catalog resolves unavailable, so refresh, Continuar and che
 test("the cart refresh never exposes SKU, cost or stock", async () => {
   const open = await store();
   const refreshed = await catalogCart.refresh(await storefrontOf(open.companyId), [open.black, open.beige, randomUUID() as VariantId]);
-  expect(refreshed).toMatchObject({ success: true, data: expect.arrayContaining([
+  expect(refreshed).toMatchObject({ success: true, data: { freeDelivery: null, variants: expect.arrayContaining([
     { variantId: open.black, productId: expect.any(String), productName: "Polo básico", attributes: { Talla: "M", Color: "Negro" },
-      price: { amount: 45, currency: "PEN" }, maxQuantity: 3, imageUrl: null, volumePrices: [] }]) });
+      price: { amount: 45, currency: "PEN" }, maxQuantity: 3, imageUrl: null, volumePrices: [], promotions: [] }]) } });
   expect(JSON.stringify(refreshed)).not.toMatch(/SKU-|purchasePrice|"stock"|"sku"/);
 });
 
@@ -274,8 +276,8 @@ test("a buyer whose store appearance cannot be read browses in Clásico without 
 test("the cart refresh and the product page carry tiers, the catalog list does not", async () => {
   const { companyId, productId, black, beige } = await store(true, [{ minQuantity: 10, unitPrice: 40 }, { minQuantity: 50, unitPrice: 35.5 }]);
   const refreshed = await catalogCart.refresh(await storefrontOf(companyId), [black]);
-  expect(refreshed).toMatchObject({ success: true, data: [{ variantId: black, price: { amount: 45, currency: "PEN" },
-    volumePrices: [{ minQuantity: 10, unitPrice: { amount: 40, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 35.5, currency: "PEN" } }] }] });
+  expect(refreshed).toMatchObject({ success: true, data: { variants: [{ variantId: black, price: { amount: 45, currency: "PEN" },
+    volumePrices: [{ minQuantity: 10, unitPrice: { amount: 40, currency: "PEN" } }, { minQuantity: 50, unitPrice: { amount: 35.5, currency: "PEN" } }] }] } });
   const catalog = await catalogLoader({ params: {}, context: await cartContext(companyId), request: new Request(`http://${subdomainOf(companyId)}.localhost/`) } as unknown as LoaderFunctionArgs);
   expect(JSON.stringify(catalog)).not.toMatch(/volumePrices|tramo|por volumen|35\.5|"40/);
   const product = await withTenantIsolation(companyId, async () => await catalogProductRepository.find(productId as ProductId, "PEN"));
@@ -305,7 +307,7 @@ test("cart refresh marks a hidden line unavailable", async () => {
   const { companyId, black } = await store();
   await hide(companyId, black);
   const refreshed = await catalogCart.refresh(await storefrontOf(companyId), [black]);
-  expect(refreshed).toEqual({ success: true, data: [] });
+  expect(refreshed).toEqual({ success: true, data: { variants: [], freeDelivery: null } });
 });
 
 test("Continuar with a hidden line creates no order", async () => {
@@ -426,4 +428,28 @@ test("Continuar with 12 units creates the order at 8.00 and 96.00", async () => 
   const created = await catalogCart.continueToCheckout({ orderId, lines: [line(black, 12)] }, await storefrontOf(companyId));
   expect(created).toMatchObject({ success: true, data: { total: { amount: 96, currency: "PEN" } } });
   expect(await withTenantIsolation(companyId, async () => findOrderAggregate(orderId, companyId))).toMatchObject({ success: true, data: { total: { amount: 96 }, items: [{ quantity: 12, unitPrice: { amount: 8 }, subtotal: { amount: 96 } }] } });
+});
+
+test("with a promotion the catalog and the cart show the reduced price, and a cart that showed another price creates no order", async () => {
+  const { companyId, productId, black } = await store();
+  const promotionId = randomUUID();
+  await withTenantIsolation(companyId, async () => {
+    await prisma.productPromotion.create({ data: { id: promotionId, name: "Cyber secreto", percent: 20, currency: "PEN",
+      startsOn: new Date("2020-01-01"), endsOn: new Date("2099-12-31"), createdAt: new Date() } });
+    await prisma.productPromotionProduct.create({ data: { promotionId, productId } });
+  });
+  const storefront = await storefrontOf(companyId);
+  const listed = await catalogBrowse.browse({ search: null, page: 1, categoryId: null }, storefront);
+  expect(listed).toMatchObject({ success: true, data: { items: [{ price: { kind: "single", amount: { amount: 36 }, regular: { amount: 45 } } }] } });
+  const page = await catalogBrowse.getProduct(productId as ProductId, storefront);
+  expect(page).toMatchObject({ success: true, data: { product: { price: { amount: { amount: 36 }, regular: { amount: 45 } } } } });
+  expect(JSON.stringify([listed, page])).not.toMatch(/Cyber|2099/);
+
+  const orderId = randomUUID() as OrderId;
+  const before = await nextNumber(companyId);
+  const showing = (amount: number) => ({ orderId, lines: [{ ...line(black, 2), expectedUnitPrice: { amount, currency: "PEN" as const } }] });
+  expect(await catalogCart.continueToCheckout(showing(45), storefront)).toMatchObject({ success: false, error: { code: "PRICES_CHANGED" } });
+  expect(await nextNumber(companyId)).toBe(before);
+  expect(await catalogCart.continueToCheckout(showing(36), storefront))
+    .toMatchObject({ success: true, data: { total: { amount: 72 }, items: [{ unitPrice: { amount: 36 }, discounts: { regularUnitPrice: { amount: 45 } } }] } });
 });
