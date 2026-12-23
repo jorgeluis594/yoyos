@@ -42,6 +42,7 @@ const statusByCode: Record<OrderApiError["code"], number> = {
   PAYMENT_REQUIRED: 409, STOCK_NOT_DEDUCTED: 409, ORDER_CANCELLED: 409, SUBDOMAIN_REQUIRED: 409, DELIVERY_UNAVAILABLE: 422,
   INTERNAL_ERROR: 500, DELIVERY_METHOD_DISABLED: 422, PAYMENT_METHOD_NOT_FOUND: 422,
   RATE_UNAVAILABLE: 422, TOTAL_CHANGED: 409, INVALID_DISTRICT: 422, INVALID_DELIVERY_RATE: 422, PAYMENT_EXCEEDS_BALANCE: 409, CUSTOMER_NOT_FOUND: 422,
+  INVALID_DISCOUNT: 422, DISCOUNTS_COVER_PRODUCTS: 409, SELLER_DISCOUNT_LIMIT: 409, FREE_DELIVERY_LOST: 409,
 };
 function httpErrorSchema(codes: readonly OrderApiError["code"][], invalidInputStatus = 400) {
   return z.object({
@@ -104,7 +105,8 @@ function requestError(error: TransportError, operation: Operation): OrderRequest
   return { code: error.code, message: error.message };
 }
 
-const itemsEditStatus = { ORDER_CHANGED: 409, DELIVERY_LOCKED: 409, ORDER_CANCELLED: 409, VARIANT_NOT_FOUND: 422, INVALID_INPUT: 400 } as const;
+const itemsEditStatus = { ORDER_CHANGED: 409, DELIVERY_LOCKED: 409, ORDER_CANCELLED: 409, VARIANT_NOT_FOUND: 422, INVALID_INPUT: 400,
+  INVALID_DISCOUNT: 422, DISCOUNTS_COVER_PRODUCTS: 409, SELLER_DISCOUNT_LIMIT: 409, FREE_DELIVERY_LOST: 409 } as const;
 
 /** The refusals of `PATCH items` keep their own codes; anything else reads like any order error. */
 function itemsEditError(error: TransportError): OrderRequestError {
@@ -114,7 +116,8 @@ function itemsEditError(error: TransportError): OrderRequestError {
   return requestError(error, "aggregate");
 }
 
-const reviewStatus = { REVIEW_OUTDATED: 409, ORDER_CHANGED: 409, DELIVERY_LOCKED: 409, ORDER_CANCELLED: 409, LAST_ITEM: 422, VARIANT_NOT_FOUND: 422, INVALID_INPUT: 400 } as const;
+const reviewStatus = { REVIEW_OUTDATED: 409, ORDER_CHANGED: 409, DELIVERY_LOCKED: 409, ORDER_CANCELLED: 409, LAST_ITEM: 422, VARIANT_NOT_FOUND: 422, INVALID_INPUT: 400,
+  INVALID_DISCOUNT: 422, DISCOUNTS_COVER_PRODUCTS: 409, SELLER_DISCOUNT_LIMIT: 409, FREE_DELIVERY_LOST: 409 } as const;
 
 /** The refusals of a review confirmation keep their own codes and payloads; anything else reads like any order error. */
 function reviewError(error: TransportError): ReviewRequestError {

@@ -3,7 +3,7 @@ import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logge
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { orderCustomerResponseSchema } from "@shared/contracts/customers";
-import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
+import { cancelOrderResponseSchema, createOrderSchema, updateOrderDeliveryRequestSchema, orderApiErrorSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
@@ -261,7 +261,7 @@ orderRoutes.post("/:id/payments", async (request, response: Response<unknown, Pr
 orderRoutes.put("/:id/delivery", async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsedId = orderId(request.params.id);
-  const parsed = setRatedOrderDeliverySchema.safeParse(request.body);
+  const parsed = updateOrderDeliveryRequestSchema.safeParse(request.body);
   if (!parsedId.success || !parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid delivery input");
   const context = orderContext(response);
   try {

@@ -67,8 +67,12 @@ export const publicCheckoutSchema = z.strictObject({
   items: z.array(z.strictObject({ productName: z.string(), variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(),
     // `z.httpUrl()` rejects IP and localhost hosts, which local storage endpoints use.
     imageUrl: z.url({ protocol: /^https?$/ }).nullable(),
-    quantity: z.number().int().positive().safe(), unitPrice: checkoutMoneySchema, subtotal: checkoutMoneySchema })).min(1),
+    quantity: z.number().int().positive().safe(), unitPrice: checkoutMoneySchema, subtotal: checkoutMoneySchema,
+    /** The price before the product discount. The public checkout never carries the promotion, the reason or who gave it. */
+    regularUnitPrice: checkoutMoneySchema.optional() })).min(1),
   itemsTotal: checkoutMoneySchema, deliveryCost: checkoutMoneySchema.nullable(), total: checkoutMoneySchema,
+  /** The order discount and what is charged for the delivery, 0 when it is free. */
+  discountAmount: checkoutMoneySchema.optional(), deliveryCharge: checkoutMoneySchema.optional(),
   delivery: publicCheckoutDeliverySchema.nullable(),
   state: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("pending") }),
     z.strictObject({ kind: z.literal("confirmed"), confirmedAt: z.iso.datetime() }), z.strictObject({ kind: z.literal("cancelled") })]),

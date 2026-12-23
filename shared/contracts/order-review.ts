@@ -3,6 +3,7 @@ import { mentionedPriceSchema, moneySchema, orderAggregateSchema, orderStockDueS
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
 import { linkActionSchema } from "@shared/contracts/order-link-actions";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
+import { freeDeliveryLossSchema, orderDiscountErrorSchema } from "@shared/contracts/order-discounts";
 
 /** A review shows at most this many changes and as many points as a chat keeps pendings. */
 const maxReviewChangeIds = 500;
@@ -17,6 +18,7 @@ type DoubtReason =
   | { kind: "removed"; product: string }
   | { kind: "price_noted"; amount: number; units: number }
   | { kind: "caption_unread" }
+  | { kind: "discounts_removed" }
   | { kind: "inherited"; from: DoubtReason };
 /** Reasons travel as structured kinds; clients render them. */
 export const doubtReasonSchema: z.ZodType<DoubtReason> = z.lazy(() => z.discriminatedUnion("kind", [
@@ -26,6 +28,7 @@ export const doubtReasonSchema: z.ZodType<DoubtReason> = z.lazy(() => z.discrimi
   z.strictObject({ kind: z.literal("removed"), product: z.string() }),
   z.strictObject({ kind: z.literal("price_noted"), amount: z.number().positive(), units: z.number().int().positive().safe() }),
   z.strictObject({ kind: z.literal("caption_unread") }),
+  z.strictObject({ kind: z.literal("discounts_removed") }),
   z.strictObject({ kind: z.literal("inherited"), from: doubtReasonSchema }),
 ]));
 
@@ -41,7 +44,7 @@ export const reviewChangeSchema = z.strictObject({
   verdict: z.strictObject({ kind: z.enum(["kept", "quantity_changed", "removed", "undone", "not_reviewed"]), at: date }).nullable(),
   createdAt: date,
 });
-export const undoRefusalSchema = z.enum(["order_moved_on", "later_change", "would_empty", "not_sold"]);
+export const undoRefusalSchema = z.enum(["order_moved_on", "later_change", "would_empty", "not_sold", "discounts_cover_products"]);
 export const reviewPointKeySchema = z.strictObject({ pendingId: z.uuid(), since: date });
 export const pointLabelSchema = z.strictObject({ kind: z.enum(["variant_missing", "not_clear", "variant_not_available"]), product: z.string().nullable() });
 export const reviewPointSchema = z.strictObject({
@@ -86,6 +89,7 @@ export const confirmOrderReviewRequestSchema = z.strictObject({
   loaded: reviewLoadedSchema,
   corrections: z.array(z.strictObject({ itemId: z.uuid(), quantity: z.number().int().min(0).max(maxOrderLineQuantity) })).max(maxOrderLines)
     .refine((corrections) => new Set(corrections.map((correction) => correction.itemId)).size === corrections.length, { message: "An item is corrected once" }),
+  freeDeliveryLoss: freeDeliveryLossSchema.optional(),
 });
 export type ConfirmOrderReviewRequest = z.infer<typeof confirmOrderReviewRequestSchema>;
 
@@ -105,5 +109,6 @@ export const orderReviewErrorSchema = z.discriminatedUnion("code", [
   z.strictObject({ code: z.literal("REVIEW_OUTDATED"), error: z.string(), affectedItemIds: z.array(z.uuid()), newPoints: count }),
   z.strictObject({ code: z.enum(["ORDER_CHANGED", "DELIVERY_LOCKED", "ORDER_CANCELLED", "LAST_ITEM", "INVALID_INPUT"]), error: z.string() }),
   z.strictObject({ code: z.literal("VARIANT_NOT_FOUND"), error: z.string(), variantId: z.uuid() }),
+  ...orderDiscountErrorSchema.options,
 ]);
 export type OrderReviewError = z.infer<typeof orderReviewErrorSchema>;

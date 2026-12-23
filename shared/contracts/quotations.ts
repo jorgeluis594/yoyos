@@ -2,6 +2,7 @@ import { z } from "zod";
 import { moneySchema } from "@shared/contracts/money";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema } from "@shared/contracts/delivery-settings";
 import { peruDeliveryDistrictSchema } from "@shared/contracts/peru-location";
+import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
 
 export const createQuotationRequestSchema = z.strictObject({
   orderId: z.uuid().optional(),
@@ -21,6 +22,8 @@ const rateFields = {
   price: ratePriceSchema.nullable(),
   deliveryPayment: deliveryPaymentSchema,
   extraFee: deliveryExtraFeeSchema.nullable(),
+  /** The zone of the option; the seller's quotation sends it only to a client that reads discounts. */
+  zoneId: z.uuid().optional(),
 };
 export const quotedAgencySchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500),
@@ -30,7 +33,7 @@ export const deliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...rateFields, method: z.literal("home") }),
   z.strictObject({ ...rateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
 ]);
-const buyerRateFields = { ...rateFields, orderTotal: ratePriceSchema };
+const buyerRateFields = { ...rateFields, orderTotal: ratePriceSchema, deliveryCharge: ratePriceSchema.optional() };
 /** A buyer's rate also carries the order total core computes for it, so the checkout never sums amounts in the browser. */
 export const buyerDeliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...buyerRateFields, method: z.literal("home") }),
@@ -38,6 +41,8 @@ export const buyerDeliveryRateSchema = z.discriminatedUnion("method", [
 ]);
 export const quotationResponseSchema = z.strictObject({
   id: z.uuid(), destination: quotationDestinationSchema, createdAt: z.iso.datetime(), rates: z.array(deliveryRateSchema),
+  /** The active free deliveries, sent only to a client that reads discounts. */
+  freeDeliveries: z.array(freeDeliveryTermsSchema).optional(),
 });
 export const buyerQuotationResponseSchema = z.strictObject({
   id: z.uuid(), destination: quotationDestinationSchema, createdAt: z.iso.datetime(), rates: z.array(buyerDeliveryRateSchema),

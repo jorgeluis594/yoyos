@@ -4,6 +4,9 @@ import { storefrontTextsEs, storefrontTextsPt } from "@core/app/storefront/store
 import { customerSectionTextsEs, customerSectionTextsPt } from "@core/src/features/customers/presentation/customer-section-texts";
 import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
 import { invoicingTextsEs, invoicingTextsPt, taxSubmissionLockTextsEs, taxSubmissionLockTextsPt, saleDocumentTextsEs, saleDocumentTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
+import { discountTextsEs, discountTextsPt } from "@core/src/features/discounts/presentation/discount-texts";
+import { orderDiscountTextsEs, orderDiscountTextsPt } from "@core/src/features/orders/presentation/order-discount-texts";
+import { messageDiscountTextsEs, messageDiscountTextsPt } from "@core/src/features/orders/presentation/message-discount-texts";
 
 const es = {
   whatsappLinkQr: { title: "Vincula tu WhatsApp", description: "Escanea este código con el celular donde tienes tu WhatsApp.", qrLabel: "Código QR para vincular WhatsApp", expiresIn: "El código vence en {{seconds}} s.", expired: "El código venció. Pide uno nuevo en la app Yoyos de tu celular.", stepOpen: "Abre WhatsApp en tu celular.", stepDevices: "Toca Dispositivos vinculados y luego Vincular un dispositivo.", stepScan: "Apunta la cámara a este código.", close: "Cerrar" },
@@ -125,6 +128,9 @@ const es = {
   saleDocument: saleDocumentTextsEs,
   orderSaved: orderSavedTextsEs,
   customersSection: customerSectionTextsEs,
+  discounts: discountTextsEs,
+  orderDiscounts: orderDiscountTextsEs,
+  messageDiscounts: messageDiscountTextsEs,
   paymentSettings: { title: "Medios de cobro", description: "Muestra al comprador los datos actuales para pagar su pedido.", wallet: "Billetera digital",
     walletHint: "Configura un proveedor, titular y el QR con el que te pagan.", enableWallet: "Ofrecer billetera digital", provider: "Proveedor", holder: "Titular",
     bankTransfer: "Transferencia bancaria", bankHint: "Añade una cuenta para recibir transferencias.", enableBank: "Ofrecer transferencia bancaria",
@@ -934,6 +940,9 @@ const pt = {
   saleDocument: saleDocumentTextsPt,
   orderSaved: orderSavedTextsPt,
   customersSection: customerSectionTextsPt,
+  discounts: discountTextsPt,
+  orderDiscounts: orderDiscountTextsPt,
+  messageDiscounts: messageDiscountTextsPt,
   paymentSettings: { title: "Meios de pagamento", description: "Mostra ao comprador os dados atuais para pagar o pedido.", wallet: "Carteira digital",
     walletHint: "Configure um provedor, titular e o QR com o qual você recebe.", enableWallet: "Oferecer carteira digital", provider: "Provedor", holder: "Titular",
     bankTransfer: "Transferência bancária", bankHint: "Adicione uma conta para receber transferências.", enableBank: "Oferecer transferência bancária",

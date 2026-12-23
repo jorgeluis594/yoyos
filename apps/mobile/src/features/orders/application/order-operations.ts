@@ -47,7 +47,7 @@ export type ReviewRequestError = Readonly<{
   affectedItemIds?: readonly string[];
   newPoints?: number;
 }>;
-export type UndoRequestError = Readonly<{ code: OrderRequestError["code"] | "UNDO_REFUSED"; message: string; reason?: "order_moved_on" | "later_change" | "would_empty" | "not_sold"; variantId?: string }>;
+export type UndoRequestError = Readonly<{ code: OrderRequestError["code"] | "UNDO_REFUSED"; message: string; reason?: "order_moved_on" | "later_change" | "would_empty" | "not_sold" | "discounts_cover_products"; variantId?: string }>;
 
 export type RejectPaymentOutcome =
   | Readonly<{ kind: "rejected"; order: OrderAggregateResponse }>
