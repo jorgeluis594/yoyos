@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CustomerSummaryJson } from "@shared/contracts/customers";
@@ -43,10 +43,14 @@ type DialogProps = Readonly<{
   onChange: (customer: CustomerDraft) => void;
   onRemove: () => void;
   onClose: () => void;
+  /** The title when it is not «Editar cliente», as when the sale has no customer yet. */
+  title?: string;
+  /** Something the screen under the dialog has to say while it is open. */
+  notice?: ReactNode;
 }>;
 
 /** **Editar cliente** of «Nueva venta»: the customer search and **Nuevo cliente**; a pick or a new customer goes to the sale and closes it. Nothing is saved until **Guardar venta**. */
-function EditCustomerDialog({ removable, markText, onChange, onRemove, onClose }: DialogProps) {
+export function EditCustomerDialog({ removable, markText, onChange, onRemove, onClose, title, notice }: DialogProps) {
   const { t } = useTranslation();
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   // The search text and the half-typed Nuevo cliente live here, so they survive Volver a buscar; each opening starts over.
@@ -82,8 +86,9 @@ function EditCustomerDialog({ removable, markText, onChange, onRemove, onClose }
     <DialogContent ref={setContent} closeLabel={t("common.close")} className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md"
       onEscapeKeyDown={(event) => { if (closesOwnPopup(event.target)) event.preventDefault(); }}>
       <SelectPortalContainer.Provider value={content}>
-        <DialogHeader><DialogTitle>{t("orderSaved.customer.editTitle")}</DialogTitle>
+        <DialogHeader><DialogTitle>{title ?? t("orderSaved.customer.editTitle")}</DialogTitle>
           <DialogDescription className="sr-only">{t("orderView.customer.hint")}</DialogDescription></DialogHeader>
+        {notice}
         {step.kind === "search" && <>
           <CustomerSearch model={searchModel} id={searchId} describedBy={markText ? "customer-search-error" : undefined} invalid={Boolean(markText)} initialFocus={initialFocus}
             onPick={pick} onCreate={(seed) => setStep({ kind: "form", seed })} />

@@ -283,7 +283,7 @@ export const orderListDatePresets = ["today", "yesterday", "last7", "last30", "m
 export const orderListPaymentOptions = ["none", "partial", "paid"] as const;
 export const orderListDeliveryOptions = ["pending", "shipped", "delivered"] as const;
 export const orderListMethodOptions = ["home", "agency", "store"] as const;
-export const orderListSourceOptions = ["manual", "whatsapp", "catalog"] as const;
+export const orderListSourceOptions = ["manual", "whatsapp", "catalog", "in_store"] as const;
 const listOptions = <T extends string>(values: readonly [T, ...T[]]) => z.array(z.enum(values)).min(1).optional();
 /** The web sales list's search, toggles and drawer filters, as the page's address holds them. */
 export const orderListFiltersSchema = z.strictObject({

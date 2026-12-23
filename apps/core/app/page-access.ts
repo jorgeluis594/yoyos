@@ -32,6 +32,16 @@ export function requireActionPermission(context: Context, request: Request, perm
   throw redirect(`${url.pathname}${url.search}`);
 }
 
+const resourceRefused = (code: "PERMISSION_DENIED" | "FEATURE_OFF") =>
+  Response.json({ code, error: code === "FEATURE_OFF" ? "Feature is off" : "Permission denied" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+
+/** The guard of a route a page calls for data: the JSON refusal of the API, or `null` when the person may go on. */
+export function resourceRefusal(context: Context, permission: Permission, feature?: FeatureKey): Response | null {
+  if (!hasPermission(context, permission)) return resourceRefused("PERMISSION_DENIED");
+  if (feature && !context.get(privateUserContext).features.includes(feature)) return resourceRefused("FEATURE_OFF");
+  return null;
+}
+
 export function requirePageFeature(context: Context, feature: FeatureKey): void {
   if (!context.get(privateUserContext).features.includes(feature)) throw refuse("feature_off");
 }

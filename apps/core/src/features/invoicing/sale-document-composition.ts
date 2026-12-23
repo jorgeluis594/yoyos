@@ -18,9 +18,12 @@ import { previewSaleDocument, type PreviewSaleDocumentInput } from "@core/src/fe
 import { checkTaxSubmission, type CheckTaxSubmissionDeps } from "@core/src/features/invoicing/application/check-tax-submission";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { readOrderSaleDocuments, readSaleDocumentCard } from "@core/src/features/invoicing/application/read-order-sale-documents";
+import { checkVoucher, voucherOptions, type VoucherChoice } from "@core/src/features/invoicing/application/voucher-check";
+import { readPrintableDocument } from "@core/src/features/invoicing/application/read-printable-document";
+import type { Money } from "@shared/money";
 import { invoicingUnavailable, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
 import { storeTaxSubmissionXml, type StoreTaxSubmissionXmlDeps } from "@core/src/features/invoicing/application/store-tax-submission-xml";
-import { findCompanyFiscalProfile, invoicingCountryOf, saleDocumentPdfDrawerOf, salesNotePdfDrawerOf } from "@core/src/features/invoicing/composition";
+import { findCompanyFiscalProfile, invoicingCountryOf, printableContentOf, saleDocumentPdfDrawerOf, salesNotePdfDrawerOf } from "@core/src/features/invoicing/composition";
 import type { TaxSubmissionProvider } from "@core/src/features/invoicing/application/tax-submission-provider";
 import { warnIfTaxSubmissionChecksUnconfigured as warnUnconfigured } from "@core/src/features/invoicing/infrastructure/tax-submission-checks-warning";
 import { invoicingEnabled, invoicingEnv } from "@core/src/features/invoicing/infrastructure/invoicing-env";
@@ -131,8 +134,16 @@ function ready(access: SellerAccess): Result<Ready, InvoicingUnavailable | Misco
 const readDeps = { countryOf: invoicingCountryOf, findOrderDocumentsCard: saleDocumentRepository.findOrderDocumentsCard, findFiscalProfile: findCompanyFiscalProfile,
   overdueAfterMs: seconds(limits.overdueAfterSeconds), clock };
 
+const voucherDeps = { countryOf: invoicingCountryOf, findFiscalProfile: findCompanyFiscalProfile, canSubmit: (access: SellerAccess) => ready(access).success };
+const printableDeps = { contentOf: printableContentOf, findOrderTaxDocumentId: saleDocumentRepository.findOrderTaxDocumentId,
+  findTaxSubmission: saleDocumentRepository.findTaxSubmission, findOrderDocumentKinds: salesNoteRepository.findOrderDocumentKinds, findSalesNote: salesNoteRepository.findSalesNote };
+
 /** The submission use cases, wired. The routes call these; they run inside the request's company context. */
 export const saleDocuments = {
+  /** What a sale can choose to issue, and whether that choice could be issued, before the order exists. */
+  voucherOptions: (access: SellerAccess) => voucherOptions(access, voucherDeps),
+  checkVoucher: (access: SellerAccess, input: Readonly<{ choice: VoucherChoice; total: Money }>) => checkVoucher(input, access, voucherDeps),
+  readPrintableDocument: (access: SellerAccess, orderId: OrderId) => readPrintableDocument({ orderId }, access, printableDeps),
   previewSaleDocument: async (access: SellerAccess, input: PreviewSaleDocumentInput) => {
     const wired = ready(access);
     return wired.success ? previewSaleDocument(input, access, { countryOf: invoicingCountryOf, ...orderCapabilities, findOrderTaxDocumentId: saleDocumentRepository.findOrderTaxDocumentId, findFiscalProfile: findCompanyFiscalProfile, sha256Hex, clock }) : wired;

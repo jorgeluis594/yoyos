@@ -6,5 +6,8 @@ export function defineFeature(name: string): FeatureKey {
   return name as FeatureKey;
 }
 
-/** The closed list of features. Empty until the first real one. */
-export const declaredFeatures: readonly FeatureKey[] = [];
+/** «Venta en tienda»: the counter sale and its cash register, one feature. */
+export const inStoreSalesFeature = defineFeature("in_store_sales");
+
+/** The closed list of features. */
+export const declaredFeatures: readonly FeatureKey[] = [inStoreSalesFeature];

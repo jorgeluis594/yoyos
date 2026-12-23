@@ -1,6 +1,6 @@
 import { EllipsisVertical, GripVertical } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { PaymentMethodResponse } from "@shared/contracts/payment-methods";
+import type { WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
 import { methodDetail } from "./payment-method-form";
 import { Badge } from "@core/app/components/ui/badge";
 import { Button } from "@core/app/components/ui/button";
@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Switch } from "@core/app/components/ui/switch";
 
 type Props = Readonly<{
-  method: PaymentMethodResponse;
+  method: WebPaymentMethodResponse;
   first: boolean;
   last: boolean;
   onVisibility: (visible: boolean) => void;
@@ -26,7 +26,8 @@ export const actionsTriggerId = (id: string) => `payment-method-actions-${id}`;
 export function PaymentMethodRow({ method, first, last, onVisibility, onEdit, onMove, onDelete, dragging, onDragStart, onDragOver, onDragEnd }: Props) {
   const { t } = useTranslation();
   const detail = methodDetail(method);
-  const hidden = method.kind !== "cash" && !method.visibleToBuyers;
+  const recordOnly = method.kind === "cash" || method.kind === "card";
+  const hidden = !recordOnly && !method.visibleToBuyers;
   return <li data-testid="payment-method-row" draggable onDragStart={(event) => {
     // Firefox starts no drag without data.
     event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", method.id); onDragStart();
@@ -41,7 +42,7 @@ export function PaymentMethodRow({ method, first, last, onVisibility, onEdit, on
       {detail && <span className="break-words text-sm text-muted-foreground">
         {detail.kind === "holder" ? detail.holder : t("paymentMethods.detailAccount", { bank: detail.bank, last4: detail.last4 })}</span>}
     </div>
-    {method.kind === "cash"
+    {method.kind === "cash" || method.kind === "card"
       ? <span className="max-w-32 text-right text-sm text-muted-foreground">{t("paymentMethods.cashOnly")}</span>
       : <Switch checked={method.visibleToBuyers} onCheckedChange={onVisibility} aria-label={t("paymentMethods.showNamedToBuyers", { name: method.name })} />}
     <DropdownMenu>

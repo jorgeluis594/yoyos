@@ -10,7 +10,7 @@ import type { AggregatePage } from "@core/src/features/orders/application/list-o
 
 export function toLegacyOrderJson(order: OrderAggregate) {
   if (!order.completedAt || order.deliveryStatus !== "delivered") throw new Error("Immediate sale is not completed");
-  return orderSchema.parse({ number: order.number, id: order.id, companyId: order.companyId, sellerId: order.sellerId, buyer: order.buyer, source: orderSource(order),
+  return orderSchema.parse({ number: order.number, id: order.id, companyId: order.companyId, sellerId: order.sellerId, buyer: order.buyer, source: legacyOrderSource(orderSource(order)),
     paymentMethod: "digital_wallet", completedAt: order.completedAt.toISOString(), currency: order.total.currency, total: order.total.amount,
     items: order.items.map((item) => ({ id: item.id, variantId: item.variantId, productName: item.productName,
       variantAttributes: item.variantAttributes, sku: item.sku, quantity: item.quantity,
@@ -29,12 +29,17 @@ function itemsRevisionJson(order: OrderAggregate) {
 
 const reportJson = (report: ReportData) => ({ receiptImageId: report.receiptImageId, reportedAt: report.reportedAt.toISOString() });
 
+/** Installed apps know no in-store origin: they read an in-store sale as a manual one. The web gets what it needs from its own loaders. */
+function legacyOrderSource(source: ReturnType<typeof orderSource>) {
+  return source === "in_store" ? "manual" : source;
+}
+
 /**
- * What installed apps parse: they know no cash, so a cash payment is sent as a wallet payment without provider, which they label «Billetera digital»
+ * What installed apps parse: they know no cash nor card, so such a payment is sent as a wallet payment without provider, which they label «Billetera digital»
  * (never «Yape», «Plin» or «Transferencia bancaria»). The copied method name and data are never part of this JSON.
  */
 export function legacyPaymentKind(kind: PaymentKind): "digital_wallet" | "bank_transfer" {
-  return kind === "cash" ? "digital_wallet" : kind;
+  return kind === "cash" || kind === "card" ? "digital_wallet" : kind;
 }
 
 /** Every status is built from named fields: nothing internal reaches a client through a spread. */
@@ -49,7 +54,7 @@ function paymentJson(payment: Payment) {
   if (payment.status === "rejected") return { ...identity, currency: payment.currency, amount: payment.amount, method: payment.method,
     data: { report: reportJson(payment.data.report), rejectedAt: payment.data.rejectedAt.toISOString(), rejectedBy: payment.data.rejectedBy, reason: payment.data.reason } };
   const { confirmedAt, confirmedBy, evidence, walletPayment } = payment.data;
-  return { ...identity, amount: payment.amount, method: legacyPaymentKind(payment.method), ...(payment.walletProvider && payment.method !== "cash" ? { walletProvider: payment.walletProvider } : {}),
+  return { ...identity, amount: payment.amount, method: legacyPaymentKind(payment.method), ...(payment.walletProvider && payment.method === "digital_wallet" ? { walletProvider: payment.walletProvider } : {}),
     data: { confirmedAt: confirmedAt.toISOString(), confirmedBy,
       ...(walletPayment ? { walletPayment: { id: walletPayment.id, code: walletPayment.code, occurredAt: walletPayment.occurredAt.toISOString() } } : {}),
       evidence: evidence.kind === "manual" ? { kind: "manual" } : { kind: "buyer_report", report: reportJson(evidence.report) },
@@ -62,8 +67,8 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
   const payment = orderStateMachine.getPaymentSummary(order);
   if (!lifecycle.success || !payment.success) throw new Error("Invalid order aggregate response");
   // The contract exposes `source`, not the chat id, the catalog flag or the customer link: the installed apps parse it strictly.
-  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId"].includes(key)));
-  return orderAggregateSchema.parse({ ...fields, items: order.items.map((item) => ({ ...omitDeducted(item), mentionedPrice: item.mentionedPrice ?? null })), source: orderSource(order), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
+  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "inStore"].includes(key)));
+  return orderAggregateSchema.parse({ ...fields, items: order.items.map((item) => ({ ...omitDeducted(item), mentionedPrice: item.mentionedPrice ?? null })), source: legacyOrderSource(orderSource(order)), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,
     paymentStatus: payment.data.status, paidAmount: payment.data.paidAmount,
     balanceDue: payment.data.balanceDue, overpaidAmount: payment.data.overpaidAmount,
@@ -89,7 +94,7 @@ export function toOrderListDispatchFields({ delivery }: OrderAggregate) {
 }
 
 export function toOrderListJson(list: ListOrdersOutput) {
-  return listOrdersResponseSchema.parse({ ...list, items: list.items.map((item) => ({ ...item,
+  return listOrdersResponseSchema.parse({ ...list, items: list.items.map((item) => ({ ...item, source: legacyOrderSource(item.source),
     completedAt: item.completedAt.toISOString(), currency: item.total.currency, total: item.total.amount })) });
 }
 

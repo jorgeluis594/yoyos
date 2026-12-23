@@ -16,10 +16,11 @@ Each order has one source, derived from stored data:
 | Source | Origin |
 | --- | --- |
 | `manual` | Created by a seller in core web or mobile. |
+| `in_store` | Charged at the counter in the [in-store sale](cash-register.md): the order belongs to a register shift. Installed mobile apps receive it as `manual`. |
 | `whatsapp` | Created from an incoming chat message, whose later messages may add, remove or change its items while it is open; see [message-to-order](message-to-order.md) and [order-review](order-review.md). |
 | `catalog` | Created by a buyer from the public catalog; it has no seller until the seller takes it. |
 
-Every other order requires a seller, taken from the authenticated session.
+Every other order requires a seller, taken from the authenticated session. An in-store sale keeps apart who sold, who can be another active person of the team, and who charged.
 
 ## Identity and number
 
@@ -405,14 +406,14 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 | «Pago» | «Sin pago», «Pago parcial», «Pagado» | Several |
 | «Entrega» | «Sin enviar», «Enviado», «Entregado» | Several |
 | «Modalidad de entrega» | «Domicilio», «Agencia», «Recojo en tienda» | Several |
-| «Origen» | «Registrado por el vendedor», «WhatsApp», «Catálogo» | Several |
+| «Origen» | «Registrado por el vendedor», «WhatsApp», «Catálogo», and «Venta en tienda» while the [feature](cash-register.md) is on | Several |
 | «Categoría» | «Todas las categorías» and the store's categories | One |
 | «Cliente» | «Todos los clientes», «Sin cliente» | One |
 
 - Options of one filter add up (OR); filters, toggles and search narrow each other (AND).
 - «Sin cliente» returns only orders without an `OrderBuyer` row. A chat order always has one (even empty, tied to its contact), so it is never listed under «Sin cliente», including one whose row shows the contact's number or username. Search matches the buyer's phone, not the contact's number or username (finding a chat order by its contact number is not offered).
 - «Pago» counts confirmed payments only: «Sin pago» nothing confirmed, «Pago parcial» above zero and below the total, «Pagado» covering it (completed sales included). «Entrega» matches the delivery state (completed sales are «Entregado»). Cancelled sales never match a toggle or a «Pago» or «Entrega» option; they match the rest.
-- «Modalidad» is the delivery chosen for the sale; one with no delivery yet matches none. «Origen»: registered in Yoyos by any user of the store (point of sale included), created from a chat, or placed from the catalog. «Categoría» matches a sale with any product currently in that category.
+- «Modalidad» is the delivery chosen for the sale; one with no delivery yet matches none. «Origen»: registered in Yoyos by any user of the store, created from a chat, placed from the catalog, or charged at the counter, which «Registrado por el vendedor» leaves out. «Categoría» matches a sale with any product currently in that category.
 - Dates are whole Lima days on the creation date, relative to the day the list is opened; «Últimos 7 días» is today and the six days before, «Este mes» from the 1st to today, and a range includes both days, either may be empty.
 - Choices apply only with the primary button, which counts the matches with the current search and toggles: «Ver 9 ventas», «Ver 1 venta». While the count loads or if it fails it reads «Ver ventas» and still applies. Closing the drawer discards the choices; **Limpiar** unselects everything without applying. At 390 px the drawer is full width and its buttons stay visible while the content scrolls.
 

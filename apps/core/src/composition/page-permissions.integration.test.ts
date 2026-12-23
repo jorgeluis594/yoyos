@@ -42,6 +42,18 @@ const pages: Readonly<Record<string, PagePermissions>> = {
   "routes/order-sale-documents-check.ts": { action: "sale_documents.issue" },
   "routes/order-sale-documents-file.ts": read("sale_documents.issue"),
   "routes/order-sales-note.ts": { action: "sale_documents.issue" },
+  "routes/in-store-sale.tsx": read("orders.sell"),
+  "routes/cash-register.tsx": read("orders.sell"),
+  "routes/cash-register-shifts.tsx": read("payments.void"),
+  "routes/cash-register-shift.tsx": read("payments.void"),
+};
+/** What a page reads or writes by itself: a refusal is a JSON 403, so what is on screen stays. */
+const resources: Readonly<Record<string, PagePermissions>> = {
+  "routes/cash-register-data.ts": both("orders.sell"),
+  "routes/in-store-sale-charge.ts": { action: "orders.sell" },
+  "routes/in-store-sale-status.ts": read("orders.sell"),
+  "routes/in-store-sale-variants.ts": read("orders.sell"),
+  "routes/order-ticket.ts": read("orders.view"),
 };
 /** Private pages that resolve the session themselves and answer a refusal their own way, covered by their own tests. */
 const selfGuarded = ["routes/social-account-callback.ts", "routes/assistant-authorize.tsx"];
@@ -85,7 +97,7 @@ async function expectRefusedAction(run: () => unknown) {
 
 describe("private pages", () => {
   test("every private page declares its permission and has a loader when restricted", async () => {
-    expect(await privatePages()).toEqual([...Object.keys(pages), ...selfGuarded].sort());
+    expect(await privatePages()).toEqual([...Object.keys(pages), ...Object.keys(resources), ...selfGuarded].sort());
     for (const [file, permissions] of Object.entries(pages)) {
       const page = await load(file);
       expect(Boolean(page.loader), `${file} loader`).toBe(Boolean(permissions.loader));
@@ -98,6 +110,29 @@ describe("private pages", () => {
       }
       if (action) await expectRefusedAction(() => page.action!(args(action)));
     }
+  });
+
+  test("every resource of a page refuses without its permission", async () => {
+    for (const [file, { loader, action }] of Object.entries(resources)) {
+      const resource = await load(file);
+      const asked: [unknown, ((args: never) => unknown) | undefined, Permission | undefined][] =
+        [["loader", resource.loader, loader === "any_active_person" ? undefined : loader], ["action", resource.action, action]];
+      for (const [kind, run, permission] of asked) {
+        expect(Boolean(run), `${file} ${kind}`).toBe(Boolean(permission));
+        if (!run || !permission) continue;
+        const answer = await run(args(permission)) as Response;
+        expect(answer.status, `${file} ${kind}`).toBe(403);
+        expect(await answer.json()).toMatchObject({ code: "PERMISSION_DENIED" });
+      }
+    }
+  });
+
+  test("voiding an expense asks payments.void", async () => {
+    const { action } = await load("routes/cash-register-data.ts");
+    const request = new Request("http://localhost/es-PE/cash-register/data", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ intent: "void_expense", expenseId: crypto.randomUUID() }) });
+    const answer = await action!(args("payments.void", request)) as Response;
+    expect(answer.status).toBe(403);
   });
 
   test.each([

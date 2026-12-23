@@ -9,6 +9,7 @@ import type { BuyerError, InvoicingCountryRules } from "@core/src/features/invoi
 import { startTaxSubmission, type QueuedTaxSubmission, type TaxSubmission } from "@core/src/features/invoicing/domain/tax-submission";
 import { type TaxDocumentKind, type TaxSnapshot, type SaleDocumentId } from "@core/src/features/invoicing/domain/sale-document";
 import type { InvoicingLog } from "@core/src/features/invoicing/application/provider-outcomes";
+import { issuingProfile, requireConnected } from "@core/src/features/invoicing/application/voucher-check";
 import { previewOf, type SaleDocumentPreview } from "@core/src/features/invoicing/application/sale-document-rules";
 import type { SaleDocumentStoreOps, TaxSubmissionWithDocument } from "@core/src/features/invoicing/application/sale-document-store";
 import { invoicingUnavailable, type InvalidStoredData, type InvoicingUnavailable, type PersistenceUnavailable, type SellerAccess } from "@core/src/features/invoicing/application/seller-access";
@@ -47,20 +48,20 @@ export async function issueSaleDocument(input: IssueSaleDocumentInput, access: S
   // Without I/O: the shape of the buyer. The rule that requires the buyer above a total needs the order's total and is applied under the order lock.
   const shape = rules.parseTaxBuyer(input.kind, { amount: 0, currency: rules.currency }, input.buyer);
   if (!shape.success) return shape;
-  const profile = await deps.findFiscalProfile(access.companyId, rules);
+  const profile = await issuingProfile(access.companyId, rules, deps.findFiscalProfile);
   if (!profile.success) return profile;
-  if (!profile.data) return err({ code: "PROFILE_INCOMPLETE", message: "The fiscal profile is not configured" });
   const replay = await findReplay(input, deps);
   if (!replay.success || replay.data) return replay.success ? ok(replay.data as TaxSubmissionWithDocument) : replay;
 
   // A profile saved before the business is set up at the provider (or whose new series is not created there yet) cannot issue: nothing is numbered.
   // After the replay lookup, so a retried submission id still returns the document already stored.
-  if (!profile.data.connected) {
+  const connected = requireConnected(profile.data);
+  if (!connected.success) {
     deps.log.info({ event: "tax_submission_not_connected", companyId: access.companyId, orderId: input.orderId, kind: input.kind }, "tax_submission_not_connected");
-    return err({ code: "TOKEN_REFUSED", message: "The business is not set up at the invoicing provider" });
+    return connected;
   }
 
-  const recorded = await deps.transaction(access.companyId, () => record(input, access, profile.data as FiscalProfileView, rules, deps));
+  const recorded = await deps.transaction(access.companyId, () => record(input, access, profile.data, rules, deps));
   if (!recorded.success) return recorded;
   if (recorded.data.kind === "replay") {
     // The first request with this submission id committed while this one waited for the order row: its document is the answer.

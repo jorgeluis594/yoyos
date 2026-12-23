@@ -83,14 +83,16 @@ test("a seller adds two wallets and two transfers, orders them, and the checkout
     const names = () => page.getByTestId("payment-method-row").getByTestId("payment-method-name").allTextContents();
     expect(await names()).toEqual(["Yape Rosa", "Yape Carla", "BCP", "Interbank", "Efectivo"]);
 
-    const up = async (name: string) => {
+    // The screen drops a move made while another is being saved, and the toast can still be the previous one's: wait for this save.
+    const move = async (direction: "Subir" | "Bajar", name: string) => {
       await page.getByRole("button", { name: `Acciones de ${name}` }).click();
-      await page.getByRole("menuitem", { name: `Subir ${name}` }).click();
+      const saved = page.waitForResponse((response) => response.url().endsWith("/api/company/payment-methods/order"));
+      await page.getByRole("menuitem", { name: `${direction} ${name}` }).click();
+      await (await saved).finished();
       await browserExpect(page.getByText("Cambios guardados.", { exact: true })).toBeVisible();
     };
-    await up("Interbank"); await up("Interbank"); await up("Interbank");
-    await page.getByRole("button", { name: "Acciones de Yape Carla" }).click();
-    await page.getByRole("menuitem", { name: "Bajar Yape Carla" }).click();
+    await move("Subir", "Interbank"); await move("Subir", "Interbank"); await move("Subir", "Interbank");
+    await move("Bajar", "Yape Carla");
     await browserExpect.poll(names).toEqual(["Interbank", "Yape Rosa", "BCP", "Yape Carla", "Efectivo"]);
 
     const stored = async () => paymentMethodsResponseSchema.parse(await (await page.request.get("/api/company/payment-methods")).json()).methods.map((method) => method.name);

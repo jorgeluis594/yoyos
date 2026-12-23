@@ -1,0 +1,82 @@
+import { add, multiply, type Money } from "@shared/money";
+import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
+import { resolveUnitPrice } from "@shared/volume-prices";
+import type { ChargeErrorJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+
+/** The availability the search caps at: 99 means «99 or more». */
+const cappedAt = 99;
+
+export type SaleLine = Readonly<{
+  variant: SaleVariantJson;
+  quantity: number;
+  /** The real figure the server refused with; `null` while only the capped one of the search is known. */
+  short: number | null;
+  unavailable: boolean;
+}>;
+
+export type SaleAction =
+  | Readonly<{ type: "add"; variant: SaleVariantJson }>
+  | Readonly<{ type: "quantity"; variantId: string; quantity: number }>
+  | Readonly<{ type: "remove"; variantId: string }>
+  | Readonly<{ type: "short"; lines: Extract<ChargeErrorJson, { code: "INSUFFICIENT_STOCK" }>["lines"] }>
+  | Readonly<{ type: "unavailable"; variantId: string }>
+  | Readonly<{ type: "repriced"; lines: Extract<ChargeErrorJson, { code: "TOTAL_CHANGED" }>["lines"] }>
+  | Readonly<{ type: "clear" }>;
+
+export const unitPriceOf = ({ variant, quantity }: SaleLine): Money => resolveUnitPrice({ salePrice: variant.unitPrice, volumePrices: variant.volumePrices }, quantity);
+
+export function amountOf(line: SaleLine): Money {
+  const amount = multiply(unitPriceOf(line))(line.quantity);
+  return amount.success ? amount.data : unitPriceOf(line);
+}
+
+export function totalOf(lines: readonly SaleLine[], currency: Money["currency"]): Money {
+  return lines.reduce<Money>((total, line) => {
+    const sum = add(amountOf(line))(total);
+    return sum.success ? sum.data : total;
+  }, { amount: 0, currency });
+}
+
+/** The units there are, when the line asks for more; `null` while it is not known to be short. */
+export function shortageOf({ variant, quantity, short }: SaleLine): number | null {
+  const available = short ?? (variant.available < cappedAt ? variant.available : null);
+  return available !== null && quantity > available ? available : null;
+}
+
+/** The new price takes the place of the one that gave the line its old one: the tier its quantity reaches, or the sale price. */
+function repriced(line: SaleLine, unitPrice: Money): SaleLine {
+  const reached = [...line.variant.volumePrices].filter((tier) => tier.minQuantity <= line.quantity).sort((a, b) => b.minQuantity - a.minQuantity)[0];
+  return { ...line, variant: reached
+    ? { ...line.variant, volumePrices: line.variant.volumePrices.map((tier) => tier === reached ? { ...tier, unitPrice } : tier) }
+    : { ...line.variant, unitPrice } };
+}
+
+const bounded = (quantity: number) => Math.min(maxOrderLineQuantity, Math.max(1, quantity));
+
+/** Which limit keeps one more unit of a variant out of the sale, if any. */
+export function limitReached(lines: readonly SaleLine[], variantId: string): "lines" | "quantity" | null {
+  const line = lines.find((item) => item.variant.variantId === variantId);
+  if (line) return line.quantity >= maxOrderLineQuantity ? "quantity" : null;
+  return lines.length >= maxOrderLines ? "lines" : null;
+}
+
+export function saleReducer(lines: readonly SaleLine[], action: SaleAction): readonly SaleLine[] {
+  const change = (variantId: string, apply: (line: SaleLine) => SaleLine) => lines.map((line) => line.variant.variantId === variantId ? apply(line) : line);
+  switch (action.type) {
+    case "add": {
+      const { variantId } = action.variant;
+      if (lines.some((line) => line.variant.variantId === variantId))
+        return change(variantId, (line) => ({ variant: action.variant, quantity: bounded(line.quantity + 1), short: null, unavailable: false }));
+      return lines.length >= maxOrderLines ? lines : [...lines, { variant: action.variant, quantity: 1, short: null, unavailable: false }];
+    }
+    case "quantity": return change(action.variantId, (line) => ({ ...line, quantity: bounded(action.quantity) }));
+    case "remove": return lines.filter((line) => line.variant.variantId !== action.variantId);
+    case "short": return lines.map((line) => ({ ...line, short: action.lines.find((short) => short.variantId === line.variant.variantId)?.available ?? null }));
+    case "unavailable": return change(action.variantId, (line) => ({ ...line, unavailable: true }));
+    case "repriced": return lines.map((line) => {
+      const priced = action.lines.find((item) => item.variantId === line.variant.variantId);
+      return priced ? repriced(line, priced.unitPrice) : line;
+    });
+    case "clear": return [];
+  }
+}

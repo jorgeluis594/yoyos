@@ -13,6 +13,7 @@ import { dispatchLabelSizes, type CreateDispatchLabelsResponse, type DispatchLab
 import type { DispatchLabelExclusion } from "@shared/dispatch-label/types";
 import { pdfBlobFromBase64, requestDispatchLabels } from "@core/src/features/dispatch-labels/presentation/dispatch-labels-client";
 import { salesTimeZone } from "@shared/orders-date";
+import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 
 const defaultSize: DispatchLabelSize = "label_62x100";
 
@@ -21,13 +22,6 @@ export function exclusionText(t: TFunction, exclusion: DispatchLabelExclusion): 
   return exclusion.code === "MISSING_DATA"
     ? t("dispatchLabels.missingData", { fields: exclusion.fields.map((field) => t(`dispatchLabels.field.${field}`)).join(", ") })
     : t(`dispatchLabels.excluded.${exclusion.code}`);
-}
-
-/** Phone browsers and browsers without a PDF viewer show an empty frame, so they get a link to the PDF instead. */
-export function canPreviewPdfInline(): boolean {
-  if (typeof navigator === "undefined") return true;
-  if (navigator.pdfViewerEnabled === false) return false;
-  return !window.matchMedia?.("(pointer: coarse)").matches;
 }
 
 type Loaded = Readonly<{ key: string; outcome: "failed" | Readonly<{ data: CreateDispatchLabelsResponse; url: string | null }> }>;
