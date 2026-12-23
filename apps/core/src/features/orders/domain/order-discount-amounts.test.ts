@@ -108,6 +108,14 @@ describe("an order that holds discounts", () => {
     expect(replaced.items[0]).toMatchObject({ id: itemId(5), unitPrice: pen(42), discounts: { regularUnitPrice: pen(60), promotion, manual: given(30) } });
   });
 
+  test("a manual discount that no longer beats the promotion is not stored", () => {
+    for (const manual of [{ kind: "amount", amount: pen(12) }, { kind: "amount", amount: pen(14) }] as const) {
+      const order = build([{ n: 3, quantity: 1, unitPrice: 35, discounts: { ...promoted(50), manual: { ...given(30), value: manual } } }]);
+      const replaced = unwrap(orderStateMachine.replaceItemVariant(order, itemId(3), { variantId: id(200) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, unitPrice: pen(70) }, null, () => itemId(5)));
+      expect(replaced.items[0]).toMatchObject({ unitPrice: pen(56), discounts: { regularUnitPrice: pen(70), promotion, manual: null } });
+    }
+  });
+
   test("two lines that become one keep the largest manual discount for all the units, also when only one had it", () => {
     const order = build([{ n: 3, quantity: 1, unitPrice: 35, discounts: { ...promoted(50), manual: given(30) } }, { n: 4, quantity: 10, unitPrice: 40, discounts: promoted(50) }]);
     const merged = unwrap(orderStateMachine.replaceItemVariant(order, itemId(3), { variantId: id(104) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, unitPrice: pen(50) }, null, () => itemId(5)));

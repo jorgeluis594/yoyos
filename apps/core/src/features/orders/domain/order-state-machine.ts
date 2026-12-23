@@ -401,11 +401,14 @@ const priceOf = (regular: Money, promotions: readonly Promotion[], manual: Manua
 /** What a manual discount takes off one unit at this regular price; nothing when the line has none. */
 const takenOff = (regular: Money, manual: ManualDiscount | null) => regular.amount - priceOf(regular, [], manual).unitPrice.amount;
 
-/** A line that gets the discounts of the ones it replaces, priced by the engine; a line without any stays as it is. */
+/**
+ * A line that gets the discounts of the ones it replaces, priced by the engine. A manual discount that does not apply at this price is not stored,
+ * and a line left without discounts loses them when its order recalculates.
+ */
 function withDiscounts(item: OrderItem, regular: Money, promotions: readonly Promotion[], manual: ManualDiscount | null): OrderItem {
   const priced = priceOf(regular, promotions, manual);
-  if (priced.promotion === null && manual === null) return item;
-  return { ...item, unitPrice: priced.unitPrice, discounts: { regularUnitPrice: regular, promotion: priced.promotion, manual, orderShare: orderShareOf(item) } };
+  const applied = priced.applied === "manual" ? manual : null;
+  return { ...item, unitPrice: priced.unitPrice, discounts: { regularUnitPrice: regular, promotion: priced.promotion, manual: applied, orderShare: orderShareOf(item) } };
 }
 
 /**
