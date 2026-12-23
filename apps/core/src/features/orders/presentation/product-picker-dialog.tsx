@@ -4,11 +4,13 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Input } from "@core/app/components/ui/input";
+import { ReducedPrice } from "@core/app/components/ui/reduced-price";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { formatCurrency } from "@core/app/format-currency";
 import { attributesLabel } from "@core/app/lib/variant-attributes-label";
 import { cn } from "@core/app/lib/utils";
 import { catalogResultLimit, type CatalogProduct, type CatalogSearch, type CatalogVariant } from "@core/src/features/orders/presentation/use-catalog-search";
+import { promotedPrice } from "@core/src/features/orders/presentation/order-discount-view";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
 import { isPickerKey, pickerKey, type PickerHighlight } from "@core/src/features/orders/presentation/product-picker-keyboard";
 
@@ -51,6 +53,15 @@ export function ProductPickerDialog({ search, quantities, createProductHref, onA
   const listShown = !failed && products.length > 0;
   const rows = useMemo(() => (listShown ? products : []).map((product) => ({ variantCount: product.variants.length, hasOptions: hasOptions(product) })), [products, listShown]);
   const money = (amount: number, currency: string) => formatCurrency(amount, currency, i18n.language);
+  /** A sale price with its promotion: the regular one struck through next to the reduced one. `wrap` puts it in a sentence. */
+  const priceView = (product: CatalogProduct, amount: number, wrap: (price: string) => string = (price) => price) => {
+    const reduced = promotedPrice({ amount, currency: product.currency }, product.promotions ?? []);
+    if (!reduced) return wrap(money(amount, product.currency));
+    const regular = money(amount, product.currency);
+    const price = money(reduced.amount, reduced.currency);
+    const [before, after] = wrap("\u0001").split("\u0001");
+    return <>{before}<ReducedPrice regular={regular} price={price} spokenText={t("checkoutCustomer.priceBefore", { regular, price })} />{after}</>;
+  };
   const stockText = (stock: number) => stock > 0 ? t("orderView.picker.inStock", { stock }) : t("orderView.picker.noStock");
   const productId = (index: number) => `${baseId}-p${index}`;
   const chipId = (index: number, chip: number) => `${baseId}-p${index}-c${chip}`;
@@ -125,8 +136,8 @@ export function ProductPickerDialog({ search, quantities, createProductHref, onA
                     : t("orderView.picker.singleVariant", { stock: first.stock })}</p>
                 </div>
                 <span className="shrink-0 text-sm font-semibold tabular-nums">{differs
-                  ? t("orderView.picker.priceFrom", { price: money(Math.min(...product.variants.map((variant) => variant.price)), product.currency) })
-                  : money(first.price, product.currency)}</span>
+                  ? priceView(product, Math.min(...product.variants.map((variant) => variant.price)), (price) => t("orderView.picker.priceFrom", { price }))
+                  : priceView(product, first.price)}</span>
                 {!options && <Button id={productId(index)} role="option" aria-selected={selected} type="button" size="sm" variant="outline" aria-describedby={nameId}
                   className={cn(selected && ring)} onClick={() => add(product, first)}>{t("orderView.picker.add")}</Button>}
               </div>
@@ -136,13 +147,16 @@ export function ProductPickerDialog({ search, quantities, createProductHref, onA
                   const stock = stockText(variant.stock);
                   const label = attributesLabel(variant.attributes) || variant.sku || t("orderView.products.uniqueVariant");
                   const base = inOrder > 0 ? t("orderView.picker.chipNameInOrder", { variant: label, stock, count: inOrder }) : t("orderView.picker.chipName", { variant: label, stock });
-                  const name = differs ? t("orderView.picker.chipNameWithPrice", { name: base, price: money(variant.price, product.currency) }) : base;
+                  const reduced = promotedPrice({ amount: variant.price, currency: product.currency }, product.promotions ?? []);
+                  const regular = money(variant.price, product.currency);
+                  const spokenPrice = reduced ? t("checkoutCustomer.priceBefore", { regular, price: money(reduced.amount, reduced.currency) }) : regular;
+                  const name = differs ? t("orderView.picker.chipNameWithPrice", { name: base, price: spokenPrice }) : base;
                   const chipHighlighted = highlight?.product === index && highlight.chip === chip;
                   return <button key={variant.id} id={chipId(index, chip)} type="button" role="option" aria-selected={chipHighlighted} aria-label={name} onClick={() => add(product, variant)}
                     className={cn("min-h-touch rounded-[var(--radius-control)] border bg-background px-3 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", chipHighlighted && "ring-2 ring-ring")}>
                     <span className="font-medium">{label}</span>{" "}
                     <span className={variant.stock > 0 ? "text-muted-foreground" : "text-destructive"}>{stock}</span>
-                    {differs && <span className="block tabular-nums text-muted-foreground">{money(variant.price, product.currency)}</span>}
+                    {differs && <span className="block tabular-nums text-muted-foreground">{priceView(product, variant.price)}</span>}
                     {inOrder > 0 && <span className="ml-1 font-semibold text-primary">{t("orderView.picker.inOrder", { count: inOrder })}</span>}
                   </button>;
                 })}

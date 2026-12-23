@@ -3,7 +3,7 @@ import type { Money } from "@shared/money";
 import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import type { ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { applySaveResult, estimate, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
-import { applyRateRecovery, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
+import { applyRateRecovery, isDiscountRefusal, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 
 export type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 
@@ -41,6 +41,8 @@ export function saveChangesOutcome(state: OrderViewState, result: SaveChangesRes
   }
   switch (true) {
     case result.code === "ORDER_CHANGED": return stay({ kind: "conflict" });
+    case result.code === "FREE_DELIVERY_LOST": return stay({ kind: "free_delivery_lost", loss: result });
+    case isDiscountRefusal(result.code): return stay({ kind: "discount_refused", refusal: { ...result, code: result.code } });
     case result.code === "CUSTOMER_REQUIRED": return stay(alert(t("orderView.customer.requiredNote"), "customer-name"));
     case result.code === "DELIVERY_LOCKED" || result.code === "ORDER_CANCELLED": return stay({ kind: "locked", code: result.code });
     case result.code === "VARIANT_NOT_FOUND" && result.variantId !== undefined: {

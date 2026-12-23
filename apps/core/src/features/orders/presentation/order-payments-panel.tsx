@@ -27,6 +27,7 @@ import type { WalletPickOutcome } from "@core/src/features/orders/presentation/w
 import { PaymentDialog, type PaymentDialogKind } from "@core/src/features/orders/presentation/receipt-dialog";
 import { draftPaymentChecks, type DraftPaymentCheck, type Estimate, type OrderExtraFee, type PaymentRow } from "@core/src/features/orders/presentation/order-view-state";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
+import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import { paymentRecordedKey } from "@core/src/features/orders/presentation/stock-due";
 
 type Order = OrderAggregateResponse;
@@ -52,6 +53,7 @@ type Common = Readonly<{
   paymentMethods: PaymentMethodsState;
   /** `null` for a person who cannot configure the methods. */
   paymentSettingsHref: string | null;
+  discountRow?: OrderDiscountRow;
 }>;
 /** The money rows of «Pago»: the saved order's, or the estimate while products or delivery have unsaved changes. */
 export type PaymentTotals = Readonly<{ subtotal: Money; delivery: Money; total: Money; excess: Money; units: number;
@@ -59,7 +61,11 @@ export type PaymentTotals = Readonly<{ subtotal: Money; delivery: Money; total: 
   destinationFee?: Money | null;
   destinationUnpriced?: boolean;
   /** The extra fee of the delivery, in its own row; shown with its mark when it is paid at destination. */
-  extraFee?: OrderExtraFee | null }>;
+  extraFee?: OrderExtraFee | null;
+  discount?: Money;
+  freeDelivery?: Estimate["freeDelivery"] }>;
+/** The order discount's mark and its action, under «Subtotal»; `onEdit` is `null` while the products cannot change. */
+export type OrderDiscountRow = Readonly<{ mark: string | null; onEdit: (() => void) | null }>;
 type SavedProps = Readonly<{
   mode: "saved"; order: Order; receiptUrls: Record<string, string>; manualPaymentId: string; voidResult: PaymentDecisionResult | undefined;
   /** Edits of products, customer or delivery not saved yet: they block the actions that need the saved balance. */
@@ -89,13 +95,20 @@ function methodLabel(t: TFunction, row: Pick<PaymentRow, "method" | "walletProvi
 }
 
 /** The money rows of «Pago»: subtotal, delivery and total, the excess, and the note while the total is an estimate. */
-function TotalsRows({ totals, estimated, format }: { totals: PaymentTotals; estimated: boolean; format: PaymentFormat }) {
+function TotalsRows({ totals, estimated, format, discountRow }: { totals: PaymentTotals; estimated: boolean; format: PaymentFormat; discountRow?: OrderDiscountRow }) {
   const { t } = useTranslation();
   const row = (text: string, amount: Money, strong = false) => <DescriptionItem className={cn(strong && "text-base font-semibold")}>
     <DescriptionTerm className={cn(strong && "text-foreground")}>{text}</DescriptionTerm><DescriptionDetails>{format.amount(amount)}</DescriptionDetails></DescriptionItem>;
   return <div className="grid gap-1 border-t pt-3.5">
     <DescriptionList className="gap-1.5">
       {row(t("orderSaved.payment.subtotal", { count: totals.units }), totals.subtotal)}
+      {discountRow?.mark ? <DescriptionItem><DescriptionTerm>{t("orderDiscounts.totals.row")}
+        <span className="block text-xs break-words">{discountRow.mark}</span>
+        {discountRow.onEdit && <Button type="button" variant="link" size="inline" className="max-md:min-h-touch" onClick={discountRow.onEdit}>{t("orderDiscounts.totals.edit")}</Button>}</DescriptionTerm>
+        <DescriptionDetails>{totals.discount ? `−${format.amount(totals.discount)}` : null}</DescriptionDetails></DescriptionItem>
+        : discountRow?.onEdit && <DescriptionItem><DescriptionTerm><Button type="button" variant="link" size="inline" className="max-md:min-h-touch" onClick={discountRow.onEdit}>{t("orderDiscounts.totals.add")}</Button></DescriptionTerm></DescriptionItem>}
+      {totals.freeDelivery && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}<span className="block text-xs">{t("orderDiscounts.totals.freeDelivery", { minimum: format.amount(totals.freeDelivery.terms.minimum) })}</span></DescriptionTerm>
+        <DescriptionDetails><FreeDeliveryPrice cost={totals.freeDelivery.cost} className="justify-end" /></DescriptionDetails></DescriptionItem>}
       {totals.delivery.amount > 0 && row(t("orderView.products.delivery"), totals.delivery)}
       {totals.destinationUnpriced && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}</DescriptionTerm><DescriptionDetails>{t("paidAtDestination.unpriced")}</DescriptionDetails></DescriptionItem>}
       {totals.destinationFee && <DescriptionItem><DescriptionTerm>{t("orderView.products.delivery")}<PaidAtDestinationMark layout="underLabel" /></DescriptionTerm><DescriptionDetails>{format.amount(totals.destinationFee)}</DescriptionDetails></DescriptionItem>}
@@ -144,7 +157,7 @@ function DraftRow({ row, index, totals, check, methods, invalid, autoFocus, busy
   </li>;
 }
 
-function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPaymentIds = [], hasProducts, busy = false, format, paymentMethods, paymentSettingsHref }: Common & NewProps) {
+function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPaymentIds = [], hasProducts, busy = false, format, paymentMethods, paymentSettingsHref, discountRow }: Common & NewProps) {
   const { t } = useTranslation();
   const [lastAdded, setLastAdded] = useState<string | null>(null);
   const removed = useRef(false);
@@ -181,7 +194,7 @@ function NewPanel({ payments, onChange, estimate, units, newPaymentId, invalidPa
       {label && <StateLabel label={label} />}
     </CardHeader>
     <CardContent ref={content} className="flex flex-col gap-4">
-      {hasProducts ? <TotalsRows totals={{ ...estimate, units }} estimated format={format} />
+      {hasProducts ? <TotalsRows totals={{ ...estimate, units }} estimated format={format} discountRow={discountRow} />
         : payments.length === 0 && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderView.payments.needProducts")}</p>}
       {payments.length > 0 && <ul className="flex flex-col gap-3 border-t pt-3.5">{payments.map((row, index) => <DraftRow key={row.paymentId} row={row} index={index} totals={estimate} check={checks.get(row.paymentId)} methods={paymentMethods} busy={busy}
         invalid={invalidPaymentIds.includes(row.paymentId)} autoFocus={row.paymentId === lastAdded}
@@ -232,7 +245,7 @@ function RegisterPayment({ methods, settingsHref, blockedNote, disabled, onPick 
   </DropdownMenu>;
 }
 
-function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentMethods, paymentSettingsHref, totals: shown, estimated, paymentNames = {}, canVoid = true }: Common & SavedProps) {
+function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedChanges, hasProducts, busy = false, format, paymentMethods, paymentSettingsHref, totals: shown, estimated, paymentNames = {}, canVoid = true, discountRow }: Common & SavedProps) {
   const { t, i18n } = useTranslation();
   const navigation = useNavigation();
   const submit = useSubmit();
@@ -310,7 +323,7 @@ function SavedPanel({ order, receiptUrls, manualPaymentId, voidResult, unsavedCh
       {label && <StateLabel label={label} />}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">
-      <TotalsRows totals={shown} estimated={estimated} format={format} />
+      <TotalsRows totals={shown} estimated={estimated} format={format} discountRow={discountRow} />
       {visibleVoid?.error && <Alert variant="destructive"><AlertDescription>{paymentErrorText(t, i18n.language, visibleVoid.error, visibleVoid.balanceDue)}</AlertDescription></Alert>}
       {!dialog && noticeAlert}
       {((saved && !visibleVoid?.error) || visibleVoid?.success) && <Alert variant="success"><AlertDescription role="status">{t(visibleVoid?.success ? "orders.paymentSaved" : saved ?? "orders.paymentSaved")}</AlertDescription></Alert>}

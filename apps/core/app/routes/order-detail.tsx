@@ -150,6 +150,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     settingsPath: settingsLink("/settings/delivery"),
     paymentNames, paymentSettingsPath: settingsLink("/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
+    userName: access.user.name,
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
     canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
@@ -523,8 +524,8 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     setNotice((current) => current?.kind === "success" ? null : current);
   }
 
-  function send(next: OrderViewState) {
-    const request = buildEditRequest(next);
+  function send(next: OrderViewState, freeDeliveryLoss: "refuse" | "accept" = "refuse") {
+    const request = buildEditRequest(next, freeDeliveryLoss);
     if (!request.success) return;
     setNotice(null);
     setUnavailableVariantId(null);
@@ -590,6 +591,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: canCreateProducts ? base.replace(/\/orders$/, "/products") + "/new" : null, customers: base.replace(/\/orders$/, "/customers") }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
+    userName={loaded.userName} onDismissNotice={() => setNotice(null)} onAcceptFreeDeliveryLoss={() => send(state, "accept")}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, paymentNames, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,

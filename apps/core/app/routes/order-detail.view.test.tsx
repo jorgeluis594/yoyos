@@ -86,7 +86,7 @@ describe("saved order route", () => {
     await raiseDeadpool();
     await click(button("Guardar cambios"));
     await settle();
-    expect(bodies[0]).toEqual({ operation: "save_changes", items: { base: revisions.items, lines: [expect.objectContaining({ quantity: 1 }), expect.objectContaining({ quantity: 1 }), { variantId: deadpoolM, quantity: 2 }] } });
+    expect(bodies[0]).toEqual({ operation: "save_changes", items: { base: revisions.items, lines: [expect.objectContaining({ quantity: 1 }), expect.objectContaining({ quantity: 1 }), { variantId: deadpoolM, quantity: 2 }] }, freeDeliveryLoss: "refuse" });
     await vi.waitFor(() => expect(container.textContent).toContain("Cambios guardados."));
     expect(container.textContent).toMatch(/S\/\s240\.00/);
     expect(button("Guardar cambios")).toBeUndefined();

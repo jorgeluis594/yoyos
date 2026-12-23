@@ -292,7 +292,8 @@ export const orderApiErrorSchema = z.strictObject({
   deliveryCharge: freeDeliveryLostDetails.deliveryCharge.optional(), total: freeDeliveryLostDetails.total.optional(),
 });
 export type OrderApiError = z.infer<typeof orderApiErrorSchema>;
-export const orderActionErrorSchema = z.strictObject({ code: z.string(), error: z.string(), currentPrice: orderApiErrorSchema.shape.currentPrice, variantId: z.uuid().optional() });
+export const orderActionErrorSchema = z.strictObject({ code: z.string(), error: z.string(), currentPrice: orderApiErrorSchema.shape.currentPrice, variantId: z.uuid().optional(),
+  cause: orderApiErrorSchema.shape.cause, maximum: orderApiErrorSchema.shape.maximum, discounts: orderApiErrorSchema.shape.discounts });
 /** «Nueva venta» loads no catalog: the picker asks for products on demand. `orderId` is the id of the sale being typed, kept across save attempts. */
 export const newOrderLoaderSchema = z.strictObject({ base: z.string(), orderId: z.uuid(), currency: moneySchema.shape.currency });
 export const orderListDatePresets = ["today", "yesterday", "last7", "last30", "month", "range"] as const;
