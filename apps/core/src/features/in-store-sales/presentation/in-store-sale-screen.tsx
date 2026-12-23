@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useRevalidator } from "react-router";
 import type { Currency } from "@shared/money";
 import { salesTimeZone } from "@shared/orders-date";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
@@ -33,6 +32,8 @@ export type InStoreSaleScreenProps = Readonly<{
   links: Readonly<{ paymentSettings: string; orders: string }>;
   /** The register's opening form and the company's method list belong to other features: the route connects them. */
   openRegisterForm: (handlers: OpeningHandlers) => ReactNode;
+  /** Reads the register again without ever taking the sale off the screen; `true` when it could be read. */
+  reloadRegister: () => Promise<boolean>;
   readPaymentMethods: PaymentMethodsReader;
 }>;
 
@@ -59,9 +60,8 @@ function useSaleMethods(read: PaymentMethodsReader): readonly [SaleMethodsState,
 
 const clock = () => Date.now();
 
-export function InStoreSaleScreen({ register, person, currency, canConfigure, links, openRegisterForm, readPaymentMethods }: InStoreSaleScreenProps) {
+export function InStoreSaleScreen({ register, person, currency, canConfigure, links, openRegisterForm, reloadRegister, readPaymentMethods }: InStoreSaleScreenProps) {
   const { t, i18n } = useTranslation();
-  const revalidator = useRevalidator();
   const [lines, setLines] = useState<readonly SaleLine[]>([]);
   /** The lines as they are now: what a scan resolves against can be older than the last change. */
   const current = useRef(lines);
@@ -200,7 +200,7 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
         return close(t("inStoreSale.refused.variant"));
       case "REGISTER_CLOSED":
         setRefusedShift(shiftId);
-        void revalidator.revalidate();
+        void reloadRegister();
         return close(null);
       case "PAYMENT_METHOD_NOT_FOUND":
         reloadMethods();
@@ -262,10 +262,10 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
     if (details) setNotice(t("cashRegister.open.alreadyOpen", { name: details.openedByName,
       time: new Date(details.openedAt).toLocaleTimeString(i18n.language === "pt" ? "pt-BR" : "es-PE", { hour: "numeric", minute: "2-digit", timeZone: salesTimeZone }),
       amount: formatCurrency(details.openingAmount.amount, details.openingAmount.currency, i18n.language) }));
-    void revalidator.revalidate();
+    void reloadRegister();
   };
   const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
-    onInDoubt: async () => { await revalidator.revalidate(); return true; } });
+    onInDoubt: reloadRegister });
   const scanBlockedNotice = blockedScan ? t(rows !== null ? "inStoreSale.scan.closeCharge" : "inStoreSale.scan.closeWindow") : null;
 
   const noMethods = methods.kind === "ready" && methods.methods.length === 0;
@@ -276,7 +276,7 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
       : <span>{t("inStoreSale.methods.askAdmin")}</span>}
   </AlertDescription></Alert> : null;
 
-  const retryRegister = <Button type="button" variant="outline" onClick={() => void revalidator.revalidate()}>{t("inStoreSale.register.retry")}</Button>;
+  const retryRegister = <Button type="button" variant="outline" onClick={() => void reloadRegister()}>{t("inStoreSale.register.retry")}</Button>;
   let content;
   if (!hasSale) content = <ErrorState title={t("inStoreSale.register.unavailable")} action={retryRegister} />;
   else if (!hasSearch) content = <div className="mx-auto w-full max-w-sm">
