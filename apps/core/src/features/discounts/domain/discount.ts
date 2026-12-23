@@ -16,7 +16,14 @@ export const discountLimits = { name: 60, products: 200, pageSize: 20 } as const
 
 export const invalid = (field: DiscountField) => ({ code: "INVALID_DISCOUNT", field, message: `Invalid ${field}` }) as const;
 
-const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+/** Names are counted in characters, not UTF-16 units, wherever they are checked. */
+export const isNameLength = (name: string) => name.length > 0 && [...name].length <= discountLimits.name;
+
+/** A date such as 2026-13-01 does not parse: `toISOString` would throw on it. */
+const isDay = (value: string) => {
+  const day = new Date(`${value}T00:00:00.000Z`);
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+};
 
 /** A positive amount with at most two decimals that the database can hold. */
 export const isAmount = (value: number) => Number.isFinite(value) && value > 0 && value <= 999_999_999.99 && Math.round(value * 100) / 100 === value;
@@ -29,7 +36,7 @@ export function parseNameAndDates(input: Readonly<{ name: string; startsOn: stri
   | Readonly<{ success: true; data: Readonly<{ name: string; startsOn: string; endsOn: string | null }> }>
   | Readonly<{ success: false; error: DiscountError }> {
   const name = input.name.trim();
-  if (name.length === 0 || [...name].length > discountLimits.name) return { success: false, error: invalid("name") };
+  if (!isNameLength(name)) return { success: false, error: invalid("name") };
   if (!isDay(input.startsOn)) return { success: false, error: invalid("startsOn") };
   if (input.endsOn !== null && (!isDay(input.endsOn) || input.endsOn < input.startsOn)) return { success: false, error: invalid("endsOn") };
   return { success: true, data: { name, startsOn: input.startsOn, endsOn: input.endsOn } };

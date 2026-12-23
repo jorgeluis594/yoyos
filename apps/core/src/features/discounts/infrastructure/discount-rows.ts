@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { currencies } from "@shared/money";
+import { isNameLength } from "@core/src/features/discounts/domain/discount";
 import type { DiscountPeriod, FreeDeliveryTerms, Promotion } from "@shared/discounts";
 
 /** Rows of the discount reads, with dates and decimals sent as text. Anything else is INVALID_STORED_DATA. */
 const day = z.iso.date();
 const money = z.string().regex(/^\d+(\.\d{1,2})?$/).transform(Number).pipe(z.number().positive());
-const name = z.string().min(1).max(60);
+const name = z.string().refine(isNameLength);
 
 export const promotionRowSchema = z.object({
   productId: z.uuid(), id: z.uuid(), name, percent: z.number().int().min(1).max(99).nullable(), amount: money.nullable(),

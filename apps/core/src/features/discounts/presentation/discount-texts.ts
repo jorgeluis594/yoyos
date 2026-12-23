@@ -36,6 +36,7 @@ export const discountTextsEs = {
     cap: "Máximo guardado.",
   },
   switchFailed: "No pudimos guardar el cambio.",
+  switchEnded: "Este descuento ya terminó.",
   verifying: "No sabemos si se guardó. Verificando…",
   notSaved: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.",
   changed: "Este descuento cambió mientras lo editabas.",
@@ -63,7 +64,7 @@ export const discountTextsEs = {
     activePromotionNote: "El cambio vale para los pedidos nuevos.",
     activeFreeDeliveryNote: "El cambio vale también para los pedidos que aún no tienen entrega elegida.",
     createPromotion: "Crear promoción", createFreeDelivery: "Crear entrega gratis", save: "Guardar cambios", saving: "Guardando…", cancel: "Cancelar", back: "Volver a Descuentos",
-    discardTitle: "¿Descartar los cambios?", discardBody: "Lo que cambiaste no se guardará.", discard: "Descartar", keepEditing: "Seguir editando",
+    discardTitle: "¿Descartar los cambios?", discardBody: "Lo que cambiaste no se guardará.", discardBodyDoubt: "Aún no sabemos si se guardó.", discard: "Descartar", keepEditing: "Seguir editando",
     errors: {
       name: "Escribe un nombre.", percent: "Escribe un porcentaje entero de 1 a 99.", amount: "Escribe un monto mayor que cero, con hasta 2 decimales.",
       reachesPrice: "Debe ser menor que el precio de {{name}} ({{price}}).", products: "Elige al menos un producto.", tooManyProducts: "Elige hasta {{max}} productos.",
@@ -110,6 +111,7 @@ export const discountTextsPt: typeof discountTextsEs = {
     cap: "Máximo salvo.",
   },
   switchFailed: "Não conseguimos salvar a mudança.",
+  switchEnded: "Este desconto já terminou.",
   verifying: "Não sabemos se foi salvo. Verificando…",
   notSaved: "Não foi possível salvar. Verifique sua conexão e tente novamente.",
   changed: "Este desconto mudou enquanto você o editava.",
@@ -137,7 +139,7 @@ export const discountTextsPt: typeof discountTextsEs = {
     activePromotionNote: "A mudança vale para os novos pedidos.",
     activeFreeDeliveryNote: "A mudança vale também para os pedidos que ainda não têm entrega escolhida.",
     createPromotion: "Criar promoção", createFreeDelivery: "Criar entrega grátis", save: "Salvar alterações", saving: "Salvando…", cancel: "Cancelar", back: "Voltar para Descontos",
-    discardTitle: "Descartar as alterações?", discardBody: "O que você mudou não será salvo.", discard: "Descartar", keepEditing: "Continuar editando",
+    discardTitle: "Descartar as alterações?", discardBody: "O que você mudou não será salvo.", discardBodyDoubt: "Ainda não sabemos se foi salvo.", discard: "Descartar", keepEditing: "Continuar editando",
     errors: {
       name: "Escreva um nome.", percent: "Escreva uma porcentagem inteira de 1 a 99.", amount: "Escreva um valor maior que zero, com até 2 casas decimais.",
       reachesPrice: "Deve ser menor que o preço de {{name}} ({{price}}).", products: "Escolha pelo menos um produto.", tooManyProducts: "Escolha até {{max}} produtos.",

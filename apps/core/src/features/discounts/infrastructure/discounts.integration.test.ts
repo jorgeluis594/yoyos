@@ -100,7 +100,14 @@ test("an amount that a later price, variant or price by quantity reaches is coun
     expect(await discounts.savePromotion({ ...input, version: 1 }, accessOf(mine)))
       .toMatchObject({ success: false, error: { code: "AMOUNT_REACHES_PRICE", price: { amount: 7, currency: "PEN" } } });
 
+    // Only a new variant under the amount: the product is counted again.
     await prisma.productVariantVolumePrice.deleteMany();
+    await prisma.productVariant.update({ where: { id: variant.id }, data: { salePrice: 50 } });
+    expect(await listed()).toMatchObject([{ unreachedProducts: 0 }]);
+    const added = randomUUID();
+    await prisma.productVariant.create({ data: { ...variant, id: added, sku: `SKU-${added}`, qrCode: added, combinationKey: added, salePrice: 9 } });
+    expect(await listed()).toMatchObject([{ unreachedProducts: 1 }]);
+    await prisma.productVariant.delete({ where: { id: added } });
     await prisma.productVariant.update({ where: { id: variant.id }, data: { salePrice: variant.salePrice } });
     await clearDiscounts();
   });

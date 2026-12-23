@@ -151,7 +151,7 @@ export function nextVerdict(current: ChangeVerdict | null, incoming: ChangeVerdi
 
 /** What undo reads about the message: its changes and the pendings it touched, as `OrderMessage` stores them. */
 export type UndoMessage = Readonly<{ messageId: ChatMessageId; changes: readonly OrderItemChange[]; pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[];
-  /** Absent or null when the message removed no discount. */
+  /** Stored when the message removed discounts or won a free delivery; absent or null otherwise. */
   discountsBefore?: DiscountsBefore | null }>;
 export type Undoability = Readonly<{ kind: "available" }> | Readonly<{ kind: "refused"; reason: UndoRefusal; variantId?: VariantId }>;
 
