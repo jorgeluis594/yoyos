@@ -248,3 +248,18 @@ test("a scan that failed is still said after a good one that followed", async ()
   await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 89.00"));
   expect(text()).toContain("No existe un producto con el código XXXX1.");
 });
+
+test("a sale recorded while leaving is shown and never offered for discard", async () => {
+  let answer = () => {};
+  const charged = new Promise<Response>((resolve) => { answer = () => resolve(json({ sale: { orderId: uuid(30), number: 1043, total: money(59) } }, 201)); });
+  const { router } = await mount({ charge: () => charged });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await act(async () => { void router.navigate("/orders"); });
+  expect(text()).toContain("Si sales, revísalo en Ventas.");
+  await act(async () => answer());
+  await vi.waitFor(() => expect(text()).toContain("Venta #1043 cobrada."));
+  expect(text()).not.toContain("Descartar");
+  expect(text()).not.toContain("Si sales, revísalo en Ventas.");
+  expect(router.state.location.pathname).toBe("/es-PE/in-store-sale");
+});

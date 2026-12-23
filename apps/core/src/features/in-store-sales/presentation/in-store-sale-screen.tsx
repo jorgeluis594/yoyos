@@ -87,7 +87,10 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
   const guard = useUnsavedChangesGuard({ dirty: lines.length > 0, inDoubt });
   const formOverSale = closed && lines.length > 0;
   const rows = chargeRequested && pending === 0 && lines.length > 0 ? editedRows ?? firstRows(methods, total) : null;
-  const dialogOpen = rows !== null || formOverSale || guard.blocked;
+  // A sale recorded while the leave question waited is shown: there is nothing left to discard.
+  const leaving = guard.blocked && charge.step !== "charged";
+  useEffect(() => { if (guard.blocked && charge.step === "charged") guard.stay(); }, [guard, charge.step]);
+  const dialogOpen = rows !== null || formOverSale || leaving;
   // A register that could not be read is never shown as closed; a sale already on screen stays.
   const registerUnread = register.kind === "unavailable";
   const hasSale = !registerUnread || lines.length > 0;
@@ -296,16 +299,16 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
   return <PageContainer>
     <PageHeader title={t("inStoreSale.title")} />
     {content}
-    {rows !== null && !guard.blocked && <ChargeDialog total={total} rows={rows} onRows={setRows} methods={methods} step={charge.step}
+    {rows !== null && !leaving && <ChargeDialog total={total} rows={rows} onRows={setRows} methods={methods} step={charge.step}
       notice={notice} scanNotice={scanBlockedNotice} onConfirm={() => void confirm()} onCheckAgain={checkAgain} onClose={dismissCharge} />}
-    {formOverSale && !guard.blocked && <Dialog open>
+    {formOverSale && !leaving && <Dialog open>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader><DialogTitle>{t("inStoreSale.register.closed")}</DialogTitle></DialogHeader>
         {scanBlockedNotice && <Alert><AlertDescription>{scanBlockedNotice}</AlertDescription></Alert>}
         {openForm}
       </DialogContent>
     </Dialog>}
-    {guard.blocked && <Dialog open onOpenChange={(open) => { if (!open) guard.stay(); }}>
+    {leaving && <Dialog open onOpenChange={(open) => { if (!open) guard.stay(); }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtTitle" : "inStoreSale.leave.title")}</DialogTitle>
