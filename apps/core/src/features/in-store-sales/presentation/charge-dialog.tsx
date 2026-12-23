@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { useId, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Trash2 } from "lucide-react";
 import type { Money } from "@shared/money";
@@ -47,6 +47,7 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
   onClose: () => void;
 }>) {
   const { t, i18n } = useTranslation();
+  const id = useId();
   const money = (amount: number) => formatCurrency(amount, total.currency, i18n.language);
   const cash = isCashRow(methods);
   const check = checkRows(rows, total, cash);
@@ -82,16 +83,16 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
               </Select>
             </Field>
             <Field invalid={invalid}>
-              <FieldLabel>{t("inStoreSale.charge.amount")}</FieldLabel>
-              <Input name="amount" inputMode="decimal" className="tabular-nums" value={row.amount} aria-invalid={invalid || undefined}
+              <FieldLabel htmlFor={`${id}-amount-${index}`}>{t("inStoreSale.charge.amount")}</FieldLabel>
+              <Input id={`${id}-amount-${index}`} name="amount" inputMode="decimal" className="tabular-nums" value={row.amount} aria-invalid={invalid || undefined}
                 onChange={(event) => change(index, { amount: event.target.value, typed: true })} />
               {invalid && <FieldError>{t("inStoreSale.charge.invalidAmount")}</FieldError>}
             </Field>
             {rows.length > 1 ? <Button type="button" variant="ghost" size="icon" className="mt-6 min-h-touch min-w-touch" aria-label={t("inStoreSale.charge.removeRow")}
               onClick={() => onRows(withRemainder(rows.filter((_, at) => at !== index), total))}><Trash2 aria-hidden="true" /></Button> : <span />}
             {cash(row) && <Field invalid={checked.shortReceived} className="col-span-2">
-              <FieldLabel>{t("inStoreSale.charge.received")}</FieldLabel>
-              <Input name="received" inputMode="decimal" className="tabular-nums" value={row.received} aria-invalid={checked.shortReceived || undefined}
+              <FieldLabel htmlFor={`${id}-received-${index}`}>{t("inStoreSale.charge.received")}</FieldLabel>
+              <Input id={`${id}-received-${index}`} name="received" inputMode="decimal" className="tabular-nums" value={row.received} aria-invalid={checked.shortReceived || undefined}
                 onChange={(event) => change(index, { received: event.target.value })} />
               {checked.shortReceived && <FieldError>{t("inStoreSale.charge.shortReceived", { amount: money(checked.amount ?? 0) })}</FieldError>}
             </Field>}

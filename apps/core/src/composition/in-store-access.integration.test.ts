@@ -125,10 +125,16 @@ test("with the feature off nobody sells in store or uses the register", async ()
       visit(who, "/in-store-sale/charge", charge, { method: "POST", body: JSON.stringify(saleOf(store, randomUUID())) }),
       visit(who, "/in-store-sale/variants?text=Polo", variants),
       visit(who, `/in-store-sale/sales/${randomUUID()}`, status, { params: { orderId: randomUUID() } }),
+      ...[{ intent: "expense", expenseId: randomUUID(), shiftId: randomUUID(), amount: 9, motive: "Movilidad" }, { intent: "close", shiftId: randomUUID(), countedAmount: 50, expectedCash: 50 }]
+        .map((body) => visit(who, "/cash-register/data", registerAction, { method: "POST", body: JSON.stringify(body) })),
     ];
     for (const resource of resources) expect(await answered(resource)).toMatchObject({ status: 403, body: { code: "FEATURE_OFF" } });
   }
+  // What only the administrator does: a seller would be refused for the role before the feature.
   expect(await visit(store.rosa, "/cash-register/shifts", shiftsLoader)).toMatchObject(refused("feature_off"));
+  const shiftId = randomUUID();
+  expect(await visit(store.rosa, `/cash-register/shifts/${shiftId}`, shiftLoader, { params: { shiftId } })).toMatchObject(refused("feature_off"));
+  expect(await data(store.rosa, { intent: "void_expense", expenseId: randomUUID() })).toMatchObject({ status: 403, body: { code: "FEATURE_OFF" } });
   await withTenantIsolation(store.companyId, async () => expect([await prisma.order.count(), await prisma.registerShift.count()]).toEqual([0, 0]));
 });
 

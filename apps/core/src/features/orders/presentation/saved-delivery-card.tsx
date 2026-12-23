@@ -182,7 +182,7 @@ export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onCh
       {editable && <Button type="button" variant="link" size="inline" className="ml-1" onClick={edit}>{t("orderSaved.delivery.edit")}</Button>}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">
-      {rows.length === 0 ? inStore ? <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.inStore")}</p>
+      {rows.length === 0 ? inStore && !order?.cancelled ? <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.inStore")}</p>
         : pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
         : <dl className="grid gap-3 border-t pt-3.5 text-sm">{rows.map(row => <div key={row.label} className="flex justify-between gap-4">
           <dt className="shrink-0 text-muted-foreground">{row.label}{row.labelDetail}</dt>

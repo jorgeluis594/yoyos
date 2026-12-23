@@ -412,3 +412,11 @@ describe("an in-store order", () => {
     expect(said).toContain("Emitir boleta");
   });
 });
+
+test("a cancelled in-store order does not say it was delivered", async () => {
+  current = { ...loaderData({ order: order1042({ source: "manual", delivery: null, deliveryStatus: "delivered", status: "cancelled", cancelled: true }) }),
+    inStore: { sellerName: "Luis", cashierName: "Ana" } } as typeof current;
+  await mount();
+  expect(document.body.textContent).toContain("Vendido por Luis");
+  expect(document.body.textContent).not.toContain("Entregado en tienda");
+});

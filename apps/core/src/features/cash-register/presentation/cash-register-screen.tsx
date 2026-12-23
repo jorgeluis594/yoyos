@@ -37,7 +37,8 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
 
   /** A read that fails keeps what is on screen, so a form keeps its id and what was typed. */
   const apply = useCallback((state: RegisterStateJson | null) => {
-    if (state) setView(state);
+    // The final summary stays until the person leaves it: a read asked for before the closing can answer after it.
+    if (state) setView((current) => current.status === "final" ? current : state);
     else setView((current) => current.status === "loading" ? { status: "failed" } : current);
     return state;
   }, []);
@@ -56,8 +57,9 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
   const closedElsewhere = (said: string) => {
     closeDialog();
     // The next shift's expense is a new one, even if this attempt was stored and its answer lost.
+    // An expense that got no answer may be in the shift that was closed: that is said instead.
+    setNotice(attempt?.unanswered ? t("cashRegister.expense.maybeInClosedShift") : said);
     setAttempt(null);
-    setNotice(said);
     load();
   };
 

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -46,12 +46,16 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
     else onClosedByOther(null);
   }
 
+  /** Counts the closings sent: what an earlier one is still reading no longer matters. */
+  const sent = useRef(0);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (said?.kind === "unverified") { await check(); return; }
     if (counted === null) { setInvalid(true); return; }
     setSaid(null);
     setBusy(true);
+    const submission = ++sent.current;
     const outcome = await client.close({ shiftId, countedAmount: counted, expectedCash: expected.amount });
     if (outcome.kind === "ok") { onClosed(outcome.body.shift); return; }
     if (outcome.kind === "in_doubt") { await check(); return; }
@@ -63,7 +67,7 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
       setExpected(error.expectedCash);
       setSaid({ kind: "changed", expected: error.expectedCash });
       // The register read again may find that someone else closed it meanwhile.
-      void verify().then((state) => { if (state && (state.status !== "open" || state.shift.id !== shiftId)) onClosedByOther(null); });
+      void verify().then((state) => { if (submission === sent.current && state && (state.status !== "open" || state.shift.id !== shiftId)) onClosedByOther(null); });
     }
     else if (error.code === "SHIFT_ALREADY_CLOSED") onClosedByOther(error.closedByName ?? null);
     else if (error.code === "SHIFT_NOT_FOUND") onClosedByOther(null);

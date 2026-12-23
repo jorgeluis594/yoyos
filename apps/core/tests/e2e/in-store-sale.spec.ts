@@ -35,7 +35,7 @@ test("a store opens the register, scans, charges in cash, prints and closes", as
   await scan(page, "7501234567890");
   await page.getByRole("button", { name: "Cobrar S/ 59.00" }).click();
   const charge = page.getByRole("dialog");
-  await charge.locator('input[name="received"]').fill("100");
+  await charge.getByLabel("Recibido").fill("100");
   await browserExpect(charge.getByText("Vuelto: S/ 41.00")).toBeVisible();
   const ticket = page.waitForResponse((response) => response.url().endsWith("/ticket"));
   await charge.getByRole("button", { name: "Confirmar cobro" }).click();

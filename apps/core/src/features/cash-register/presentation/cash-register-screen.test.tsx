@@ -191,3 +191,42 @@ test("an unanswered expense found stored is said before another one is typed, wh
   await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
   expect(recordExpense.mock.calls[1]![0].expenseId).not.toBe(expenseId);
 });
+
+test("an unanswered expense of a shift someone else closed is warned about", async () => {
+  const read = vi.fn<CashRegisterClient["read"]>(async () => openState());
+  await mount(fakeClient({ read, recordExpense: vi.fn(async () => ({ kind: "in_doubt" as const })),
+    close: vi.fn(async () => ({ kind: "refused" as const, error: { code: "SHIFT_ALREADY_CLOSED" as const, closedByName: "Luis" } })) }));
+  await click("Registrar gasto");
+  const [amount, motive] = dialogInputs();
+  await type(amount!, "15");
+  await type(motive!, "Taxi");
+  read.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await click("Cancelar");
+  if (document.querySelector('[role="dialog"]')) await click("Descartar");
+  await click("Cerrar caja");
+  await type(dialogInputs()[0]!, "124");
+  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  expect(text()).toContain("El gasto puede haber quedado en ese turno");
+});
+
+test("a late read after a changed expected cash does not replace the final summary", async () => {
+  const read = vi.fn<CashRegisterClient["read"]>(async () => openState());
+  const closed = { id: shiftId, openingAmount: pen(50), openedAt: "2026-12-22T14:00:00.000Z", openedByName: "Ana", closedAt: "2026-12-22T23:00:00.000Z",
+    closedByName: "Ana", countedAmount: pen(130), difference: pen(0), summary: summary(130) };
+  const close = vi.fn<CashRegisterClient["close"]>()
+    .mockResolvedValueOnce({ kind: "refused", error: { code: "EXPECTED_CASH_CHANGED", expectedCash: pen(130) } })
+    .mockResolvedValueOnce({ kind: "ok", body: { shift: closed } });
+  await mount(fakeClient({ read, close }));
+  await click("Cerrar caja");
+  await type(dialogInputs()[0]!, "130");
+  let answer!: (state: RegisterStateJson) => void;
+  read.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  const submit = () => act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await submit();
+  await submit();
+  expect(text()).toContain("Turno cerrado");
+  await act(async () => answer({ status: "closed" }));
+  expect(text()).toContain("Turno cerrado");
+  expect(text()).not.toContain("La caja ya se cerró.");
+});
