@@ -1,7 +1,8 @@
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Text, type AppStateStatus } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { err, ok } from '@shared/functional';
-import { AccessProvider } from '@/features/users/presentation/access-provider';
+import { AccessProvider, useAccess } from '@/features/users/presentation/access-provider';
+import { ToastProvider } from '@mobile/components/ui/toast';
 import { AccessGate } from '@/composition/access-gate';
 import { createAuthOperations } from '@/composition/create-auth-operations';
 
@@ -17,6 +18,8 @@ jest.mock('@mobile/composition/notifications', () => ({
 }));
 jest.mock('@mobile/features/notifications/presentation/notice-responses', () => ({ NoticeResponseCapture: () => null }));
 jest.mock('@mobile/composition/notice-opener', () => ({ NoticeOpener: () => null }));
+jest.mock('@mobile/composition/invitations', () => ({ invitations: { list: jest.fn(async () => ({ success: true, data: { email: 'a@example.com', currentCompanyName: null, invitations: [] } })), join: jest.fn() } }));
+
 const mockMounted = jest.fn();
 jest.mock('@mobile/components/root-stack', () => {
   const { useEffect: mockUseEffect } = jest.requireActual('react');
@@ -116,4 +119,56 @@ test('retrying without connection says so and stays', async () => {
   expect(screen.getByText('Sin conexión. Comprueba tu red y vuelve a intentar.')).toBeTruthy();
   expect(screen.getByText('Tu acceso a Kira Store está desactivado')).toBeTruthy();
   expect(ops.onDeactivated).toHaveBeenCalledTimes(2);
+});
+
+test('a refused action shows the role notice and takes the new access', async () => {
+  const ops = operations();
+  let refuse: (code: 'PERMISSION_DENIED') => void = () => undefined;
+  ops.refreshAccess.mockResolvedValue(ok({ ...ready, permissions: [] }));
+  render(<ToastProvider><AccessProvider operations={{ ...ops, subscribeAccessRefused: (listener) => { refuse = listener; return () => undefined; } }}><AccessGate /></AccessProvider></ToastProvider>);
+  await screen.findByText('Private tabs');
+  await act(async () => refuse('PERMISSION_DENIED'));
+  expect(screen.getByText('Tu rol ya no permite esta acción.')).toBeTruthy();
+  expect(ops.refreshAccess).toHaveBeenCalledTimes(1);
+});
+
+test('an older company_required answer cannot replace the ready access of a created company', async () => {
+  const pending = { status: 'company_required' as const, user: { id: 'u', name: 'Ana', companyId: null }, company: null };
+  const ops = operations();
+  let answer: (value: ReturnType<typeof ok<typeof pending>>) => void = () => undefined;
+  ops.refreshAccess.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  let finish: () => void = () => undefined;
+  ops.completeCompany.mockImplementation(() => new Promise((resolve) => { finish = () => resolve(ok(ready)); }));
+  let complete: () => Promise<unknown> = async () => undefined;
+  function Capture() {
+    const access = useAccess();
+    complete = () => access.completeCompany({ name: 'Kira Store', country: 'PE' });
+    return <Text>{access.state.status}</Text>;
+  }
+  render(<AccessProvider operations={{ ...ops, restoreSession: async () => ok(pending) }}><Capture /></AccessProvider>);
+  await screen.findByText('company_required');
+  let completed: Promise<unknown> = Promise.resolve();
+  act(() => { completed = complete(); });
+  await act(async () => returnToApp());
+  await act(async () => { finish(); await completed; });
+  await act(async () => answer(ok(pending)));
+  expect(screen.getByText('ready')).toBeTruthy();
+});
+
+test('an older read that ends does not let a newer one be asked twice', async () => {
+  const ops = operations();
+  const answers: (() => void)[] = [];
+  ops.refreshAccess.mockImplementation(() => new Promise((resolve) => { answers.push(() => resolve(ok(ready))); }));
+  let access: ReturnType<typeof useAccess> | null = null;
+  function Capture() {
+    access = useAccess();
+    return <Text>{access.state.status}</Text>;
+  }
+  render(<AccessProvider operations={ops}><Capture /></AccessProvider>);
+  await screen.findByText('ready');
+  act(() => { void access!.refresh(); void access!.refreshAfterChange(); });
+  await act(async () => answers[0]!());
+  act(() => { void access!.refresh(); });
+  expect(ops.refreshAccess).toHaveBeenCalledTimes(2);
+  await act(async () => answers[1]!());
 });

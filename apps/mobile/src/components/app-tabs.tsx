@@ -8,6 +8,7 @@ import { showConfirmation } from '@mobile/components/ui/show-confirmation';
 import { useProductDraft } from '@mobile/features/products/presentation/draft-guard';
 import { useOrderDraft } from '@mobile/features/orders/presentation/order-draft-guard';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
+import { useCan } from '@mobile/features/users/presentation/use-can';
 
 export default function AppTabs() {
   const scheme = useColorScheme();
@@ -18,6 +19,7 @@ export default function AppTabs() {
   const orderDraft = useOrderDraft();
   const { state } = useAccess();
   const { t } = useTranslation();
+  const canConfigure = useCan('settings.manage');
   const tabPress = (path: '/' | '/products' | '/orders' | '/whatsapp' | '/settings') => (event: { data: { isPrevented: boolean } }) => {
     const isCurrentTab = path === '/' ? pathname === '/' : pathname === path || pathname.startsWith(`${path}/`);
     if (!event.data.isPrevented || (!dirty && !orderDraft.dirty) || isCurrentTab) return;
@@ -57,7 +59,7 @@ export default function AppTabs() {
         <NativeTabs.Trigger.Label>{t('whatsappNav')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="message" md="chat" />
       </NativeTabs.Trigger> : null}
-      {state.status === 'ready' ? <NativeTabs.Trigger name="settings" disabled={dirty || orderDraft.dirty} listeners={{ tabPress: tabPress('/settings') }}>
+      {canConfigure ? <NativeTabs.Trigger name="settings" disabled={dirty || orderDraft.dirty} listeners={{ tabPress: tabPress('/settings') }}>
         <NativeTabs.Trigger.Label>{t('deliverySettingsNav')}</NativeTabs.Trigger.Label>
         <NativeTabs.Trigger.Icon sf="gearshape" md="settings" />
       </NativeTabs.Trigger> : null}

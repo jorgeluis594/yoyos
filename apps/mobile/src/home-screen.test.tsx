@@ -1,15 +1,18 @@
 import { fireEvent, render } from '@testing-library/react-native';
 import HomeScreen from '@mobile/app/(tabs)/index';
 import '@mobile/i18n';
+import { sellerPermissions } from '@mobile/features/users/application/permissions.fixture';
 
 const mockPush = jest.fn();
 const mockNavigate = jest.fn();
 const mockSignOut = jest.fn();
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, navigate: mockNavigate }), useFocusEffect: jest.fn() }));
-jest.mock('@mobile/composition/payment-reader-controller', () => ({ paymentReaderControllerFor: () => null }));
+const mockController = jest.fn(() => null);
+jest.mock('@mobile/composition/payment-reader-controller', () => ({ paymentReaderControllerFor: () => mockController() }));
+let mockPermissions: readonly string[] | null = null;
 jest.mock('react-native-safe-area-context', () => ({ SafeAreaView: jest.requireActual('react-native').View }));
 jest.mock('@mobile/features/users/presentation/access-provider', () => ({ useAccess: () => ({
-  state: { status: 'ready', company: { id: 'c1', name: 'Mi tienda', country: 'PE' }, user: { id: 'u1', name: 'Ana' } }, signOut: mockSignOut,
+  state: { status: 'ready', permissions: mockPermissions ?? jest.requireActual('@mobile/features/users/application/permissions.fixture').adminPermissions, company: { id: 'c1', name: 'Mi tienda', country: 'PE' }, user: { id: 'u1', name: 'Ana' } }, signOut: mockSignOut,
 }) }));
 
 test('home opens order and catalog tasks and preserves sign out', () => {
@@ -24,4 +27,14 @@ test('home opens order and catalog tasks and preserves sign out', () => {
   expect(mockPush).toHaveBeenLastCalledWith('/products/new');
   fireEvent.press(screen.getByRole('button', { name: 'Cerrar sesión' }));
   expect(mockSignOut).toHaveBeenCalledTimes(1);
+});
+
+test('Inicio hides adding products and the reader indicator', () => {
+  mockPermissions = sellerPermissions;
+  mockController.mockClear();
+  const screen = render(<HomeScreen />);
+  expect(screen.queryByRole('button', { name: /Agregar producto/ })).toBeNull();
+  expect(screen.getByRole('button', { name: /Ver productos/ })).toBeTruthy();
+  expect(mockController).not.toHaveBeenCalled();
+  mockPermissions = null;
 });

@@ -6,7 +6,8 @@ import { restoreSession as runRestoreSession } from "@mobile/features/users/appl
 import { signOut as runSignOut } from "@mobile/features/users/application/sign-out";
 import type { RemoteRevocation, SignOutDependencies } from "@mobile/features/users/application/sign-out";
 import type { AppError, Result } from "@shared/result";
-import type { ReadyAccess, UserAccess } from "@mobile/features/users/application/user-access";
+import { can, type ReadyAccess, type UserAccess } from "@mobile/features/users/application/user-access";
+import { readerAccountHooks } from "./reader-account-hooks";
 import { createAuthAdapter, type AuthClientBoundary, type SecureSessionStorage } from "@mobile/features/users/infrastructure/auth-adapter";
 import { createAccessApi } from "@mobile/features/users/infrastructure/access-api";
 import { createApiClient } from "@mobile/shared/infrastructure/api-client";
@@ -21,6 +22,8 @@ export function createAuthOperations(
   onSignedOut: (revocation: RemoteRevocation) => void | Promise<void> = () => {},
   /** Runs whenever access becomes ready (sign-in, restored session, company completed), e.g. to reconcile the payment reader's queue with the account. */
   onSignedIn: (access: ReadyAccess) => void | Promise<void> = () => {},
+  /** Runs when the person's access is found switched off. */
+  onDeactivated: () => void | Promise<void> = readerAccountHooks.onAccessLost,
 ) {
   const auth = createAuthAdapter(client, storage, {
     accountVerificationUrl: `${coreUrl}/account-verified`,
@@ -31,18 +34,23 @@ export function createAuthOperations(
   const readAccess = createAccessApi(request);
   const sendCompany = createCompanyApi(request);
   let lastStatus: UserAccess["status"] | null = null;
+  let lastReaderAllowed = false;
   const notifyWhenReady = <R extends Result<UserAccess | null, AppError>>(result: R): R => {
-    if (result.success) lastStatus = result.data?.status ?? null;
-    if (result.success && result.data !== null && result.data.status === "ready") void onSignedIn(result.data);
+    if (!result.success) return result;
+    const access = result.data;
+    lastStatus = access?.status ?? null;
+    lastReaderAllowed = access?.status === "ready" && can(access, "payment_reader.use");
+    if (access?.status === "ready") void onSignedIn(access);
+    if (access?.status === "deactivated") void onDeactivated();
     return result;
   };
-  /** A later look at the access: it notifies only when it becomes ready again, as after a reactivation. */
+  /** A later look at the access: it notifies when the status changes, or when the payment reader is given or taken away. */
   const refreshAccess = async () => {
     const result = await readAccess();
     if (!result.success) return result;
-    if (result.data.status === "ready" && lastStatus !== "ready") return notifyWhenReady(result);
-    lastStatus = result.data.status;
-    return result;
+    const next = result.data;
+    const readerChanged = next.status === "ready" && can(next, "payment_reader.use") !== lastReaderAllowed;
+    return next.status !== lastStatus || readerChanged ? notifyWhenReady(result) : result;
   };
   const completeCompany = async (input: Parameters<typeof runCompleteCompany>[0]) =>
     notifyWhenReady(await runCompleteCompany(input, { createCompany: sendCompany, readAccess }));
