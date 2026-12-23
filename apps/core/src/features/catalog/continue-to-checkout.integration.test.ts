@@ -293,7 +293,7 @@ test("Continuar with a deactivated variant marks the line unavailable and create
   expect(await nextNumber(companyId)).toBe(before);
   expect(await withTenantIsolation(companyId, async () => await prisma.order.count({ where: { id: orderId } }))).toBe(0);
   const refreshed = await catalogCart.refresh(await storefrontOf(companyId), [black, beige]);
-  expect(refreshed.success && refreshed.data.map(({ variantId }) => variantId)).toEqual([black]);
+  expect(refreshed.success && refreshed.data.variants.map(({ variantId }) => variantId)).toEqual([black]);
 });
 
 const hide = (companyId: CompanyId, variantId: VariantId) => withTenantIsolation(companyId, async () => {

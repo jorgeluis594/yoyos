@@ -5,13 +5,16 @@ import { catalogAddress } from "@core/src/features/catalog/presentation/browse-s
 import { CatalogCartButton } from "@core/app/components/catalog-cart";
 import { CatalogGallery } from "@core/app/components/catalog-gallery";
 import { galleryJumpTarget } from "@core/src/features/catalog/presentation/gallery-jump";
-import { CatalogAddToCart, CatalogPurchaseNotice, CatalogQuantityPicker, CatalogVariantPicker } from "@core/app/components/catalog-product-blocks";
-import { CatalogShell, formatCatalogAmount, formatCatalogPrice, headingFont } from "@core/app/components/catalog-sections";
+import { CatalogAddToCart, CatalogPurchaseNotice, CatalogQuantityPicker, CatalogVariantPicker, unitCatalogPrice } from "@core/app/components/catalog-product-blocks";
+import { CatalogPriceText, CatalogShell, formatCatalogAmount, formatCatalogPrice, headingFont } from "@core/app/components/catalog-sections";
 import { CatalogChatOrder, CatalogUnitPriceCaption } from "@core/app/components/catalog-storefront-blocks";
 import { useCatalogText } from "@core/app/components/catalog-text";
 import { Button } from "@core/app/components/ui/button";
+import { ReducedPrice } from "@core/app/components/ui/reduced-price";
 import { cn } from "@core/app/lib/utils";
 import { resolveUnitPrice, type VolumePrice } from "@shared/volume-prices";
+import type { DiscountValue } from "@shared/discounts";
+import { promotedUnitPrice } from "@core/src/features/products/domain/catalog-product";
 import type { Money } from "@shared/money";
 import type { ProductLayoutProps } from "@core/app/storefront/layout-types";
 import { RosaFooter, RosaHeader } from "@core/app/storefront/layouts/rosa/rosa-blocks";
@@ -30,7 +33,7 @@ export function RosaProduct({ data, companyId, purchase }: ProductLayoutProps) {
   // The tiers of the chosen variant, or of the only one; with several variants they show once one is chosen.
   const tiered = purchase.variant ?? (product.variants.length === 1 ? product.variants[0]! : null);
   const tiers = tiered?.volumePrices ?? [];
-  const price = purchase.variant ? formatCatalogAmount(resolveUnitPrice({ salePrice: purchase.variant.price, volumePrices: purchase.variant.volumePrices }, purchase.quantity)) : formatCatalogPrice(product.price);
+  const price = purchase.variant ? unitCatalogPrice(resolveUnitPrice({ salePrice: purchase.variant.price, volumePrices: purchase.variant.volumePrices }, purchase.quantity), purchase.variant) : product.price;
   const buying = useRef<HTMLDivElement>(null);
   // With options still to choose, the bar takes the buyer to them instead of looking broken.
   const choose = !purchase.variant && product.attributes.length > 0;
@@ -56,11 +59,11 @@ export function RosaProduct({ data, companyId, purchase }: ProductLayoutProps) {
           </ul>}
           <div className="flex flex-col gap-0.5 pt-1">
             <CatalogUnitPriceCaption />
-            <p className="text-3xl" style={priceFont}>{price}</p>
+            <p className="text-3xl" style={priceFont}><CatalogPriceText price={price} /></p>
             {product.soldOut && <p className="text-sm font-medium text-muted-foreground">{text("catalogProduct.soldOut")}</p>}
           </div>
         </div>
-        {tiered && tiers.length > 0 && <VolumePrices salePrice={tiered.price} tiers={tiers} quantity={purchase.variant ? purchase.quantity : null} />}
+        {tiered && tiers.length > 0 && <VolumePrices salePrice={tiered.price} promotions={tiered.promotions} tiers={tiers} quantity={purchase.variant ? purchase.quantity : null} />}
         <CatalogVariantPicker product={product} purchase={purchase} />
         <CatalogQuantityPicker purchase={purchase} />
         <CatalogAddToCart purchase={purchase} />
@@ -74,7 +77,7 @@ export function RosaProduct({ data, companyId, purchase }: ProductLayoutProps) {
       </div>
     </article>
     <div data-store-part="rosa-sticky-cart" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur md:hidden">
-      <Button type="button" size="lg" className="h-12 w-full" disabled={!choose && (!purchase.variant || purchase.max === 0)} onClick={stickyAdd}>{text("rosaStorefront.stickyAdd", { price })}</Button>
+      <Button type="button" size="lg" className="h-12 w-full" disabled={!choose && (!purchase.variant || purchase.max === 0)} onClick={stickyAdd}>{text("rosaStorefront.stickyAdd", { price: formatCatalogPrice(price) })}</Button>
     </div>
   </CatalogShell>;
 }
@@ -95,7 +98,7 @@ function BackLink() {
  * «Precio por cantidad»: the sale price up to the first tier, then each tier, on a white card. `quantity` marks the row the buyer's
  * quantity reaches («Tu precio»); null while no variant is chosen, so nothing is marked.
  */
-function VolumePrices({ salePrice, tiers, quantity }: Readonly<{ salePrice: Money; tiers: readonly VolumePrice[]; quantity: number | null }>) {
+function VolumePrices({ salePrice, promotions = [], tiers, quantity }: Readonly<{ salePrice: Money; promotions?: readonly DiscountValue[]; tiers: readonly VolumePrice[]; quantity: number | null }>) {
   const text = useCatalogText();
   const rows = [{ from: 1, unitPrice: salePrice }, ...tiers.map((tier) => ({ from: tier.minQuantity, unitPrice: tier.unitPrice }))]
     .map((row, index, all) => ({ ...row, to: index + 1 < all.length ? all[index + 1]!.from - 1 : null }));
@@ -114,12 +117,19 @@ function VolumePrices({ salePrice, tiers, quantity }: Readonly<{ salePrice: Mone
               {label(row)}
               {current && <span className="ml-2 rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">{text("rosaStorefront.volumeCurrent")}</span>}
             </th>
-            <td className={cn("py-2.5 pr-2 text-right font-semibold tabular-nums", current && "text-[var(--link)]")}>{formatCatalogAmount(row.unitPrice)}</td>
+            <td className={cn("py-2.5 pr-2 text-right font-semibold tabular-nums", current && "text-[var(--link)]")}><RowPrice regular={row.unitPrice} price={promotedUnitPrice(row.unitPrice, promotions)} /></td>
           </tr>;
         })}
       </tbody>
     </table>
   </section>;
+}
+
+function RowPrice({ regular, price }: Readonly<{ regular: Money; price: Money }>) {
+  const text = useCatalogText();
+  if (price.amount >= regular.amount) return formatCatalogAmount(regular);
+  const [before, now] = [formatCatalogAmount(regular), formatCatalogAmount(price)];
+  return <ReducedPrice className="justify-end" regular={before} price={now} spokenText={text("catalogDiscounts.priceBeforeAndNow", { before, now })} />;
 }
 
 /** A white card that folds its text under the title. */

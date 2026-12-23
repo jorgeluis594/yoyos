@@ -8,6 +8,7 @@ import type { CatalogCard, CatalogProduct } from "@core/src/features/products/do
 import { formatCurrency } from "@core/app/format-currency";
 import { Button } from "@core/app/components/ui/button";
 import { Input } from "@core/app/components/ui/input";
+import { ReducedPrice } from "@core/app/components/ui/reduced-price";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { cn } from "@core/app/lib/utils";
 import { useCatalogText } from "@core/app/components/catalog-text";
@@ -22,6 +23,17 @@ export const catalogMeta = (title: string) => [{ title }, { name: "robots", cont
 export const formatCatalogAmount = (money: Money) => formatCurrency(money.amount, money.currency, "es");
 export const formatCatalogPrice = ({ kind, amount }: CatalogProduct["price"]) =>
   kind === "from" ? `Desde ${formatCatalogAmount(amount)}` : formatCatalogAmount(amount);
+
+/** A card or product price: with a promotion, the regular price struck through before the reduced one. */
+export function CatalogPriceText({ price }: Readonly<{ price: CatalogProduct["price"] }>) {
+  const text = useCatalogText();
+  const { kind, amount, regular } = price;
+  if (!regular) return formatCatalogPrice(price);
+  const [before, now] = [formatCatalogAmount(regular), formatCatalogAmount(amount)];
+  const from = kind === "from" ? `${text("catalogDiscounts.from")} ` : "";
+  return <>{from && <span aria-hidden="true">{from}</span>}<ReducedPrice regular={before} price={now}
+    spokenText={`${from}${text("catalogDiscounts.priceBeforeAndNow", { before, now })}`} /></>;
+}
 
 /**
  * The store's theme paints every buyer page of the catalog, with the same scope and fixed color scheme as the checkout. `cart` is the cart icon at the end of the header; the store logo and name link to the catalog home unless `linkHome` is false (the inert editor preview).
@@ -78,7 +90,7 @@ export function CatalogProductCard({ item, to }: CatalogCardProps) {
       {item.soldOut && <span data-store-part="catalog-sold-out" className="absolute top-2 left-2 rounded-full bg-background/90 px-2 py-0.5 text-xs font-medium">Agotado</span>}
     </div>
     <span data-store-part="product-name" className="mt-1.5 line-clamp-2 text-sm group-hover:underline">{item.name}</span>
-    <span data-store-part="price" className="font-semibold">{formatCatalogPrice(item.price)}</span>
+    <span data-store-part="price" className="font-semibold"><CatalogPriceText price={item.price} /></span>
   </>;
   return to
     ? <Link data-store-part="catalog-card" to={to} state={{ fromCatalog: true }} className={className}>{content}</Link>

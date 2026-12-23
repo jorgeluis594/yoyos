@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { toCatalogCard, toCatalogProduct, type StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import { promoteCard, promoteProduct, toCatalogCard, toCatalogProduct, type StoredCatalogProduct } from "@core/src/features/products/domain/catalog-product";
 import type { CategoryId } from "@core/src/features/products/domain/category";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 
@@ -39,9 +39,9 @@ test("catalog selectors follow saved order and hide values without active varian
 });
 
 test("a card is single priced when the active variants share a price and from otherwise", () => {
-  const card = { id: "p1" as ProductId, name: "Polo", imageId: null, currency: "PEN" as const, minPrice: 45, maxPrice: 45, soldOut: false };
+  const card = { id: "p1" as ProductId, name: "Polo", imageId: null, currency: "PEN" as const, prices: [45], soldOut: false };
   expect(toCatalogCard(card, null).price).toEqual({ kind: "single", amount: { amount: 45, currency: "PEN" } });
-  expect(toCatalogCard({ ...card, maxPrice: 49, soldOut: true }, "https://img/a.png")).toMatchObject({ price: { kind: "from" }, soldOut: true, imageUrl: "https://img/a.png" });
+  expect(toCatalogCard({ ...card, prices: [45, 49], soldOut: true }, "https://img/a.png")).toMatchObject({ price: { kind: "from" }, soldOut: true, imageUrl: "https://img/a.png" });
 });
 
 test("the catalog product keeps every category in assignment order", () => {
@@ -66,4 +66,20 @@ test("a chosen photo that did not resolve leaves the variant without a photo ind
   const polo = toCatalogProduct(withPhotos([rojo, negro], ["p1", "p2", "p3"]), urlMap(["p1", "https://img/1"], ["p3", "https://img/3"]));
   expect(polo.photoUrls).toEqual(["https://img/1", "https://img/3"]);
   expect(polo.variants.map(({ photoIndex }) => photoIndex)).toEqual([null, 1]);
+});
+
+const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+
+test("with 20 % a card and its product show the lowest reduced price and strike through that variant's price", () => {
+  const promotions = [{ kind: "percent" as const, percent: 20 }];
+  const card = toCatalogCard({ id: "p1" as ProductId, name: "Polo", imageId: null, currency: "PEN", prices: [60, 50], soldOut: false }, null);
+  expect(promoteCard(card, promotions)).toEqual({ id: "p1", name: "Polo", imageUrl: null, soldOut: false, price: { kind: "from", amount: pen(40), regular: pen(50) } });
+  const polo = promoteProduct(toCatalogProduct(product([variant("a", {}, 50, 2)]), new Map()), promotions);
+  expect(polo.price).toEqual({ kind: "single", amount: pen(40), regular: pen(50) });
+  expect(polo.variants[0]).toMatchObject({ price: pen(50), promotions });
+});
+
+test("an amount that reaches a price does not reduce that variant", () => {
+  const card = toCatalogCard({ id: "p1" as ProductId, name: "Polo", imageId: null, currency: "PEN", prices: [8, 50], soldOut: false }, null);
+  expect(promoteCard(card, [{ kind: "amount", amount: pen(10) }]).price).toEqual({ kind: "from", amount: pen(8) });
 });

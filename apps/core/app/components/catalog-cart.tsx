@@ -1,6 +1,7 @@
 import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
-import { useEffect, useRef, useState, type ComponentProps, type ReactElement } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
+import type { Money } from "@shared/money";
 import { Minus, Plus, ShoppingBag, ShoppingCart } from "lucide-react";
 import { Alert, AlertAction, AlertDescription } from "@core/app/components/ui/alert";
 import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
@@ -9,7 +10,10 @@ import { Empty, EmptyHeader, EmptyTitle } from "@core/app/components/ui/empty";
 import { Sheet, SheetClose, SheetContent, SheetTrigger } from "@core/app/components/ui/sheet";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
-import { clearCartForOrder, emptyCart, markContinued, removeLine, setLineQuantity, applyRefresh, cartSubtotal, lineAmount, lineUnitPrice, readCart, useCatalogCart, type CatalogCart, type CatalogCartLine } from "@core/app/lib/catalog-cart-storage";
+import { ReducedPrice } from "@core/app/components/ui/reduced-price";
+import { useCatalogText } from "@core/app/components/catalog-text";
+import { freeDeliveryProgress, type CartFreeDelivery } from "@core/src/features/catalog/domain/cart-free-delivery";
+import { clearCartForOrder, emptyCart, markContinued, removeLine, setLineQuantity, applyRefresh, cartSubtotal, lineAmount, lineRegularPrice, lineUnitPrice, readCart, useCatalogCart, type CatalogCart, type CatalogCartLine } from "@core/app/lib/catalog-cart-storage";
 import type { CartRefreshResponse, CheckOrderResponse, ContinueResponse } from "@core/app/routes/catalog-cart";
 
 type LineIssue = Extract<ContinueResponse, { code: "LINES_UNAVAILABLE" }>["issues"][number];
@@ -27,6 +31,12 @@ const issueText = (issue: LineIssue) => issue.reason === "sold_out" ? "Se agotó
   : issue.reason === "other_currency" ? "No se puede pedir junto con los demás productos" : issue.available === 1 ? "Solo queda 1" : `Solo quedan ${issue.available}`;
 
 const cartRoute = "/carrito";
+
+/** The current data of the cart's variants; null when the answer is not usable. */
+async function fetchCart(variantIds: string, signal?: AbortSignal): Promise<CartRefreshResponse | null> {
+  const response = await fetch(`${cartRoute}?${new URLSearchParams({ v: variantIds })}`, { signal });
+  return response.ok ? await response.json() as CartRefreshResponse : null;
+}
 
 let orderChecked = false;
 /** Lets a test mount the storefront again as a new document load. */
@@ -68,28 +78,36 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
   const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState(false);
   const [removed, setRemoved] = useState<CatalogCart | null>(null);
+  const [freeDelivery, setFreeDelivery] = useState<CartFreeDelivery | null>(null);
+  /** The subtotal to announce after **Continuar** found other prices. */
+  const [repriced, setRepriced] = useState<Money | null>(null);
+  const text = useCatalogText();
   const undoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const route = cartRoute;
   const variantIds = cart.lines.map((line) => line.variantId).join(",");
+
+  /** Puts the current prices, stock and free delivery in the cart, and returns it updated. */
+  const applyAnswer = useCallback(({ variants, freeDelivery }: CartRefreshResponse): CatalogCart => {
+    setMaxQuantities(new Map(variants.map((variant) => [variant.variantId, variant.maxQuantity])));
+    setFreeDelivery(freeDelivery);
+    const next = applyRefresh(readCart(companyId), variants);
+    update(next);
+    return next;
+  }, [companyId, update]);
 
   useEffect(() => {
     if (!variantIds) return;
     const controller = new AbortController();
-    fetch(`${route}?${new URLSearchParams({ v: variantIds })}`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const { variants } = await response.json() as CartRefreshResponse;
-        setMaxQuantities(new Map(variants.map((variant) => [variant.variantId, variant.maxQuantity])));
-        update(applyRefresh(readCart(companyId), variants));
-      })
-      // Offline or failed refresh: the cart keeps the prices last seen; Continuar always uses current ones.
+    fetchCart(variantIds, controller.signal)
+      .then((answer) => { if (answer) applyAnswer(answer); })
+      // Offline or failed refresh: the cart keeps the prices last seen; Continuar compares them with the current ones.
       .catch(() => undefined);
     return () => controller.abort();
-  }, [companyId, route, update, variantIds]);
+  }, [applyAnswer, variantIds]);
   useEffect(() => () => clearTimeout(undoTimer.current), []);
 
   const edit = (line: CatalogCartLine, next: CatalogCart) => {
     setFailure(null);
+    setRepriced(null);
     setIssues((current) => { const without = new Map(current); without.delete(line.variantId); return without; });
     update(next);
   };
@@ -104,8 +122,9 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
     if (!navigator.onLine) { setFailure("offline"); return; }
     let response: Response;
     try {
-      response = await fetch(route, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ intent: "continue", orderId: current.orderId, lines: current.lines.map(({ variantId, quantity }) => ({ variantId, quantity })) }) });
+      response = await fetch(cartRoute, { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ intent: "continue", orderId: current.orderId, 
+          lines: current.lines.map((line) => ({ variantId: line.variantId, quantity: line.quantity, expectedUnitPrice: lineUnitPrice(line) })) }) });
     } catch { setFailure("in_doubt"); return; }
     const body = await response.json().catch(() => null) as ContinueResponse | null;
     // The checkout lives on the app host, so the whole URL is needed; the flag lets this page ask later whether it was confirmed.
@@ -115,6 +134,13 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
       update(fresh);
       return continueToCheckout(fresh, true);
     }
+    if (body?.code === "PRICES_CHANGED") {
+      const answer = await fetchCart(current.lines.map((line) => line.variantId).join(",")).catch(() => null);
+      const subtotal = answer && cartSubtotal(applyAnswer(answer).lines);
+      if (subtotal) setRepriced(subtotal);
+      else setFailure("failed");
+      return;
+    }
     if (body?.code === "LINES_UNAVAILABLE") {
       setIssues(new Map(body.issues.map((issue) => [issue.variantId, issue])));
       setFailure("lines");
@@ -123,6 +149,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
   const submit = async () => {
     setBusy(true);
     setFailure(null);
+    setRepriced(null);
     try { await continueToCheckout(cart); } finally { setBusy(false); }
   };
 
@@ -132,6 +159,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
     {/* On the catalog itself, closing the sheet is enough and keeps the buyer's search. */}
     <SheetClose asChild>{pathname === catalogPath ? <Button>Ver productos</Button> : <Button asChild><Link to={catalogPath}>Ver productos</Link></Button>}</SheetClose></Empty></div>;
   const subtotal = cartSubtotal(cart.lines);
+  const progress = freeDelivery && subtotal && freeDeliveryProgress(freeDelivery, subtotal);
   return <div className="flex flex-col gap-4">
     {undo}
     <ul className="flex flex-col divide-y">
@@ -139,6 +167,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
         const issue = issues.get(line.variantId);
         const max = Math.min(maxQuantities.get(line.variantId) ?? 99, 99);
         const unitPrice = lineUnitPrice(line);
+        const regular = lineRegularPrice(line);
         const amount = lineAmount(line);
         const variant = Object.values(line.attributes).join(" · ");
         return <li key={line.variantId} data-store-part="cart-line" className="flex gap-3 py-3">
@@ -147,7 +176,10 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
             <p data-store-part="product-name" className="line-clamp-2 font-medium">{line.productName}</p>
             {variant && <p className="text-sm text-muted-foreground">{variant}</p>}
             {issue && <p className="text-sm font-medium text-destructive">{issueText(issue)}</p>}
-            <p className="text-sm text-muted-foreground tabular-nums">{money(unitPrice.amount, unitPrice.currency)} c/u</p>
+            <p className="text-sm text-muted-foreground tabular-nums">{unitPrice.amount < regular.amount
+              ? <ReducedPrice regular={money(regular.amount, regular.currency)} price={money(unitPrice.amount, unitPrice.currency)}
+                  spokenText={text("catalogDiscounts.priceBeforeAndNow", { before: money(regular.amount, regular.currency), now: money(unitPrice.amount, unitPrice.currency) })} />
+              : money(unitPrice.amount, unitPrice.currency)} c/u</p>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1" role="group" aria-label={`Cantidad de ${line.productName}`}>
                 <Button variant="outline" size="icon" aria-label="Quitar una unidad" disabled={line.quantity <= 1} onClick={() => edit(line, setLineQuantity(cart, line.variantId, line.quantity - 1))}><Minus aria-hidden="true" /></Button>
@@ -165,6 +197,11 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
       <p className="flex justify-between font-semibold"><span>Subtotal de productos:</span><span className="tabular-nums">{subtotal && money(subtotal.amount, subtotal.currency)}</span></p>
       <p className="text-sm text-muted-foreground">El envío se calcula en el siguiente paso</p>
     </div>
+    {progress && <p data-store-part="cart-free-delivery" className="text-sm font-medium">
+      {text(`catalogDiscounts.freeDelivery.${progress.kind}`, "missing" in progress ? { amount: money(progress.missing.amount, progress.missing.currency) } : {})}
+      {freeDelivery.hasAtDestination && ` ${text("catalogDiscounts.freeDelivery.notAtDestination")}`}
+    </p>}
+    {repriced && <Alert><AlertDescription>{text("catalogDiscounts.pricesChanged", { subtotal: money(repriced.amount, repriced.currency) })}</AlertDescription></Alert>}
     {failure && <Alert variant="destructive"><AlertDescription>{failures[failure]}</AlertDescription>
       {(failure === "offline" || failure === "in_doubt" || failure === "failed") && <AlertAction><Button variant="outline" size="sm" disabled={busy} onClick={() => void submit()}>Reintentar</Button></AlertAction>}</Alert>}
     <Button size="lg" disabled={busy} aria-busy={busy} onClick={() => void submit()}><ShoppingBag aria-hidden="true" />{busy ? "Continuando…" : "Continuar"}</Button>

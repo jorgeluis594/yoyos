@@ -21,6 +21,20 @@ export const storefrontTextsEs = {
     searchLabel: "Buscar productos",
     unavailableTitle: "Catálogo no disponible",
   },
+  /** Reduced prices and the cart's discount notices, read like `catalogStorefront`. */
+  catalogDiscounts: {
+    priceBeforeAndNow: "Antes {{before}}, ahora {{now}}",
+    from: "Desde",
+    pricesChanged: "Los precios cambiaron. Tu subtotal ahora es {{subtotal}}.",
+    freeDelivery: {
+      missing: "Te faltan {{amount}} para la entrega gratis.",
+      missing_some_zones: "Te faltan {{amount}} para la entrega gratis en algunas zonas.",
+      reached: "Tienes entrega gratis.",
+      reached_some_zones: "Tienes entrega gratis en algunas zonas. Lo verás al elegir tu distrito.",
+      reached_some_missing_all: "Tienes entrega gratis en algunas zonas. Te faltan {{amount}} para las demás.",
+      notAtDestination: "No aplica a envíos que se pagan en destino.",
+    },
+  },
   /** The rosa layouts (Bah import): navigation, home blocks, product page and the footer. Fixed copy for this client, not loaded content. */
   rosaStorefront: {
     navLabel: "Menú de la tienda",
@@ -96,6 +110,19 @@ export const storefrontTextsPt: typeof storefrontTextsEs = {
     searchPlaceholder: "Buscar produtos",
     searchLabel: "Buscar produtos",
     unavailableTitle: "Catálogo indisponível",
+  },
+  catalogDiscounts: {
+    priceBeforeAndNow: "Antes {{before}}, agora {{now}}",
+    from: "A partir de",
+    pricesChanged: "Os preços mudaram. Seu subtotal agora é {{subtotal}}.",
+    freeDelivery: {
+      missing: "Faltam {{amount}} para a entrega grátis.",
+      missing_some_zones: "Faltam {{amount}} para a entrega grátis em algumas zonas.",
+      reached: "Você tem entrega grátis.",
+      reached_some_zones: "Você tem entrega grátis em algumas zonas. Você verá ao escolher seu bairro.",
+      reached_some_missing_all: "Você tem entrega grátis em algumas zonas. Faltam {{amount}} para as demais.",
+      notAtDestination: "Não vale para envios pagos no destino.",
+    },
   },
   rosaStorefront: {
     navLabel: "Menu da loja",
