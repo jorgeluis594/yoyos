@@ -392,7 +392,10 @@ function setItemQuantity(order: OrderAggregate, itemId: OrderItemId, quantity: n
 }
 
 type ReplacementVariant = Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "unitPrice"> &
-  /** The promotions stored on the lines of this product, when the caller knows them; absent means the replaced line's own. `unitPrice` is the regular price. */
+  /**
+   * `unitPrice` is the current regular price of the variant for the resulting quantity, resolved by the caller. `promotions` are those stored on
+   * the lines of this product, when the caller knows them; absent means the ones of the lines involved, the replaced one and the one it joins.
+   */
   Readonly<{ promotions?: readonly Promotion[] }>;
 
 const priceOf = (regular: Money, promotions: readonly Promotion[], manual: ManualDiscount | null) =>
@@ -414,29 +417,30 @@ function withDiscounts(item: OrderItem, regular: Money, promotions: readonly Pro
 /**
  * Replaces the variant of an item, keeping its quantity and position, under a new item row. When the new variant is already in the order, the quantities add up on that item.
  * The mentioned price is kept only when `mentionedPrice` is given; an existing item that absorbs the quantity keeps its own when none is given.
- * The discounts go with it: the promotion of the product's lines and the replaced line's manual discount, or, when two lines become one, the existing
- * line's promotion and whichever manual discount takes off the most at the regular price (a tie is the existing line's), for all the units.
+ * The discounts go with it: the best promotion of the product's lines and the replaced line's manual discount, or, when two lines become one,
+ * whichever manual discount takes off the most (a tie is the existing line's), for all the units, over the current regular price.
+ * Two lines without discounts or promotions join at the existing line's price.
  */
 function replaceItemVariant(order: OrderAggregate, itemId: OrderItemId, variant: ReplacementVariant,
   mentionedPrice: MentionedPrice | null, newItemId: () => OrderItemId): Result<OrderAggregate, BuildOrderError> {
   const index = itemIndex(order, itemId);
   if (!index.success) return index;
   const old = order.items[index.data]!;
+  const storedOn = (lines: readonly OrderItem[]) => variant.promotions ?? lines.flatMap((line) => line.discounts?.promotion ?? []);
   const existing = order.items.find((item) => item.id !== itemId && item.variantId === variant.variantId);
   if (existing) {
     const added: OrderItem = { ...existing, quantity: (existing.quantity + old.quantity) as PositiveInteger, mentionedPrice: mentionedPrice ?? existing.mentionedPrice ?? null };
-    const regular = regularUnitPriceOf(existing);
+    const promotions = storedOn([existing, old]);
+    const regular = variant.unitPrice;
     const own = existing.discounts?.manual ?? null;
     const other = old.discounts?.manual ?? null;
     const manual = takenOff(regular, other) > takenOff(regular, own) ? other : own;
-    const merged = existing.discounts || manual
-      ? withDiscounts(added, regular, existing.discounts?.promotion ? [existing.discounts.promotion] : [], manual) : added;
+    const merged = existing.discounts || old.discounts || promotions.length ? withDiscounts(added, regular, promotions, manual) : added;
     return withItems(order, order.items.filter((item) => item.id !== itemId).map((item) => item.id === existing.id ? merged : item));
   }
   const { variantId, productName, variantAttributes, sku, unitPrice } = variant;
   const replacement: OrderItem = { id: newItemId(), variantId, productName, variantAttributes, sku, quantity: old.quantity, unitPrice, subtotal: unitPrice, mentionedPrice, stockDeductedQuantity: 0 };
-  const promotions = variant.promotions ?? (old.discounts?.promotion ? [old.discounts.promotion] : []);
-  const priced = withDiscounts(replacement, unitPrice, promotions, old.discounts?.manual ?? null);
+  const priced = withDiscounts(replacement, unitPrice, storedOn([old]), old.discounts?.manual ?? null);
   return withItems(order, order.items.map((item) => item.id === itemId ? priced : item));
 }
 

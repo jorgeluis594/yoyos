@@ -123,6 +123,31 @@ describe("an order that holds discounts", () => {
     expect(merged.items[0]).toMatchObject({ id: itemId(4), quantity: 11, unitPrice: pen(35), subtotal: pen(385), discounts: { manual: given(30), promotion } });
   });
 
+  test.each([
+    { name: "keeps the promotion of the replaced line", replaced: { price: 40, discounts: promoted(50) }, remaining: { price: 50 }, variant: 50, offered: undefined, unitPrice: 40, regular: 50, promotionId: promotion.id },
+    { name: "takes the best of the promotions it is given", replaced: { price: 40, discounts: promoted(50) }, remaining: { price: 50 }, variant: 50,
+      offered: [promotion, { id: id(71), name: "Polos 30", value: { kind: "percent" as const, percent: 30 } }], unitPrice: 35, regular: 50, promotionId: id(71) },
+    { name: "takes the current regular price", replaced: { price: 40, discounts: promoted(50) }, remaining: { price: 40, discounts: promoted(50) }, variant: 45, offered: undefined, unitPrice: 36, regular: 45, promotionId: promotion.id },
+  ])("two lines that become one: it $name", ({ replaced, remaining, variant, offered, unitPrice, regular, promotionId }) => {
+    const order = build([{ n: 3, quantity: 1, unitPrice: replaced.price, discounts: replaced.discounts }, { n: 4, quantity: 1, unitPrice: remaining.price, discounts: remaining.discounts }]);
+    const merged = unwrap(orderStateMachine.replaceItemVariant(order, itemId(3), { variantId: id(104) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, unitPrice: pen(variant),
+      ...offered ? { promotions: offered } : {} }, null, () => itemId(5)));
+    expect(merged.items[0]).toMatchObject({ id: itemId(4), quantity: 2, unitPrice: pen(unitPrice), subtotal: pen(unitPrice * 2), discounts: { regularUnitPrice: pen(regular), promotion: { id: promotionId } } });
+  });
+
+  test("two lines that become one drop a promotion that does not apply to the current price, and keep the existing price without any discount", () => {
+    const amountOff: Promotion = { id: id(72), name: "Menos 20", value: { kind: "amount", amount: pen(20) } };
+    const replacement = (price: number) => ({ variantId: id(104) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, unitPrice: pen(price) });
+    const promotedOrder = build([{ n: 3, quantity: 1, unitPrice: 30, discounts: { ...promoted(50), promotion: amountOff } }, { n: 4, quantity: 1, unitPrice: 50 }]);
+    const cheaper = unwrap(orderStateMachine.replaceItemVariant(promotedOrder, itemId(3), replacement(15), null, () => itemId(5)));
+    expect(cheaper.items[0]).toMatchObject({ unitPrice: pen(15), subtotal: pen(30) });
+    expect(cheaper.items[0]).not.toHaveProperty("discounts");
+    const plain = build([{ n: 3, quantity: 1, unitPrice: 50 }, { n: 4, quantity: 1, unitPrice: 50 }]);
+    const joined = unwrap(orderStateMachine.replaceItemVariant(plain, itemId(3), replacement(45), null, () => itemId(5)));
+    expect(joined.items[0]).toMatchObject({ unitPrice: pen(50), subtotal: pen(100) });
+    expect(joined.items[0]).not.toHaveProperty("discounts");
+  });
+
   test("an order without discounts keeps its items revision", () => {
     const plain = build([{ n: 3, quantity: 2, unitPrice: 50 }]);
     // The digest core gave this order before discounts existed.
