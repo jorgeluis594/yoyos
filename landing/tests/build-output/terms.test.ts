@@ -50,12 +50,13 @@ describe("terms of use", () => {
     expect(minimal.page.querySelector(`article a[href="mailto:${email}"]`)).not.toBeNull();
   });
 
-  test("/terminos names the natural person, without RUC, and keeps only the date of the pending draft", () => {
+  test("/terminos names the natural person, without RUC, and shows the update date, without placeholders", () => {
     for (const { text } of [minimal, full]) {
       expect(text).toContain(legalOwner.name);
       expect(text).toContain(legalOwner.address);
       expect(text).not.toMatch(/RUC|Razón social/);
-      expect(text.match(/\[[^\]]*\]/g)).toEqual(["[FECHA DE PUBLICACIÓN]"]);
+      expect(text).toContain("Última actualización: 22 de diciembre de 2026");
+      expect(text).not.toMatch(/\[[^\]]*\]/);
     }
   });
 

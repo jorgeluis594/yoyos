@@ -76,7 +76,7 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 `/terminos` holds the terms of use of the service (Peruvian law), written as a draft pending the founder's review. It uses the same layout and reader style as `/privacidad`, is in the sitemap and is linked in the footer next to the privacy policy. The TikTok for Developers app requires a public Terms of Service URL.
 
 - Content: who we are and acceptance, description of the service, account and user responsibility, price and payments, acceptable use, content and data, limitation of liability, suspension and termination, changes, governing law and contact. The service description and price only repeat what the home already claims («S/ 50 al mes + IGV», monthly, no commission per sale); no free trial and no unpublished feature is mentioned.
-- Name, address and email come from `legal-owner.ts`. `[FECHA DE PUBLICACIÓN]` stays visible until the founder approves the draft; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
+- Name, address and email come from `legal-owner.ts`. «Última actualización» carries the date the current text was published; the WhatsApp number shown is `PUBLIC_PHONE_DISPLAY`.
 - It links `/privacidad` for the web, the TikTok forms and the sales conversations, and makes no reference to an app data policy. Reason: no such public policy exists yet and this document does not define it.
 
 ## Configuration
@@ -206,4 +206,4 @@ The app screenshots (hero, the five steps, the six feature cards) are final: 12 
 
 - The Open Graph image awaits Marketing's approval or replacement.
 - The figures and orders on the hero phone are illustrative; a real capture of the app can replace the drawn screen.
-- The publication date and the text of `/terminos`, the contact email and the social URLs.
+- The text of `/terminos`, the contact email and the social URLs.
