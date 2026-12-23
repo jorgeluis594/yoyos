@@ -1,0 +1,173 @@
+diff --git c/message.go i/message.go
+index d4b9902..1e93787 100644
+--- c/message.go
++++ i/message.go
+@@ -299,6 +299,8 @@ func (cli *Client) handlePlaintextMessage(ctx context.Context, info *types.Messa
+ }
+ 
+ func (cli *Client) migrateSessionStore(ctx context.Context, pn, lid types.JID) error {
++	unlock := cli.Store.LockSessions()
++	defer unlock()
+ 	err := cli.Store.Sessions.MigratePNToLID(ctx, pn, lid)
+ 	if err != nil {
+ 		return fmt.Errorf("session migration: %w: %w", store.ErrLocalStorage, err)
+diff --git c/message_frame_hook.go i/message_frame_hook.go
+new file mode 100644
+index 0000000..d563011
+--- /dev/null
++++ i/message_frame_hook.go
+@@ -0,0 +1,25 @@
++// Copyright (c) 2025 Tulir Asokan
++//
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++package whatsmeow
++
++import "context"
++
++type messageFrameHookKey struct{}
++
++// WithMessageFrameHook makes a direct-message send run the hook just before it hands the message's
++// own node to the socket. An error from the hook aborts the send with that error. Queries for keys
++// and devices do not run it.
++func WithMessageFrameHook(ctx context.Context, hook func() error) context.Context {
++	return context.WithValue(ctx, messageFrameHookKey{}, hook)
++}
++
++func runMessageFrameHook(ctx context.Context) error {
++	if hook, ok := ctx.Value(messageFrameHookKey{}).(func() error); ok {
++		return hook()
++	}
++	return nil
++}
+diff --git c/retry.go i/retry.go
+index c495274..a445428 100644
+--- c/retry.go
++++ i/retry.go
+@@ -352,7 +352,9 @@ func (cli *Client) handleRetryReceipt(ctx context.Context, receipt *events.Recei
+ 				encryptionIdentity = lidForPN
+ 			}
+ 		}
++		unlock := cli.Store.LockSessions()
+ 		encrypted, includeDeviceIdentity, err = cli.encryptMessageForDevice(ctx, plaintext, encryptionIdentity, bundle, encAttrs, nil)
++		unlock()
+ 	} else {
+ 		encrypted, err = cli.encryptMessageForDeviceV3(ctx, &waMsgTransport.MessageTransport_Payload{
+ 			ApplicationPayload: &waCommon.SubProtocol{
+diff --git c/send.go i/send.go
+index 92be8cb..dc45fad 100644
+--- c/send.go
++++ i/send.go
+@@ -129,6 +129,9 @@ type SendResponse struct {
+ 
+ 	// The chat JID the message was actually sent to.
+ 	Chat types.JID
++
++	// The error code of the server's answer, zero when it accepted the message.
++	ErrorCode int
+ }
+ 
+ // SendRequestExtra contains the optional parameters for SendMessage.
+@@ -457,6 +460,7 @@ func (cli *Client) SendMessage(ctx context.Context, to types.JID, message *waE2E
+ 	resp.ServerID = types.MessageServerID(ag.OptionalInt("server_id"))
+ 	resp.Timestamp = ag.UnixTime("t")
+ 	if errorCode := ag.Int("error"); errorCode != 0 {
++		resp.ErrorCode = errorCode
+ 		err = fmt.Errorf("%w %d", ErrServerReturnedError, errorCode)
+ 	}
+ 	expectedPHash := ag.OptionalString("phash")
+@@ -905,6 +909,9 @@ func (cli *Client) sendDM(
+ 		})
+ 	}
+ 
++	if err = runMessageFrameHook(ctx); err != nil {
++		return "", nil, err
++	}
+ 	start = time.Now()
+ 	data, err := cli.sendNodeAndGetData(ctx, *node)
+ 	timings.Send = time.Since(start)
+@@ -1108,7 +1115,9 @@ func (cli *Client) preparePeerMessageNode(
+ 		}
+ 	}
+ 	start = time.Now()
++	unlock := cli.Store.LockSessions()
+ 	encrypted, isPreKey, err := cli.encryptMessageForDevice(ctx, plaintext, encryptionIdentity, nil, nil, nil)
++	unlock()
+ 	timings.PeerEncrypt = time.Since(start)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to encrypt peer message for %s: %v", to, err)
+@@ -1329,18 +1338,26 @@ func (cli *Client) encryptMessageForDevices(
+ 		sessionAddressToJID[addr] = jid
+ 	}
+ 
+-	existingSessions, ctx, err := cli.Store.WithCachedSessions(ctx, sessionAddresses)
+-	if err != nil {
+-		return nil, false, fmt.Errorf("failed to prefetch sessions: %w", err)
+-	}
+ 	var retryDevices []types.JID
+-	for addr, exists := range existingSessions {
++	for _, addr := range sessionAddresses {
++		exists, err := cli.Store.Sessions.HasSession(ctx, addr)
++		if err != nil {
++			return nil, false, fmt.Errorf("failed to check sessions: %w", err)
++		}
+ 		if !exists {
+ 			retryDevices = append(retryDevices, sessionAddressToJID[addr])
+ 		}
+ 	}
+ 	bundles := cli.fetchPreKeysNoError(ctx, retryDevices)
+ 
++	// From here the sessions are read, advanced and stored in one piece, with no network wait.
++	unlock := cli.Store.LockSessions()
++	defer unlock()
++	existingSessions, ctx, err := cli.Store.WithCachedSessions(ctx, sessionAddresses)
++	if err != nil {
++		return nil, false, fmt.Errorf("failed to prefetch sessions: %w", err)
++	}
++
+ 	for _, jid := range allDevices {
+ 		plaintext := msgPlaintext
+ 		if jid == ownJID || jid == ownLID {
+@@ -1349,8 +1366,12 @@ func (cli *Client) encryptMessageForDevices(
+ 		if (jid.User == ownJID.User || jid.User == ownLID.User) && dsmPlaintext != nil {
+ 			plaintext = dsmPlaintext
+ 		}
++		bundle := bundles[jid]
++		if existingSessions[encryptionIdentities[jid].SignalAddress().String()] {
++			bundle = nil // a session appeared after the key fetch: keep it and drop the fetched key
++		}
+ 		encrypted, isPreKey, err := cli.encryptMessageForDeviceAndWrap(
+-			ctx, plaintext, jid, encryptionIdentities[jid], bundles[jid], encAttrs, existingSessions,
++			ctx, plaintext, jid, encryptionIdentities[jid], bundle, encAttrs, existingSessions,
+ 		)
+ 		if err != nil {
+ 			// TODO return these errors if it's a fatal one (like context cancellation or database)
+diff --git c/store/session_lock.go i/store/session_lock.go
+new file mode 100644
+index 0000000..786da11
+--- /dev/null
++++ i/store/session_lock.go
+@@ -0,0 +1,21 @@
++// Copyright (c) 2025 Tulir Asokan
++//
++// This Source Code Form is subject to the terms of the Mozilla Public
++// License, v. 2.0. If a copy of the MPL was not distributed with this
++// file, You can obtain one at http://mozilla.org/MPL/2.0/.
++
++package store
++
++// SessionLocker is implemented by session stores that need every writer of encryption sessions
++// serialized. The lock is not reentrant and nobody may wait for the network while holding it.
++type SessionLocker interface {
++	LockSessions() (unlock func())
++}
++
++// LockSessions takes the session lock of the device's session store, when it has one.
++func (device *Device) LockSessions() (unlock func()) {
++	if locker, ok := device.Sessions.(SessionLocker); ok {
++		return locker.LockSessions()
++	}
++	return func() {}
++}

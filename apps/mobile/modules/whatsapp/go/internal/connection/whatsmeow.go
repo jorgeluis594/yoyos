@@ -37,6 +37,7 @@ func NewWhatsmeowTransport(device *store.Device, localFailure func() Code, recei
 	client.InitialAutoReconnect = false
 	client.DisableLoginAutoReconnect = true
 	client.UseRetryMessageStore = false
+	client.GetMessageForRetry = messageForRetry(device)
 	var receive Receiving
 	if len(receiving) > 0 && receiving[0] != nil {
 		receive = receiving[0]

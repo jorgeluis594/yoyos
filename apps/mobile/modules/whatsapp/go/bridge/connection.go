@@ -273,6 +273,7 @@ func (s *ConnectionSession) Logout() string {
 		return "NOT_INITIALIZED"
 	}
 	result := s.controller.Logout(func() error { return nil })
+	connection.ForgetSentMessages()
 	switch {
 	case result.Err != nil:
 		return publicCode(result.Err)
