@@ -1,6 +1,6 @@
 # In-store sale with cash register: technical design
 
-**Status:** draft with one open question (section 17). Based on [venta-en-tienda-pos-con-caja-abrir-caja.md](venta-en-tienda-pos-con-caja-abrir-caja.md). Base: `3c5293e3`. The last wave also needs the branch `funcionalidades-activables-por-negocio-y` merged to `main`; its contracts are taken from its technical draft at `a606640c` and are called "the roles design" here.
+**Status:** design closed, pending implementation; the review gate approved it in round 1 and answered its question (section 17), which the founder confirms in the pull request. Based on [venta-en-tienda-pos-con-caja-abrir-caja.md](venta-en-tienda-pos-con-caja-abrir-caja.md). Base: `3c5293e3`. The last wave also needs the branch `funcionalidades-activables-por-negocio-y` merged to `main`; its contracts are taken from its technical draft at `a606640c` and are called "the roles design" here.
 
 Paths without a prefix are relative to `apps/core/`.
 
@@ -35,7 +35,7 @@ in-store-sales ──> cash-register ──> orders
 | Open shift's summary | Computed on each read from the shift's orders, payments and expenses. No counter is stored, so payment and void code does not change |
 | Closed shift's summary | One JSON snapshot in the shift row, names included. Nothing recomputes it |
 | Sale against closing | A row lock on the shift: sales share it, closing takes it alone |
-| Voucher | Checked before the charge transaction and issued after it by the browser, through the routes the order view uses today, with a `documentId` created with the sale (question 1) |
+| Voucher | Checked before the charge transaction and issued after it by the browser, through the routes the order view uses today, with a `documentId` created with the sale (section 17) |
 | Lost answer | The order id is created in the browser before the first attempt. Verification reads the sale by that id. No idempotency table |
 | Card | `card` is a fourth payment kind with the same shape as cash: a name only, never visible to buyers |
 | Installed mobile apps | Nothing changes in `apps/mobile`. Core sends `manual` for the new origin and `digital_wallet` for cards, and leaves cards out of the method list unless the web asks for them |
@@ -63,7 +63,7 @@ in-store-sales ──> cash-register ──> orders
 | `Payment.method` | migrations `20261001004253`, `20261005064010` | No check limits its value today. No migration needed |
 | `toOrderAggregateJson`, `legacyPaymentKind` | `orders/presentation/order-json.ts` | Used by web and mobile; cash already goes out as `digital_wallet`. Extended |
 | `GET /api/company/payment-methods` | `companies/presentation/payment-method-routes.ts` | Shared by web and installed apps, which parse it strictly. Extended by query parameter |
-| `searchSaleCatalog`, `findSellableVariants` | `products/infrastructure/order-stock.ts` | Search by product name only. Availability is capped at 99. The second is reused |
+| `searchSaleCatalog`, `findSellableVariants` | `products/infrastructure/order-stock.ts` | Search by product name only. Both cap availability at 99. `findSellableVariantStock`, in the same file, reads the real figure and is reused |
 | SKU | expression index on `lower(btrim(sku))` per company | At most one variant per code |
 | `previewSaleDocument`, `issueSaleDocument`, `previewSalesNote`, `issueSalesNote` | `invoicing/application/` | Idempotent by document id. Reused unchanged |
 | `webSaleDocumentApi`, `webSalesNoteApi` | `invoicing/presentation/sale-document-client.ts` | Browser clients of those routes. Reused |
@@ -152,7 +152,7 @@ export type ChargeInStoreSaleError =
 ```
 
 - **Output:** `{ orderId, number, total }`.
-- **Dependencies:** `transaction`, `lockOpenShift` (cash-register), `findActivePerson` (users), `listCurrentPaymentMethods` (companies), `checkVoucher` (invoicing), `createOrder` (`createConfiguredOrder`), `findSellableVariants` (products).
+- **Dependencies:** `transaction`, `lockOpenShift` (cash-register), `findActivePerson` (users), `listCurrentPaymentMethods` (companies), `checkVoucher` (invoicing), `createOrder` (`createConfiguredOrder`), `findSellableVariantStock` (products).
 - **Flow:**
   1. The amounts of the payments add up to `expectedTotal`.
   2. Every method is in the company's current list. This refuses deleted ones, which `findForPayments` accepts.
@@ -161,10 +161,10 @@ export type ChargeInStoreSaleError =
   5. The seller is an active person of the company.
   6. `createOrder` with `deliverImmediately: true` and `inStore: { shiftId, sellerId, expectedTotal }`.
   7. Commit, or roll everything back with the first error.
-  8. After an `INSUFFICIENT_STOCK`, read the availability of the sale's variants and answer every line that asks for more than there is.
+  8. After an `INSUFFICIENT_STOCK`, read the real stock of the sale's variants and answer every line that asks for more than there is.
 - **Changes in `orders`:** `CreateOrderInput` gains `inStore`. With it, `sellerId` comes from the block and `cashierId` from `context.userId`; without it nothing changes. `createCompleteOrder` compares the created order's total with `inStore.expectedTotal` before recording payments and answers `TOTAL_CHANGED` with the resolved prices. The check runs inside the transaction, so the prices compared are the ones recorded.
 
-`readInStoreSale({ orderId })` answers `{ orderId, number, total }` or `null`, only for orders with a shift. Verification uses it.
+`readInStoreSale({ orderId })` answers `{ orderId, number, total }` or `null`, only for orders with a shift. Verification uses it, and so does the browser after `ORDER_ALREADY_EXISTS`. The number and total the screen keeps are always the ones read, never those of the attempt.
 
 ### 5.8 `searchSaleVariants` and `findVariantByCode` (`products`)
 
@@ -210,8 +210,31 @@ export type ShiftSummary = Readonly<{
 - `summarizeShift(opening, sales, expenses, names)` is pure and is the only place that adds. A sale without confirmed payments is not counted. Voided expenses are listed and not added.
 - Methods are grouped by id and take the newest copied name. A payment without a listed method, which an installed app can record when its list is empty, has `null` id and name and is labelled by its kind.
 - `kindAgreesWithMethod` treats `card` like `cash`: it always requires a listed method.
-- `orderSource` checks `inStore` first. Every `switch` over the origin or the kind stays exhaustive, so the compiler lists what is missing.
+- `orderSource` checks `inStore` first. Every `switch` over the origin or the kind stays exhaustive, so the compiler lists what is missing in them. It does not flag the comparisons of the next table.
+- `isBuyerFacingKind(kind)`, in `shared/payment-methods.ts`, is true for wallets and transfers and replaces the comparisons with `"cash"` that mean "buyers never see it". It exists because a third kind would otherwise be added by hand in each of them.
 - Money is added with `shared/money.ts`; amounts and currency come from the company. No type names a country or a provider.
+
+**Readers of the kind that the compiler does not flag** (`…` is `src/features`):
+
+| Place | With `card` | Task |
+| --- | --- | --- |
+| `…/companies/infrastructure/payment-method-repository.ts`, `setVisibility` SQL (`kind <> 'cash'`) | Becomes `kind IN ('digital_wallet', 'bank_transfer')`. Otherwise making a card visible fails on the database check as an unexpected error | T1 |
+| Same file, stored `visibleToBuyers` | False | T1 |
+| `…/companies/application/manage-payment-methods.ts`, refusal after `setVisibility` | `INVALID_PAYMENT_METHOD`, not "not found" | T1 |
+| `…/companies/domain/payment-method.ts`: `storedRow` enum, cash shape check, methods offered to buyers | Accepted, same shape as cash, never offered | T1 |
+| `…/companies/composition.ts`, log of the creation | `visibleToBuyers: false` | T1 |
+| `…/orders/domain/payment.ts`: `paymentKind` enum and the rule that requires a listed method | Accepted; requires it | T1 |
+| `…/orders/infrastructure/payment-row.ts`, stored kind | Accepted | T1 |
+| `…/orders/infrastructure/order-repository.ts` (`paymentMethodNameRowSchema`) and `sales-summary-repository.ts` (`methodRow`), Zod enums | Accepted. Otherwise the order or the summary fails to read | T1 |
+| `…/orders/presentation/order-json.ts`: `legacyPaymentKind` and the wallet provider next to it | `digital_wallet` without provider | T1 |
+| `src/composition/sales-summary-labels.ts`, last `return` | «Tarjeta», not an unspecified wallet | T1 |
+| `shared/payment-methods.ts`, `presetPaymentMethod` for an approval | Never preset | T1 |
+| `…/companies/presentation/payment-method-form.ts`: initial name and notice of no visible method | «Tarjeta»; does not count as visible | T5 |
+| `…/companies/presentation/payment-method-dialog.tsx`: list of kinds and buyer fields | Offered with the feature on; no buyer fields | T5 |
+| `…/companies/presentation/payment-method-row.tsx`: «Oculto» and the switch | «Solo para registrar pagos» | T5 |
+| `…/companies/presentation/payment-methods-screen.tsx`: visibility change and text of the deletion | No switch; the text of cash | T5 |
+
+Before closing T1 and T5, a search for `"cash"` and `'cash'` in `src`, `app` and `shared` confirms that none is left out.
 
 ### Web state
 
@@ -273,6 +296,17 @@ Generated with the Prisma CLI following [the migrations skill](../../.agents/ski
 | `GET /api/stock/movements`, `saleOrigin` | `in_store`, unchanged. The contract is an open string and the app shows «Venta» |
 
 - The web reads the list with `webPaymentMethodsResponseSchema`, a new schema that adds the `card` member. `paymentMethodsResponseSchema` does not change.
+- The write routes of payment methods are called only by the web; the installed app imports nothing but the list schema. They always answer with the web schemas, without a parameter:
+
+  | Route | With cards |
+  | --- | --- |
+  | `POST /` | Accepts `{ id, kind: "card", name }` from T5, with the feature on; `403 FEATURE_OFF` without it. Until T5 it is `400 INVALID_INPUT`. `201` and the method of `409 PAYMENT_METHOD_ALREADY_EXISTS` can be a card |
+  | `PUT /:id` | Accepts `{ version, kind: "card", name }` and answers the card. It does not ask for the feature: a card that exists can be renamed |
+  | `PUT /:id/visibility` | `400 INVALID_INPUT` for a card, as for cash |
+  | `PUT /order` | Receives the ids of the whole list, cards included, and answers the whole list. A list without them is `409 PAYMENT_METHODS_CHANGED`, as any incomplete one today |
+  | `DELETE /:id` | No change |
+
+  T1 changes the answers and the visibility; T5, the accepted requests and the browser client, which reads the list with `?include=card`. Cards count towards the limit of methods.
 - The origin filter exists only on the web list. There «Venta manual» excludes in-store sales and `in_store` is its own option, added to `orderListSourceOptions` in the last wave.
 - The aggregate's new key `inStore` is removed before its strict parse, like `chatId`. The web receives what it needs from its own loaders, as it does with `paymentNames`: `{ source, inStore: { sellerName, cashierName } | null }`.
 
@@ -317,7 +351,7 @@ No new event and no new job. The payments of an in-store sale publish `payment_c
 | The charge commits and the answer is lost | Verification finds the sale, and the voucher step runs with the same `documentId` | Ends as a normal sale, with one voucher |
 | The charge is recorded and the voucher is refused | The sale stays | «No se pudo emitir la boleta.»; nothing prints by itself |
 | The voucher is issued and its answer is lost | The step is repeated once with the same `documentId`, which returns the stored document | Normal, or «No sabemos si se emitió la boleta.» if it is lost again |
-| The page is closed between the charge and the voucher | The sale has no voucher | It is issued from the order. See question 1 |
+| The page is closed between the charge and the voucher | The sale has no voucher | It is issued from the order (section 17) |
 
 ### What the last wave uses from the roles design
 
@@ -372,6 +406,8 @@ All of them run in the company's tenant transaction with lock 2000 ms and statem
 The shift is always the first lock, and no code that holds an order asks for it, so there is no cycle.
 
 **Verification.** After a lost answer the browser reads the sale at once and every 2 s until 10 s have passed since the charge was sent; only then it says that it was not recorded. The charge transaction cannot live longer than Prisma's 5000 ms plus the wait for a connection. Initial values, adjustable. The next attempt keeps the same `orderId`, so a request that arrived even later cannot create a second sale.
+
+**Edited after "not recorded".** The person can change the sale before charging again, still with the same `orderId`. If the first request was recorded after the 10 s, the second gets `ORDER_ALREADY_EXISTS` and what counts is the first content. The screen then ends with the recorded sale: its number, no change when its total is not the one of the attempt, and the ticket, which is drawn from the stored order. The voucher is issued for that order, and issuing checks its buyer again. What was added afterwards is not in it. It needs a commit that arrives later than the transaction allows, so it has no notice of its own.
 
 ## 12. Code organization
 
@@ -445,9 +481,9 @@ Placed following the [Testing](../../.agents/skills/testing/SKILL.md) skill. The
 
 ## 15. Limits and checks during implementation
 
-- **Left out:** what the product document leaves out. Also moving the voucher to the server (question 1), storing tickets, and searching by code in «Nueva venta».
+- **Left out:** what the product document leaves out. Also moving the voucher to the server (section 17), storing tickets, and searching by code in «Nueva venta».
 - **Seller deactivated during a charge:** the seller is checked inside the transaction without locking the person. A deactivation in the same instant counts as later than the sale.
-- **More than 99 units:** availability is capped at 99, as in every sale screen. A line of 120 with 100 in stock reads «Solo hay 99 disponibles.».
+- **More than 99 units:** the search and the lines receive an availability capped at 99, so 99 means "99 or more" and never marks a line before charging. The server refuses with the real figure: a line of 120 with 100 in stock reads «Solo hay 100 disponibles.» after **Cobrar**.
 - **Cards as «Pago favorito» or as the fixed method of a store design:** they follow cash. A card can be chosen as a customer's favorite, and the checkout never shows it.
 - **To verify with hardware:** the 50 ms threshold with a USB and a Bluetooth reader, and with a reader that sends Tab instead of Enter; the ticket on an 80 mm printer, whose printable width is assumed to be 72 mm.
 - **To verify when implementing:** that `pdfkit` allows a page as tall as the content (it is measured first and drawn second), and that `print()` on the iframe works in Chrome, Edge, Firefox and Safari. Where it does not, **Imprimir ticket** opens the PDF.
@@ -462,7 +498,7 @@ Wave 1   T1 data, card and opening
               ├──────────────┐
 Wave 2   T2 register    T3 sale and charge      (in parallel)
                              │
-Wave 3                  T4 voucher and ticket
+Wave 3                  T4 customer, seller, voucher and ticket
               └──────┬───────┘
 Wave 4   T5 connection   (starts when the roles branch is in main and main is merged here)
 ```
@@ -484,11 +520,11 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 
 **Test titles:**
 - Unit: `an order with a shift comes from the store`; `a card payment requires a listed method`; `a card is never visible to buyers`; `the seller of an in-store order is the chosen person and the cashier is who charges`; `a total different from the expected one refuses the order`.
-- Integration: `two simultaneous openings leave one open shift`; `repeating an opening returns the same shift`; `an order cannot have a shift without a cashier`; `a company does not see another company's register`; `an order that fails its expected total stores nothing`; `the manual origin filter leaves in-store sales out`; `the stock movement of an in-store sale names its seller`; `the sales summary adds card payments under their name`.
+- Integration: `two simultaneous openings leave one open shift`; `repeating an opening returns the same shift`; `an order cannot have a shift without a cashier`; `a company does not see another company's register`; `an order that fails its expected total stores nothing`; `the manual origin filter leaves in-store sales out`; `the stock movement of an in-store sale names its seller`; `the sales summary adds card payments under their name`; `making a card visible to buyers is refused as for cash`; `reordering answers the whole list, cards included`.
 - Contract: `an installed app parses an in-store sale paid by card`; `an installed app never receives a card in the method list`.
 - Component: `the opening form accepts zero and refuses a negative amount`; `the opening form says who opened the register first`.
 
-**Files:** modifies `prisma/schema.prisma`, `knip.ts`, `app/locales.ts` and, from the table of section 12, the rows of `orders`, `companies`, `assistants` and `products` (except `order-stock.ts`). Creates the migrations, `cash-register/` (domain, `open-register.ts`, `shift-repository.ts`, `schemas.ts`, `cash-register-client.ts`, `open-register-form.tsx`, texts, composition), `app/routes/cash-register-data.ts`, `webPaymentMethodsResponseSchema` in `shared/contracts/payment-methods.ts`. Pattern to follow: `orders/presentation/order-payment-methods-json.ts` for the projections, `companies/infrastructure/payment-method-repository.ts` for the repository.
+**Files:** modifies `prisma/schema.prisma`, `knip.ts`, `app/locales.ts`, `shared/payment-methods.ts` and, from the table of section 12, the rows of `orders`, `companies`, `assistants` and `products` (except `order-stock.ts`). Creates the migrations, `cash-register/` (domain, `open-register.ts`, `shift-repository.ts`, `schemas.ts`, `cash-register-client.ts`, `open-register-form.tsx`, texts, composition), `app/routes/cash-register-data.ts`, `webPaymentMethodsResponseSchema` in `shared/contracts/payment-methods.ts`. Pattern to follow: `orders/presentation/order-payment-methods-json.ts` for the projections, `companies/infrastructure/payment-method-repository.ts` for the repository.
 **Implementation notes** (performance, from the design review):
 - Validate the new `Order` constraints and foreign keys in a second transaction of the migration file, as `20261213013516_add_customer_identity_columns` does. In the same transaction, the lock taken to add them lasts while the table is scanned.
 **Review:** own — migration, isolation, money, contract with the installed apps.
@@ -497,7 +533,7 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 ### T2. The register: summary, expenses, closing and earlier shifts (about 1,450 lines)
 
 **Scope:** `readShiftSales`, `summarizeShift`, `readRegister`, expenses, `closeRegister`, `listShifts`, `readShift`; the «Caja» screen with all its states, the summary, the three dialogs, and the two pages of earlier shifts.
-**Out of scope:** menu, guards. `canVoidExpenses`, `mayReviewShifts` and `canConfigure` are received as values.
+**Out of scope:** menu, guards. `canVoidExpenses` and `mayReviewShifts` are received as values.
 **Acceptance criteria:**
 1. Opening S/ 50.00, sales of S/ 89.00 in cash and S/ 150.00 by card, expense of S/ 15.00: expected S/ 124.00. Counting S/ 120.00 stores −S/ 4.00.
 2. A charge that holds the shift while it is being closed is in the summary; one that starts after is refused.
@@ -518,16 +554,16 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 **Review:** own — money and concurrency.
 **Depends on:** T1.
 
-### T3. Sell and charge (about 1,500 lines)
+### T3. Sell and charge (about 1,350 lines)
 
-**Scope:** `searchSaleVariants`, `findVariantByCode`, active people, `chargeInStoreSale` without voucher check, `readInStoreSale`; the «Venta en tienda» screen: search, scanner, lines, customer, seller, notices of missing methods, **Cobrar** with several rows, received and change, the closed register, refusals and verification.
-**Out of scope:** voucher and ticket (the sale is always `none`), menu, guards.
+**Scope:** `searchSaleVariants`, `findVariantByCode`, `findActivePerson`, `chargeInStoreSale` without voucher check, `readInStoreSale`; the «Venta en tienda» screen: search, scanner, lines, notices of missing methods, **Cobrar** with several rows, received and change, the closed register, refusals and verification.
+**Out of scope:** choosing a customer or another seller (the sale is for «Público general» and of the person charging, although the server already accepts both), voucher and ticket (always `none`), menu, guards. `canConfigure` is received as a value: with it, the notice of missing methods has **Configurar medios de cobro**; without it, whom to ask.
 **Acceptance criteria:**
 1. S/ 89.00 paid with S/ 50.00 by card and S/ 39.00 in cash records one order, paid and delivered, with two payments. Rows adding up to S/ 80.00 are refused by screen and server.
 2. With 2 units left, charging 3 records nothing and marks the line with 2. Two short products are both marked.
 3. The polo goes from S/ 59.00 to S/ 65.00: nothing is recorded, the screen takes the new price and the second attempt works.
 4. Scanning `POLO-M` twice leaves 2 units. `POLO` adds nothing. A deactivated variant adds nothing and says so.
-5. With «Cantidad» at 3 and focused, scanning the cap leaves 3 and adds the cap. With **Cobrar**, **Nuevo cliente** or the opening form over the sale, a scan changes nothing.
+5. With «Cantidad» at 3 and focused, scanning the cap leaves 3 and adds the cap. With **Cobrar** or the opening form over the sale, a scan changes nothing.
 6. Three scans faster than their lookups and **Cobrar** at once: it opens with the three.
 7. The answer is lost after the commit: verification ends in the sale, with one order. Without a commit: «La venta no se registró. Cobra de nuevo.».
 8. The register is closed meanwhile: `REGISTER_CLOSED`, and the opening form appears over the intact sale.
@@ -536,7 +572,7 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 **Test titles:**
 - Unit: `payments that do not add up to the total are refused`; `a deleted payment method is refused`; `every short line is answered with what is available`; `a burst ended by Enter is a scan`; `typing by hand is not a scan`; `a scan restores the field it was typed into`; `scans are resolved in order`; `a lost answer goes to verification and never to a second charge`; `the attempt keeps its ids until a sale is recorded`; `the last row takes what is left`; `received below the row's amount is an error`.
 - Integration: `a charge records order, payments, stock and shift together`; `a short product records nothing`; `a charge on a closed shift is refused`; `the same order id charges once`; `a charge with another company's shift, seller or method is refused`; `the change is not recorded`; `a code finds its variant ignoring case and spaces`; `a partial code finds nothing`; `a hidden product can be sold and a deactivated variant cannot`; `the search returns one row per variant and says when there are more`.
-- Component: `a scan with Cobrar open adds nothing and says why`; `Enter does not confirm the charge`; `the notice of missing cash tells a seller whom to ask`; `the seller returns to the person charging after a sale`; `the change stays on screen until the next product`; `leaving with products asks first`.
+- Component: `a scan with Cobrar open adds nothing and says why`; `Enter does not confirm the charge`; `the notice of missing cash tells a seller whom to ask`; `a sale recorded by an earlier attempt shows its own number and no wrong change`; `the change stays on screen until the next product`; `leaving with products asks first`.
 
 **Files:** modifies `products/{composition.ts,infrastructure/order-stock.ts}`, `users/composition.ts`, `app/locales.ts`, `knip.ts`. Creates `in-store-sales/` except the voucher and ticket files, `users/infrastructure/active-people-repository.ts`, `app/routes/in-store-sale{.tsx,-variants.ts,-charge.ts,-status.ts}`. Pattern to follow: `app/routes/order-new.tsx` for the lost answer, `orders/presentation/product-picker-dialog.tsx` for the search, `orders/application/create-complete-order.ts` for the use case.
 **Implementation notes** (performance, from the design review):
@@ -548,9 +584,10 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 **Review:** own — money, stock and concurrency.
 **Depends on:** T1.
 
-### T4. Voucher and 80 mm ticket (about 900 lines)
+### T4. Customer, seller, voucher and 80 mm ticket (about 1,050 lines)
 
-**Scope:** `voucherOptions`, `checkVoucher` and `readPrintableDocument`; the voucher fields in **Cobrar**, the remembered type, the `issuing` step; `drawOrderTicket`, its route and printing after the sale.
+**Scope:** `listActivePeople`, the customer and «Vendedor» of the sale screen; `voucherOptions`, `checkVoucher` and `readPrintableDocument`; the voucher fields in **Cobrar**, the remembered type, the `issuing` step; `drawOrderTicket`, its route and printing after the sale.
+The customer goes here because the voucher takes the name and billing data from them. `canConfigure`, already received by the screen, also decides **Configurar facturación**.
 **Out of scope:** **Imprimir ticket** in the order, credit notes, storing PDFs.
 **Acceptance criteria:**
 1. Each row of the product's «Comprobante» table shows its choices, with invoicing off, incomplete, complete and not connected.
@@ -559,13 +596,15 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 4. A voucher that fails leaves the sale recorded, says so and prints nothing.
 5. The ticket of a nota de venta has the content of its A4, the payments by method and «Atendido por Luis». Without voucher it says that it is not a comprobante de pago. A 90-character name wraps and is complete.
 6. Fiscal data completed in another tab: on returning, boleta and factura are offered and the sale is still there.
+7. Ana charges choosing Luis: the order keeps Luis as seller and Ana as cashier, and the next sale starts with Ana.
+8. With the customer search or **Nuevo cliente** open, a scan leaves its fields and the sale as they were.
 
 **Test titles:**
 - Unit: `a sale without voucher needs no fiscal data`; `the buyer is required above the limit of the country`; `a business that is not connected cannot charge with a tax document`; `the ticket prefers the tax document over the nota de venta`; `a rejected document is not printed`; `the plain ticket says it is not a receipt`; `the ticket never carries the amount received`; `factura is not remembered`.
 - Integration: `an invalid buyer records no order`; `the voucher check and the issue refuse the same buyers`; `repeating the voucher step issues one document`; `the ticket of an order from another origin is not found`; `the ticket of another company is not found`; `an order with a voucher is not printed as a plain ticket while invoicing is off`; `the page is as tall as its content`.
-- Component: `the voucher field is hidden when invoicing is unavailable`; `a failed voucher keeps the sale and prints nothing`; `the voucher and its data stay when the total changed`; `the options are read again when the window regains focus`.
+- Component: `the seller returns to the person charging after a sale`; `a scan with Nuevo cliente open changes nothing`; `the voucher starts with the customer's billing data`; `the voucher field is hidden when invoicing is unavailable`; `a failed voucher keeps the sale and prints nothing`; `the voucher and its data stay when the total changed`; `the options are read again when the window regains focus`.
 
-**Files:** modifies `invoicing/{sale-document-composition.ts,application/issue-sale-document.ts}`, `invoicing/infrastructure/countries/peru/sale-document-pdf/*` (the type and an export), `in-store-sales/{composition.ts,application/charge-in-store-sale.ts}`, `in-store-sales/presentation/{charge-dialog.tsx,charge-state.ts,in-store-sale-screen.tsx,schemas.ts,in-store-sale-texts.ts}`, `app/routes/in-store-sale{.tsx,-charge.ts}`, `knip.ts`. Creates `invoicing/application/voucher-check.ts`, `in-store-sales/application/{draw-order-ticket,ticket-content}.ts`, `in-store-sales/infrastructure/ticket-pdf.ts`, `in-store-sales/presentation/{voucher-fields.tsx,print-ticket.ts}`, `app/routes/order-ticket.ts`. Pattern to follow: `draw-sale-document-pdf.ts` for the drawing, `dispatch-label-print-dialog.tsx` for printing, `issue-sale-document-dialog.tsx` for the fields.
+**Files:** modifies `invoicing/{sale-document-composition.ts,application/issue-sale-document.ts}`, `invoicing/infrastructure/countries/peru/sale-document-pdf/*` (the type and an export), `users/{composition.ts,infrastructure/active-people-repository.ts}`, `in-store-sales/{composition.ts,application/charge-in-store-sale.ts}`, `in-store-sales/presentation/{charge-dialog.tsx,charge-state.ts,in-store-sale-screen.tsx,schemas.ts,in-store-sale-texts.ts}`, `app/routes/in-store-sale{.tsx,-charge.ts}`, `knip.ts`. Creates `invoicing/application/voucher-check.ts`, `in-store-sales/application/{draw-order-ticket,ticket-content}.ts`, `in-store-sales/infrastructure/ticket-pdf.ts`, `in-store-sales/presentation/{voucher-fields.tsx,print-ticket.ts}`, `app/routes/order-ticket.ts`. Pattern to follow: `draw-sale-document-pdf.ts` for the drawing, `dispatch-label-print-dialog.tsx` for printing, `issue-sale-document-dialog.tsx` for the fields.
 **Review:** own — invoicing and money.
 **Depends on:** T3.
 
@@ -584,7 +623,7 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 
 **Test titles:**
 - Integration: `with the feature off nobody sells in store or uses the register`; `a seller opens, sells, records an expense and closes`; `a seller cannot void an expense or read earlier shifts`; `a seller reads the shift they just closed`; `a deactivated person cannot be the seller`; `a card is added only with the feature on`; `a card payment can be recorded in any order on the web`; `the ticket is printed with the feature off`.
-- Component: `the menu shows Venta en tienda and Caja only with the feature on`; `the origin filter offers Venta en tienda only with the feature on`; `an in-store order shows who sold, who charged and that it was delivered in store`; `issuing from an in-store order does not ask about the delivery`; `the card form has a name only`.
+- Component: `the menu shows Venta en tienda and Caja only with the feature on`; `the origin filter offers Venta en tienda only with the feature on`; `an in-store order shows who sold, who charged and that it was delivered in store`; `issuing from an in-store order does not ask about the delivery`; `the card form has a name only`; `the settings screen adds, renames, reorders and deletes a card`.
 - E2E: `a store opens the register, scans, charges in cash, prints and closes`.
 
 **Files:** modifies `app/routes.ts`, `app/routes/{private-layout,order-list,order-detail,payment-settings}.tsx`, the new route modules, `orders/presentation/{order-view,order-view-saved,saved-delivery-card,order-status-labels,order-customer-card}.tsx`, `orders/presentation/order-list-filters.ts`, `shared/contracts/{orders,payment-methods}.ts` (web schemas only), `companies/presentation/{payment-method-form.ts,payment-method-dialog.tsx,payment-method-row.tsx,payment-methods-screen.tsx,payment-methods-client.ts,payment-method-routes.ts}`, `users/infrastructure/active-people-repository.ts`, `business-features/domain/feature.ts`, both coverage tests, `knip.ts`, `docs/{orders,checkout,electronic-invoicing}.md`. Creates `in-store-sales/domain/feature.ts`, `tests/e2e/in-store-sale.spec.ts`, `docs/cash-register.md`. Pattern to follow: the files the roles branch changed in its T2.
@@ -598,15 +637,13 @@ Until T5, the new route modules are not in `app/routes.ts`. They are added to th
 - A USB reader and an 80 mm printer, if there are any at hand. Otherwise the pull request says they were not tested.
 - Phone width for both screens.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-**Questions** (answer with the option number):
+The founder confirms them in the final pull request.
 
-1. Who asks for the voucher after the charge?
-   (1) The browser, in a second request with an id created before charging. Recommended: it uses the current issuing routes unchanged, and a lost answer still gives one voucher. If the page is closed in the second between the charge and the voucher, the sale stays without it and is issued from the order.
-   (2) The server, inside the charge request. That window disappears. It adds a server step that previews, issues and answers a partial result, about 250 more lines, and the customer waits for both before the screen answers.
+1. **Who asks for the voucher after the charge?** The browser, in a second request with a document id created before charging. Decided by the design reviewer in round 1, choosing the recommended option. Reason: the issuing routes are already idempotent by document id, so a lost answer still gives one voucher without new server code. The window that remains, closing the page between the charge and the voucher, loses no money or stock, and the voucher is issued from the order. Discarded: the server, inside the charge request, which removes that window but adds about 250 lines and a partial result, and makes the customer wait for both steps.
 
-**Decided unless objected:**
+**Decided unless objected** (the design reviewer had no objections):
 
 - An in-store sale is an order with two more columns; its origin is derived from having a shift.
 - There is a register table from the first version, with one row per store, so branches add rows and move no data.
