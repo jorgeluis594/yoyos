@@ -505,6 +505,8 @@ The proof screen exists only in a build with `EXPO_PUBLIC_SEND_PROOF_PHONE`, and
 **Files:** modifies `go/bridge/connection.go`, `go/bridge/pure.go`, `go/internal/connection/{controller,whatsmeow}.go`, `go/internal/receive/receiver.go`, `go/internal/protocolstore/{store,inbox}.go`, `scripts/{build-go,test-go,test-build-go-contract}.sh`, `WhatsAppModule.kt`, `client.ts`, `types.ts`, `wa14.contract.test.ts`, `contract-fixtures/inbox-v2`, `presentation/chat-header.tsx`; creates `patches/send-text.patch`, `go/bridge/send.go`, `go/internal/connection/send.go`, `presentation/send-proof-screen.tsx` and its route. Pattern: `go/internal/connection/media.go`.
 **Review:** own — external integration, concurrency of the encryption state.
 **Depends on:** nothing.
+**Implementation notes:**
+- Each inbox commit is one native transaction that encodes every record. Store one `messageDelivery` entry per receipt with all its ids, not one per id, and skip an id this process already stored, because delivered, read and played receipts repeat it.
 
 ### Proof on the real phone
 
@@ -537,6 +539,8 @@ The coordinator records each row's result, and the refusal codes seen, in the pu
 **Files:** modifies `shared/contracts/whatsapp-messages.ts`, `apps/core/prisma/schema.prisma`, `apps/core/src/features/chats/{domain/mobile-message,application/register-mobile-message,infrastructure/mobile-message-repository,presentation/mobile-message-schemas,presentation/mobile-message-routes,composition}.ts`, `apps/core/src/features/orders/{composition,presentation/order-review-routes}.ts`; creates the migration, `shared/contracts/order-link-message.ts`, `apps/core/src/features/orders/application/load-order-link-message.ts`. Pattern: `application/record-link-action.ts` and its route.
 **Review:** own — contract between app and core, migration, company isolation.
 **Depends on:** the recorded proof.
+**Implementation notes:**
+- `loadOrderReview` also reads variants, product names and quotes. Call it only after the order is known to be neither cancelled nor without a store link, and without `allRows`.
 
 ### T3. Answer with text from the chat
 
@@ -550,6 +554,11 @@ The coordinator records each row's result, and the refusal codes seen, in the pu
 **Files:** modifies and creates those of section 10 except `send-order-link.ts`, `sync-messages.ts`, `message-api.ts`, `order-strip.tsx` and `use-order-link.ts`; also `landing/src/content/faq.ts` and `landing/src/lib/json-ld.fixture.json`. Pattern: `application/drain-inbox.ts` for the use case, `sqlite-message-store.ts` for the store.
 **Review:** own — idempotency and concurrency of sending.
 **Depends on:** T1 and the recorded proof.
+**Implementation notes:**
+- Add a partial index on `whatsapp_messages (company_id)` where `send_state = 'sending'` in the version 9 upgrade: `recoverInterrupted` runs at every return to the foreground and would otherwise scan the table.
+- Settle the ids of a `messageDelivery` entry with one statement per group of ids, filtered by `account_id`, `chat_id` and `whatsapp_message_id`, which the existing unique index serves; not one statement per id.
+- Read the chat's latest dated message with the same `COALESCE(sent_at, …)` expression as `whatsapp_messages_chat_sort` and `LIMIT 1`, so the insert and the retry use that index inside their transaction.
+- `listFrom` takes a limit. When the oldest unsent message is further back than the pages already loaded, refresh only the loaded pages; do not load the chat back to it.
 
 ### T4. Send the order link from the chat
 
