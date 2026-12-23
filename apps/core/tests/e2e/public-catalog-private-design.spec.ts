@@ -30,6 +30,12 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
       await prisma.productCategoryAssignment.createMany({ data: [{ productId, categoryId, position: 0 }] });
     };
     for (let index = 1; index <= 5; index++) await addProduct(`Vestido ${index}`, vestidos);
+    // Reduced prices in the Vestidos carousel: their spoken text must stay inside each card, past the edge of the screen too.
+    const dresses = await prisma.product.findMany({ select: { id: true } });
+    const promotionId = randomUUID();
+    await prisma.productPromotion.create({ data: { id: promotionId, name: "Vestidos", percent: 20, currency: "PEN",
+      startsOn: new Date("2020-01-01"), endsOn: new Date("2099-12-31"), createdAt: new Date() } });
+    await prisma.productPromotionProduct.createMany({ data: dresses.map(({ id }) => ({ promotionId, productId: id })) });
     for (let index = 1; index <= 4; index++) await addProduct(`Blusa ${index}`, blusas);
   });
   const storeAddress = await publishCatalog(companyId);
@@ -53,6 +59,8 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
     // The store home carries the 4 newest cards and each category's carousel (5 Vestidos, 4 Blusas): no category row and no grid.
     await browserExpect(buyerPage.locator('[data-store-part="catalog-card"]')).toHaveCount(4 + 5 + 4);
     await browserExpect(buyerPage.locator('[data-store-part="catalog-chip"]')).toHaveCount(0);
+    await browserExpect(buyerPage.locator('[data-store-part="catalog-card"]').filter({ hasText: "Antes S/ 45.00, ahora S/ 36.00" }).first()).toBeAttached();
+    expect(await buyerPage.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     // Clicks before hydration are lost: retry until the address reflects the click.
     await browserExpect(async () => {
@@ -106,6 +114,7 @@ test("a buyer browses the sections home, opens a category with Ver más at /prod
     await buyer.close();
     await withTenantIsolation(companyId, async () => {
       await prisma.companyStorefrontContent.deleteMany(); await prisma.companyPaymentMethod.deleteMany(); await prisma.companyCheckoutAppearance.deleteMany();
+      await prisma.productPromotion.deleteMany();
     });
   }
 });

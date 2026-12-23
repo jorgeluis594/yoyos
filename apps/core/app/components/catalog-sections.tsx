@@ -21,14 +21,15 @@ export const catalogHeaders = { "Referrer-Policy": "no-referrer" };
 export const catalogMeta = (title: string) => [{ title }, { name: "robots", content: "noindex, nofollow" }];
 
 export const formatCatalogAmount = (money: Money) => formatCurrency(money.amount, money.currency, "es");
-export const formatCatalogPrice = ({ kind, amount }: CatalogProduct["price"]) =>
-  kind === "from" ? `Desde ${formatCatalogAmount(amount)}` : formatCatalogAmount(amount);
+/** `from` is the translated «Desde», said before the lowest of several prices. */
+export const formatCatalogPrice = ({ kind, amount }: CatalogProduct["price"], from: string) =>
+  kind === "from" ? `${from} ${formatCatalogAmount(amount)}` : formatCatalogAmount(amount);
 
 /** A card or product price: with a promotion, the regular price struck through before the reduced one. */
 export function CatalogPriceText({ price }: Readonly<{ price: CatalogProduct["price"] }>) {
   const text = useCatalogText();
   const { kind, amount, regular } = price;
-  if (!regular) return formatCatalogPrice(price);
+  if (!regular) return formatCatalogPrice(price, text("catalogDiscounts.from"));
   const [before, now] = [formatCatalogAmount(regular), formatCatalogAmount(amount)];
   const from = kind === "from" ? `${text("catalogDiscounts.from")} ` : "";
   return <>{from && <span aria-hidden="true">{from}</span>}<ReducedPrice regular={before} price={now}

@@ -266,6 +266,9 @@ test("a promotion that ended with the cart open creates no order, shows the new 
   });
   await click(button("Continuar"));
   expect(text(container)).toContain("Los precios cambiaron. Tu subtotal ahora es S/ 100.00.");
+  // A later change of the cart is what the notice names: it never keeps an older amount than the subtotal below.
+  await act(async () => writeCart(companyId, { ...readCart(companyId), lines: [{ ...readCart(companyId).lines[0]!, quantity: 1 }] }));
+  expect(text(container)).toContain("Los precios cambiaron. Tu subtotal ahora es S/ 50.00.");
   await click(button("Continuar"));
   expect(posts[0]).toMatchObject({ lines: [{ expectedUnitPrice: pen(40) }] });
   expect(posts[1]).toMatchObject({ lines: [{ expectedUnitPrice: pen(50) }] });

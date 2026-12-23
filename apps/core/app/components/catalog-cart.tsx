@@ -1,7 +1,6 @@
 import { catalogAddress } from "@core/src/features/catalog/presentation/browse-schemas";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
-import type { Money } from "@shared/money";
 import { Minus, Plus, ShoppingBag, ShoppingCart } from "lucide-react";
 import { Alert, AlertAction, AlertDescription } from "@core/app/components/ui/alert";
 import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
@@ -79,8 +78,8 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
   const [busy, setBusy] = useState(false);
   const [removed, setRemoved] = useState<CatalogCart | null>(null);
   const [freeDelivery, setFreeDelivery] = useState<CartFreeDelivery | null>(null);
-  /** The subtotal to announce after **Continuar** found other prices. */
-  const [repriced, setRepriced] = useState<Money | null>(null);
+  /** **Continuar** found other prices; the notice names the subtotal the cart shows now. */
+  const [repriced, setRepriced] = useState(false);
   const text = useCatalogText();
   const undoTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const variantIds = cart.lines.map((line) => line.variantId).join(",");
@@ -107,7 +106,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
 
   const edit = (line: CatalogCartLine, next: CatalogCart) => {
     setFailure(null);
-    setRepriced(null);
+    setRepriced(false);
     setIssues((current) => { const without = new Map(current); without.delete(line.variantId); return without; });
     update(next);
   };
@@ -136,8 +135,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
     }
     if (body?.code === "PRICES_CHANGED") {
       const answer = await fetchCart(current.lines.map((line) => line.variantId).join(",")).catch(() => null);
-      const subtotal = answer && cartSubtotal(applyAnswer(answer).lines);
-      if (subtotal) setRepriced(subtotal);
+      if (answer && cartSubtotal(applyAnswer(answer).lines)) setRepriced(true);
       else setFailure("failed");
       return;
     }
@@ -149,7 +147,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
   const submit = async () => {
     setBusy(true);
     setFailure(null);
-    setRepriced(null);
+    setRepriced(false);
     try { await continueToCheckout(cart); } finally { setBusy(false); }
   };
 
@@ -201,7 +199,7 @@ export function CatalogCartPanel({ companyId, catalogPath }: Readonly<{ companyI
       {text(`catalogDiscounts.freeDelivery.${progress.kind}`, "missing" in progress ? { amount: money(progress.missing.amount, progress.missing.currency) } : {})}
       {freeDelivery.hasAtDestination && ` ${text("catalogDiscounts.freeDelivery.notAtDestination")}`}
     </p>}
-    {repriced && <Alert><AlertDescription>{text("catalogDiscounts.pricesChanged", { subtotal: money(repriced.amount, repriced.currency) })}</AlertDescription></Alert>}
+    {repriced && subtotal && <Alert><AlertDescription>{text("catalogDiscounts.pricesChanged", { subtotal: money(subtotal.amount, subtotal.currency) })}</AlertDescription></Alert>}
     {failure && <Alert variant="destructive"><AlertDescription>{failures[failure]}</AlertDescription>
       {(failure === "offline" || failure === "in_doubt" || failure === "failed") && <AlertAction><Button variant="outline" size="sm" disabled={busy} onClick={() => void submit()}>Reintentar</Button></AlertAction>}</Alert>}
     <Button size="lg" disabled={busy} aria-busy={busy} onClick={() => void submit()}><ShoppingBag aria-hidden="true" />{busy ? "Continuando…" : "Continuar"}</Button>
