@@ -35,22 +35,23 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url.startsWith("/api/company/payment-methods")) return json({ methods: stubs.methods ?? [cashMethod, walletless], limit: 20 });
-    if (url.startsWith("/in-store-sale/variants")) {
+    if (url.startsWith("/es-PE/in-store-sale/variants")) {
       const code = new URL(url, "http://test").searchParams.get("code");
       const found = catalog.find((item) => item.sku === code);
       return json({ match: found ? { status: "sellable", variant: found } : null });
     }
-    if (url === "/in-store-sale/charge") return stubs.charge!();
-    if (url.startsWith("/in-store-sale/sales/")) return stubs.sale!();
+    if (url === "/es-PE/in-store-sale/charge") return stubs.charge!();
+    if (url.startsWith("/es-PE/in-store-sale/sales/")) return stubs.sale!();
     throw new Error(`Unexpected request ${url}`);
   });
   vi.stubGlobal("fetch", fetchStub);
+  window.history.replaceState(null, "", "/es-PE/in-store-sale");
   const router = createMemoryRouter([
-    { path: "/in-store-sale", element: <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
+    { path: "/es-PE/in-store-sale", element: <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
       canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", orders: "/orders" }}
       openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} readPaymentMethods={readMethods} /> },
     { path: "/orders", element: <p>Lista de ventas</p> },
-  ], { initialEntries: ["/in-store-sale"] });
+  ], { initialEntries: ["/es-PE/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
@@ -100,7 +101,7 @@ test("Enter does not confirm the charge", async () => {
     await act(async () => { prevented = press("Enter").defaultPrevented; });
     expect(prevented).toBe(true);
   }
-  expect(fetchStub.mock.calls.some(([url]) => String(url) === "/in-store-sale/charge")).toBe(false);
+  expect(fetchStub.mock.calls.some(([url]) => String(url).endsWith("/in-store-sale/charge"))).toBe(false);
 });
 
 test("the notice of missing cash tells a seller whom to ask", async () => {
@@ -158,7 +159,7 @@ test("leaving with products asks first", async () => {
   await act(async () => { void router.navigate("/orders"); });
   expect(text()).toContain("¿Descartar esta venta?");
   await click(button("Seguir vendiendo"));
-  expect(router.state.location.pathname).toBe("/in-store-sale");
+  expect(router.state.location.pathname).toBe("/es-PE/in-store-sale");
   await act(async () => { void router.navigate("/orders"); });
   await click(button("Descartar venta"));
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/orders"));

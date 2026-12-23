@@ -1,3 +1,4 @@
+import { localizedPath } from "@core/app/locale";
 import {
   chargeErrorSchema, codeResponseSchema, saleResponseSchema, searchResponseSchema,
   type ChargedSaleJson, type ChargeErrorJson, type ChargeRequest, type CodeMatchJson, type SearchJson,
@@ -8,9 +9,12 @@ const requestTimeoutMs = 15_000;
 export const verifyEveryMs = 2_000;
 export const verifyForMs = 10_000;
 
+/** Under the page's own locale: without the prefix the access guard redirects and the browser repeats a POST as a GET. */
+const localized = (target: string) => localizedPath(window.location.pathname, target);
+
 const read = (url: string, signal?: AbortSignal) => {
   const timeout = AbortSignal.timeout(requestTimeoutMs);
-  return fetch(url, { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  return fetch(localized(url), { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 };
 
 export type ChargeOutcome =
@@ -23,7 +27,7 @@ export type ChargeOutcome =
 export async function chargeRequest(input: ChargeRequest): Promise<ChargeOutcome> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return { kind: "not_sent" };
   try {
-    const response = await fetch("/in-store-sale/charge", { method: "POST", credentials: "same-origin", cache: "no-store",
+    const response = await fetch(localized("/in-store-sale/charge"), { method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(input), signal: AbortSignal.timeout(requestTimeoutMs) });
     const body: unknown = await response.json();
     if (response.ok) {
