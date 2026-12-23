@@ -71,6 +71,7 @@ function CompanyOrderScreen() {
   const network = Network.useNetworkState();
   const { state } = useAccess();
   const canConfigure = useCan("settings.manage");
+  const errorKey = (code: string) => code === "DELIVERY_METHOD_DISABLED" && !canConfigure ? "orderDeliveryDisabledAskAdmin" : errorKeys[code];
   const { dirty, setDirty, discardVersion } = useOrderDraft();
   const { show } = useOrderResult();
   const { open: openPrint } = useDispatchPrint();
@@ -238,7 +239,7 @@ function CompanyOrderScreen() {
         setError(missing
           ? translations.t('itemNoLongerAvailable', { name: Object.values(missing.variantAttributes).join(" / ") || missing.productName })
           : shipping && result.error.code === "PAYMENT_REQUIRED" ? translations.t('shipNeedsPayment')
-          : translations.t(errorKeys[result.error.code] ?? 'confirmOrderError'));
+          : translations.t(errorKey(result.error.code) ?? 'confirmOrderError'));
         if (["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED"].includes(result.error.code)) {
           setQuoteResult(null);
           const latest = await deliverySettings.get();
@@ -286,7 +287,7 @@ function CompanyOrderScreen() {
     const result = await orders.loadPendingOrderReview(companyId, id);
     if (activeCompany.current !== companyId) return;
     setChecking(false);
-    if (!result.success) { setError(translations.t(errorKeys[result.error.code] ?? 'reviewSaleUnavailable')); return; }
+    if (!result.success) { setError(translations.t(errorKey(result.error.code) ?? 'reviewSaleUnavailable')); return; }
     if (result.data.kind === "completed") { void refreshPending(); openCompleted(result.data); return; }
     if (result.data.kind !== "review") return;
     setDraft(result.data.draft); setQueuedNotice(false); setDiscarded(false); setReviewingId(id);
@@ -368,7 +369,7 @@ function CompanyOrderScreen() {
           <ThemedText type="smallBold" accessibilityRole="header">{t(isHeldSale(sale) ? 'unconfirmedSale' : 'rejectedSale')}</ThemedText>
           <ThemedText type="small">{isHeldSale(sale) ? t('unconfirmedSaleHint') : sale.rejection?.code === "VARIANT_NOT_FOUND" && sale.rejection.variantId && sale.itemLabels?.[sale.rejection.variantId]
             ? translations.t('itemNoLongerAvailable', { name: sale.itemLabels[sale.rejection.variantId] })
-            : translations.t(errorKeys[sale.rejection?.code ?? ""] ?? 'confirmOrderError')}</ThemedText>
+            : translations.t(errorKey(sale.rejection?.code ?? "") ?? 'confirmOrderError')}</ThemedText>
           <View style={styles.amountRow}><ThemedText>{t('itemCount', { count: sale.request.items.reduce((count, item) => count + item.quantity, 0) })}</ThemedText>
             <ThemedText style={styles.amount}>{money(sale.shownTotal.amount, sale.shownTotal.currency, locale)}</ThemedText></View>
           <Button variant="secondary" loading={checking} disabled={!!sending || draft.kind === "items"} onPress={() => void reviewSavedOrder(sale.id)}>{t('reviewRejectedSale')}</Button>
@@ -427,7 +428,7 @@ function CompanyOrderScreen() {
                   rates={rates} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation} />
                 <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setQuoteAttempt(value => value + 1); }}>{t('removeShippingDetails')}</Button>
               </> : null}
-            </> : <ThemedText themeColor="textSecondary">{t(!settings ? 'loadOrderDeliveryError' : canConfigure ? 'orderDeliveryDisabled' : 'askAdministrator')}</ThemedText>}
+            </> : <ThemedText themeColor="textSecondary">{t(!settings ? 'loadOrderDeliveryError' : canConfigure ? 'orderDeliveryDisabled' : 'orderDeliveryDisabledAskAdmin')}</ThemedText>}
             {dispatchApplies && Platform.OS === "android" ? <>
               <View style={[styles.divider, { borderColor: theme.border }]} />
               <DeliveryRow symbol={deliveryRowSymbols.label} label={t('rowLabel')} value={sending === "label" ? t('dispatchPreparing') : t('rowLabelPrint')}

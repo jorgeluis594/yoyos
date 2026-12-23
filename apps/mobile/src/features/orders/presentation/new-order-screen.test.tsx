@@ -701,7 +701,7 @@ test("disabled delivery after a rejection preserves the form and can be explicit
 test("a seller is told to ask the administrator when the delivery mode is disabled", async () => {
   mockPermissions = sellerPermissions;
   const noMethods = { ...allMethods, version: 2, home: { enabled: false }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } };
-  const askAdministrator = "Pídeselo a quien administra la tienda.";
+  const askAdministrator = "La modalidad de entrega no está habilitada. Pídeselo a quien administra la tienda.";
   mockCompleteOrder.mockResolvedValue(err({ code: "TOTAL_CHANGED", message: "Changed" }));
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
@@ -716,6 +716,15 @@ test("a seller is told to ask the administrator when the delivery mode is disabl
   expect(await screen.findByText(askAdministrator)).toBeTruthy();
   fireEvent.press(screen.getByRole("button", { name: "Quitar datos de envío" }));
   expect(screen.getByText(askAdministrator)).toBeTruthy();
+  expect(screen.queryByText(/Revisa la configuración/)).toBeNull();
+});
+
+test("a seller's save refused for a disabled delivery mode asks the administrator", async () => {
+  mockPermissions = sellerPermissions;
+  mockCompleteOrder.mockResolvedValue(err({ code: "DELIVERY_METHOD_DISABLED", message: "Disabled" }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("La modalidad de entrega no está habilitada. Pídeselo a quien administra la tienda.");
   expect(screen.queryByText(/Revisa la configuración/)).toBeNull();
 });
 

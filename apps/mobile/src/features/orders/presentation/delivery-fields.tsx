@@ -57,7 +57,7 @@ export function DeliveryFields({ value, onChange, settings, busy, language, rate
             ...(settings.home.enabled ? [{ value: "home", label: t("homeDeliveryTitle") }] : []),
             ...(settings.agency.enabled ? [{ value: "agency", label: t("agencyDeliveryTitle") }] : []),
           ]} /></Field>
-        {!enabled ? <ThemedText>{t(canConfigure ? "orderDeliveryDisabled" : "askAdministrator")}</ThemedText> : null}
+        {!enabled ? <ThemedText>{t(canConfigure ? "orderDeliveryDisabled" : "orderDeliveryDisabledAskAdmin")}</ThemedText> : null}
         {method === "store" ? <View style={styles.section}><ThemedText type="subtitle" accessibilityRole="header">{t("pickupStoreTitle")}</ThemedText>
           <ThemedText>{point?.name}</ThemedText><ThemedText>{point?.address}</ThemedText>
           {point?.instructions ? <ThemedText themeColor="textSecondary">{point.instructions}</ThemedText> : null}</View> : method === "home" ? <FieldGroup>

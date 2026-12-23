@@ -135,7 +135,7 @@ export default function OrderDeliveryScreen() {
       setError(code === "TOTAL_CHANGED" ? "orderDeliveryPriceChanged"
         : code === "RATE_UNAVAILABLE" || code === "INVALID_DELIVERY_RATE" ? "orderDeliveryRateUnavailable"
         : code === "DELIVERY_UNAVAILABLE" ? "orderDeliveryUnavailable"
-        : code === "DELIVERY_METHOD_DISABLED" ? "orderDeliveryDisabled"
+        : code === "DELIVERY_METHOD_DISABLED" ? (canConfigure ? "orderDeliveryDisabled" : "orderDeliveryDisabledAskAdmin")
         : code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED" || code === "INVALID_TRANSITION" ? "orderDeliveryLocked"
         : code === "INVALID_INPUT" ? "invalidOrderDelivery" : "saveOrderDeliveryError");
     }
@@ -157,8 +157,8 @@ export default function OrderDeliveryScreen() {
       <View style={styles.back}><Button variant="ghost" onPress={() => router.back()} disabled={busy}>{t("backToOrder")}</Button></View>
       <ThemedText type="title" accessibilityRole="header">{t(order.delivery ? "replaceOrderDelivery" : "assignOrderDelivery")}</ThemedText>
       {locked ? (!error ? <ThemedText>{t("orderDeliveryLocked")}</ThemedText> : null) : !settings.store.enabled && !settings.home.enabled && !settings.agency.enabled ? <View style={styles.section}>
-        <ThemedText>{t("orderDeliveryDisabled")}</ThemedText>{canConfigure ? <Button variant="secondary" onPress={() => router.push("/settings/delivery")}>{t("configureOrderDelivery")}</Button>
-          : <ThemedText>{t("askAdministrator")}</ThemedText>}
+        <ThemedText>{t(canConfigure ? "orderDeliveryDisabled" : "orderDeliveryDisabledAskAdmin")}</ThemedText>
+        {canConfigure ? <Button variant="secondary" onPress={() => router.push("/settings/delivery")}>{t("configureOrderDelivery")}</Button> : null}
       </View> : <>
         <Controller control={control} name="method" render={({ field, fieldState }) => (
           <Field disabled={busy} invalid={fieldState.invalid}><FieldLabel>{t("orderDeliveryMethod")}</FieldLabel><OptionSelector testID="delivery-method" value={enabled ? field.value : null}
@@ -168,7 +168,7 @@ export default function OrderDeliveryScreen() {
             ...(settings.agency.enabled ? [{ value: "agency", label: t("agencyDeliveryTitle") }] : []),
           ]} />{fieldState.error ? <FieldError>{t(fieldState.error.message ?? "invalidOrderDelivery")}</FieldError> : null}</Field>
         )} />
-        {!enabled ? <ThemedText>{t("orderDeliveryDisabled")}</ThemedText> : null}
+        {!enabled ? <ThemedText>{t(canConfigure ? "orderDeliveryDisabled" : "orderDeliveryDisabledAskAdmin")}</ThemedText> : null}
         <View style={styles.section}>
         <ThemedText type="subtitle" accessibilityRole="header">{t("orderDeliveryDestinationTitle")}</ThemedText>
         {method === "store" ? <View style={styles.section}><ThemedText type="subtitle" accessibilityRole="header">{t("pickupStoreTitle")}</ThemedText>
