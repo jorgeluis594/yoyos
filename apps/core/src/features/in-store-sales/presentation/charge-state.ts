@@ -1,4 +1,5 @@
 import { add, subtract, type Money } from "@shared/money";
+import type { PaymentMethodKind } from "@shared/payment-methods";
 import { maxInStorePayments } from "@core/src/features/in-store-sales/application/charge-in-store-sale";
 import type { ChargedSaleJson } from "@core/src/features/in-store-sales/presentation/schemas";
 
@@ -50,6 +51,13 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent): ChargeSta
     case "new_sale_started": return state.step === "charged" ? initialCharge : state;
   }
 }
+
+/** The company's payment methods as the sale screen reads them: loading and unreadable are states of their own. */
+export type SaleMethod = Readonly<{ id: string; name: string; kind: PaymentMethodKind }>;
+export type SaleMethodsState =
+  | Readonly<{ kind: "loading" }>
+  | Readonly<{ kind: "unavailable"; retry: () => void }>
+  | Readonly<{ kind: "ready"; methods: readonly SaleMethod[] }>;
 
 export type PaymentRow = Readonly<{ paymentMethodId: string | null; amount: string; received: string; typed: boolean }>;
 

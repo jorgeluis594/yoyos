@@ -6,6 +6,8 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
+import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { InStoreSaleScreen } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -26,6 +28,7 @@ const cashMethod = { id: uuid(10), kind: "cash", name: "Efectivo", version: 1 };
 const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
 
 type Stubs = Readonly<{ methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response }>;
+const readMethods = () => readPaymentMethods();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 async function mount(stubs: Stubs = {}, canConfigure = true) {
@@ -44,7 +47,8 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   vi.stubGlobal("fetch", fetchStub);
   const router = createMemoryRouter([
     { path: "/in-store-sale", element: <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
-      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", orders: "/orders" }} /> },
+      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", orders: "/orders" }}
+      openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} readPaymentMethods={readMethods} /> },
     { path: "/orders", element: <p>Lista de ventas</p> },
   ], { initialEntries: ["/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));

@@ -1,6 +1,5 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { products } from "@core/src/features/products/composition";
-import type { SaleVariant } from "@core/src/features/products/infrastructure/order-stock";
 import { codeResponseSchema, searchResponseSchema, type SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 
 export { middleware } from "@core/app/private-access";
@@ -9,6 +8,7 @@ const noStore = { "Cache-Control": "no-store" };
 /** Initial limit, adjustable: the longest code or text worth looking up. */
 const maxTextLength = 100;
 
+type SaleVariant = Extract<Awaited<ReturnType<typeof products.searchSaleVariants>>, { success: true }>["data"]["variants"][number];
 const toJson = ({ variantId, productName, variantAttributes, sku, unitPrice, available, volumePrices }: SaleVariant): SaleVariantJson =>
   ({ variantId, productName, variantAttributes: { ...variantAttributes }, sku, unitPrice, available, volumePrices: [...volumePrices] });
 const refusal = (code: "INVALID_REQUEST" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA", status: number) => Response.json({ error: { code } }, { status, headers: noStore });

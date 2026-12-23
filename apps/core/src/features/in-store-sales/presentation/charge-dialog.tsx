@@ -2,7 +2,6 @@ import type { KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Trash2 } from "lucide-react";
 import type { Money } from "@shared/money";
-import type { WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
@@ -11,20 +10,19 @@ import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { formatCurrency } from "@core/app/format-currency";
 import { maxInStorePayments } from "@core/src/features/in-store-sales/application/charge-in-store-sale";
-import { checkRows, withRemainder, type ChargeState, type PaymentRow } from "@core/src/features/in-store-sales/presentation/charge-state";
-import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
+import { checkRows, withRemainder, type ChargeState, type PaymentRow, type SaleMethod, type SaleMethodsState } from "@core/src/features/in-store-sales/presentation/charge-state";
 
 /** One row for the whole total, with the first cash method or the first of the list. */
-export function firstRows(methods: PaymentMethodsState, total: Money): readonly PaymentRow[] {
+export function firstRows(methods: SaleMethodsState, total: Money): readonly PaymentRow[] {
   const list = methods.kind === "ready" ? methods.methods : [];
   const method = list.find((item) => item.kind === "cash") ?? list[0];
   return [{ paymentMethodId: method?.id ?? null, amount: total.amount.toFixed(2), received: "", typed: false }];
 }
 
-export const isCashRow = (methods: PaymentMethodsState) => (row: PaymentRow) =>
+export const isCashRow = (methods: SaleMethodsState) => (row: PaymentRow) =>
   methods.kind === "ready" && methods.methods.some((method) => method.id === row.paymentMethodId && method.kind === "cash");
 
-function addedRows(rows: readonly PaymentRow[], methods: readonly WebPaymentMethodResponse[], total: Money) {
+function addedRows(rows: readonly PaymentRow[], methods: readonly SaleMethod[], total: Money) {
   const method = methods.find((item) => !rows.some((row) => row.paymentMethodId === item.id)) ?? methods[0];
   return withRemainder([...rows, { paymentMethodId: method?.id ?? null, amount: "", received: "", typed: false }], total);
 }
@@ -36,7 +34,7 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
   total: Money;
   rows: readonly PaymentRow[];
   onRows: (rows: readonly PaymentRow[]) => void;
-  methods: PaymentMethodsState;
+  methods: SaleMethodsState;
   step: ChargeState["step"];
   notice: string | null;
   scanNotice: string | null;

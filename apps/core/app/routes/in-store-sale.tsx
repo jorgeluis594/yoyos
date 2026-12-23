@@ -3,7 +3,9 @@ import { countryCurrencies, type Country } from "@shared/country";
 import { companyPath } from "@core/app/locale";
 import { privateUserContext } from "@core/app/private-user-context";
 import { cashRegister } from "@core/src/features/cash-register/composition";
-import { InStoreSaleScreen, type RegisterState } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
+import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
+import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
+import { InStoreSaleScreen, type OpeningHandlers, type RegisterState } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
 
 export { middleware } from "@core/app/private-access";
 
@@ -22,6 +24,9 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     canConfigure: true, links: { paymentSettings: link("/settings/payments"), orders: link("/orders") } };
 }
 
+const openRegisterForm = (handlers: OpeningHandlers) => <OpenRegisterForm {...handlers} />;
+const readMethods = () => readPaymentMethods();
+
 export default function InStoreSale() {
-  return <InStoreSaleScreen {...useLoaderData<typeof loader>()} />;
+  return <InStoreSaleScreen {...useLoaderData<typeof loader>()} openRegisterForm={openRegisterForm} readPaymentMethods={readMethods} />;
 }

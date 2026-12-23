@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useRevalidator } from "react-router";
 import type { Currency } from "@shared/money";
@@ -11,18 +11,14 @@ import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { formatCurrency } from "@core/app/format-currency";
-import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
-import type { ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
 import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-sales/presentation/charge-dialog";
-import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type PaymentRow } from "@core/src/features/in-store-sales/presentation/charge-state";
+import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type PaymentRow, type SaleMethodsState } from "@core/src/features/in-store-sales/presentation/charge-state";
 import { chargeRequest, findCodeRequest, verifySale, type CodeLookup } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { SaleLines } from "@core/src/features/in-store-sales/presentation/sale-lines";
 import { saleReducer, totalOf, type SaleAction } from "@core/src/features/in-store-sales/presentation/sale-state";
 import type { ChargedSaleJson, ChargeErrorJson, ChargeRequest, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
 import { VariantSearch } from "@core/src/features/in-store-sales/presentation/variant-search";
-import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
-import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 
 export type RegisterState = Readonly<{ kind: "open"; shiftId: string }> | Readonly<{ kind: "closed" }> | Readonly<{ kind: "unavailable" }>;
@@ -34,14 +30,22 @@ export type InStoreSaleScreenProps = Readonly<{
   /** Whether the person may configure the payment methods; otherwise the notice says whom to ask. */
   canConfigure: boolean;
   links: Readonly<{ paymentSettings: string; orders: string }>;
+  /** The register's opening form and the company's method list belong to other features: the route connects them. */
+  openRegisterForm: (handlers: OpeningHandlers) => ReactNode;
+  readPaymentMethods: PaymentMethodsReader;
 }>;
 
+/** Who opened the register first, when and with how much. */
+export type OpenedByOther = Readonly<{ openedByName: string; openedAt: string; openingAmount: Readonly<{ amount: number; currency: string }> }>;
+export type OpeningHandlers = Readonly<{ onOpened: () => void; onAlreadyOpen: (details: OpenedByOther) => void; onInDoubt: () => void }>;
+export type PaymentMethodsReader = () => Promise<Exclude<SaleMethodsState, { kind: "unavailable" }> | Readonly<{ kind: "unavailable" }>>;
+
 /** The methods list, read again when the window regains focus: they are configured in another tab. */
-function useSaleMethods(): readonly [PaymentMethodsState, () => void] {
-  const [state, setState] = useState<PaymentMethodsState | Readonly<{ kind: "unavailable" }>>({ kind: "loading" });
-  const load = useCallback(() => void readPaymentMethods().then((next) => setState((previous) =>
+function useSaleMethods(read: PaymentMethodsReader): readonly [SaleMethodsState, () => void] {
+  const [state, setState] = useState<Awaited<ReturnType<PaymentMethodsReader>>>({ kind: "loading" });
+  const load = useCallback(() => void read().then((next) => setState((previous) =>
     // A failed re-read keeps the list that was already there.
-    next.kind === "unavailable" && previous.kind === "ready" ? previous : next)), []);
+    next.kind === "unavailable" && previous.kind === "ready" ? previous : next)), [read]);
   useEffect(() => {
     load();
     window.addEventListener("focus", load);
@@ -52,12 +56,12 @@ function useSaleMethods(): readonly [PaymentMethodsState, () => void] {
 
 const clock = () => Date.now();
 
-export function InStoreSaleScreen({ register, person, currency, canConfigure, links }: InStoreSaleScreenProps) {
+export function InStoreSaleScreen({ register, person, currency, canConfigure, links, openRegisterForm, readPaymentMethods }: InStoreSaleScreenProps) {
   const { t, i18n } = useTranslation();
   const revalidator = useRevalidator();
   const [lines, dispatchSale] = useReducer(saleReducer, []);
   const [charge, dispatch] = useReducer(chargeReducer, initialCharge);
-  const [methods, reloadMethods] = useSaleMethods();
+  const [methods, reloadMethods] = useSaleMethods(readPaymentMethods);
   /** **Cobrar** was tapped: the dialog opens once no scan is left to resolve. */
   const [chargeRequested, setChargeRequested] = useState(false);
   /** The payment rows once touched; before that, one row for the current total. */
@@ -209,14 +213,14 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
     guard.leave();
   };
 
-  const opened = (details: ShiftAlreadyOpenJson | null) => {
+  const opened = (details: OpenedByOther | null) => {
     setBlockedScan(false);
     if (details) setNotice(t("cashRegister.open.alreadyOpen", { name: details.openedByName,
       time: new Date(details.openedAt).toLocaleTimeString(i18n.language === "pt" ? "pt-BR" : "es-PE", { hour: "numeric", minute: "2-digit", timeZone: salesTimeZone }),
       amount: formatCurrency(details.openingAmount.amount, details.openingAmount.currency, i18n.language) }));
     void revalidator.revalidate();
   };
-  const openForm = <OpenRegisterForm onOpened={() => opened(null)} onAlreadyOpen={opened} onInDoubt={() => void revalidator.revalidate()} />;
+  const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, onInDoubt: () => void revalidator.revalidate() });
   const scanBlockedNotice = blockedScan ? t(rows !== null ? "inStoreSale.scan.closeCharge" : "inStoreSale.scan.closeWindow") : null;
 
   const noMethods = methods.kind === "ready" && methods.methods.length === 0;
