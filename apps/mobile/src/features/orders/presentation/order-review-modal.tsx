@@ -115,7 +115,7 @@ export function OrderReviewModal({ origin, order, review, format, onClose, onCon
     else if (code === "ORDER_CHANGED") await reloadKeeping(new Set(), t("orderReview.anotherSeller"));
     else if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED") {
       const fresh = await onReload();
-      reviewId.current = null; setDraft({});
+      reviewId.current = null; setDraft({}); setRemoveDiscounts(false);
       setNotice({ text: t(!fresh || fresh.order.cancelled ? "itemsEdit.saveCancelled" : fresh.order.deliveryStatus === "shipped" ? "itemsEdit.saveShipped" : "itemsEdit.saveDelivered"), tone: "alert" });
     }
     else if (code === "FREE_DELIVERY_LOST" && result.error.freeDeliveryLoss)
