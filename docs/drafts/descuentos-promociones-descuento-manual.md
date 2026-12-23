@@ -1,6 +1,6 @@
 # Discounts (product promotions, free delivery and manual discount): product definition
 
-**Status:** draft under review; the four questions are answered by the review gate and wait for the founder's confirmation. 2026-12-23. Yoyos has no discounts today; the only price rule is the price by quantity of [volume-prices.md](../volume-prices.md). This document extends that rule and changes, when merged, [orders.md](../orders.md), [order-view.md](../order-view.md), [order-review.md](../order-review.md), [checkout.md](../checkout.md), [delivery.md](../delivery.md), [public-catalog.md](../public-catalog.md), [message-to-order.md](../message-to-order.md), [electronic-invoicing.md](../electronic-invoicing.md), [assistants.md](../assistants.md), [products.md](../products.md), [volume-prices.md](../volume-prices.md) (it says there is no discounts module and that buyers see no struck-through price) and `docs/access.md` (which arrives with PR #661). Todoist task: 6jFQV5RM82rPVRJ3; where this document and the explanatory artifact linked there differ, the task prevails (the artifact's content could not be read: without a session it returns an empty page).
+**Status:** definition ready to implement; the review gate approved it in round 2 and answered the four questions (the founder confirms them in the pull request). 2026-12-23. Yoyos has no discounts today; the only price rule is the price by quantity of [volume-prices.md](../volume-prices.md). This document extends that rule and changes, when merged, [orders.md](../orders.md), [order-view.md](../order-view.md), [order-review.md](../order-review.md), [checkout.md](../checkout.md), [delivery.md](../delivery.md), [public-catalog.md](../public-catalog.md), [message-to-order.md](../message-to-order.md), [electronic-invoicing.md](../electronic-invoicing.md), [assistants.md](../assistants.md), [products.md](../products.md), [volume-prices.md](../volume-prices.md) (it says there is no discounts module and that buyers see no struck-through price) and `docs/access.md` (which arrives with PR #661). Todoist task: 6jFQV5RM82rPVRJ3; where this document and the explanatory artifact linked there differ, the task prevails (the artifact's content could not be read: without a session it returns an empty page).
 
 ## Problem and situation
 
@@ -137,7 +137,7 @@ Total                              S/ 82.00
 - With free delivery, «Entrega» shows in the right column the cost struck through and «Gratis», and under the label «Entrega gratis desde S/ 100.00».
 - «Subtotal» is the sum of the lines after their product discounts. Orders without a discount show exactly today's rows.
 - On a saved order the discount is a pending change like a quantity: it is edited where and when products are (web in place; mobile inside **Editar**) and goes with the same save, discard and leave rules.
-- Who cannot give discounts does not see **Descuento** or **Agregar descuento**, and still sees the discounts an order has.
+- A seller without a cap defined does not see **Descuento** or **Agregar descuento**. On a manual discount the order already has, they see **Editar descuento**, and its form says «Solo puedes bajar o quitar este descuento.», also as the error when the value typed is higher.
 - **Losing the free delivery:** saving opens «Este pedido pierde la entrega gratis» with **Guardar y cobrar entrega** / **Volver**, and the real reason:
 
 | Reason | Message |
@@ -151,11 +151,11 @@ Total                              S/ 82.00
 
 | Reason | Title and message |
 | --- | --- |
-| Nothing would be left to charge for the products (anyone) | «Los descuentos cubren todo el pedido» «Quita los descuentos o cambia los productos.» |
-| A seller's product change puts the discounts above the cap | «El descuento supera tu máximo» «Con este cambio, los descuentos de S/ 30.00 superan tu máximo para este pedido: S/ 6.00 en total. Quítalos o pide a quien administra la tienda que haga el cambio.» |
-| The same, for a seller without a cap defined | «No puedes guardar este cambio con el descuento» «Al quitar productos, el descuento de S/ 30.00 pesa más en el pedido. Quítalo o pide a quien administra la tienda que haga el cambio.» |
+| Nothing would be left to charge for the products (anyone) | «Los descuentos cubren todo el pedido» «Quita todos los descuentos dados a mano o cambia los productos.» |
+| A seller's product change puts the discounts above the cap | «Los descuentos superan tu máximo» «Con este cambio, los descuentos de S/ 30.00 superan tu máximo para este pedido: S/ 6.00 en total. Quita todos los descuentos dados a mano o pide a quien administra la tienda que haga el cambio.» |
+| The same, for a seller without a cap defined | «No puedes guardar este cambio con los descuentos» «Con este cambio, los descuentos de S/ 30.00 pesan más en el pedido. Quita todos los descuentos dados a mano o pide a quien administra la tienda que haga el cambio.» |
 
-  **Quitar descuentos** takes every manual discount out of the edit, without saving: the screen shows the new total and the seller saves as usual. Promotions stay.
+  **Quitar descuentos** takes every manual discount out of the edit, without saving: the screen shows the new total and the seller saves as usual. Promotions stay. To keep some of them, the seller presses **Volver** and lowers or removes one by one.
 
 ### Catalog and cart (buyer)
 
@@ -176,6 +176,7 @@ Total                              S/ 82.00
 - **Continuar** compares what the cart shows with what will be charged, so the checkout always opens with the cart's amounts:
   - A discount started, changed or ended since the cart was shown: no order is created, the cart updates and says «Los precios cambiaron. Tu subtotal ahora es S/ 100.00.»; the next **Continuar** goes on.
   - The cart already created an unconfirmed order: it is reopened only if its products cost what the cart shows. If a promotion started or ended in between, **Continuar** creates a new order with the cart's current prices. The earlier order keeps its own, its link still works, and it is deleted after 7 days as any unconfirmed one.
+  - A product of that earlier order was hidden or removed afterwards: as today, the cart marks it «Ya no está disponible» and keeps its last price shown. If the cart's amounts still equal the order's, **Continuar** reopens it. If another product's price changed, a new order is needed and the unavailable product must be removed first, with today's notice.
 
 ### Checkout (buyer)
 
@@ -255,7 +256,7 @@ With S/ 120.00 in products, S/ 12.00 of delivery and a minimum of S/ 100.00: wit
 | Measured against | The products at their normal or by-quantity price, before any discount. With 2 polos at S/ 50.00 and a cap of 10 %, the most is S/ 10.00, with or without a promotion |
 | Rounding | Rounding to cents never makes a percentage equal to the cap fail |
 | When it is checked | On every save by a seller, whatever screen, app or direct call it comes from. The order may not end above the cap. If it already was above, the save passes unless it adds or raises a manual discount, or removes or lowers products so that an order amount or a product discount weighs more than before. An unchanged percentage on the order never blocks |
-| Way out | Lowering or removing a manual discount is always allowed to whoever sells, also without a cap defined, because it only raises what is charged. The notice of a refused change offers it |
+| Way out | While the products can change, lowering or removing a manual discount is always allowed to whoever sells, also without a cap defined and whoever gave it, because it only raises what is charged. The notice of a refused change offers removing them all |
 | Buyers' messages | A chat message is never refused because of the cap |
 
 ### Orders
@@ -344,8 +345,8 @@ Permissions are added to the two roles of PR #661 and asked by permission, never
 | Actor | Can see | Can do | Cannot |
 | --- | --- | --- | --- |
 | Administrador | «Descuentos» and every discount in orders | Manage promotions, free delivery and the cap; give manual discounts without cap | — |
-| Vendedor | Discounts in orders, with who gave them and why; prices in promotion | Give, change and remove manual discounts within the cap | Open «Descuentos»; see the menu entry; pass the cap |
-| Vendedor without a cap defined | The same | Sell with the automatic discounts; remove manual ones when a change is refused because of them | Give or raise manual discounts |
+| Vendedor | Discounts in orders, with who gave them and why; prices in promotion | Give and raise manual discounts within the cap; lower or remove any | Open «Descuentos»; see the menu entry; pass the cap |
+| Vendedor without a cap defined | The same | Sell with the automatic discounts; lower or remove any manual discount | Give or raise manual discounts |
 | Buyer | Struck-through and reduced prices, the order discount's amount, free delivery | Buy | See the promotion's name, the reason, who gave it or the zones |
 | Another business | Nothing | Nothing | Read or use discounts of another; they answer as if they did not exist |
 
@@ -404,7 +405,7 @@ The cap closes one risk: a seller giving away the margin without the owner knowi
 8. After the promotion ends, raising a kept polo from 2 to 3 units keeps 20 % on the three; changing it from M to L also keeps it; a «Gorra» added in that edit enters at its normal price.
 9. With a cap of 10 % and S/ 100.00 in products, a seller saves 10 % on the order. Then S/ 5.00 on a product is refused with «Supera tu máximo. Tu máximo para este pedido: S/ 10.00 en total. Ya hay S/ 10.00 en otros descuentos.», and the sale stays intact.
 10. The same refusal happens when calling the server directly, and when splitting the discount between products and order.
-11. Without a cap defined, a seller sees no discount action, and a direct call is refused.
+11. Without a cap defined, a seller sees no action to give a discount, and a direct call that gives or raises one is refused. On an order where the administrator gave S/ 30.00, the seller can lower it to S/ 20.00 or remove it, and cannot raise it.
 12. An administrator gives 30 %. A seller with a cap of 10 % changes a quantity and saves; adding another discount is refused.
 13. A seller gives S/ 10.00 on S/ 100.00 with a cap of 10 % and later removes products leaving S/ 40.00: the save is refused with a maximum of S/ 4.00. **Quitar descuentos** leaves the edit at S/ 40.00 and it saves.
 14. A seller opens the address of «Descuentos» and gets the no-access page.
@@ -432,7 +433,7 @@ The cap closes one risk: a seller giving away the margin without the owner knowi
 36. Removing that discount returns it to «Por cobrar S/ 8.00» and its deducted stock does not move.
 37. A promotion takes S/ 10.00 off a product of S/ 25.00, and the product is lowered to S/ 8.00: the catalog and the orders charge S/ 8.00, and «Descuentos» shows «No se aplica a 1 producto». The same happens only for a new variant of S/ 9.00 and for a price by quantity of S/ 7.00.
 38. An administrator leaves S/ 30.00 off an order of S/ 100.00. A seller without a cap removes S/ 40.00 in products: the save is refused, **Quitar descuentos** allows it, and adding products instead saves with no notice.
-39. A buyer taps **Continuar** on Friday with S/ 100.00, does not confirm, and returns on Saturday with 20 % of promotion: the cart shows S/ 80.00 and **Continuar** opens a new order of S/ 80.00. In the opposite case, the cart shows S/ 100.00 and opens one of S/ 100.00. Without a change in between, it reopens the same order.
+39. A buyer taps **Continuar** on Friday with S/ 100.00, does not confirm, and returns on Saturday with 20 % of promotion: the cart shows S/ 80.00 and **Continuar** opens a new order of S/ 80.00. In the opposite case, the cart shows S/ 100.00 and opens one of S/ 100.00. Without a change in between, it reopens the same order, also if one of its products was hidden meanwhile.
 40. A free delivery is switched off: the dialog warns about orders without a delivery chosen; one of those pays the delivery in its checkout, and one that already had it free stays free.
 41. A seller changes the district of an order of S/ 120.00 with free delivery to one outside its zones: the notice says that the chosen option has no free delivery and a total of S/ 132.00, and does not mention the minimum.
 42. A free delivery without an end date stays «Activa» until someone switches it off.
@@ -444,20 +445,18 @@ The cap closes one risk: a seller giving away the margin without the owner knowi
 
 ## Questions decided by the review gate
 
-Decided by the product reviewer in round 1; the founder confirms them in the final pull request.
+Decided by the product reviewer in round 1 and confirmed on approving round 2; the founder confirms them in the final pull request.
 
-| # | Question | Answer | Reason | Discarded |
-| --- | --- | --- | --- | --- |
-| 1 | Against what amount is the seller's cap measured? | The products at their normal or by-quantity price, before any discount | The seller knows the maximum without knowing which promotions are active, and it needs no extra rule | The products after the promotions: stricter, but the maximum changes with each promotion |
-| 2 | Can a discount leave an order at S/ 0.00? | No. The products must charge something after the discounts, without counting the delivery. One product at S/ 0.00 is allowed while the order charges for others | It keeps the founder's rule that shipping and delivering need a confirmed payment, and no problem of this task needs a free order. Measured on the total, choosing store pickup could bring it to zero | Yes, as a paid order with nothing to charge: it changes payments, stock, completion and the checkout |
-| 3 | Must free delivery have an end date? | Optional | It is a standing policy; one that expires unnoticed announces free delivery and charges it | Required, as in promotions: the store has to renew it |
-| 4 | Where are promotions, free delivery and the cap managed? | Only on the web | Occasional work of the administrator, as the team; the daily manual discount is on web and mobile | Also in the app: it adds the list, two forms and the product selection |
+| # | Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Against what amount is the seller's cap measured? | The products at their normal or by-quantity price, before any discount | Product reviewer | The seller knows the maximum without knowing which promotions are active, and it needs no extra rule | The products after the promotions: stricter, but the maximum changes with each promotion |
+| 2 | Can a discount leave an order at S/ 0.00? | No. The products must charge something after the discounts, without counting the delivery. One product at S/ 0.00 is allowed while the order charges for others | Product reviewer | It keeps the founder's rule that shipping and delivering need a confirmed payment, and no problem of this task needs a free order. Measured on the total, choosing store pickup could bring it to zero | Yes, as a paid order with nothing to charge: it changes payments, stock, completion and the checkout |
+| 3 | Must free delivery have an end date? | Optional | Product reviewer | It is a standing policy; one that expires unnoticed announces free delivery and charges it | Required, as in promotions: the store has to renew it |
+| 4 | Where are promotions, free delivery and the cap managed? | Only on the web | Product reviewer | Occasional work of the administrator, as the team; the daily manual discount is on web and mobile | Also in the app: it adds the list, two forms and the product selection |
 
-## Open items and questions
+## Decided unless objected
 
-No open questions.
-
-Decided unless objected:
+Routine decisions the founder can still change; the review gate did not object to any:
 
 - A manual amount on a product is per unit, as in promotions: S/ 5.00 on 2 polos takes off S/ 10.00. For a closed amount there is the order discount.
 - The reduced unit price is rounded to cents and then multiplied.
