@@ -19,7 +19,7 @@ it.skipIf(!process.env.STOCK_RECOVERY_MEASURE)("the recovery job deducts a due o
   const suffix = randomUUID().slice(0, 8);
   const variantId = await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Recovery", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     return (await seedProduct({ variants: [{ stock: 1000 }] })).variantIds[0]!;
   });
   const recovered = vi.spyOn(log, "warn");

@@ -28,7 +28,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
   const sellerId = randomUUID() as UserId;
   const seeded = await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Edit order", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const traje = await seedProduct({ name: "Traje", variants: [{ attributes: { Talla: "S" }, salePrice: 89, stock: stocks.traje }, { attributes: { Talla: "M" }, salePrice: 89, stock: stocks.traje }] });
     const deadpool = await seedProduct({ name: "Deadpool", variants: [{ attributes: { Talla: "M" }, salePrice: 120, stock: stocks.deadpool }] });
     return { traje: traje.variantIds as VariantId[], deadpool: deadpool.variantIds as VariantId[] };

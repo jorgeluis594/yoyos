@@ -13,6 +13,7 @@ import type { DeliveryQuotation } from "@mobile/features/delivery-settings";
 import type { OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
 import { Button } from "@mobile/components/ui/button";
 import { PhoneField } from "@mobile/components/phone-field";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { internationalPhonePattern, savedPhoneForForm } from "@shared/phone";
 import { agencyOption, documentTypeLabel, orderLanguage, rateLabel } from "@mobile/features/orders/presentation/order-labels";
 
@@ -36,6 +37,7 @@ export function DeliveryFields({ value, onChange, settings, busy, language, rate
   rates: DeliveryQuotation["rates"]; quoting: boolean; quoteError: boolean; onRetry: () => void;
 }) {
   const { t, i18n } = useTranslation();
+  const canConfigure = useCan("settings.manage");
   const [phoneLeft, setPhoneLeft] = useState(false);
   const { method, address, districtCode, instructions, name, phone, documentType, document, rateId, agencyId } = value;
   const selectedRate = rates.find(rate => rate.id === rateId);
@@ -55,7 +57,7 @@ export function DeliveryFields({ value, onChange, settings, busy, language, rate
             ...(settings.home.enabled ? [{ value: "home", label: t("homeDeliveryTitle") }] : []),
             ...(settings.agency.enabled ? [{ value: "agency", label: t("agencyDeliveryTitle") }] : []),
           ]} /></Field>
-        {!enabled ? <ThemedText>{t("orderDeliveryDisabled")}</ThemedText> : null}
+        {!enabled ? <ThemedText>{t(canConfigure ? "orderDeliveryDisabled" : "orderDeliveryDisabledAskAdmin")}</ThemedText> : null}
         {method === "store" ? <View style={styles.section}><ThemedText type="subtitle" accessibilityRole="header">{t("pickupStoreTitle")}</ThemedText>
           <ThemedText>{point?.name}</ThemedText><ThemedText>{point?.address}</ThemedText>
           {point?.instructions ? <ThemedText themeColor="textSecondary">{point.instructions}</ThemedText> : null}</View> : method === "home" ? <FieldGroup>

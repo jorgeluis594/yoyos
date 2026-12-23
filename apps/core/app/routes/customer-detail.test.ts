@@ -14,12 +14,13 @@ import { orders } from "@core/src/features/orders/composition";
 import * as customersComposition from "@core/src/features/customers/composition";
 import type { Customer, CustomerId, CustomerName, DocumentNumber, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { customerRevision } from "@core/src/features/customers/domain/customer-revision";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 afterEach(() => vi.restoreAllMocks());
 
 const id = "00000000-0000-4000-8000-0000000000c1";
 const revision = customerRevision({ name: "Carla Ríos" as CustomerName, phone: null, document: null });
-const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" } }) } as unknown as LoaderFunctionArgs["context"];
+const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string, customerId = id) => ({ request: new Request(url), context, params: { customerId } }) as unknown as LoaderFunctionArgs;
 
 async function i18nFor(language = "es") {

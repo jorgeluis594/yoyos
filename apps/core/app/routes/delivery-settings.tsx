@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Store, Truck, Package } from "lucide-react";
 import { useClientReady } from "@core/app/use-client-ready";
 import { useTranslation } from "react-i18next";
-import { isRouteErrorResponse, useFetcher, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { isRouteErrorResponse, useFetcher, useLoaderData, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, useRouteError } from "react-router";
 import { courierCatalogSchema, saveDeliverySettingsSchema, saveDeliveryZonesSchema, type CourierCatalogResponse, type DeliveryZonesResponse, type DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { dispatchSenderResponseSchema, type DispatchSenderResponse } from "@shared/contracts/dispatch-sender";
 import { privateUserContext } from "@core/app/private-user-context";
@@ -26,8 +26,11 @@ import { DispatchSenderCard } from "@core/app/components/dispatch-sender-card";
 import { DeliveryZonesSection, coverageWarnings, useZonesCoverage } from "@core/app/components/delivery-zones-section";
 import { useInstantDeliverySettings, type RowSaveState, type SaveTarget } from "@core/app/components/use-instant-delivery-settings";
 import { ErrorState } from "@core/app/components/ui/error-state";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 export async function loader({ context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "settings.manage");
   const access = context.get(privateUserContext);
   const result = await deliverySettings.get({ companyId: access.company.id, userId: access.user.id });
   if (!result.success) throw new Response("Unable to load delivery settings", { status: result.error.code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500 });
@@ -44,6 +47,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
 }
 
 export async function action({ context, request }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "settings.manage");
   let raw: unknown;
   try { raw = await request.json(); }
   catch { return { error: "invalid" as const }; }
@@ -206,5 +210,8 @@ export default function DeliverySettings() {
 
 export function ErrorBoundary() {
   const { t } = useTranslation();
+  const error = useRouteError();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <ErrorState title={t("deliverySettings.loadError")} description={t("common.retry")} action={<Button asChild variant="outline"><a href="">{t("deliverySettings.reload")}</a></Button>} />;
 }

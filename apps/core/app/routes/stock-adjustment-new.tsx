@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useLoaderData, type LoaderFunctionArgs } from "react-router";
+import { useLoaderData, type LoaderFunctionArgs, useRouteError } from "react-router";
 import type { CompanyId, UserId } from "@shared/identity";
 import { companyPath } from "@core/app/locale";
 import { privateUserContext } from "@core/app/private-user-context";
@@ -10,6 +10,8 @@ import { listConfiguredStockMovements } from "@core/src/composition/stock-moveme
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { AdjustmentRow } from "@core/src/features/products/presentation/stock-adjustment-model";
 import { StockAdjustmentForm } from "@core/src/features/products/presentation/stock-adjustment-form";
+import { requirePagePermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,6 +20,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * same read the history uses: the resulting stock of its latest movement is its stock. A variant that cannot be read just leaves the form empty.
  */
 export async function loader({ request, context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "stock.adjust");
   const { company, user } = context.get(privateUserContext);
   const url = new URL(request.url);
   const base = companyPath(url.pathname, company.country, "/products/stock-movements");
@@ -43,5 +46,8 @@ export default function StockAdjustmentNew() {
 
 export function ErrorBoundary() {
   const { t } = useTranslation();
+  const error = useRouteError();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   return <ErrorState title={t("stock.loadError")} action={<Button asChild variant="outline"><a href="">{t("stock.retry")}</a></Button>} />;
 }

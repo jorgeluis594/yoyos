@@ -48,7 +48,7 @@ function setDevice({ pdfViewerEnabled, coarse = false }: { pdfViewerEnabled?: bo
 
 const json = (body: CreateDispatchLabelsResponse, status = 200) => async () => Response.json(body, { status });
 
-async function mount(props: { orderIds: readonly string[]; orderNumber?: number }) {
+async function mount(props: { orderIds: readonly string[]; orderNumber?: number; canChangeSender?: boolean }) {
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/es-PE/orders"]}>
     <DispatchLabelPrintDialog open onOpenChange={() => undefined} {...props} /></MemoryRouter></I18nextProvider>));
@@ -206,4 +206,14 @@ test("a desktop browser with a PDF viewer keeps the inline preview", async () =>
 
   expect(frame()).not.toBeNull();
   expect(body().textContent).not.toContain("Tu navegador no muestra el PDF aquí");
+});
+
+test("labels print without changing the sender", async () => {
+  answers.push(json(ready()));
+
+  await mount({ orderIds: [first], orderNumber: 7, canChangeSender: false });
+
+  expect(button("Imprimir")?.disabled).toBe(false);
+  expect(body().querySelector('a[href*="/settings"]')).toBeNull();
+  expect(body().textContent).not.toContain("Cambiar remitente");
 });

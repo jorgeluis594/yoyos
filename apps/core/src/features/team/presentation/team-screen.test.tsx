@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { createInstance } from "i18next";
+import { I18nextProvider, initReactI18next } from "react-i18next";
+import { afterEach, expect, test, vi } from "vitest";
+import resources from "@core/app/locales";
+import type { TeamMember, TeamResponse } from "@shared/contracts/team";
+import { TeamScreen } from "@core/src/features/team/presentation/team-screen";
+import type { TeamClient } from "@core/src/features/team/presentation/team-client";
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+const i18n = createInstance();
+await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
+let root: Root | undefined;
+let container: HTMLDivElement;
+afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = ""; });
+
+const person = (id: string, name: string, extra: Partial<TeamMember> = {}): TeamMember =>
+  ({ id, name, email: `${id}@example.test`, role: "seller", active: true, isSelf: false, hasAssistants: false, ...extra });
+const team: TeamResponse = {
+  members: [person("rosa", "Rosa Díaz", { role: "admin", isSelf: true }), person("ana", "Ana Pérez"), person("luis", "Luis Soto", { role: "admin", hasAssistants: true })],
+  invitations: [{ id: "i1", email: "eva@gmail.com", role: "seller", expiresAt: "2026-12-29T15:00:00.000Z", expired: false },
+    { id: "i2", email: "leo@gmail.com", role: "admin", expiresAt: "2026-12-01T15:00:00.000Z", expired: true }],
+  paymentReaderOffered: true,
+};
+
+async function mount(overrides: Partial<TeamClient> = {}, loaded: TeamResponse = team) {
+  const client: TeamClient = {
+    load: vi.fn(async () => ({ success: true as const, data: loaded })),
+    invite: vi.fn(), resend: vi.fn(), cancel: vi.fn(), changeRole: vi.fn(), setAccess: vi.fn(), ...overrides,
+  };
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><TeamScreen store="Kira Store" client={client} /></I18nextProvider>));
+  return client;
+}
+const rowOf = (text: string) => [...container.querySelectorAll("li")].find((row) => row.textContent?.includes(text))!;
+const buttonsOf = (element: Element) => [...element.querySelectorAll("button")].map((button) => button.textContent);
+const click = (scope: Element, label: string) => act(async () => { [...scope.querySelectorAll("button")].find((button) => button.textContent === label)!.click(); });
+const dialog = () => document.body.querySelector('[role="dialog"]')!;
+
+test("the own row says Tú and has no actions", async () => {
+  await mount();
+  expect(rowOf("Rosa Díaz").textContent).toContain("Tú");
+  expect(buttonsOf(rowOf("Rosa Díaz"))).toEqual([]);
+  expect(buttonsOf(rowOf("Ana Pérez"))).toEqual(["Cambiar rol", "Desactivar"]);
+});
+
+test("a deactivated person can only be reactivated", async () => {
+  await mount({}, { ...team, members: [person("ana", "Ana Pérez", { active: false })] });
+  expect(rowOf("Ana Pérez").textContent).toContain("Acceso desactivado");
+  expect(buttonsOf(rowOf("Ana Pérez"))).toEqual(["Reactivar"]);
+});
+
+test("an expired invitation stays listed", async () => {
+  await mount();
+  expect(rowOf("eva@gmail.com").textContent).toContain("Vence el 29/12/2026");
+  expect(rowOf("leo@gmail.com").textContent).toContain("Vencida");
+  expect(buttonsOf(rowOf("leo@gmail.com"))).toEqual(["Reenviar", "Cancelar invitación"]);
+});
+
+test("alone in the team, says to invite", async () => {
+  await mount({}, { members: [team.members[0]!], invitations: [], paymentReaderOffered: false });
+  expect(container.textContent).toContain("Por ahora solo estás tú.");
+  expect(container.textContent).not.toContain("Invitaciones pendientes");
+});
+
+test("a list that cannot be read offers to retry", async () => {
+  await mount({ load: vi.fn(async () => ({ success: false as const, error: { code: "IN_DOUBT" as const, message: "" } })) });
+  expect(container.textContent).toContain("No pudimos cargar tu equipo.");
+  expect(buttonsOf(container)).toContain("Reintentar");
+});
+
+test("the deactivation dialog warns about chats and pending sales", async () => {
+  await mount();
+  await click(rowOf("Ana Pérez"), "Desactivar");
+  expect(dialog().textContent).toContain("¿Desactivar a Ana Pérez?");
+  expect([...dialog().querySelectorAll("p")].map((paragraph) => paragraph.textContent)).toEqual([
+    "No podrá entrar a Kira Store desde ningún dispositivo. Sus ventas ya registradas se conservan.",
+    "Si Yoyos recibe los chats de WhatsApp desde su celular, dejará de recibirlos. Para no perderlos, vincula antes WhatsApp en el celular de otra persona del equipo.",
+    "Antes de desactivar, pídele que abra la app con conexión para enviar las ventas que tenga pendientes.",
+  ]);
+  expect(dialog().querySelector("ul")).toBeNull();
+});
+
+test("the payment reader sentence appears only for an administrator in a country with reader", async () => {
+  const sentence = "Si Yoyos lee los pagos de Yape y Plin en su celular";
+  await mount();
+  await click(rowOf("Luis Soto"), "Desactivar");
+  expect(dialog().textContent).toContain(sentence);
+  expect(dialog().textContent).toContain("Sus asistentes de IA se desconectarán.");
+  await click(dialog(), "Mantener acceso");
+  await click(rowOf("Luis Soto"), "Cambiar rol");
+  expect(dialog().textContent).not.toContain(sentence);
+  await act(async () => { dialog().querySelector<HTMLButtonElement>('button[role="radio"][value="seller"]')!.click(); });
+  expect(dialog().textContent).toContain(sentence);
+  expect(dialog().textContent).toContain("Sus asistentes de IA se desconectarán.");
+  expect(dialog().textContent).not.toContain("WhatsApp");
+  act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = "";
+
+  await mount({}, { ...team, paymentReaderOffered: false });
+  await click(rowOf("Luis Soto"), "Desactivar");
+  expect(dialog().textContent).not.toContain(sentence);
+});
+
+test("an answer that never came reloads the list before another action", async () => {
+  let answer: () => void = () => undefined;
+  const after: TeamResponse = { ...team, members: [team.members[0]!, person("ana", "Ana Pérez", { active: false })] };
+  let loads = 0;
+  const load = vi.fn(() => {
+    loads += 1;
+    return loads === 1 ? Promise.resolve({ success: true as const, data: team })
+      : new Promise<{ success: true; data: TeamResponse }>((resolve) => { answer = () => resolve({ success: true, data: after }); });
+  });
+  const client = await mount({ load, setAccess: vi.fn(async () => ({ success: false as const, error: { code: "IN_DOUBT" as const, message: "" } })) });
+  await click(rowOf("Ana Pérez"), "Desactivar");
+  await click(dialog(), "Desactivar a Ana Pérez");
+  expect(document.body.textContent).toContain("No sabemos si se guardó.");
+  expect(client.load).toHaveBeenCalledTimes(2);
+  expect([...rowOf("Ana Pérez").querySelectorAll("button")].every((button) => button.disabled)).toBe(true);
+  await act(async () => answer());
+  expect(rowOf("Ana Pérez").textContent).toContain("Acceso desactivado");
+});
+
+test("the last administrator refusal is said and nothing changes", async () => {
+  await mount({ changeRole: vi.fn(async () => ({ success: false as const, error: { code: "LAST_ADMINISTRATOR" as const, message: "" } })) });
+  await click(rowOf("Luis Soto"), "Cambiar rol");
+  await act(async () => { dialog().querySelector<HTMLElement>('[role="radio"][aria-checked="false"]')!.click(); });
+  await click(dialog(), "Guardar rol");
+  expect(document.body.textContent).toContain("La tienda necesita al menos un administrador activo.");
+});
+
+test("saving the role the person already has changes nothing and says nothing", async () => {
+  const client = await mount();
+  await click(rowOf("Luis Soto"), "Cambiar rol");
+  await click(dialog(), "Guardar rol");
+  expect(client.changeRole).not.toHaveBeenCalled();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("inviting an address already in the team offers to reactivate it", async () => {
+  const setAccess = vi.fn(async () => ({ success: true as const, data: { id: "ana", name: "Ana Pérez", role: "seller" as const, active: true } }));
+  const client = await mount({ setAccess, invite: vi.fn(async () => ({ success: true as const, data: { status: "already_in_team" as const, member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "seller" as const, active: false } } })) });
+  await click(container, "Invitar persona");
+  await act(async () => { dialog().querySelector("form")!.requestSubmit(); });
+  expect(client.invite).toHaveBeenCalledWith({ email: "", role: "seller", language: "es" });
+  expect(dialog().textContent).toContain("El acceso de Ana Pérez está desactivado.");
+  await click(dialog(), "Reactivar");
+  expect(setAccess).toHaveBeenCalledWith("ana", true);
+  expect(document.body.textContent).toContain("Ana Pérez puede entrar de nuevo como Vendedor.");
+});

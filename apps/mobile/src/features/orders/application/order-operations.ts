@@ -23,7 +23,13 @@ export type PendingOrderConfirmation = Readonly<{
   rejection?: Readonly<{ code: string; message: string; /** The item core could not find, when it said which. */ variantId?: string }>;
   /** «L / Azul» per item, as the seller saw it when the sale was built: a review names an item that is gone from the catalog. */
   itemLabels?: Readonly<Record<string, string>>;
+  /** Names to register the sale by hand: product by variant and payment method by payment. */
+  productNames?: Readonly<Record<string, string>>;
+  paymentNames?: Readonly<Record<string, string>>;
 }>;
+/** The rejection of a sale kept because its person was deactivated: it may have been registered by hand since. */
+export const heldSaleCode = "ACCESS_DEACTIVATED" satisfies TransportError["code"];
+export const isHeldSale = (sale: PendingOrderConfirmation) => sale.rejection?.code === heldSaleCode;
 export type PendingOrderStoreError = Readonly<{
   code: "PENDING_CONFIRMATION" | "PENDING_STORAGE_UNAVAILABLE" | "INVALID_PENDING_DATA";
   message: string;
@@ -79,6 +85,18 @@ export type PendingOrderReview = Readonly<{
 }>;
 const itemLabelsOf = (draft: OrderDraft): Record<string, string> => draft.kind !== "items" ? {} : Object.fromEntries(draft.items
   .map((item) => [item.variantId, Object.values(item.variantAttributes).join(" / ")] as const).filter(([, label]) => label));
+type SaleNames = Pick<PendingOrderConfirmation, "itemLabels" | "productNames" | "paymentNames">;
+const keptNames = (entries: readonly (readonly [string, string | undefined])[]) =>
+  Object.fromEntries(entries.flatMap(([key, name]) => name ? [[key, name.slice(0, 120)] as const] : []));
+/** The names of the draft over the ones the sale already had: a restored draft no longer knows every method name. */
+function saleNames(draft: OrderDraft, kept: SaleNames = {}): SaleNames {
+  const names = {
+    itemLabels: { ...kept.itemLabels, ...itemLabelsOf(draft) },
+    productNames: { ...kept.productNames, ...keptNames(draft.kind === "items" ? draft.items.map(item => [item.variantId, item.productName] as const) : []) },
+    paymentNames: { ...kept.paymentNames, ...keptNames((draft.payments ?? []).map(payment => [payment.paymentId, payment.methodName] as const)) },
+  };
+  return Object.fromEntries(Object.entries(names).filter(([, record]) => Object.keys(record).length));
+}
 
 export type OrderListCriteria = Readonly<{
   page: number;
@@ -189,6 +207,7 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
   const post = async (pending: PendingOrderConfirmation, onRejected: "clear" | "keep"): Outcome => {
     const result = await api.create(pending.request);
     if (result.success) return confirmed(result.data, pending);
+    if (result.error.code === heldSaleCode) return result;
     if (definitive.has(result.error.code)) {
       if (onRejected === "keep") return reject(pending, result.error);
       const cleared = await pendingStore.clear(pending.companyId, pending.id);
@@ -202,23 +221,34 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
   const attempt = async (pending: PendingOrderConfirmation): Outcome => {
     const found = await api.get(pending.id);
     if (found.success) return confirmed(found.data, pending);
+    if (found.error.code === heldSaleCode) return found;
     return found.error.code === "ORDER_NOT_FOUND" ? post(pending, "keep") : queued(pending);
+  };
+  /** A sale the seller just saved stays queued when core no longer accepts its person. */
+  const keptWhenDeactivated = async (pending: PendingOrderConfirmation, sent: Outcome): Outcome => {
+    const result = await sent;
+    return !result.success && result.error.code === heldSaleCode ? queued(pending) : result;
   };
   const send = async (draft: OrderDraft, companyId: string): Outcome => {
     const prepared = prepareOrder(draft);
     if (!prepared.success) return prepared;
-    const itemLabels = itemLabelsOf(draft);
     const saved = await pendingStore.save({ version: 2, companyId, id: prepared.data.request.id,
-      shownTotal: prepared.data.shownTotal, request: prepared.data.request, ...(Object.keys(itemLabels).length ? { itemLabels } : {}) });
+      shownTotal: prepared.data.shownTotal, request: prepared.data.request, ...saleNames(draft) });
     if (!saved.success) return saved;
-    return saved.data.rejection ? err({ code: "PENDING_CONFIRMATION", message: "Saved sale needs review" }) : post(saved.data, "clear");
+    return saved.data.rejection ? err({ code: "PENDING_CONFIRMATION", message: "Saved sale needs review" }) : keptWhenDeactivated(saved.data, post(saved.data, "clear"));
   };
   const syncPendingOrders = async (companyId: string): Promise<PendingOrderSyncSummary> => {
     const pending = await pendingStore.list(companyId);
     if (!pending.success) return { waiting: pending.error.code === "PENDING_STORAGE_UNAVAILABLE" ? 1 : 0 };
     let waiting = 0;
     for (const entry of pending.data.filter(entry => !entry.rejection)) {
-      const result = await once(companyId, entry.id, () => attempt(entry));
+      // Read again: the sale may have been held while an earlier one was being sent.
+      const current = await pendingStore.read(companyId, entry.id);
+      if (!current.success) { waiting += 1; continue; }
+      const sale = current.data;
+      if (!sale || sale.rejection) continue;
+      const result = await once(companyId, sale.id, () => attempt(sale));
+      if (!result.success && result.error.code === heldSaleCode) return { waiting: waiting + 1 };
       if (result.success && result.data.kind === "queued") waiting += 1;
       else if (!result.success && !definitive.has(result.error.code)) waiting += 1;
     }
@@ -263,6 +293,14 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
     loadOrderCatalog: api.findCatalog,
     listPendingOrders: pendingStore.list,
     discardPendingOrderConfirmation: pendingStore.discard,
+    /** Removes one held sale the business already registered; any other sale stays. */
+    discardHeldSale: async (companyId: string, id: string): Promise<Result<void, PendingOrderStoreError>> => {
+      const pending = await pendingStore.read(companyId, id);
+      if (!pending.success) return pending;
+      if (!pending.data) return ok(undefined);
+      return isHeldSale(pending.data) ? pendingStore.clear(companyId, id)
+        : err({ code: "PENDING_CONFIRMATION", message: "Only a held sale can be discarded" });
+    },
     syncPendingOrders,
     completeOrder: (draft: OrderDraft, companyId: string) => draft.kind === "items" ? once(companyId, draft.id, () => send(draft, companyId)) : send(draft, companyId),
     loadPendingOrderReview: async (companyId: string, id: string): Promise<Result<PendingOrderReview | ConfirmOrderOutcome, ConfirmOrderError>> => {
@@ -313,9 +351,8 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
         const prepared = prepareOrder(draft);
         if (!prepared.success) return prepared;
         const { rejection: _rejection, ...current } = pending.data;
-        const itemLabels = { ...current.itemLabels, ...itemLabelsOf(draft) };
-        const saved = await pendingStore.replace(pending.data, { ...current, shownTotal: prepared.data.shownTotal, request: prepared.data.request, ...(Object.keys(itemLabels).length ? { itemLabels } : {}) });
-        return saved.success ? post(saved.data, "keep") : saved;
+        const saved = await pendingStore.replace(pending.data, { ...current, shownTotal: prepared.data.shownTotal, request: prepared.data.request, ...saleNames(draft, current) });
+        return saved.success ? keptWhenDeactivated(saved.data, post(saved.data, "keep")) : saved;
       }),
   };
 }

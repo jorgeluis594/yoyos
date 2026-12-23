@@ -13,7 +13,7 @@ async function fixture() {
   const [companyId, sellerId, productId, variantId, contactId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Order customer test", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     await seedProduct({ id: productId, name: "Sample", qrCode: productId, variants: [{ id: variantId, attributes: { Size: "M" }, sku: `SKU-${variantId}`, salePrice: 0.1, qrCode: variantId, stock: 3n }] });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
   });

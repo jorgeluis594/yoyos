@@ -1,6 +1,6 @@
-import { act, renderHook } from "@testing-library/react-native";
+import { act, renderHook, screen } from "@testing-library/react-native";
 import type { ReactNode } from "react";
-import { ToastProvider } from "@mobile/components/ui/toast";
+import { ToastProvider, useToast } from "@mobile/components/ui/toast";
 import i18n from "@mobile/i18n";
 import type { AdjustmentOutcome } from "../application/stock-operations";
 import { useStockAdjustment } from "./use-stock-adjustment";
@@ -49,4 +49,37 @@ test("a retry of an in-doubt adjustment that is not sent keeps the form locked a
   await act(async () => { await result.current.submit(); });
   expect(mockRecord.mock.calls[2][0]).toEqual(mockRecord.mock.calls[0][0]);
   expect(mockRecord.mock.calls[2][0].lines[0].quantity).toBe(5);
+});
+
+/** The role notice is the access provider's: it is shown as the refusal arrives, before the form hears of it. */
+const notice = "Tu rol ya no permite esta acción.";
+async function refusedForm(...outcomes: AdjustmentOutcome[]) {
+  outcomes.forEach((outcome) => mockRecord.mockResolvedValueOnce(outcome));
+  const view = await renderHook(() => ({ form: useStockAdjustment({ onFinished: jest.fn() }), toast: useToast() }), { wrapper });
+  await act(async () => { view.result.current.form.add({ variantId, productId: "p", productName: "Polo", optionValues: ["M"], stock: 20, status: "active", hidden: false }); });
+  await act(async () => { view.result.current.form.setQuantity(variantId, "5"); });
+  return view;
+}
+const submitRefused = async (view: Awaited<ReturnType<typeof refusedForm>>) => {
+  await act(async () => { view.result.current.toast({ tone: "error", message: notice }); await view.result.current.form.submit(); });
+};
+
+test("a refused adjustment keeps the role notice and unlocks the form", async () => {
+  const view = await refusedForm({ status: "refused" });
+  await submitRefused(view);
+  expect(screen.getByText(notice)).toBeTruthy();
+  expect(view.result.current.form.phase).toBe("editing");
+  expect(view.result.current.form.notSent).toBe(false);
+  await act(async () => { view.result.current.form.setQuantity(variantId, "8"); });
+  expect(view.result.current.form.rows[0]?.quantity).toBe("8");
+});
+
+test("a refused retry of an in-doubt adjustment keeps the role notice and stays in doubt", async () => {
+  const view = await refusedForm({ status: "in_doubt" }, { status: "refused" }, { status: "in_doubt" });
+  await act(async () => { await view.result.current.form.submit(); });
+  await submitRefused(view);
+  expect(screen.getByText(notice)).toBeTruthy();
+  expect(view.result.current.form.phase).toBe("in_doubt");
+  await act(async () => { await view.result.current.form.submit(); });
+  expect(mockRecord.mock.calls[2][0]).toEqual(mockRecord.mock.calls[0][0]);
 });

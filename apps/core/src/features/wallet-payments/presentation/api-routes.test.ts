@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { registerWalletPaymentResponseSchema } from "@shared/contracts/wallet-payments";
 import { createWalletPaymentRoutes, type WalletPaymentRoutesDependencies } from "@core/src/features/wallet-payments/presentation/api-routes";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const id = "00000000-0000-4000-8000-000000000001";
 const receivedAt = new Date("2026-12-07T10:43:00Z");
@@ -17,7 +18,7 @@ async function post(dependencies: WalletPaymentRoutesDependencies, payload: unkn
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => {
-    if (options.session !== false) response.locals.auth = { company: { id: "00000000-0000-4000-8000-000000000002" }, user: { id: "seller" } };
+    if (options.session !== false) response.locals.auth = { permissions: permissionsOf("admin"), company: { id: "00000000-0000-4000-8000-000000000002" }, user: { id: "seller" } };
     next();
   });
   app.use("/api/wallet-payments", createWalletPaymentRoutes(dependencies));

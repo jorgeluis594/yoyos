@@ -4,6 +4,7 @@ import { bindRequestOperation, log } from "@core/src/shared/infrastructure/logge
 import { catalogBrowse } from "@core/src/features/catalog/browse-composition";
 import { parseCompanyId } from "@core/src/features/store-appearance/domain/store-appearance";
 import { catalogPreviewCardsSchema } from "@core/app/components/store-preview/store-preview-schemas";
+import { requirePagePermission } from "@core/app/page-access";
 
 export { middleware } from "@core/app/private-access";
 const noStore = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
@@ -11,6 +12,7 @@ export const headers = () => noStore;
 
 /** The seller's first catalog cards for the editor preview. The publication is not checked: a hidden catalog is previewed too. */
 export async function loader({ context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "settings.manage");
   bindRequestOperation({ operation: "get_catalog_preview_cards" });
   const { company } = context.get(privateUserContext);
   const companyId = parseCompanyId(company.id);

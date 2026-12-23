@@ -15,6 +15,8 @@ Sources of truth:
 - Only the Yape app and the Plin-receiving apps of BCP, Interbank and BBVA are read. Every other notification, including non-payment notifications of those apps, is ignored on the phone and never leaves it.
 - Bank transfers, other wallets (BIM, Lemon, Luqea, Plin through other banks), reading the buyer's receipt (OCR or any external processor), matching a one-word name or a name other than the order's buyer name, a per-store window and a push notice of automatic confirmations are not part of the feature. Reason for not reading the receipt: the real Yape notification carries no code and the receipt shows the recipient, not the payer, and no security code, so there is nothing on the receipt to compare. A new wallet needs a real notification text to build its fixture.
 
+**Who uses it:** administrators only (`payment_reader.use`, [Access](access.md)). It is configuration, and a seller's phone would send their personal wallet income to the business. Core refuses a read payment from anyone else. A phone whose user becomes a seller or is deactivated turns the reader off and clears its queue, also from the background task without the app open; matching the business's payments is open to sellers.
+
 ## Read payments
 
 A read payment is what the phone extracts from one notification: provider (`yape` or `plin`), amount, sender's name, code (only when the notification has one; a real Yape notification has none) and the time of the notification. It lives at most one hour.

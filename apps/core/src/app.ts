@@ -9,7 +9,7 @@ import { paymentMethodRoutes } from "@core/src/features/companies/presentation/p
 import { auth } from "@core/src/shared/infrastructure/auth";
 import { oauthMetadataRoutes } from "@core/src/features/assistants/presentation/oauth-metadata-routes";
 import { assistantMcpRoutes } from "@core/src/composition/assistant-server";
-import { apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { anyActivePerson, apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import type { Response } from "express";
 import { imageRoutes } from "@core/src/shared/images/presentation/routes";
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
@@ -41,6 +41,8 @@ import { pushDeviceRoutes, pushDeviceUnregisterRoutes } from "@core/src/features
 import { log, requestLogging } from "@core/src/shared/infrastructure/logger";
 import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
+import { teamRoutes } from "@core/src/features/team/presentation/team-routes";
+import { invitationRoutes } from "@core/src/features/team/presentation/invitation-routes";
 
 export const app = express();
 // Coolify's proxy terminates HTTPS; without this React Router sees http and rejects actions as CSRF.
@@ -91,6 +93,8 @@ app.use("/api", express.json({ limit: "100kb" }));
 app.use("/api/buyer/orders", brandHostBuyerOwner, buyerPaymentRoutes(images));
 app.use("/api/quotations", brandHostBuyerOwner, quotationRoutes);
 app.use("/api/push-devices", pushDeviceUnregisterRoutes);
+app.use("/api/team", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/invitations", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api", loadApiAccess);
 
 app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) => {
@@ -103,6 +107,7 @@ app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) 
 });
 
 app.post("/api/company", async (request, response: Response<unknown, AuthenticatedLocals>) => {
+  if (response.locals.auth.status === "deactivated") return apiError(response, 403, "ACCESS_DEACTIVATED", "Access deactivated");
   const parsed = createCompanyRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_COMPANY", "Invalid company");
   const result = await registerCompany({ userId: response.locals.auth.user.id, ...parsed.data });
@@ -123,7 +128,10 @@ app.post("/api/company", async (request, response: Response<unknown, Authenticat
   return response.status(result.data.created ? 201 : 200).json(output.data);
 });
 
+app.use("/api/invitations", invitationRoutes);
+
 app.use("/api", requireApiCompany);
+app.use("/api/team", teamRoutes);
 app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
 app.use("/api/messages", messageQuestionRoutes);
 app.use("/api/messages", messageOrderRoutes);
@@ -147,7 +155,8 @@ app.use("/api/customers", customerRoutes);
 app.use("/api/delivery-settings", deliverySettingsRoutes);
 app.use("/api/catalog", catalogRoutes);
 app.use("/api/store-appearance", storeAppearanceRoutes());
-app.use("/api/images", images);
+// Receipts and product photos share these routes, which the public buyer pages mount too.
+app.use("/api/images", express.Router().use(anyActivePerson, images));
 
 app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
   apiError(response, 404, "NOT_FOUND", "Not found");
@@ -156,7 +165,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts", "/api/team", "/api/invitations"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
     return apiError(response, 400, "INVALID_INPUT", "Duplicate JSON key");
   if (error instanceof SyntaxError && "body" in error) return apiError(response, 400, isFeatureRequest ? "INVALID_INPUT" : "INVALID_COMPANY", "Invalid JSON", isFeatureRequest ? [{ field: "body", reason: "INVALID_JSON" }] : undefined);

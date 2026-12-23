@@ -55,7 +55,7 @@ async function mount(initial: ProductDetailResponse["product"], answer: (body: R
     children: [
       {
         path: ":productId", element: <ProductDetail />, shouldRevalidate,
-        loader: () => { loads += 1; return { product: state.product, categories: [], catalog: "/es-PE/products", saved: false, created: false, catalogEmptied: false }; },
+        loader: () => { loads += 1; return { canManage: true, product: state.product, categories: [], catalog: "/es-PE/products", saved: false, created: false, catalogEmptied: false }; },
         action: () => null,
       },
       {

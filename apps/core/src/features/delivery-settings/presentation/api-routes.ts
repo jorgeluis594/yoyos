@@ -1,7 +1,7 @@
 import express, { type Response } from "express";
 import { parseDeliveryZonesResponse } from "@core/src/features/delivery-settings/presentation/zones-response";
 import { agencyCatalogRequestSchema, courierCatalogSchema, saveDeliverySettingsSchema, saveDeliveryZonesSchema, deliveryZonesApiErrorSchema } from "@shared/contracts/delivery-settings";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { parseAgencyCatalogResponse } from "@core/src/features/delivery-settings/presentation/agency-catalog-response";
@@ -51,7 +51,7 @@ function agencyCatalogHttpError(response: Response, error: AgencyCatalogError) {
 }
 
 export const deliverySettingsRoutes = express.Router();
-deliverySettingsRoutes.get("/courier-catalog", async (_request, response: Response<unknown, PrivateLocals>) => {
+deliverySettingsRoutes.get("/courier-catalog", requireApiPermission("orders.view"), async (_request, response: Response<unknown, PrivateLocals>) => {
   const context = { companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id };
   try {
     const result = await deliverySettings.getCourierCatalog(context);
@@ -62,7 +62,7 @@ deliverySettingsRoutes.get("/courier-catalog", async (_request, response: Respon
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
   }
 });
-deliverySettingsRoutes.get("/agency-catalog", async (request, response: Response<unknown, PrivateLocals>) => {
+deliverySettingsRoutes.get("/agency-catalog", requireApiPermission("orders.view"), async (request, response: Response<unknown, PrivateLocals>) => {
   const parsed = agencyCatalogRequestSchema.safeParse(request.query);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid agency catalog request");
   const context = { companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id };
@@ -79,7 +79,7 @@ deliverySettingsRoutes.get("/agency-catalog", async (request, response: Response
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
   }
 });
-deliverySettingsRoutes.get("/zones", async (_request, response: Response<unknown, PrivateLocals>) => {
+deliverySettingsRoutes.get("/zones", requireApiPermission("orders.view"), async (_request, response: Response<unknown, PrivateLocals>) => {
   const context = { companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id };
   try {
     const result = await deliverySettings.getZones(context);
@@ -90,7 +90,7 @@ deliverySettingsRoutes.get("/zones", async (_request, response: Response<unknown
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
   }
 });
-deliverySettingsRoutes.put("/zones", async (request, response: Response<unknown, PrivateLocals>) => {
+deliverySettingsRoutes.put("/zones", requireApiPermission("settings.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = saveDeliveryZonesSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid delivery zones input");
@@ -104,7 +104,7 @@ deliverySettingsRoutes.put("/zones", async (request, response: Response<unknown,
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
   }
 });
-deliverySettingsRoutes.get("/", async (_request, response: Response<unknown, PrivateLocals>) => {
+deliverySettingsRoutes.get("/", requireApiPermission("orders.view"), async (_request, response: Response<unknown, PrivateLocals>) => {
   const context = { companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id };
   try {
     const result = await deliverySettings.get(context);
@@ -115,7 +115,7 @@ deliverySettingsRoutes.get("/", async (_request, response: Response<unknown, Pri
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
   }
 });
-deliverySettingsRoutes.put("/", async (request, response: Response<unknown, PrivateLocals>) => {
+deliverySettingsRoutes.put("/", requireApiPermission("settings.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const parsed = saveDeliverySettingsSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid delivery settings input");

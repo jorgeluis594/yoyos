@@ -59,6 +59,9 @@ import { ErrorState } from "@core/app/components/ui/error-state";
 import type { PageCrumb } from "@core/app/routes/private-layout";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
+import type { Permission } from "@core/src/features/users";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
+import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
 async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" | "save_result") {
@@ -116,13 +119,18 @@ async function paymentNamesOf(orderId: OrderId, seller: Parameters<typeof orders
 }
 
 export async function loader({ params, context, request }: LoaderFunctionArgs) {
+  requirePagePermission(context, "orders.view");
   const access = context.get(privateUserContext);
   const result = await orders.getAggregate((params.orderId ?? "") as OrderId,
     { companyId: access.company.id, userId: access.user.id });
   if (!result.success) throw new Response(result.error.message, { status: result.error.code === "ORDER_NOT_FOUND" ? 404 : result.error.code === "INVALID_ORDER" ? 400 : 503 });
   const order = result.data;
   const pathname = new URL(request.url).pathname;
-  const appearancePath = `${companyPath(pathname, access.company.country, "/settings/store-appearance")}#${catalogPublicationAnchor}`;
+  const can = (permission: Permission) => access.permissions.includes(permission);
+  // Only who configures the store gets the links that lead to its settings.
+  const settingsLink = (target: string) => can("settings.manage") ? companyPath(pathname, access.company.country, target) : null;
+  const appearance = settingsLink("/settings/store-appearance");
+  const appearancePath = appearance === null ? null : `${appearance}#${catalogPublicationAnchor}`;
   // The aggregate comes first: the line catalog needs its variants. The rest reads in parallel.
   const seller = { companyId: access.company.id, userId: access.user.id };
   const [described, receiptUrls, settings, link, lineCatalog, review, paymentNames, saleDocumentCard, currentCustomer] = await Promise.all([
@@ -139,15 +147,16 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     manualPaymentId: randomUUID(), receiptUrls }),
     revisions: orderRevisionsSchema.parse(orders.revisions(order)), lineCatalog,
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
-    settingsPath: companyPath(pathname, access.company.country, "/settings/delivery"),
-    paymentNames, paymentSettingsPath: companyPath(pathname, access.company.country, "/settings/payments"),
+    settingsPath: settingsLink("/settings/delivery"),
+    paymentNames, paymentSettingsPath: settingsLink("/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
-    salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: companyPath(pathname, access.company.country, "/settings/invoicing") };
+    salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
+    canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
 }
 
 /** The link is built here from the company's current subdomain, so the page needs no request of its own to show it. A cancelled order has none. */
-async function orderLink(order: OrderAggregate, company: Readonly<{ id: string; name: string; country: Country }>, appearancePath: string): Promise<OrderLink> {
+async function orderLink(order: OrderAggregate, company: Readonly<{ id: string; name: string; country: Country }>, appearancePath: string | null): Promise<OrderLink> {
   const companyId = company.id as CompanyId;
   if (order.cancelled || !order.checkoutEnabledAt) return { kind: "unavailable" };
   const url = await orders.checkoutUrl(companyId, order.id).catch((cause: unknown) => {
@@ -309,12 +318,23 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { ac
     ? false : defaultShouldRevalidate;
 }
 
+/** Without an operation name, the form registers or reads a payment. */
+function operationPermission(operation: FormDataEntryValue | null): Permission {
+  if (operation === "cancel") return "orders.cancel";
+  if (operation === "void") return "payments.void";
+  return operation === "ship" || operation === "deliver" ? "orders.dispatch" : "payments.record";
+}
+
 export async function action({ params, context, request }: ActionFunctionArgs) {
-  if (request.headers.get("content-type")?.includes("application/json")) return saveChangesAction({ params, context, request } as ActionFunctionArgs);
+  if (request.headers.get("content-type")?.includes("application/json")) {
+    requireActionPermission(context, request, "orders.sell");
+    return saveChangesAction({ params, context, request } as ActionFunctionArgs);
+  }
   const access = context.get(privateUserContext);
   const id = z.uuid().safeParse(params.orderId);
   const fields = await request.formData();
   const operation = fields.get("operation");
+  requireActionPermission(context, request, operationPermission(operation));
   if (operation === "cancel") {
     const orderId = params.orderId ?? "";
     if (!isOrderId(orderId)) return { operation: "cancel", result: err({ code: "INVALID_INPUT", message: "Invalid order ID" }) } satisfies CancelOrderActionResult;
@@ -388,7 +408,7 @@ export default function OrderDetail() {
 
 function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const { t, i18n } = useTranslation();
-  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentNames, paymentSettingsPath, link, saleDocumentsPath, salesNotePath, invoicingSettingsPath } = loaded;
+  const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentNames, paymentSettingsPath, link, saleDocumentsPath, salesNotePath, invoicingSettingsPath, canCancel, canVoidPayments, canCreateProducts, canChangeSender } = loaded;
   const paymentMethods = usePaymentMethods();
   const saleDocumentCard = loaded.saleDocumentCard as SaleDocumentCardJson | null;
   const saleDocumentApi = useMemo(() => webSaleDocumentApi(saleDocumentsPath), [saleDocumentsPath]);
@@ -550,7 +570,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <DispatchLabelPrintDialog open={printOpen} onOpenChange={setPrintOpen} orderIds={[order.id]} orderNumber={order.number} />
+    <DispatchLabelPrintDialog open={printOpen} onOpenChange={setPrintOpen} orderIds={[order.id]} orderNumber={order.number} canChangeSender={canChangeSender} />
     {!order.cancelled && (cancellationState.kind === "submitting" || cancellationState.kind === "verifying") && <Alert><AlertDescription>{t(`orderCancellation.${cancellationState.kind}`)}</AlertDescription></Alert>}
     {!order.cancelled && cancellationState.kind === "failed" && <Alert variant="destructive"><AlertDescription>{t(`orderCancellation.${cancellationMessage[cancellationState.error.code]}`)}</AlertDescription></Alert>}
     {!order.cancelled && needsCheck && <div className="flex flex-col gap-3"><Alert variant="destructive"><AlertDescription>{t(cancellationState.kind === "uncertain" ? "orderCancellation.uncertain" : "orderCancellation.stateRefreshFailed")}</AlertDescription></Alert><Form method="post"><input type="hidden" name="operation" value="check-cancellation" /><Button type="submit" disabled={busy}>{t("orderCancellation.check")}</Button></Form></div>}
@@ -564,17 +584,19 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   </>;
 
   return <OrderView state={state} onStateChange={edit} settings={settings} paymentMethods={paymentMethods}
-    links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: base.replace(/\/orders$/, "/products") + "/new", customers: base.replace(/\/orders$/, "/customers") }}
+    links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: canCreateProducts ? base.replace(/\/orders$/, "/products") + "/new" : null, customers: base.replace(/\/orders$/, "/customers") }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, paymentNames, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,
-      review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, taxSubmissionLock, saleDocument, onCancel: () => setCancelOpen(true) }} />;
+      review: { review: loaded.review, onChanged: () => void revalidator.revalidate() }, taxSubmissionLock, saleDocument, onCancel: canCancel ? () => setCancelOpen(true) : undefined, canVoidPayments }} />;
 }
 
 export function ErrorBoundary({ error }: { error: unknown }) {
   const { t } = useTranslation();
+  const refusal = sectionRefusalOf(error);
+  if (refusal) return <SectionRefused reason={refusal} />;
   const missing = isRouteErrorResponse(error) && error.status === 404;
   return <ErrorState title={missing ? t("orders.missing") : t("orders.loadError")} description={missing ? t("orders.missingHint") : t("common.retry")} action={<Button asChild variant="outline"><a href="../">{t("orders.view")}</a></Button>} />;
 }

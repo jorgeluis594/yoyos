@@ -2,6 +2,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { saleDocumentCardSchema, type SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { saleDocumentPreviewSchema, salesNoteIssuedSchema, salesNotePreviewSchema, type IssueRequest, type SaleDocumentPreviewJson, type SalesNoteIssueRequest, type SalesNotePreviewJson, type SalesNoteRowJson } from "@core/src/features/invoicing/presentation/schemas";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 /** `no_answer`: the request may or may not have reached core. Any other code is core's refusal, with the preview an `ORDER_CHANGED` carries and the buyer issues of an `INVALID_BUYER`. */
 export type SaleDocumentApiError = Readonly<{ code: string; message: string; preview?: SaleDocumentPreviewJson; salesNotePreview?: SalesNotePreviewJson; issues?: readonly Readonly<{ field: string; rule: string }>[] }>;
@@ -21,7 +22,7 @@ const timeoutMs = 40000;
 const noAnswer = (): SaleDocumentApiError => ({ code: "no_answer", message: "No answer" });
 
 async function send(url: string, init: RequestInit): Promise<Response | null> {
-  try { return await fetch(url, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(timeoutMs), ...init }); } catch { return null; }
+  try { return await privateFetch(url, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(timeoutMs), ...init }); } catch { return null; }
 }
 async function json(response: Response): Promise<unknown> {
   try { return await response.json(); } catch { return undefined; }

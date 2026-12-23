@@ -34,7 +34,7 @@ test("PUT store appearance keeps the stored logo and answers 200 with a logo wit
     body: JSON.stringify({ name: "Seller", email, password }) });
   const userId = (await signup.json()).user.id as string;
   fixture = { companyId, userId };
-  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId } });
+  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId, companyRole: "admin" } });
   const login = await fetch(`${base}/api/auth/sign-in/email`, { method: "POST", headers: { origin, "content-type": "application/json" },
     body: JSON.stringify({ email, password }) });
   const cookie = login.headers.get("set-cookie")?.split(";")[0] ?? "";

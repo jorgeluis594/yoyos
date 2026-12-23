@@ -45,7 +45,7 @@ export type IssueSaleDocumentDialogProps = Readonly<{
   /** The type the seller picked in the menu, and the buyer the fields start with: the order's billing data, or none. */
   type: TaxDocumentKind; initialBuyer?: TaxBuyerJson | null;
   /** «Configurar facturación»; it opens in a new tab so the dialog and its data stay. */
-  settingsHref: string;
+  settingsHref: string | null;
   money: (amount: number) => string;
   /** The dialog closes without issuing; focus goes back to the button that opened it. */
   onCancel: () => void;
@@ -220,7 +220,8 @@ export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settin
       <div className="grid min-h-0 flex-1 content-start gap-5 overflow-y-auto p-4 sm:p-6">
         {alert && <Alert ref={alertRef} variant="destructive" role="alert" tabIndex={-1} className="outline-none"><AlertDescription className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span>{alert.text}</span>
-          {alert.tokenLink && <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer">{t("saleDocument.configure")}</a></TextLink>}
+          {alert.tokenLink && (settingsHref === null ? <span>{t("sectionRefused.askAdministrator")}</span>
+            : <TextLink asChild><a href={settingsHref} target="_blank" rel="noopener noreferrer">{t("saleDocument.configure")}</a></TextLink>)}
         </AlertDescription></Alert>}
         {markCount > 0 && <p role="alert" className="text-sm text-destructive">{t("saleDocument.dialog.invalid", { count: markCount })}</p>}
         {type === "consumer" ? <>

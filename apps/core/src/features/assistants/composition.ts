@@ -32,3 +32,10 @@ export const assistantConnections = {
     deleteConnection: connectionRepository.deleteConnection, revokeClientGrant: revokeEndedConnectionGrant,
   }),
 };
+
+/** What a change of a person's access does to their assistants. */
+export const accountAssistantConnections = {
+  end: connectionRepository.deleteAccountConnections,
+  revokeClientGrant: revokeEndedConnectionGrant,
+  findAccounts: connectionRepository.findAuthorizingAccounts,
+};

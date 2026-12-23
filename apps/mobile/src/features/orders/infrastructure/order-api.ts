@@ -145,7 +145,10 @@ function response<T extends z.ZodType>(raw: Result<unknown, TransportError>, sch
 }
 
 function cancellationError(error: TransportError): CancellationRequestError {
-  if (error.http?.status === 401 || error.http?.status === 403) return { code: "UNAUTHENTICATED", message: error.message };
+  if (error.http?.status === 401) return { code: "UNAUTHENTICATED", message: error.message };
+  // A refusal by role or by a switched-off access is not a lost session.
+  if (error.code === "PERMISSION_DENIED" || error.code === "ACCESS_DEACTIVATED" || error.code === "FEATURE_OFF") return { code: error.code, message: error.message };
+  if (error.http?.status === 403) return { code: "UNAUTHENTICATED", message: error.message };
   if (error.http) {
     const parsed = cancelOrderErrorSchema.safeParse(error.http.body);
     if (parsed.success && error.http.status === statusByCode[parsed.data.code]) {

@@ -15,14 +15,14 @@ REVOKE ALL ON DATABASE :"dbname" FROM core_app;
 GRANT CONNECT ON DATABASE :"dbname" TO core_app;
 GRANT USAGE ON SCHEMA public TO core_app;
 -- Application tables share DML permissions; Prisma's migration history stays private.
--- System catalogs (Courier, DeliveryAgency) are maintained outside the app: read-only.
+-- System catalogs (Courier, DeliveryAgency) are maintained outside the app: read-only. So is BusinessFeature, switched by an operator command.
 -- Stock movements and adjustments are immutable: insert-only, never UPDATE or DELETE (a deleted variant removes its movements by cascade).
 SELECT format('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE %I.%I TO core_app', schemaname, tablename)
-FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'Courier', 'DeliveryAgency', 'StockMovement', 'StockAdjustment') \gexec
+FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'Courier', 'DeliveryAgency', 'BusinessFeature', 'StockMovement', 'StockAdjustment') \gexec
 SELECT format('GRANT SELECT, INSERT ON TABLE %I.%I TO core_app', schemaname, tablename)
 FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('StockMovement', 'StockAdjustment') \gexec
 SELECT format('GRANT SELECT ON TABLE %I.%I TO core_app', schemaname, tablename)
-FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('Courier', 'DeliveryAgency') \gexec
+FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('Courier', 'DeliveryAgency', 'BusinessFeature') \gexec
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO core_app;
 -- Functions require explicit grants, especially those using SECURITY DEFINER.

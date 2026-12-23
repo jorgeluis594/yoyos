@@ -1,11 +1,12 @@
 import { customerConflictsResponseSchema, customerSearchResponseSchema, type CustomerDocumentJson } from "@shared/contracts/customers";
 import type { z } from "zod";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 export type CustomerSearchAnswer = z.output<typeof customerSearchResponseSchema>;
 export type CustomerConflictsAnswer = z.output<typeof customerConflictsResponseSchema>;
 
 async function post<T>(url: string, body: unknown, schema: z.ZodType<T>, signal: AbortSignal): Promise<T | null> {
-  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin", cache: "no-store", signal });
+  const response = await privateFetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), credentials: "same-origin", cache: "no-store", signal });
   if (!response.ok) return null;
   const parsed = schema.safeParse(await response.json());
   return parsed.success ? parsed.data : null;

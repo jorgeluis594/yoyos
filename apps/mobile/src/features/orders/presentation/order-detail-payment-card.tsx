@@ -46,7 +46,8 @@ type Props = Readonly<{
   barPaymentId: string | null;
   onReceipt: (imageId: string) => void;
   onReview: (payment: Extract<Payment, { status: "reported" }>) => void;
-  onVoid: (paymentId: string, amount: string) => void;
+  /** Absent when the person may not void: the card says who can. */
+  onVoid?: (paymentId: string, amount: string) => void;
   /** «Cobrar saldo» when the bar marks the delivery and a balance remains. */
   onCollect?: () => void;
 }>;
@@ -111,12 +112,13 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
           meta={[lead, time ?? (payment.status === "reported" ? t("orderDetail.payment.reportedOn", { date: shortDate(at, locale) }) : shortDate(at, locale))].filter(Boolean).join("\n")}
           accessibilityLabel={[method, amount, tag, leadSpoken, time ?? longDate(at, locale), receiptImageId ? t("viewReceipt") : null].filter(Boolean).join(", ")}
           onPress={receiptImageId ? () => onReceipt(receiptImageId) : undefined}
-          trailing={voidable && !busy ? <View style={styles.menu}><ActionMenu actions={[{ id: "void", label: t("voidPayment"), destructive: true, onSelect: () => onVoid(payment.id, payment.amount ? format(payment.amount) : "") }]} /></View> : undefined} />
+          trailing={voidable && !busy && onVoid ? <View style={styles.menu}><ActionMenu actions={[{ id: "void", label: t("voidPayment"), destructive: true, onSelect: () => onVoid(payment.id, payment.amount ? format(payment.amount) : "") }]} /></View> : undefined} />
         {payment.status === "rejected" && payment.data.reason ? <ThemedText type="small">{payment.data.reason}</ThemedText> : null}
         {payment.status === "reported" && !order.cancelled && payment.id !== barPaymentId
           ? <Button variant="secondary" disabled={busy} onPress={() => onReview(payment)}>{t("detailReviewPayment")}</Button> : null}
       </View>;
     })}
+    {!onVoid && order.payments.some(payment => payment.status === "confirmed") ? <DetailNote>{t("voidAskAdministrator")}</DetailNote> : null}
     {error ? <ThemedText style={{ color: theme.error }} accessibilityRole="alert">{error}</ThemedText> : null}
     {onCollect ? <Button variant="secondary" disabled={busy} onPress={onCollect}>{t("orderDetail.payment.collect")}</Button> : null}
   </DetailCard>;

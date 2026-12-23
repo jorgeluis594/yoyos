@@ -16,6 +16,7 @@ import { mcpResourceUrl } from "@core/src/shared/infrastructure/auth";
 import { assistantConnections } from "@core/src/features/assistants/composition";
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { CompanyId, UserId } from "@shared/identity";
+import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 
 type ConnectionRow = { id: string; agentName: string | null; domain: string | null; connectedAt: string; lastUsedAt: string | null; permission: "read" | "read_write" };
 type Disconnected = { disconnected: string } | { error: "disconnect_failed"; id: string | null };
@@ -27,6 +28,7 @@ function ownerOf(context: LoaderFunctionArgs["context"]) {
 
 // A failed read keeps the address and the steps: the page offers Reintentar for the list only.
 export async function loader({ context }: LoaderFunctionArgs) {
+  requirePagePermission(context, "assistants.manage");
   const listed = await assistantConnections.list(ownerOf(context));
   const connections: ConnectionRow[] | null = listed.success
     ? listed.data.map((connection) => ({
@@ -41,6 +43,7 @@ export async function loader({ context }: LoaderFunctionArgs) {
 const disconnectSchema = z.object({ intent: z.literal("disconnect"), connectionId: z.uuid() });
 
 export async function action({ context, request }: ActionFunctionArgs) {
+  requireActionPermission(context, request, "assistants.manage");
   const form = Object.fromEntries(await request.formData());
   const parsed = disconnectSchema.safeParse(form);
   const id = typeof form.connectionId === "string" ? form.connectionId : null;

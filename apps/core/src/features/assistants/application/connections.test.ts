@@ -72,7 +72,7 @@ describe("endAccountAssistantConnections", () => {
       revokeClientGrant: vi.fn(() => resolved(null)),
     };
     expect(await endAccountAssistantConnections({ userId: ownerAccess.userId }, deps)).toEqual(ok(2));
-    expect(deps.deleteAccountConnections).toHaveBeenCalledWith(ownerAccess.companyId, ownerAccess.userId);
+    expect(deps.deleteAccountConnections).toHaveBeenCalledWith(ownerAccess.companyId, ownerAccess.userId, "password_reset");
     expect(deps.revokeClientGrant).toHaveBeenCalledTimes(2);
   });
 

@@ -7,7 +7,7 @@ Publications arrive through the TikTok import: the seller connects her TikTok ac
 ## Scope
 
 - Surface: the seller panel has one screen, the weekly view, which also carries the TikTok connection block. No surface records, edits or deletes publications by hand (neither the panel nor the mobile app); the use cases and rules below are kept so a future recording screen only adds over them.
-- Every user of the company with access to the seller panel can register, edit and delete every publication (once a screen exists) of the company and sees the weekly view. The buyer and the AI assistants (MCP) never see publications or the weekly view.
+- Every administrator of the company (`publications.manage`, [Access](access.md)) can register, edit and delete every publication (once a screen exists) of the company and sees the weekly view. The buyer and the AI assistants (MCP) never see publications or the weekly view.
 - The only protection is company isolation, so a store never sees a competitor's content plan.
 - There are no previous publications; every company starts with an empty list.
 
@@ -247,7 +247,7 @@ A store connects one TikTok account from **Publicaciones en redes**; Yoyos impor
 | Every TikTok item is recorded as `video`. | TikTok's video object has no field that tells a photo post from a video. |
 | One account per store, and one connection per company and network. | The usual store has one account; one block and one state, no account picker. |
 | The same TikTok account may be connected by two stores, unchecked. | Each store imports its own copy under company isolation. |
-| Any user of the store can connect, reconnect and disconnect; the connection belongs to the store. The user that connected it is recorded but not shown. | Yoyos has no roles. |
+| Administrators connect, reconnect and disconnect; the connection belongs to the store. The user that connected it is recorded but not shown. | Publications and their sales view count as reports ([Access](access.md)). |
 | Imported publications stay, with their last known views and shares, when the store disconnects, the access ends, or a video is deleted or made private on TikTok; they only stop updating. | Weeks already analysed do not change after the fact and a mistaken disconnect does not empty the screen. Rejected: removing them. |
 | **Conectar TikTok** is shown to every store, with no flag or gate, also while the TikTok app is in TikTok's development mode. A refused account returns through the cancelled path or stays on TikTok's error page, from which the browser's back button returns to the panel unchanged. | The TikTok portal and App Review belong to the founder; a gate would be a mechanism to undo once TikTok approves. Rejected: hiding the action until approval. |
 | No **Actualizar ahora** button; the block does not refresh by itself, the owner reloads. | The weekly view only shows completed weeks, so a daily update is enough. |

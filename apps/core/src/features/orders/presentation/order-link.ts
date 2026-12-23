@@ -1,7 +1,7 @@
 /** What the loader could say about the order's link: the brand-host URL, the missing subdomain, or a failed read. */
 export type OrderLink =
   | Readonly<{ kind: "ready"; url: string; sendUrl: string | null }>
-  | Readonly<{ kind: "subdomain_required"; appearancePath: string }>
+  | Readonly<{ kind: "subdomain_required"; appearancePath: string | null }>
   | Readonly<{ kind: "unavailable" }>;
 /**
  * The seller's review of a chat order, as the header needs it. `gated` hides the URL: the copy and open icons ask for the review first (`onRequest`) and the link is taken

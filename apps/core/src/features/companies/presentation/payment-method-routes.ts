@@ -4,7 +4,7 @@ import {
   createPaymentMethodSchema, paymentMethodApiErrorSchema, paymentMethodResponseSchema, paymentMethodsResponseSchema, paymentQrCheckResponseSchema, paymentQrCheckSchema,
   reorderPaymentMethodsSchema, setPaymentMethodVisibilitySchema, updatePaymentMethodSchema,
 } from "@shared/contracts/payment-methods";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { companyPaymentMethods, type PaymentMethodWithImages } from "@core/src/features/companies/composition";
 import type { ImageId, PaymentMethod } from "@core/src/features/companies/domain/payment-method";
 
@@ -56,13 +56,13 @@ function commonError(response: Locals, code: string) {
   }
 }
 
-paymentMethodRoutes.get("/", async (_request, response: Locals) => {
+paymentMethodRoutes.get("/", requireApiPermission("orders.view"), async (_request, response: Locals) => {
   const { company, user } = response.locals.auth;
   const listed = await companyPaymentMethods.list(company.id, user.id);
   return listed.success ? sendList(response, listed.data) : unavailable(response);
 });
 
-paymentMethodRoutes.post("/", async (request, response: Locals) => {
+paymentMethodRoutes.post("/", requireApiPermission("settings.manage"), async (request, response: Locals) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const input = createPaymentMethodSchema.safeParse(request.body);
   if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment method");
@@ -77,7 +77,7 @@ paymentMethodRoutes.post("/", async (request, response: Locals) => {
 });
 
 // Registered before `/:id`, so «order» is never read as an id.
-paymentMethodRoutes.put("/order", async (request, response: Locals) => {
+paymentMethodRoutes.put("/order", requireApiPermission("settings.manage"), async (request, response: Locals) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const input = reorderPaymentMethodsSchema.safeParse(request.body);
   if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment methods order");
@@ -86,7 +86,7 @@ paymentMethodRoutes.put("/order", async (request, response: Locals) => {
   return reordered.success ? sendList(response, reordered.data) : commonError(response, reordered.error.code);
 });
 
-paymentMethodRoutes.post("/qr-checks", async (request, response: Locals) => {
+paymentMethodRoutes.post("/qr-checks", requireApiPermission("settings.manage"), async (request, response: Locals) => {
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const input = paymentQrCheckSchema.safeParse(request.body);
   if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid QR check");
@@ -95,7 +95,7 @@ paymentMethodRoutes.post("/qr-checks", async (request, response: Locals) => {
   return response.json(paymentQrCheckResponseSchema.parse({ status: result.data }));
 });
 
-paymentMethodRoutes.put("/:id/visibility", async (request, response: Locals) => {
+paymentMethodRoutes.put("/:id/visibility", requireApiPermission("settings.manage"), async (request, response: Locals) => {
   const id = idParam.safeParse(request.params.id);
   if (!id.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment method id");
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
@@ -106,7 +106,7 @@ paymentMethodRoutes.put("/:id/visibility", async (request, response: Locals) => 
   return updated.success ? sendMethod(response, 200, updated.data) : commonError(response, updated.error.code);
 });
 
-paymentMethodRoutes.put("/:id", async (request, response: Locals) => {
+paymentMethodRoutes.put("/:id", requireApiPermission("settings.manage"), async (request, response: Locals) => {
   const id = idParam.safeParse(request.params.id);
   if (!id.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment method id");
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
@@ -117,7 +117,7 @@ paymentMethodRoutes.put("/:id", async (request, response: Locals) => {
   return updated.success ? sendMethod(response, 200, updated.data) : commonError(response, updated.error.code);
 });
 
-paymentMethodRoutes.delete("/:id", async (request, response: Locals) => {
+paymentMethodRoutes.delete("/:id", requireApiPermission("settings.manage"), async (request, response: Locals) => {
   const id = idParam.safeParse(request.params.id);
   if (!id.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment method id");
   const { company, user } = response.locals.auth;

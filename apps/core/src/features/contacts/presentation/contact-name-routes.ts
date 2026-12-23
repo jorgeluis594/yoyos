@@ -1,6 +1,6 @@
 import express, { type Response } from "express";
 import { contactNamesRequestSchema, contactNamesResponseSchema } from "@shared/contracts/contact-names";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { Result } from "@shared/result";
 import { findContactNames } from "@core/src/features/contacts/composition";
@@ -13,7 +13,7 @@ export type ContactNameRoutesDependencies = Readonly<{
 /** Authenticated: mounted after `requireApiCompany`. `POST /api/contacts/names`: 200, 400, 503. Never cached: names change with the customers. */
 export function createContactNameRoutes(deps: ContactNameRoutesDependencies) {
   const router = express.Router();
-  router.post("/names", async (request, response: Response<unknown, PrivateLocals>) => {
+  router.post("/names", requireApiPermission("chats.attend"), async (request, response: Response<unknown, PrivateLocals>) => {
     const started = performance.now();
     const input = contactNamesRequestSchema.safeParse(request.body);
     if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid contacts");

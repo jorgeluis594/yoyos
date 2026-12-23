@@ -10,19 +10,10 @@ import { ThemedText } from '@mobile/components/themed-text';
 import { useTheme } from '@mobile/hooks/use-theme';
 import { useAccess } from '@mobile/features/users/presentation/access-provider';
 import { Button } from '@mobile/components/ui/button';
-import i18n from '@mobile/i18n';
+import { accessMessage } from '@mobile/features/users/presentation/access-message';
+import { InvitationsScreen } from '@mobile/features/users/presentation/invitations-screen';
 
 const countryKeys: Record<Country, string> = { PE: 'countryPE', US: 'countryUS', CO: 'countryCO', AR: 'countryAR', CL: 'countryCL', BR: 'countryBR' };
-
-function message(code: string): string {
-  if (code === 'INVALID_INPUT') return i18n.t('invalidInput');
-  if (code === 'INVALID_CREDENTIALS') return i18n.t('invalidCredentials');
-  if (code === 'EMAIL_NOT_VERIFIED') return i18n.t('emailNotVerified');
-  if (code === 'RATE_LIMITED') return i18n.t('rateLimited');
-  if (code === 'NETWORK_ERROR') return i18n.t('networkError');
-  if (code === 'SECURE_STORAGE_ERROR') return i18n.t('secureStorageError');
-  return i18n.t('operationError');
-}
 
 function TextField({ label, value, onChangeText, disabled, secure = false, email = false }: { label: string; value: string; onChangeText: (value: string) => void; disabled: boolean; secure?: boolean; email?: boolean }) {
   return <Field required disabled={disabled}><FieldLabel>{label}</FieldLabel><Input value={value} onChangeText={onChangeText} autoCapitalize={email ? 'none' : 'sentences'} autoCorrect={!email && !secure} keyboardType={email ? 'email-address' : 'default'} textContentType={secure ? 'password' : email ? 'emailAddress' : 'none'} secureTextEntry={secure} /></Field>;
@@ -47,6 +38,8 @@ export function AccessScreen() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  /** The company form waits until the invitations are read and there are none, or the person asks for it. */
+  const [createOwn, setCreateOwn] = useState(false);
   const state = access.state;
   const checkEmail = state.status === 'check_email' || state.status === 'verification_required';
   const onboarding = state.status === 'company_required';
@@ -59,17 +52,17 @@ export function AccessScreen() {
       if (state.status === 'signed_out' && mode === 'login') {
         if (!email.includes('@') || !password) { setError(t('loginInputError')); return; }
         const result = await access.signIn({ email, password });
-        if (!result.success) setError(message(result.error.cause.code));
+        if (!result.success) setError(accessMessage(result.error.cause.code));
       } else if (state.status === 'signed_out') {
         if (!name.trim() || !email.includes('@') || password.length < 8 || password.length > 128) { setError(t('registerInputError')); return; }
         const result = await access.register({ name, email, password });
-        if (!result.success) setError(message(result.error.cause.code));
+        if (!result.success) setError(accessMessage(result.error.cause.code));
         setPassword('');
       } else if (onboarding) {
         const company = draft();
         if (!company) { setError(t('companyInputError')); return; }
         const result = await access.completeCompany(company);
-        if (!result.success) setError(message(result.error.cause.code));
+        if (!result.success) setError(accessMessage(result.error.cause.code));
       }
     } finally { submitting.current = false; setBusy(false); }
   };
@@ -77,20 +70,21 @@ export function AccessScreen() {
     setBusy(true); setError(''); setNotice('');
     const result = await access.requestVerification(email);
     setBusy(false);
-    if (!result.success) setError(message(result.error.code));
+    if (!result.success) setError(accessMessage(result.error.code));
     else setNotice(t('verificationSent'));
   };
   const requestPasswordReset = async () => {
     setBusy(true); setError(''); setNotice('');
     const result = await access.requestPasswordReset(email);
     setBusy(false);
-    if (!result.success) setError(message(result.error.code));
+    if (!result.success) setError(accessMessage(result.error.code));
     else setNotice(t('resetSent'));
   };
 
   if (state.status === 'checking') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText accessibilityRole="progressbar">{t('checkingSession')}</ThemedText></SafeAreaView>;
-  if (state.status === 'unavailable') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText type="subtitle">{t('accessUnavailable')}</ThemedText><ThemedText>{message(state.error.code)}</ThemedText><Button onPress={() => void (state.error.code === 'SECURE_STORAGE_ERROR' ? access.signOut() : access.restore())} >{state.error.code === 'SECURE_STORAGE_ERROR' ? t('retryCleanup') : t('retry')}</Button></SafeAreaView>;
-  if (state.status === 'ready') return null;
+  if (state.status === 'unavailable') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText type="subtitle">{t('accessUnavailable')}</ThemedText><ThemedText>{accessMessage(state.error.code)}</ThemedText><Button onPress={() => void (state.error.code === 'SECURE_STORAGE_ERROR' ? access.signOut() : access.restore())} >{state.error.code === 'SECURE_STORAGE_ERROR' ? t('retryCleanup') : t('retry')}</Button></SafeAreaView>;
+  if (state.status === 'ready' || state.status === 'deactivated') return null;
+  if (onboarding && !createOwn) return <InvitationsScreen onCreateCompany={() => setCreateOwn(true)} />;
   return <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
     <ThemedText type="title" accessibilityRole="header">{checkEmail ? t('checkEmail') : onboarding ? t('completeCompany') : mode === 'login' ? t('welcome') : t('createAccount')}</ThemedText>
     <ThemedText themeColor="textSecondary">{checkEmail ? t('checkEmailDescription') : onboarding ? t('companyDescription') : t('welcomeDescription')}</ThemedText>

@@ -7,10 +7,11 @@ import resources from "@core/app/locales";
 import InvoicingSettings, { ErrorBoundary, loader } from "@core/app/routes/invoicing-settings";
 import { invoicing } from "@core/src/features/invoicing/composition";
 import { err } from "@shared/functional";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
-const contextOf = (country: string) => ({ get: () => ({ company: { id: "company-1", country }, user: { id: "seller-1" } }) });
+const contextOf = (country: string) => ({ get: () => ({ company: { id: "company-1", country }, user: { id: "seller-1" }, permissions: permissionsOf("admin") }) });
 
 /** A document request for the page, rendered on the server like the app does. */
 async function renderPage(answer: "unavailable" | "unreachable") {

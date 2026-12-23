@@ -1,4 +1,5 @@
 import { imageResponseSchema, imageUploadLimits } from "@shared/contracts/images";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 export const logoTypes = ["image/png", "image/jpeg", "image/webp"];
 
@@ -8,7 +9,7 @@ export type LogoUploadFailure = "type" | "size" | "dimensions" | "failed";
  * Uploads a logo through the image API. The byte limit is checked first, with the limit the server uses,
  * so a 413 can only mean the dimensions.
  */
-export async function uploadLogo(file: File, send: typeof fetch = fetch): Promise<{ id: string; url: string } | LogoUploadFailure> {
+export async function uploadLogo(file: File, send: typeof fetch = privateFetch): Promise<{ id: string; url: string } | LogoUploadFailure> {
   if (!logoTypes.includes(file.type)) return "type";
   if (file.size > imageUploadLimits.maxBytes) return "size";
   const body = new FormData();

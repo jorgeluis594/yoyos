@@ -11,7 +11,7 @@ export const testSeller = (): UserId => testSellerOf(getCompanyId());
 /** Creates the company's seller; call it inside withTenantIsolation after the company exists. Remove it with `deleteTestSeller` before deleting the company. */
 export async function createTestSeller(companyId = getCompanyId()): Promise<UserId> {
   const id = testSellerOf(companyId);
-  await systemPrisma.user.create({ data: { id, name: "Seller", email: `${id}@example.test`, emailVerified: true, companyId } });
+  await systemPrisma.user.create({ data: { id, name: "Seller", email: `${id}@example.test`, emailVerified: true, companyId, companyRole: "admin" } });
   return id;
 }
 

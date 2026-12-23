@@ -1,6 +1,6 @@
 import express, { type Response } from "express";
 import { saveStoreAppearanceSchema, storeAppearanceResponseSchema } from "@shared/contracts/store-appearance";
-import { apiError, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { parseCompanyId, parseUserId, type StoreAppearance } from "@core/src/features/store-appearance/domain/store-appearance";
@@ -57,7 +57,7 @@ function unexpected(response: Response, operation: Operation, cause: unknown) {
 
 export function storeAppearanceRoutes() {
   const routes = express.Router();
-  routes.get("/", async (_request, response: Response<unknown, PrivateLocals>) => {
+  routes.get("/", requireApiPermission("settings.manage"), async (_request, response: Response<unknown, PrivateLocals>) => {
     try {
       const companyId = parseCompanyId(response.locals.auth.company.id);
       if (!companyId.success) return unexpected(response, "get_store_appearance", new Error("Invalid company id"));
@@ -65,7 +65,7 @@ export function storeAppearanceRoutes() {
       return result.success ? send(response, "get_store_appearance", result.data) : failure(response, "get_store_appearance", result.error);
     } catch (cause) { return unexpected(response, "get_store_appearance", cause); }
   });
-  routes.put("/", async (request, response: Response<unknown, PrivateLocals>) => {
+  routes.put("/", requireApiPermission("settings.manage"), async (request, response: Response<unknown, PrivateLocals>) => {
     if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
     const parsed = saveStoreAppearanceSchema.safeParse(request.body);
     if (!parsed.success) {

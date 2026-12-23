@@ -34,6 +34,7 @@ export function createPaymentReader(dependencies: PaymentReaderDependencies) {
     store,
     rulesFor: walletNotificationRulesFor,
     now: dependencies.now ?? (() => new Date()),
+    release: () => releaseReaderOnSignOut(accountDependencies),
   });
   const drain = runner.requestDrain;
   const accountDependencies = { native: nativeReader, store, drain };

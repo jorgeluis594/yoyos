@@ -2,6 +2,7 @@ import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { ok, err } from "@shared/functional";
 import type { AddressInfo } from "node:net";
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const companyId = "3f1c1d36-7a31-4f7c-9c02-5b0a6a3a1111";
 const userId = "3f1c1d36-7a31-4f7c-9c02-5b0a6a3a2222";
@@ -15,7 +16,7 @@ const servers: { close: () => void }[] = [];
 async function call(method: "GET" | "PUT", body?: string, contentType = "application/json") {
   const app = express();
   app.use(express.json());
-  app.use((_request, response, next) => { response.locals.auth = { company: { id: companyId }, user: { id: userId } }; next(); });
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: companyId }, user: { id: userId } }; next(); });
   app.use("/api/store-appearance", storeAppearanceRoutes());
   const server = app.listen(0, "127.0.0.1");
   await new Promise<void>((resolve) => server.once("listening", resolve));

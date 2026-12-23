@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
-import type { UserAccess } from "@core/src/features/users";
+import { permissionsOf, type UserAccess } from "@core/src/features/users";
 import type { AgentName, AssistantConnectionId, ConnectionWithPasswordChange, OAuthClientId } from "@core/src/features/assistants/domain/assistant-connection";
 import {
   resolveAssistantAccess, type ResolveAssistantAccessDependencies, type VerifiedAssistantToken,
@@ -12,7 +12,7 @@ const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 *
 const companyId = "6c0f5d2e-6a63-4a38-9f07-3b8f7a1c0002" as CompanyId;
 const token: VerifiedAssistantToken = { userId: "user-1" as UserId, oauthClientId: "client-1" as OAuthClientId, scopes: ["orders:read", "products:read", "product_photos:read"] };
 
-const ready = { status: "ready", user: { id: "user-1", name: "Rosa", emailVerified: true, companyId }, company: { id: companyId } } as unknown as UserAccess;
+const ready = { status: "ready", user: { id: "user-1", name: "Rosa", emailVerified: true, companyId }, company: { id: companyId }, permissions: permissionsOf("admin"), features: [] } as unknown as UserAccess;
 
 function connection(overrides: Partial<ConnectionWithPasswordChange> = {}): ConnectionWithPasswordChange {
   return {
@@ -59,6 +59,16 @@ describe("resolveAssistantAccess", () => {
     expect(missing).toMatchObject({ success: false, error: { code: "NOT_AUTHORIZED", reason: "no_connection" } });
     const inactive = await resolveAssistantAccess(token, dependencies({ findConnection: async () => ok(connection({ lastUsedAt: daysAgo(90) })) }));
     expect(inactive).toMatchObject({ success: false, error: { code: "NOT_AUTHORIZED", reason: "inactive" } });
+  });
+
+  test("a seller's assistant is not authorized", async () => {
+    const findConnection = vi.fn(async () => ok(connection()));
+    const seller = { ...ready, permissions: permissionsOf("seller") } as UserAccess;
+    const result = await resolveAssistantAccess(token, dependencies({ loadUserAccess: async () => ok(seller), findConnection }));
+    expect(result).toMatchObject({ success: false, error: { code: "NOT_AUTHORIZED", reason: "not_allowed", companyId } });
+    const deactivated = await resolveAssistantAccess(token, dependencies({ loadUserAccess: async () => ok({ ...ready, status: "deactivated" } as unknown as UserAccess), findConnection }));
+    expect(deactivated).toMatchObject({ success: false, error: { reason: "not_ready" } });
+    expect(findConnection).not.toHaveBeenCalled();
   });
 
   test("ends an inactive connection when its token is used", async () => {

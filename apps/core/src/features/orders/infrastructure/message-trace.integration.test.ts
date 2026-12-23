@@ -20,7 +20,7 @@ async function company(messageCount: number) {
   const messageIds = Array.from({ length: messageCount }, () => randomUUID());
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Traces", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const contact = await prisma.contact.create({ data: { whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
     const chat = await prisma.chat.create({ data: { contactId: contact.id } });
     await prisma.chatMessage.createMany({ data: messageIds.map((id) => ({ id, chatId: chat.id, externalId: `ext-${id}`, whatsappMessageId: `wa-${id}`, direction: "incoming" as const,

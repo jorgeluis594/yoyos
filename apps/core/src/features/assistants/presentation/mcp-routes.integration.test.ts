@@ -88,7 +88,7 @@ const callResult = async (response: Response) => (await readRpc(response)).resul
 async function createStore(store: Store, name: string) {
   await withTenantIsolation(store.companyId, async () => {
     await prisma.company.create({ data: { id: store.companyId, name, country: "PE" } });
-    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId } });
+    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId, companyRole: "admin" } });
   });
 }
 async function connect(store: Store, data: Record<string, unknown> = {}) {

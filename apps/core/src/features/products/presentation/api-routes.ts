@@ -4,7 +4,7 @@ import type { Result } from "@shared/result";
 import { catalogSearchReadinessResponseSchema } from "@shared/contracts/catalog-search-readiness";
 import { createProductRequestSchema, productListQuerySchema, saveProductRequestSchema } from "@shared/contracts/products";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
-import { apiError } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { apiError, requireApiPermission, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { resolveCatalogEmptied, type StorefrontReading } from "@core/src/features/products/presentation/catalog-emptied";
 import { productCategories } from "@core/src/features/products/product-categories";
@@ -18,10 +18,12 @@ export type ProductRouteDependencies = Readonly<{
   describeStorefront: (companyId: CompanyId) => Promise<Result<StorefrontReading, Readonly<{ code: string; message: string }>>>;
 }>;
 
+const canSeeCost = (response: express.Response) => (response.locals.auth as PrivateLocals["auth"]).permissions.includes("products.view_cost");
+
 export function createProductRoutes({ describeStorefront }: ProductRouteDependencies) {
   const productRoutes = express.Router();
 
-  productRoutes.get("/", async (request, response) => {
+  productRoutes.get("/", requireApiPermission("products.view"), async (request, response) => {
     const searchParams = new URL(request.originalUrl, "http://localhost").searchParams;
     const values: Record<string, string> = {};
     for (const key of searchParams.keys()) {
@@ -40,7 +42,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     }
   });
 
-  productRoutes.get("/search-readiness", async (_request, response) => {
+  productRoutes.get("/search-readiness", requireApiPermission("products.view"), async (_request, response) => {
     try {
       const readiness = await products.catalogSearchReadiness();
       if (!readiness.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
@@ -50,7 +52,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     }
   });
 
-  productRoutes.get("/categories", async (_request, response) => {
+  productRoutes.get("/categories", requireApiPermission("products.view"), async (_request, response) => {
     try {
       const result = await productCategories.list();
       if (!result.success) return sendOperationError(response, result.error);
@@ -60,7 +62,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     }
   });
 
-  productRoutes.get("/:productId", async (request, response) => {
+  productRoutes.get("/:productId", requireApiPermission("products.view"), async (request, response) => {
     const id = productIdFrom(request, response);
     if (!id) return;
     try {
@@ -72,13 +74,13 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
         return sendOperationError(response, result.error);
       }
       if (!result.data) return apiError(response, 404, "PRODUCT_NOT_FOUND", "Product not found");
-      return response.json(toProductDetailResponse(result.data));
+      return response.json(toProductDetailResponse(result.data, canSeeCost(response)));
     } catch (error) {
       return handleUnexpected(response, error);
     }
   });
 
-  productRoutes.post("/", async (request, response) => {
+  productRoutes.post("/", requireApiPermission("products.manage"), async (request, response) => {
     if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
     const parsed = createProductRequestSchema.safeParse(request.body);
     if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid product input", zodIssues(parsed.error));
@@ -91,7 +93,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     }
   });
 
-  productRoutes.put("/:productId", async (request, response) => {
+  productRoutes.put("/:productId", requireApiPermission("products.manage"), async (request, response) => {
     if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
     const id = productIdFrom(request, response);
     if (!id) return;
@@ -101,7 +103,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
       const result = await productEditing.save(toSaveInput(id, parsed.data), response.locals.auth.user.id as UserId);
       if (!result.success) return sendOperationError(response, result.error);
       const catalogEmptied = await resolveCatalogEmptied(result.data, { companyId: getCompanyId() as CompanyId }, describeStorefront);
-      return response.json(toSaveProductResponse(result.data.detail, catalogEmptied));
+      return response.json(toSaveProductResponse(result.data.detail, catalogEmptied, canSeeCost(response)));
     } catch (error) {
       return handleUnexpected(response, error);
     }

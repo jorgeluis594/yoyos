@@ -26,7 +26,8 @@ export function toProductListResponse(output: ListOutput): ProductListResponse {
   });
 }
 
-export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
+/** `canSeeCost` is the reader's `products.view_cost`: without it no variant carries its purchase price. */
+export function toProductDetailResponse(detail: Detail, canSeeCost: boolean): ProductDetailResponse {
   const { product } = detail;
   return productDetailResponseSchema.parse({
     product: {
@@ -45,7 +46,7 @@ export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
         sku: variant.sku ?? null,
         salePrice: variant.salePrice,
         volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice })),
-        purchasePrice: variant.purchasePrice ?? null,
+        purchasePrice: canSeeCost ? variant.purchasePrice ?? null : null,
         qrCode: variant.qrCode, status: variant.status, stock: variant.stock.quantity,
         hasOrders: detail.orderedVariantIds.has(variant.id), photoId: variant.photoId,
       })),
@@ -54,8 +55,8 @@ export function toProductDetailResponse(detail: Detail): ProductDetailResponse {
 }
 
 /** The PUT response: the saved product and whether this save emptied the published catalog. */
-export function toSaveProductResponse(detail: Detail, catalogEmptied: boolean): SaveProductResponse {
-  return saveProductResponseSchema.parse({ ...toProductDetailResponse(detail), catalogEmptied });
+export function toSaveProductResponse(detail: Detail, catalogEmptied: boolean, canSeeCost: boolean): SaveProductResponse {
+  return saveProductResponseSchema.parse({ ...toProductDetailResponse(detail, canSeeCost), catalogEmptied });
 }
 
 export function toProductIdResponse(id: ProductId): ProductIdResponse {
