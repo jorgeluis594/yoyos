@@ -21,7 +21,7 @@ async function mount(open: (input: Readonly<{ shiftId: string; openingAmount: nu
   const onOpened = vi.fn();
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><OpenRegisterForm onOpened={onOpened} open={open} /></I18nextProvider>));
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><OpenRegisterForm onOpened={onOpened} onInDoubt={() => {}} open={open} /></I18nextProvider>));
   return { onOpened };
 }
 async function openWith(amount: string) {
@@ -47,4 +47,13 @@ test("the opening form says who opened the register first", async () => {
   await openWith("80");
   const alert = container.querySelector('[data-slot="alert"]')!.textContent!.replace(/\s/g, " ");
   for (const said of ["Ana", "9:00", "50.00"]) expect(alert).toContain(said);
+});
+
+test("an opening whose id was already closed is retried with a new one", async () => {
+  const open = vi.fn<(input: Readonly<{ shiftId: string; openingAmount: number }>) => Promise<OpenRegisterOutcome>>(async () => ({ kind: "shift_closed" }));
+  await mount(open);
+  await openWith("50");
+  expect(container.textContent).toContain("La caja de ese intento ya se cerró. Vuelve a abrirla.");
+  await openWith("50");
+  expect(open.mock.calls[1]![0].shiftId).not.toBe(open.mock.calls[0]![0].shiftId);
 });
