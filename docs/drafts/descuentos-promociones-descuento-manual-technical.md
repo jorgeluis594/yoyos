@@ -589,6 +589,7 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 
 **Tests:** the integration ones of promotions, and isolation for writes.
 **Files:** creates the rest of `features/discounts/` and the three routes; modifies `discounts/composition.ts`, `discount-texts.ts`, `app/routes.ts` and the private menu. Pattern: `product-categories.tsx` and the delivery zones editor.
+**Permissions, changed after PR #661 reached main (coordinator):** T1 adds `discounts.manage` to the role map and guards its routes, loaders, actions and menu entry with it, because the coverage tests of that PR require a declared permission on every new surface. T10 keeps `discounts.unlimited`, the seller's cap and the seller's views, and checks T1's guards.
 **Implementation notes:** `listDiscounts` counts the products that an amount does not reach in one aggregated query for the promotions of the page, not one per row.
 **Review:** own — concurrency, idempotency and isolation of new tables.
 **Depends on:** T0.
@@ -743,6 +744,8 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 **Depends on:** T4.
 
 ### T10. Permissions
+
+**Changed after PR #661 reached main (coordinator):** `discounts.manage` and the guards of «Descuentos» arrive with T1; every other task declares on its new endpoints the permission of PR #661 that today's equivalent endpoint has.
 
 **Scope:** `discounts.manage` and `discounts.unlimited` in the role map; the guard or authority of every surface of the table above; the menu entry; the seller's view on web and mobile («Tu máximo…», lower or remove only).
 **Out of scope:** new roles; any change to the calculation or to the cap rule.
