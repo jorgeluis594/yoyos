@@ -51,6 +51,9 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const [first, ...rest] = parsed.data.items;
   if (!first) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." });
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
+  const lineDiscounts = parsed.data.items.flatMap((line) => line.discount ? [{ variantId: line.variantId as VariantId, discount: line.discount }] : []);
+  const discounts = lineDiscounts.length > 0 || parsed.data.orderDiscount ? { lines: lineDiscounts, order: parsed.data.orderDiscount ?? null,
+    authorName: access.user.name, authority: "unlimited" as const } : undefined;
   let delivery: Omit<RatedSetDeliveryInput, "orderId"> | undefined;
   if (parsed.data.delivery) {
     const input = parsed.data.delivery;
@@ -59,7 +62,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     delivery = { delivery: selected.data, expectedPrice: input.expectedPrice };
   }
   const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale", pricing: "automatic_discounts",
-    items: [item(first), ...rest.map(item)],
+    items: [item(first), ...rest.map(item)], ...discounts ? { discounts } : {},
     payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
       deductStockIfPartial: payment.deductStockIfPartial })),
     delivery,

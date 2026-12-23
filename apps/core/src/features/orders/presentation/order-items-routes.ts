@@ -10,6 +10,7 @@ import { parseOrderRevision } from "@core/src/features/orders/domain/order-revis
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
+import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
 import { toOrderAggregateJson } from "@core/src/features/orders/presentation/order-json";
 
 /** Authenticated: mounted after `requireApiCompany`, so every read and write runs in the session's company. */
@@ -25,10 +26,11 @@ function itemsInputOf(orderId: OrderId, body: z.infer<typeof editOrderItemsReque
   for (const line of body.lines) {
     const quantity = parseOrderLineQuantity(line.quantity);
     if (!quantity.success) return null;
-    lines.push({ variantId: line.variantId as VariantId, quantity: quantity.data });
+    lines.push({ variantId: line.variantId as VariantId, quantity: quantity.data, ...line.discount !== undefined ? { discount: line.discount } : {} });
   }
   const [first, ...rest] = lines;
-  return base.success && first ? { orderId, items: { base: base.data, lines: [first, ...rest] } } : null;
+  return base.success && first ? { orderId, items: { base: base.data, lines: [first, ...rest], ...body.orderDiscount !== undefined ? { orderDiscount: body.orderDiscount } : {} },
+    ...body.freeDeliveryLoss ? { freeDeliveryLoss: body.freeDeliveryLoss } : {} } : null;
 }
 
 /** Mobile item editing: the final lines of the order, applied by the same `editOrder` the web edit uses, so revisions and locks are the web's. */
@@ -40,7 +42,7 @@ orderItemsRoutes.patch("/:orderId/items", requireApiPermission("orders.sell"), a
   if (!input) return refusal(response, 400, { code: "INVALID_INPUT", error: "Invalid items edit" });
   const { auth } = response.locals;
   try {
-    const result = await orders.edit(input, { companyId: auth.company.id as CompanyId, userId: auth.user.id as UserId });
+    const result = await orders.edit(input, { companyId: auth.company.id as CompanyId, userId: auth.user.id as UserId, userName: auth.user.name, discountAuthority: "unlimited" });
     if (!result.success) {
       const error = result.error;
       switch (error.code) {
@@ -48,6 +50,10 @@ orderItemsRoutes.patch("/:orderId/items", requireApiPermission("orders.sell"), a
         case "DELIVERY_LOCKED": return refusal(response, 409, { code: "DELIVERY_LOCKED", error: "The order can no longer be edited" });
         case "ORDER_CANCELLED": return refusal(response, 409, { code: "ORDER_CANCELLED", error: "Order is cancelled" });
         case "VARIANT_NOT_FOUND": return refusal(response, 422, { code: "VARIANT_NOT_FOUND", error: "Variant not found", variantId: error.variantId });
+        case "INVALID_DISCOUNT":
+        case "DISCOUNTS_COVER_PRODUCTS":
+        case "SELLER_DISCOUNT_LIMIT":
+        case "FREE_DELIVERY_LOST": return sendOrderDiscountError(response, error, readsDiscounts(request));
         case "INVALID_ORDER":
         case "INVALID_INPUT": return refusal(response, 400, { code: "INVALID_INPUT", error: "Invalid items edit" });
         case "ORDER_NOT_FOUND": return apiError(response, 404, "ORDER_NOT_FOUND", "Order not found");

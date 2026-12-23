@@ -29,7 +29,7 @@ function fixture() {
   const order = built.data;
   const create = vi.fn(async (selection: Parameters<typeof createOrder>[0]) => createOrder(selection, context, {
     transaction: async (_companyId, work) => work(), orderExists: async () => ok(false), 
-    findVariants: async () => ok([{ ...order.items[0], volumePrices: [], productId: id(6) }]), allocateNumber: async () => ok(order.number), activePromotions: async () => ok(new Map()),
+    findVariants: async () => ok([{ ...order.items[0], volumePrices: [], productId: id(6) }]), allocateNumber: async () => ok(order.number), activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {},
     findCustomerForOrder: async () => ok(null), settleTypedCustomer: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unused" }),
     rememberOrderDetails: async () => ok(null), reportCustomer: () => undefined,
     saveOrder: async () => ok(null), newItemId: () => order.items[0].id, clock: () => order.createdAt }));
@@ -180,7 +180,7 @@ test("a complete creation passes every field of the order to createOrder", async
   // `Required`: a field added to the creation does not compile here until this test covers it.
   const selection: Required<CreateOrderInput> = { ...input, pricing: "automatic_discounts", scheduledDispatchDate: "2026-12-30" as DispatchDate, source: "seller_sale",
     customer: { kind: "typed", name: "Carla" as BuyerName, phone: "+51977909427" as PhoneNumber, document: null }, homeDelivery: { districtCode: "150101", address: "Jr. Lima 456" },
-    discounts: { lines: [{ variantId: input.items[0].variantId, discount: { value: { kind: "percent", percent: 10 }, reason: null } }], order: null } };
+    discounts: { lines: [{ variantId: input.items[0].variantId, discount: { value: { kind: "percent", percent: 10 }, reason: null } }], order: null, authorName: "Ana", authority: "unlimited" } };
   await createCompleteOrder({ ...selection, payments: [payment], deliverImmediately: false, shipImmediately: false }, context, f.deps);
   expect(f.create).toHaveBeenCalledWith(selection, context);
 });

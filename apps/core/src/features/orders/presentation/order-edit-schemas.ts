@@ -43,8 +43,12 @@ export const editOrderResultSchema = z.strictObject({ order: orderAggregateSchem
   applied: z.array(z.enum(["items", "customer", "delivery"])) });
 export type EditOrderResult = z.infer<typeof editOrderResultSchema>;
 
+/** The amounts core sends with a refusal of `SELLER_DISCOUNT_LIMIT` or `FREE_DELIVERY_LOST`. */
+export type DiscountRefusalDetails = Readonly<{ cause?: "given" | "weighs_more"; maximum?: Money | null; discounts?: Money;
+  reason?: "minimum" | "option" | "at_destination"; minimum?: Money; products?: Money; deliveryCharge?: Money; total?: Money }>;
+
 /** What the `save_changes` action answers: the saved order, a known refusal of core, or the lost answer of the client action. */
 export type SaveChangesResult =
   | Readonly<{ operation: "save_changes" }> & EditOrderResult
-  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money; customer?: Readonly<{ id: string; name: string | null }> }>
+  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money; customer?: Readonly<{ id: string; name: string | null }> }> & DiscountRefusalDetails
   | Readonly<{ operation: "save_changes"; lost: "offline" | "in-doubt" }>;

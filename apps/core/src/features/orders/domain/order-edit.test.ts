@@ -323,6 +323,26 @@ describe("volume prices", () => {
     const result = unwrap(orderEdit.applyItems(sold(12, 8), [line(variantOf(3), 1), line(variantOf(4), 5)], [], new Map(), newId));
     expect(result.order.items[1]).toMatchObject({ unitPrice: money(8), subtotal: money(40) });
   });
+
+  test("a kept line keeps its promotion through a quantity where it does not apply", () => {
+    const promotion = { id: id(700), name: "Diez soles menos", value: { kind: "amount" as const, amount: money(10) } };
+    const discounts = { regularUnitPrice: money(25), promotion, manual: null, orderShare: money(0) };
+    const base = order({ items: [{ ...item(4, "Traje", { Talla: "M" }, 1, 15), discounts }] as never, itemsTotal: money(15), total: money(15) });
+    const raised = unwrap(orderEdit.applyItems(base, [line(variantOf(4), 10)], [tiered(4, 25, tiers([10, 8]))], new Map(), newId)).order;
+    expect(raised.items[0]).toMatchObject({ unitPrice: money(8), subtotal: money(80), discounts: { promotion } });
+    const lowered = unwrap(orderEdit.applyItems(raised, [line(variantOf(4), 1)], [], new Map([[variantOf(4), pricingOf(25, tiers([10, 8]))]]), newId)).order;
+    expect(lowered.items[0]).toMatchObject({ unitPrice: money(15), subtotal: money(15), discounts: { regularUnitPrice: money(25), promotion } });
+  });
+
+  test("a new product whose active promotion does not apply carries no discounts", () => {
+    const promotion = { id: id(700), name: "Diez soles menos", value: { kind: "amount" as const, amount: money(10) } };
+    const productId = id(800) as never;
+    const entering = { author: { userId: "seller", name: "Ana" }, productIds: new Map([[variantOf(7), productId]]), promotions: new Map([[productId, [promotion]]]) };
+    const result = unwrap(orderEdit.applyItems(order(), [...keepAll, line(variantOf(7), 1)], [sellable(7, 8)], new Map(), newId, entering));
+    const added = result.order.items.find((entry) => entry.variantId === variantOf(7));
+    expect(added).toMatchObject({ unitPrice: money(8) });
+    expect(added).not.toHaveProperty("discounts");
+  });
 });
 
 describe("applyCustomer", () => {

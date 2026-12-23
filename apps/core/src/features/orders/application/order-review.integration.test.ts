@@ -146,7 +146,7 @@ const chatOrders = (f: Fixture) => inTenant(f, () => prisma.order.findMany({ whe
 const quantities = (order: { items: { variantId: string; quantity: bigint }[] }) => Object.fromEntries(order.items.map((item) => [item.variantId, Number(item.quantity)]));
 
 type Order = Awaited<ReturnType<typeof chatOrders>>[number];
-const access = (f: Fixture) => ({ companyId: f.companyId as CompanyId, userId: f.sellerId as UserId });
+const access = (f: Fixture) => ({ companyId: f.companyId as CompanyId, userId: f.sellerId as UserId, userName: "Seller", discountAuthority: "unlimited" as const });
 const load = async (f: Fixture, orderId: string) => {
   const loaded = await inTenant(f, () => orders.loadOrderReview({ orderId: orderId as OrderId }, access(f)));
   if (!loaded.success) throw new Error(loaded.error.code);
