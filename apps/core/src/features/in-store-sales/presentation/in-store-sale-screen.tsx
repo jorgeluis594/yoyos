@@ -264,7 +264,8 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
       amount: formatCurrency(details.openingAmount.amount, details.openingAmount.currency, i18n.language) }));
     void revalidator.revalidate();
   };
-  const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, onInDoubt: () => void revalidator.revalidate() });
+  const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
+    onInDoubt: async () => { await revalidator.revalidate(); return true; } });
   const scanBlockedNotice = blockedScan ? t(rows !== null ? "inStoreSale.scan.closeCharge" : "inStoreSale.scan.closeWindow") : null;
 
   const noMethods = methods.kind === "ready" && methods.methods.length === 0;

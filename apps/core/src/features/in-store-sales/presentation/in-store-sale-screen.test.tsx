@@ -287,3 +287,14 @@ test("a unit past the maximum quantity is said, not dropped in silence", async (
   await vi.waitFor(() => expect(text()).toContain("No se agregó Polo: ya tiene el máximo de 9999 unidades."));
   expect(quantity()).toBe("9999");
 });
+
+test("a lost opening with the register still closed says nothing was saved", async () => {
+  await mount({ charge: async () => json({ error: { code: "REGISTER_CLOSED" } }, 409) });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(button("Abrir caja")).toBeDefined());
+  const amount = document.body.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(amount, "50"); amount.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(button("Abrir caja"));
+  await vi.waitFor(() => expect(text()).toContain("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo."));
+});
