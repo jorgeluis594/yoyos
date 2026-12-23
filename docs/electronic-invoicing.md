@@ -111,6 +111,7 @@ Assumptions of the v2 adapter, unverified against a real v2 account (each is als
 | A-v2-6 | The token is checked only by `/documentos` (401/403) | A refused token seen only as `success: false` is shown as a rejection with Factpro's text |
 | A-v2-7 | The v2 body takes `hora_de_emision` taken from the clock at send time (the document carries the date only), `valor_unitario` with up to 10 decimals, and an explicit `numero` | Adjust the payload mapping only |
 | A-v2-8 | The provider accepts a `fecha_de_emision` earlier than the day of the send (a document saved at 23:58 and sent after midnight), and answers a resend of a number it already has with «number already used» | The adapter keeps the stored date and the refusal follows the rejection path (first send) or the lookup (resend) |
+| A-v2-9 | The tax-included unit price takes up to 10 decimals (`precio_unitario` in v2, `precio` in v3): a discounted line sends what was charged divided by its quantity. Not verified in the provider's Demo environment | Keep product discounts as net prices, exact in cents, and send only the order discount in `totales.descuentos`, code `02`; the change stays inside the adapters |
 
 The v3 assumptions A1–A11 below apply to the v3 adapter only.
 

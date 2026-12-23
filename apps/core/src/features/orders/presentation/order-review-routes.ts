@@ -40,7 +40,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     if (!id.success || !query.success) return apiError(response, 400, "INVALID_INPUT", "Invalid review request");
     const loaded = await deps.load({ orderId: id.data as OrderId, allRows: query.data.rows === "all" }, accessOf(response));
     if (!loaded.success) return loaded.error.code === "ORDER_NOT_FOUND" ? apiError(response, 404, "ORDER_NOT_FOUND", "Order not found") : apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
-    return response.set("Cache-Control", "no-store").json(toOrderReviewJson(loaded.data));
+    return response.set("Cache-Control", "no-store").json(toOrderReviewJson(loaded.data, { discounts: readsDiscounts(request) }));
   });
 
   router.post("/:orderId/reviews", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
@@ -61,7 +61,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request) });
     return response.set("Cache-Control", "no-store").json(confirmOrderReviewResponseSchema.parse({ version: 1,
       review: { id: review.id, origin: review.origin, correctedItems: review.correctedItems, confirmedAt: review.confirmedAt.toISOString() },
-      order: json, changedMeanwhile: changedMeanwhile.map(changeJson), total, stockDue: json.stockDue ?? null }));
+      order: json, changedMeanwhile: changedMeanwhile.map((change) => changeJson(change, { discounts: readsDiscounts(request) })), total, stockDue: json.stockDue ?? null }));
   });
 
   router.post("/:orderId/link-actions", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {

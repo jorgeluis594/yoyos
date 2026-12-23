@@ -1,5 +1,5 @@
 import type { Currency, Money } from "@shared/money";
-import type { TaxBuyer, TaxSnapshot, SaleDocumentLine } from "@core/src/features/invoicing/domain/sale-document";
+import { netUnitPriceOf, type TaxBuyer, type TaxSnapshot, type SaleDocumentLine } from "@core/src/features/invoicing/domain/sale-document";
 
 /** The body of `POST /api/v3/documentos`. No issuer, no totals, no `tipo_documento`, no `codigo_pais` (A11): Factpro takes the type from the series. */
 export type FactproDocumentBody = Readonly<{
@@ -27,7 +27,7 @@ function clientOf(buyer: TaxBuyer): FactproClient {
 }
 
 const itemOf = (line: SaleDocumentLine): FactproItem =>
-  ({ unidad: line.unit === "product" ? "NIU" : "ZZ", codigo: line.code ?? "", descripcion: line.description, cantidad: line.quantity, precio: line.unitPrice.amount, incluye_tax: true, tipo_tax: "1", descuento: 0 });
+  ({ unidad: line.unit === "product" ? "NIU" : "ZZ", codigo: line.code ?? "", descripcion: line.description, cantidad: line.quantity, precio: netUnitPriceOf(line), incluye_tax: true, tipo_tax: "1", descuento: 0 });
 
 const amount = (money: Money): number => money.amount;
 

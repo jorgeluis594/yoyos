@@ -4,11 +4,11 @@ import type { Result } from "@shared/result";
 import type { OrderForSaleDocument } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { FiscalProfileView } from "@core/src/features/invoicing/domain/fiscal-profile";
-import type { DocumentNumber, SaleDocumentId, SaleDocumentKind, SaleDocumentLine, Series, TaxId } from "@core/src/features/invoicing/domain/sale-document";
+import type { DocumentNumber, LineReductions, SaleDocumentId, SaleDocumentKind, SaleDocumentLine, Series, TaxId } from "@core/src/features/invoicing/domain/sale-document";
 
 /** Who issues the nota de venta: the fiscal profile's business when the company has one, otherwise the company's name in Yoyos alone. */
 export type SalesNoteIssuer = Readonly<{ kind: "fiscal"; name: string; taxId: TaxId; address: string }> | Readonly<{ kind: "company"; name: string }>;
-export type SalesNoteLine = Readonly<{ description: string; quantity: number; unitPrice: Money; total: Money }>;
+export type SalesNoteLine = Readonly<{ description: string; quantity: number; unitPrice: Money; total: Money }> & LineReductions;
 /** The frozen copy: what was agreed with the buyer. Later edits of the order, the profile or the company never change it. */
 export type SalesNoteSnapshot = Readonly<{
   series: Series; number: DocumentNumber; issuedOn: string; issuer: SalesNoteIssuer; customerName: string | null;
@@ -48,11 +48,13 @@ export function parseCustomerName(value: unknown): Result<string | null, Readonl
 
 /** A tax document's lines without base and tax. */
 export const salesNoteLinesOf = (lines: readonly SaleDocumentLine[]): readonly SalesNoteLine[] =>
-  lines.map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, total: line.total }));
+  lines.map((line) => ({ description: line.description, quantity: line.quantity, unitPrice: line.unitPrice, total: line.total,
+    ...line.productDiscount ? { productDiscount: line.productDiscount } : {}, ...line.orderDiscountShare ? { orderDiscountShare: line.orderDiscountShare } : {} }));
 
 /** What the seller saw, in a fixed key order so equal documents give equal text. SHA-256 hex in production; the hasher is injected. */
 export function salesNoteDigest(lines: readonly SalesNoteLine[], total: Money, sha256Hex: (text: string) => string): string {
-  return sha256Hex(JSON.stringify({ kind: "sales_note", lines: lines.map((line) => [line.description, line.quantity, line.unitPrice.amount, line.total.amount]), total: total.amount }));
+  return sha256Hex(JSON.stringify({ kind: "sales_note", lines: lines.map((line) => [line.description, line.quantity, line.unitPrice.amount, line.total.amount,
+    ...line.productDiscount || line.orderDiscountShare ? [line.productDiscount?.amount ?? 0, line.orderDiscountShare?.amount ?? 0] : []]), total: total.amount }));
 }
 
 export function salesNoteIssuerOf(profile: FiscalProfileView | null, companyName: string): SalesNoteIssuer {

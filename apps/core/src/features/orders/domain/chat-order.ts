@@ -10,8 +10,10 @@ import type { ChatMessageOutcome, ChatMessageOutcomes, PaymentOrder, ProductIden
 import type { OrderItemChanges, VariantNotFound } from "@core/src/features/orders/domain/order-edit";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 import type { Money } from "@shared/money";
+import type { Promotion } from "@shared/discounts";
+import { priceMessageLine } from "@core/src/features/orders/domain/message-discounts";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import type { BuildOrderError, CompanyId, ContactId, MentionedPrice, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
+import { regularUnitPriceOf, type BuildOrderError, type CompanyId, ContactId, MentionedPrice, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 
 export type { ChatOrderTarget };
@@ -102,6 +104,8 @@ type State = {
   /** A pending was completed or declined by the buyer (not ended by the system). */
   pendingResolved: boolean;
   captionDoubts: Array<Extract<ResolvedChatAction, { kind: "caption_doubt" }>>;
+  /** Current pricing of the variants the message changes to. */
+  readonly pricing: ReadonlyMap<VariantId, VariantPricing>;
 };
 type Step = Result<null, OrderDomainError>;
 const done: Step = ok(null);
@@ -117,10 +121,20 @@ export function needsNewChatOrder(target: ChatOrderTarget, pendings: ChatPending
   return dryRun.success && dryRun.data.createdOrder !== null;
 }
 
-export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings, actions: readonly ResolvedChatAction[], ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed): Result<AppliedChatActions, OrderDomainError> {
+/** The variants a message can change a line to: a variant change takes its price at the resulting quantity, so their pricing is read before applying. */
+export function changeTargetsOf(actions: readonly ResolvedChatAction[]): readonly VariantId[] {
+  const targets = actions.flatMap(function targetsOf(action: ResolvedChatAction): readonly VariantId[] {
+    const own = action.kind === "change_variant" && action.to.kind === "resolved" ? [action.to.item.variantId] : [];
+    return "otherwise" in action ? [...own, ...targetsOf(action.otherwise)] : own;
+  });
+  return [...new Set(targets)];
+}
+
+export function applyChatActions(target: ChatOrderTarget, pendings: ChatPendings, actions: readonly ResolvedChatAction[], ids: ChatOrderIds, now: Date, limits: ChatOrderLimits, seed: NewChatOrderSeed,
+  pricing: ReadonlyMap<VariantId, VariantPricing> = new Map()): Result<AppliedChatActions, OrderDomainError> {
   if (actions.length === 0) return err({ code: "INVALID_ORDER", message: "A message needs at least one action" });
   const state: State = { original: target, target, createdOrder: null, productIds: new Map(target.kind === "open" ? target.productIds : []), outcomes: [], pendings,
-    pendingsBefore: pendings.pendings.length, readyRequested: false, newRequest: false, pendingResolved: false, captionDoubts: [] };
+    pendingsBefore: pendings.pendings.length, readyRequested: false, newRequest: false, pendingResolved: false, captionDoubts: [], pricing };
   for (const action of actions) {
     const step = applyAction(state, action, ids, now, limits, seed);
     if (!step.success) return step;
@@ -368,13 +382,23 @@ function changeVariant(state: State, action: Extract<ResolvedChatAction, { kind:
     const merged = order.items.find((line) => line.variantId === to.variantId);
     if (merged && merged.quantity + item.quantity > limits.maxItemQuantity) return reportAboveLimit(state, order, item, namedItem);
     const productId = state.productIds.get(item.variantId);
-    const next = orderStateMachine.replaceItemVariant(order, item.id, to, action.mentionedPrice, ids.newItemId);
+    const current = state.pricing.get(to.variantId);
+    const unitPrice = current ? resolveLineUnitPrice({ kind: "new", pricing: current }, item.quantity + (merged?.quantity ?? 0)) : to.unitPrice;
+    const promotions = productId ? productPromotions(state, order, productId, [merged, item]) : undefined;
+    const next = orderStateMachine.replaceItemVariant(order, item.id, { ...to, unitPrice, ...promotions ? { promotions } : {} }, action.mentionedPrice, ids.newItemId);
     if (!next.success) return next;
     setOrder(state, next.data);
     if (productId) state.productIds.set(to.variantId, productId);
     state.outcomes.push({ kind: "variant_changed", fromVariantId: item.variantId, toVariantId: to.variantId, namedItem });
     return done;
   });
+}
+
+/** The promotions stored on the lines of a product, those of the lines involved in the change first. */
+function productPromotions(state: State, order: OrderAggregate, productId: ProductId, involved: readonly (OrderItem | undefined)[]): readonly Promotion[] {
+  const original = state.original.kind === "open" ? state.original.order.items : [];
+  const lines = [...involved, ...[...order.items, ...original].filter((line) => state.productIds.get(line.variantId) === productId)];
+  return lines.flatMap((line) => line?.discounts?.promotion ?? []);
 }
 
 function diffItems(original: ChatOrderTarget, state: State): OrderItemChanges {
@@ -409,35 +433,66 @@ export function linesToPrice(before: ChatOrderTarget, applied: AppliedChatAction
 
 export type PricedChatActions = Readonly<{ applied: AppliedChatActions; repricedLines: number }>;
 
+const storedItems = (before: ChatOrderTarget) => new Map(before.kind === "open" ? before.order.items.map((item) => [item.id, item]) : []);
+
+/** The products whose active promotions the new lines take: those the order did not have before the message. */
+export function productsToPromote(before: ChatOrderTarget, applied: AppliedChatActions): readonly ProductId[] {
+  const order = appliedOrder(applied);
+  if (!order || applied.target.kind !== "open") return [];
+  const stored = storedItems(before);
+  const { productIds } = applied.target;
+  const had = new Set(before.kind === "open" ? before.order.items.map((item) => before.productIds.get(item.variantId)) : []);
+  const added = order.items.filter((item) => !stored.has(item.id) && !item.discounts?.promotion).flatMap((item) => productIds.get(item.variantId) ?? []);
+  return [...new Set(added.filter((productId) => !had.has(productId)))];
+}
+
+/** The promotions a line is priced with: its own, or for a line the message adds, those stored for its product or else the `active` ones. */
+function promotionsOfLine(item: OrderItem, before: ChatOrderTarget, applied: AppliedChatActions, active: ReadonlyMap<ProductId, readonly Promotion[]>): readonly Promotion[] {
+  if (item.discounts?.promotion) return [item.discounts.promotion];
+  if (storedItems(before).has(item.id) || applied.target.kind !== "open") return [];
+  const productId = applied.target.productIds.get(item.variantId);
+  if (!productId) return [];
+  const had = before.kind === "open" ? before.order.items.filter((line) => before.productIds.get(line.variantId) === productId) : [];
+  return had.length > 0 ? had.flatMap((line) => line.discounts?.promotion ?? []) : active.get(productId) ?? [];
+}
+
 /**
- * Gives every listed line its unit price from one pricing read (`resolveLineUnitPrice`) and rebuilds the items and totals. A new line needs its pricing: without it the variant
- * vanished between the reading and the lock. An updated line without an entry keeps its stored price. `repricedLines` counts the priced lines of a variant with tiers whose
- * unit price differs from its sale price, as in `orderEdit.applyItems`.
+ * Gives every listed line its regular price from one pricing read (`resolveLineUnitPrice`), prices its discounts over it and rebuilds the items and totals. A new line
+ * needs its pricing: without it the variant vanished between the reading and the lock. An updated line without an entry keeps its stored price. A line with discounts that
+ * absorbed another variant takes the current price of the summed quantity. `promotions` are the active ones of `productsToPromote`. `repricedLines` counts the priced
+ * lines of a variant with tiers whose regular price differs from its sale price, as in `orderEdit.applyItems`.
  */
 export function priceAppliedLines(before: ChatOrderTarget, applied: AppliedChatActions, pricing: ReadonlyMap<VariantId, VariantPricing>,
-  newItemId: () => OrderItemId): Result<PricedChatActions, BuildOrderError | VariantNotFound> {
+  newItemId: () => OrderItemId, promotions: ReadonlyMap<ProductId, readonly Promotion[]> = new Map()): Result<PricedChatActions, BuildOrderError | VariantNotFound> {
   const order = appliedOrder(applied);
   const listed = new Set(linesToPrice(before, applied));
   if (!order || listed.size === 0) return ok({ applied, repricedLines: 0 });
-  const stored = new Map(before.kind === "open" ? before.order.items.map((item) => [item.id, item]) : []);
+  const stored = storedItems(before);
+  const absorbing = new Set(applied.outcomes.flatMap((outcome) => (outcome.kind === "variant_changed" ? [outcome.toVariantId] : [])));
   let repricedLines = 0;
   const items: OrderItem[] = [];
   for (const item of order.items) {
     if (!listed.has(item.variantId)) { items.push(item); continue; }
     const current = pricing.get(item.variantId) ?? null;
     const previous = stored.get(item.id);
-    let unitPrice: Money;
-    if (previous) unitPrice = resolveLineUnitPrice({ kind: "kept", unitPrice: previous.unitPrice, quantity: previous.quantity, pricing: current }, item.quantity);
-    else if (current) unitPrice = resolveLineUnitPrice({ kind: "new", pricing: current }, item.quantity);
+    let regular: Money;
+    if (previous && current && item.discounts && absorbing.has(item.variantId)) regular = resolveLineUnitPrice({ kind: "new", pricing: current }, item.quantity);
+    else if (previous) regular = resolveLineUnitPrice({ kind: "kept", unitPrice: regularUnitPriceOf(previous), quantity: previous.quantity, pricing: current }, item.quantity);
+    else if (current) regular = resolveLineUnitPrice({ kind: "new", pricing: current }, item.quantity);
     else return err({ code: "VARIANT_NOT_FOUND", message: "The variant is no longer available", variantId: item.variantId });
-    if (current && current.volumePrices.length > 0 && unitPrice.amount !== current.salePrice.amount) repricedLines += 1;
-    items.push({ ...item, unitPrice });
+    if (current && current.volumePrices.length > 0 && regular.amount !== current.salePrice.amount) repricedLines += 1;
+    items.push(priceMessageLine(item, regular, promotionsOfLine(item, before, applied, promotions), item.discounts?.manual ?? null));
   }
   const rebuilt = orderStateMachine.appendItems({ ...order, items: items as unknown as OrderAggregate["items"] }, [], newItemId);
   if (!rebuilt.success) return rebuilt;
-  const byId = new Map(rebuilt.data.items.map((item) => [item.id, item]));
+  return ok({ repricedLines, applied: withOrder(applied, rebuilt.data) });
+}
+
+/** The applied actions with the order as it was rebuilt, in the target, the created order and the changed lines. */
+export function withOrder(applied: AppliedChatActions, order: OrderAggregate): AppliedChatActions {
+  const byId = new Map(order.items.map((item) => [item.id, item]));
   const rebuiltOf = (list: readonly OrderItem[]) => list.map((item) => byId.get(item.id) ?? item);
-  const next: ChatOrderTarget = applied.target.kind === "open" ? { ...applied.target, order: rebuilt.data } : applied.target;
-  return ok({ repricedLines, applied: { ...applied, target: next, createdOrder: applied.createdOrder ? rebuilt.data : null,
-    changes: { ...applied.changes, added: rebuiltOf(applied.changes.added), updated: rebuiltOf(applied.changes.updated) } } });
+  const target: ChatOrderTarget = applied.target.kind === "open" ? { ...applied.target, order } : applied.target;
+  return { ...applied, target, createdOrder: applied.createdOrder ? order : null,
+    changes: { ...applied.changes, added: rebuiltOf(applied.changes.added), updated: rebuiltOf(applied.changes.updated) } };
 }

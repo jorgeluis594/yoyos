@@ -121,7 +121,7 @@ The SQL discards what ended before today or is switched off, only to read less; 
 - **`setOrderDelivery`, `confirmCheckoutDelivery`**: `settleFreeDelivery` after the rate is resolved. `setOrderDelivery` uses the free deliveries it receives, and reads them only when there are none given. The checkout then compares `expectedTotal` as today. Keeping the delivery in the checkout decides nothing.
 - **`confirmOrderReview`**: its corrections run steps 2 to 7.
 - **`applyChatMessage`**: `priceAppliedLines` receives promotions and stored discounts. After it, `settleMessageDiscounts` removes the order discount, then the manual product ones, when the products reach 0.00, and one whose amount reaches a changed price. What it removes is stored with the message. It never checks the cap. A loss of the free delivery is charged.
-- **`undoMessageChanges`**: restores the lines with their stored prices and the discounts the message removed. It adds the refusal `discounts_cover_products`. Undoing is refused with `later_change` if someone changed, after the message, a discount that undoing would restore: the message removed the order discount and the order has one again, or a line whose manual discount the message removed or changed no longer has what the message left on it. A discount that undoing does not restore never blocks: an order discount that the message left in place stays as it is.
+- **`undoMessageChanges`**: restores the lines with their stored prices and the discounts the message removed, and takes back the free delivery the message won. It adds the refusal `discounts_cover_products`. Undoing is refused with `later_change` if someone changed, after the message, a discount that undoing would restore: the message removed the order discount and the order has one again, or a line whose manual discount the message removed or changed no longer has what the message left on it. A discount that undoing does not restore never blocks: an order discount that the message left in place stays as it is.
 - **`previewOrderTotal`** receives the order's products after discounts and the free deliveries, and answers `{ deliveryCharge, total }`.
 - **`readDiscountLimit(access)`**, new: `unlimited`, `percent` or `none`, for the screens.
 
@@ -243,7 +243,7 @@ All five have `companyId` by default from `app.company_id` and enabled and force
 | --- | --- | --- |
 | `OrderItem` | `regularUnitPrice Decimal(11,2)?`, `discounts Json?`, `orderDiscountShare Decimal(15,2) @default(0)` | `unitPrice ≥ 0`, `subtotal ≥ 0`; `regularUnitPrice` null or > 0 and ≥ `unitPrice`; share between 0 and `subtotal` |
 | `Order` | `discount Json?`, `discountAmount Decimal(15,2) @default(0)`, `freeDelivery Json?`, `deliveryZoneId Uuid?` | `itemsTotal > discountAmount ≥ 0`; `discount` null exactly when the amount is 0; `freeDelivery` null, or charge 0 and cost > 0; `total = itemsTotal − discountAmount + deliveryCharge + extraFeeCharge`, with the rest of `Order_delivery_amounts_valid` |
-| `OrderMessage` | `discountsBefore Json?` | Only when the message removed discounts |
+| `OrderMessage` | `discountsBefore Json?` | Only when the message removed discounts or won a free delivery |
 
 - The three JSON columns and `discountsBefore` have strict Zod schemas, on write and on read. `OrderItem.discounts` is `{ promotion, manual }`. A stored value that does not parse is `INVALID_STORED_DATA`.
 - `LineSnapshot`, stored in `OrderItemChange.before` and `after`, gains the optional `regularUnitPrice` and `discounts`; the stored ones keep parsing.
@@ -695,7 +695,7 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 1. The reference order shows «Subtotal» S/ 80.00, «Descuento» −S/ 8.00, «Entrega» S/ 10.00 and «Total» S/ 82.00, amounts alone in the right column.
 2. Typing 10 % on S/ 80.00 shows «Rebaja S/ 8.00. Quedan S/ 72.00.».
 3. **Volver** in the loss dialog saves nothing and keeps the edit; the district outside the zones names the option, not the minimum.
-4. **Quitar descuentos** removes the manual ones from the edit without saving.
+4. **Quitar descuentos** removes the manual ones from the edit without saving. In the order review it travels with the confirmation as `removeDiscounts: true`, optional: core removes every manual discount, of the products and of the order, in the same items step as the corrections.
 5. Removing size M with a manual discount and adding L shows L's price without it before saving.
 6. An order without discounts shows today's rows.
 7. A review whose correction loses the free delivery asks first.
