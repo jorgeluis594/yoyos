@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { UserId } from "@shared/identity";
 import type { Currency, Money } from "@shared/money";
-import type { RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
+import type { RegisterShiftId } from "@core/src/features/orders/domain/order";
 
 export type ExpenseId = string & { readonly __brand: "ExpenseId" };
 

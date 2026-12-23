@@ -4,7 +4,7 @@ import type { Result } from "@shared/result";
 import type { UserId } from "@shared/identity";
 import type { Currency, Money } from "@shared/money";
 import type { RegisterShiftId } from "@core/src/features/orders/domain/order";
-import type { ShiftSummary } from "@core/src/features/cash-register/domain/shift-summary";
+import type { ShiftSummary, SignedMoney } from "@core/src/features/cash-register/domain/shift-summary";
 
 export type { RegisterShiftId };
 export type CashRegisterId = string & { readonly __brand: "CashRegisterId" };
@@ -30,9 +30,6 @@ export function parseOpeningAmount(value: unknown, currency: Currency): Result<M
   const parsed = openingAmount.safeParse(value);
   return parsed.success ? ok({ amount: parsed.data, currency }) : err({ code: "INVALID_AMOUNT", message: "Invalid amount" });
 }
-
-/** An amount of the drawer that may be below zero: expected cash and the difference. */
-export type SignedMoney = Money;
 
 /** A shift that was counted: its summary and names are frozen and nothing recomputes them. */
 export type ClosedShift = Readonly<Omit<OpenShift, "status"> & {

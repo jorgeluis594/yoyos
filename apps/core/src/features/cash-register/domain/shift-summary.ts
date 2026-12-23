@@ -1,9 +1,11 @@
 import type { UserId } from "@shared/identity";
 import type { Money } from "@shared/money";
-import type { ShiftSale } from "@core/src/features/orders/application/read-shift-sales";
+import type { ShiftSale } from "@core/src/features/orders/domain/shift-sale";
 import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { Expense, ExpenseId } from "@core/src/features/cash-register/domain/expense";
-import type { SignedMoney } from "@core/src/features/cash-register/domain/register-shift";
+
+/** An amount of the drawer that may be below zero: expected cash and the difference. */
+export type SignedMoney = Money;
 
 export type ExpenseWithNames = Readonly<{
   id: ExpenseId; amount: Money; motive: string; recordedByName: string; recordedAt: Date; voided: Readonly<{ byName: string; at: Date }> | null;

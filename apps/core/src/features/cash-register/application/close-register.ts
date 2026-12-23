@@ -4,7 +4,8 @@ import type { CompanyId, UserId } from "@shared/identity";
 import type { Currency, Money } from "@shared/money";
 import type { RegisterFailure } from "@core/src/features/cash-register/application/open-register";
 import { buildSummary, type SummaryDependencies } from "@core/src/features/cash-register/application/read-register";
-import { parseExpectedCash, parseOpeningAmount, type ClosedShift, type InvalidAmount, type RegisterShift, type RegisterShiftId, type SignedMoney } from "@core/src/features/cash-register/domain/register-shift";
+import type { SignedMoney } from "@core/src/features/cash-register/domain/shift-summary";
+import { parseExpectedCash, parseOpeningAmount, type ClosedShift, type InvalidAmount, type RegisterShift, type RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
 
 export type CloseRegisterInput = Readonly<{ shiftId: RegisterShiftId; countedAmount: number; expectedCash: number }>;
 export type CloseRegisterAccess = Readonly<{ companyId: CompanyId; userId: UserId; currency: Currency }>;

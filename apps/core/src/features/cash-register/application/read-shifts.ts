@@ -3,7 +3,8 @@ import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { Money } from "@shared/money";
 import type { RegisterFailure } from "@core/src/features/cash-register/application/open-register";
-import type { ClosedShift, RegisterShift, RegisterShiftId, SignedMoney } from "@core/src/features/cash-register/domain/register-shift";
+import type { SignedMoney } from "@core/src/features/cash-register/domain/shift-summary";
+import type { ClosedShift, RegisterShift, RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
 
 export const shiftsPageSize = 20;
 

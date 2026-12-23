@@ -4,7 +4,7 @@ import type { Money } from "@shared/money";
 import type { Expense, ExpenseId } from "@core/src/features/cash-register/domain/expense";
 import { summarizeShift } from "@core/src/features/cash-register/domain/shift-summary";
 import type { RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
-import type { ShiftSale } from "@core/src/features/orders/application/read-shift-sales";
+import type { ShiftSale } from "@core/src/features/orders/domain/shift-sale";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
 
