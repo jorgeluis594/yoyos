@@ -386,12 +386,13 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 
 ## Questions decided by the review gate
 
-The founder confirms them in the final pull request. The product reviewer decided all four, choosing the recommended option of each.
+The founder confirms them in the final pull request. The product reviewer decided them all; in the first four, the recommended option.
 
 1. **What happens when the invited person's account already has its own business?** They join with another email. Reason: no data is moved or deleted, and it is the smallest version. Discarded: leaving their business when it has no products or orders, which adds deleting a company for a case not yet seen.
 2. **Where is the team managed?** Only on the web, which also works in the phone's browser. Reason: it is occasional, like Asistentes de IA; joining, which the seller needs on the phone, is in the app. Discarded: web and mobile app, which adds the team screens to the app.
 3. **Can the seller issue the boleta, factura or nota de venta of an order?** Yes. Reason: it completes the sale while the customer waits. Discarded: only the administrator, which avoids mistaken documents that Yoyos cannot void today but makes every sale depend on another person.
 4. **Can the seller reject a receipt sent by the buyer?** Yes. Reason: it removes no confirmed money and the buyer can send it again. Discarded: only the administrator, which leaves a wrong receipt «Por revisar» until they enter.
+5. **Who sees the notice that there are no invitations?** (Asked during implementation.) Only the person who came from the email's link, including after registering, verifying the email and signing in; they read it above the form to create a company. Everybody else without a company sees that form alone, as today, unless a valid invitation exists or invitations could not be read. Reason: a new customer never asked about invitations, and the app already works this way. Discarded: showing it to everybody without an invitation.
 
 Decided unless objected (the product reviewer had no objections):
 
