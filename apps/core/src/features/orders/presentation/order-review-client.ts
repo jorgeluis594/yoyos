@@ -6,6 +6,7 @@ import { undoMessageResponseSchema, undoMessageErrorSchema } from "@shared/contr
 import type { z } from "zod";
 import type { VariantPricing } from "@shared/volume-prices";
 import { readVariantPrices } from "@core/src/features/orders/presentation/variant-prices-client";
+import { privateFetch } from "@core/app/lib/private-fetch";
 
 /** `no_answer` is a request that may or may not have been applied (network, timeout, unreadable answer): the caller repeats it with the same id. */
 export type ReviewApiError = Readonly<{ code: "not_found" | "unavailable" | "no_answer"; message: string }>;
@@ -31,7 +32,7 @@ const path = (orderId: string, suffix: string) => `/api/orders/${encodeURICompon
 
 async function send(url: string, init: RequestInit = {}): Promise<Response | null> {
   try {
-    return await fetch(url, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
+    return await privateFetch(url, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       ...init, headers: init.body ? { "content-type": "application/json" } : undefined });
   } catch { return null; }
 }

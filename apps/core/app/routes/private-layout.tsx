@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { Check, ChevronRight, House, LogOut, Menu, Moon, Megaphone, ShoppingBag, Sun, Users, ReceiptText, Truck, CreditCard, Palette, Store, Bot } from "lucide-react";
-import { Link, Outlet, useLoaderData, useLocation, useMatches, useNavigate, type LoaderFunctionArgs } from "react-router";
+import { Link, Outlet, useLoaderData, useLocation, useMatches, useNavigate, useSearchParams, type LoaderFunctionArgs } from "react-router";
 import { cn } from "@core/app/lib/utils";
 import { BrandLogo } from "@core/app/components/brand-logo";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -10,6 +10,9 @@ import { Button } from "@core/app/components/ui/button";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { Sheet, SheetContent, SheetTrigger } from "@core/app/components/ui/sheet";
 import { TextLink } from "@core/app/components/ui/text-link";
+import { SuccessToast } from "@core/app/components/ui/toast";
+import { deniedParam } from "@core/app/lib/private-fetch";
+import type { Permission } from "@core/src/features/users";
 import { privateUserContext } from "@core/app/private-user-context";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { companyPath, localizedPath } from "@core/app/locale";
@@ -21,11 +24,12 @@ import { customerListReturnPath } from "@core/src/features/customers/presentatio
 export { middleware } from "@core/app/private-access";
 
 export function loader({ context, request }: LoaderFunctionArgs) {
-  const { company, user } = context.get(privateUserContext);
-  return { company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
+  const { company, user, permissions } = context.get(privateUserContext);
+  return { permissions, company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
 }
 
-function Navigation({ name, home, productPath, orderPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, appearancePath, catalogPath, assistantsPath, invoicing, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
+function Navigation({ permissions, name, home, productPath, orderPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, appearancePath, catalogPath, assistantsPath, invoicing, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
+  permissions: readonly Permission[];
   name: string;
   home: string;
   productPath: string;
@@ -48,6 +52,8 @@ function Navigation({ name, home, productPath, orderPath, customersPath, publica
   onNavigate?: () => void;
 }) {
   const { t } = useTranslation();
+  // The menu offers only the sections the person can open.
+  const configures = permissions.includes("settings.manage");
   return (
     <div className="flex min-h-full flex-col gap-section bg-background px-4 pb-4 pt-3">
       <Link to={home} onClick={onNavigate} className="flex min-h-app-header items-center px-3 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
@@ -64,13 +70,13 @@ function Navigation({ name, home, productPath, orderPath, customersPath, publica
         </Link>
         <Link to={orderPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "orders" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background max-md:min-h-touch ${active === "orders" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><ReceiptText className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.orders")}{active === "orders" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
         <Link to={customersPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "customers" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background max-md:min-h-touch ${active === "customers" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><Users className="size-icon-navigation shrink-0" aria-hidden="true" />{t("customersSection.list.title")}{active === "customers" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
-        <Link to={publicationsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "publications" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "publications" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Megaphone className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.socialPublications")}{active === "publications" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
-        <Link to={settingsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "settings" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "settings" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Truck className="size-icon-navigation shrink-0" aria-hidden="true" />{t("deliverySettings.title")}{active === "settings" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
-        <Link to={paymentPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "payments" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-background max-md:min-h-touch ${active === "payments" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><CreditCard className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.paymentSettings")}{active === "payments" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
-        {invoicing && <Link to={invoicingPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "invoicing" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "invoicing" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><ReceiptText className="size-icon-navigation shrink-0" aria-hidden="true" />{t("invoicingSettings.nav")}{active === "invoicing" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
-        <Link to={appearancePath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "appearance" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "appearance" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Palette className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.storeAppearance")}{active === "appearance" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
-        <Link to={catalogPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "catalog" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "catalog" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Store className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.catalogSettings")}{active === "catalog" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
-        <Link to={assistantsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "assistants" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "assistants" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Bot className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.assistants")}{active === "assistants" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>
+        {permissions.includes("publications.manage") && <Link to={publicationsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "publications" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "publications" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Megaphone className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.socialPublications")}{active === "publications" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        {configures && <Link to={settingsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "settings" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "settings" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Truck className="size-icon-navigation shrink-0" aria-hidden="true" />{t("deliverySettings.title")}{active === "settings" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        {configures && <Link to={paymentPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "payments" ? "page" : undefined} className={`mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-background max-md:min-h-touch ${active === "payments" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent"}`}><CreditCard className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.paymentSettings")}{active === "payments" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        {configures && invoicing && <Link to={invoicingPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "invoicing" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "invoicing" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><ReceiptText className="size-icon-navigation shrink-0" aria-hidden="true" />{t("invoicingSettings.nav")}{active === "invoicing" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        {configures && <Link to={appearancePath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "appearance" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "appearance" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Palette className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.storeAppearance")}{active === "appearance" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        {configures && <Link to={catalogPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "catalog" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "catalog" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Store className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.catalogSettings")}{active === "catalog" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
+        {permissions.includes("assistants.manage") && <Link to={assistantsPath} onClick={onNavigate} data-slot="navigation-link" aria-current={active === "assistants" ? "page" : undefined} className={cn("mt-1 flex min-h-control items-center gap-3 rounded-sm px-3 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-touch", active === "assistants" ? "bg-accent text-accent-foreground" : "text-muted-foreground")}><Bot className="size-icon-navigation shrink-0" aria-hidden="true" />{t("nav.assistants")}{active === "assistants" && <Check className="ml-auto size-icon-inline" aria-hidden="true" />}</Link>}
       </nav>
       <div className="mt-auto flex flex-col gap-2 border-t border-border pt-4">
         <div className="flex min-w-0 items-center gap-3 px-3 pb-2">
@@ -92,7 +98,7 @@ function Navigation({ name, home, productPath, orderPath, customersPath, publica
 
 export default function PrivateLayout() {
   const { t } = useTranslation();
-  const { company, home, name, invoicing } = useLoaderData<typeof loader>();
+  const { company, home, name, invoicing, permissions } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -112,6 +118,18 @@ export default function PrivateLayout() {
     media.addEventListener("change", syncTheme);
     return () => media.removeEventListener("change", syncTheme);
   }, []);
+
+  // A refused action or request reloads the page with why in the address; said once, then the address is cleaned.
+  const [searchParams] = useSearchParams();
+  const denied = searchParams.get(deniedParam) === "role";
+  const [notice, setNotice] = useState({ denied, open: denied });
+  if (notice.denied !== denied) setNotice({ denied, open: denied || notice.open });
+  useEffect(() => {
+    if (!denied) return;
+    const next = new URLSearchParams(location.search);
+    next.delete(deniedParam);
+    navigate({ search: next.size ? `?${next}` : "", hash: location.hash }, { replace: true, preventScrollReset: true, state: location.state });
+  }, [denied, location.search, location.hash, location.state, navigate]);
 
   function toggleTheme() {
     const next = !document.documentElement.classList.contains("dark");
@@ -148,7 +166,7 @@ export default function PrivateLayout() {
   const customerPage = /\/customers\/[^/]+$/.test(location.pathname);
   const crumb = pageCrumb(useMatches(), t);
   const section = active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "customers" ? t("customersSection.list.title") : active === "publications" ? t("nav.socialPublications") : t("nav.product");
-  const navigation = { name, home, productPath, orderPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
+  const navigation = { permissions, name, home, productPath, orderPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
 
   return (
     <div className="flex min-h-dvh flex-col md:flex-row">
@@ -182,6 +200,7 @@ export default function PrivateLayout() {
         </header>
         <main id="main-content" tabIndex={-1} className="px-page-mobile py-section outline-none sm:px-page-desktop"><PageContainer className="max-w-content"><Outlet /></PageContainer></main>
         <LinkQrDialog />
+        <SuccessToast tone="error" open={notice.open} onOpenChange={(open) => setNotice({ denied, open })}>{t("nav.roleRefused")}</SuccessToast>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { data, redirect, type LoaderFunctionArgs } from "react-router";
 import type { CompanyId } from "@shared/identity";
+import { deniedParam } from "@core/app/lib/private-fetch";
 import { privateUserContext } from "@core/app/private-user-context";
 import type { Permission } from "@core/src/features/users";
 import { isFeatureOn } from "@core/src/features/business-features/composition";
@@ -8,8 +9,6 @@ import { log } from "@core/src/shared/infrastructure/logger";
 
 /** Why a private page is not shown; `private-section.tsx` renders it with the menu still on screen. */
 export type SectionRefusal = "section_forbidden" | "feature_off";
-/** Query parameter of the page a refused action returns to, so it says why. */
-export const deniedParam = "denied";
 
 type Context = LoaderFunctionArgs["context"];
 const refuse = (reason: SectionRefusal) => data({ reason }, { status: 403 });

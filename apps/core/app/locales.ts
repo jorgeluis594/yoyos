@@ -25,7 +25,7 @@ const es = {
   },
   nav: {
     main: "Navegación principal", home: "Inicio", products: "Productos", orders: "Ventas", paymentSettings: "Medios de cobro", storeAppearance: "Apariencia de la tienda", catalogSettings: "Catálogo", assistants: "Asistentes de IA", socialPublications: "Publicaciones en redes", newProduct: "Nuevo producto", product: "Producto",
-    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo oscuro", signingOut: "Cerrando sesión…", signOut: "Cerrar sesión", signOutError: "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo oscuro", signingOut: "Cerrando sesión…", signOut: "Cerrar sesión", roleRefused: "Tu rol ya no permite esta acción.", signOutError: "No se pudo cerrar la sesión. Inténtalo de nuevo.",
     skipContent: "Saltar al contenido", mainMenu: "Menú principal", closeMenu: "Cerrar menú", openMenu: "Abrir menú", breadcrumb: "Ruta de navegación",
     greeting: "Hola, {{name}}", ready: "Tu espacio de trabajo está listo.",
   },
@@ -836,7 +836,7 @@ const pt = {
   whatsappLinkQr: { title: "Vincule seu WhatsApp", description: "Escaneie este código com o celular onde está o seu WhatsApp.", qrLabel: "Código QR para vincular o WhatsApp", expiresIn: "O código expira em {{seconds}} s.", expired: "O código expirou. Peça um novo no app Yoyos do seu celular.", stepOpen: "Abra o WhatsApp no seu celular.", stepDevices: "Toque em Dispositivos conectados e depois em Conectar um aparelho.", stepScan: "Aponte a câmera para este código.", close: "Fechar" },
   nav: {
     main: "Navegação principal", home: "Início", products: "Produtos", orders: "Vendas", paymentSettings: "Meios de pagamento", storeAppearance: "Aparência da loja", catalogSettings: "Catálogo", assistants: "Assistentes de IA", socialPublications: "Publicações nas redes", newProduct: "Novo produto", product: "Produto",
-    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo escuro", signingOut: "Saindo…", signOut: "Sair", signOutError: "Não foi possível sair. Tente novamente.",
+    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo escuro", signingOut: "Saindo…", signOut: "Sair", roleRefused: "Sua função não permite mais esta ação.", signOutError: "Não foi possível sair. Tente novamente.",
     skipContent: "Ir para o conteúdo", mainMenu: "Menu principal", closeMenu: "Fechar menu", openMenu: "Abrir menu", breadcrumb: "Caminho de navegação",
     greeting: "Olá, {{name}}", ready: "Seu espaço de trabalho está pronto.",
   },
