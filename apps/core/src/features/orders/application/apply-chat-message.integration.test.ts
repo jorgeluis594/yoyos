@@ -36,6 +36,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
 import type { VariantQrCode } from "@core/src/features/products/domain/image-identification";
+import { withOrderTableGate } from "@core/tests/support/order-table-lock";
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -827,7 +828,7 @@ async function waitForOrderLockWaiters(f: Fixture, count: number) {
   throw new Error(`Fewer than ${count} backends waited for the order lock`);
 }
 
-test("a message waiting on the order lock applies after an undo and reads the undone order", async () => {
+test("a message waiting on the order lock applies after an undo and reads the undone order", () => withOrderTableGate("shared", async () => {
   const f = await fixture();
   try {
     await apply(f, await message(f, { codes: [f.variantIds[0]!] }));
@@ -859,7 +860,7 @@ test("a message waiting on the order lock applies after an undo and reads the un
     expect(quantities((await chatOrders(f))[0]!)).toEqual({ [f.variantIds[0]!]: 1, [f.variantIds[1]!]: 1 });
     expect((await changesOf(f)).map((change) => change.seq)).toEqual([1, 2, 3]);
   } finally { await f.cleanup(); }
-});
+}));
 
 test("undo restores the pending a message completed, with its earlier last change, and a repeat changes nothing", async () => {
   const f = await fixture();
