@@ -18,6 +18,7 @@ const mockSyncPending = jest.fn();
 const mockDiscardPending = jest.fn();
 const mockLoadReview = jest.fn();
 const mockReviewOrder = jest.fn();
+const mockDiscardHeld = jest.fn();
 let mockDirty = false;
 let mockCountry = "PE";
 let mockNextId = 3;
@@ -45,6 +46,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   discardPendingOrderConfirmation: (...args: unknown[]) => mockDiscardPending(...args),
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
+  discardHeldSale: (...args: unknown[]) => mockDiscardHeld(...args),
   searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN",
     variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock: mockStock, volumePrices: mockTiers }] }] }),
   completeOrder: (...args: unknown[]) => mockCompleteOrder(...args),
@@ -875,4 +877,64 @@ test("blocks Guardar pedido with a payment row while the method list loads and s
   expect(failed.getByText("No se pudieron cargar tus medios de cobro.")).toBeTruthy();
   expect(failed.getByRole("button", { name: /^Registrar .*\d/ })).toBeDisabled();
   expect(failed.queryByRole("radio", { name: "Yape" })).toBeNull();
+});
+
+describe("a sale held by a deactivation", () => {
+  const request = { id: mockId(20), items: [{ variantId: mockId(2), quantity: 1 }] };
+  const held = (n: number) => ({ version: 2, companyId: mockId(1), id: mockId(n), shownTotal: { amount: 10, currency: "PEN" },
+    request: { ...request, id: mockId(n) }, rejection: { code: "ACCESS_DEACTIVATED", message: "" } });
+  const confirmDiscard = async () => {
+    const [confirmation] = mockShowConfirmation.mock.calls.at(-1) as [{ onConfirm: () => void }];
+    await act(async () => { confirmation.onConfirm(); });
+  };
+
+  test("another person of the company finds the same card", () => {
+    mockPending = ok([held(20)]);
+    const screen = render(<NewOrderScreen />);
+    expect(screen.getByText("Venta sin confirmar")).toBeTruthy();
+    expect(screen.getByText("Puede que ya esté registrada en Pedidos. Búscala antes de guardarla y, si ya está, descártala.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Revisar venta" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Descartar venta" })).toBeTruthy();
+  });
+
+  test("the notice stays next to the button that saves", async () => {
+    mockPending = ok([held(20)]);
+    mockLoadReview.mockResolvedValue(ok({ kind: "review", pending: held(20), unavailableVariantIds: [],
+      draft: { kind: "items", id: mockId(20), items: [{ variantId: mockId(2), productName: "Camisa", variantAttributes: {}, sku: null,
+        shownUnitPrice: { amount: 10, currency: "PEN" }, shownStock: 3, quantity: 1 }] } }));
+    mockDiscardHeld.mockResolvedValue(ok(undefined));
+    const screen = render(<NewOrderScreen />);
+    await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Revisar venta" })); });
+    expect(screen.getByRole("button", { name: "Guardar otra vez" })).toBeTruthy();
+    expect(screen.getByText("Puede que ya esté registrada en Pedidos. Búscala antes de guardarla y, si ya está, descártala.")).toBeTruthy();
+    fireEvent.press(screen.getByRole("button", { name: "Descartar venta" }));
+    await confirmDiscard();
+    expect(mockDiscardHeld).toHaveBeenCalledWith(mockId(1), mockId(20));
+    expect(screen.queryByRole("button", { name: "Guardar otra vez" })).toBeNull();
+    expect(screen.getByText("Venta descartada.")).toBeTruthy();
+  });
+
+  test("discarding asks first and removes only that sale", async () => {
+    mockPending = ok([held(20), held(21)]);
+    mockDiscardHeld.mockResolvedValueOnce(err({ code: "PENDING_STORAGE_UNAVAILABLE", message: "Cannot clear" })).mockResolvedValue(ok(undefined));
+    const screen = render(<NewOrderScreen />);
+    fireEvent.press(screen.getAllByRole("button", { name: "Descartar venta" })[1]!);
+    expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "¿Descartar esta venta?",
+      description: "Hazlo solo si ya está registrada en Pedidos.", confirmLabel: "Descartar venta", cancelLabel: "Conservar venta" }));
+    expect(mockDiscardHeld).not.toHaveBeenCalled();
+    await confirmDiscard();
+    expect(screen.getByText("No pudimos descartar la venta. Inténtalo de nuevo.")).toBeTruthy();
+    expect(screen.getAllByTestId("rejected-sale")).toHaveLength(2);
+    await confirmDiscard();
+    expect(mockDiscardHeld).toHaveBeenLastCalledWith(mockId(1), mockId(21));
+    expect(screen.getByText("Venta descartada.")).toBeTruthy();
+    expect(mockRefreshPending).toHaveBeenCalled();
+  });
+
+  test("other refused sales offer no discard", () => {
+    mockPending = ok([{ ...held(20), rejection: { code: "INSUFFICIENT_STOCK", message: "No stock" } }]);
+    const screen = render(<NewOrderScreen />);
+    expect(screen.getByText("Venta no guardada")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Descartar venta" })).toBeNull();
+  });
 });

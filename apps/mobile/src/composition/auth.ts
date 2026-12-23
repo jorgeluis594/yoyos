@@ -6,6 +6,7 @@ import { cleanNotices } from "./notice-cleanup";
 import { readerAccountHooks } from "./reader-account-hooks";
 import { forgetPaymentMethods, rememberPaymentMethodsCompany } from "./payment-methods-session";
 import { coreUrl } from "@mobile/shared/infrastructure/core-url";
+import { pendingOrderStore } from "@mobile/features/orders/composition-pending-sales";
 
 const authSdk: AuthClientBoundary = {
   signUp: (input) => authClient.signUp.email(input),
@@ -26,5 +27,8 @@ const operations = createAuthOperations(
   (access) => { rememberPaymentMethodsCompany(access.user.companyId); return readerAccountHooks.onSignedIn(access); },
 );
 export const { register, completeCompany, signIn, restoreSession, signOut, request, sessionGeneration, requestVerification, requestPasswordReset, refreshAccess, subscribeAccessRefused } = operations;
-/** Awaited before the deactivated screen is shown. Nothing to do yet: the unsent sales are held here. */
-export const onDeactivated = async (companyId: string): Promise<void> => { void companyId; };
+/** Awaited before the deactivated screen is shown: the unsent sales are held so none is sent by itself. */
+export const onDeactivated = async (companyId: string): Promise<void> => {
+  const held = await pendingOrderStore.hold(companyId);
+  if (!held.success) console.error("Unable to hold the unsent sales");
+};
