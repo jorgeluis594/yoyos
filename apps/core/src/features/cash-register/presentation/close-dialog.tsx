@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -6,11 +6,13 @@ import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm }
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
+import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
 import type { CashRegisterClient } from "@core/src/features/cash-register/presentation/cash-register-client";
 import { amountOf, differenceText, money } from "@core/src/features/cash-register/presentation/register-format";
 import type { ClosedShiftJson, MoneyJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
 
-type Said = Readonly<{ kind: "not_sent" | "in_doubt" | "unverified" }> | Readonly<{ kind: "changed"; expected: MoneyJson }> | null;
+type Said = Readonly<{ kind: "not_sent" | "in_doubt" | "unverified" }> | Readonly<{ kind: "changed"; expected: MoneyJson }>
+  | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;
 
 /** **Cerrar caja**. The counted amount stays when closing is refused; after a lost answer the shift is read before anything else is offered. */
 export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed, onClosedByOther, onClose }: Readonly<{
@@ -44,19 +46,29 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
     else onClosedByOther(null);
   }
 
+  /** Counts the closings sent: what an earlier one is still reading no longer matters. */
+  const sent = useRef(0);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (said?.kind === "unverified") { await check(); return; }
     if (counted === null) { setInvalid(true); return; }
     setSaid(null);
     setBusy(true);
+    const submission = ++sent.current;
     const outcome = await client.close({ shiftId, countedAmount: counted, expectedCash: expected.amount });
     if (outcome.kind === "ok") { onClosed(outcome.body.shift); return; }
     if (outcome.kind === "in_doubt") { await check(); return; }
     setBusy(false);
     if (outcome.kind === "not_sent") { setSaid({ kind: "not_sent" }); return; }
+    if (outcome.kind === "refused_access") { setSaid({ kind: "refused_access", reason: outcome.reason }); return; }
     const { error } = outcome;
-    if (error.code === "EXPECTED_CASH_CHANGED") { setExpected(error.expectedCash); setSaid({ kind: "changed", expected: error.expectedCash }); void verify(); }
+    if (error.code === "EXPECTED_CASH_CHANGED") {
+      setExpected(error.expectedCash);
+      setSaid({ kind: "changed", expected: error.expectedCash });
+      // The register read again may find that someone else closed it meanwhile.
+      void verify().then((state) => { if (submission === sent.current && state && (state.status !== "open" || state.shift.id !== shiftId)) onClosedByOther(null); });
+    }
     else if (error.code === "SHIFT_ALREADY_CLOSED") onClosedByOther(error.closedByName ?? null);
     else if (error.code === "SHIFT_NOT_FOUND") onClosedByOther(null);
     else if (error.code === "INVALID_AMOUNT") setInvalid(true);
@@ -72,7 +84,7 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
       <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
         {said && <Alert variant={said.kind === "changed" ? "warning" : "destructive"}><AlertDescription>{said.kind === "changed"
           ? t("cashRegister.close.changed", { amount: money(said.expected, i18n.language) })
-          : t(said.kind === "not_sent" ? "cashRegister.notSent" : said.kind === "in_doubt" ? "cashRegister.inDoubt" : "cashRegister.unverified")}</AlertDescription></Alert>}
+          : said.kind === "refused_access" ? t(accessRefusalKeys[said.reason]) : t(said.kind === "not_sent" ? "cashRegister.notSent" : said.kind === "in_doubt" ? "cashRegister.inDoubt" : "cashRegister.unverified")}</AlertDescription></Alert>}
         <DescriptionList><DescriptionItem>
           <DescriptionTerm>{t("cashRegister.close.expected")}</DescriptionTerm><DescriptionDetails>{money(expected, i18n.language)}</DescriptionDetails>
         </DescriptionItem></DescriptionList>

@@ -38,13 +38,14 @@ const text40 = z.string().trim().min(1).max(paymentMethodNumberMaxLength);
 const wallet = { kind: z.literal("digital_wallet"), name, visibleToBuyers: z.boolean(), provider: text80, holder: text80, imageId: z.uuid() };
 const transfer = { kind: z.literal("bank_transfer"), name, visibleToBuyers: z.boolean(), bank: text80, holder: text80, accountNumber: text40, cci: text40.nullable(), imageId: z.uuid().nullable() };
 const cash = { kind: z.literal("cash"), name };
+const card = { kind: z.literal("card"), name };
 /** The bodies the domain accepts: the same shapes as the contract between applications, which the domain does not import. */
-const newBody = z.discriminatedUnion("kind", [z.strictObject({ id: z.uuid(), ...wallet }), z.strictObject({ id: z.uuid(), ...transfer }), z.strictObject({ id: z.uuid(), ...cash })]);
+const newBody = z.discriminatedUnion("kind", [z.strictObject({ id: z.uuid(), ...wallet }), z.strictObject({ id: z.uuid(), ...transfer }), z.strictObject({ id: z.uuid(), ...cash }), z.strictObject({ id: z.uuid(), ...card })]);
 const version = z.number().int().positive();
-const changeBody = z.discriminatedUnion("kind", [z.strictObject({ version, ...wallet }), z.strictObject({ version, ...transfer }), z.strictObject({ version, ...cash })]);
+const changeBody = z.discriminatedUnion("kind", [z.strictObject({ version, ...wallet }), z.strictObject({ version, ...transfer }), z.strictObject({ version, ...cash }), z.strictObject({ version, ...card })]);
 type Body = z.infer<typeof changeBody> | z.infer<typeof newBody>;
 
-/** The method a body describes, without place; cash is hidden whatever the body says and a wallet's catalog provider comes from its «Proveedor». */
+/** The method a body describes, without place; cash and card are hidden whatever the body says and a wallet's catalog provider comes from its «Proveedor». */
 function methodOfBody(id: PaymentMethodId, body: Body): NewPaymentMethod {
   const name = body.name as PaymentMethodName;
   switch (body.kind) {
@@ -54,13 +55,14 @@ function methodOfBody(id: PaymentMethodId, body: Body): NewPaymentMethod {
     case "bank_transfer":
       return { id, kind: body.kind, name, visibleToBuyers: body.visibleToBuyers, bank: body.bank, holder: body.holder, accountNumber: body.accountNumber,
         cci: body.cci, imageId: body.imageId as ImageId | null };
-    case "cash": return { id, kind: body.kind, name };
+    case "cash":
+    case "card": return { id, kind: body.kind, name };
   }
 }
 
-/** A cash body may carry a visibility: it is ignored, never refused. */
+/** A cash or card body may carry a visibility: it is ignored, never refused. */
 const withoutCashVisibility = (value: unknown): unknown =>
-  typeof value === "object" && value !== null && "kind" in value && value.kind === "cash" && "visibleToBuyers" in value
+  typeof value === "object" && value !== null && "kind" in value && (value.kind === "cash" || value.kind === "card") && "visibleToBuyers" in value
     ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== "visibleToBuyers")) : value;
 
 export function parseNewPaymentMethod(value: unknown): Result<NewPaymentMethod, PaymentMethodError> {

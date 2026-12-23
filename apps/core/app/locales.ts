@@ -9,7 +9,7 @@ import { invoicingTextsEs, invoicingTextsPt, taxSubmissionLockTextsEs, taxSubmis
 
 const es = {
   accessDeactivated: { title: "Tu acceso a {{store}} está desactivado", hint: "Si crees que es un error, habla con quien administra la tienda.", retry: "Volver a intentar", retrying: "Comprobando…", retryFailed: "No hay conexión. Inténtalo de nuevo." },
-  sectionRefused: { forbidden: "No tienes acceso a esta sección", askAdministrator: "Pídeselo a quien administra la tienda.", featureOff: "Esta función no está activada en tu negocio.", home: "Ir a Inicio" },
+  sectionRefused: { forbidden: "No tienes acceso a esta sección", askAdministrator: "Pídeselo a quien administra la tienda.", featureOff: "Esta función no está activada en tu negocio.", signedOut: "Tu sesión venció. Inicia sesión en otra pestaña y vuelve a intentarlo.", home: "Ir a Inicio" },
   team: {
     title: "Equipo", description: "Cada persona entra con su propia cuenta.", invite: "Invitar persona",
     people: "Personas", pending: "Invitaciones pendientes", you: "Tú", deactivated: "Acceso desactivado",
@@ -61,7 +61,7 @@ const es = {
   },
   nav: {
     main: "Navegación principal", home: "Inicio", products: "Productos", orders: "Ventas", paymentSettings: "Medios de cobro", storeAppearance: "Apariencia de la tienda", catalogSettings: "Catálogo", assistants: "Asistentes de IA", team: "Equipo", socialPublications: "Publicaciones en redes", newProduct: "Nuevo producto", product: "Producto",
-    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo oscuro", signingOut: "Cerrando sesión…", signOut: "Cerrar sesión", roleRefused: "Tu rol ya no permite esta acción.", signOutError: "No se pudo cerrar la sesión. Inténtalo de nuevo.",
+    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo oscuro", inStoreSale: "Venta en tienda", cashRegister: "Caja", signingOut: "Cerrando sesión…", signOut: "Cerrar sesión", roleRefused: "Tu rol ya no permite esta acción.", signOutError: "No se pudo cerrar la sesión. Inténtalo de nuevo.",
     skipContent: "Saltar al contenido", mainMenu: "Menú principal", closeMenu: "Cerrar menú", openMenu: "Abrir menú", breadcrumb: "Ruta de navegación",
     greeting: "Hola, {{name}}", ready: "Tu espacio de trabajo está listo.",
   },
@@ -184,7 +184,7 @@ const es = {
     list: "Lista de medios de cobro",
     empty: "Aún no tienes medios de cobro. Agrega tu billetera, cuenta bancaria o efectivo para que tus compradores sepan cómo pagarte.",
     loadError: "No se pudieron cargar tus medios de cobro.", retry: "Reintentar", loadingList: "Cargando medios de cobro…", hidden: "Oculto",
-    kind: { digital_wallet: "Billetera digital", bank_transfer: "Transferencia bancaria", cash: "Efectivo" },
+    kind: { digital_wallet: "Billetera digital", bank_transfer: "Transferencia bancaria", cash: "Efectivo", card: "Tarjeta" },
     detailAccount: "{{bank}} · terminada en {{last4}}", showToBuyers: "Mostrar a compradores", showNamedToBuyers: "Mostrar {{name}} a compradores",
     cashOnly: "Solo para registrar pagos", moveNamed: "Mover {{name}}", actionsNamed: "Acciones de {{name}}",
     edit: "Editar", moveUp: "Subir", moveDown: "Bajar", remove: "Eliminar",
@@ -194,7 +194,7 @@ const es = {
     toast: { changesSaved: "Cambios guardados.", changeFailed: "No se guardó el cambio. Inténtalo de nuevo.", saved: "Medio de cobro guardado.",
       alreadySaved: "Este medio de cobro ya estaba guardado.", deleted: "Medio de cobro eliminado.", deleteFailed: "No se pudo eliminar. Inténtalo de nuevo." },
     dialog: { addTitle: "Agregar medio de cobro", editTitle: "Editar medio de cobro", type: "Tipo de medio de cobro",
-      name: "Nombre", nameHint: "Tus compradores y quienes visitan tu tienda ven este nombre.", cashName: "Efectivo",
+      name: "Nombre", nameHint: "Tus compradores y quienes visitan tu tienda ven este nombre.", cashName: "Efectivo", cardName: "Tarjeta",
       provider: "Proveedor", providerHint: "Escribe Yape o Plin para que sus pagos se confirmen solos.", holder: "Titular",
       bank: "Banco", accountNumber: "Número de cuenta *", cci: "CCI (opcional)", bankImage: "Imagen de la cuenta (opcional)",
       bankImageHelp: "Por ejemplo, un QR para transferir o una captura con los datos de tu cuenta.", bankImagePreview: "Imagen de la cuenta",
@@ -559,7 +559,7 @@ const es = {
     payment: { none: "Sin pago", partial: "Pago parcial", paid: "Pagado" },
     delivery: { pending: "Sin enviar", shipped: "Enviado", delivered: "Entregado" },
     method: { home: "Domicilio", agency: "Agencia", store: "Recojo en tienda" },
-    source: { manual: "Registrado por el vendedor", whatsapp: "WhatsApp", catalog: "Catálogo" },
+    source: { manual: "Registrado por el vendedor", whatsapp: "WhatsApp", catalog: "Catálogo", in_store: "Venta en tienda" },
     allCategories: "Todas las categorías", allCustomers: "Todos los clientes",
   },
   orders: {
@@ -860,7 +860,7 @@ const es = {
 
 const pt = {
   accessDeactivated: { title: "Seu acesso à {{store}} está desativado", hint: "Se você acha que é um erro, fale com quem administra a loja.", retry: "Tentar novamente", retrying: "Verificando…", retryFailed: "Sem conexão. Tente novamente." },
-  sectionRefused: { forbidden: "Você não tem acesso a esta seção", askAdministrator: "Peça a quem administra a loja.", featureOff: "Este recurso não está ativado no seu negócio.", home: "Ir para o Início" },
+  sectionRefused: { forbidden: "Você não tem acesso a esta seção", askAdministrator: "Peça a quem administra a loja.", featureOff: "Este recurso não está ativado no seu negócio.", signedOut: "Sua sessão expirou. Entre em outra aba e tente de novo.", home: "Ir para o Início" },
   team: {
     title: "Equipe", description: "Cada pessoa entra com a própria conta.", invite: "Convidar pessoa",
     people: "Pessoas", pending: "Convites pendentes", you: "Você", deactivated: "Acesso desativado",
@@ -912,7 +912,7 @@ const pt = {
   whatsappLinkQr: { title: "Vincule seu WhatsApp", description: "Escaneie este código com o celular onde está o seu WhatsApp.", qrLabel: "Código QR para vincular o WhatsApp", expiresIn: "O código expira em {{seconds}} s.", expired: "O código expirou. Peça um novo no app Yoyos do seu celular.", stepOpen: "Abra o WhatsApp no seu celular.", stepDevices: "Toque em Dispositivos conectados e depois em Conectar um aparelho.", stepScan: "Aponte a câmera para este código.", close: "Fechar" },
   nav: {
     main: "Navegação principal", home: "Início", products: "Produtos", orders: "Vendas", paymentSettings: "Meios de pagamento", storeAppearance: "Aparência da loja", catalogSettings: "Catálogo", assistants: "Assistentes de IA", team: "Equipe", socialPublications: "Publicações nas redes", newProduct: "Novo produto", product: "Produto",
-    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo escuro", signingOut: "Saindo…", signOut: "Sair", roleRefused: "Sua função não permite mais esta ação.", signOutError: "Não foi possível sair. Tente novamente.",
+    toggleTheme: "Alternar tema", lightMode: "Modo claro", darkMode: "Modo escuro", inStoreSale: "Venda na loja", cashRegister: "Caixa", signingOut: "Saindo…", signOut: "Sair", roleRefused: "Sua função não permite mais esta ação.", signOutError: "Não foi possível sair. Tente novamente.",
     skipContent: "Ir para o conteúdo", mainMenu: "Menu principal", closeMenu: "Fechar menu", openMenu: "Abrir menu", breadcrumb: "Caminho de navegação",
     greeting: "Olá, {{name}}", ready: "Seu espaço de trabalho está pronto.",
   },
@@ -1035,7 +1035,7 @@ const pt = {
     list: "Lista de meios de pagamento",
     empty: "Você ainda não tem meios de pagamento. Adicione sua carteira, conta bancária ou dinheiro para que seus compradores saibam como pagar.",
     loadError: "Não foi possível carregar seus meios de pagamento.", retry: "Tentar de novo", loadingList: "Carregando meios de pagamento…", hidden: "Oculto",
-    kind: { digital_wallet: "Carteira digital", bank_transfer: "Transferência bancária", cash: "Dinheiro" },
+    kind: { digital_wallet: "Carteira digital", bank_transfer: "Transferência bancária", cash: "Dinheiro", card: "Cartão" },
     detailAccount: "{{bank}} · final {{last4}}", showToBuyers: "Mostrar aos compradores", showNamedToBuyers: "Mostrar {{name}} aos compradores",
     cashOnly: "Somente para registrar pagamentos", moveNamed: "Mover {{name}}", actionsNamed: "Ações de {{name}}",
     edit: "Editar", moveUp: "Subir", moveDown: "Descer", remove: "Excluir",
@@ -1045,7 +1045,7 @@ const pt = {
     toast: { changesSaved: "Alterações salvas.", changeFailed: "A alteração não foi salva. Tente novamente.", saved: "Meio de pagamento salvo.",
       alreadySaved: "Este meio de pagamento já estava salvo.", deleted: "Meio de pagamento excluído.", deleteFailed: "Não foi possível excluir. Tente novamente." },
     dialog: { addTitle: "Adicionar meio de pagamento", editTitle: "Editar meio de pagamento", type: "Tipo de meio de pagamento",
-      name: "Nome", nameHint: "Seus compradores e quem visita sua loja veem este nome.", cashName: "Dinheiro",
+      name: "Nome", nameHint: "Seus compradores e quem visita sua loja veem este nome.", cashName: "Dinheiro", cardName: "Cartão",
       provider: "Provedor", providerHint: "Escreva Yape ou Plin para que os pagamentos sejam confirmados sozinhos.", holder: "Titular",
       bank: "Banco", accountNumber: "Número da conta *", cci: "CCI (opcional)", bankImage: "Imagem da conta (opcional)",
       bankImageHelp: "Por exemplo, um QR para transferir ou uma captura com os dados da sua conta.", bankImagePreview: "Imagem da conta",
@@ -1410,7 +1410,7 @@ const pt = {
     payment: { none: "Sem pagamento", partial: "Pagamento parcial", paid: "Pago" },
     delivery: { pending: "Não enviado", shipped: "Enviado", delivered: "Entregue" },
     method: { home: "Domicílio", agency: "Agência", store: "Retirada na loja" },
-    source: { manual: "Registrado pelo vendedor", whatsapp: "WhatsApp", catalog: "Catálogo" },
+    source: { manual: "Registrado pelo vendedor", whatsapp: "WhatsApp", catalog: "Catálogo", in_store: "Venda na loja" },
     allCategories: "Todas as categorias", allCustomers: "Todos os clientes",
   },
   orders: {

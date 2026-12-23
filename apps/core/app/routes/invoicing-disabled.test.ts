@@ -21,7 +21,7 @@ import { permissionsOf } from "@core/src/features/users/domain/role-permissions"
 const orderId = "7bf00000-0000-4000-8000-000000000002";
 const saleDocumentId = "7bf00000-0000-4000-8000-000000000003";
 // A company in Peru: the case that works when invoicing is on.
-const context = { get: () => ({ company: { id: "company-1", name: "Kira", country: "PE" }, user: { id: "seller-1", name: "Ana" }, permissions: permissionsOf("admin") }) } as never;
+const context = { get: () => ({ company: { id: "company-1", name: "Kira", country: "PE" }, user: { id: "seller-1", name: "Ana" }, permissions: permissionsOf("admin"), features: [] }) } as never;
 const json = (body: unknown) => new Request("http://localhost/x", { method: "POST", body: JSON.stringify(body) });
 
 beforeEach(() => { findOrderDocumentsCard.mockReset(); findFiscalProfile.mockReset(); });

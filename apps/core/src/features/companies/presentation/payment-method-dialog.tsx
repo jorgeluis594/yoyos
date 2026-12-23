@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { paymentMethodNameMaxLength, type PaymentMethodResponse } from "@shared/contracts/payment-methods";
+import { paymentMethodNameMaxLength, type WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
+import { isBuyerFacingKind } from "@shared/payment-methods";
 import { isAcceptableQrFile, WalletQrField, walletQrImageId, walletQrRetry, walletQrWasNotAQr, type WalletQrState } from "./wallet-qr-field";
 import { changeKind, emptyForm, firstErrorField, formOfMethod, isFormDirty, qrIsBusy, toCreateRequest, toUpdateRequest, typeInField, validateForm,
   type FormErrorField, type FormErrors, type PaymentMethodForm, type PaymentMethodKind, type TextField } from "./payment-method-form";
@@ -14,18 +15,20 @@ import { Input } from "@core/app/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group";
 import { Switch } from "@core/app/components/ui/switch";
 
-export type DialogMode = Readonly<{ kind: "add" }> | Readonly<{ kind: "edit"; method: PaymentMethodResponse }>;
-type SubmitProblem = "notSent" | "inDoubt" | "changed" | "saveFailed" | "limit";
+export type DialogMode = Readonly<{ kind: "add" }> | Readonly<{ kind: "edit"; method: WebPaymentMethodResponse }>;
+type SubmitProblem = "notSent" | "inDoubt" | "changed" | "saveFailed" | "limit" | "featureOff";
 const without = (errors: FormErrors, field: FormErrorField): FormErrors => Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field));
-const kinds: readonly PaymentMethodKind[] = ["digital_wallet", "bank_transfer", "cash"];
+const kinds: readonly PaymentMethodKind[] = ["digital_wallet", "bank_transfer", "cash", "card"];
 
 type Props = Readonly<{
   mode: DialogMode;
   client: PaymentMethodsClient;
   limit: number;
+  /** «Tarjeta» is offered to add only to a business that sells in store. */
+  cardsEnabled: boolean;
   /** Closes the dialog; the screen puts the focus back where the seller opened it. */
   onClose: () => void;
-  onSaved: (method: PaymentMethodResponse, outcome: "saved" | "already_saved") => void;
+  onSaved: (method: WebPaymentMethodResponse, outcome: "saved" | "already_saved") => void;
   /** The list may differ from what the dialog was opened with: the screen reloads it behind the dialog. */
   onReload: () => void;
   onCloseAutoFocus: (event: Event) => void;
@@ -36,11 +39,11 @@ function initialQr(mode: DialogMode): WalletQrState {
   return { status: "empty" };
 }
 
-export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onReload, onCloseAutoFocus }: Props) {
+export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose, onSaved, onReload, onCloseAutoFocus }: Props) {
   const { t } = useTranslation();
   const adding = mode.kind === "add";
-  const cashName = t("paymentMethods.dialog.cashName");
-  const [initial] = useState(() => mode.kind === "edit" ? formOfMethod(mode.method) : emptyForm("digital_wallet", cashName));
+  const defaultName = (kind: PaymentMethodKind) => t(kind === "card" ? "paymentMethods.dialog.cardName" : "paymentMethods.dialog.cashName");
+  const [initial] = useState(() => mode.kind === "edit" ? formOfMethod(mode.method) : emptyForm("digital_wallet", ""));
   const [initialQrState] = useState(() => initialQr(mode));
   const [form, setForm] = useState<PaymentMethodForm>(initial);
   const [qr, setQr] = useState<WalletQrState>(initialQrState);
@@ -80,7 +83,7 @@ export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onR
   }
 
   function chooseKind(kind: PaymentMethodKind) {
-    setForm((current) => changeKind(current, kind, cashName));
+    setForm((current) => changeKind(current, kind, defaultName(kind)));
     setErrors({}); setQr({ status: "empty" }); setWalletImageUrl(""); setBankImageUrl("");
   }
 
@@ -119,12 +122,13 @@ export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onR
     else if (retry === "check") void checkQr(walletQrImageId(qr));
   }
 
-  function refused(code: ClientErrorCode, method?: PaymentMethodResponse) {
+  function refused(code: ClientErrorCode, method?: WebPaymentMethodResponse) {
     switch (code) {
       case "NOT_SENT": setProblem("notSent"); return;
       case "IN_DOUBT": setProblem("inDoubt"); onReload(); return;
       case "PAYMENT_METHOD_NAME_TAKEN": setErrors({ name: "nameTaken" }); focusField("name"); return;
       case "PAYMENT_METHODS_LIMIT_REACHED": setProblem("limit"); onReload(); return;
+      case "FEATURE_OFF": setProblem("featureOff"); return;
       case "INVALID_PAYMENT_QR": setQr({ status: "not_a_qr", imageId: walletQrImageId(qr) }); setErrors({ qr: "qrInvalid" }); focusField("qr"); return;
       case "QR_CHECK_UNAVAILABLE": setQr({ status: "check_unavailable", imageId: walletQrImageId(qr) }); return;
       case "PAYMENT_METHOD_ALREADY_EXISTS": if (method) onSaved(method, "already_saved"); else { onReload(); onClose(); } return;
@@ -150,7 +154,8 @@ export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onR
     if (saved.success) onSaved(saved.data, "saved"); else refused(saved.error.code, saved.error.method);
   }
 
-  const problemText = problem && problem !== "limit" ? t(`paymentMethods.errors.${problem}`) : problem === "limit" ? t("paymentMethods.limitReached", { limit }) : "";
+  const problemText = problem === null ? "" : problem === "limit" ? t("paymentMethods.limitReached", { limit })
+    : problem === "featureOff" ? t("sectionRefused.featureOff") : t(`paymentMethods.errors.${problem}`);
   const errorText = (field: FormErrorField) => errors[field] ? t(`paymentMethods.errors.${errors[field]}`) : null;
   const textField = (field: TextField, label: string, options: { maxLength?: number; hint?: string; inputMode?: "numeric"; error?: FormErrorField } = {}) => {
     const errorField = options.error ?? (field === "cci" ? undefined : field as FormErrorField);
@@ -164,7 +169,7 @@ export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onR
       {message && <FieldError id={`pm-${field}-error`}>{message}</FieldError>}
     </Field>;
   };
-  const buyerVisible = form.kind !== "cash";
+  const buyerVisible = isBuyerFacingKind(form.kind);
 
   return <>
     <Dialog open onOpenChange={(open) => { if (!open) requestClose(); }}>
@@ -175,7 +180,7 @@ export function PaymentMethodDialog({ mode, client, limit, onClose, onSaved, onR
           {adding
             ? <Field><FieldLabel id="pm-kind-label">{t("paymentMethods.dialog.type")}</FieldLabel>
                 <RadioGroup aria-labelledby="pm-kind-label" value={form.kind} onValueChange={(value) => chooseKind(value as PaymentMethodKind)}>
-                  {kinds.map((kind) => <Field key={kind} orientation="horizontal"><RadioGroupItem id={`pm-kind-${kind}`} value={kind} />
+                  {kinds.filter((kind) => kind !== "card" || cardsEnabled).map((kind) => <Field key={kind} orientation="horizontal"><RadioGroupItem id={`pm-kind-${kind}`} value={kind} />
                     <FieldLabel htmlFor={`pm-kind-${kind}`}>{t(`paymentMethods.kind.${kind}`)}</FieldLabel></Field>)}
                 </RadioGroup></Field>
             : <p className="text-sm text-muted-foreground">{t(`paymentMethods.kind.${form.kind}`)}</p>}

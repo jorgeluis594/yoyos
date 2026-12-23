@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
@@ -8,7 +9,8 @@ import { openRegisterRequest, type OpenRegisterOutcome } from "@core/src/feature
 import { amountOf, money, timeOf } from "@core/src/features/cash-register/presentation/register-format";
 import type { OpenShiftJson, ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
 
-type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "shift_closed" }> | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }> | null;
+type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "unverified" | "shift_closed" }> | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }>
+  | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;
 
 /**
  * «La caja está cerrada» with **Abrir caja**. One shift id lives as long as the form, so repeating a lost opening never creates a second shift.
@@ -45,15 +47,18 @@ export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt, open = op
     setSaving(true);
     const verified = await onInDoubt();
     setSaving(false);
-    if (verified) setSaid({ kind: "not_sent" });
+    // Opening again repeats the same shift id, so it is safe when the register could not be read.
+    setSaid({ kind: verified ? "not_sent" : "unverified" });
   }
 
   return <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
     <h2 className="text-lg font-semibold">{t("cashRegister.open.title")}</h2>
     {said?.kind === "already_open" && <Alert><AlertDescription>{t("cashRegister.open.alreadyOpen", { name: said.details.openedByName,
       time: timeOf(said.details.openedAt, i18n.language), amount: money(said.details.openingAmount, i18n.language) })}</AlertDescription></Alert>}
-    {(said?.kind === "not_sent" || said?.kind === "in_doubt" || said?.kind === "shift_closed") && <Alert variant="destructive"><AlertDescription>
-      {t(said.kind === "not_sent" ? "cashRegister.open.notSent" : said.kind === "in_doubt" ? "cashRegister.open.inDoubt" : "cashRegister.open.shiftClosed")}</AlertDescription></Alert>}
+    {said?.kind === "refused_access" && <Alert variant="destructive"><AlertDescription>{t(accessRefusalKeys[said.reason])}</AlertDescription></Alert>}
+    {(said?.kind === "not_sent" || said?.kind === "in_doubt" || said?.kind === "unverified" || said?.kind === "shift_closed") && <Alert variant="destructive"><AlertDescription>
+      {t(said.kind === "not_sent" ? "cashRegister.open.notSent" : said.kind === "in_doubt" ? "cashRegister.open.inDoubt" : said.kind === "unverified" ? "cashRegister.open.unverified"
+        : "cashRegister.open.shiftClosed")}</AlertDescription></Alert>}
     <Field invalid={said?.kind === "invalid_amount"}>
       <FieldLabel htmlFor={amountId}>{t("cashRegister.open.amount")}</FieldLabel>
       <Input id={amountId} inputMode="decimal" value={typed} aria-invalid={said?.kind === "invalid_amount" || undefined} onChange={(event) => { setTyped(event.target.value); setSaid(null); }} />

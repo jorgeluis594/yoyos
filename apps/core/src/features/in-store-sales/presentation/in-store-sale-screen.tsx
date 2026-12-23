@@ -16,6 +16,7 @@ import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { formatCurrency } from "@core/app/format-currency";
+import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
 import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-sales/presentation/charge-dialog";
 import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type Attempt, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
 import { chargeRequest, findCodeRequest, verifySale, voucherApi, type CodeLookup } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
@@ -31,7 +32,9 @@ import { VariantSearch } from "@core/src/features/in-store-sales/presentation/va
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 
-export type RegisterState = Readonly<{ kind: "open"; shiftId: string }> | Readonly<{ kind: "closed" }> | Readonly<{ kind: "unavailable" }>;
+export type RegisterState = Readonly<{ kind: "open"; shiftId: string }> | Readonly<{ kind: "closed" }>
+  /** `reason` says why when the session, the role or the feature refused the read. */
+  | Readonly<{ kind: "unavailable"; reason?: AccessRefusal }>;
 export type InStoreSaleScreenProps = Readonly<{
   register: RegisterState;
   /** The person charging, who is the seller unless another is chosen. */
@@ -164,7 +167,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     focusSearch();
   };
   const found = (code: string, lookup: CodeLookup) => {
-    if (lookup.kind === "failed") return addedNothing(t("inStoreSale.scan.failed", { code }));
+    if (lookup.kind === "failed") return addedNothing(lookup.reason ? t(accessRefusalKeys[lookup.reason]) : t("inStoreSale.scan.failed", { code }));
     if (!lookup.match) return addedNothing(t("inStoreSale.scan.unknownCode", { code }));
     if (lookup.match.status === "deactivated") return addedNothing(t("inStoreSale.scan.deactivated", { name: lookup.match.name }));
     add(lookup.match.variant);
@@ -195,7 +198,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   }, () => {
     // A closed select changes by typing, and a quantity field takes the first digits of a numeric code: put both back.
     const before = editedRows;
-    const [sellerBefore, voucherBefore] = [chosenSeller, voucher];
+    const [sellerBefore, voucherBefore, issuesBefore] = [chosenSeller, voucher, issues];
     const focused = document.activeElement;
     const variantId = focused instanceof HTMLInputElement ? focused.closest<HTMLElement>("li[data-variant]")?.dataset.variant : undefined;
     const typed = burst.current = variantId ? { variantId, before: null } : null;
@@ -205,12 +208,14 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       setRows(before);
       setChosenSeller(sellerBefore);
       setVoucher(voucherBefore);
+      setIssues(issuesBefore);
     };
   });
 
-  /** A corrected field loses its error; the document number's depends on the document type too. */
+  /** A corrected field loses its error; the document number's depends on the document type too, and an incomplete pair on either half. */
   const clearCorrected = (before: Readonly<Record<string, string>>, after: Readonly<Record<string, string>>) => setIssues((all) => all.filter((issue) =>
-    before[issue.field] === after[issue.field] && !(issue.field === "documentNumber" && before.documentType !== after.documentType)));
+    before[issue.field] === after[issue.field] && !(issue.field === "documentNumber" && before.documentType !== after.documentType)
+      && !(issue.rule === "incomplete" && (before.documentNumber !== after.documentNumber || before.name !== after.name))));
 
   const openCharge = () => {
     setNotice(null);
@@ -242,7 +247,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const recorded = async (sale: ChargedSaleJson, attempt: Attempt, sent: Sent) => {
     dispatch({ type: "recorded", sale });
     // Where nothing was offered, nobody chose «Sin comprobante».
-    if (voucherOptions !== "unavailable") rememberVoucherKind(sent.voucher.kind);
+    if (sent.voucherOffered) rememberVoucherKind(sent.voucher.kind);
     let printable = true;
     if (sent.voucher.kind !== "none") {
       setNotice(null);
@@ -293,7 +298,11 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const verify = async (attempt: Attempt, sent: Sent) => {
     const verification = await verifySale(attempt.orderId, sent.at);
     if (verification.kind === "recorded") { await recorded(verification.sale, attempt, sent); return; }
-    if (verification.kind === "unverified") { dispatch({ type: "cannot_verify" }); return; }
+    if (verification.kind === "unverified") {
+      dispatch({ type: "cannot_verify" });
+      setNotice(verification.reason ? t(accessRefusalKeys[verification.reason]) : null);
+      return;
+    }
     dispatch({ type: "not_recorded" });
     closeCharge();
     setNotice(t("inStoreSale.refused.notRecorded"));
@@ -316,11 +325,14 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     setNotice(null);
     setBlockedScan(false);
     setIssues([]);
-    const sent: Sent = { total, change: check.change, at: sentAt, voucher: request.voucher, customerName: buyer?.name ?? "" };
+    const sent: Sent = { total, change: check.change, at: sentAt, voucher: request.voucher, customerName: buyer?.name ?? "",
+      voucherOffered: voucherOptions !== "unavailable" };
     dispatch({ type: "confirm", sent });
     const outcome = await chargeRequest(request);
     if (outcome.kind === "charged") return recorded(outcome.sale, attempt, sent);
     if (outcome.kind === "not_sent") { dispatch({ type: "not_recorded" }); setNotice(t("inStoreSale.charge.notSent")); return; }
+    // The sale and the dialog stay: it can be charged once the person is back in.
+    if (outcome.kind === "refused_access") { dispatch({ type: "not_recorded" }); setNotice(t(accessRefusalKeys[outcome.reason])); return; }
     // An order id already used means an earlier attempt was recorded: read it.
     if (outcome.kind === "refused" && outcome.error.code !== "ORDER_ALREADY_EXISTS") return refused(outcome.error);
     dispatch({ type: "lost" });
@@ -329,6 +341,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
 
   const checkAgain = () => {
     if (charge.step !== "unverified") return;
+    setNotice(null);
     dispatch({ type: "check_again" });
     void verify(charge.attempt, charge.sent);
   };
@@ -358,15 +371,16 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       : <span>{t("inStoreSale.methods.askAdmin")}</span>}
   </AlertDescription></Alert> : null;
 
+  const registerSaid = t(register.kind === "unavailable" && register.reason ? accessRefusalKeys[register.reason] : "inStoreSale.register.unavailable");
   const retryRegister = <Button type="button" variant="outline" onClick={() => void reloadRegister()}>{t("inStoreSale.register.retry")}</Button>;
   let content;
-  if (!hasSale) content = <ErrorState title={t("inStoreSale.register.unavailable")} action={retryRegister} />;
+  if (!hasSale) content = <ErrorState title={registerSaid} action={retryRegister} />;
   else if (!hasSearch) content = <div className="mx-auto w-full max-w-sm">
     {blockedScan && <Alert className="mb-4"><AlertDescription>{t("inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
     {openForm}
   </div>;
   else content = <div className="flex flex-col gap-4">
-    {registerUnread && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3"><span>{t("inStoreSale.register.unavailable")}</span>{retryRegister}</AlertDescription></Alert>}
+    {registerUnread && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3"><span>{registerSaid}</span>{retryRegister}</AlertDescription></Alert>}
     {methodsNotice}
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="min-w-0">

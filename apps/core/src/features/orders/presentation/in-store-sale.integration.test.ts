@@ -33,12 +33,12 @@ async function createStore() {
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ name: "Ana", email, password }) });
   expect(signup.status).toBe(200);
   const ana = (await signup.json()).user.id as UserId;
-  await systemPrisma.user.update({ where: { id: ana }, data: { emailVerified: true, companyId } });
+  await systemPrisma.user.update({ where: { id: ana }, data: { emailVerified: true, companyId, companyRole: "admin" } });
   const login = await fetch(`${base}/api/auth/sign-in/email`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ email, password }) });
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
   if (!cookie) throw new Error("In-store sale test session missing");
   const luis = `in-store-luis-${randomUUID()}` as UserId;
-  await systemPrisma.user.create({ data: { id: luis, name: "Luis", email: `${luis}@example.test`, emailVerified: true, companyId } });
+  await systemPrisma.user.create({ data: { id: luis, name: "Luis", email: `${luis}@example.test`, emailVerified: true, companyId, companyRole: "seller" } });
   const variantId = await withTenantIsolation(companyId, async () => (await seedProduct({ name: "Camisa", variants: [{ attributes: { Talla: "M" }, salePrice: 95, stock: 50 }] })).variantIds[0]! as VariantId);
   const card = randomUUID() as PaymentMethodId;
   await withTenantIsolation(companyId, async () => {

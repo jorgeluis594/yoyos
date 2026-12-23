@@ -465,3 +465,12 @@ test("the options are read again when the window regains focus", async () => {
   await act(async () => { window.dispatchEvent(new Event("focus")); });
   expect(reloadOptions).toHaveBeenCalled();
 });
+
+test("a charge refused by an expired session keeps the sale and says to sign in", async () => {
+  await mount({ charge: async () => Object.defineProperties(new Response("<html>"), { redirected: { value: true }, url: { value: "http://localhost/es-PE/login" } }) });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  expect(text()).toContain("Tu sesión venció.");
+  expect(button("Confirmar cobro")?.disabled).toBe(false);
+  expect(quantity()).toBe("1");
+});

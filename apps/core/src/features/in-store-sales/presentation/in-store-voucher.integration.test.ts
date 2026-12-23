@@ -15,6 +15,8 @@ import { drawTicketPdf } from "@core/src/features/in-store-sales/infrastructure/
 import type { TicketContent } from "@core/src/features/in-store-sales/application/ticket-content";
 import type { ChargeRequest } from "@core/src/features/in-store-sales/presentation/schemas";
 
+import { permissionsOf } from "@core/src/features/users";
+
 const invoicing = vi.hoisted(() => ({ on: true }));
 vi.mock("@core/src/features/invoicing/infrastructure/invoicing-env", async (original) => {
   const actual = await original<typeof import("@core/src/features/invoicing/infrastructure/invoicing-env")>();
@@ -56,7 +58,7 @@ const saleOf = (store: Store, voucher: ChargeRequest["voucher"], quantity = 1): 
 
 function routeArgs(company: Company, url: string, params: Record<string, string> = {}, init?: RequestInit) {
   const context = new RouterContextProvider();
-  context.set(privateUserContext, { company: { id: company.id, name: "Kira Store", country: "PE" }, user: { id: company.sellerId, name: "Seller" } } as never);
+  context.set(privateUserContext, { permissions: permissionsOf("seller"), features: ["in_store_sales"], company: { id: company.id, name: "Kira Store", country: "PE" }, user: { id: company.sellerId, name: "Seller" } } as never);
   return { context, params, request: new Request(`http://localhost${url}`, init) };
 }
 async function send(store: Store, sale: ChargeRequest) {

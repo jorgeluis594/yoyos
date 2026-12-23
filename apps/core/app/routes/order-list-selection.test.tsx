@@ -26,16 +26,18 @@ const pages: Record<string, ReturnType<typeof sale>[]> = {
 };
 const filters = (url: URL) => ({ customer: "all", page: Number(url.searchParams.get("page") ?? 1), unpaid: url.searchParams.get("unpaid") === "1", undelivered: false });
 let courierUploadFormats: { id: string; name: string }[] = [];
+let offersInStoreOrigin = false;
 const loaded = (url: URL) => ({ list: { items: pages[url.searchParams.get("page") ?? "1"] ?? [], page: Number(url.searchParams.get("page") ?? 1), pageSize: 3, total: 5 },
-  filters: filters(url), base: "/es-PE/orders", counts: { unpaid: 5, undelivered: 5 }, categories: [], today: "2026-10-20", courierUploadFormats });
+  filters: filters(url), base: "/es-PE/orders", counts: { unpaid: 5, undelivered: 5 }, categories: [], today: "2026-10-20", courierUploadFormats, offersInStoreOrigin });
 
 let root: Root | undefined;
 let container: HTMLDivElement;
-beforeEach(() => { courierUploadFormats = []; container = document.body.appendChild(document.createElement("div")); });
+beforeEach(() => { courierUploadFormats = []; offersInStoreOrigin = false; container = document.body.appendChild(document.createElement("div")); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); });
 
 async function mount(initial = "/es-PE/orders?page=1") {
-  const router = createMemoryRouter([{ path: "/es-PE/orders", element: <OrderList />, loader: ({ request }) => loaded(new URL(request.url)) }], { initialEntries: [initial] });
+  const router = createMemoryRouter([{ path: "/es-PE/orders", element: <OrderList />, loader: ({ request }) => loaded(new URL(request.url)) },
+    { path: "/es-PE/orders/count", loader: () => ({ total: 5 }) }], { initialEntries: [initial] });
   await router.initialize();
   root = createRoot(container);
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
@@ -160,4 +162,18 @@ test("the bar offers Exportar Excel only when the loader brings formats", async 
   await mount();
   await click(checkbox("Seleccionar los pedidos de esta página"));
   expect(barButton("Exportar Excel")).toBeDefined();
+});
+
+test("the origin filter offers Venta en tienda only with the feature on", async () => {
+  const offered = async () => {
+    await mount();
+    await click([...container.querySelectorAll("button")].find((item) => item.textContent?.startsWith("Filtros"))!);
+    return [...document.body.querySelectorAll('[role=group][aria-labelledby="order-filter-source"] button')].map((item) => item.textContent);
+  };
+  const without = await offered();
+  expect(without).toHaveLength(3);
+  expect(without).not.toContain("Venta en tienda");
+  act(() => root!.unmount());
+  offersInStoreOrigin = true;
+  expect(await offered()).toEqual([...without, "Venta en tienda"]);
 });

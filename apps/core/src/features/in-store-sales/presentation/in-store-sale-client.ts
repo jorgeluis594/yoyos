@@ -1,5 +1,6 @@
 import { map } from "@shared/functional";
 import { localizedPath } from "@core/app/locale";
+import { accessRefusalOf, privateFetch, type AccessRefusal } from "@core/app/lib/private-fetch";
 import { webSaleDocumentApi, webSalesNoteApi } from "@core/src/features/invoicing/client-composition";
 import type { VoucherApi } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import {
@@ -17,7 +18,7 @@ const localized = (target: string) => localizedPath(window.location.pathname, ta
 
 const read = (url: string, signal?: AbortSignal) => {
   const timeout = AbortSignal.timeout(requestTimeoutMs);
-  return fetch(localized(url), { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+  return privateFetch(localized(url), { credentials: "same-origin", cache: "no-store", headers: { Accept: "application/json" }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
 };
 
 export type ChargeOutcome =
@@ -25,13 +26,17 @@ export type ChargeOutcome =
   | Readonly<{ kind: "refused"; error: ChargeErrorJson }>
   /** NOT_SENT: nothing left the browser. IN_DOUBT: it may have been recorded, so it has to be read. */
   | Readonly<{ kind: "not_sent" }>
-  | Readonly<{ kind: "in_doubt" }>;
+  | Readonly<{ kind: "in_doubt" }>
+  /** The session, the role or the feature refused it before anything was recorded. */
+  | Readonly<{ kind: "refused_access"; reason: AccessRefusal }>;
 
 export async function chargeRequest(input: ChargeRequest): Promise<ChargeOutcome> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return { kind: "not_sent" };
   try {
-    const response = await fetch(localized("/in-store-sale/charge"), { method: "POST", credentials: "same-origin", cache: "no-store",
+    const response = await privateFetch(localized("/in-store-sale/charge"), { method: "POST", credentials: "same-origin", cache: "no-store",
       headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(input), signal: AbortSignal.timeout(requestTimeoutMs) });
+    const reason = await accessRefusalOf(response);
+    if (reason) return { kind: "refused_access", reason };
     const body: unknown = await response.json();
     if (response.ok) {
       const parsed = saleResponseSchema.safeParse(body);
@@ -45,9 +50,11 @@ export async function chargeRequest(input: ChargeRequest): Promise<ChargeOutcome
   }
 }
 
-export async function readSaleRequest(orderId: string): Promise<ChargedSaleJson | "missing" | "unknown"> {
+export async function readSaleRequest(orderId: string): Promise<ChargedSaleJson | "missing" | "unknown" | AccessRefusal> {
   try {
     const response = await read(`/in-store-sale/sales/${encodeURIComponent(orderId)}`);
+    const reason = await accessRefusalOf(response);
+    if (reason) return reason;
     if (response.status === 404) return "missing";
     if (!response.ok) return "unknown";
     const parsed = saleResponseSchema.safeParse(await response.json());
@@ -55,13 +62,16 @@ export async function readSaleRequest(orderId: string): Promise<ChargedSaleJson 
   } catch { return "unknown"; }
 }
 
-export type Verification = Readonly<{ kind: "recorded"; sale: ChargedSaleJson }> | Readonly<{ kind: "not_recorded" }> | Readonly<{ kind: "unverified" }>;
+export type Verification = Readonly<{ kind: "recorded"; sale: ChargedSaleJson }> | Readonly<{ kind: "not_recorded" }>
+  | Readonly<{ kind: "unverified"; reason?: AccessRefusal }>;
 
 /** Reads the sale at once and every 2 s until 10 s have passed since the charge was sent; only then is it «not recorded». */
 export async function verifySale(orderId: string, sentAt: number): Promise<Verification> {
   for (;;) {
     const found = await readSaleRequest(orderId);
     if (typeof found !== "string") return { kind: "recorded", sale: found };
+    // A refused read stays refused: waiting does not change it.
+    if (found !== "missing" && found !== "unknown") return { kind: "unverified", reason: found };
     if (Date.now() - sentAt >= verifyForMs) return { kind: found === "missing" ? "not_recorded" : "unverified" };
     await new Promise((resolve) => setTimeout(resolve, verifyEveryMs));
   }
@@ -77,11 +87,13 @@ export async function searchVariantsRequest(text: string, signal: AbortSignal): 
   } catch { return null; }
 }
 
-export type CodeLookup = Readonly<{ kind: "found"; match: CodeMatchJson }> | Readonly<{ kind: "failed" }>;
+export type CodeLookup = Readonly<{ kind: "found"; match: CodeMatchJson }> | Readonly<{ kind: "failed"; reason?: AccessRefusal }>;
 
 export async function findCodeRequest(code: string): Promise<CodeLookup> {
   try {
     const response = await read(`/in-store-sale/variants?${new URLSearchParams({ code })}`);
+    const reason = await accessRefusalOf(response);
+    if (reason) return { kind: "failed", reason };
     if (!response.ok) return { kind: "failed" };
     const parsed = codeResponseSchema.safeParse(await response.json());
     return parsed.success ? { kind: "found", match: parsed.data.match } : { kind: "failed" };

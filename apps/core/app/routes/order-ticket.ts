@@ -5,6 +5,7 @@ import type { CompanyId, UserId } from "@shared/identity";
 import { formatCurrency } from "@core/app/format-currency";
 import { languageForLocale } from "@core/app/locale";
 import { privateUserContext } from "@core/app/private-user-context";
+import { resourceRefusal } from "@core/app/page-access";
 import { inStoreSales } from "@core/src/features/in-store-sales/composition";
 import { inStoreSaleTextsEs, inStoreSaleTextsPt } from "@core/src/features/in-store-sales/presentation/in-store-sale-texts";
 import type { OrderId } from "@core/src/features/orders/domain/order";
@@ -17,6 +18,9 @@ const statuses = { ORDER_NOT_FOUND: 404, INVOICING_UNAVAILABLE: 422, TICKET_FAIL
 
 /** The 80 mm ticket of an in-store sale, shown by the browser and never stored. */
 export async function loader({ context, params, request }: LoaderFunctionArgs) {
+  // Reading an order's ticket is reading the order: it stays with the feature switched off.
+  const forbidden = resourceRefusal(context, "orders.view");
+  if (forbidden) return forbidden;
   const orderId = z.uuid().safeParse(params.orderId);
   if (!orderId.success) return refusal("ORDER_NOT_FOUND", 404);
   const { company, user } = context.get(privateUserContext);

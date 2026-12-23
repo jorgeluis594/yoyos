@@ -1,6 +1,8 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { products } from "@core/src/features/products/composition";
 import { codeResponseSchema, searchResponseSchema, type SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import { resourceRefusal } from "@core/app/page-access";
+import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 
 export { middleware } from "@core/app/private-access";
 
@@ -14,7 +16,9 @@ const toJson = ({ variantId, productName, variantAttributes, sku, unitPrice, ava
 const refusal = (code: "INVALID_REQUEST" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA", status: number) => Response.json({ error: { code } }, { status, headers: noStore });
 const failure = (code: "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA") => refusal(code, code === "PERSISTENCE_UNAVAILABLE" ? 503 : 500);
 
-export async function loader({ request }: LoaderFunctionArgs) {
+export async function loader({ context, request }: LoaderFunctionArgs) {
+  const forbidden = resourceRefusal(context, "orders.sell", inStoreSalesFeature);
+  if (forbidden) return forbidden;
   const query = new URL(request.url).searchParams;
   const code = query.get("code");
   const text = query.get("text");
