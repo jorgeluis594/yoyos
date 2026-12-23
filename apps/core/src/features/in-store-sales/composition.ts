@@ -75,8 +75,11 @@ export const inStoreSales = {
   ticket: async (orderId: OrderId, access: TicketAccess, wording: TicketWording) => {
     requireTenant(access);
     const drawn = await drawOrderTicket({ orderId }, access, wording, ticketDependencies);
-    if (!drawn.success && drawn.error.code !== "ORDER_NOT_FOUND")
-      log.error({ event: "order_ticket_failed", companyId: access.companyId, orderId, errorCode: drawn.error.code, err: drawn.error.message }, "order_ticket_failed");
+    if (!drawn.success && drawn.error.code !== "ORDER_NOT_FOUND") {
+      // Invoicing switched off with a voucher on the order is a known state, not a fault.
+      const level = drawn.error.code === "INVOICING_UNAVAILABLE" ? "warn" : "error";
+      log[level]({ event: "order_ticket_failed", companyId: access.companyId, orderId, errorCode: drawn.error.code, err: drawn.error.message }, "order_ticket_failed");
+    }
     return drawn;
   },
   readSale: async (orderId: OrderId, access: InStoreSaleAccess) => {

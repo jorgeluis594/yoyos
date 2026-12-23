@@ -25,7 +25,7 @@ export type ReadPrintableDocumentDeps = Readonly<{
 }>;
 
 /**
- * What an order prints: its boleta or factura unless it was rejected, otherwise its nota de venta, otherwise `null`. An order with one of
+ * What an order prints: its tax document unless it was rejected, otherwise its nota de venta, otherwise `null`. An order with one of
  * them where invoicing is off is `INVOICING_UNAVAILABLE`, never `null`: it must not print as a sale without a voucher.
  */
 export async function readPrintableDocument(input: Readonly<{ orderId: OrderId }>, access: SellerAccess, deps: ReadPrintableDocumentDeps):

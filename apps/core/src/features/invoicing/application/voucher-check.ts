@@ -18,7 +18,7 @@ type ReadFailure = PersistenceUnavailable | InvalidStoredData;
 type FindFiscalProfile = (companyId: string, rules: InvoicingCountryRules) => Promise<Result<FiscalProfileView | null, ReadFailure>>;
 export type VoucherCheckDeps = Readonly<{ countryOf: (country: string) => InvoicingCountryRules | null; findFiscalProfile: FindFiscalProfile }>;
 
-/** The fiscal profile a boleta or factura is issued with. The issue and the check before a sale both ask here, so they cannot drift apart. */
+/** The fiscal profile a tax document is issued with. The issue and the check before a sale both ask here, so they cannot drift apart. */
 export async function issuingProfile(companyId: string, rules: InvoicingCountryRules, find: FindFiscalProfile):
   Promise<Result<FiscalProfileView, ReadFailure | Readonly<{ code: "PROFILE_INCOMPLETE"; message: string }>>> {
   const profile = await find(companyId, rules);
