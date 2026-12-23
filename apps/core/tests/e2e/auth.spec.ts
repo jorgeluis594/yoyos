@@ -55,7 +55,9 @@ test("registration verifies through Mailpit, requires explicit sign-in, and comp
     await page.getByLabel("Correo electrónico").fill(email);
     await page.getByLabel("Contraseña", { exact: true }).fill("test-password-123");
     await page.getByRole("button", { name: "Entrar" }).click();
-    await browserExpect(page).toHaveURL(/\/register$/);
+    // A verified account without company reads its invitations first: here there are none.
+    await browserExpect(page).toHaveURL(/\/invitations$/);
+    await browserExpect(page.getByText(`No hay invitaciones para ${email}.`, { exact: false })).toBeVisible();
     await page.getByLabel("Nombre de empresa").fill("Empresa Ana");
     await page.getByLabel("País").click();
     await page.getByRole("option", { name: "Perú" }).click();
