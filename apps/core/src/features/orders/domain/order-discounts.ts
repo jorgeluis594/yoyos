@@ -30,7 +30,8 @@ function requestedDiscount(stored: ManualDiscount | null, request: DiscountReque
 
 /**
  * A line with its regular price, the promotions that reach it and the manual discount asked or stored. A manual discount that does not beat
- * the promotion is not stored, and a line left without discounts carries none. The line's subtotal follows when its order recalculates.
+ * the promotion is not stored. A promotion the line already has stays stored while it does not apply at the price of its quantity; a line left
+ * without discounts carries none. The line's subtotal follows when its order recalculates.
  */
 export function discountLine(item: OrderItem, input: Readonly<{ regular: Money; promotions: readonly Promotion[]; request?: DiscountRequest; author: DiscountAuthor }>):
   Result<OrderItem, Extract<OrderDiscountError, { code: "INVALID_DISCOUNT" | "DISCOUNTS_COVER_PRODUCTS" }>> {
@@ -46,7 +47,8 @@ export function discountLine(item: OrderItem, input: Readonly<{ regular: Money; 
   const priced = priceLine({ regularUnitPrice: regular, promotions, manual: manual?.value ?? null });
   const applied = priced.applied === "manual" ? manual : null;
   const line: { -readonly [K in keyof OrderItem]: OrderItem[K] } = { ...item, unitPrice: priced.unitPrice, subtotal: priced.unitPrice };
-  if (priced.promotion || applied) line.discounts = { regularUnitPrice: regular, promotion: priced.promotion, manual: applied, orderShare: orderShareOf(item) };
+  const promotion = priced.promotion ?? item.discounts?.promotion ?? null;
+  if (promotion || applied) line.discounts = { regularUnitPrice: regular, promotion, manual: applied, orderShare: orderShareOf(item) };
   else delete line.discounts;
   return ok(line);
 }

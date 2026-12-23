@@ -59,8 +59,8 @@ async function sendOrder(response: Response, order: OrderAggregate, options: Rea
 }
 
 export const orderRoutes = express.Router();
-/** Every person gives discounts without a cap until the permissions of discounts exist. */
 const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess => ({ companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId });
+/** Every person gives discounts without a cap until the permissions of discounts exist. */
 const sellingContext = (response: Response<unknown, PrivateLocals>): SellingAccess => ({ ...orderContext(response), userName: response.locals.auth.user.name, discountAuthority: "unlimited" });
 
 /** A creation can also be refused for its discounts; an installed app sends none, so it never is. */
