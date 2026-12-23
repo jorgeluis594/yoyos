@@ -19,7 +19,7 @@ import { OrderProductsCard } from "@core/src/features/orders/presentation/order-
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
-import { SavedHeader, SavedNotices, StateLabel, type HeaderSaleDocument } from "@core/src/features/orders/presentation/order-view-saved";
+import { SavedHeader, SavedNotices, StateLabel, type HeaderSaleDocument, type InStoreOrder } from "@core/src/features/orders/presentation/order-view-saved";
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
 import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
@@ -77,6 +77,8 @@ export type SavedViewProps = Readonly<{
   onCancel?: () => void;
   /** False for a person who cannot void a payment. */
   canVoidPayments?: boolean;
+  /** `null` or absent for an order that was not sold at the counter. */
+  inStore?: InStoreOrder | null;
 }>;
 
 export type OrderViewProps = Readonly<{
@@ -270,7 +272,7 @@ export function OrderView(props: OrderViewProps) {
   return <section className={cn("flex flex-col gap-6 pb-24 xl:pb-0", touchTargets)} aria-labelledby="order-view-title">
     {saved && order ? <SavedHeader order={order} format={format} headerRef={headerRef} unsaved={unsaved} busy={busy} saving={saving} showSave={headerSave}
       link={saved.link} linkReview={reviewSession.linkReview} saleDocument={saved.saleDocument ?? null}
-      onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={requestSave} onCancel={saved.onCancel} />
+      onPrint={saved.onPrint} onDiscard={() => setDiscarding(true)} onSave={requestSave} onCancel={saved.onCancel} inStore={saved.inStore} />
       : <div ref={headerRef} className="flex flex-col gap-3">
         <PageHeader>
           <PageHeader.Heading>
@@ -326,7 +328,7 @@ export function OrderView(props: OrderViewProps) {
         <div className={cn("min-w-0", layout.third)}>
           <SavedDeliveryCard state={state} settings={settings} invalid={deliveryMarks} settingsHref={links.deliverySettings} onChange={setDelivery}
             onDeliverImmediatelyChange={(deliverImmediately) => change({ ...state, draft: { ...draft, deliverImmediately } })}
-            unsaved={unsaved} busy={busy} onFulfill={saved?.onFulfill ?? (() => {})} feedback={saved?.fulfillmentFeedback} />
+            unsaved={unsaved} busy={busy} onFulfill={saved?.onFulfill ?? (() => {})} feedback={saved?.fulfillmentFeedback} inStore={Boolean(saved?.inStore)} />
         </div>
         <div className={cn("min-w-0", layout.fourth)}>
           {saved && order

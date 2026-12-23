@@ -130,6 +130,8 @@ type Props = Readonly<{
   onFulfill: (operation: FulfillmentOperation) => void;
   /** Success or error of the last ship or deliver. */
   feedback?: ReactNode;
+  /** Sold at the counter: handed over there, with no delivery to define. */
+  inStore?: boolean;
 }>;
 
 /** **Marcar como entregado al guardar** of «Nueva venta», with its mark when the payments do not cover it. */
@@ -147,7 +149,7 @@ function DeliverOnSave({ checked, invalid, onChange }: Readonly<{ checked: boole
  * «Entrega» of a saved order and of «Nueva venta»: a summary with **Editar**, today's fields with **Listo** and **Cancelar**, and the fulfillment foot
  * (a new sale has **Marcar como entregado al guardar** instead).
  */
-export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, unsaved, busy, onFulfill, feedback }: Props) {
+export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onChange, onDeliverImmediatelyChange, unsaved, busy, onFulfill, feedback, inStore = false }: Props) {
   const { t } = useTranslation();
   const [editing, setEditing] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -180,7 +182,8 @@ export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onCh
       {editable && <Button type="button" variant="link" size="inline" className="ml-1" onClick={edit}>{t("orderSaved.delivery.edit")}</Button>}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">
-      {rows.length === 0 ? pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
+      {rows.length === 0 ? inStore ? <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.inStore")}</p>
+        : pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
         : <dl className="grid gap-3 border-t pt-3.5 text-sm">{rows.map(row => <div key={row.label} className="flex justify-between gap-4">
           <dt className="shrink-0 text-muted-foreground">{row.label}{row.labelDetail}</dt>
           <dd className="min-w-0 text-right break-words">{row.value}{row.detail && <span className="block text-muted-foreground">{row.detail}</span>}</dd>

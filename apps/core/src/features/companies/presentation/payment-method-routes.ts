@@ -6,6 +6,7 @@ import {
 } from "@shared/contracts/payment-methods";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { companyPaymentMethods, type PaymentMethodWithImages } from "@core/src/features/companies/composition";
+import { inStoreSalesFeature } from "@core/src/features/business-features/composition";
 import type { ImageId, PaymentMethod } from "@core/src/features/companies/domain/payment-method";
 
 export const paymentMethodRoutes = express.Router();
@@ -72,7 +73,9 @@ paymentMethodRoutes.post("/", requireApiPermission("settings.manage"), async (re
   if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
   const input = createPaymentMethodSchema.safeParse(request.body);
   if (!input.success) return apiError(response, 400, "INVALID_INPUT", "Invalid payment method");
-  const { company, user } = response.locals.auth;
+  const { company, user, features } = response.locals.auth;
+  // A new card is offered only to a business that sells in store; the ones it has stay usable and editable.
+  if (input.data.kind === "card" && !features.includes(inStoreSalesFeature)) return apiError(response, 403, "FEATURE_OFF", "Feature is off");
   const created = await companyPaymentMethods.create(company.id, user.id, input.data);
   if (created.success) return sendMethod(response, 201, created.data);
   if (created.error.code !== "PAYMENT_METHOD_ALREADY_EXISTS") return commonError(response, created.error.code);
