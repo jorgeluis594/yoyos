@@ -17,6 +17,7 @@ describe("every golden fixture of the inbox contract parses to its declared kind
     ["unresolved-message.json", "unresolvedMessage"],
     ["identity-mappings.json", "identityMappings"],
     ["contact-profiles.json", "contactProfiles"],
+    ["message-delivery.json", "messageDelivery"],
   ] as const)("%s is a %s entry", (name, kind) => {
     expect(parseInboxEntry(1, fixture(name)).kind).toBe(kind);
   });

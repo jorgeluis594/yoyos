@@ -197,7 +197,7 @@ describe("the module's own queues", () => {
   const definition = module.slice(module.indexOf("override fun definition()"));
   const functions = [...definition.matchAll(/AsyncFunction\("(\w+)"\)( Coroutine)?/g)];
   test("every WhatsApp AsyncFunction is a Coroutine, so none uses Expo's shared AsyncFunctionQueue", () => {
-    expect(functions.map((match) => match[1])).toEqual(expect.arrayContaining(["initialize", "connect", "disconnect", "logout", "readInbox", "deleteInboxEntries", "completeMessages", "downloadImage", "deleteDownloadedImage", "probe"]));
+    expect(functions.map((match) => match[1])).toEqual(expect.arrayContaining(["initialize", "connect", "disconnect", "logout", "readInbox", "deleteInboxEntries", "completeMessages", "downloadImage", "deleteDownloadedImage", "probe", "newOutgoingMessage", "sendText"]));
     expect(functions.filter((match) => match[2] === undefined).map((match) => match[1])).toEqual([]);
   });
   test("every WhatsApp AsyncFunction runs on the module's own dispatcher", () => {
@@ -213,6 +213,11 @@ describe("the module's own queues", () => {
     expect(module).toMatch(/val control: CoroutineDispatcher/);
     expect(module).toMatch(/val inbox: CoroutineDispatcher/);
     for (const name of ["readInbox", "deleteInboxEntries", "completeMessages"]) expect(body(definition, `AsyncFunction("${name}")`).slice(0, 900)).not.toContain("ConnectionRuntime.lock");
+  });
+  test("a send has its own queue and takes no runtime lock, so disconnecting and the inbox do not wait for it", () => {
+    const send = body(definition, 'AsyncFunction("sendText")');
+    expect(send.slice(0, 200)).toContain("withContext(WhatsAppDispatchers.send)");
+    expect(send).not.toContain("ConnectionRuntime.lock");
   });
   test("image calls read the image session without the runtime lock, so a logout cannot block Expo's shared queue", () => {
     expect(module).toMatch(/@Volatile var images: ImageSession\?/);
