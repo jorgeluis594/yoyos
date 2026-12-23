@@ -695,7 +695,7 @@ Nothing of this feature reaches main in parts, T3, T6 and T9 included: all stays
 1. The reference order shows «Subtotal» S/ 80.00, «Descuento» −S/ 8.00, «Entrega» S/ 10.00 and «Total» S/ 82.00, amounts alone in the right column.
 2. Typing 10 % on S/ 80.00 shows «Rebaja S/ 8.00. Quedan S/ 72.00.».
 3. **Volver** in the loss dialog saves nothing and keeps the edit; the district outside the zones names the option, not the minimum.
-4. **Quitar descuentos** removes the manual ones from the edit without saving.
+4. **Quitar descuentos** removes the manual ones from the edit without saving. In the order review it travels with the confirmation as `removeDiscounts: true`, optional: core removes every manual discount, of the products and of the order, in the same items step as the corrections.
 5. Removing size M with a manual discount and adding L shows L's price without it before saving.
 6. An order without discounts shows today's rows.
 7. A review whose correction loses the free delivery asks first.
