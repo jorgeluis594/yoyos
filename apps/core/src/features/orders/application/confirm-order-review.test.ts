@@ -190,3 +190,17 @@ test("writes nothing when a store fails", async () => {
   const failing = { ...deps, saveReview: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "down" }) };
   expect(await confirmOrderReview(inputFor(order, []), access, failing)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
 });
+
+test("a correction that loses the free delivery is refused with the amounts, or charged when accepted", async () => {
+  const terms = { id: id(710), name: "Envío gratis", minimum: money(50), zones: { kind: "all" as const } };
+  const delivery = { method: "home", pricing: { deliveryPayment: "prepaid" } } as unknown as OrderAggregate["delivery"];
+  const order = orderOf([polo, gorra], { delivery, itemsTotal: money(60), deliveryCost: money(12), total: money(60), discounts: { order: null, freeDelivery: terms } });
+  const corrections = [{ itemId: gorra.id, quantity: 0 as const }];
+  const refused = setup({ order, pendings: [], changes: [], review: null });
+  expect(await confirmOrderReview(inputFor(order, [], { corrections, freeDeliveryLoss: "refuse" }), access, { ...refused.deps, activeFreeDeliveries: async () => ok([terms]) }))
+    .toMatchObject({ success: false, error: { code: "FREE_DELIVERY_LOST", reason: "minimum", products: money(40), deliveryCharge: money(12), total: money(52) } });
+  expect(refused.writes).toEqual([]);
+  const accepted = setup({ order, pendings: [], changes: [], review: null });
+  expect(await confirmOrderReview(inputFor(order, [], { corrections, freeDeliveryLoss: "accept" }), access, accepted.deps)).toMatchObject({ success: true });
+  expect(accepted.writes).toContain("items");
+});

@@ -164,3 +164,20 @@ test("a failed customer step reports the write and saves no order", async () => 
   expect(saveOrder).not.toHaveBeenCalled();
   expect(reportCustomer).toHaveBeenCalledWith({ kind: "write_failed", orderNumber: 1001, operation: "settle_typed_customer", errorCode: "PERSISTENCE_UNAVAILABLE" });
 });
+
+const half = (authority: "capped" | "unlimited"): CreateOrderInput => ({ ...input, discounts: { lines: [], order: { value: { kind: "percent", percent: 50 }, reason: "Cliente frecuente" }, authorName: "Ana", authority } });
+
+test("a sale with discounts stores them with who gave them", async () => {
+  const { deps } = dependencies();
+  const result = await createOrder(half("unlimited"), context, deps);
+  expect(result).toMatchObject({ success: true, data: { number: 1001, discounts: { order: { reason: "Cliente frecuente", givenBy: { userId: "seller", name: "Ana" } } } } });
+});
+
+test("a sale above the seller's cap is refused before it takes a number", async () => {
+  const { deps, saveOrder } = dependencies();
+  const allocateNumber = vi.fn(deps.allocateNumber);
+  expect(await createOrder(half("capped"), context, { ...deps, allocateNumber, sellerDiscountCap: async () => ok(10) }))
+    .toMatchObject({ success: false, error: { code: "SELLER_DISCOUNT_LIMIT", cause: "given" } });
+  expect(allocateNumber).not.toHaveBeenCalled();
+  expect(saveOrder).not.toHaveBeenCalled();
+});
