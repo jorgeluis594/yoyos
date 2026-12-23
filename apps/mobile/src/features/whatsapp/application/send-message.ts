@@ -1,15 +1,17 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { SendOutcome } from "@mobile/modules/whatsapp/types";
-import type { Clock, LinkStore, MessageStore, Session, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
-import { parseNativeMessageId, parseProtocolMessageId, type NativeMessageId, type ProtocolMessageId, type WhatsAppAccountId, type WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
-import { MAX_TEXT_LENGTH, SEND_TIMEOUT_MS } from "@mobile/features/whatsapp/domain/outgoing-message";
+import type { Clock, LinkMessageRecord, LinkStore, MessageStore, OrderLinkGateway, Session, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
+import { createSendOrderLink, readOrderLink, retryContent, type LinkContent } from "@mobile/features/whatsapp/application/send-order-link";
+import { parseNativeMessageId, parseProtocolMessageId, type LinkId, type NativeMessageId, type ProtocolMessageId, type WhatsAppAccountId, type WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import { MAX_TEXT_LENGTH, SEND_TIMEOUT_MS, sendError, type SendError, type SendErrorCode } from "@mobile/features/whatsapp/domain/outgoing-message";
+import type { StoredMessage } from "@mobile/features/whatsapp/domain/stored-message";
 
-export type SendErrorCode = "EMPTY_TEXT" | "TEXT_TOO_LONG" | "CHAT_NOT_FOUND" | "LOCAL_STORAGE_FAILED" | "SENDING_UNAVAILABLE" | "ALREADY_SENDING";
-export type SendError = Readonly<{ code: SendErrorCode; message: string }>;
+export type { SendError, SendErrorCode };
 
 export type SendMessageDeps = Readonly<{
-  store: Pick<MessageStore, "findChat" | "findMessage" | "insertOutgoing" | "startRetry" | "finishAttempt" | "recoverInterrupted">;
+  store: Pick<MessageStore, "findChat" | "findMessage" | "findLinkMessage" | "listUnsentLinks" | "insertOutgoing" | "startRetry" | "finishAttempt" | "recoverInterrupted">;
+  orderLinks: Pick<OrderLinkGateway, "loadLinkMessage">;
   links: Pick<LinkStore, "active">;
   whatsapp: Pick<WhatsAppGateway, "supportsSending" | "newOutgoingMessage" | "sendText">;
   session: () => Session | null;
@@ -19,14 +21,10 @@ export type SendMessageDeps = Readonly<{
 }>;
 
 type Attempt = Readonly<{
-  id: NativeMessageId; whatsappMessageId: ProtocolMessageId; accountId: WhatsAppAccountId; chatId: WhatsAppChatId; text: string; retry: boolean;
+  id: NativeMessageId; whatsappMessageId: ProtocolMessageId; accountId: WhatsAppAccountId; chatId: WhatsAppChatId; text: string; retry: boolean; link: boolean;
 }>;
 
-const diagnostics: Record<SendErrorCode, string> = {
-  EMPTY_TEXT: "The text is empty", TEXT_TOO_LONG: "The text is too long", CHAT_NOT_FOUND: "The chat or message is not on this phone",
-  LOCAL_STORAGE_FAILED: "Local storage failed", SENDING_UNAVAILABLE: "This phone cannot send for this company", ALREADY_SENDING: "The message is not waiting for a retry",
-};
-const fail = (code: SendErrorCode): Result<never, SendError> => err({ code, message: diagnostics[code] });
+const fail = (code: SendErrorCode): Result<never, SendError> => err(sendError(code));
 
 /**
  * Sends texts: each use case answers once the row is stored and the attempt goes on in one queue, so messages leave in order.
@@ -34,7 +32,19 @@ const fail = (code: SendErrorCode): Result<never, SendError> => err({ code, mess
  */
 export function createMessageSender(deps: SendMessageDeps) {
   const inFlight = new Set<NativeMessageId>();
+  const linkOrders = new Set<string>();
   let queue: Promise<void> = Promise.resolve();
+
+  /** Runs one link operation per order at a time: a second tap meanwhile is told the message is already being sent. */
+  async function exclusively<T>(orderId: string, operation: () => Promise<Result<T, SendError>>): Promise<Result<T, SendError>> {
+    if (linkOrders.has(orderId)) return fail("ALREADY_SENDING");
+    linkOrders.add(orderId);
+    try {
+      return await operation();
+    } finally {
+      linkOrders.delete(orderId);
+    }
+  }
 
   /**
    * The company rule of every send: the native module compares the number, not the company, so this is what keeps a
@@ -66,13 +76,38 @@ export function createMessageSender(deps: SendMessageDeps) {
     const state = finished.data;
     deps.debug?.("message_send_finished", {
       outcome: outcome.kind, failure: state.kind === "failed" ? state.failure : null, refusalCode: outcome.kind === "refused" ? outcome.code : null,
-      durationMs: deps.now().getTime() - startedAt, retry: attempt.retry, link: false,
+      durationMs: deps.now().getTime() - startedAt, retry: attempt.retry, link: attempt.link,
     });
-    if (state.kind === "sent") deps.wakeSync();
+    // A link in doubt counts as taken too, and waits to be recorded.
+    if (state.kind === "sent" || attempt.link) deps.wakeSync();
   }
 
   function enqueue(attempt: Attempt): void {
     queue = queue.then(() => runAttempt(attempt)).catch(() => undefined).finally(() => { inFlight.delete(attempt.id); });
+  }
+
+  /** Creates the identity, stores the row and queues its attempt; `link` when the message carries an order's link. */
+  async function insert(
+    session: Session, chat: Readonly<{ chatId: WhatsAppChatId; accountId: WhatsAppAccountId; linkId: LinkId }>, text: string, link: LinkMessageRecord | null,
+  ): Promise<Result<Readonly<{ messageId: NativeMessageId }>, SendError>> {
+    const identity = await deps.whatsapp.newOutgoingMessage({ accountId: chat.accountId, chatId: chat.chatId });
+    if (!identity.success) return fail("SENDING_UNAVAILABLE");
+    const id = parseNativeMessageId(identity.data.id);
+    const whatsappMessageId = parseProtocolMessageId(identity.data.whatsappMessageId);
+    if (!id.success || !whatsappMessageId.success) return fail("SENDING_UNAVAILABLE");
+
+    const message = { id: id.data, whatsappMessageId: whatsappMessageId.data, accountId: chat.accountId, chatId: chat.chatId, text };
+    // Before the row exists: a recovery running meanwhile must not take it for one left by a closed app.
+    inFlight.add(message.id);
+    const stored = await deps.store.insertOutgoing(
+      { ...message, companyId: session.companyId, userId: session.userId, linkId: chat.linkId }, deps.now(), link ?? undefined,
+    );
+    if (!stored.success || !stored.data) {
+      inFlight.delete(message.id);
+      return fail(stored.success ? "ALREADY_SENDING" : "LOCAL_STORAGE_FAILED");
+    }
+    enqueue({ ...message, retry: false, link: link !== null });
+    return ok({ messageId: message.id });
   }
 
   async function sendText(input: Readonly<{ chatId: WhatsAppChatId; text: string }>): Promise<Result<Readonly<{ messageId: NativeMessageId }>, SendError>> {
@@ -81,29 +116,32 @@ export function createMessageSender(deps: SendMessageDeps) {
     if (text.length > MAX_TEXT_LENGTH) return fail("TEXT_TOO_LONG");
     const session = await sender();
     if (!session.success) return session;
-    const { companyId, userId } = session.data;
-    const chat = await deps.store.findChat(companyId, input.chatId);
+    const chat = await deps.store.findChat(session.data.companyId, input.chatId);
     if (!chat.success) return fail("LOCAL_STORAGE_FAILED");
     if (!chat.data) return fail("CHAT_NOT_FOUND");
-    const identity = await deps.whatsapp.newOutgoingMessage({ accountId: chat.data.accountId, chatId: input.chatId });
-    if (!identity.success) return fail("SENDING_UNAVAILABLE");
-    const id = parseNativeMessageId(identity.data.id);
-    const whatsappMessageId = parseProtocolMessageId(identity.data.whatsappMessageId);
-    if (!id.success || !whatsappMessageId.success) return fail("SENDING_UNAVAILABLE");
-
-    const message = { id: id.data, whatsappMessageId: whatsappMessageId.data, accountId: chat.data.accountId, chatId: input.chatId, text };
-    // Before the row exists: a recovery running meanwhile must not take it for one left by a closed app.
-    inFlight.add(message.id);
-    const stored = await deps.store.insertOutgoing({ ...message, companyId, userId, linkId: chat.data.linkId }, deps.now());
-    if (!stored.success) {
-      inFlight.delete(message.id);
-      return fail("LOCAL_STORAGE_FAILED");
-    }
-    enqueue({ ...message, retry: false });
-    return ok({ messageId: message.id });
+    return insert(session.data, { chatId: input.chatId, ...chat.data }, text, null);
   }
 
-  async function retryMessage(input: Readonly<{ messageId: NativeMessageId }>): Promise<Result<void, SendError>> {
+  /** Moves a failed message back to being sent and queues it; `replacement` is the current link of one that certainly did not leave. */
+  async function retry(companyId: Session["companyId"], message: StoredMessage, replacement: LinkContent | null, link: boolean): Promise<Result<void, SendError>> {
+    if (message.content.type !== "text") return fail("CHAT_NOT_FOUND");
+    // Checked and taken without an await between them: two taps start one attempt.
+    if (inFlight.has(message.id)) return fail("ALREADY_SENDING");
+    inFlight.add(message.id);
+    const started = await deps.store.startRetry(companyId, message.id, deps.now(), replacement ?? undefined);
+    if (!started.success || started.data !== "started") {
+      inFlight.delete(message.id);
+      if (!started.success) return fail("LOCAL_STORAGE_FAILED");
+      return fail(started.data === "other_number" ? "SENDING_UNAVAILABLE" : "ALREADY_SENDING");
+    }
+    enqueue({
+      id: message.id, whatsappMessageId: message.whatsappMessageId, accountId: message.accountId, chatId: message.chatId,
+      text: replacement?.text ?? message.content.text, retry: true, link,
+    });
+    return ok(undefined);
+  }
+
+  async function retryMessage(input: Readonly<{ messageId: NativeMessageId; reviewed: boolean }>): Promise<Result<void, SendError>> {
     const session = await sender();
     if (!session.success) return session;
     const { companyId } = session.data;
@@ -112,23 +150,27 @@ export function createMessageSender(deps: SendMessageDeps) {
     const message = found.data;
     if (!message || message.content.type !== "text") return fail("CHAT_NOT_FOUND");
     // A retry is the chat's newest row, so one of a previous number would give the chat that number again.
+    // `startRetry` checks it again inside its transaction; here it spares reading core.
     const chat = await deps.store.findChat(companyId, message.chatId);
     if (!chat.success) return fail("LOCAL_STORAGE_FAILED");
     if (chat.data?.accountId !== message.accountId) return fail("SENDING_UNAVAILABLE");
-    // Checked and taken without an await between them: two taps start one attempt.
-    if (inFlight.has(message.id)) return fail("ALREADY_SENDING");
-    inFlight.add(message.id);
-    const started = await deps.store.startRetry(companyId, message.id, deps.now());
-    if (!started.success || !started.data) {
-      inFlight.delete(message.id);
-      return fail(started.success ? "ALREADY_SENDING" : "LOCAL_STORAGE_FAILED");
-    }
-    enqueue({
-      id: message.id, whatsappMessageId: message.whatsappMessageId, accountId: message.accountId, chatId: message.chatId,
-      text: message.content.text, retry: true,
+    const linked = await deps.store.findLinkMessage(companyId, message.id);
+    if (!linked.success) return fail("LOCAL_STORAGE_FAILED");
+    const link = linked.data;
+    if (!link) return retry(companyId, message, null, false);
+    if (message.send.kind !== "failed") return fail("ALREADY_SENDING");
+    return exclusively(link.orderId, async () => {
+      const current = await readOrderLink(deps.orderLinks, link.orderId, input.reviewed);
+      if (!current.success) return current;
+      const content = retryContent(message.send, link.url, link.orderId, current.data);
+      return content.success ? retry(companyId, message, content.data, true) : content;
     });
-    return ok(undefined);
   }
+
+  const sendOrderLink = createSendOrderLink({
+    store: deps.store, orderLinks: deps.orderLinks, sender, exclusively, insert,
+    retry: (companyId, message, replacement) => retry(companyId, message, replacement, true),
+  });
 
   /** Settles the messages a closed app or a failed write left as being sent. */
   async function recoverInterrupted(): Promise<void> {
@@ -139,5 +181,5 @@ export function createMessageSender(deps: SendMessageDeps) {
     deps.wakeSync();
   }
 
-  return { sendText, retryMessage, recoverInterrupted } as const;
+  return { sendText, retryMessage, sendOrderLink, recoverInterrupted } as const;
 }

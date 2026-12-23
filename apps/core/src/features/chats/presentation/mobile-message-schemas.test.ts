@@ -164,5 +164,7 @@ test("the new field is refused on incoming and image messages", () => {
   expect(valid(message("incoming", text))).toBe(false);
   expect(valid(message("outgoing", { type: "image", imageId }))).toBe(false);
   expect(valid({ ...request(), message: { ...request().message, direction: "outgoing", sentFromApp: { userId: "" } } })).toBe(false);
+  // A NUL would pass as text and then fail in the database on every retry.
+  expect(valid({ ...request(), message: { ...request().message, direction: "outgoing", sentFromApp: { userId: "a\u0000" } } })).toBe(false);
   expect(parseMobileMessage(request())).not.toHaveProperty("sentFromAppByUserId");
 });

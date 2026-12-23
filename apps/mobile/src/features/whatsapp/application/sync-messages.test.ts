@@ -13,7 +13,7 @@ function message(n: number, companyId = "c1", attempts = 0): StoredMessage {
   return {
     id: `wa-message:v1:m${n}` as NativeMessageId, accountId: "1@lid" as never, chatId: "2@lid" as never, whatsappMessageId: `W${n}` as never,
     direction: "incoming", sentAt: new Date(n), content: { type: "text", text: "t" }, linkId: "l" as LinkId, companyId: companyId as CompanyId,
-    coreImageId: null, contact: { phone: null, username: null }, arrivalSeq: n, storedAt: now, sync: { state: "pending", attempts, nextAttemptAt: now }, send: { kind: "sent" },
+    coreImageId: null, contact: { phone: null, username: null }, arrivalSeq: n, storedAt: now, sync: { state: "pending", attempts, nextAttemptAt: now }, send: { kind: "sent" }, sentByUserId: null,
   };
 }
 
@@ -45,6 +45,8 @@ function setup(initial: StoredMessage[], respond: (m: StoredMessage) => ReturnTy
     saveCoreImageId: async (id: NativeMessageId, imageId: string) => { calls.push(`save:${imageId}`); rows.set(id, { ...rows.get(id)!, coreImageId: imageId }); return ok(undefined); },
     clearCoreImageId: async (id: NativeMessageId) => { calls.push("clear"); rows.set(id, { ...rows.get(id)!, coreImageId: null }); return ok(undefined); },
     markRetry: async (id: NativeMessageId, attempts: number, at: Date) => { retries.push({ id, attempts, at }); const m = rows.get(id)!; rows.set(id, { ...m, sync: { state: "pending", attempts, nextAttemptAt: at } }); return ok(undefined); },
+    nextTakenLinks: async () => ok([]),
+    nextTakenRetryAt: async () => ok(null),
   } as unknown as MessageStore;
   const api: MessageApi = { register: async (m) => { sent.push(m.id); calls.push(`register:${m.coreImageId}`); return respond(rows.get(m.id)!); } };
   const images = {
@@ -54,7 +56,7 @@ function setup(initial: StoredMessage[], respond: (m: StoredMessage) => ReturnTy
   const uploadImage: SyncWorkerDeps["uploadImage"] = async (uri, mimeType) => { calls.push(`upload:${uri}:${mimeType}`); return (media.upload ?? (() => uploaded()))(); };
   const timers: { ms: number; run: () => void; cancelled: boolean }[] = [];
   const worker = createSyncWorker({
-    store, api, images, uploadImage, session: () => currentSession, now: () => now, random: () => 0.5,
+    store, api, orderLinks: { recordTakenLink: async () => ok(undefined) }, images, uploadImage, session: () => currentSession, now: () => now, random: () => 0.5,
     schedule: (ms, run) => { const timer = { ms, run, cancelled: false }; timers.push(timer); return () => { timer.cancelled = true; }; },
   });
   return { worker, sent, marks, retries, rows, timers, calls, setSession: (s: Session | null) => { currentSession = s; } };

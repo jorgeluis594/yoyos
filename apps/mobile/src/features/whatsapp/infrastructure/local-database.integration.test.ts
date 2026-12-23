@@ -128,7 +128,7 @@ test("version 8 upgrades to 9 and its messages read as sent", async () => {
      VALUES ('wa-message:v1:m1', 'l', 'c', '1@lid', '2@lid', 'W1', 'outgoing', 1, 1, 1, 'text', 'hi', 'pending', 1)`, []);
   await migrateWhatsAppDatabase(database);
   expect(await version(database)).toBe(9);
-  const store = createSqliteMessageStore(createLocalSql(database));
+  const store = createSqliteMessageStore(createLocalSql(database), () => "11111111-0000-4000-8000-000000000000");
   expect(await store.listMessages("c" as CompanyId, "2@lid" as WhatsAppChatId, { before: null, limit: 10 })).toMatchObject({ data: [{ send: { kind: "sent" } }] });
   expect(await store.listConversations("c" as CompanyId)).toMatchObject({ data: [{ unsynced: 1, lastMessage: { send: { kind: "sent" } } }] });
   expect(await store.nextPending("c" as CompanyId, new Date(10), 10)).toMatchObject({ data: [{ id: "wa-message:v1:m1" }] });

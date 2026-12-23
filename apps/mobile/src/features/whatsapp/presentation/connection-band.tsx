@@ -25,7 +25,10 @@ export function ConnectionBand({ band, onReconnect, onLink }: Readonly<{ band: S
   return (
     <View style={[styles.band, { backgroundColor: theme.warningSurface, borderTopColor: theme.border }]}>
       <ThemedText type="small" accessibilityLiveRegion="polite" style={styles.text}>{t(bandTexts[band])}</ThemedText>
-      {action !== null ? <Button variant="ghost" onPress={band === "disconnected" ? onReconnect : onLink}>{t(action)}</Button> : null}
+      {action !== null ? (
+        // The button's inset is taken back, so its text lines up with the sentence when it wraps to its own row.
+        <View style={styles.action}><Button variant="ghost" onPress={band === "disconnected" ? onReconnect : onLink}>{t(action)}</Button></View>
+      ) : null}
     </View>
   );
 }
@@ -36,4 +39,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"], borderTopWidth: tokens.sizing.borderWidth,
   },
   text: { flexShrink: 1 },
+  action: { marginLeft: -(tokens.spacing["4"] + tokens.sizing.focusWidth) },
 });

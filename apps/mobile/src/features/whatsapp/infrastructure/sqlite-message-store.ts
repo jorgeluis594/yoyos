@@ -2,12 +2,12 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { z } from "zod";
 import type {
-  DeliverySignal, IdentityLookup, InboxBatch, MessageStore, OutgoingMessage, PendingIdentityKey, Placement, ResolvableIdentity, ResolvedIdentity, SaveBatchOutcome,
-  StoreError,
+  DeliverySignal, IdentityLookup, InboxBatch, LinkMessageRecord, MessageStore, OutgoingMessage, PendingIdentityKey, Placement, ResolvableIdentity, ResolvedIdentity,
+  SaveBatchOutcome, StoreError, TakenLink,
 } from "@mobile/features/whatsapp/application/ports";
 import {
   parseAccountId, parseChatId, parseCompanyId, parseCoreMessageId, parseImageReference, parseLinkId, parseMessageDraft, parseNativeMessageId, parsePhoneId, parseProtocolMessageId,
-  type NativeMessageId, type WhatsAppAccountId,
+  type NativeMessageId, type UserId, type WhatsAppAccountId,
 } from "@mobile/features/whatsapp/domain/ids";
 import { phoneOfPhoneId } from "@mobile/features/whatsapp/domain/identity";
 import { finishAttempt, type SendState } from "@mobile/features/whatsapp/domain/outgoing-message";
@@ -19,6 +19,7 @@ import type { LocalSql, SqlTransaction } from "@mobile/features/whatsapp/infrast
 type SendColumn = "sending" | "sent" | "not_connected" | "refused" | "in_doubt";
 
 type MessageRow = Readonly<{
+  sent_by_user_id: string | null;
   id: string; link_id: string | null; company_id: string | null; account_id: string; chat_id: string; whatsapp_message_id: string;
   direction: "incoming" | "outgoing"; sent_at: number | null; arrival_seq: number; stored_at: number;
   content_type: "text" | "image"; text: string | null; image_mime_type: string | null; image_size: number | null; image_reference: string | null;
@@ -83,6 +84,7 @@ function toStored(row: MessageRow): StoredMessage {
     storedAt: new Date(row.stored_at),
     sync: toSync(row),
     send: toSend(row.send_state, row.send_may_have_arrived),
+    sentByUserId: row.sent_by_user_id === null ? null : row.sent_by_user_id as UserId,
     contact: { phone: row.contact_phone_id == null ? null : phoneOfPhoneId(row.contact_phone_id), username: row.contact_username ?? null },
   };
 }
@@ -201,23 +203,37 @@ async function insertNewMessages(
   return { stored: fresh.length, duplicates, pendingSync, settled: 0 };
 }
 
+/** Queues a new taken action for the link of the message; `from` limits it to a link in that state. A message without link changes nothing. */
+async function takeLink(tx: SqlTransaction, messageId: string, newId: () => string, from?: "none"): Promise<void> {
+  await tx.run(
+    `UPDATE whatsapp_link_messages SET taken_state = 'pending', taken_action_id = ?, attempts = 0, next_attempt_at = NULL
+     WHERE message_id = ?${from === undefined ? "" : " AND taken_state = 'none'"}`,
+    newId(), messageId,
+  );
+}
+
 /**
  * A message in doubt is sent; one being sent remembers the signal and keeps its state. Returns how many became sent.
  * One statement per group of ids, served by the unique index of account, chat and protocol id.
  */
-async function settleDelivered(tx: SqlTransaction, deliveries: readonly DeliverySignal[]): Promise<number> {
+async function settleDelivered(tx: SqlTransaction, deliveries: readonly DeliverySignal[], newId: () => string): Promise<number> {
   let settled = 0;
   for (const delivery of deliveries) {
     for (const ids of chunks(delivery.whatsappMessageIds, idsPerLookup)) {
-      const rows = await tx.all<{ send_state: SendColumn }>(
+      const rows = await tx.all<{ id: string; send_state: SendColumn }>(
         `UPDATE whatsapp_messages SET
            send_state = CASE send_state WHEN 'in_doubt' THEN 'sent' ELSE send_state END,
            send_delivered = CASE send_state WHEN 'sending' THEN 1 ELSE send_delivered END
          WHERE account_id = ? AND chat_id = ? AND whatsapp_message_id IN (${ids.map(() => "?").join(", ")}) AND send_state IN ('sending', 'in_doubt')
-         RETURNING send_state`,
+         RETURNING id, send_state`,
         delivery.accountId, delivery.chatId, ...ids,
       );
-      settled += rows.filter((row) => row.send_state === "sent").length;
+      for (const row of rows) {
+        if (row.send_state !== "sent") continue;
+        settled += 1;
+        // A link in doubt was already counted as taken; only one that never was is counted here.
+        await takeLink(tx, row.id, newId, "none");
+      }
     }
   }
   return settled;
@@ -263,7 +279,8 @@ async function deletePending(tx: SqlTransaction, keys: readonly PendingIdentityK
   }
 }
 
-export function createSqliteMessageStore(sql: LocalSql): MessageStore {
+/** `newId` names each taken-link action, so core records it once. */
+export function createSqliteMessageStore(sql: LocalSql, newId: () => string): MessageStore {
   return {
     saveInboxBatch: (batch: InboxBatch, placements, now) => guarded(() => sql.transaction(async (tx) => {
       for (const rows of chunks(batch.mappings, mappingsPerInsert)) {
@@ -281,7 +298,7 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
         );
       }
       const outcome = await insertNewMessages(tx, batch.messages, placements, now);
-      const settled = await settleDelivered(tx, batch.deliveries);
+      const settled = await settleDelivered(tx, batch.deliveries, newId);
       for (const rows of chunks(batch.unresolved, pendingPerInsert)) {
         await tx.run(
           `INSERT OR IGNORE INTO whatsapp_pending_identities (account_id, phone_id, whatsapp_message_id, draft, received_at) VALUES ${placeholders(rows.length, 5)}`,
@@ -478,7 +495,15 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
       return row ? toStored(row) : null;
     }),
 
-    insertOutgoing: (message: OutgoingMessage, now) => guarded(() => sql.transaction(async (tx) => {
+    insertOutgoing: (message: OutgoingMessage, now, link?: LinkMessageRecord) => guarded(() => sql.transaction(async (tx) => {
+      if (link) {
+        const sending = await tx.first<{ id: string }>(
+          `SELECT m.id FROM whatsapp_link_messages l JOIN whatsapp_messages m ON m.id = l.message_id
+           WHERE l.company_id = ? AND l.order_id = ? AND m.send_state = 'sending' LIMIT 1`,
+          message.companyId, link.orderId,
+        );
+        if (sending) return false;
+      }
       const end = await chatEnd(tx, message.companyId, message.chatId, now);
       await tx.run(
         `INSERT INTO whatsapp_messages (id, link_id, company_id, account_id, chat_id, whatsapp_message_id, direction, sent_at, arrival_seq, stored_at,
@@ -487,22 +512,44 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
         message.id, message.linkId, message.companyId, message.accountId, message.chatId, message.whatsappMessageId,
         end.sentAt, end.arrivalSeq, now.getTime(), message.text, now.getTime(), message.userId,
       );
+      if (link) {
+        await tx.run(
+          "INSERT INTO whatsapp_link_messages (message_id, company_id, order_id, url, order_number, taken_state) VALUES (?, ?, ?, ?, ?, 'none')",
+          message.id, message.companyId, link.orderId, link.url, link.orderNumber,
+        );
+      }
+      return true;
     })),
 
-    startRetry: (companyId, id, now) => guarded(() => sql.transaction(async (tx) => {
-      const row = await tx.first<{ chat_id: string }>("SELECT chat_id FROM whatsapp_messages WHERE id = ? AND company_id = ?", id, companyId);
-      if (!row) return false;
+    startRetry: (companyId, id, now, replacement) => guarded(() => sql.transaction(async (tx) => {
+      const row = await tx.first<{ chat_id: string; account_id: string; send_state: SendColumn | null }>(
+        "SELECT chat_id, account_id, send_state FROM whatsapp_messages WHERE id = ? AND company_id = ?", id, companyId,
+      );
+      if (!row || (row.send_state !== "not_connected" && row.send_state !== "refused" && row.send_state !== "in_doubt")) return "not_failed";
+      // The buyer may have written to a new number since the caller read the chat.
+      const latest = await tx.first<{ account_id: string }>(
+        "SELECT account_id FROM whatsapp_messages WHERE company_id = ? AND chat_id = ? ORDER BY arrival_seq DESC LIMIT 1", companyId, row.chat_id,
+      );
+      if (latest?.account_id !== row.account_id) return "other_number";
       const end = await chatEnd(tx, companyId, row.chat_id, now);
-      return await tx.run(
+      await tx.run(
         `UPDATE whatsapp_messages SET send_state = 'sending', send_may_have_arrived = (send_state = 'in_doubt'), send_delivered = 0, sent_at = ?, arrival_seq = ?
-         WHERE id = ? AND company_id = ? AND send_state IN ('not_connected', 'refused', 'in_doubt')`,
+         WHERE id = ? AND company_id = ?`,
         end.sentAt, end.arrivalSeq, id, companyId,
-      ) === 1;
+      );
+      if (replacement && row.send_state !== "in_doubt") {
+        await tx.run("UPDATE whatsapp_messages SET text = ? WHERE id = ?", replacement.text, id);
+        await tx.run("UPDATE whatsapp_link_messages SET url = ? WHERE message_id = ?", replacement.url, id);
+      }
+      return "started";
     })),
 
     finishAttempt: (id: NativeMessageId, outcome) => guarded(() => sql.transaction(async (tx) => {
-      const row = await tx.first<{ company_id: string; chat_id: string; send_may_have_arrived: number; send_delivered: number }>(
-        "SELECT company_id, chat_id, send_may_have_arrived, send_delivered FROM whatsapp_messages WHERE id = ? AND send_state = 'sending'", id,
+      const row = await tx.first<{
+        company_id: string; chat_id: string; arrival_seq: number; send_may_have_arrived: number; send_delivered: number; taken_state: string | null;
+      }>(
+        `SELECT m.company_id, m.chat_id, m.arrival_seq, m.send_may_have_arrived, m.send_delivered, l.taken_state
+         FROM whatsapp_messages m LEFT JOIN whatsapp_link_messages l ON l.message_id = m.id WHERE m.id = ? AND m.send_state = 'sending'`, id,
       );
       if (!row) return null;
       const state = finishAttempt({ mayHaveArrived: row.send_may_have_arrived === 1, delivered: row.send_delivered === 1 }, outcome);
@@ -512,11 +559,17 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
         "UPDATE whatsapp_messages SET send_state = ?, sent_at = COALESCE(?, sent_at) WHERE id = ?",
         state.kind === "sent" ? "sent" : state.failure, acceptedAt, id,
       );
+      // An attempt that may have reached the buyer takes the link again. One that did not leave counts only when the
+      // delivery signal shows the message arrived and no earlier attempt had counted.
+      if (row.taken_state !== null) {
+        if (outcome.kind === "accepted" || outcome.kind === "unconfirmed") await takeLink(tx, id, newId);
+        else if (state.kind === "sent") await takeLink(tx, id, newId, "none");
+      }
       // The ones waiting behind it have not been attempted: they cannot be older, or they would jump above it.
       if (acceptedAt !== null) {
         await tx.run(
-          "UPDATE whatsapp_messages SET sent_at = ? WHERE company_id = ? AND chat_id = ? AND send_state = 'sending' AND sent_at < ?",
-          acceptedAt, row.company_id, row.chat_id, acceptedAt,
+          "UPDATE whatsapp_messages SET sent_at = ? WHERE company_id = ? AND chat_id = ? AND send_state = 'sending' AND sent_at < ? AND arrival_seq > ?",
+          acceptedAt, row.company_id, row.chat_id, acceptedAt, row.arrival_seq,
         );
       }
       return state;
@@ -524,11 +577,57 @@ export function createSqliteMessageStore(sql: LocalSql): MessageStore {
 
     recoverInterrupted: (inFlight) => guarded(() => sql.transaction(async (tx) => {
       const sending = inFlight();
-      return tx.run(
+      const rows = await tx.all<{ id: string }>(
         `UPDATE whatsapp_messages SET send_state = CASE send_delivered WHEN 1 THEN 'sent' ELSE 'in_doubt' END
-         WHERE send_state = 'sending' AND id NOT IN (${sending.map(() => "?").join(", ")})`,
+         WHERE send_state = 'sending' AND id NOT IN (${sending.map(() => "?").join(", ")}) RETURNING id`,
         ...sending,
       );
+      // The attempt may have left, so its link counts as taken.
+      for (const row of rows) await takeLink(tx, row.id, newId);
+      return rows.length;
     })),
+
+    findLinkMessage: (companyId, id) => guarded(async () => {
+      const row = await sql.first<{ order_id: string; order_number: number; url: string }>(
+        "SELECT order_id, order_number, url FROM whatsapp_link_messages WHERE message_id = ? AND company_id = ?", id, companyId,
+      );
+      return row ? { orderId: row.order_id, orderNumber: row.order_number, url: row.url } : null;
+    }),
+
+    listUnsentLinks: (companyId, chatId, accountId, orderId) => guarded(async () => (await sql.all<MessageRow & Readonly<{ link_url: string }>>(
+      `SELECT m.*, l.url AS link_url FROM whatsapp_link_messages l JOIN whatsapp_messages m ON m.id = l.message_id
+       WHERE l.company_id = ? AND l.order_id = ? AND m.company_id = ? AND m.chat_id = ? AND m.account_id = ? AND m.send_state <> 'sent'
+       ORDER BY m.arrival_seq DESC`,
+      companyId, orderId, companyId, chatId, accountId,
+    )).map((row) => ({ message: toStored(row), url: row.link_url }))),
+
+    nextTakenLinks: (companyId, now, limit) => guarded(async () => (await sql.all<{ message_id: string; order_id: string; taken_action_id: string; attempts: number }>(
+      `SELECT message_id, order_id, taken_action_id, attempts FROM whatsapp_link_messages
+       WHERE company_id = ? AND taken_state = 'pending' AND COALESCE(next_attempt_at, 0) <= ? ORDER BY next_attempt_at LIMIT ?`,
+      companyId, now.getTime(), limit,
+    )).map((row): TakenLink => ({
+      messageId: unwrap(parseNativeMessageId(row.message_id)), orderId: row.order_id, actionId: row.taken_action_id, attempts: row.attempts,
+    }))),
+
+    nextTakenRetryAt: (companyId) => guarded(async () => {
+      const row = await sql.first<{ at: number | null }>(
+        "SELECT MIN(COALESCE(next_attempt_at, 0)) AS at FROM whatsapp_link_messages WHERE company_id = ? AND taken_state = 'pending'", companyId,
+      );
+      return row?.at == null ? null : new Date(row.at);
+    }),
+
+    closeTakenLink: (link, state) => guarded(async () => {
+      await sql.run(
+        "UPDATE whatsapp_link_messages SET taken_state = ?, next_attempt_at = NULL WHERE message_id = ? AND taken_action_id = ? AND taken_state = 'pending'",
+        state, link.messageId, link.actionId,
+      );
+    }),
+
+    retryTakenLink: (link, attempts, nextAttemptAt) => guarded(async () => {
+      await sql.run(
+        "UPDATE whatsapp_link_messages SET attempts = ?, next_attempt_at = ? WHERE message_id = ? AND taken_action_id = ? AND taken_state = 'pending'",
+        attempts, nextAttemptAt.getTime(), link.messageId, link.actionId,
+      );
+    }),
   };
 }

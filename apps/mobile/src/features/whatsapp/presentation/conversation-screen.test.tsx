@@ -21,6 +21,11 @@ const mockPush = jest.fn();
 const mockSendText = jest.fn();
 const mockRetry = jest.fn();
 const mockConnect = jest.fn();
+const mockSendLink = jest.fn();
+const mockLoadReview = jest.fn();
+const mockFindMessage = jest.fn();
+const mockUnsentLinks = jest.fn();
+let mockCanConfigure = true;
 let mockSupported = true;
 const mockDraftTexts = new Map<string, string>();
 const mockDraftListeners = new Set<() => void>();
@@ -31,17 +36,28 @@ const drafts = {
 };
 const connected = { link: "linked", connection: "connected", accountId: "1@lid", unsynced: 0 };
 let mockStatus: Record<string, unknown> = connected;
-const runtime = { get drafts() { return drafts; }, supportsSending: () => mockSupported, sendText: (...args: unknown[]) => mockSendText(...args), retryMessage: (...args: unknown[]) => mockRetry(...args), reception: { connect: () => mockConnect() }, loadChatOrders: (...args: unknown[]) => mockLoadOrders(...args), refreshContactNames: (...args: unknown[]) => mockRefreshNames(...args), questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
+const runtime = { get drafts() { return drafts; }, supportsSending: () => mockSupported, sendText: (...args: unknown[]) => mockSendText(...args), retryMessage: (...args: unknown[]) => mockRetry(...args), sendOrderLink: (...args: unknown[]) => mockSendLink(...args), loadOrderForReview: (...args: unknown[]) => mockLoadReview(...args), reception: { connect: () => mockConnect() }, loadChatOrders: (...args: unknown[]) => mockLoadOrders(...args), refreshContactNames: (...args: unknown[]) => mockRefreshNames(...args), questions: { findOpenQuestions: (...args: unknown[]) => mockFindQuestions(...args) }, store: { findMessage: (...args: unknown[]) => mockFindMessage(...args), listUnsentLinks: (...args: unknown[]) => mockUnsentLinks(...args), listMessages: (...args: unknown[]) => mockListMessages(...args), findByCoreMessageId: (...args: unknown[]) => mockFind(...args), listFrom: (...args: unknown[]) => mockListFrom(...args), findConversationContact: (...args: unknown[]) => mockContact(...args) }, viewImage: (...args: unknown[]) => mockViewImage(...args), releaseImage: (...args: unknown[]) => mockReleaseImage(...(args as [])) };
 let mockFocused = true;
 let mockCompany = "c1";
 jest.mock("expo-router", () => ({ useRouter: () => ({ back: mockBack, push: mockPush, canGoBack: () => true, replace: jest.fn() }), useLocalSearchParams: () => mockParams, useIsFocused: () => mockFocused }));
 jest.mock("@mobile/features/notifications/presentation/notices-provider", () => ({ useNoticeArrivals: (listener: (destination: unknown) => void) => { mockArrival = listener; } }));
+jest.mock("@mobile/features/users/presentation/use-can", () => ({ useCan: () => mockCanConfigure }));
+// The review itself is tested with the order detail; here it only confirms or closes.
+jest.mock("@mobile/features/orders/ui-composition", () => {
+  const { Text } = jest.requireActual("react-native");
+  return { meanwhileText: () => "", OrderReviewModal: (props: { onClose: () => void; onConfirmed: (result: unknown, total: unknown) => void }) => (
+    <>
+      <Text onPress={props.onClose}>cerrar revisión</Text>
+      <Text onPress={() => props.onConfirmed({ changedMeanwhile: [], total: { amount: 130, currency: "PEN" } }, { amount: 124, currency: "PEN" })}>confirmar revisión</Text>
+    </>
+  ) };
+});
 jest.mock("expo-image", () => ({ Image: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: mockCompany } } }) }));
 jest.mock("@mobile/features/whatsapp/presentation/whatsapp-provider", () => ({ useWhatsApp: () => ({ runtime, status: mockStatus, refresh: jest.fn(), messagesVersion: mockVersion }) }));
 
-beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockLoadOrders.mockReset(); mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() })); mockRefreshNames.mockResolvedValue(ok(undefined)); mockVersion = 0; mockFocused = true; mockCompany = "c1"; mockParams = { chatId: "123456@lid" }; mockSupported = true; mockStatus = connected; mockDraftTexts.clear(); await i18n.changeLanguage("es"); });
+beforeEach(async () => { jest.clearAllMocks(); mockListMessages.mockReset(); mockListFrom.mockReset(); mockFind.mockReset(); mockContact.mockResolvedValue(ok({ accountId: "1@lid", contact: { phone: null, username: null }, customerName: null })); mockFindQuestions.mockResolvedValue(ok(new Map())); mockLoadOrders.mockReset(); mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: null }, failed: new Set() })); mockRefreshNames.mockResolvedValue(ok(undefined)); mockVersion = 0; mockFocused = true; mockCompany = "c1"; mockParams = { chatId: "123456@lid" }; mockSupported = true; mockStatus = connected; mockDraftTexts.clear(); mockUnsentLinks.mockResolvedValue(ok([])); mockFindMessage.mockResolvedValue(ok({ send: { kind: "sending" } })); mockCanConfigure = true; await i18n.changeLanguage("es"); });
 afterEach(cleanup);
 
 const text = (seq: number, sentAt: Date | null = new Date(1_700_000_000_000)) => ({
@@ -676,7 +692,7 @@ describe("answering", () => {
     expect(screen.getAllByTestId("send-failed")).toHaveLength(3);
     expect(screen.queryByLabelText(/^Enviado/)).toBeNull();
     await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Reintentar: mensaje 1" })); });
-    expect(mockRetry).toHaveBeenCalledWith({ messageId: "wa-message:v1:m1" });
+    expect(mockRetry).toHaveBeenCalledWith({ messageId: "wa-message:v1:m1", reviewed: false });
   });
 
   test("two quick taps on Reintentar retry once", async () => {
@@ -784,5 +800,115 @@ describe("answering", () => {
     expect(await screen.findByLabelText("Escreva uma mensagem")).toBeTruthy();
     expect(screen.getByText("Não foi enviada: o WhatsApp não está conectado.")).toBeTruthy();
     expect(screen.getByText("O WhatsApp está desconectado.")).toBeTruthy();
+  });
+});
+
+describe("the order link", () => {
+  const order = { id: "o1", number: 1042, total: { amount: 124, currency: "PEN" }, paymentStatus: "pending", balanceDue: { amount: 124, currency: "PEN" } };
+  const synced = { ...text(1), sync: { state: "synced", coreMessageId: "core-1", syncedAt: new Date(0) } };
+  const loaded = { order: { id: "o1" }, review: { loaded: {} } };
+  const refused = (code: string) => err({ code, message: "x", order: { id: "o1", number: 1042 } });
+
+  async function open(messages: unknown[] = [synced]) {
+    mockListMessages.mockResolvedValue(ok(messages));
+    mockLoadOrders.mockResolvedValue(ok({ orders: { marks: new Map(), orderInProgress: order }, failed: new Set() }));
+    const screen = render(<ConversationScreen />);
+    await screen.findByRole("button", { name: "Enviar link del pedido 1042" });
+    return screen;
+  }
+  const tap = async (screen: ReturnType<typeof render>, name: string) => { await act(async () => { fireEvent.press(screen.getByRole("button", { name })); }); };
+
+  test("Enviar link has its own row and pressing it does not open the order", async () => {
+    mockSendLink.mockReturnValue(new Promise(() => undefined));
+    const screen = await open();
+    const button = screen.getByRole("button", { name: "Enviar link del pedido 1042" });
+    await act(async () => { fireEvent.press(button); fireEvent.press(button); });
+    expect(mockSendLink).toHaveBeenCalledTimes(1);
+    expect(mockSendLink).toHaveBeenCalledWith({ chatId: "123456@lid", orderId: "o1", reviewed: false });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Enviar link del pedido 1042" }).props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+  });
+
+  test("the button stays busy while the message is sending and says «Link enviado» for a moment once sent", async () => {
+    mockSendLink.mockResolvedValue(ok({ messageId: "m9" }));
+    const screen = await open();
+    await tap(screen, "Enviar link del pedido 1042");
+    expect(screen.getByRole("button", { name: "Enviar link del pedido 1042" }).props.accessibilityState).toMatchObject({ busy: true });
+    jest.useFakeTimers();
+    mockFindMessage.mockResolvedValue(ok({ send: { kind: "sent" } }));
+    mockVersion = 1;
+    await act(async () => { screen.rerender(<ConversationScreen />); });
+    expect(screen.getByText("Link enviado")).toBeTruthy();
+    act(() => { jest.advanceTimersByTime(3000); });
+    expect(screen.queryByText("Link enviado")).toBeNull();
+    expect(screen.getByRole("button", { name: "Enviar link del pedido 1042" })).toBeTruthy();
+    jest.useRealTimers();
+  });
+
+  test("Enviar link opens the review when it is due and sends once after confirming", async () => {
+    mockSendLink.mockResolvedValueOnce(refused("REVIEW_DUE"));
+    mockLoadReview.mockResolvedValue(loaded);
+    const screen = await open();
+    await tap(screen, "Enviar link del pedido 1042");
+    await act(async () => { fireEvent.press(screen.getByText("cerrar revisión")); });
+    expect(mockSendLink).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("cerrar revisión")).toBeNull();
+
+    mockSendLink.mockResolvedValueOnce(refused("REVIEW_DUE"));
+    await tap(screen, "Enviar link del pedido 1042");
+    mockSendLink.mockResolvedValueOnce(ok({ messageId: "m9" }));
+    await act(async () => { fireEvent.press(screen.getByText("confirmar revisión")); });
+    expect(mockSendLink).toHaveBeenCalledTimes(3);
+    expect(mockSendLink).toHaveBeenLastCalledWith({ chatId: "123456@lid", orderId: "o1", reviewed: true });
+    expect(screen.getByText(/El total quedó en/)).toBeTruthy();
+    expect(screen.queryByText("confirmar revisión")).toBeNull();
+  });
+
+  test("says why the link was not sent, and the next tap replaces it", async () => {
+    mockSendLink.mockResolvedValueOnce(refused("STORE_LINK_REQUIRED")).mockResolvedValueOnce(refused("LINK_UNREADABLE")).mockResolvedValueOnce(refused("ORDER_CANCELLED"));
+    const screen = await open();
+    await tap(screen, "Enviar link del pedido 1042");
+    expect(screen.getByText(/elige primero el link de tu tienda/)).toBeTruthy();
+    await tap(screen, "Ir a Apariencia de la tienda");
+    expect(mockPush).toHaveBeenCalledWith("/settings/appearance?focus=catalog");
+    await tap(screen, "Enviar link del pedido 1042");
+    expect(screen.queryByText(/elige primero el link/)).toBeNull();
+    expect(screen.getByText("No se pudo obtener el enlace. Inténtalo de nuevo.")).toBeTruthy();
+    const loads = mockLoadOrders.mock.calls.length;
+    await tap(screen, "Enviar link del pedido 1042");
+    expect(screen.getByText("El pedido #1042 está cancelado.")).toBeTruthy();
+    expect(mockLoadOrders.mock.calls.length).toBeGreaterThan(loads);
+  });
+
+  test("someone who cannot change the store's link is told who can", async () => {
+    mockCanConfigure = false;
+    mockSendLink.mockResolvedValue(refused("STORE_LINK_REQUIRED"));
+    const screen = await open();
+    await tap(screen, "Enviar link del pedido 1042");
+    expect(screen.getByText("Pídeselo a quien administra la tienda.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ir a Apariencia de la tienda" })).toBeNull();
+  });
+
+  test("a failed condition of Reintentar shows under its message, also without a strip", async () => {
+    mockListMessages.mockResolvedValue(ok([{ ...text(1), direction: "outgoing", send: { kind: "failed", failure: "in_doubt" } }]));
+    mockRetry.mockResolvedValueOnce(refused("ORDER_CANCELLED")).mockResolvedValueOnce(refused("LINK_NO_LONGER_WORKS"));
+    const screen = render(<ConversationScreen />);
+    await screen.findByText("mensaje 1");
+    await tap(screen, "Reintentar: mensaje 1");
+    expect(screen.getByText("El pedido #1042 está cancelado.")).toBeTruthy();
+    await tap(screen, "Reintentar: mensaje 1");
+    expect(screen.queryByText("El pedido #1042 está cancelado.")).toBeNull();
+    expect(screen.getByText("El link de este mensaje ya no funciona. Envía el link actual desde el pedido #1042.")).toBeTruthy();
+  });
+
+  test("a blocked chat disables Enviar link, and without native sending there is no button", async () => {
+    mockStatus = { link: "linked", connection: "sessionExpired", accountId: "1@lid", unsynced: 0 };
+    const screen = await open();
+    expect(screen.getByRole("button", { name: "Enviar link del pedido 1042" }).props.accessibilityState).toMatchObject({ disabled: true });
+    screen.unmount();
+    mockSupported = false;
+    const without = render(<ConversationScreen />);
+    await without.findByText("Pedido #1042");
+    expect(without.queryByRole("button", { name: "Enviar link del pedido 1042" })).toBeNull();
   });
 });

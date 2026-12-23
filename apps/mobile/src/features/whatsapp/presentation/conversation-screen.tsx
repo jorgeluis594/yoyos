@@ -20,6 +20,9 @@ import { DaySeparator } from "@mobile/features/whatsapp/presentation/day-separat
 import { MessageBubble } from "@mobile/features/whatsapp/presentation/message-bubble";
 import { OrderMark, orderMarkHeight } from "@mobile/features/whatsapp/presentation/order-mark";
 import { OrderStrip } from "@mobile/features/whatsapp/presentation/order-strip";
+import { LinkNotices, SendLinkRow } from "@mobile/features/whatsapp/presentation/order-link";
+import { useOrderLink } from "@mobile/features/whatsapp/presentation/use-order-link";
+import { OrderReviewModal } from "@mobile/features/orders/ui-composition";
 import { useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
 import { MessageImage } from "@mobile/features/whatsapp/presentation/message-image";
 import { QuestionBox } from "@mobile/components/ui/question-box";
@@ -73,6 +76,7 @@ export default function ConversationScreen() {
   const chatId = chat.success ? chat.data : null;
   // Null until it is read; the header shows the abbreviated identifier meanwhile.
   const [contact, setContact] = useState<ConversationContact | null>(null);
+  const accountId = contact?.accountId ?? null;
   const [reloads, setReloads] = useState(0);
   // What a failed notice search had loaded, so Reintentar continues from there instead of starting over.
   const searchProgress = useRef<Readonly<{ coreMessageId: string; progress: NoticeSearchProgress }> | null>(null);
@@ -156,7 +160,6 @@ export default function ConversationScreen() {
   }, [runtime, companyId, chatId, messagesVersion]);
 
   // The customer name is asked once per opening of the chat; the answer reaches the header through the store change it notifies.
-  const accountId = contact?.accountId ?? null;
   useEffect(() => {
     if (!runtime || !companyId || chatId === null || accountId === null) return;
     void runtime.refreshContactNames([{ accountId, chatId }]);
@@ -178,11 +181,9 @@ export default function ConversationScreen() {
 
   const input = useRef<TextInput>(null);
   const [saving, setSaving] = useState(false);
-  // Chats and messages with a tap being stored; set before the next render, so a second tap in the same frame is ignored.
+  // Chats with a tap being stored; set before the next render, so a second tap in the same frame is ignored.
   const busy = useRef(new Set<string>());
   const [saveFailed, setSaveFailed] = useState(false);
-  // What stopped a **Reintentar**, shown under its message.
-  const [retryNotices, setRetryNotices] = useState<ReadonlyMap<string, string>>(new Map());
   // A send or a retry brings the chat to its last message, also once the list shows the change.
   const latestWanted = useRef(false);
   const showLatest = () => { anchor.toBottom(); list.current?.scrollToOffset({ offset: 0, animated: false }); };
@@ -211,18 +212,11 @@ export default function ConversationScreen() {
     setSaveFailed(true);
   };
 
-  const retry = async (message: StoredMessage) => {
-    if (!runtime || busy.current.has(message.id)) return;
-    busy.current.add(message.id);
-    setRetryNotices((previous) => new Map([...previous].filter(([id]) => id !== message.id)));
-    const result = await runtime.retryMessage({ messageId: message.id });
-    busy.current.delete(message.id);
-    if (result.success) { latestWanted.current = true; showLatest(); return; }
-    if (result.error.code === "ALREADY_SENDING") return;
-    // Blocked retries cannot be tapped, so sending is unavailable only for a message of the chat's previous number.
-    const reason = t(result.error.code === "SENDING_UNAVAILABLE" ? bandTexts.other_number : "whatsappSaveFailed");
-    setRetryNotices((previous) => new Map(previous).set(message.id, reason));
-  };
+  const link = useOrderLink({
+    runtime, companyId: companyId as CompanyId | null, chatId, accountId, orderId: orders.orderInProgress?.id ?? null, messagesVersion,
+    onStarted: () => { latestWanted.current = true; showLatest(); },
+    onOrdersStale: () => void orders.reload(),
+  });
 
   const placeQuestion = (question: string) => {
     if (!runtime || chatId === null) return;
@@ -274,12 +268,21 @@ export default function ConversationScreen() {
   const availability = sendingAvailability(connectionStatus, accountId, supported);
   const blockedReason = availability.blocked && availability.band !== null ? t(bandTexts[availability.band]) : undefined;
 
+  // Kept when the strip goes, as when its order was cancelled meanwhile.
+  const stripNotices = <LinkNotices notice={link.notices.get("strip")} reviewNote={link.reviewNotes.get("strip")} />;
+
   const screen = (content: ReactNode) => (
     <ThemedView style={styles.root}>
       <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
         <KeyboardAvoidingView style={styles.root} behavior="padding">
           <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
-          {orders.orderInProgress !== null ? <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)} /> : null}
+          {orders.orderInProgress !== null ? (
+            <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)}>
+              {supported ? <SendLinkRow number={orders.orderInProgress.number} phase={link.phase} blockedReason={blockedReason}
+                onPress={() => void link.send(orders.orderInProgress!.id)} /> : null}
+              {stripNotices}
+            </OrderStrip>
+          ) : stripNotices}
           {content}
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -381,7 +384,9 @@ export default function ConversationScreen() {
                   media={item.content.type === "image" && runtime && companyId ? <MessageImage runtime={runtime} companyId={companyId} messageId={item.id} /> : undefined} />
                 <View collapsable={false} onLayout={(event) => anchor.underLayout(item.id, event.nativeEvent.layout.height)}>
                   {item.send.kind === "failed" ? <SendFailureNotice failure={item.send.failure} text={text ?? ""} blockedReason={blockedReason}
-                    notice={retryNotices.get(item.id)} onRetry={() => void retry(item)} /> : null}
+                    onRetry={() => void link.retry(item.id)} /> : null}
+                  {link.notices.has(item.id) || link.reviewNotes.has(item.id)
+                    ? <LinkNotices notice={link.notices.get(item.id)} reviewNote={link.reviewNotes.get(item.id)} /> : null}
                   {incoming && orders.marks.get(item.id) !== undefined ? <OrderMark mark={orders.marks.get(item.id)!} onPress={() => openOrder(orders.marks.get(item.id)!.orderId)} /> : null}
                   {(questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} onUse={supported ? placeQuestion : undefined} />)}
                 </View>
@@ -392,6 +397,8 @@ export default function ConversationScreen() {
         {availability.band !== null ? <ConnectionBand band={availability.band} onReconnect={() => void runtime?.reception.connect()} onLink={() => router.push("/whatsapp")} /> : null}
         {supported && runtime && chatId !== null ? <MessageComposer inputRef={input} drafts={runtime.drafts} chatId={chatId} onSend={() => void send()} saving={saving}
           blockedReason={blockedReason} saveFailed={saveFailed} /> : null}
+        {link.review ? <OrderReviewModal origin="link" order={link.review.order} review={link.review.review} format={link.review.format}
+          onClose={link.review.close} onConfirmed={link.review.confirmed} onReload={link.review.reload} onUndo={link.review.undo} /> : null}
   </>);
 }
 

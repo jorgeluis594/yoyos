@@ -902,9 +902,8 @@ function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAcc
 
 /** A seller read, as the detail's: an unconfirmed catalog order does not exist for it. */
 function loadConfiguredOrderLinkMessage(input: LoadOrderLinkMessageInput, access: OrderAccess) {
-  const findOrder = rejectPendingCatalogOrder(findOrderAggregate);
   return loadOrderLinkMessage(input, access, {
-    findOrder: async (id, companyId) => { const found = await findOrder(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); },
+    findOrder: async (id, companyId) => { const found = await findOrderAggregate(id, companyId); return found.success ? found : err({ code: found.error.code === "INVALID_ORDER" ? "INVALID_STORED_DATA" : found.error.code, message: found.error.message }); },
     loadOrderReview: loadConfiguredOrderReview, checkoutUrl });
 }
 
