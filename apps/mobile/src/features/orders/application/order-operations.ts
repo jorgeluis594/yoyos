@@ -6,7 +6,8 @@ import type { Money } from "@shared/money";
 import type { WalletProvider } from "@shared/wallet-providers";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
-import { addDraftItem, catalogVariantPricing, draftCustomerOf, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type DraftPayment, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
+import { addDraftItem, catalogVariantPricing, withDraftDiscount, draftCustomerOf, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type DraftPayment, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
+import type { FreeDeliveryLoss, SellerDiscountLimit } from "@mobile/features/orders/domain/order-discounts";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { PendingOrderSyncSummary } from "@mobile/features/orders/application/pending-order-sync";
 
@@ -20,7 +21,8 @@ export type PendingOrderConfirmation = Readonly<{
   version: 2;
   request: OrderSubmission;
   /** Set when core refused the sale; it is no longer retried until the seller reviews it. */
-  rejection?: Readonly<{ code: string; message: string; /** The item core could not find, when it said which. */ variantId?: string }>;
+  rejection?: Readonly<{ code: string; message: string; /** The item core could not find, when it said which. */ variantId?: string;
+    /** The cap core refused the sale for. */ discountLimit?: SellerDiscountLimit }>;
   /** «L / Azul» per item, as the seller saw it when the sale was built: a review names an item that is gone from the catalog. */
   itemLabels?: Readonly<Record<string, string>>;
   /** Names to register the sale by hand: product by variant and payment method by payment. */
@@ -43,6 +45,9 @@ export type OrderRequestError = Readonly<{
   currentPrice?: Money;
   /** What the order still owes, sent with PAYMENT_EXCEEDS_BALANCE. */
   balanceDue?: Money;
+  /** Sent with SELLER_DISCOUNT_LIMIT and with FREE_DELIVERY_LOST. */
+  discountLimit?: SellerDiscountLimit;
+  freeDeliveryLoss?: FreeDeliveryLoss;
 }>;
 /** A review confirmation's own refusals, with the payload the screen needs to reload in place. */
 export type ReviewRequestError = Readonly<{
@@ -52,6 +57,8 @@ export type ReviewRequestError = Readonly<{
   /** Items a message touched while the seller reviewed. */
   affectedItemIds?: readonly string[];
   newPoints?: number;
+  discountLimit?: SellerDiscountLimit;
+  freeDeliveryLoss?: FreeDeliveryLoss;
 }>;
 export type UndoRequestError = Readonly<{ code: OrderRequestError["code"] | "UNDO_REFUSED"; message: string; reason?: "order_moved_on" | "later_change" | "would_empty" | "not_sold" | "discounts_cover_products"; variantId?: string }>;
 
@@ -117,7 +124,7 @@ export type OrderListCriteria = Readonly<{
 export type { RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
 
 type Api = Readonly<{
-  setDelivery: (orderId: string, input: RatedDeliveryAssignment) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
+  setDelivery: (orderId: string, input: RatedDeliveryAssignment & Readonly<{ freeDeliveryLoss?: "refuse" | "accept" }>) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   enableCheckout: (orderId: string) => Promise<Result<Readonly<{ url: string }>, OrderRequestError>>;
   listAggregates: (input: ListOrderAggregatesRequest) => Promise<Result<z.infer<typeof listOrderAggregatesResponseSchema>, OrderRequestError>>;
   getAggregate: (id: string) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
@@ -175,7 +182,8 @@ function mixedListRequest(criteria: OrderListCriteria): Result<ListOrderAggregat
 const definitive = new Set<string>(["INVALID_INPUT", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE",
   "INVALID_ORDER", "CURRENCY_MISMATCH", "VARIANT_NOT_FOUND", "INSUFFICIENT_STOCK",
   "INVALID_PAYMENT", "PAYMENT_METHOD_NOT_FOUND", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED", "INVALID_TRANSITION", "STOCK_NOT_DEDUCTED",
-  "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE"] satisfies OrderRequestError["code"][]);
+  "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE",
+  "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT"] satisfies OrderRequestError["code"][]);
 type Outcome = Promise<Result<ConfirmOrderOutcome, ConfirmOrderError>>;
 
 export function createOrderOperations(api: Api, pendingStore: PendingStore) {
@@ -201,7 +209,8 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
   /** Core refused the sale: it stops retrying and waits for the seller to review it. */
   const reject = async (pending: PendingOrderConfirmation, error: OrderRequestError): Outcome => {
     const variantId = error.issues?.find((issue) => issue.variantId)?.variantId;
-    await pendingStore.replace(pending, { ...pending, rejection: { code: error.code, message: error.message.slice(0, 500), ...(variantId ? { variantId } : {}) } });
+    await pendingStore.replace(pending, { ...pending, rejection: { code: error.code, message: error.message.slice(0, 500), ...(variantId ? { variantId } : {}),
+      ...(error.discountLimit ? { discountLimit: error.discountLimit } : {}) } });
     return err(error);
   };
   const post = async (pending: PendingOrderConfirmation, onRejected: "clear" | "keep"): Outcome => {
@@ -326,10 +335,13 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
         if (!product || !variant) { unavailableVariantIds.push(item.variantId); continue; }
         if (product.currency !== saved.shownTotal.currency) return err({ code: "CURRENCY_MISMATCH", message: "Saved product currency differs" });
         const added = addDraftItem(draft, newDraftItem({ variantId: variant.id, quantity: item.quantity, productName: product.name,
-          variantAttributes: variant.attributes, sku: variant.sku, shownStock: variant.stock }, catalogVariantPricing(product.currency, variant)), () => saved.id);
+          variantAttributes: variant.attributes, sku: variant.sku, shownStock: variant.stock, promotions: product.promotions }, catalogVariantPricing(product.currency, variant)), () => saved.id);
         if (!added.success) return added;
         draft = added.data;
       }
+      // Given after every line is in: one alone may be discounted to zero.
+      for (const item of request.items) if (item.discount) draft = withDraftDiscount(draft, item.variantId, item.discount);
+      if (request.orderDiscount) draft = withDraftDiscount(draft, null, request.orderDiscount);
       if (request.delivery && "expectedPrice" in request.delivery) {
         const delivery = ratedDeliveryAssignmentSchema.safeParse(request.delivery);
         if (!delivery.success) return err({ code: "INVALID_CART", message: "Invalid saved delivery" });

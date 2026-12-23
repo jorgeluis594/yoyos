@@ -10,8 +10,9 @@ import { undoMessageErrorSchema, undoMessageResponseSchema, type UndoMessageResp
 import { recordLinkActionRequestSchema, type RecordLinkActionRequest } from "@shared/contracts/order-link-actions";
 import { z } from "zod";
 import { sameOptionalMoney, type Money } from "@shared/money";
+import { discountLimitSchema, freeDeliveryLostDetails, orderDiscountsHeader, sellerDiscountLimitDetails, type DiscountLimitResponse } from "@shared/contracts/order-discounts";
 import { createOrderSchema, listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrdersResponseSchema, listOrdersSchema, orderAggregateSchema, orderApiErrorSchema,
-  orderCatalogSchema, variantPricesResponseSchema, setRatedOrderDeliverySchema, type SetRatedOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
+  orderCatalogSchema, variantPricesResponseSchema, updateOrderDeliveryRequestSchema, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
   rejectPaymentSchema, orderPaymentMethodsResponseSchema, type OrderPaymentMethodsResponse, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import { imageResponseSchema } from "@shared/contracts/images";
@@ -27,6 +28,7 @@ import type { PaymentNames } from "@mobile/features/orders/application/load-orde
 import type { OrderRequestError, WalletCandidate, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
 
 /** The final lines of the order and the items revision they were edited from. */
+export type UpdateOrderDeliveryRequest = z.infer<typeof updateOrderDeliveryRequestSchema>;
 export type EditOrderItemsInput = Omit<EditOrderItemsRequest, "version">;
 export type ConfirmOrderReviewInput = Omit<ConfirmOrderReviewRequest, "version">;
 export type RecordLinkActionInput = Omit<RecordLinkActionRequest, "version">;
@@ -67,7 +69,8 @@ const errorSchemas = {
   create: httpErrorSchema(["INVALID_ORDER", "CURRENCY_MISMATCH", "VARIANT_NOT_FOUND",
     "INSUFFICIENT_STOCK", "ORDER_ALREADY_EXISTS", "INVALID_PAYMENT", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED", "PAYMENT_METHOD_NOT_FOUND",
     "INVALID_TRANSITION", "STOCK_NOT_DEDUCTED", "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED",
-    "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
+    "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE",
+    "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
   payment: httpErrorSchema(["ORDER_NOT_FOUND", "INVALID_ORDER", "INVALID_PAYMENT", "CURRENCY_MISMATCH",
     "PAYMENT_CONFLICT", "PAYMENT_NOT_FOUND", "PAYMENT_METHOD_NOT_FOUND", "INVALID_TRANSITION", "ORDER_CANCELLED", "PAYMENT_EXCEEDS_BALANCE",
     "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
@@ -76,7 +79,7 @@ const errorSchemas = {
     "INVALID_PAYMENT", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
   delivery: httpErrorSchema(["ORDER_NOT_FOUND", "INVALID_ORDER", "CURRENCY_MISMATCH", "ORDER_CANCELLED", "DELIVERY_LOCKED",
     "DELIVERY_METHOD_DISABLED", "DELIVERY_UNAVAILABLE",
-    "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE",
+    "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "FREE_DELIVERY_LOST",
     "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE"]),
   // Delivering deducts stock too (same schema, kept apart to name the operation).
   deliverFulfillment: httpErrorSchema(["ORDER_NOT_FOUND", "INVALID_ORDER", "INVALID_TRANSITION", "PAYMENT_REQUIRED", "STOCK_NOT_DEDUCTED", "INSUFFICIENT_STOCK", "ORDER_CANCELLED", "CURRENCY_MISMATCH"]),
@@ -91,12 +94,21 @@ const errorSchemas = {
   sender: commonErrorSchema,
 } satisfies Record<Operation, z.ZodType>;
 
+const sellerDiscountLimitSchema = z.object(sellerDiscountLimitDetails);
+const freeDeliveryLossSchema = z.object(freeDeliveryLostDetails);
+/** The amounts core sends with a refusal because of the discounts. */
+function discountDetails(code: string, body: unknown): Pick<OrderRequestError, "discountLimit" | "freeDeliveryLoss"> {
+  if (code === "SELLER_DISCOUNT_LIMIT") { const parsed = sellerDiscountLimitSchema.safeParse(body); return parsed.success ? { discountLimit: parsed.data } : {}; }
+  if (code === "FREE_DELIVERY_LOST") { const parsed = freeDeliveryLossSchema.safeParse(body); return parsed.success ? { freeDeliveryLoss: parsed.data } : {}; }
+  return {};
+}
+
 function requestError(error: TransportError, operation: Operation): OrderRequestError {
   if (error.http) {
     const parsed = errorSchemas[operation].safeParse(error.http);
     if (parsed.success) {
       const { code, error: message, issues, currentPrice, balanceDue } = parsed.data.body;
-      return { code, message, ...(issues ? { issues } : {}), ...(currentPrice ? { currentPrice } : {}), ...(code === "PAYMENT_EXCEEDS_BALANCE" && balanceDue ? { balanceDue } : {}) };
+      return { code, message, ...discountDetails(code, parsed.data.body), ...(issues ? { issues } : {}), ...(currentPrice ? { currentPrice } : {}), ...(code === "PAYMENT_EXCEEDS_BALANCE" && balanceDue ? { balanceDue } : {}) };
     }
     if (error.code === "API_ERROR" || orderApiErrorSchema.safeParse(error.http.body).success) {
       return { code: "INVALID_RESPONSE", message: "Unexpected order error" };
@@ -112,7 +124,7 @@ const itemsEditStatus = { ORDER_CHANGED: 409, DELIVERY_LOCKED: 409, ORDER_CANCEL
 function itemsEditError(error: TransportError): OrderRequestError {
   const known = error.http ? editOrderItemsErrorSchema.safeParse(error.http.body) : null;
   if (known?.success && error.http?.status === itemsEditStatus[known.data.code])
-    return { code: known.data.code, message: known.data.error, ...(known.data.code === "VARIANT_NOT_FOUND" ? { variantId: known.data.variantId } : {}) };
+    return { code: known.data.code, message: known.data.error, ...discountDetails(known.data.code, known.data), ...(known.data.code === "VARIANT_NOT_FOUND" ? { variantId: known.data.variantId } : {}) };
   return requestError(error, "aggregate");
 }
 
@@ -124,7 +136,7 @@ function reviewError(error: TransportError): ReviewRequestError {
   const known = error.http ? orderReviewErrorSchema.safeParse(error.http.body) : null;
   if (known?.success && error.http?.status === reviewStatus[known.data.code]) {
     const refusal = known.data;
-    return { code: refusal.code, message: refusal.error,
+    return { code: refusal.code, message: refusal.error, ...discountDetails(refusal.code, refusal),
       ...(refusal.code === "REVIEW_OUTDATED" ? { affectedItemIds: refusal.affectedItemIds, newPoints: refusal.newPoints } : {}),
       ...(refusal.code === "VARIANT_NOT_FOUND" ? { variantId: refusal.variantId } : {}) };
   }
@@ -178,7 +190,9 @@ function cancellationProjection(order: OrderAggregateResponse): Result<Cancellat
   return ok({ id: order.id, status: order.status, cancelled: false, deliveryStatus: order.deliveryStatus });
 }
 
-export function createOrderApi(request: Request) {
+export function createOrderApi(send: Request) {
+  // Says that this app reads discounts: without it core answers the shapes of the apps before them.
+  const request: Request = (path, init) => send(path, { ...init, headers: { ...init?.headers as Record<string, string> | undefined, [orderDiscountsHeader]: "1" } });
   const fulfill = async (orderId: string, operation: "ship" | "deliver"): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
     if (!z.uuid().safeParse(orderId).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
     const result = response(await request(`/api/orders/${orderId}/${operation}`, { method: "POST" }), orderAggregateSchema, operation === "ship" ? "fulfillment" : "deliverFulfillment");
@@ -204,8 +218,10 @@ export function createOrderApi(request: Request) {
     },
     ship: (orderId: string) => fulfill(orderId, "ship"),
     deliver: (orderId: string) => fulfill(orderId, "deliver"),
-    setDelivery: async (orderId: string, input: SetRatedOrderDeliveryRequest): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
-      const parsed = setRatedOrderDeliverySchema.safeParse(input);
+    discountLimit: async (): Promise<Result<DiscountLimitResponse, OrderRequestError>> =>
+      response(await request("/api/orders/discount-limit"), discountLimitSchema, "catalog"),
+    setDelivery: async (orderId: string, input: UpdateOrderDeliveryRequest): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
+      const parsed = updateOrderDeliveryRequestSchema.safeParse(input);
       if (!z.uuid().safeParse(orderId).success || !parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid delivery request" });
       const result = response(await request(`/api/orders/${orderId}/delivery`, { method: "PUT", headers: { "content-type": "application/json" },
         body: JSON.stringify(parsed.data) }), orderAggregateSchema, "delivery");
@@ -221,7 +237,8 @@ export function createOrderApi(request: Request) {
       const fee = "pricing" in assigned ? assigned.pricing.extraFee : null;
       const expectedFeeCharge = estimatedExtraFeeCharge(fee, result.data.total.currency);
       if (result.data.extraFeeCharge.currency !== expectedFeeCharge.currency || result.data.extraFeeCharge.amount !== expectedFeeCharge.amount) return invalid();
-      if (!sameAsExpected(result.data.deliveryCost) || (paidAtDestination || expected === null ? result.data.deliveryCharge.amount !== 0 : !sameAsExpected(result.data.deliveryCharge))) return invalid();
+      const given = !!result.data.discounts?.freeDelivery;
+      if (!sameAsExpected(result.data.deliveryCost) || (given || paidAtDestination || expected === null ? result.data.deliveryCharge.amount !== 0 : !sameAsExpected(result.data.deliveryCharge))) return invalid();
       const selected = parsed.data.delivery;
       if (selected.method === "store") {
         if (!("settingsVersion" in assigned)) return invalid();
