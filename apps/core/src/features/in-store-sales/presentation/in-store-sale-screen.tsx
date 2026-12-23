@@ -15,7 +15,7 @@ import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-
 import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type PaymentRow, type SaleMethodsState } from "@core/src/features/in-store-sales/presentation/charge-state";
 import { chargeRequest, findCodeRequest, verifySale, type CodeLookup } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { SaleLines } from "@core/src/features/in-store-sales/presentation/sale-lines";
-import { saleReducer, totalOf, type SaleAction } from "@core/src/features/in-store-sales/presentation/sale-state";
+import { saleReducer, totalOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
 import type { ChargedSaleJson, ChargeErrorJson, ChargeRequest, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
 import { VariantSearch } from "@core/src/features/in-store-sales/presentation/variant-search";
@@ -59,7 +59,12 @@ const clock = () => Date.now();
 export function InStoreSaleScreen({ register, person, currency, canConfigure, links, openRegisterForm, readPaymentMethods }: InStoreSaleScreenProps) {
   const { t, i18n } = useTranslation();
   const revalidator = useRevalidator();
-  const [lines, dispatchSale] = useReducer(saleReducer, []);
+  const [lines, setLines] = useState<readonly SaleLine[]>([]);
+  /** The lines as they are now: what a scan resolves against can be older than the last change. */
+  const current = useRef(lines);
+  const dispatchSale = useCallback((action: SaleAction) => setLines((current.current = saleReducer(current.current, action))), []);
+  /** The quantity field focused when a burst began, and what its line had before the burst's keys changed it. */
+  const burst = useRef<{ variantId: string; before: number | null } | null>(null);
   const [charge, dispatch] = useReducer(chargeReducer, initialCharge);
   const [methods, reloadMethods] = useSaleMethods(readPaymentMethods);
   /** **Cobrar** was tapped: the dialog opens once no scan is left to resolve. */
@@ -94,6 +99,9 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
 
   const editSale = (action: SaleAction) => {
     setNotice(null);
+    const typed = burst.current;
+    if (action.type === "quantity" && typed?.variantId === action.variantId)
+      typed.before ??= current.current.find((line) => line.variant.variantId === action.variantId)?.quantity ?? null;
     dispatchSale(action);
   };
   const addVariant = (variant: SaleVariantJson) => {
@@ -119,9 +127,16 @@ export function InStoreSaleScreen({ register, person, currency, canConfigure, li
     if (dialogOpen || closed) { setBlockedScan(true); return; }
     if (hasSale) enqueue(code);
   }, () => {
-    // A closed select changes by typing: put the rows back as they were before the burst.
+    // A closed select changes by typing, and a quantity field takes the first digits of a numeric code: put both back.
     const before = editedRows;
-    return () => setRows(before);
+    const focused = document.activeElement;
+    const variantId = focused instanceof HTMLInputElement ? focused.closest<HTMLElement>("li[data-variant]")?.dataset.variant : undefined;
+    const typed = burst.current = variantId ? { variantId, before: null } : null;
+    return () => {
+      burst.current = null;
+      if (typed && typed.before !== null) dispatchSale({ type: "quantity", variantId: typed.variantId, quantity: typed.before });
+      setRows(before);
+    };
   });
 
   const openCharge = () => {

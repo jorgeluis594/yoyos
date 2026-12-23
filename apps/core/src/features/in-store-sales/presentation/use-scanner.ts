@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { flushSync } from "react-dom";
 import { emptyScan, scanStep } from "@core/src/features/in-store-sales/presentation/scan-detector";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
@@ -35,7 +36,8 @@ export function useScanner(onScan: (code: string) => void, keep: () => () => voi
       if (step.event === "start") {
         const field = keepField();
         const rest = handlers.current.keep();
-        undo = () => { field(); rest(); };
+        // The screen's state goes back first, so the field's text is restored over it: an empty one dispatches nothing.
+        undo = () => { flushSync(rest); field(); };
       }
       // A space inside a code must not press the focused button.
       if (step.event === "continue" && event.key === " " && event.target instanceof HTMLButtonElement) event.preventDefault();

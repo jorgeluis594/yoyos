@@ -23,7 +23,7 @@ const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const money = (amount: number) => ({ amount, currency: "PEN" });
 const variant = (n: number, productName: string, price: number) => ({ variantId: uuid(n), productName, variantAttributes: {}, sku: productName.toUpperCase(),
   unitPrice: money(price), available: 20, volumePrices: [] });
-const catalog = [variant(1, "Polo", 59), variant(2, "Gorra", 30)];
+const catalog = [variant(1, "Polo", 59), variant(2, "Gorra", 30), { ...variant(3, "Media", 30), sku: "7501234567890" }];
 const cashMethod = { id: uuid(10), kind: "cash", name: "Efectivo", version: 1 };
 const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
 
@@ -191,4 +191,33 @@ test("a register closed meanwhile shows the opening form over the intact sale", 
   await vi.waitFor(() => expect(text()).toContain("La caja se cerró. Ábrela para cobrar esta venta."));
   expect(button("Abrir caja")).toBeDefined();
   expect(quantity()).toBe("1");
+});
+
+test.each(["", "0"])("a numeric scan leaves an empty or invalid quantity as it was (%j)", async (left) => {
+  await mount();
+  await addPolo();
+  await scan("POLO");
+  await scan("POLO");
+  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 177.00"));
+  const input = document.body.querySelector<HTMLInputElement>('input[aria-label="Cantidad de Polo"]')!;
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+  const put = (value: string) => { set.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); };
+  async function typedScan(code: string) {
+    for (const key of code) await act(async () => { press(key); put(input.value + key); });
+    await act(async () => { press("Enter"); });
+  }
+  input.focus();
+  await act(async () => put(left));
+
+  await typedScan("7509999999999");
+  await vi.waitFor(() => expect(text()).toContain("No existe un producto con el código 7509999999999."));
+  expect(text()).toContain("Cobrar S/ 177.00");
+  await act(async () => input.blur());
+  expect(input.value).toBe("3");
+
+  input.focus();
+  await act(async () => put(left));
+  await typedScan("7501234567890");
+  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 207.00"));
+  expect(input.value).toBe("3");
 });
