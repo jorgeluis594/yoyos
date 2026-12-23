@@ -49,8 +49,8 @@ import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response
 import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
-import { clearSaleSaved, readSaleSaved } from "@core/src/features/orders/presentation/new-sale-outcome";
-import { saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
+import { clearSaleSaved, readSaleSaved, saleSavedText } from "@core/src/features/orders/presentation/new-sale-outcome";
+import { changesSavedText, saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
 import { buildEditRequest, discardChanges, initialDraft, inDoubtOutcome, invalidFields, refreshFromLoader, reloadAll, unsavedParts, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import { resolvePublicImages } from "@core/src/shared/images";
@@ -150,6 +150,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     settingsPath: settingsLink("/settings/delivery"),
     paymentNames, paymentSettingsPath: settingsLink("/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
+    userName: access.user.name,
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
     canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
@@ -422,7 +423,10 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const navigation = useNavigation();
   const fetchers = useFetchers();
   const [state, setState] = useState<OrderViewState>(() => initialDraft({ kind: "saved", ...loadedOf(loaded) }));
-  const [notice, setNotice] = useState<ViewNotice | null>(() => readSaleSaved(loaded.order.id) ? { kind: "success", text: t("orderView.status.saved") } : null);
+  const [notice, setNotice] = useState<ViewNotice | null>(() => {
+    const mark = readSaleSaved(loaded.order.id);
+    return mark ? { kind: "success", text: saleSavedText(mark.shownTotal, loaded.order.total, { t, formatMoney: (money) => formatCurrency(money.amount, money.currency, i18n.language) }) } : null;
+  });
   const [headingFocus, setHeadingFocus] = useState(() => readSaleSaved(loaded.order.id) ? 1 : 0);
   const [attempts, setAttempts] = useState(0);
   const [unavailableVariantId, setUnavailableVariantId] = useState<string | null>(null);
@@ -485,13 +489,13 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
       const outcome = inDoubtOutcome(found.data, pinned.draft, pinned.base);
       setDoubt(null);
       if (outcome === "applied") {
-        setNotice({ kind: "success", text: t("orderView.status.changesSaved") });
+        setNotice({ kind: "success", text: changesSavedText(pinned, found.data, { t, formatMoney: (money) => formatCurrency(money.amount, money.currency, i18n.language) }) });
         setHeadingFocus((count) => count + 1);
         void revalidator.revalidate();
       } else setNotice(outcome === "changed" ? { kind: "conflict" } : null);
     });
     return () => { current = false; };
-  }, [doubt, orderId, revalidator, t]);
+  }, [doubt, orderId, revalidator, t, i18n.language]);
 
   const unsaved = unsavedParts(state).length > 0;
   const guard = useUnsavedChangesGuard({ dirty: unsaved, inDoubt: doubt !== null });
@@ -523,8 +527,8 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     setNotice((current) => current?.kind === "success" ? null : current);
   }
 
-  function send(next: OrderViewState) {
-    const request = buildEditRequest(next);
+  function send(next: OrderViewState, freeDeliveryLoss: "refuse" | "accept" = "refuse") {
+    const request = buildEditRequest(next, freeDeliveryLoss);
     if (!request.success) return;
     setNotice(null);
     setUnavailableVariantId(null);
@@ -590,6 +594,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: canCreateProducts ? base.replace(/\/orders$/, "/products") + "/new" : null, customers: base.replace(/\/orders$/, "/customers") }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
+    userName={loaded.userName} onDismissNotice={() => setNotice(null)} onAcceptFreeDeliveryLoss={() => send(state, "accept")}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, paymentNames, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,

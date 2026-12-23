@@ -1,18 +1,20 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Minus, Plus, Search, Trash2 } from "lucide-react";
 import { multiply } from "@shared/money";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
 import { mentionedPriceNote } from "@shared/mentioned-price";
 import { Button } from "@core/app/components/ui/button";
+import { ReducedPrice } from "@core/app/components/ui/reduced-price";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { formatCurrency } from "@core/app/format-currency";
 import { cn } from "@core/app/lib/utils";
 import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { joinNames, shortItemLines } from "@core/src/features/orders/presentation/stock-due";
 import { ProductPickerDialog, initialsOf, type PickerChoice } from "@core/src/features/orders/presentation/product-picker-dialog";
+import { lineMarkText } from "@core/src/features/orders/presentation/order-discount-view";
 import { pricingOfCatalog, type CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
-import { estimate, invalidFields, lineUnitPrice, lineWarnings, screenLocks, unsavedParts, withPricing, type DraftLine, type OrderViewState, type ProductsLock } from "@core/src/features/orders/presentation/order-view-state";
+import { estimate, invalidFields, linePrice, lineWarnings, screenLocks, unsavedParts, withPricing, type DraftLine, type OrderViewState, type ProductsLock } from "@core/src/features/orders/presentation/order-view-state";
 
 const lockNoteKeys = {
   shipped: "orderView.products.lockedShipped", delivered: "orderView.products.lockedDelivered",
@@ -48,9 +50,14 @@ export function addVariant(current: OrderViewState, { product, variant }: Picker
     const next = Math.min((quantityOf(existing) ?? 0) + 1, maxOrderLineQuantity);
     return mapLine(state, variant.id, (line) => ({ ...line, quantityText: String(next), stock: variant.stock, sellable: true }));
   }
-  const savedLine = state.base?.items.saved.find((line) => line.variantId === variant.id);
-  const line: DraftLine = { variantId: variant.id, productName: product.name, attributes: variant.attributes, sku: variant.sku,
-    unitPrice: savedLine?.unitPrice ?? { amount: variant.price, currency: product.currency }, quantityText: "1", stock: variant.stock, sellable: true };
+  const savedLines = state.base?.items.saved ?? [];
+  const savedLine = savedLines.find((line) => line.variantId === variant.id);
+  const picked = { variantId: variant.id, productName: product.name, attributes: variant.attributes, sku: variant.sku, quantityText: "1", stock: variant.stock, sellable: true };
+  if (savedLine) return withItems(state, [...state.draft.items, { ...savedLine, ...picked }]);
+  // Another variant of a product already in the order keeps the promotions that product's lines stored; a new product takes the active ones.
+  const siblings = savedLines.filter((line) => product.variants.some((candidate) => candidate.id === line.variantId));
+  const promotions = siblings.length > 0 ? siblings.flatMap((line) => line.promotions ?? []) : product.promotions ?? [];
+  const line: DraftLine = { ...picked, unitPrice: { amount: variant.price, currency: product.currency }, ...promotions.length > 0 ? { promotions } : {} };
   return withItems(state, [...state.draft.items, line]);
 }
 
@@ -62,11 +69,15 @@ type Props = Readonly<{
   unavailableVariantId?: string | null;
   /** The reasons of the «Con duda» marks, by saved item id. */
   doubts?: ReadonlyMap<string, readonly string[]>;
+  /** The person typing, named in the mark of a discount not saved yet. */
+  userName?: string;
+  /** **Descuento** on a line. Absent, the action is not offered. */
+  onDiscount?: (variantId: string) => void;
   /** A saved order's rows: one line each, a small quantity control, «Agregar producto» as the last row and no totals (they live in «Pago»). */
   compact?: boolean;
 }>;
 
-export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts, compact = false }: Props) {
+export function OrderProductsCard({ state, onChange, search, pickerOpen, onPickerOpenChange, createProductHref, unavailableVariantId = null, doubts, userName = "", onDiscount, compact = false }: Props) {
   const { t, i18n } = useTranslation();
   /** Compact rows show the only-line note once the seller tries to remove the last line or lower it below 1. */
   const [triedLastLine, setTriedLastLine] = useState(false);
@@ -95,6 +106,26 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
   const remove = (variantId: string) => onChange(withItems(state, items.filter((line) => line.variantId !== variantId)));
 
   const showLastLine = onlyLine && !locked && (!compact || triedLastLine);
+  /** The unit price sentence, its regular price struck through when the line is charged under it. */
+  const priceText = (key: "orderSaved.products.unitPrice" | "orderSaved.products.unitPriceVariant" | "orderView.products.lineDetail", variant: string, priced: ReturnType<typeof linePrice>): ReactNode => {
+    const price = money(priced.unitPrice.amount, priced.unitPrice.currency);
+    if (priced.unitPrice.amount >= priced.regularUnitPrice.amount) return t(key, { variant, price });
+    const [before, after] = t(key, { variant, price: "\u0001" }).split("\u0001");
+    const regular = money(priced.regularUnitPrice.amount, priced.regularUnitPrice.currency);
+    return <>{before}<ReducedPrice regular={regular} price={price} spokenText={t("checkoutCustomer.priceBefore", { regular, price })} />{after}</>;
+  };
+  /** The one mark of a discounted line and its **Descuento** action. */
+  const discountNotes = (line: DraftLine, priced: ReturnType<typeof linePrice>, quantity: number | null) => {
+    const mark = lineMarkText(t, priced, line.discount, userName, (value) => money(value.amount, value.currency));
+    const action = onDiscount && !locked && quantity !== null;
+    if (!mark && !action) return null;
+    return <div className="flex flex-wrap items-center justify-between gap-x-3">
+      <p className="min-w-0 text-sm break-words text-muted-foreground empty:hidden">{mark}</p>
+      {action && <Button type="button" variant="link" size="inline" className="ml-auto max-md:min-h-touch"
+        aria-label={t(line.discount ? "orderDiscounts.line.editLabel" : "orderDiscounts.line.addLabel", { name: [line.productName, ...Object.values(line.attributes)].join(" · ") })}
+        onClick={() => onDiscount(line.variantId)}>{t(line.discount ? "orderDiscounts.line.edit" : "orderDiscounts.line.add")}</Button>}
+    </div>;
+  };
   const lineNotes = (line: DraftLine, reason: string | undefined, errorId: string, warnings: ReturnType<typeof lineWarnings>) => <>
     {reason && <p id={errorId} role="alert" className="text-sm text-destructive">
       {reason === "quantity_max" ? t("orderView.products.quantityMax", { max: maxOrderLineQuantity }) : t("orderView.products.quantityInvalid")}</p>}
@@ -110,18 +141,18 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
     const reason = invalid.find((field) => field.id === line.variantId && field.field === "quantity")?.reason;
     const errorId = `quantity-error-${line.variantId}`;
     const savedItem = order?.items.find((candidate) => candidate.variantId === line.variantId);
-    const unitPrice = lineUnitPrice(state, line);
+    const priced = linePrice(state, line);
+    const unitPrice = priced.unitPrice;
     const note = savedItem ? mentionedPriceNote({ ...savedItem, unitPrice }) : null;
     const subtotal = quantity === null ? null : multiply(unitPrice)(quantity);
-    const price = money(unitPrice.amount, unitPrice.currency);
     const lowerBlocked = onlyLine && quantity !== null && quantity <= 1;
     const describedBy = showLastLine ? lastLineNoteId : undefined;
-    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid gap-1 py-2 outline-none">
+    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid grid-cols-1 gap-1 py-2 outline-none">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2 sm:gap-x-3">
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground">{initialsOf(line.productName)}</span>
         <div className="min-w-0 flex-1 basis-0 max-sm:basis-2/3">
           <p className="truncate text-sm font-medium">{line.productName}</p>
-          <p className="text-sm text-muted-foreground">{attributes ? t("orderSaved.products.unitPriceVariant", { variant: attributes, price }) : t("orderSaved.products.unitPrice", { price })}</p>
+          <p className="text-sm text-muted-foreground">{priceText(attributes ? "orderSaved.products.unitPriceVariant" : "orderSaved.products.unitPrice", attributes, priced)}</p>
           {savedItem && doubts?.get(savedItem.id) && <DoubtMark reasons={doubts.get(savedItem.id)!} />}
           {note && <p className="text-sm text-muted-foreground">{t("orderDetail.mentionedPrice", { count: note.units, amount: money(note.amount, unitPrice.currency) })}</p>}
         </div>
@@ -143,6 +174,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
           aria-disabled={onlyLine || undefined} aria-describedby={onlyLine ? describedBy : undefined}
           onClick={() => { if (onlyLine) setTriedLastLine(true); else remove(line.variantId); }}><Trash2 aria-hidden="true" /></Button>}
       </div>
+      {discountNotes(line, priced, quantity)}
       {lineNotes(line, reason, errorId, lineWarnings(state, line))}
     </li>;
   };
@@ -154,16 +186,16 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
     const reason = invalid.find((field) => field.id === line.variantId && field.field === "quantity")?.reason;
     const errorId = `quantity-error-${line.variantId}`;
     const savedItem = order?.items.find((candidate) => candidate.variantId === line.variantId);
-    const unitPrice = lineUnitPrice(state, line);
+    const priced = linePrice(state, line);
+    const unitPrice = priced.unitPrice;
     const note = savedItem ? mentionedPriceNote({ ...savedItem, unitPrice }) : null;
     const subtotal = quantity === null ? null : multiply(unitPrice)(quantity);
-    const price = money(unitPrice.amount, unitPrice.currency);
-    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid gap-2 py-3 outline-none">
+    return <li key={line.variantId} id={`order-line-${line.variantId}`} tabIndex={-1} className="grid grid-cols-1 gap-2 py-3 outline-none">
       <div className="flex items-start gap-3">
         <span aria-hidden="true" className="flex size-10 shrink-0 items-center justify-center rounded-md bg-muted text-sm font-semibold text-muted-foreground">{initialsOf(line.productName)}</span>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{line.productName}</p>
-          <p className="text-sm text-muted-foreground">{t("orderView.products.lineDetail", { variant, price })}</p>
+          <p className="text-sm text-muted-foreground">{priceText("orderView.products.lineDetail", variant, priced)}</p>
           {savedItem && doubts?.get(savedItem.id) && <DoubtMark reasons={doubts.get(savedItem.id)!} />}
           {note && <p className="text-sm text-muted-foreground">{t("orderDetail.mentionedPrice", { count: note.units, amount: money(note.amount, unitPrice.currency) })}</p>}
         </div>
@@ -184,6 +216,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
         </div>
         <span className="font-medium tabular-nums">{subtotal?.success ? money(subtotal.data.amount, subtotal.data.currency) : ""}</span>
       </div>
+      {discountNotes(line, priced, quantity)}
       {lineNotes(line, reason, errorId, warnings)}
     </li>;
   };
@@ -213,8 +246,8 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
       {items.length === 0
         ? <div className="grid justify-items-center gap-1 py-6 text-center"><p className="font-medium">{t("orderView.products.empty")}</p>
           <p className="text-sm text-muted-foreground">{t("orderView.products.emptyHint")}</p></div>
-        : !compact && <ul className="divide-y">{items.map(lineView)}</ul>}
-      {compact && <ul className="divide-y">{items.map(compactLineView)}
+        : !compact && <ul className="min-w-0 divide-y">{items.map(lineView)}</ul>}
+      {compact && <ul className="min-w-0 divide-y">{items.map(compactLineView)}
         {!locked && <li className="pt-2"><Button ref={addRef} type="button" variant="ghost" className="h-8 w-full justify-start px-0 text-primary hover:bg-transparent hover:underline md:pointer-fine:min-h-0!" onClick={() => onPickerOpenChange(true)}>
           <Plus aria-hidden="true" />{t("orderView.products.add")}<kbd aria-hidden="true" className="ml-auto hidden rounded border px-1.5 text-xs font-normal text-muted-foreground [@media(any-pointer:fine)]:inline">/</kbd>
         </Button></li>}</ul>}
@@ -225,6 +258,7 @@ export function OrderProductsCard({ state, onChange, search, pickerOpen, onPicke
       </button>}
       {!compact && totals.success && <dl className="grid gap-1 border-t pt-3 text-sm">
         {totalRow(t("orderView.products.subtotal"), totals.data.subtotal.amount, totals.data.subtotal.currency)}
+        {totals.data.discount && totals.data.discount.amount > 0 && totalRow(t("orderDiscounts.totals.row"), -totals.data.discount.amount, totals.data.discount.currency)}
         {totals.data.delivery.amount > 0 && totalRow(t("orderView.products.delivery"), totals.data.delivery.amount, totals.data.delivery.currency)}
         {totalRow(t("orderView.products.paid"), totals.data.paid.amount, totals.data.paid.currency)}
         {totalRow(t("orderView.products.total"), totals.data.total.amount, totals.data.total.currency, true)}

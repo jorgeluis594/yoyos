@@ -500,3 +500,24 @@ test.each([
     expect(stored.success ? stored.data?.discounts : "unread").toBeUndefined();
   } finally { await f.cleanup(); }
 });
+
+test("a review removes the discounts without corrections, moves no stock and answers the same for the same review id", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithOrderDiscount(f);
+    const review = await load(f, order.id);
+    const stock = () => inTenant(f, () => prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } }));
+    const before = await stock();
+    const reviewId = randomUUID() as OrderReviewId;
+    const send = () => inTenant(f, () => orders.confirmOrderReview({ reviewId, orderId: order.id as OrderId, origin: "link", linkAction: null, loaded: review.loaded, corrections: [], removeDiscounts: true }, access(f)));
+
+    for (const answer of [await send(), await send()]) {
+      if (!answer.success) throw new Error(answer.error.code);
+      expect(answer.data.order.discounts).toBeUndefined();
+      expect(answer.data.total).toEqual({ amount: 30, currency: "PEN" });
+    }
+    expect(await inTenant(f, () => prisma.orderReview.count())).toBe(1);
+    expect(await stock()).toEqual(before);
+    expect(quantities((await chatOrders(f))[0]!)).toEqual(quantities(order));
+  } finally { await f.cleanup(); }
+});
