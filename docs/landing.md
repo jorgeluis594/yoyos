@@ -1,6 +1,6 @@
 # Landing
 
-The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with four pages: `/`, `/privacidad`, `/terminos` and the 404, plus `robots.txt`, `llms.txt`, the sitemap and the web manifest.
+The public landing of Yoyos explains the product to sellers who sell through social media in Peru and leads them to write to sales on WhatsApp, call, or request a demo. It is a static site in Spanish (`es-PE`) with `/`, `/privacidad`, `/terminos`, the [content pages](#content-pages) and the 404, plus `robots.txt`, `llms.txt`, the sitemap and the web manifest.
 
 The approved message (founder, 2026-12-04) is «El sistema para emprendedores que venden por redes sociales»: Yoyos is presented as the system that keeps the business under control, and its functions appear only as proof, grouped in five pillars (Pedidos, Cobros, Envíos, Facturación, Publicaciones). TikTok and WhatsApp are channels, never the headline.
 
@@ -19,6 +19,9 @@ The literal copy approved by the founder and Marketing lives once, in typed modu
 | FAQ questions, answers and visibility | `landing/src/content/faq.ts` |
 | Demo form labels, placeholders, options, error, success and notice texts | `landing/src/content/demo-form.ts` (contract values in `demo-form-values.ts`) |
 | 404 page | `landing/src/content/not-found.ts` |
+| Content pages: slug, status, title, description, heading and dates | `landing/src/content/pages/registry.ts` |
+| Content pages: prose and sources | `landing/src/content/pages/*.astro` |
+| Columns, lists and example rows of the orders spreadsheet | `landing/src/content/orders-template.ts` |
 | Privacy policy prose | `landing/src/content/privacy-policy.astro` |
 | Terms of use prose | `landing/src/content/terms-of-use.astro` |
 | Approved JSON-LD graph for the example configuration | `landing/src/lib/json-ld.fixture.json` |
@@ -30,7 +33,7 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 
 - **Photos only.** The only promise is that the order is built when the customer sends the photo of the product. No text promises orders from text messages, and no text states that as a limitation either.
 - **Nothing unimplemented.** What is not implemented is neither promised nor written as a limitation.
-- **No competitors** are named. Never "gratis", "prueba", "piloto" or "acceso anticipado"; there is no free trial or pilot.
+- **No competitors** are named. Never "gratis", "prueba", "piloto" or "acceso anticipado" about Yoyos; there is no free trial or pilot. «Gratis» describes only the downloadable orders spreadsheet (founder, 2026-12-23).
 - **Price:** «S/ 50 al mes + IGV», monthly subscription, a single plan, no commission per sale, no one-time payments, with the note «Los precios no incluyen IGV.».
 - **Platforms:** «Disponible para Android. iPhone próximamente.» The iPhone is never denied and the App Store is never mentioned.
 - **One seller.** Always address the seller in singular, informal Peruvian Spanish (tú). Never "equipo", "roles" or "varios vendedores".
@@ -54,6 +57,16 @@ These rules are non-negotiable for any new or changed text, metadata, Open Graph
 | Libro de Reclamaciones | Absent from the footer until its page exists; it is added as content, not as a variable. |
 | Footer legal line | «© 2026 Yoyos. Hecho en Perú.», without company name, RUC or opening hours. |
 | Section pill labels | Only sections reached from the navigation carry one, reusing the literal navigation label; the hero carries its eyebrow. Reason: the content defines no other labels and no copy is invented. |
+
+### Content pages
+
+Pages written for searches, listed in `content/pages/registry.ts`: the free orders spreadsheet (`/plantilla-control-de-pedidos`), the Shalom and Olva shipping guide (`/enviar-por-shalom-y-olva`) and the electronic boleta guide (`/boleta-electronica-celular`).
+
+- A page with `status: "draft"` is rendered only by `astro dev`, with a visible notice and `noindex`: the build does not emit it, link it or list it. Publishing it is changing that word. The boleta guide stays a draft until an accountant reviews it; no text says one did.
+- Published pages are linked from the footer of every page and from each other, and are listed in the sitemap and `/llms.txt`.
+- Each has visible breadcrumbs with `BreadcrumbList`, guides add `Article`, and none carries ratings or reviews. Each ends in the WhatsApp call to action.
+- Every external fact comes from the authority or the courier itself, is linked on the page and carries the day it was checked. A figure that source does not publish is left out.
+- The spreadsheet is generated: after changing `content/orders-template.ts` or the generator, run `node assets-src/build-orders-template.mjs` and commit the `.xlsx`. It downloads without a form.
 
 ### Page structure
 
@@ -81,7 +94,7 @@ The hero has one primary call to action, «Escríbenos por WhatsApp»; the call 
 
 ## Configuration
 
-Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. No phone number or site domain is written in source code, except the privacy email of the legal pages (`legal-owner.ts`).
+Every contact value, URL and switch comes from `PUBLIC_*` variables, parsed once with Zod at build time into one site configuration; pages never read the environment directly. An invalid or missing required value fails the build with `INVALID_SITE_CONFIG` naming every offending variable. Reason: a static site has no runtime to report a misconfiguration, so the build is the only boundary. The variables are resolved at build time, so changing one requires a rebuild. `landing/.env.example` documents each with an example value. Public values that are not secrets can be committed in `landing/.env.production`; the build variables of the host win over it. No phone number or site domain is written in source code, except the privacy email of the legal pages (`legal-owner.ts`).
 
 | Variable | Required | When empty | Rule and use |
 | --- | --- | --- | --- |
@@ -103,10 +116,10 @@ Astro's `astro:env` schema is not used. Reason: it validates fields one by one, 
 
 - Every page has `lang="es-PE"`, its own title and description, a self-referencing canonical without query parameters (`{SITE}/` for the home, `{SITE}/privacidad` or `{SITE}/terminos` without slash for subpages), hreflang `es-PE` and `x-default` to the same URL, Open Graph (`website`, `es_PE`, site name «Yoyos») and Twitter `summary_large_image` tags, both `theme-color` metas from the token background colors, favicon, apple-touch-icon and manifest.
 - **Indexing:** with `PUBLIC_INDEXING=true` pages carry `index, follow` and `robots.txt` allows all and names `{SITE}/sitemap-index.xml`; with `false` every page carries `noindex, nofollow` and `robots.txt` is `Disallow: /` with no sitemap line. The 404 is always `noindex, nofollow`.
-- **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad` and `/terminos`, never the 404, and is generated in both indexing modes.
+- **Sitemap:** `/sitemap-index.xml` lists `/`, `/privacidad`, `/terminos` and the published content pages, never the 404 or a draft, and is generated in both indexing modes.
 - **Open Graph image:** `public/og/yoyos-1200x630.png` (1200×630, under 300 KB) with the approved message, the five pillars, the logo and the packed box on kraft. Its source is the page `assets-src/og-image.html`, captured with headless Chromium (the command is at the top of the file) and shrunk by `assets-src/render-assets.mjs`, which also renders the 192/512 icons and the JSON-LD logo.
 - **`/llms.txt`:** plain text at the root in the llmstxt.org layout: the approved message as the summary, who Yoyos is for, the five pillars, the price, the contact (WhatsApp without prefilled text, phone, and email and social profiles only when configured) and the site links. It is generated from the content modules and the site configuration, in both indexing modes.
-- **JSON-LD (home only):** one `@graph` with `Organization` (sales `ContactPoint` with the call number, `areaServed` PE, language es), `WebSite`, `SoftwareApplication` and `FAQPage`. Rules:
+- **JSON-LD of the home:** one `@graph` with `Organization` (sales `ContactPoint` with the call number, `areaServed` PE, language es), `WebSite`, `SoftwareApplication` and `FAQPage`. Rules:
   - `FAQPage` is built from the same module as the visible FAQ, so its texts equal the page by construction; it holds only the published questions.
   - The offer is 50.00 PEN as a monthly `UnitPriceSpecification` with `valueAddedTaxIncluded: false`, matching «S/ 50 al mes + IGV». No `aggregateRating` or `review`. The description names the five pillars and `featureList` lists them from `pillars.ts`; orders are still described as coming from photos.
   - `operatingSystem` is `"Android"`; it becomes `"Android, iOS"` when the iPhone app is published.
@@ -146,7 +159,7 @@ Every CTA renders inert `data-event` and `data-location` attributes. With `PUBLI
 
 | Event | Trigger | Props | Locations |
 | --- | --- | --- | --- |
-| `whatsapp_click` | Any «Escríbenos por WhatsApp» link (opens in a new tab) | `location` | `header`, `hero`, `precio`, `cta_final`, `footer`, `404` |
+| `whatsapp_click` | Any «Escríbenos por WhatsApp» link (opens in a new tab) | `location` | `header`, `hero`, `precio`, `cta_final`, `footer`, `404`, `guia` |
 | `call_click` | «Llámanos» `tel:` links | `location` | `header`, `hero`, `cta_final`, `footer` |
 | `demo_form_open` | «Agenda una demo» links to `#demo` | `location` | `hero`, `precio` |
 | `demo_form_submit` | Valid submit | `rubro`, `contacto_preferido` | `cta_final` |
@@ -173,6 +186,7 @@ Events have fixed names and props. No event or log carries the name, phone, free
 | Screenshots typed as provisional or real (`ScreenshotSlot`); the 12 current ones are real | A placeholder can never ship as if it were real. |
 | Partner logos rendered through `astro:assets` at the control height | Images are hashed and sized without upscaling their intrinsic resolution. |
 | `public/_headers` sets `Cache-Control: public, max-age=31536000, immutable` for `/_astro/*` | Hashed assets are cacheable forever; applying the file is the host's job. |
+| `public/_headers` sends `Strict-Transport-Security: max-age=86400` for the landing, without `includeSubDomains` or preload | A short value can be undone in a day; it is raised once HTTPS has been stable. |
 | `landing` in `.dockerignore`; no compose changes | The core image build context is not affected. |
 | ESLint 10 flat config with `eslint-plugin-astro` and its strict jsx-a11y rules | `eslint-plugin-astro@3` requires ESLint 10; core stays on its own version. |
 | Typecheck with `astro check` (TypeScript 6, as core) | It checks `.astro` and `.ts` with one config; `tsc` cannot read `.astro` imports, and `@astrojs/check` does not accept TypeScript 7. |
@@ -206,4 +220,4 @@ The app screenshots (hero, the five steps, the six feature cards) are final: 12 
 
 - The Open Graph image awaits Marketing's approval or replacement.
 - The figures and orders on the hero phone are illustrative; a real capture of the app can replace the drawn screen.
-- The text of `/terminos`, the contact email and the social URLs.
+- The text of `/terminos` and the contact email. TikTok is set in the committed `landing/.env.production`; there is no Instagram account.

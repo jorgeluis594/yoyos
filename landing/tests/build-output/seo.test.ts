@@ -29,7 +29,7 @@ describe("indexing modes", () => {
   });
 
   test("with indexing on every indexable page carries index, follow and robots.txt allows all and names the sitemap index", () => {
-    for (const file of ["index.html", "privacidad.html", "terminos.html"] as const) {
+    for (const file of pages.filter((page) => page !== "404.html")) {
       expect(meta(readPage("full", file), "name", "robots")).toBe("index, follow");
     }
     expect(readDist("full", "robots.txt")).toBe(`User-agent: *\nAllow: /\nSitemap: ${siteUrl}/sitemap-index.xml\n`);
@@ -39,10 +39,18 @@ describe("indexing modes", () => {
     for (const variant of variantNames) expect(meta(readPage(variant, "404.html"), "name", "robots")).toBe("noindex, nofollow");
   });
 
-  test("the sitemap lists /, /privacidad and /terminos and not the 404", () => {
+  test("the sitemap lists every published page and neither the 404 nor a draft", () => {
     for (const variant of variantNames) {
       const urls = [...readDist(variant, "sitemap-0.xml").matchAll(/<loc>(.*?)<\/loc>/g)].map((match) => match[1]);
-      expect(urls).toEqual([`${siteUrl}/`, `${siteUrl}/privacidad`, `${siteUrl}/terminos`]);
+      expect(urls.sort()).toEqual(
+        [
+          `${siteUrl}/`,
+          `${siteUrl}/enviar-por-shalom-y-olva`,
+          `${siteUrl}/plantilla-control-de-pedidos`,
+          `${siteUrl}/privacidad`,
+          `${siteUrl}/terminos`,
+        ].sort(),
+      );
       expect(readDist(variant, "sitemap-index.xml")).toContain(`${siteUrl}/sitemap-0.xml`);
     }
   });

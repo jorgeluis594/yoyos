@@ -1,6 +1,6 @@
 import type { ContactMethod, Rubro } from "@landing/src/content/demo-form";
 
-export type CtaLocation = "header" | "hero" | "precio" | "cta_final" | "footer" | "404";
+export type CtaLocation = "header" | "hero" | "precio" | "cta_final" | "footer" | "404" | "guia";
 
 export type AnalyticsEvent =
   | Readonly<{ name: "whatsapp_click"; location: CtaLocation }>
@@ -26,9 +26,9 @@ export function track(event: AnalyticsEvent): void {
   globalThis.window?.yoyosAnalytics?.track(name, props);
 }
 
-const locations: readonly CtaLocation[] = ["header", "hero", "precio", "cta_final", "footer", "404"];
+const locations: readonly CtaLocation[] = ["header", "hero", "precio", "cta_final", "footer", "404", "guia"];
 
-const isLocation = (value: string | undefined): value is CtaLocation => locations.some((location) => location === value);
+const isLocation = (value: string | undefined): value is CtaLocation => locations.includes(value as CtaLocation);
 
 /** Builds the click event of an element from its `data-event` and `data-location` attributes. */
 export function eventFromDataset(dataset: Readonly<Record<string, string | undefined>>): AnalyticsEvent | null {
