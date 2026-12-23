@@ -75,9 +75,9 @@ test("E04 and E05 reject unauthorized, malformed and oversized requests without 
   const { email, companyId } = await seller(page);
   await systemPrisma.user.update({ where: { email }, data: { emailVerified: false } });
   expect(apiErrorResponseSchema.parse(await checked(await page.request.post("/api/messages", { data: input }), 403)).code).toBe("EMAIL_VERIFICATION_REQUIRED");
-  await systemPrisma.user.update({ where: { email }, data: { emailVerified: true, companyId: null } });
+  await systemPrisma.user.update({ where: { email }, data: { emailVerified: true, companyId: null, companyRole: null } });
   expect(apiErrorResponseSchema.parse(await checked(await page.request.post("/api/messages", { data: input }), 409)).code).toBe("COMPANY_REQUIRED");
-  await systemPrisma.user.update({ where: { email }, data: { companyId } });
+  await systemPrisma.user.update({ where: { email }, data: { companyId, companyRole: "admin" } });
   for (const [body, headers, status, code] of [
     ["{", { "content-type": "application/json" }, 400, "INVALID_INPUT"],
     ['{"version":1,"version":1}', { "content-type": "application/json" }, 400, "INVALID_INPUT"],

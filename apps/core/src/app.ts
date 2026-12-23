@@ -103,6 +103,7 @@ app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) 
 });
 
 app.post("/api/company", async (request, response: Response<unknown, AuthenticatedLocals>) => {
+  if (response.locals.auth.status === "deactivated") return apiError(response, 403, "ACCESS_DEACTIVATED", "Access deactivated");
   const parsed = createCompanyRequestSchema.safeParse(request.body);
   if (!parsed.success) return apiError(response, 400, "INVALID_COMPANY", "Invalid company");
   const result = await registerCompany({ userId: response.locals.auth.user.id, ...parsed.data });

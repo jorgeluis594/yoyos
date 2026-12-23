@@ -54,7 +54,7 @@ async function fixture() {
   const variantIds = [randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
     await createTestCompany({ data: { id: companyId, name: "Message orders", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     await seedProduct({ id: productId, name: "Shirt", qrCode: productId, variants: variantIds.map((variantId, index) => ({
       id: variantId, attributes: { Size: index ? "L" : "M" }, sku: `SKU-${variantId}`, salePrice: index ? 20 : 10, qrCode: variantId })) });
     await prisma.contact.create({ data: { id: contactId, whatsappAccountId: "111@lid", whatsappLid: "222@lid" } });
@@ -324,7 +324,7 @@ test("a seller removed from the company fails with SELLER_UNAVAILABLE and writes
   const f = await fixture();
   try {
     const removed = randomUUID();
-    await systemPrisma.user.create({ data: { id: removed, name: "Gone", email: `${removed}@example.test`, companyId: f.companyId } });
+    await systemPrisma.user.create({ data: { id: removed, name: "Gone", email: `${removed}@example.test`, companyId: f.companyId, companyRole: "admin" } });
     const messageId = await message(f, { codes: [f.variantIds[0]!] }, { uploader: removed });
     await systemPrisma.user.delete({ where: { id: removed } });
     expect(await apply(f, messageId)).toMatchObject({ success: false, error: { code: "SELLER_UNAVAILABLE" } });

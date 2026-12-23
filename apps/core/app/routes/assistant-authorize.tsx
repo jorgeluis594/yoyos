@@ -22,13 +22,15 @@ type ReturnTargetView = { kind: "web"; domain: string } | { kind: "this_device" 
 type Screen =
   | { state: "ready"; agentName: string | null; returnTarget: ReturnTargetView; storeName: string; email: string; signed: string }
   | { state: "company_required"; signed: string }
+  | { state: "deactivated"; storeName: string }
   | { state: "unverified" }
   | { state: "invalid" }
   | { state: "expired" }
   | { state: "unavailable" };
 type Answer =
   | { answered: "allowed" | "denied"; redirectUrl: string }
-  | { error: "invalid" | "expired" | "not_sent" | "in_doubt" };
+  | { error: "invalid" | "expired" | "not_sent" | "in_doubt" }
+  | { error: "deactivated"; storeName: string };
 
 /** The screen must not be framed (clickjacking, RFC 6819 §4.4.1.9) and carries a signed request, so it is never cached. */
 export function headers() {
@@ -50,6 +52,7 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Screen> {
   }
   if (result.data.status === "verification_required") return { state: "unverified" };
   if (result.data.status === "company_required") return { state: "company_required", signed };
+  if (result.data.status === "deactivated") return { state: "deactivated", storeName: result.data.company.name };
   const read = await authorizationFor(request).read(signed as SignedAuthorizationRequest);
   if (!read.success) return read.error.code === "REQUEST_EXPIRED" ? { state: "expired" } : read.error.code === "REQUEST_INVALID" ? { state: "invalid" } : { state: "unavailable" };
   const session = await auth.api.getSession({ headers: request.headers });
@@ -83,6 +86,7 @@ export async function action({ request }: ActionFunctionArgs) {
     if (result.error.code === "UNAUTHENTICATED") throw redirect(`${prefix}/login?${signed}`);
     return data<Answer>({ error: "not_sent" }, { status: 503 });
   }
+  if (result.data.status === "deactivated") return data<Answer>({ error: "deactivated", storeName: result.data.company.name }, { status: 403 });
   if (result.data.status !== "ready") return data<Answer>({ error: "invalid" }, { status: 403 });
   const access: AssistantOwnerAccess = { companyId: result.data.company.id as CompanyId, userId: result.data.user.id as UserId };
   const authorization = authorizationFor(request);
@@ -137,6 +141,9 @@ export default function AssistantAuthorize() {
   if (answer && "error" in answer && (answer.error === "invalid" || answer.error === "expired")) {
     return <Frame title={t("assistants.navTitle")}><Message>{t(answer.error === "expired" ? "assistants.expiredRequest" : "assistants.invalidRequest")}</Message></Frame>;
   }
+  const deactivated = (store: string) => <Frame title={t("accessDeactivated.title", { store })}><Message>{t("accessDeactivated.hint")}</Message></Frame>;
+  if (screen.state === "deactivated") return deactivated(screen.storeName);
+  if (answer && "error" in answer && answer.error === "deactivated") return deactivated(answer.storeName);
   if (screen.state === "invalid") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.invalidRequest")}</Message></Frame>;
   if (screen.state === "expired") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.expiredRequest")}</Message></Frame>;
   if (screen.state === "unavailable") return <Frame title={t("assistants.navTitle")}><Message>{t("assistants.unavailable")}</Message></Frame>;

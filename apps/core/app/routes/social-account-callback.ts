@@ -27,7 +27,11 @@ export async function loader({ request }: LoaderFunctionArgs) {
     throw new Response("Service unavailable", { status: session.error.code === "PERSISTENCE_UNAVAILABLE" || session.error.code === "AUTH_SERVICE_UNAVAILABLE" ? 503 : 500 });
   }
   const ready = requireCompany(session.data);
-  if (!ready.success) throw redirect(ready.error.code === "EMAIL_VERIFICATION_REQUIRED" ? "/check-email" : "/register");
+  if (!ready.success) {
+    // Nothing is connected for a person without access, and the request cannot be resumed.
+    if (ready.error.code === "ACCESS_DEACTIVATED") throw redirect("/access-deactivated", { headers: { "Set-Cookie": clearedConnectRequestCookie() } });
+    throw redirect(ready.error.code === "EMAIL_VERIFICATION_REQUIRED" ? "/check-email" : "/register");
+  }
   const { company, user } = ready.data;
   bindCompanyToRequest(company.id);
 

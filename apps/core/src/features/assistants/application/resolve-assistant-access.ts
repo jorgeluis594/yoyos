@@ -17,7 +17,7 @@ export type AssistantAccess = Readonly<{
   companyId: CompanyId; userId: UserId; connectionId: AssistantConnectionId; scopes: readonly AssistantScope[]; lastUsedAt: Date | null;
   oauthClientId: OAuthClientId; agentName: AgentName | null; returnTarget: ReturnTarget; authorizedByUserId: UserId;
 }>;
-export type RefusalReason = "not_ready" | "no_connection" | "inactive" | "password_changed" | "consent_outdated" | "scope";
+export type RefusalReason = "not_ready" | "not_allowed" | "no_connection" | "inactive" | "password_changed" | "consent_outdated" | "scope";
 export type ResolveAssistantAccessError =
   | Readonly<{ code: "NOT_AUTHORIZED"; reason: RefusalReason; message: string; companyId?: CompanyId }>
   | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -48,6 +48,7 @@ export async function resolveAssistantAccess(
   if (!loaded.success) return loaded;
   if (loaded.data === null || loaded.data.status !== "ready") return notAuthorized("not_ready");
   const companyId = loaded.data.company.id as CompanyId;
+  if (!loaded.data.permissions.includes("assistants.manage")) return notAuthorized("not_allowed", companyId);
   return dependencies.inTenant(companyId, async () => {
     const found = await dependencies.findConnection(token.oauthClientId, token.userId);
     if (!found.success) return found;

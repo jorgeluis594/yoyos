@@ -6,6 +6,8 @@ import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/
 import { invoicingTextsEs, invoicingTextsPt, taxSubmissionLockTextsEs, taxSubmissionLockTextsPt, saleDocumentTextsEs, saleDocumentTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
 
 const es = {
+  accessDeactivated: { title: "Tu acceso a {{store}} está desactivado", hint: "Si crees que es un error, habla con quien administra la tienda.", retry: "Volver a intentar", retrying: "Comprobando…", retryFailed: "No hay conexión. Inténtalo de nuevo." },
+  sectionRefused: { forbidden: "No tienes acceso a esta sección", askAdministrator: "Pídeselo a quien administra la tienda.", featureOff: "Esta función no está activada en tu negocio.", home: "Ir a Inicio" },
   whatsappLinkQr: { title: "Vincula tu WhatsApp", description: "Escanea este código con el celular donde tienes tu WhatsApp.", qrLabel: "Código QR para vincular WhatsApp", expiresIn: "El código vence en {{seconds}} s.", expired: "El código venció. Pide uno nuevo en la app Yoyos de tu celular.", stepOpen: "Abre WhatsApp en tu celular.", stepDevices: "Toca Dispositivos vinculados y luego Vincular un dispositivo.", stepScan: "Apunta la cámara a este código.", close: "Cerrar" },
   notFoundPage: { title: "Página no encontrada", hint: "Revisa el enlace o pide uno nuevo a quien te lo compartió." },
   checkoutPage: { unavailable: "Enlace no disponible", askSeller: "Solicita el enlace al vendedor.", nameRequired: "Ingresa tu nombre.", phoneInvalid: "Ingresa tu celular, por ejemplo 977 909 427.", loadError: "No se pudo cargar el pedido", loadErrorHint: "Reintenta para consultar el estado actual de tu pedido.", retry: "Reintentar" },
@@ -815,6 +817,8 @@ const es = {
 } as const;
 
 const pt = {
+  accessDeactivated: { title: "Seu acesso à {{store}} está desativado", hint: "Se você acha que é um erro, fale com quem administra a loja.", retry: "Tentar novamente", retrying: "Verificando…", retryFailed: "Sem conexão. Tente novamente." },
+  sectionRefused: { forbidden: "Você não tem acesso a esta seção", askAdministrator: "Peça a quem administra a loja.", featureOff: "Este recurso não está ativado no seu negócio.", home: "Ir para o Início" },
   notFoundPage: { title: "Página não encontrada", hint: "Confira o link ou peça um novo a quem o compartilhou." },
   checkoutPage: { unavailable: "Link indisponível", askSeller: "Peça o link ao vendedor.", nameRequired: "Informe seu nome.", phoneInvalid: "Informe seu celular, por exemplo 977 909 427.", loadError: "Não foi possível carregar o pedido", loadErrorHint: "Tente novamente para consultar o status atual do seu pedido.", retry: "Tentar novamente" },
   checkoutQuote: { title: "Entrega para cotação", hint: "O comprador confirmou os dados. Confirme o custo para liberar o pagamento no checkout.", cost: "Custo de entrega", invalid: "Informe um valor válido, inclusive 0 se não houver custo.", charge: "Cobrar a entrega do comprador", error: "Não foi possível confirmar o custo. Atualize o pedido e tente novamente.", save: "Confirmar custo e liberar pagamento", saving: "Confirmando…" },

@@ -96,7 +96,7 @@ export async function seedEvalCatalog(catalog: EvalCatalog, companyId: string, e
   const now = new Date();
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: scope === "eval" ? "Moda Yoyis (evals)" : "Tienda privada (evals)", country: "PE" } });
-    await systemPrisma.user.create({ data: { id: sellerId, name: "Vendedora", email: `${sellerId}@evals.yoyos.test`, companyId } });
+    await systemPrisma.user.create({ data: { id: sellerId, name: "Vendedora", email: `${sellerId}@evals.yoyos.test`, companyId, companyRole: "admin" } });
     for (const product of catalog.products) {
       const productId = productIdOf(product.key, scope);
       const photo = photos.get(product.key);

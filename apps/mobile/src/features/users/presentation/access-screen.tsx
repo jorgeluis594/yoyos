@@ -90,7 +90,7 @@ export function AccessScreen() {
 
   if (state.status === 'checking') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText accessibilityRole="progressbar">{t('checkingSession')}</ThemedText></SafeAreaView>;
   if (state.status === 'unavailable') return <SafeAreaView style={[styles.center, { backgroundColor: theme.background }]}><ThemedText type="subtitle">{t('accessUnavailable')}</ThemedText><ThemedText>{message(state.error.code)}</ThemedText><Button onPress={() => void (state.error.code === 'SECURE_STORAGE_ERROR' ? access.signOut() : access.restore())} >{state.error.code === 'SECURE_STORAGE_ERROR' ? t('retryCleanup') : t('retry')}</Button></SafeAreaView>;
-  if (state.status === 'ready') return null;
+  if (state.status === 'ready' || state.status === 'deactivated') return null;
   return <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}><KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
     <ThemedText type="title" accessibilityRole="header">{checkEmail ? t('checkEmail') : onboarding ? t('completeCompany') : mode === 'login' ? t('welcome') : t('createAccount')}</ThemedText>
     <ThemedText themeColor="textSecondary">{checkEmail ? t('checkEmailDescription') : onboarding ? t('companyDescription') : t('welcomeDescription')}</ThemedText>

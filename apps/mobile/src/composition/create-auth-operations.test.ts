@@ -32,6 +32,8 @@ test("composes the auth adapter, JWT HTTP client, and /me adapter", async () => 
       status: "ready",
       user: { id: "user-1", name: "A", companyId: "00000000-0000-4000-8000-000000000001" },
       company: { id: "00000000-0000-4000-8000-000000000001", name: "Company", country: "PE" },
+      permissions: [],
+      features: [],
     });
   });
 
@@ -87,7 +89,7 @@ test("tells the payment reader which account signed in once access is ready", as
     signOut: async () => ({ data: { success: true }, error: null }),
   };
   const companyId = "00000000-0000-4000-8000-000000000001";
-  const fetcher = async () => Response.json({ status: "ready", user: { id: "user-1", name: "A", companyId }, company: { id: companyId, name: "Company", country: "PE" } });
+  const fetcher = async () => Response.json({ status: "ready", user: { id: "user-1", name: "A", companyId }, company: { id: companyId, name: "Company", country: "PE" }, permissions: [], features: [] });
   const signedIn: unknown[] = [];
   const operations = createAuthOperations(client, storage, fetcher as typeof fetch, "http://localhost:3000", () => {}, (access) => { signedIn.push(access.user.id); });
   await operations.signIn({ email: "a@example.com", password: "password" });
@@ -96,7 +98,7 @@ test("tells the payment reader which account signed in once access is ready", as
 
 describe("payment reader account hook", () => {
   const companyId = "00000000-0000-4000-8000-000000000001";
-  const ready = { status: "ready", user: { id: "user-1", name: "A", companyId }, company: { id: companyId, name: "Company", country: "PE" } };
+  const ready = { status: "ready", user: { id: "user-1", name: "A", companyId }, company: { id: companyId, name: "Company", country: "PE" }, permissions: [], features: [] };
   const needsCompany = { status: "company_required", user: { id: "user-1", name: "A", companyId: null } };
 
   function harness(access: () => unknown) {

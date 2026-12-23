@@ -44,7 +44,7 @@ test("seed is repeatable, preserves edits, and repairs a missing company", async
     expect(users[0].companyId).toBe([...companyIds][0]);
     expect((await auth.api.signInEmail({ body: { email, password: changedPassword } })).user.id).toBe(users[0].id);
 
-    await systemPrisma.user.update({ where: { id: users[0].id }, data: { companyId: null } });
+    await systemPrisma.user.update({ where: { id: users[0].id }, data: { companyId: null, companyRole: null } });
     runSeed();
     const repaired = await systemPrisma.user.findUniqueOrThrow({ where: { email }, include: { accounts: true } });
     expect(repaired.companyId).toBeTruthy();

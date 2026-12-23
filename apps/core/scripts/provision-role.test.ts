@@ -128,3 +128,39 @@ test("lets core_app call pgcrypto after the grant migration or a new provisionin
     await admin.end();
   }
 });
+
+test("provisioning again keeps the features table read-only", async () => {
+  const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
+  const appUrl = process.env.DATABASE_URL;
+  if (!adminUrl || !appUrl) throw new Error("Run sh scripts/run-tests.sh integration");
+  const database = `yoyos_features_${randomUUID().replaceAll("-", "")}`;
+  const isolatedAdminUrl = new URL(adminUrl);
+  isolatedAdminUrl.pathname = `/${database}`;
+  const isolatedAppUrl = new URL(appUrl);
+  isolatedAppUrl.pathname = `/${database}`;
+  const admin = new pg.Client({ connectionString: adminUrl });
+  const isolated = new pg.Client({ connectionString: isolatedAdminUrl.toString() });
+  const provision = () => execFileSync("psql", [isolatedAdminUrl.toString(), "-X", "-v", "ON_ERROR_STOP=1",
+    "-v", "app_password=core_app_local", "-v", `dbname=${database}`, "-f", "scripts/provision-role.sql"],
+  { stdio: "pipe" });
+
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE "${database}"`);
+    await isolated.connect();
+    await isolated.query(`CREATE SCHEMA pgboss; CREATE TABLE public."BusinessFeature" (id integer); INSERT INTO public."BusinessFeature" VALUES (1);`);
+    provision();
+    provision();
+    const reader = new pg.Client({ connectionString: isolatedAppUrl.toString() });
+    await reader.connect();
+    try {
+      expect((await reader.query(`SELECT * FROM public."BusinessFeature"`)).rows).toEqual([{ id: 1 }]);
+      for (const write of [`INSERT INTO public."BusinessFeature" VALUES (2)`, `UPDATE public."BusinessFeature" SET id = 2`, `DELETE FROM public."BusinessFeature"`])
+        await expect(reader.query(write)).rejects.toThrow(/permission denied/);
+    } finally { await reader.end(); }
+  } finally {
+    await isolated.end();
+    await admin.query(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+    await admin.end();
+  }
+});

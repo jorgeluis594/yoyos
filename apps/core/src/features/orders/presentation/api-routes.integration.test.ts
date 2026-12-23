@@ -110,7 +110,7 @@ async function fixture(country: "PE" | "CL" | "BR") {
   const signup = await call("/api/auth/sign-up/email", undefined, { name: "Seller", email, password });
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
-  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId } });
+  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId, companyRole: "admin" } });
   const login = await call("/api/auth/sign-in/email", undefined, { email, password });
   expect(login.status).toBe(200);
   const cookie = login.headers.get("set-cookie")?.split(";")[0];
@@ -192,7 +192,7 @@ test("delivery HTTP resolves real configuration, preserves snapshots, replaces a
   expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(first);
   expect((await call(`/api/orders/${orderId}/payments`, seller.cookie, { paymentId: randomUUID(), amount: { amount: 20, currency: "PEN" },
     method: "digital_wallet", deductStockIfPartial: false })).status).toBe(200);
-  await systemPrisma.user.update({ where: { id: second.userId }, data: { companyId: seller.companyId } });
+  await systemPrisma.user.update({ where: { id: second.userId }, data: { companyId: seller.companyId, companyRole: "admin" } });
   const replaced = await call(`/api/orders/${orderId}/delivery`, second.cookie, input, "PUT");
   expect(replaced.status).toBe(200);
   const updated = orderAggregateSchema.parse(await replaced.json());
@@ -1244,10 +1244,10 @@ test("cancellation rejects a session without a company or without verification b
   const id = randomUUID();
   expect((await call("/api/orders/pending", seller.cookie, { id, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
   const before = await (await call(`/api/orders/${id}/aggregate`, seller.cookie)).json();
-  await systemPrisma.user.update({ where: { id: session.userId }, data: { companyId: null } });
+  await systemPrisma.user.update({ where: { id: session.userId }, data: { companyId: null, companyRole: null } });
   const noCompany = await call(`/api/orders/${id}/cancel`, session.cookie, undefined, "POST");
   expect(noCompany.status).toBe(409); expect(await noCompany.json()).toMatchObject({ code: "COMPANY_REQUIRED" });
-  await systemPrisma.user.update({ where: { id: session.userId }, data: { companyId: session.companyId, emailVerified: false } });
+  await systemPrisma.user.update({ where: { id: session.userId }, data: { companyId: session.companyId, companyRole: "admin", emailVerified: false } });
   const unverified = await call(`/api/orders/${id}/cancel`, session.cookie, undefined, "POST");
   expect(unverified.status).toBe(403); expect(await unverified.json()).toMatchObject({ code: "EMAIL_VERIFICATION_REQUIRED" });
   await systemPrisma.user.update({ where: { id: session.userId }, data: { emailVerified: true } });

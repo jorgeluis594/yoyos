@@ -25,4 +25,6 @@ const operations = createAuthOperations(
   async (revocation) => { await Promise.allSettled([cleanNotices(revocation), forgetPaymentMethods(), Promise.resolve().then(() => readerAccountHooks.onSignedOut())]); },
   (access) => { rememberPaymentMethodsCompany(access.user.companyId); return readerAccountHooks.onSignedIn(access); },
 );
-export const { register, completeCompany, signIn, restoreSession, signOut, request, sessionGeneration, requestVerification, requestPasswordReset } = operations;
+export const { register, completeCompany, signIn, restoreSession, signOut, request, sessionGeneration, requestVerification, requestPasswordReset, refreshAccess, subscribeAccessRefused } = operations;
+/** Awaited before the deactivated screen is shown. Nothing to do yet: the unsent sales are held here. */
+export const onDeactivated = async (companyId: string): Promise<void> => { void companyId; };

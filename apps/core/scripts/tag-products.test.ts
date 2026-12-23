@@ -31,7 +31,7 @@ test("products:tag publishes for untagged, stale and other-version products of e
           await prisma.productTagging.create({ data: { productId: upToDate, taxonomyVersion: version, outcome: "other", sourceHash: tagSourceHash("Shirt", []), taggedAt: new Date() } });
         }
       });
-      await systemPrisma.user.create({ data: { id: randomUUID(), name: "Seller", email: `${randomUUID()}@yoyos.test`, companyId } });
+      await systemPrisma.user.create({ data: { id: randomUUID(), name: "Seller", email: `${randomUUID()}@yoyos.test`, companyId, companyRole: "admin" } });
     }
     expect(run()).toContain(version);
     expect((await published()).sort()).toEqual([...untagged, oldVersion].sort());

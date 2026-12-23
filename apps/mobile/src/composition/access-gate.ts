@@ -2,6 +2,7 @@ import { createElement, Fragment, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import RootStack from '@mobile/components/root-stack';
 import { AccessScreen } from '@/features/users/presentation/access-screen';
+import { AccessDeactivatedScreen } from '@/features/users/presentation/access-deactivated-screen';
 import { WhatsAppProvider } from '@mobile/features/whatsapp/presentation/whatsapp-provider';
 import { getWhatsAppRuntime } from '@mobile/composition/whatsapp-runtime';
 import { NoticesProvider } from '@mobile/features/notifications/composition';
@@ -19,6 +20,8 @@ export function AccessGate() {
 }
 
 function accessContent(state: ReturnType<typeof useAccess>['state']) {
+  // Outside the ready tree, so WhatsApp and notices stop as on sign-out.
+  if (state.status === 'deactivated') return createElement(AccessDeactivatedScreen, { key: state.company.id, companyName: state.company.name });
   return state.status === 'ready' ? createElement(WhatsAppProvider, { getRuntime: getWhatsAppRuntime, key: state.company.id }, createElement(NoticesGate, { companyId: state.company.id }, createElement(RootStack))) : createElement(AccessScreen, { key: state.status });
 }
 

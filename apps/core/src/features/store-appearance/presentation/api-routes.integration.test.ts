@@ -37,7 +37,7 @@ async function seller(withCompany = true) {
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
   if (withCompany) fixtures.push({ companyId, userId });
-  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId: withCompany ? companyId : null } });
+  await systemPrisma.user.update({ where: { id: userId }, data: { emailVerified: true, companyId: withCompany ? companyId : null, companyRole: withCompany ? "admin" : null } });
   const login = await fetch(`${base}/api/auth/sign-in/email`, { method: "POST", headers: { origin, "content-type": "application/json" },
     body: JSON.stringify({ email, password }) });
   expect(login.status).toBe(200);

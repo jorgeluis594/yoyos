@@ -88,7 +88,7 @@ const call = (store: Store, name: string, args: unknown) => rpc(store, "tools/ca
 async function createStore(store: Store, name: string, scopes: string[]) {
   await withTenantIsolation(store.companyId, async () => {
     await createTestCompany({ data: { id: store.companyId, name, country: "PE" } });
-    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId } });
+    await systemPrisma.user.create({ data: { id: store.userId, name, email: `${store.userId}@example.test`, emailVerified: true, companyId: store.companyId, companyRole: "admin" } });
     await prisma.assistantConnection.create({ data: {
       id: store.connectionId, authorizedByUserId: store.userId, oauthClientId: clientId, agentName: "Claude", returnKind: "web", returnDomain: "claude.ai", scopes, authorizedAt: new Date(Date.now() - 1000),
     } });
@@ -114,9 +114,10 @@ afterAll(async () => {
       await prisma.image.deleteMany({});
       await prisma.assistantConnection.deleteMany({});
       await prisma.warehouse.deleteMany();
+      // The account goes before its company: a linked account keeps its role, so the company cannot be deleted from under it.
+      await systemPrisma.user.deleteMany({ where: { id: store.userId } });
       await prisma.company.deleteMany({ where: { id: store.companyId } });
     });
-    await systemPrisma.user.deleteMany({ where: { id: store.userId } });
   }
   await systemPrisma.$disconnect();
 });

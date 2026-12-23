@@ -11,7 +11,9 @@ export async function loader({ request }: { request: Request }) {
   const path = (target: string) => localizedPath(new URL(request.url).pathname, target);
   if (result.success && result.data.status === "verification_required") throw redirect(path("/check-email"));
   if (result.success && result.data.status === "ready") throw redirect(path("/dashboard"));
-  return { pendingCompany: result.success };
+  if (result.success && result.data.status === "deactivated") throw redirect(path("/access-deactivated"));
+  // Named, not excluded: a new status must not get the company form.
+  return { pendingCompany: result.success && result.data.status === "company_required" };
 }
 
 export default function Register() {
