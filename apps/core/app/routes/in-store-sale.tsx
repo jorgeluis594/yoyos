@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFetcher, useLoaderData, useLocation, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { countryCurrencies, type Country } from "@shared/country";
 import type { CompanyId, UserId } from "@shared/identity";
@@ -70,8 +70,11 @@ function useOptions(loaded: Pick<LoaderData, "people" | "voucherOptions">) {
   const load = useRef(fetcher.load);
   useEffect(() => { load.current = fetcher.load; });
   const reload = useCallback(() => void load.current(`${pathname}?options=1`), [pathname]);
+  // A failed read replaces the fetcher's data, so the last good one is kept here, field by field.
   const read = fetcher.data;
-  return [{ people: read?.people.length ? read.people : loaded.people, voucherOptions: read?.voucherOptions ?? loaded.voucherOptions }, reload] as const;
+  const [kept, setKept] = useState<Readonly<{ seen: typeof read; people?: LoaderData["people"]; voucherOptions?: LoaderData["voucherOptions"] }>>({ seen: undefined });
+  if (read !== kept.seen) setKept({ seen: read, people: read?.people.length ? read.people : kept.people, voucherOptions: read?.voucherOptions ?? kept.voucherOptions });
+  return [{ people: kept.people ?? loaded.people, voucherOptions: kept.voucherOptions ?? loaded.voucherOptions }, reload] as const;
 }
 
 const openRegisterForm = (handlers: OpeningHandlers) => <OpenRegisterForm {...handlers} />;
