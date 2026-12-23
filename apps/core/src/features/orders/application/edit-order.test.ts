@@ -15,7 +15,7 @@ import type { Customer, CustomerDocument, CustomerId, CustomerName, FavoritePaym
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const at = new Date("2026-09-29T12:00:00Z");
-const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId };
+const access = { companyId: id(2) as CompanyId, userId: "seller" as UserId, userName: "Ana", discountAuthority: "unlimited" as const };
 const district = { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima" } as unknown as PeruDeliveryDistrict;
 const pricing = { quotationId: id(20), rateId: id(21), optionId: id(22), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null } as DeliveryPricing;
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" } } as const;
@@ -105,7 +105,9 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     correctCustomer: (input) => correctWith(input, store.repository), setFavoritePaymentMethod: store.setFavoritePaymentMethod };
   const deps: EditOrderDependencies = { transaction: async (_companyId, work) => work(), findOrderForUpdate: async () => { calls.push("findOrderForUpdate"); return ok(stored.current); },
     ...customerDependencies,
-    findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
+    findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery,
+    findProductIdsOfVariants: async () => ok(new Map()), activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null),
+    reportDiscountRefused: () => {}, reportFreeDeliveryLossRefused: () => {}, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
     findVariantStock: async () => ok(new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])), newItemId: () => id(900) as OrderItemId, ...overrides };
   return { deps, writes, calls, store, setOrderCustomer, moveContactToCustomer, rememberOrderDetails, ensureCustomerForContact, findOrderContact, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }
@@ -602,4 +604,114 @@ test("the returned order carries the new customer link, so its customer revision
     expect(result.data.order.customerId).toBe(linked);
     expect(orderRevisions(result.data.order).customer).toBe(orderRevisions({ ...stored, buyer: result.data.order.buyer, customerId: linked }).customer);
   }
+});
+
+// Manual discounts and the sellers' cap. «Polo» sizes M (3) and L (4) are one product, «Gorra» (5) another; all at S/ 100.00.
+const promotion = { id: id(700), name: "Semana", value: { kind: "percent" as const, percent: 20 } };
+const percent = (value: number) => ({ kind: "percent" as const, percent: value });
+const off = (value: number) => ({ kind: "amount" as const, amount: money(value) });
+const boss = { userId: "admin", name: "Rita" };
+const polo = (n: number, extras: Partial<OrderItem> = {}) => ({ ...item(n, "Polo", {}, 1, 100), ...extras });
+/** A line that entered with the 20% promotion and, when `manual` is given, also has a discount by hand. */
+const promoted = (manual?: number) => polo(3, { unitPrice: money(100 - (manual ?? 20)), subtotal: money(100 - (manual ?? 20)),
+  discounts: { regularUnitPrice: money(100), promotion, manual: manual ? { value: percent(manual), reason: null, givenBy: boss } : null, orderShare: money(0) } });
+const orderDiscounted = (amount: number) => order({ items: [polo(3), polo(5)] as never, payments: [], itemsTotal: money(200), total: money(200 - amount),
+  discounts: { order: { value: off(amount), reason: null, givenBy: boss, amount: money(amount) }, freeDelivery: null } });
+const plain = () => order({ items: [polo(3)] as never, payments: [], itemsTotal: money(100), total: money(100) });
+const seller = { ...access, discountAuthority: "capped" as const };
+const sizes = { findSellableVariants: async () => ok([sellable(3, 100), sellable(4, 100), sellable(5, 100)]),
+  findProductIdsOfVariants: async () => ok(new Map([[variantOf(3), id(801)], [variantOf(4), id(801)], [variantOf(5), id(802)]]) as never) };
+const given = (n: number, quantity: number, value: ReturnType<typeof percent> | ReturnType<typeof off> | null): OrderLineRequest =>
+  ({ ...line(n, quantity), discount: value && { value, reason: null } });
+const editItems = (stored: OrderAggregate, entries: OrderLineRequest[], orderDiscount?: ReturnType<typeof percent> | ReturnType<typeof off> | null) =>
+  request(stored, { items: { lines: lines(...entries), ...orderDiscount === undefined ? {} : { orderDiscount: orderDiscount && { value: orderDiscount, reason: null } } } });
+const save = (stored: OrderAggregate, input: EditOrderInput, who: typeof access | typeof seller = access, cap: number | null = null,
+  overrides: Partial<EditOrderDependencies> = {}) => editOrder(input, who, dependencies({ current: stored }, { ...sizes, sellerDiscountCap: async () => ok(cap), ...overrides }).deps);
+const refusedFor = (code: string, extras: Record<string, unknown> = {}) => ({ success: false, error: { code, ...extras } });
+const saved = (lineValues: Record<string, unknown>[], extras: Record<string, unknown> = {}) => ({ success: true, data: { order: { items: lineValues, ...extras } } });
+
+test("removing a manual discount returns to the promotion the line entered with", async () => {
+  const stored = order({ items: [promoted(30)] as never, payments: [], itemsTotal: money(70), total: money(70) });
+  expect(await save(stored, editItems(stored, [given(3, 1, null)]))).toMatchObject(saved([{ unitPrice: money(80), discounts: { manual: null, promotion } }]));
+});
+
+test("another size of a product already in the order keeps its promotion", async () => {
+  const stored = order({ items: [promoted()] as never, payments: [], itemsTotal: money(80), total: money(80) });
+  expect(await save(stored, editItems(stored, [line(3, 3), line(4, 1)])))
+    .toMatchObject(saved([{ unitPrice: money(80), quantity: 3 }, { unitPrice: money(80), discounts: { promotion } }], { total: money(320) }));
+});
+
+test("a size replaced in an edit does not keep the manual discount", async () => {
+  const stored = order({ items: [promoted(30)] as never, payments: [], itemsTotal: money(70), total: money(70) });
+  expect(await save(stored, editItems(stored, [line(4, 1)]))).toMatchObject(saved([{ unitPrice: money(80), discounts: { manual: null, promotion } }]));
+  expect(await save(stored, editItems(stored, [given(4, 1, percent(30))]), seller, 10)).toMatchObject(refusedFor("SELLER_DISCOUNT_LIMIT", { cause: "given" }));
+});
+
+test("a new product in an edit takes the active promotion", async () => {
+  const stored = plain();
+  const activePromotions = async () => ok(new Map([[id(802), [promotion]]]) as never);
+  expect(await save(stored, editItems(stored, [line(3, 1), line(5, 1)]), access, null, { activePromotions }))
+    .toMatchObject(saved([{ unitPrice: money(100) }, { unitPrice: money(80), discounts: { promotion } }]));
+  expect(await save(stored, editItems(stored, [line(3, 1), line(5, 1)]))).toMatchObject(saved([{ unitPrice: money(100) }, { unitPrice: money(100) }]));
+});
+
+test("an unchanged discount keeps who gave it and a new value takes the person who saves", async () => {
+  const stored = order({ items: [promoted(30)] as never, payments: [], itemsTotal: money(70), total: money(70) });
+  expect(await save(stored, editItems(stored, [given(3, 2, percent(30))]))).toMatchObject(saved([{ discounts: { manual: { givenBy: boss } } }]));
+  expect(await save(stored, editItems(stored, [given(3, 1, percent(40))])))
+    .toMatchObject(saved([{ discounts: { manual: { givenBy: { userId: "seller", name: "Ana" } } } }]));
+});
+
+test("a discount that leaves the products at zero is refused", async () => {
+  const stored = plain();
+  expect(await save(stored, editItems(stored, [line(3, 1)], percent(100)))).toMatchObject(refusedFor("INVALID_DISCOUNT"));
+  expect(await save(stored, editItems(stored, [line(3, 1)], off(100)))).toMatchObject(refusedFor("DISCOUNTS_COVER_PRODUCTS"));
+  expect(await save(stored, editItems(stored, [given(3, 1, percent(100))]))).toMatchObject(refusedFor("DISCOUNTS_COVER_PRODUCTS"));
+  expect(await save(stored, editItems(stored, [given(3, 1, percent(100)), line(5, 1)]))).toMatchObject(saved([{ unitPrice: money(0) }, { unitPrice: money(100) }]));
+});
+
+test("a percentage equal to the cap never fails by rounding", async () => {
+  const stored = order({ items: [item(3, "Polo", {}, 3, 0.35)] as never, payments: [], itemsTotal: money(1.05), total: money(1.05) });
+  expect(await save(stored, editItems(stored, [given(3, 3, percent(10))]), seller, 10)).toMatchObject({ success: true });
+  expect(await save(stored, editItems(stored, [line(3, 3)], percent(10)), seller, 10)).toMatchObject({ success: true });
+});
+
+test("splitting a discount between product and order does not pass the cap", async () => {
+  const stored = plain();
+  expect(await save(stored, editItems(stored, [given(3, 1, off(5))], off(5)), seller, 10)).toMatchObject({ success: true });
+  expect(await save(stored, editItems(stored, [given(3, 1, off(5))], off(6)), seller, 10))
+    .toMatchObject(refusedFor("SELLER_DISCOUNT_LIMIT", { cause: "given", maximum: money(10), discounts: money(11) }));
+});
+
+test("an order already above the cap accepts a higher quantity and refuses a removal that weighs more", async () => {
+  const stored = orderDiscounted(30);
+  expect(await save(stored, editItems(stored, [line(3, 2), line(5, 1)]), seller, 10)).toMatchObject({ success: true });
+  expect(await save(stored, editItems(stored, [line(3, 1)]), seller, 10)).toMatchObject(refusedFor("SELLER_DISCOUNT_LIMIT", { cause: "weighs_more", maximum: money(10) }));
+});
+
+test("without a cap a seller's removal is refused, and adding products passes", async () => {
+  const stored = orderDiscounted(30);
+  expect(await save(stored, editItems(stored, [line(3, 1)]), seller)).toMatchObject(refusedFor("SELLER_DISCOUNT_LIMIT", { cause: "weighs_more", maximum: null }));
+  expect(await save(stored, editItems(stored, [line(3, 1)], null), seller)).toMatchObject({ success: true });
+  expect(await save(stored, editItems(stored, [line(3, 1), line(5, 1), line(4, 1)]), seller)).toMatchObject({ success: true });
+});
+
+test("without a cap a seller lowers or removes a discount and cannot raise it", async () => {
+  const stored = orderDiscounted(30);
+  const both = [line(3, 1), line(5, 1)];
+  expect(await save(stored, editItems(stored, both, off(20)), seller)).toMatchObject({ success: true });
+  expect(await save(stored, editItems(stored, both, null), seller)).toMatchObject({ success: true });
+  expect(await save(stored, editItems(stored, both, off(31)), seller)).toMatchObject(refusedFor("SELLER_DISCOUNT_LIMIT", { cause: "given" }));
+});
+
+test("an edit that loses the free delivery is refused with the reason and the amounts, or charged when accepted", async () => {
+  const terms = { id: id(710), name: "Envío gratis", minimum: money(100), zones: { kind: "all" as const } };
+  const stored = order({ items: [item(3, "Polo", {}, 1, 96), item(5, "Gorra", {}, 1, 40)] as never, payments: [], delivery: home, itemsTotal: money(136),
+    deliveryCost: money(12), deliveryCharge: money(0), total: money(136), discounts: { order: null, freeDelivery: terms } });
+  const { deps, writes } = dependencies({ current: stored }, { ...sizes, activeFreeDeliveries: async () => ok([terms]) });
+  const removal = editItems(stored, [line(3, 1)]);
+  expect(await editOrder({ ...removal, freeDeliveryLoss: "refuse" }, access, deps))
+    .toMatchObject(refusedFor("FREE_DELIVERY_LOST", { reason: "minimum", minimum: money(100), products: money(96), deliveryCharge: money(12), total: money(108) }));
+  expect(writes).toEqual([]);
+  expect(await editOrder({ ...removal, freeDeliveryLoss: "accept" }, access, deps)).toMatchObject({ success: true, data: { order: { deliveryCharge: money(12), total: money(108) } } });
 });

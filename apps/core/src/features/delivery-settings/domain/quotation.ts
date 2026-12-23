@@ -7,7 +7,7 @@ import { deliveryCoverage, eligibleCoverageAgencies, type DeliveryCoverage } fro
 import type { Result } from "@shared/result";
 import { parseDeliverySettings, type Courier, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import { parseDeliveryExtraFee, parseDeliveryZone, zoneCoversDistrict, type AgencyDeliveryOption, type DeliveryMethodWithRate, type DeliveryOptionId, type DeliveryExtraFee, type DeliveryPayment, type DeliveryZone,
-  type HomeDeliveryOption } from "@core/src/features/delivery-settings/domain/delivery-zone";
+  type HomeDeliveryOption, type DeliveryZoneId } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
 
@@ -31,8 +31,8 @@ export type ApplicableDeliveryOption =
   | Readonly<{ zone: DeliveryZone; option: HomeDeliveryOption }>
   | Readonly<{ zone: DeliveryZone; option: AgencyDeliveryOption; agencies: NonEmpty<EligibleAgency> }>;
 export type QuotedDeliveryRate =
-  | Readonly<{ rate: DeliveryRate & Readonly<{ method: "home" }>; name: string; zoneName: string }>
-  | Readonly<{ rate: DeliveryRate & Readonly<{ method: "agency" }>; name: string; zoneName: string; agencies: NonEmpty<EligibleAgency> }>;
+  | Readonly<{ rate: DeliveryRate & Readonly<{ method: "home" }>; name: string; zoneName: string; zoneId: DeliveryZoneId }>
+  | Readonly<{ rate: DeliveryRate & Readonly<{ method: "agency" }>; name: string; zoneName: string; zoneId: DeliveryZoneId; agencies: NonEmpty<EligibleAgency> }>;
 export type QuotationWithRates = Readonly<{ quotation: Quotation; rates: readonly QuotedDeliveryRate[] }>;
 export type RateWithQuotation = Readonly<{ quotation: Quotation; rate: DeliveryRate }>;
 export type QuotationDestinationError =
@@ -169,7 +169,7 @@ export function buildQuotationWithRates(input: BuildQuotationInput): Result<Quot
       extraFee: entry.option.extraFee, settingsVersion: settings.data.version as DeliverySettingsVersion,
       createdAt: new Date(quotation.createdAt), optionId: entry.option.id, districtCode: destination.data.districtCode,
     };
-    return "agencies" in entry ? { rate: { ...rate, method: "agency" }, name: entry.option.name, zoneName: entry.zone.name, agencies: entry.agencies }
-      : { rate: { ...rate, method: "home" }, name: entry.option.name, zoneName: entry.zone.name };
+    return "agencies" in entry ? { rate: { ...rate, method: "agency" }, name: entry.option.name, zoneName: entry.zone.name, zoneId: entry.zone.id, agencies: entry.agencies }
+      : { rate: { ...rate, method: "home" }, name: entry.option.name, zoneName: entry.zone.name, zoneId: entry.zone.id };
   }) });
 }

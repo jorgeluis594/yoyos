@@ -13,7 +13,9 @@ import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delive
 import { formatCurrency } from "@core/app/format-currency";
 import { splitAgencyAddress } from "@core/app/agency-address";
 import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
-import { deliveryAmountText } from "@core/app/delivery-amount";
+import { deliveryAmountText, isDeliveryGiven } from "@core/app/delivery-amount";
+import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
+import { ReducedPrice } from "@core/app/components/ui/reduced-price";
 import type { PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
 import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
@@ -77,19 +79,24 @@ export function CheckoutOrderSummary({ checkout, deliveryDraft, action }: Readon
   const atDestination = checkout.state.kind !== "pending" ? destinationDeliveryOf(checkout) !== null : deliveryDraft?.deliveryPayment === "at_destination";
   // The extra fee row only exists above zero: the quoted or stored fee, with its own mark when it is paid at destination.
   const extraFee = checkout.state.kind !== "pending" ? (checkout.delivery && checkout.delivery.method !== "store" ? checkout.delivery.pricing.extraFee : null) : deliveryDraft?.extraFee ?? null;
+  const deliveryCharge = checkout.state.kind !== "pending" ? checkout.deliveryCharge : deliveryDraft?.deliveryCharge;
+  const given = delivery && isDeliveryGiven(delivery, deliveryCharge, atDestination ? "at_destination" : "prepaid") ? delivery : null;
   const totalLabel = t(checkout.state.kind === "pending" ? "checkoutSections.total" : "checkoutSections.orderTotal");
   return <>
     <section aria-labelledby="products-title" data-store-part="card" className={`${checkoutCard} [grid-area:products]`}><h2 id="products-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.products")}</h2>
       <ul>{checkout.items.map((item, index) => <li key={index} data-store-part="product-row" className="flex items-center gap-3">
         <ProductThumbnail name={item.productName} url={item.imageUrl} />
-        <div className="min-w-0 flex-1 break-words"><p data-store-part="product-name" className="font-medium">{item.productName}</p>{Object.keys(item.variantAttributes).length > 0 && <p data-store-part="product-meta" className="text-sm text-muted-foreground">{Object.values(item.variantAttributes).join(" · ")}</p>}<p data-store-part="product-meta" className="text-sm text-muted-foreground tabular-nums">{item.quantity} × {amount(item.unitPrice)}</p></div>
+        <div className="min-w-0 flex-1 break-words"><p data-store-part="product-name" className="font-medium">{item.productName}</p>{Object.keys(item.variantAttributes).length > 0 && <p data-store-part="product-meta" className="text-sm text-muted-foreground">{Object.values(item.variantAttributes).join(" · ")}</p>}<p data-store-part="product-meta" className="text-sm text-muted-foreground tabular-nums">{item.quantity} × {item.regularUnitPrice
+          ? <ReducedPrice regular={amount(item.regularUnitPrice)} price={amount(item.unitPrice)} spokenText={t("checkoutCustomer.priceBefore", { regular: amount(item.regularUnitPrice), price: amount(item.unitPrice) })} />
+          : amount(item.unitPrice)}</p></div>
         <span data-store-part="price" className="shrink-0 font-medium tabular-nums">{amount(item.subtotal)}</span></li>)}</ul>
     </section>
     <section aria-label={totalLabel} data-store-part="card" className={`${checkoutCard} self-start [grid-area:totals] lg:sticky lg:top-6`}>
       <dl className="flex flex-col gap-2 text-sm">
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.subtotal")}</dt><dd className="tabular-nums">{amount(checkout.itemsTotal)}</dd></div>
+        {checkout.discountAmount && <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutCustomer.discount")}</dt><dd className="tabular-nums">−{amount(checkout.discountAmount)}</dd></div>}
         <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{t("checkoutSections.delivery")}{delivery && atDestination && <PaidAtDestinationMark layout="underLabel" />}</dt>
-          <dd data-store-part={delivery?.amount === 0 && !atDestination ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery === undefined ? t("checkoutSections.selectOption") : deliveryAmountText(delivery, atDestination ? "at_destination" : "prepaid", t, i18n.language, "checkoutSections.free")}</dd></div>
+          <dd data-store-part={given || (delivery?.amount === 0 && !atDestination) ? "free" : undefined} className={delivery ? "tabular-nums" : "text-muted-foreground"}>{delivery === undefined ? t("checkoutSections.selectOption") : given ? <FreeDeliveryPrice cost={given} /> : deliveryAmountText(delivery, atDestination ? "at_destination" : "prepaid", t, i18n.language, "checkoutSections.free")}</dd></div>
         {extraFee && <div className="flex justify-between gap-4"><dt className="text-muted-foreground">{extraFee.name}{extraFee.payment === "at_destination" && <PaidAtDestinationMark layout="underLabel" />}</dt>
           <dd className="tabular-nums">{amount(extraFee.amount)}</dd></div>}
         <div data-store-part="total" className="mt-2 flex items-baseline justify-between gap-4 border-t pt-4"><dt data-store-part="total-label" className="text-base font-semibold">{totalLabel}</dt><dd data-store-part="total-amount" className={total ? "text-2xl font-semibold tabular-nums" : "text-muted-foreground"}>{total ? amount(total) : t("checkoutSections.selectDelivery")}</dd></div>
@@ -120,6 +127,7 @@ export function CheckoutReviewFields({ message, document, name, nameError, phone
   const { t } = useTranslation();
   // The selects open inside the card, so their lists take the store theme instead of the page's default look.
   const [card, setCard] = useState<HTMLElement | null>(null);
+  const [deliveryCard, setDeliveryCard] = useState<HTMLElement | null>(null);
   return <>
     {message && <p role="alert" data-store-part="status" className="rounded-[var(--radius-card)] border border-transparent bg-[var(--error-surface)] p-4 text-[var(--error)]">{message}</p>}
     <section ref={setCard} aria-labelledby="buyer-title" data-store-part="card" className={checkoutCard}><SelectPortalContainer.Provider value={card}><h2 id="buyer-title" data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.yourData")}</h2><div data-store-part="field-group" className="flex flex-col gap-4">
@@ -137,7 +145,7 @@ export function CheckoutReviewFields({ message, document, name, nameError, phone
         </>}
       </>}</div>
     </SelectPortalContainer.Provider></section>
-    <div data-store-part="card" className={checkoutCard}>{delivery}</div>
+    <div ref={setDeliveryCard} data-store-part="card" className={checkoutCard}><SelectPortalContainer.Provider value={deliveryCard}>{delivery}</SelectPortalContainer.Provider></div>
   </>;
 }
 

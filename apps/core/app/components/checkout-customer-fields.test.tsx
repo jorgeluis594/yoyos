@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import type { ReactNode } from "react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { createInstance } from "i18next";
@@ -14,13 +16,13 @@ const ptI18n = createInstance();
 await ptI18n.use(initReactI18next).init({ lng: "pt", resources });
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-type Options = Partial<{ needed: boolean; numberError: string; taxIdError: string; businessNameError: string; searching: boolean }>;
+type Options = Partial<{ needed: boolean; numberError: string; taxIdError: string; businessNameError: string; searching: boolean; delivery: ReactNode }>;
 function render(options: Options = {}, language = i18n) {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const root = createRoot(container);
   void act(() => root.render(<I18nextProvider i18n={language}>
-    <CheckoutReviewFields message={null} name={{ defaultValue: "Ana" }} phone={{ defaultValue: "+51977909427" }} delivery={null}
+    <CheckoutReviewFields message={null} name={{ defaultValue: "Ana" }} phone={{ defaultValue: "+51977909427" }} delivery={options.delivery ?? null}
       document={<CheckoutDocumentField type={{ name: "documentType", value: "national_id", onChange: () => undefined, onBlur: () => undefined }}
         number={{ defaultValue: "" }} numberError={options.numberError} />}
       lookupStatus={<CheckoutLookupStatus searching={options.searching ?? false} />}
@@ -52,6 +54,14 @@ describe("the checkout customer fields", () => {
     const { container, unmount } = render();
     await open(container.querySelector<HTMLElement>("#buyer-document-type")!);
     expect(container.querySelector("[data-store-part=card] [data-slot=select-content]")).not.toBeNull();
+    unmount();
+  });
+
+  test("open a select of the delivery inside the delivery card", async () => {
+    const { container, unmount } = render({ delivery: <Select><SelectTrigger id="delivery-rate"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="a">Motorizado</SelectItem></SelectContent></Select> });
+    await open(container.querySelector<HTMLElement>("#delivery-rate")!);
+    const card = container.querySelector("#delivery-rate")!.closest("[data-store-part=card]")!;
+    expect(card.querySelector("[data-slot=select-content]")).not.toBeNull();
     unmount();
   });
 

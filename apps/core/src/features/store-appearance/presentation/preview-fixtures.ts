@@ -37,16 +37,16 @@ export function previewCheckout(companyName: string, state: PreviewState): Publi
     companyName, number: 1001, buyer: { name: "Ana Pérez", phone: "+51987654321" },
     items: [
       { productName: "Producto de ejemplo", variantAttributes: { Talla: "M" }, sku: null, imageUrl: "/checkout-preview/sample-product.svg", quantity: 2, unitPrice: pen(49), subtotal: pen(98) },
-      { productName: "Otro producto de ejemplo", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, unitPrice: pen(20), subtotal: pen(20) },
+      { productName: "Otro producto de ejemplo", variantAttributes: {}, sku: null, imageUrl: null, quantity: 1, regularUnitPrice: pen(25), unitPrice: pen(20), subtotal: pen(20) },
     ],
-    itemsTotal: pen(118), deliveryCost: pen(pending ? 0 : 10), total: pen(pending ? 118 : 128), delivery: null,
+    itemsTotal: pen(118), discountAmount: pen(8), deliveryCost: pen(pending ? 0 : 10), total: pen(pending ? 110 : 120), delivery: null,
     state: pending ? { kind: "pending" } : { kind: "confirmed", confirmedAt: "2026-01-01T12:00:00.000Z" },
   };
 }
 
 export function previewPaymentView(methods: readonly PreviewPaymentMethod[]): BuyerPaymentView {
   return {
-    orderId: previewOrderId, total: pen(128), deliveryCharge: pen(10), availability: "available",
-    paidAmount: pen(0), balanceDue: pen(128), paymentStatus: "pending", methods: [...methods], payments: [], rejectedReport: null,
+    orderId: previewOrderId, total: pen(120), deliveryCharge: pen(10), availability: "available",
+    paidAmount: pen(0), balanceDue: pen(120), paymentStatus: "pending", methods: [...methods], payments: [], rejectedReport: null,
   };
 }

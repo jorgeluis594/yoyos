@@ -38,7 +38,7 @@ async function shop(stocks: (number | bigint)[]) {
     const seeded = await seedProduct({ variants: stocks.map((stock, index) => ({ attributes: { Talla: `T${index}` }, salePrice: 10, stock })) });
     return seeded.variantIds as VariantId[];
   });
-  const context = { companyId, userId: sellerId };
+  const context = { companyId, userId: sellerId, userName: "Seller", discountAuthority: "unlimited" as const };
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, work);
   const stock = (index = 0) => run(async () => Number((await prisma.warehouseStock.findFirstOrThrow({ where: { variantId: variants[index]! } })).quantity));
   const create = (lines: [number, number][], createdAt?: Date) => run(async () => {
@@ -736,4 +736,20 @@ test("after sales, cancellations, edits, count edits and adjustments every varia
     expect(movements.reduce((sum, movement) => sum + movement.quantity, 0)).toBe(await s.stock(index));
   }
   expect([...kinds].sort()).toEqual(["adjustment", "cancellation", "count_edit", "initial_stock", "order_edit", "sale"]);
+});
+
+test("a discount that reaches what was paid deducts the stock in the same save", async () => {
+  const s = await shop([10]);
+  const id = await s.create([[0, 8]]);
+  expect(await s.pay(id, 72)).toMatchObject({ success: true, data: { order: { stockDeducted: false } } });
+  const discount = (orderDiscount: { value: { kind: "amount"; amount: { amount: number; currency: "PEN" } }; reason: null } | null) => s.run(async () => {
+    const found = await orders.getAggregate(id, s.context);
+    if (!found.success) throw new Error(found.error.message);
+    return orders.edit({ orderId: id, items: { base: orders.revisions(found.data).items, lines: [{ variantId: s.variants[0]!, quantity: 8 as never }], orderDiscount } }, s.context);
+  });
+  expect(await discount({ value: { kind: "amount", amount: { amount: 8, currency: "PEN" } }, reason: null })).toMatchObject({ success: true, data: { order: { total: { amount: 72 } } } });
+  expect(await s.deducted(id)).toBe(true);
+  expect(await s.stock()).toBe(2);
+  expect(await discount(null)).toMatchObject({ success: true, data: { order: { total: { amount: 80 }, stockDeducted: true } } });
+  expect(await s.stock()).toBe(2);
 });

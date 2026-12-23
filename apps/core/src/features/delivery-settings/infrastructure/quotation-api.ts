@@ -1,6 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { parsePeruDistrictCode } from "@shared/peru-geography";
+import { orderDiscountsHeader } from "@shared/contracts/order-discounts";
 import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema, type BuyerQuotationResponse, type QuotationResponse } from "@shared/contracts/quotations";
 
 export type QuotationRequestError = Readonly<{
@@ -15,16 +16,16 @@ const errorStatuses = { INVALID_INPUT: 400, INVALID_DISTRICT: 422, INVALID_DESTI
 type QuotationInput = Readonly<{ districtCode: string; orderId?: string; trigger?: "picked" | "automatic" }>;
 type QuotationBody = Readonly<{ destination: Readonly<{ districtCode: string }>; rates: readonly Readonly<{ id: string; price: Readonly<{ currency: string }> | null }>[] }>;
 
-/** The seller's quotation: the rates with their price. */
+/** The seller's quotation: the rates with their price and zone, and the active free deliveries. */
 export const requestDeliveryQuotation = (input: Omit<QuotationInput, "orderId">, signal?: AbortSignal, fetcher: typeof fetch = fetch) =>
-  requestQuotation<QuotationResponse>(input, quotationResponseSchema, signal, fetcher);
+  requestQuotation<QuotationResponse>(input, quotationResponseSchema, signal, fetcher, { [orderDiscountsHeader]: "1" });
 
 /** The buyer's quotation of an order: each rate also carries the order total core computes for it. */
 export const requestBuyerDeliveryQuotation = (input: QuotationInput & Readonly<{ orderId: string }>, signal?: AbortSignal, fetcher: typeof fetch = fetch) =>
   requestQuotation<BuyerQuotationResponse>(input, buyerQuotationResponseSchema, signal, fetcher);
 
 async function requestQuotation<T extends QuotationBody>(input: QuotationInput, schema: Readonly<{ safeParse: (value: unknown) => { success: true; data: T } | { success: false } }>,
-  signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<Result<T, QuotationRequestError>> {
+  signal?: AbortSignal, fetcher: typeof fetch = fetch, headers: Readonly<Record<string, string>> = {}): Promise<Result<T, QuotationRequestError>> {
   const district = parsePeruDistrictCode(input.districtCode);
   if (!district.success) return district;
   const request = createQuotationRequestSchema.safeParse({ ...(input.orderId === undefined ? {} : { orderId: input.orderId }),
@@ -33,7 +34,7 @@ async function requestQuotation<T extends QuotationBody>(input: QuotationInput, 
   const cancelled = () => err<QuotationRequestError>({ code: "CANCELLED", message: "Quotation request cancelled" });
   if (signal?.aborted) return cancelled();
   try {
-    const response = await fetcher("/api/quotations", { method: "POST", headers: { "content-type": "application/json" },
+    const response = await fetcher("/api/quotations", { method: "POST", headers: { "content-type": "application/json", ...headers },
       credentials: "same-origin", cache: "no-store", body: JSON.stringify(request.data), signal });
     if (signal?.aborted) return cancelled();
     let body: unknown;
