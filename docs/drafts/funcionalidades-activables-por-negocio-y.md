@@ -1,6 +1,6 @@
 # Features per business and user roles: product definition
 
-**Status:** draft in review by the product gate, round 2; its four questions are answered. 2026-12-22. Todoist task `6jFQ7xmPcXpvvCcV`, whose description fixes the scope. Today every registration creates its own company, every person of a company can do everything, and every company gets the same product. Changes the access rules stated in [assistants.md](../assistants.md), [products.md](../products.md), [orders.md](../orders.md), [social-publications.md](../social-publications.md), [payment-reader.md](../payment-reader.md) and [notifications.md](../notifications.md).
+**Status:** draft in review by the product gate, round 3; its four questions are answered. 2026-12-22. Todoist task `6jFQ7xmPcXpvvCcV`, whose description fixes the scope. Today every registration creates its own company, every person of a company can do everything, and every company gets the same product. Changes the access rules stated in [assistants.md](../assistants.md), [products.md](../products.md), [orders.md](../orders.md), [social-publications.md](../social-publications.md), [payment-reader.md](../payment-reader.md) and [notifications.md](../notifications.md).
 
 ## Problem and situation
 
@@ -123,7 +123,7 @@ The dialogs speak in conditional («si…») because Yoyos does not check which 
 
 **Access deactivated:** full screen, «Tu acceso a Kira Store está desactivado», «Si crees que es un error, habla con quien administra la tienda.», **Volver a intentar** and **Cerrar sesión**. **Volver a intentar** shows progress while it asks again; if there is no connection it says so and the screen stays. No menu and no data of the business, except the person's own unsent sales.
 
-**Unsent sales in that screen (mobile app):** when the phone keeps sales of that business without confirmation, it adds «No pudimos confirmar que esta venta llegó a Kira Store» («estas 2 ventas llegaron» when several) and «Muéstrasela a quien administra la tienda para que revise si está en Pedidos y, si falta, la registre.». Each sale shows its customer, products with their combination and quantities, total and recorded payments: what is needed to register it. It offers no action to send or discard. To be resolved in implementation: the phone does not keep every one of those names with the sale today.
+**Unsent sales in that screen (mobile app):** when the phone keeps sales of that business without confirmation, it adds «No pudimos confirmar que esta venta llegó a Kira Store» («estas 2 ventas llegaron» when several) and «Muéstrasela a quien administra la tienda para que revise si está en Pedidos y, si falta, la registre.». Each sale shows its customer, products with their combination and quantities, total and recorded payments: what is needed to register it. It offers no action to send or discard. A name the phone did not keep with the sale is left out, and a product without it reads «Producto 1», «Producto 2»; the quantities, the total and the amount of each payment are always shown. To be resolved in implementation: keeping those names with each new sale, which the phone does not do for all of them today.
 
 ### What the seller sees where something is restricted today
 
@@ -201,9 +201,11 @@ The mobile app keeps a sale when it was made without connection or its answer wa
 | Person deactivated before it is sent | Yoyos does not accept it. The app stops sending it by itself, keeps it on the phone and shows it on the access deactivated screen |
 | Who is told | The administrator, before confirming, by the deactivation dialog; and the person, on opening the app, by that screen. Yoyos cannot tell the administrator that a specific sale is missing, because it never learned of it |
 | How the business gets it | The administrator looks for it in Pedidos and registers it if it is missing. The answer may have been lost after saving it, so it is always looked for first |
-| Person reactivated | The sale is not sent by itself: it appears in «Nueva venta» for review, like a refused sale today, and is saved only if the person confirms. Reason: the administrator may have registered it already. If that same sale had arrived, reviewing it opens the existing order and does not duplicate it |
-| Discarding it in that review | **Descartar venta** asks «¿Descartar esta venta?» with «Hazlo solo si ya está registrada en Pedidos.» and the buttons **Descartar venta** and **Conservar venta**. Today a refused sale can only be saved; without this, one the administrator registered by hand would stay there forever, waiting to be duplicated |
-| Another person of the same business enters on that phone | They find it for review in «Nueva venta», the same way |
+| Person reactivated | The sale is not sent by itself: it waits in «Nueva venta», where refused sales wait today, and is saved only if the person confirms. Reason: the administrator may have registered it already. If that same sale had arrived, reviewing it opens the existing order and does not duplicate it |
+| What the waiting sale says | Its card is titled «Venta sin confirmar», not «Venta no guardada», and says «Puede que ya esté registrada en Pedidos. Búscala antes de guardarla y, si ya está, descártala.». The same sentence stays visible in the review, next to the button that saves. Reason: one registered by hand is another order for Yoyos, so saving this one would repeat the order, its payments and its stock |
+| Discarding it | Offered only on these sales; any other refused sale stays as today. **Descartar venta** asks «¿Descartar esta venta?» with «Hazlo solo si ya está registrada en Pedidos.» and the buttons **Descartar venta** and **Conservar venta**. Today a refused sale can only be saved; without this, one the administrator registered by hand would stay there forever, waiting to be duplicated. Discarded: «Venta descartada.» and the card disappears; nothing changes in Pedidos. If the phone cannot delete it: «No pudimos descartar la venta. Inténtalo de nuevo.» and it stays |
+| Another person of the same business enters on that phone | They find it in «Nueva venta» with the same card, notice and actions |
+| Phone that never learned of the deactivation | Accepted limit: if the app had no connection or was not opened during the whole deactivation, it sends the sale by itself as today, and it can repeat one registered by hand. Reason: it is infrequent, and the deactivation dialog asks to send pending sales first. The repeated order is cancelled by an administrator |
 | Signing out | Does not delete it, as today |
 | Role changed to seller | It is sent as always: recording a sale with its payments is allowed to both roles |
 
@@ -326,6 +328,8 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 | ¿Desactivar a Ana Pérez? | Desativar Ana Pérez? |
 | Si Yoyos recibe los chats de WhatsApp desde su celular, dejará de recibirlos. | Se o Yoyos recebe as conversas do WhatsApp pelo celular dessa pessoa, deixará de recebê-las. |
 | No pudimos confirmar que esta venta llegó a Kira Store | Não conseguimos confirmar que esta venda chegou à Kira Store |
+| Venta sin confirmar | Venda não confirmada |
+| Puede que ya esté registrada en Pedidos. Búscala antes de guardarla y, si ya está, descártala. | Ela pode já estar registrada em Pedidos. Procure antes de salvar e, se já estiver, descarte. |
 | Tu acceso a Kira Store está desactivado | Seu acesso à Kira Store está desativado |
 | No tienes acceso a esta sección | Você não tem acesso a esta seção |
 | Tu rol ya no permite esta acción. | Sua função não permite mais esta ação. |
@@ -344,7 +348,7 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 | A person is deactivated, not deleted | Their orders and movements stay |
 | The seller sees every order, not only their own | Any of the team attends any customer |
 | Joining depends on the verified email, not on a secret link | No key to forward or leak, and the app finds the invitation without the link |
-| A deactivated person's unsent sale is shown to them and never sent by itself afterwards | It is neither lost in silence nor registered twice |
+| A deactivated person's unsent sale is shown to them and, once the phone knows of the deactivation, is never sent by itself | It is neither lost in silence nor registered twice |
 | One account, one business; whoever has one joins with another email | No data is moved or deleted |
 | The team is managed on the web only | It is occasional and works in the phone's browser |
 | The seller issues sale documents and rejects receipts | Both close or review a sale with the customer waiting |
@@ -374,7 +378,7 @@ Main texts in Portuguese; the rest are translated with the same meaning.
 20. In the shipped product the command lists no features, and an unknown feature or business is refused without changing anything.
 21. Email sending fails when inviting: the invitation is listed as pending with the notice, and **Reenviar** sends it.
 22. Ana saves a sale of S/ 120.00 without connection. Rosa deactivates her before it is sent. When Ana's phone reconnects, the business has no new order and Ana sees the sale, with its products and payments, on the access deactivated screen.
-23. Rosa registers that sale by hand and reactivates Ana two days later: no second order appears by itself; Ana finds the sale in «Nueva venta» for review and can discard it.
+23. Rosa registers that sale by hand and reactivates Ana two days later: no second order appears by itself; Ana finds the card «Venta sin confirmar» in «Nueva venta», which tells her to look for it in Pedidos before saving. She finds it there, discards the card, and the business still has one order, one payment and one stock deduction. If Luis enters on that phone instead of Ana, he reads the same notice.
 24. The sale of case 22 had been saved and only its answer was lost: Rosa finds it in Pedidos. If Ana, reactivated, opens it for review, the existing order opens and there is still one.
 25. Rosa opens **Desactivar** on Ana: before confirming she reads that WhatsApp chats received on Ana's phone will stop and what to do first, and that Ana should send her pending sales. On Luis, administrator in Peru, she also reads the Yape and Plin sentence.
 26. Rosa opens **Cambiar rol** on Luis and chooses Vendedor: she reads that the payments read on his phone will stop. The chats are not mentioned, because they continue.
@@ -400,7 +404,8 @@ Decided unless objected:
 - The seller sees the delivery cost of an order; «cost» means the product's purchase price.
 - The seller does not get the catalog link inside Yoyos, because it lives in Configuración.
 - The deactivation and role dialogs warn about chats, payments and pending sales without checking whose phone carries them.
-- An unsent sale of a deactivated person is shown to them and, if they return, waits for their review.
+- An unsent sale of a deactivated person is shown to them and, if they return, waits for their review with a notice that it may already be registered.
+- A phone that never learned of the deactivation still sends its sale by itself; the possible repeated order is accepted.
 - A demoted or deactivated person's AI connections end and are authorized again if they return.
 - Both roles receive the same chat notices.
 - The list of features ships empty; on and off are proven with a feature that exists only in the tests.
