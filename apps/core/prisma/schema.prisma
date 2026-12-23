@@ -31,6 +31,7 @@ model User {
   orderLinkActions     OrderLinkAction[]
   stockAdjustments     StockAdjustment[]
   stockMovements       StockMovement[]
+  teamInvitations      TeamInvitation[]
 
   @@unique([companyId, id])
   @@map("user")
@@ -49,6 +50,23 @@ model BusinessFeature {
   switchedOnAt DateTime @default(now())
 
   @@id([companyId, feature])
+}
+
+/// One valid invitation per business and email; accepted and cancelled ones are deleted.
+model TeamInvitation {
+  id              String      @id @db.Uuid
+  companyId       String      @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company         Company     @relation(fields: [companyId], references: [id])
+  email           String
+  role            CompanyRole
+  invitedByUserId String
+  invitedBy       User        @relation(fields: [companyId, invitedByUserId], references: [companyId, id])
+  expiresAt       DateTime    @db.Timestamptz(3)
+  sentAt          DateTime    @db.Timestamptz(3)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([companyId, email])
+  @@index([email])
 }
 
 model Session {
@@ -175,6 +193,7 @@ model Company {
   messageTraceReads          MessageTraceRead[]
   orderBuyers OrderBuyer[]
   businessFeatures BusinessFeature[]
+  teamInvitations TeamInvitation[]
   orderItems OrderItem[]
   payments Payment[]
   deliverySettings CompanyDeliverySettings?

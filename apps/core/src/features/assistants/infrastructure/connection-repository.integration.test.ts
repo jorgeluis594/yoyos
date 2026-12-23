@@ -138,7 +138,7 @@ test("deleting a connection returns the client and account it belonged to, and a
 });
 
 test("deleting an account's connections leaves the other accounts' connections of the store", async () => {
-  const ended = await connectionRepository.deleteAccountConnections(companyA, userA);
+  const ended = await connectionRepository.deleteAccountConnections(companyA, userA, "password_reset");
   expect(ended.success && ended.data.every((connection) => connection.authorizedByUserId === userA)).toBe(true);
   expect(ended.success && ended.data.length).toBeGreaterThanOrEqual(3);
   const remaining = await connectionRepository.findConnections(companyA);

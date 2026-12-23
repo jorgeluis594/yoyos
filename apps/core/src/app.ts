@@ -41,6 +41,8 @@ import { pushDeviceRoutes, pushDeviceUnregisterRoutes } from "@core/src/features
 import { log, requestLogging } from "@core/src/shared/infrastructure/logger";
 import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
+import { teamRoutes } from "@core/src/features/team/presentation/team-routes";
+import { invitationRoutes } from "@core/src/features/team/presentation/invitation-routes";
 
 export const app = express();
 // Coolify's proxy terminates HTTPS; without this React Router sees http and rejects actions as CSRF.
@@ -91,6 +93,8 @@ app.use("/api", express.json({ limit: "100kb" }));
 app.use("/api/buyer/orders", brandHostBuyerOwner, buyerPaymentRoutes(images));
 app.use("/api/quotations", brandHostBuyerOwner, quotationRoutes);
 app.use("/api/push-devices", pushDeviceUnregisterRoutes);
+app.use("/api/team", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/invitations", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api", loadApiAccess);
 
 app.get("/api/me", (_request, response: Response<unknown, AuthenticatedLocals>) => {
@@ -124,7 +128,10 @@ app.post("/api/company", async (request, response: Response<unknown, Authenticat
   return response.status(result.data.created ? 201 : 200).json(output.data);
 });
 
+app.use("/api/invitations", invitationRoutes);
+
 app.use("/api", requireApiCompany);
+app.use("/api/team", teamRoutes);
 app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
 app.use("/api/messages", messageQuestionRoutes);
 app.use("/api/messages", messageOrderRoutes);
@@ -158,7 +165,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts", "/api/team", "/api/invitations"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
     return apiError(response, 400, "INVALID_INPUT", "Duplicate JSON key");
   if (error instanceof SyntaxError && "body" in error) return apiError(response, 400, isFeatureRequest ? "INVALID_INPUT" : "INVALID_COMPANY", "Invalid JSON", isFeatureRequest ? [{ field: "body", reason: "INVALID_JSON" }] : undefined);

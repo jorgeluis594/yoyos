@@ -52,7 +52,10 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "publications.manage": [],
   "payment_reader.use": ["POST /api/wallet-payments"],
   "assistants.manage": [],
-  "team.manage": [],
+  "team.manage": [
+    "GET /api/team", "POST /api/team/invitations", "POST /api/team/invitations/:id/resend", "DELETE /api/team/invitations/:id",
+    "PUT /api/team/members/:id/role", "PUT /api/team/members/:id/access",
+  ],
   "any_active_person": ["POST /api/images", "GET /api/images/:id"],
 };
 
