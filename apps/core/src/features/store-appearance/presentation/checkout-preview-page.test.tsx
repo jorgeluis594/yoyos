@@ -86,8 +86,8 @@ describe("CheckoutPreviewPage", () => {
     expect(container.textContent).not.toContain("Pedido confirmado");
     expect(container.textContent).not.toContain("Incluye entrega");
     const row = (label: string) => [...container.querySelectorAll("dt")].find((term) => term.textContent === label)?.nextElementSibling?.textContent;
-    expect(row("Monto a pagar")).toContain("128");
-    expect(row("Total del pedido")).toContain("128");
+    expect(row("Monto a pagar")).toContain("120");
+    expect(row("Total del pedido")).toContain("120");
   });
 
   test("enables confirmation once the sample delivery is selected, as the checkout does", async () => {
@@ -95,7 +95,10 @@ describe("CheckoutPreviewPage", () => {
     await act(async () => {});
     const row = (label: string) => [...container.querySelectorAll("dt")].find((term) => term.textContent === label)?.nextElementSibling?.textContent;
     expect(row("Entrega")).toBe("Gratis");
-    expect(row("Total a pagar")).toContain("118");
+    // The rows add up: the products, less the order discount, plus the free pickup.
+    expect(row("Subtotal de productos")).toContain("118");
+    expect(row("Descuento")).toContain("8");
+    expect(row("Total a pagar")).toContain("110");
     expect([...container.querySelectorAll("button")].find((button) => button.textContent === "Confirmar pedido")?.disabled).toBe(false);
   });
 

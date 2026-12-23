@@ -993,6 +993,36 @@ test("seller assigns a rate with a prepaid fee, the order stores it and keeps it
   expect(orderAggregateSchema.parse(await read.json())).toMatchObject(expected);
 });
 
+test("a free delivery still charges the additional charge", async () => {
+  const seller = await fixture("PE");
+  const recipient = { name: "Ana", phone: "999", identity: { kind: "absent" } };
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" };
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0, zones: [{ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"], options: [
+    { kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: fee }] }] }, "PUT")).status).toBe(200);
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
+    store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
+  const freeDeliveryId = randomUUID();
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.freeDelivery.create({ data: { id: freeDeliveryId, name: "Desde 10", minimum: 10, currency: "PEN", allZones: true, startsOn: new Date("2026-01-01"), createdAt: new Date() } });
+  });
+  const destination = { country: "PE", districtCode: "150122", address: null, instructions: null };
+  const quoted = await fetch(`${base}/api/quotations`, { method: "POST", headers: { origin, cookie: seller.cookie, "content-type": "application/json", "x-order-discounts": "1" },
+    body: JSON.stringify({ destination }) });
+  const quote = quotationResponseSchema.parse(await quoted.json());
+  expect(quote.freeDeliveries).toMatchObject([{ id: freeDeliveryId }]);
+  expect(quote.rates[0].zoneId).toEqual(expect.any(String));
+  const orderId = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
+  const assigned = await call(`/api/orders/${orderId}/delivery`, seller.cookie, { delivery: { method: "home", rateId: quote.rates[0].id, recipient,
+    destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: quote.rates[0].price, freeDeliveryLoss: "refuse" }, "PUT");
+  expect(assigned.status).toBe(200);
+  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject({ deliveryCost: { amount: 12 }, deliveryCharge: { amount: 0 }, total: { amount: 15 } });
+  await withTenantIsolation(seller.companyId, async () => {
+    expect(await prisma.order.findUnique({ where: { id: orderId } })).toMatchObject({ freeDelivery: { id: freeDeliveryId }, deliveryZoneId: quote.rates[0].zoneId });
+    await prisma.freeDelivery.deleteMany();
+  });
+});
+
 test("seller assigns a paid-at-destination home rate and the order total excludes the fee", async () => {
   const seller = await fixture("PE");
   const recipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };

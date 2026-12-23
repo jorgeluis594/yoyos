@@ -8,7 +8,8 @@ import { buildRatedDeliverySnapshot, parseRatedDeliverySelection, parseDeliveryS
   type DeliveryAuthor, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { SetDeliveryError } from "@core/src/features/orders/application/set-delivery";
 
-export type ResolveShippingError = SetDeliveryError | ResolveRateError | PeruDistrictError;
+/** Resolving a rate decides nothing about the free delivery, so it never refuses for losing it. */
+export type ResolveShippingError = Exclude<SetDeliveryError, { code: "FREE_DELIVERY_LOST" }> | ResolveRateError | PeruDistrictError;
 export type ResolveShippingDependencies = Readonly<{
   getStoreSettings: (companyId: CompanyId) => Promise<Result<DeliverySettings, ResolveShippingError>>;
   resolveSelectedDeliveryRate: (input: ResolveSelectedRateInput) => Promise<Result<ResolvedDeliveryRate, ResolveShippingError>>;
