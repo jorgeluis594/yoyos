@@ -4,7 +4,7 @@ import { chargeReducer, checkRows, initialCharge, newAttempt, withRemainder, typ
 let ids = 0;
 const attempt = () => newAttempt(() => `id-${++ids}`);
 const total = { amount: 89, currency: "PEN" as const };
-const sent: Sent = { total, change: { amount: 11, currency: "PEN" }, at: 0 };
+const sent: Sent = { total, change: { amount: 11, currency: "PEN" }, voucher: { kind: "none" as const }, customerName: "", at: 0 };
 const charging = (): ChargeState => chargeReducer(chargeReducer(initialCharge, { type: "open", attempt: attempt() }), { type: "confirm", sent });
 const sale = { orderId: "order", number: 1042, total };
 

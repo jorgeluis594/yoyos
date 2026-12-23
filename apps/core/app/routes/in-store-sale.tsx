@@ -1,10 +1,12 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useFetcher, useLoaderData, useLocation, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { countryCurrencies, type Country } from "@shared/country";
+import type { CompanyId, UserId } from "@shared/identity";
 import { companyPath } from "@core/app/locale";
 import { privateUserContext } from "@core/app/private-user-context";
 import { lostResponse } from "@core/app/routes/lost-response";
 import { cashRegister } from "@core/src/features/cash-register/composition";
+import { inStoreSales } from "@core/src/features/in-store-sales/composition";
 import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
 import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { InStoreSaleScreen, type OpeningHandlers, type RegisterState } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
@@ -16,14 +18,16 @@ export const headers = () => noStore;
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const { company, user } = context.get(privateUserContext);
-  const found = await cashRegister.findOpenShift();
+  const access = { companyId: company.id as CompanyId, userId: user.id as UserId, country: company.country };
+  const [found, people, voucherOptions] = await Promise.all([cashRegister.findOpenShift(), inStoreSales.people(), inStoreSales.voucherOptions(access)]);
   // A failed read is its own state: it is never shown as a closed register.
   const register: RegisterState = !found.success ? { kind: "unavailable" } : found.data ? { kind: "open", shiftId: found.data.id } : { kind: "closed" };
   const path = new URL(request.url).pathname;
   const link = (to: string) => companyPath(path, company.country, to);
-  return { register, person: { id: user.id, name: user.name }, currency: countryCurrencies[company.country as Country],
+  return { register, person: { id: user.id, name: user.name }, people: people.success ? people.data : [],
+    voucherOptions: voucherOptions.success ? voucherOptions.data : null, currency: countryCurrencies[company.country as Country],
     // Every user configures the store until roles are connected (in-store sale, last wave).
-    canConfigure: true, links: { paymentSettings: link("/settings/payments"), orders: link("/orders") } };
+    canConfigure: true, links: { paymentSettings: link("/settings/payments"), invoicingSettings: link("/settings/invoicing"), orders: link("/orders") } };
 }
 
 /**
@@ -33,10 +37,13 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 export async function clientLoader({ request, serverLoader }: ClientLoaderFunctionArgs) {
   try { return await serverLoader<typeof loader>(); }
   catch (cause) {
-    if (new URL(request.url).searchParams.get("register") !== "1" || !lostResponse(cause)) throw cause;
-    return { register: { kind: "unavailable" } as RegisterState };
+    const query = new URL(request.url).searchParams;
+    if ((query.get("register") !== "1" && query.get("options") !== "1") || !lostResponse(cause)) throw cause;
+    return { register: { kind: "unavailable" } as RegisterState, people: [], voucherOptions: null };
   }
 }
+
+type LoaderData = Awaited<ReturnType<typeof loader>>;
 
 /** `reload` answers `true` when the register could be read. */
 function useRegister(loaded: RegisterState) {
@@ -56,11 +63,23 @@ function useRegister(loaded: RegisterState) {
   return [fetcher.data?.register ?? loaded, reload] as const;
 }
 
+/** The people and the voucher options, read again through a fetcher of their own; a read that failed keeps what was there. */
+function useOptions(loaded: Pick<LoaderData, "people" | "voucherOptions">) {
+  const fetcher = useFetcher<typeof clientLoader>();
+  const { pathname } = useLocation();
+  const load = useRef(fetcher.load);
+  useEffect(() => { load.current = fetcher.load; });
+  const reload = useCallback(() => void load.current(`${pathname}?options=1`), [pathname]);
+  const read = fetcher.data;
+  return [{ people: read?.people.length ? read.people : loaded.people, voucherOptions: read?.voucherOptions ?? loaded.voucherOptions }, reload] as const;
+}
+
 const openRegisterForm = (handlers: OpeningHandlers) => <OpenRegisterForm {...handlers} />;
 const readMethods = () => readPaymentMethods();
 
 export default function InStoreSale() {
   const loaded = useLoaderData<typeof loader>();
   const [register, reloadRegister] = useRegister(loaded.register);
-  return <InStoreSaleScreen {...loaded} register={register} reloadRegister={reloadRegister} openRegisterForm={openRegisterForm} readPaymentMethods={readMethods} />;
+  const [options, reloadOptions] = useOptions(loaded);
+  return <InStoreSaleScreen {...loaded} {...options} reloadOptions={reloadOptions} register={register} reloadRegister={reloadRegister} openRegisterForm={openRegisterForm} readPaymentMethods={readMethods} />;
 }

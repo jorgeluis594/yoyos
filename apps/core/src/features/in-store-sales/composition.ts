@@ -71,6 +71,7 @@ export const inStoreSales = {
     return charged;
   },
   people: async () => listActivePeople(),
+  voucherOptions: (access: InStoreSaleAccess) => saleDocuments.voucherOptions(access),
   ticket: async (orderId: OrderId, access: TicketAccess, wording: TicketWording) => {
     requireTenant(access);
     const drawn = await drawOrderTicket({ orderId }, access, wording, ticketDependencies);

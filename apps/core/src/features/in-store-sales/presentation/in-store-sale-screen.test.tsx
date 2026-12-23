@@ -50,7 +50,8 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   window.history.replaceState(null, "", "/es-PE/in-store-sale");
   const router = createMemoryRouter([
     { path: "/es-PE/in-store-sale", element: <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
-      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", orders: "/orders" }}
+      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" }}
+      people={[{ id: "ana", name: "Ana" }]} voucherOptions="unavailable" reloadOptions={() => {}}
       openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} readPaymentMethods={readMethods} /> },
     { path: "/orders", element: <p>Lista de ventas</p> },
   ], { initialEntries: ["/es-PE/in-store-sale"] });

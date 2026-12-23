@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Trash2 } from "lucide-react";
 import type { Money } from "@shared/money";
@@ -30,7 +30,7 @@ function addedRows(rows: readonly PaymentRow[], methods: readonly SaleMethod[], 
 /** Enter never confirms a charge: only **Confirmar cobro** does, so a reader can never charge. */
 const holdEnter = (event: KeyboardEvent) => { if (event.key === "Enter" && (event.target instanceof HTMLInputElement || (event.target as HTMLElement).dataset.confirm)) event.preventDefault(); };
 
-export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanNotice, onConfirm, onCheckAgain, onClose }: Readonly<{
+export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanNotice, voucher, blocked, onConfirm, onCheckAgain, onClose }: Readonly<{
   total: Money;
   rows: readonly PaymentRow[];
   onRows: (rows: readonly PaymentRow[]) => void;
@@ -38,6 +38,10 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
   step: ChargeState["step"];
   notice: string | null;
   scanNotice: string | null;
+  /** «Comprobante», over the payments. */
+  voucher: ReactNode;
+  /** Something other than the payments keeps the sale from being charged. */
+  blocked: boolean;
   onConfirm: () => void;
   onCheckAgain: () => void;
   onClose: () => void;
@@ -46,7 +50,7 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
   const money = (amount: number) => formatCurrency(amount, total.currency, i18n.language);
   const cash = isCashRow(methods);
   const check = checkRows(rows, total, cash);
-  const busy = step === "charging" || step === "verifying" || step === "unverified";
+  const busy = step === "charging" || step === "verifying" || step === "unverified" || step === "issuing";
   const list = methods.kind === "ready" ? methods.methods : [];
   const change = (index: number, patch: Partial<PaymentRow>) => onRows(withRemainder(rows.map((row, at) => at === index ? { ...row, ...patch } : row), total));
   const known = (id: string | null) => list.some((method) => method.id === id) ? id! : "";
@@ -58,6 +62,7 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
       <DialogHeader><DialogTitle>{t("inStoreSale.charge.title", { total: money(total.amount) })}</DialogTitle></DialogHeader>
       {scanNotice && <Alert><AlertDescription>{scanNotice}</AlertDescription></Alert>}
       {notice && <Alert variant="destructive"><AlertDescription>{notice}</AlertDescription></Alert>}
+      {voucher}
       {methods.kind === "loading" && <p role="status">{t("inStoreSale.charge.loadingMethods")}</p>}
       {methods.kind === "unavailable" && <div className="grid justify-items-start gap-2">
         <p role="alert">{t("inStoreSale.charge.methodsFailed")}</p>
@@ -101,8 +106,8 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
       {(step === "verifying" || step === "unverified") && <p role="status">{t(step === "verifying" ? "inStoreSale.charge.verifying" : "inStoreSale.charge.unverified")}</p>}
       {step === "unverified"
         ? <Button type="button" className="min-h-control" onClick={onCheckAgain}>{t("inStoreSale.charge.checkAgain")}</Button>
-        : <Button type="button" data-confirm="true" className="min-h-control" disabled={busy || methods.kind !== "ready" || !check.valid} onClick={onConfirm}>
-          {t(step === "charging" ? "inStoreSale.charge.charging" : "inStoreSale.charge.confirm")}</Button>}
+        : <Button type="button" data-confirm="true" className="min-h-control" disabled={busy || blocked || methods.kind !== "ready" || !check.valid} onClick={onConfirm}>
+          {t(step === "charging" ? "inStoreSale.charge.charging" : step === "issuing" ? "inStoreSale.charge.issuing" : "inStoreSale.charge.confirm")}</Button>}
     </DialogContent>
   </Dialog>;
 }

@@ -11,6 +11,7 @@ import type { RegisterState } from "@core/src/features/in-store-sales/presentati
 
 // The server loader is stubbed: the route's server composition is not loaded.
 vi.mock("@core/src/features/cash-register/composition", () => ({ cashRegister: {} }));
+vi.mock("@core/src/features/in-store-sales/composition", () => ({ inStoreSales: {} }));
 vi.mock("@core/app/private-access", () => ({ middleware: [] }));
 vi.mock("@core/app/private-user-context", () => ({ privateUserContext: {} }));
 
@@ -47,7 +48,8 @@ async function mount(rereads: (() => RegisterState)[]) {
       const next = rereads.shift() ?? lost;
       try { register = next(); disconnected = false; } catch (cause) { disconnected = true; throw cause; }
     }
-    return { register, person: { id: "ana", name: "Ana" }, currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", orders: "/orders" } };
+    return { register, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions: "unavailable", currency: "PEN", canConfigure: true,
+      links: { paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" } };
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -129,8 +131,8 @@ test("a register closed meanwhile that cannot be read again keeps the sale", asy
 
 test("only a lost re-read is answered as unavailable", async () => {
   const run = (path: string, cause: unknown) => clientLoader({ request: new Request(`http://test${path}`), serverLoader: async () => { throw cause; } } as never);
-  await expect(run("/es-PE/in-store-sale?register=1", new TypeError("Failed to fetch"))).resolves.toEqual({ register: { kind: "unavailable" } });
-  await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 502 }))).resolves.toEqual({ register: { kind: "unavailable" } });
+  await expect(run("/es-PE/in-store-sale?register=1", new TypeError("Failed to fetch"))).resolves.toMatchObject({ register: { kind: "unavailable" } });
+  await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 502 }))).resolves.toMatchObject({ register: { kind: "unavailable" } });
   await expect(run("/es-PE/in-store-sale?register=1", new Response("", { status: 404 }))).rejects.toMatchObject({ status: 404 });
   await expect(run("/es-PE/in-store-sale", new TypeError("Failed to fetch"))).rejects.toThrow("Failed to fetch");
 });

@@ -1,20 +1,23 @@
 import { add, subtract, type Money } from "@shared/money";
 import type { PaymentMethodKind } from "@shared/payment-methods";
 import { maxInStorePayments } from "@core/src/features/in-store-sales/application/charge-in-store-sale";
-import type { ChargedSaleJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargedSaleJson, VoucherRequest } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { VoucherOutcome } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 
 /** The ids of one sale. Created when **Cobrar** first opens and renewed only after a recorded sale or a discarded one. */
 export type Attempt = Readonly<{ orderId: string; paymentIds: readonly string[]; documentId: string }>;
 export const newAttempt = (newId: () => string = () => crypto.randomUUID()): Attempt =>
   ({ orderId: newId(), paymentIds: Array.from({ length: maxInStorePayments }, newId), documentId: newId() });
 
-/** What the customer heard when the charge was sent; the change lives only here. */
-export type Sent = Readonly<{ total: Money; change: Money | null; at: number }>;
+/** What the customer heard when the charge was sent, and what the voucher step needs; the change lives only here. */
+export type Sent = Readonly<{ total: Money; change: Money | null; at: number; voucher: VoucherRequest; customerName: string }>;
+export type ChargedVoucher = Readonly<{ kind: VoucherRequest["kind"]; outcome: VoucherOutcome | "none" }>;
 
 export type ChargeState =
   | Readonly<{ step: "selling"; attempt: Attempt | null }>
   | Readonly<{ step: "charging" | "verifying" | "unverified"; attempt: Attempt; sent: Sent }>
-  | Readonly<{ step: "charged"; sale: ChargedSaleJson; change: Money | null }>;
+  | Readonly<{ step: "issuing"; attempt: Attempt; sent: Sent; sale: ChargedSaleJson; change: Money | null }>
+  | Readonly<{ step: "charged"; sale: ChargedSaleJson; change: Money | null; voucher: ChargedVoucher }>;
 
 export type ChargeEvent =
   | Readonly<{ type: "open"; attempt: Attempt }>
@@ -25,6 +28,7 @@ export type ChargeEvent =
   | Readonly<{ type: "cannot_verify" }>
   | Readonly<{ type: "check_again" }>
   | Readonly<{ type: "recorded"; sale: ChargedSaleJson }>
+  | Readonly<{ type: "voucher_done"; outcome: VoucherOutcome }>
   | Readonly<{ type: "new_sale" }>
   /** The first product of the next sale: the finished one leaves the screen. */
   | Readonly<{ type: "new_sale_started" }>;
@@ -42,11 +46,15 @@ export function chargeReducer(state: ChargeState, event: ChargeEvent): ChargeSta
     case "cannot_verify": return state.step === "verifying" ? { ...state, step: "unverified" } : state;
     case "check_again": return state.step === "unverified" ? { ...state, step: "verifying" } : state;
     case "recorded": {
-      if (state.step === "selling" || state.step === "charged") return state;
+      if (state.step === "selling" || state.step === "charged" || state.step === "issuing") return state;
       // A sale recorded by an earlier attempt has another total: the change worked out for this one would be wrong.
       const same = event.sale.total.amount === state.sent.total.amount;
-      return { step: "charged", sale: event.sale, change: same ? state.sent.change : null };
+      const change = same ? state.sent.change : null;
+      if (state.sent.voucher.kind === "none") return { step: "charged", sale: event.sale, change, voucher: { kind: "none", outcome: "none" } };
+      return { step: "issuing", attempt: state.attempt, sent: state.sent, sale: event.sale, change };
     }
+    case "voucher_done":
+      return state.step === "issuing" ? { step: "charged", sale: state.sale, change: state.change, voucher: { kind: state.sent.voucher.kind, outcome: event.outcome } } : state;
     case "new_sale": return initialCharge;
     case "new_sale_started": return state.step === "charged" ? initialCharge : state;
   }
