@@ -11,7 +11,7 @@ import { ok } from "@shared/functional";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import type { ChatSourceMessage } from "@core/src/features/orders/application/chat-source-message";
 import { applyChatMessage, type ApplyChatMessageDependencies } from "@core/src/features/orders/application/apply-chat-message";
-import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, savePendingOrder } from "@core/src/features/orders/infrastructure/order-repository";
+import { allocateOrderNumber, findChatOrderTarget, findOrderAggregate, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, savePendingOrder } from "@core/src/features/orders/infrastructure/order-repository";
 import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
@@ -57,7 +57,7 @@ async function fixture() {
   });
   return { companyId, sellerId, contactId, chatId, productId, variantIds, async cleanup() {
     await withTenantIsolation(companyId, async () => {
-      for (const table of ["chatPendings", "chatMessageOutcome", "orderLinkAction", "orderItemChange", "orderReview", "messageTrace", "messageMaskedText", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image"] as const)
+      for (const table of ["chatPendings", "chatMessageOutcome", "orderLinkAction", "orderItemChange", "orderReview", "messageTrace", "messageMaskedText", "orderMessage", "payment", "orderItem", "order", "sellerDiscountCap", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
       await prisma.warehouse.deleteMany();
@@ -455,5 +455,46 @@ test("a review correction from 3 to 12 stores 8.00 and answers the stored total"
     expect(Number(itemOf(stored!, f.variantIds[0]!).unitPrice)).toBe(8);
     expect(Number(itemOf(stored!, f.variantIds[0]!).subtotal)).toBe(96);
     expect(Number(stored!.total)).toBe(116);
+  } finally { await f.cleanup(); }
+});
+
+/** An order of 10 + 20 with S/ 15.00 off the order: removing the second product leaves the discount covering the rest. */
+async function orderWithOrderDiscount(f: Fixture) {
+  const created = await orderWithDoubtfulItem(f);
+  const review = await load(f, created.id);
+  const edited = await inTenant(f, () => orders.edit({ orderId: created.id as OrderId, items: { base: review.loaded.itemsRevision,
+    lines: [{ variantId: f.variantIds[0]! as VariantId, quantity: 1 as OrderLineQuantity }, { variantId: f.variantIds[1]! as VariantId, quantity: 1 as OrderLineQuantity }],
+    orderDiscount: { value: { kind: "amount", amount: { amount: 15, currency: "PEN" } }, reason: null } } }, access(f)));
+  if (!edited.success) throw new Error(edited.error.code);
+  const [order] = await chatOrders(f);
+  return order!;
+}
+
+test.each([
+  { who: "an unlimited seller", authority: "unlimited" as const, code: "DISCOUNTS_COVER_PRODUCTS", quantity: 1 },
+  { who: "a seller above the cap", authority: "capped" as const, code: "SELLER_DISCOUNT_LIMIT", quantity: 2 },
+])("$who has a correction refused for its discounts, and the same one accepted removing them", async ({ authority, code, quantity }) => {
+  const f = await fixture();
+  try {
+    const order = await orderWithOrderDiscount(f);
+    await inTenant(f, () => prisma.sellerDiscountCap.create({ data: { percent: 10 } }));
+    const review = await load(f, order.id);
+    // Two units of the first product (S/ 20.00) keep S/ 15.00 below the products but far above 10 %; one unit (S/ 10.00) is covered by it.
+    const corrections = [{ itemId: itemOf(order, f.variantIds[0]!).id as OrderItemId, quantity: quantity as OrderLineQuantity },
+      { itemId: itemOf(order, f.variantIds[1]!).id as OrderItemId, quantity: 0 as const }];
+    const send = (removeDiscounts?: true) => inTenant(f, () => orders.confirmOrderReview({ reviewId: randomUUID() as OrderReviewId, orderId: order.id as OrderId, origin: "link", linkAction: null,
+      loaded: review.loaded, corrections, ...removeDiscounts ? { removeDiscounts } : {} }, { ...access(f), discountAuthority: authority }));
+
+    expect(await send()).toMatchObject({ success: false, error: { code } });
+    expect(await inTenant(f, () => prisma.orderReview.count())).toBe(0);
+
+    const accepted = await send(true);
+    if (!accepted.success) throw new Error(accepted.error.code);
+    expect(accepted.data.order.discounts).toBeUndefined();
+    expect(accepted.data.total).toEqual({ amount: 10 * quantity, currency: "PEN" });
+    expect(Number((await chatOrders(f))[0]!.total)).toBe(10 * quantity);
+    const stored = await inTenant(f, () => findOrderAggregate(order.id as OrderId, f.companyId as CompanyId));
+    expect(stored).toMatchObject({ success: true });
+    expect(stored.success ? stored.data?.discounts : "unread").toBeUndefined();
   } finally { await f.cleanup(); }
 });
