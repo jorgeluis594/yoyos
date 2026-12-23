@@ -12,6 +12,7 @@ export function movementKindText(t: TFunction, kind: string, saleOrigin: string 
   const label = labels[kind] ?? kind;
   if (kind !== "sale" || saleOrigin === null) return label;
   if (saleOrigin === "manual") return t("stock.kind.saleManual");
+  if (saleOrigin === "in_store") return t("stock.kind.saleInStore");
   return `${label} · ${origins[saleOrigin] ?? saleOrigin}`;
 }
 

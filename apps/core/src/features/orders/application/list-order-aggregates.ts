@@ -26,7 +26,7 @@ export function parseScheduledDispatchFilter(query: Readonly<{ scheduledFrom?: D
 export const paymentStates = ["none", "partial", "paid"] as const;
 export const deliveryStates = ["pending", "shipped", "delivered"] as const;
 export const deliveryMethods = ["home", "agency", "store"] as const;
-export const orderSources = ["manual", "whatsapp", "catalog"] as const;
+export const orderSources = ["manual", "whatsapp", "catalog", "in_store"] as const;
 export type PaymentStateFilter = (typeof paymentStates)[number];
 export type DeliveryStateFilter = (typeof deliveryStates)[number];
 export type DeliveryMethodFilter = (typeof deliveryMethods)[number];

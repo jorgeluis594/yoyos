@@ -2,18 +2,20 @@ import { z } from "zod";
 import { currencies, type Currency, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
+import { isBuyerFacingKind, type PaymentMethodKind } from "@shared/payment-methods";
 import { walletProviderFitsMethod, walletProviderSchema, type WalletProvider } from "@shared/wallet-providers";
 import type { OrderId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 
 export type ImageId = string & { readonly __brand: "ImageId" };
-/** What a payment was received as. Cash exists only for payments recorded with a method of the company's list. */
-export type PaymentKind = "digital_wallet" | "bank_transfer" | "cash";
+/** What a payment was received as. Cash and card exist only for payments recorded with a method of the company's list. */
+export type PaymentKind = PaymentMethodKind;
 export type PaymentMethodId = string & { readonly __brand: "PaymentMethodId" };
 /** What the payment keeps of its method when it was confirmed; it never changes afterwards. No image. */
 export type PaymentMethodSnapshot = Readonly<{ id: PaymentMethodId; name: string }> & (
   | Readonly<{ kind: "digital_wallet"; provider: string; holder: string }>
   | Readonly<{ kind: "bank_transfer"; bank: string; holder: string; accountNumber: string; cci: string | null }>
-  | Readonly<{ kind: "cash" }>);
+  | Readonly<{ kind: "cash" }>
+  | Readonly<{ kind: "card" }>);
 /** Only digital wallet payments have a provider; payments saved before providers existed have none. */
 export type { WalletProvider };
 export type ReportData = Readonly<{ receiptImageId: ImageId; reportedAt: Date }>;
@@ -57,11 +59,12 @@ const paymentMethodSnapshot = z.discriminatedUnion("kind", [
   z.strictObject({ ...snapshotCommon, kind: z.literal("digital_wallet"), provider: methodText, holder: methodText }),
   z.strictObject({ ...snapshotCommon, kind: z.literal("bank_transfer"), bank: methodText, holder: methodText, accountNumber: methodText, cci: methodText.nullable() }),
   z.strictObject({ ...snapshotCommon, kind: z.literal("cash") }),
+  z.strictObject({ ...snapshotCommon, kind: z.literal("card") }),
 ]);
-const paymentKind = z.enum(["digital_wallet", "bank_transfer", "cash"]);
-/** The payment's kind and the kind of its copied method agree, only a digital wallet has a provider, and cash exists only through a method of the list. */
+const paymentKind = z.enum(["digital_wallet", "bank_transfer", "cash", "card"]);
+/** The payment's kind and the kind of its copied method agree, only a digital wallet has a provider, and cash and card exist only through a method of the list. */
 const kindAgreesWithMethod = (payment: Readonly<{ method: PaymentKind; walletProvider?: WalletProvider; paymentMethod?: Readonly<{ kind: PaymentKind }> }>) =>
-  walletProviderFitsMethod(payment) && (payment.paymentMethod === undefined ? payment.method !== "cash" : payment.paymentMethod.kind === payment.method);
+  walletProviderFitsMethod(payment) && (payment.paymentMethod === undefined ? isBuyerFacingKind(payment.method) : payment.paymentMethod.kind === payment.method);
 const walletPaymentReference = z.strictObject({ id: uuid, code: z.string().nullable(), occurredAt: date });
 const confirmation = z.strictObject({ confirmedAt: date, confirmedBy: actor, evidence, walletPayment: walletPaymentReference.optional() });
 const identity = { id: uuid, orderId: uuid };
