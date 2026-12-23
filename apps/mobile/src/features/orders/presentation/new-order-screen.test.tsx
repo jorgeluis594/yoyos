@@ -22,6 +22,7 @@ const mockReviewOrder = jest.fn();
 const mockDiscardHeld = jest.fn();
 let mockDirty = false;
 let mockPermissions: readonly string[] | null = null;
+let mockDiscountLimit: unknown = { kind: "none" };
 let mockCountry = "PE";
 let mockNextId = 3;
 let mockDiscardVersion = 0;
@@ -53,6 +54,7 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN", promotions: mockPromotions,
     variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock: mockStock, volumePrices: mockTiers }] }] }),
   completeOrder: (...args: unknown[]) => mockCompleteOrder(...args),
+  discountLimit: async () => ({ success: true, data: mockDiscountLimit }),
 } }));
 jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: {
   get: (...args: unknown[]) => mockSettingsGet(...args), createQuotation: (...args: unknown[]) => mockQuotation(...args),
@@ -194,7 +196,7 @@ test("delivered status explains missing payment and allows saving with a payment
 });
 beforeEach(() => { jest.clearAllMocks(); resetPaymentChoices(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
   mockQuotation.mockResolvedValue(ok(quotation));
-  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; mockPromotions = []; });
+  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscountLimit = { kind: "none" }; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; mockPromotions = []; });
 
 async function reviewWithQuantity(stock: number, quantity: number) {
   mockStock = stock;
@@ -995,4 +997,27 @@ test("an invalid discount offers to remove the discounts and keeps the sale", as
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
   await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Revisa los descuentos", confirmLabel: "Quitar descuentos" })));
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeTruthy();
+});
+
+test("a seller without a cap sees no action to give a discount", async () => {
+  mockPermissions = sellerPermissions;
+  const screen = await review();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Agregar descuento" })).toBeNull());
+});
+
+test("a seller with a cap reads the maximum and cannot pass it, and a refusal says it", async () => {
+  mockPermissions = sellerPermissions;
+  mockDiscountLimit = { kind: "percent", percent: 10 };
+  mockCompleteOrder.mockResolvedValue(err({ code: "SELLER_DISCOUNT_LIMIT", message: "Over",
+    discountLimit: { cause: "given", maximum: null, discounts: { amount: 1, currency: "PEN" } } }));
+  const screen = await review();
+  fireEvent.press(await screen.findByRole("button", { name: "Agregar descuento" }));
+  expect(screen.getByText(/^Tu máximo para este pedido: S\/\s?1\.00 en total\.$/)).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "20");
+  expect(screen.getByText(/^Supera tu máximo\. Tu máximo para este pedido: S\/\s?1\.00 en total\.$/)).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "10");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Ya no puedes dar descuentos", confirmLabel: "Quitar descuentos" })));
 });

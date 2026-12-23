@@ -44,7 +44,8 @@ type Props = Readonly<{
   /** While products are being edited: the estimated amounts, shown with their note. */
   estimate: OrderEstimate | null;
   /** While products are being edited: the order discount as edited and the action that changes it. */
-  discountEdit?: Readonly<{ discount: (ManualDiscountInput & Readonly<{ givenBy?: Readonly<{ name: string }> }>) | null; disabled: boolean; onPress: () => void }>;
+  discountEdit?: Readonly<{ discount: (ManualDiscountInput & Readonly<{ givenBy?: Readonly<{ name: string }> }>) | null; disabled: boolean;
+    /** Absent when the person can neither give nor lower one. */ onPress?: () => void }>;
   /** What the last recorded payment left behind. */
   line: Readonly<{ text: string; success: boolean }> | null;
   error: string;
@@ -89,7 +90,7 @@ export function OrderDetailPaymentCard({ order, locale, format, names, units, es
   return <DetailCard title={t("orderDetail.payment.title")}>
     <Row label={t("orderDetail.payment.subtotal", { count: units })} value={format(estimate?.items ?? order.itemsTotal)} />
     {discount && discountAmount ? <Row label={t("orderDiscounts.row")} value={`−${format(discountAmount)}`} mark={manualDetail(discount, t, format, false)} /> : null}
-    {discountEdit ? <Button variant="ghost" disabled={discountEdit.disabled} onPress={discountEdit.onPress}>{t(discountEdit.discount ? "orderDiscounts.edit" : "orderDiscounts.add")}</Button> : null}
+    {discountEdit?.onPress ? <Button variant="ghost" disabled={discountEdit.disabled} onPress={discountEdit.onPress}>{t(discountEdit.discount ? "orderDiscounts.edit" : "orderDiscounts.add")}</Button> : null}
     {free && order.deliveryCost ? <Row label={t("orderDetail.payment.delivery")} mark={t("orderDiscounts.freeFrom", { amount: format(free.terms.minimum) })}
       value={<DiscountPrice type="default" before={order.deliveryCost} after={{ ...order.deliveryCost, amount: 0 }} afterText={t("orderDiscounts.free")} format={format} />} />
       : atDestination ? order.deliveryCost === null ? <Row label={t("orderDetail.payment.delivery")} value={t("deliveryUnpriced")} />

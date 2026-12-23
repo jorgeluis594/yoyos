@@ -20,8 +20,9 @@ import { add, subtract, type Money } from "@shared/money";
 import { freeDeliveryFor, priceLine } from "@shared/discounts";
 import { DiscountSheet } from "@mobile/features/orders/presentation/discount-sheet";
 import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
+import { useDiscountLimit } from "@mobile/features/orders/presentation/use-discount-limit";
 import { askDiscountRefusal } from "@mobile/features/orders/presentation/discount-dialogs";
-import { discountRefusalText, lineMark, manualDetail, type DiscountTarget } from "@mobile/features/orders/presentation/discount-model";
+import { discountRefusalLine, lineMark, manualDetail, sellerCapFor, type DiscountTarget } from "@mobile/features/orders/presentation/discount-model";
 import { ok } from "@shared/functional";
 import { useEffect, useRef, useState } from "react";
 import { SymbolView } from "expo-symbols";
@@ -78,6 +79,9 @@ function CompanyOrderScreen() {
   const network = Network.useNetworkState();
   const { state } = useAccess();
   const canConfigure = useCan("settings.manage");
+  const { limit: discountLimit, refresh: refreshDiscountLimit } = useDiscountLimit();
+  // Without a cap defined a seller gives no discount: only the ones the sale has can be edited, to lower or remove them.
+  const canGiveDiscount = discountLimit?.kind !== "none";
   const errorKey = (code: string) => code === "DELIVERY_METHOD_DISABLED" && !canConfigure ? "orderDeliveryDisabledAskAdmin" : errorKeys[code];
   const { dirty, setDirty, discardVersion } = useOrderDraft();
   const { show } = useOrderResult();
@@ -166,6 +170,9 @@ function CompanyOrderScreen() {
     kind: "line", regularUnitPrice: regularPriceOf(discountedItem), quantity: discountedItem.quantity, promotion: bestPromotion(discountedItem),
     rest: unitPrice => summarizeDraft({ orderDiscount: draft.orderDiscount, items: draft.items.map(item => item.variantId === discountedItem.variantId ? { ...item, shownUnitPrice: unitPrice } : item) })?.products ?? null,
   } : discounting.variantId === null && summary ? { kind: "order", products: summary.items } : null;
+  const discountCap = discounting ? sellerCapFor(discountLimit, { target: discounting.variantId, order: draft.orderDiscount?.value ?? null, saved: null,
+    lines: draft.items.map(item => ({ key: item.variantId, regularUnitPrice: regularPriceOf(item), quantity: item.quantity, promotions: item.promotions ?? [], manual: item.discount?.value ?? null })) }) : null;
+  const openDiscount = (variantId: string | null) => { refreshDiscountLimit(); setDiscounting({ variantId }); };
   const currentDiscount = discounting?.variantId === null ? draft.orderDiscount ?? null : discountedItem?.discount ?? null;
   /** A change that leaves the discounts covering everything is not applied unless they go. */
   const applyProducts = (next: OrderDraft) => {
@@ -275,9 +282,10 @@ function CompanyOrderScreen() {
         const limit = result.error.code === "SELLER_DISCOUNT_LIMIT" && "discountLimit" in result.error ? result.error.discountLimit : undefined;
         if (result.error.code === "SELLER_DISCOUNT_LIMIT" || result.error.code === "DISCOUNTS_COVER_PRODUCTS" || result.error.code === "INVALID_DISCOUNT") {
           setDiscountRefused(true);
+          refreshDiscountLimit();
           askDiscountRefusal(result.error.code, limit, translations.t.bind(translations), format, () => { setDraft(current => removeDraftDiscounts(current)); setDiscountRefused(false); setError(""); });
         }
-        setError(limit ? discountRefusalText("SELLER_DISCOUNT_LIMIT", limit, translations.t.bind(translations), format).text : missing
+        setError(limit ? discountRefusalLine(limit, translations.t.bind(translations), format) : missing
           ? translations.t('itemNoLongerAvailable', { name: Object.values(missing.variantAttributes).join(" / ") || missing.productName })
           : shipping && result.error.code === "PAYMENT_REQUIRED" ? translations.t('shipNeedsPayment')
           : translations.t(errorKey(result.error.code) ?? 'confirmOrderError'));
@@ -411,7 +419,7 @@ function CompanyOrderScreen() {
           <ThemedText type="smallBold" accessibilityRole="header">{t(isHeldSale(sale) ? 'unconfirmedSale' : 'rejectedSale')}</ThemedText>
           <ThemedText type="small">{isHeldSale(sale) ? t('unconfirmedSaleHint') : sale.rejection?.code === "VARIANT_NOT_FOUND" && sale.rejection.variantId && sale.itemLabels?.[sale.rejection.variantId]
             ? translations.t('itemNoLongerAvailable', { name: sale.itemLabels[sale.rejection.variantId] })
-            : sale.rejection?.code === "SELLER_DISCOUNT_LIMIT" ? discountRefusalText("SELLER_DISCOUNT_LIMIT", sale.rejection.discountLimit, t, format).text
+            : sale.rejection?.code === "SELLER_DISCOUNT_LIMIT" ? discountRefusalLine(sale.rejection.discountLimit, t, format)
             : translations.t(errorKey(sale.rejection?.code ?? "") ?? 'confirmOrderError')}</ThemedText>
           <View style={styles.amountRow}><ThemedText>{t('itemCount', { count: sale.request.items.reduce((count, item) => count + item.quantity, 0) })}</ThemedText>
             <ThemedText style={styles.amount}>{money(sale.shownTotal.amount, sale.shownTotal.currency, locale)}</ThemedText></View>
@@ -438,8 +446,8 @@ function CompanyOrderScreen() {
               <View style={styles.row}><Button variant="secondary" disabled={item.quantity <= 1} onPress={() => changeQuantity(item.variantId, item.quantity - 1)}>−</Button>
                 <Button variant="secondary" onPress={() => changeQuantity(item.variantId, item.quantity + 1)}>+</Button>
                 <Button variant="ghost" onPress={() => applyProducts(removeDraftItem(draft, item.variantId))}>{t('remove')}</Button>
-                <Button variant="ghost" accessibilityLabel={t('orderDiscounts.lineLabel', { action: t(item.discount ? 'orderDiscounts.edit' : 'orderDiscounts.line'), name: item.productName })}
-                  onPress={() => setDiscounting({ variantId: item.variantId })}>{t(item.discount ? 'orderDiscounts.edit' : 'orderDiscounts.line')}</Button></View>
+                {canGiveDiscount || item.discount ? <Button variant="ghost" accessibilityLabel={t('orderDiscounts.lineLabel', { action: t(item.discount ? 'orderDiscounts.edit' : 'orderDiscounts.line'), name: item.productName })}
+                  onPress={() => openDiscount(item.variantId)}>{t(item.discount ? 'orderDiscounts.edit' : 'orderDiscounts.line')}</Button> : null}</View>
             </View>)}
             <Button variant="secondary" onPress={() => { setSelected(null); setCatalogLoading(true); setPickerOpen(true); }}>{t('addProducts')}</Button>
           </View> : null}
@@ -499,7 +507,7 @@ function CompanyOrderScreen() {
             {draft.orderDiscount && summary ? <View style={styles.amountRow}><View style={styles.flex}><ThemedText>{t('orderDiscounts.row')}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary" style={discountRefused ? { color: theme.error } : undefined}>{manualDetail({ ...draft.orderDiscount, ...(author ? { givenBy: author } : {}) }, t, format, false)}</ThemedText></View>
               <ThemedText style={styles.amount}>−{format(summary.discount)}</ThemedText></View> : null}
-            {summary ? <Button variant="ghost" disabled={!!sending} onPress={() => setDiscounting({ variantId: null })}>{t(draft.orderDiscount ? 'orderDiscounts.edit' : 'orderDiscounts.add')}</Button> : null}
+            {summary && (canGiveDiscount || draft.orderDiscount) ? <Button variant="ghost" disabled={!!sending} onPress={() => openDiscount(null)}>{t(draft.orderDiscount ? 'orderDiscounts.edit' : 'orderDiscounts.add')}</Button> : null}
             {reviewedPrice !== undefined && reviewedTotal?.success ? <><View style={styles.amountRow}><ThemedText>{reviewedPrice !== null && selectedRate?.deliveryPayment === "at_destination" && method !== "store" ? t('extraFeeAtDestinationRow', { name: t('delivery') }) : t('delivery')}</ThemedText>{given && reviewedPrice ? <View><DiscountPrice type="default" before={reviewedPrice} after={{ amount: 0, currency: reviewedPrice.currency }} afterText={t('orderDiscounts.free')} format={format} /></View>
               : <ThemedText style={styles.amount}>{reviewedPrice === null ? t('deliveryUnpriced') : money(reviewedPrice.amount, reviewedPrice.currency, locale)}</ThemedText>}</View>
               {given ? <ThemedText type="small" themeColor="textSecondary">{t('orderDiscounts.freeFrom', { amount: format(given.minimum) })}</ThemedText> : null}
@@ -530,7 +538,7 @@ function CompanyOrderScreen() {
       addedVariantIds={draft.items.map(item => item.variantId)} error={error} format={(amount, currency) => money(amount, currency, locale)}
       onSearchChange={value => { setCatalogLoading(true); setSearch(value); }} onSelect={setSelected} onAdd={addVariant}
       onClose={() => { setPickerOpen(false); setSelected(null); setError(""); }} />
-    {discountTarget ? <DiscountSheet subject={discountedItem?.productName} target={discountTarget} current={currentDiscount} format={format}
+    {discountTarget ? <DiscountSheet subject={discountedItem?.productName} target={discountTarget} current={currentDiscount} cap={discountCap} format={format}
       onApply={setDiscount} onRemove={() => setDiscount(null)} onClose={() => setDiscounting(null)} /> : null}
     </View></KeyboardAvoidingView>
   </SafeAreaView></ThemedView>;

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useCan } from "@mobile/features/users/ui-composition";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
+import type { DiscountLimitResponse } from "@shared/contracts/order-discounts";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -12,7 +13,7 @@ import { estimatedAmount, estimatedOrderTotal, estimatedUnitPrice, estimateOrder
 import { discountOnProducts, lineTermsOf, noEditDiscounts, sameDiscountValue, type EditDiscounts, type ManualDiscountInput } from "@mobile/features/orders/domain/order-discounts";
 import { DiscountSheet } from "@mobile/features/orders/presentation/discount-sheet";
 import { DiscountPrice } from "@mobile/features/orders/presentation/discount-price";
-import { lineMark, type DiscountTarget } from "@mobile/features/orders/presentation/discount-model";
+import { lineMark, sellerCapFor, type DiscountTarget } from "@mobile/features/orders/presentation/discount-model";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type OrderItem = OrderAggregateResponse["items"][number];
@@ -99,10 +100,12 @@ const regularOf = (draft: ItemsDraft, item: OrderItem, quantity: number, pricing
 
 type Props = { draft: ItemsDraft; pricing: VariantPricingById | null; onChange: (draft: ItemsDraft) => void; disabled: boolean; format: (amount: number, currency: string) => string;
   /** Who a discount given now is from, as its mark says it. */
-  authorName: string };
+  authorName: string;
+  /** What the person may give, and its refresh as a form opens. */
+  discountLimit?: DiscountLimitResponse; onDiscountOpen?: () => void };
 
 /** Edit-mode rows: a quantity control and **Quitar** per item. Adding products and changing variants are not offered on mobile. */
-export function OrderItemsEditor({ draft, pricing, onChange, disabled, format, authorName }: Props) {
+export function OrderItemsEditor({ draft, pricing, onChange, disabled, format, authorName, discountLimit, onDiscountOpen }: Props) {
   const { t } = useTranslation();
   const [discountingId, setDiscountingId] = useState<string | null>(null);
   const formatMoney = (value: OrderItem["unitPrice"]) => format(value.amount, value.currency);
@@ -135,17 +138,28 @@ export function OrderItemsEditor({ draft, pricing, onChange, disabled, format, a
           onChange={(next) => onChange({ ...draft, quantities: { ...draft.quantities, [item.id]: next } })}
           accessibilityLabel={t("itemsEdit.quantity", { name: item.productName })} decreaseLabel={t("itemsEdit.decrease", { name: item.productName })} increaseLabel={t("itemsEdit.increase", { name: item.productName })} />
         {quantity === null ? <ThemedText type="small" style={{ color: theme.error }} accessibilityRole="alert">{t("itemsEdit.quantityInvalid")}</ThemedText> : null}
-        <Button variant="ghost" disabled={disabled} accessibilityLabel={t("orderDiscounts.lineLabel", { action: t(manual ? "orderDiscounts.edit" : "orderDiscounts.line"), name: item.productName })}
-          onPress={() => setDiscountingId(item.id)}>{t(manual ? "orderDiscounts.edit" : "orderDiscounts.line")}</Button>
+        {discountLimit?.kind !== "none" || manual ? <Button variant="ghost" disabled={disabled} accessibilityLabel={t("orderDiscounts.lineLabel", { action: t(manual ? "orderDiscounts.edit" : "orderDiscounts.line"), name: item.productName })}
+          onPress={() => { onDiscountOpen?.(); setDiscountingId(item.id); }}>{t(manual ? "orderDiscounts.edit" : "orderDiscounts.line")}</Button> : null}
         <Button variant="ghost" accessibilityLabel={t("itemsEdit.removeLabel", { name: item.productName })} accessibilityHint={lastItem ? t(lastItemText) : undefined} disabled={disabled || lastItem}
           onPress={() => onChange({ ...draft, removed: new Set([...draft.removed, item.id]) })}>{t("itemsEdit.remove")}</Button>
       </View>;
     })}
     {lastItem ? <ThemedText type="small" themeColor="textSecondary" style={styles.lastItem}>{t(lastItemText)}</ThemedText> : null}
     {discounted ? <DiscountSheet subject={discounted.productName} target={lineTarget(draft, discounted, pricing)} current={lineTermsOf({ discounts: draft.stored }, discounted, draft.discounts)?.manual ?? null}
-      format={formatMoney} onApply={(discount) => { onChange(withItemsDiscount(draft, discounted.id, discount)); setDiscountingId(null); }}
+      cap={itemsDiscountCap(draft, pricing, discountLimit, discounted.id)} format={formatMoney} onApply={(discount) => { onChange(withItemsDiscount(draft, discounted.id, discount)); setDiscountingId(null); }}
       onRemove={() => { onChange(withItemsDiscount(draft, discounted.id, null)); setDiscountingId(null); }} onClose={() => setDiscountingId(null)} /> : null}
   </View>;
+}
+
+/** The cap of the form of a line (`itemId`) or of the order discount (`null`) while editing. */
+export function itemsDiscountCap(draft: ItemsDraft, pricing: VariantPricingById | null, limit: DiscountLimitResponse | undefined, itemId: string | null) {
+  const order = draft.discounts.order !== undefined ? draft.discounts.order : draft.stored?.order ?? null;
+  return sellerCapFor(limit, { target: itemId, order: order?.value ?? null,
+    saved: (itemId === null ? draft.stored?.order : storedManualOf(draft, itemId))?.value ?? null,
+    lines: typedLines(draft).map(({ item, quantity }) => {
+      const terms = lineTermsOf({ discounts: draft.stored }, item, draft.discounts);
+      return { key: item.id, regularUnitPrice: regularOf(draft, item, quantity, pricing), quantity, promotions: terms?.promotion ? [terms.promotion] : [], manual: terms?.manual?.value ?? null };
+    }) });
 }
 
 /** What the discount form of a line measures against. */

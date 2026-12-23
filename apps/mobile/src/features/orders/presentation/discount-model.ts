@@ -1,5 +1,7 @@
 /** What the screens say about a discount and what the discount form accepts. */
 import type { TFunction } from "i18next";
+import { sellerCapOf, type SellerCap, type SellerCapLine } from "@shared/discount-cap";
+import type { DiscountLimitResponse } from "@shared/contracts/order-discounts";
 import { orderDiscountAmount, priceLine, type DiscountValue, type Promotion } from "@shared/discounts";
 import { err, ok } from "@shared/functional";
 import { subtract, type Money } from "@shared/money";
@@ -82,6 +84,17 @@ export function readDiscountForm(form: DiscountForm, target: DiscountTarget): Re
     rest: { amount: cents(priced.unitPrice.amount) * quantity / 100, currency } });
 }
 
+/** The cap a discount form works under; null for a person without one. */
+export const sellerCapFor = (limit: DiscountLimitResponse | undefined, input: Readonly<{ lines: readonly SellerCapLine[]; order: DiscountValue | null;
+  target: string | null; saved: DiscountValue | null }>): SellerCap | null =>
+  !limit || limit.kind === "unlimited" ? null : sellerCapOf({ ...input, percent: limit.kind === "percent" ? limit.percent : null });
+
+/** «Tu máximo para este pedido: …» and, when other discounts already take from it, «Ya hay …». */
+export function capNote(cap: SellerCap, t: TFunction, format: FormatMoney): string {
+  if (!cap.maximum) return t("orderDiscounts.lowerOnly");
+  return [t("orderDiscounts.givenText", { maximum: format(cap.maximum) }), ...(cap.others.amount > 0 ? [t("orderDiscounts.others", { amount: format(cap.others) })] : [])].join(" ");
+}
+
 export type DiscountRefusal = Readonly<{ title: string; text: string }>;
 
 export type DiscountRefusalCode = "DISCOUNTS_COVER_PRODUCTS" | "SELLER_DISCOUNT_LIMIT" | "INVALID_DISCOUNT";
@@ -89,11 +102,20 @@ export type DiscountRefusalCode = "DISCOUNTS_COVER_PRODUCTS" | "SELLER_DISCOUNT_
 /** What a save refused because of the discounts says. */
 export function discountRefusalText(code: DiscountRefusalCode, limit: SellerDiscountLimit | undefined, t: TFunction, format: FormatMoney): DiscountRefusal {
   if (code === "INVALID_DISCOUNT") return { title: t("orderDiscounts.invalidTitle"), text: t("orderDiscounts.invalidText") };
-  if (code === "DISCOUNTS_COVER_PRODUCTS" || !limit) return { title: t("orderDiscounts.coverTitle"), text: t("orderDiscounts.coverText") };
+  if (code === "DISCOUNTS_COVER_PRODUCTS") return { title: t("orderDiscounts.coverTitle"), text: t("orderDiscounts.coverText") };
+  // Core's amounts did not come: still a refusal of the cap, not of discounts that cover the order.
+  if (!limit) return { title: t("orderDiscounts.givenTitle"), text: t("orderDiscounts.askText") };
   const values = { discounts: format(limit.discounts), maximum: limit.maximum ? format(limit.maximum) : "" };
-  if (limit.cause === "given") return { title: t("orderDiscounts.givenTitle"), text: t(limit.maximum ? "orderDiscounts.givenText" : "orderDiscounts.givenNoCapText", values) };
+  if (limit.cause === "given") return limit.maximum ? { title: t("orderDiscounts.givenTitle"), text: t("orderDiscounts.givenText", values) }
+    : { title: t("orderDiscounts.stoppedTitle"), text: t("orderDiscounts.askText") };
   return limit.maximum ? { title: t("orderDiscounts.overTitle"), text: t("orderDiscounts.overText", values) }
     : { title: t("orderDiscounts.noCapTitle"), text: t("orderDiscounts.noCapText", values) };
+}
+
+/** The same refusal where there is no dialog title: in a line of text. */
+export function discountRefusalLine(limit: SellerDiscountLimit | undefined, t: TFunction, format: FormatMoney): string {
+  const { title, text } = discountRefusalText("SELLER_DISCOUNT_LIMIT", limit, t, format);
+  return `${title}. ${text}`;
 }
 
 export function freeDeliveryLossText(loss: FreeDeliveryLoss, documentLive: boolean, t: TFunction, format: FormatMoney) {
