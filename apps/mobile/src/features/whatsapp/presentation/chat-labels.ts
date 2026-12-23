@@ -37,13 +37,19 @@ export function spokenLabel(label: ContactLabel): string {
   return subtitle === null ? title : `${title}, ${subtitle}`;
 }
 
-type Translate = (key: "whatsappImage" | "whatsappImageSpoken" | "whatsappSentPreview", options?: Record<string, string>) => string;
+type Translate = (key: "whatsappImage" | "whatsappImageSpoken" | "whatsappSentPreview" | "whatsappNotSentPreview" | "whatsappUnconfirmedPreview", options?: Record<string, string>) => string;
 
-/** The latest message in one line: «Tú: …» for the seller's own, an icon (shown by the row) for images. */
-export function messagePreview(last: ConversationSummary["lastMessage"], t: Translate): Readonly<{ text: string; spoken: string; image: boolean }> {
+/**
+ * The latest message in one line: «Tú: …» for the seller's own, an icon (shown by the row) for images. A failed one says only
+ * what is known: that it was not sent, or that it could not be confirmed.
+ */
+export function messagePreview(last: ConversationSummary["lastMessage"], t: Translate): Readonly<{ text: string; spoken: string; image: boolean; failed: boolean }> {
   const caption = last.preview === null || last.preview === "" ? null : last.preview;
   const text = caption ?? (last.type === "image" ? t("whatsappImage") : "");
   const spokenBody = last.type === "image" && caption !== null ? t("whatsappImageSpoken", { text: caption }) : text;
-  const out = (body: string) => last.direction === "outgoing" ? t("whatsappSentPreview", { text: body }) : body;
-  return { text: out(text), spoken: out(spokenBody), image: last.type === "image" };
+  const out = (body: string) => {
+    if (last.send.kind === "failed") return t(last.send.failure === "in_doubt" ? "whatsappUnconfirmedPreview" : "whatsappNotSentPreview", { text: body });
+    return last.direction === "outgoing" ? t("whatsappSentPreview", { text: body }) : body;
+  };
+  return { text: out(text), spoken: out(spokenBody), image: last.type === "image", failed: last.send.kind === "failed" };
 }

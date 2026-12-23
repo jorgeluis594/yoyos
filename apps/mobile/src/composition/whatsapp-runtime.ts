@@ -4,7 +4,6 @@ import { createWhatsAppRuntime, type WhatsAppRuntime } from "@mobile/features/wh
 import type { WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import { openWhatsAppDatabase } from "@mobile/features/whatsapp/infrastructure/local-database";
 import { request, sessionGeneration } from "@mobile/composition/auth";
-import { sendProof } from "@mobile/composition/send-proof";
 import { whatsapp } from "@mobile/composition/whatsapp";
 
 const client = whatsapp.client;
@@ -13,8 +12,7 @@ const gateway: WhatsAppGateway = {
   connect: () => client.connect(),
   disconnect: () => client.disconnect(),
   logout: () => client.logout(),
-  // The send proof only watches the delivery signals the drain reads; a build without it reads the inbox as is.
-  readInbox: (limit) => sendProof === null ? client.readInbox(limit) : sendProof.watchInbox(client.readInbox(limit)),
+  readInbox: (limit) => client.readInbox(limit),
   deleteInboxEntries: (sequences) => client.deleteInboxEntries(sequences),
   completeMessages: (items) => client.completeMessages(items),
   downloadImage: (reference) => client.downloadImage(reference),

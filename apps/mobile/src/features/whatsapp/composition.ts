@@ -58,6 +58,7 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
   deps.onForeground(() => { void sender.recoverInterrupted(); });
   /** The text of each chat's box, kept while the app lives and the same person is signed in. */
   const drafts = new Map<string, string>();
+  const draftListeners = new Set<() => void>();
   const resolveIdentities = resolvePendingIdentities({ store, links, whatsapp: deps.gateway, now: deps.now, wakeSync: sync.wake });
   const drain = () => drainInbox({ inbox: deps.gateway, links, store, resolveIdentities, now: deps.now, wakeSync: sync.wake });
   const reception = createReceptionLifecycle({ whatsapp: deps.gateway, links, session, drain, resolveIdentities, now: deps.now, schedule: deps.schedule, sync, debug: deps.debug });
@@ -80,7 +81,15 @@ export function createWhatsAppRuntime(deps: WhatsAppRuntimeDeps) {
     },
     drafts: {
       get: (chatId: string) => drafts.get(chatId) ?? "",
-      set: (chatId: string, text: string) => { drafts.set(chatId, text); },
+      set: (chatId: string, text: string) => {
+        drafts.set(chatId, text);
+        for (const listener of [...draftListeners]) listener();
+      },
+      /** Only the box on screen redraws while the seller types. */
+      subscribe: (listener: () => void) => {
+        draftListeners.add(listener);
+        return () => { draftListeners.delete(listener); };
+      },
     },
     supportsSending: () => deps.gateway.supportsSending(),
     sendText: sender.sendText,
