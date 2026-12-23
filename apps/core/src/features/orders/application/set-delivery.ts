@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { orderStateMachine, parseRatedDeliverySelection, type RatedDeliverySelection, type OrderAggregate, type OrderDomainError, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
@@ -12,7 +13,9 @@ import type { OrderDeliveryChanged } from "@core/src/features/orders/application
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
 
-export type RatedSetDeliveryInput = Readonly<{ orderId: OrderId; delivery: RatedDeliverySelection; expectedPrice: Money | null }>;
+export type RatedSetDeliveryInput = Readonly<{ orderId: OrderId; delivery: RatedDeliverySelection; expectedPrice: Money | null;
+  /** The active free deliveries, when the caller already read them. */
+  freeDeliveries?: readonly FreeDeliveryTerms[] }>;
 export type SetDeliveryInput = RatedSetDeliveryInput;
 export type InitialOrderDeliveryInput = Omit<RatedSetDeliveryInput, "orderId">;
 export type SetDeliveryError = OrderDomainError | ResolveRateError | PeruDistrictError | Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "DELIVERY_UNAVAILABLE" | "DELIVERY_METHOD_DISABLED" | "INVALID_STORED_DATA"; message: string; reason?: "resolver_not_integrated" | "availability_unconfirmed" }>;
@@ -20,7 +23,7 @@ export type SetDeliveryDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, SetDeliveryError>>) => Promise<Result<T, SetDeliveryError>>;
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, SetDeliveryError>>;
   resolveRatedDelivery: (selection: RatedDeliverySelection, context: OrderAccess, currency: Currency, expectedPrice: Money | null) => Promise<Result<ResolvedDelivery, SetDeliveryError>>;
-  saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total">) => Promise<Result<null, SetDeliveryError>>;
+  saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total" | "discounts" | "deliveryZoneId">) => Promise<Result<null, SetDeliveryError>>;
   /** Customers capability: records the order's home delivery as its customer's last delivery, in this transaction. */
   rememberOrderDetails: (details: Readonly<{ customerId: CustomerId; homeDelivery: CustomerDelivery }>) => Promise<Result<null, SetDeliveryError>>;
   /** In-transaction event: the orders listener deducts the stock when the new delivery makes the order due and it fits. */

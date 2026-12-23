@@ -1,6 +1,8 @@
 import { err, map, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
+import type { FreeDeliveryTerms } from "@shared/discounts";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/composition";
 import type { OrderWithStockDue } from "@core/src/features/orders/domain/stock-deduction";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
@@ -27,10 +29,23 @@ export type CreateCompleteOrderDependencies = Readonly<{
   setDelivery: (input: SetDeliveryInput, context: OrderAccess) => Promise<Result<Readonly<{ order: OrderAggregate }>, SetDeliveryError>>;
   /** One read for the distinct listed methods of all the payments, whatever their number. */
   findPaymentMethodsForPayments: RegisterPaymentDependencies["findPaymentMethodsForPayments"];
+  /** Discounts capability: read once, only for a sale with a delivery. */
+  activeFreeDeliveries: () => Promise<Result<readonly FreeDeliveryTerms[], ActiveDiscountsError>>;
   recordPayment: (input: RecordPaymentInput, context: OrderAccess) => Promise<Result<RegisterPaymentOutput, RegisterPaymentError>>;
   ship: (id: CreateOrderInput["id"], context: OrderAccess) => Promise<Result<OrderAggregate, FulfillOrderError>>;
   deliver: (id: CreateOrderInput["id"], context: OrderAccess) => Promise<Result<OrderAggregate, FulfillOrderError>>;
 }>;
+
+/** Every field of the creation, without the ones this use case handles itself and the deferral option that nothing reads any more. */
+function selectionOf(input: CreateCompleteOrderInput): CreateOrderInput {
+  const selection: { -readonly [K in keyof CreateCompleteOrderInput]?: CreateCompleteOrderInput[K] } & { deferStockDeduction?: unknown } = { ...input };
+  delete selection.payments;
+  delete selection.delivery;
+  delete selection.deliverImmediately;
+  delete selection.shipImmediately;
+  delete selection.deferStockDeduction;
+  return selection as CreateOrderInput;
+}
 
 export async function createCompleteOrder(input: CreateCompleteOrderInput, context: OrderAccess,
   deps: CreateCompleteOrderDependencies): Promise<Result<OrderWithStockDue, CreateCompleteOrderError>> {
@@ -52,14 +67,17 @@ export async function createCompleteOrder(input: CreateCompleteOrderInput, conte
     if (!methods.success) return methods;
     const resolved = resolvePaymentChoices(choices, methods.data);
     if (!resolved.success) return resolved;
+    // Read before the sale takes its number; the delivery step receives them.
+    const offers = input.delivery && input.pricing === "automatic_discounts" ? await deps.activeFreeDeliveries() : ok<readonly FreeDeliveryTerms[]>([]);
+    if (!offers.success) return offers;
     const home = input.delivery?.delivery.method === "home" ? input.delivery.delivery.destination : null;
-    const result = await deps.create({ id: input.id, scheduledDispatchDate: input.scheduledDispatchDate, customer: input.customer, source: input.source,
-      ...home ? { homeDelivery: { districtCode: home.districtCode, address: home.address } } : {}, items: input.items }, context);
+    // Everything but what this use case handles itself reaches the creation, so a new field of `CreateOrderInput` is never lost.
+    const result = await deps.create({ ...selectionOf(input), ...home ? { homeDelivery: { districtCode: home.districtCode, address: home.address } } : {} }, context);
     if (!result.success) return result;
     let current: OrderWithStockDue = { order: result.data, stockDue: null };
     let lastOutcome: DeductionOutcome | null = null;
     if (input.delivery) {
-      const delivered = await deps.setDelivery({ ...input.delivery, orderId: input.id }, context);
+      const delivered = await deps.setDelivery({ ...input.delivery, orderId: input.id, freeDeliveries: offers.data }, context);
       if (!delivered.success) return delivered;
       current = { order: delivered.data.order, stockDue: null };
     }

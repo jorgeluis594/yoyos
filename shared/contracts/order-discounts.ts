@@ -18,7 +18,8 @@ const discountValueOf = (maxPercent: number) => z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("amount"), amount: discountAmountSchema }),
 ]);
 export const discountValueSchema = discountValueOf(100);
-const reasonSchema = z.string().trim().max(maxDiscountReasonLength).nullable();
+/** A blank reason is no reason. */
+const reasonSchema = z.string().trim().max(maxDiscountReasonLength).nullable().transform((reason) => reason || null);
 
 /** The discount asked for a line: absent keeps the stored one, `null` removes it. */
 export const lineDiscountRequestSchema = z.strictObject({ value: discountValueOf(100), reason: reasonSchema }).nullable();

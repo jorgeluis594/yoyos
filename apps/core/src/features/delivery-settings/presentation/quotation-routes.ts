@@ -1,7 +1,8 @@
 import express, { type Response } from "express";
 import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema, type CreateQuotationRequest } from "@shared/contracts/quotations";
 import { orders } from "@core/src/features/orders";
-import type { Money } from "@shared/money";
+import { subtract, type Money } from "@shared/money";
+import { ok } from "@shared/functional";
 import { peruDeliveryDistrict, type PeruDistrictCode } from "@shared/peru-geography";
 import { agencyRatesInDestinationDepartment } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
@@ -28,7 +29,7 @@ quotationRoutes.post("/", (request, response, next) => {
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid quotation request");
   response.locals.quotationInput = parsed.data;
   return next();
-}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller"; quotationItemsTotal?: Money }>, next) => {
+}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller"; quotationProducts?: Money }>, next) => {
   const input = response.locals.quotationInput as CreateQuotationRequest;
   // Order-link authorization takes precedence over any seller session.
   // The buyer's quotation is served on the brand host of the order's company; the seller's, on the app host only.
@@ -48,7 +49,10 @@ quotationRoutes.post("/", (request, response, next) => {
     if (checkout.data.state.kind === "cancelled") return apiError(response, 422, "ORDER_CANCELLED", "Order cancelled");
     response.locals.quotationCompanyId = access.data.companyId;
     response.locals.quotationOrigin = "buyer";
-    response.locals.quotationItemsTotal = checkout.data.itemsTotal;
+    // The rates are quoted over the products after the order discount.
+    const products = checkout.data.discountAmount ? subtract(checkout.data.discountAmount)(checkout.data.itemsTotal) : ok(checkout.data.itemsTotal);
+    if (!products.success) return apiError(response, 500, "INTERNAL_ERROR", "Checkout unavailable");
+    response.locals.quotationProducts = products.data;
     return withTenantIsolation(access.data.companyId, next);
   }
   return loadApiAccess(request, response, () => requireApiCompany(request, response, () => {
@@ -72,11 +76,11 @@ quotationRoutes.post("/", (request, response, next) => {
   }
   const quotation = { id: result.data.quotation.id, destination: result.data.quotation.destination, createdAt: result.data.quotation.createdAt.toISOString() };
   const rates = result.data.rates.map(toRateContract);
-  const itemsTotal = response.locals.quotationItemsTotal;
+  const products = response.locals.quotationProducts;
   // The buyer's quotation carries the order total core computes for each rate; the seller's does not.
-  const buyerRates = response.locals.quotationOrigin === "buyer" && itemsTotal ? result.data.rates.map(({ rate }, index) => {
-    const total = orders.previewOrderTotal({ itemsTotal }, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee });
-    return total.success ? { ...rates[index], orderTotal: total.data } : null;
+  const buyerRates = response.locals.quotationOrigin === "buyer" && products ? result.data.rates.map(({ rate }, index) => {
+    const preview = orders.previewOrderTotal({ products }, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee });
+    return preview.success ? { ...rates[index], orderTotal: preview.data.total } : null;
   }) : null;
   const output = buyerRates ? buyerQuotationResponseSchema.safeParse({ ...quotation, rates: buyerRates })
     : quotationResponseSchema.safeParse({ ...quotation, rates });

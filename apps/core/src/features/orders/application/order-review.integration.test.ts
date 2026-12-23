@@ -424,7 +424,7 @@ test("confirming a review with corrections on a deducted order settles the stock
     expect(await stock(removed)).toBe(0);
     const waiting = await inTenant(f, async () => {
       const id = randomUUID() as OrderId;
-      const created = await orders.create({ id, items: [{ variantId: removed as VariantId, quantity: 1 as PositiveInteger }] }, access(f));
+      const created = await orders.create({ pricing: "automatic_discounts", id, items: [{ variantId: removed as VariantId, quantity: 1 as PositiveInteger }] }, access(f));
       expect(created.success).toBe(true);
       expect(await orders.registerPayment({ orderId: id, paymentId: randomUUID() as PaymentId, amount: { amount: 20, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, access(f))).toMatchObject({ success: true });
       return id;

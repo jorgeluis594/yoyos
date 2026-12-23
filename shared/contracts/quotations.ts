@@ -22,16 +22,16 @@ const rateFields = {
   price: ratePriceSchema.nullable(),
   deliveryPayment: deliveryPaymentSchema,
   extraFee: deliveryExtraFeeSchema.nullable(),
-  /** The zone of the option; the seller's quotation sends it only to a client that reads discounts. */
-  zoneId: z.uuid().optional(),
 };
 export const quotedAgencySchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500),
   location: peruDeliveryDistrictSchema, courier: z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) }),
 });
+/** `zoneId`, the zone of the option, is the seller's only, and sent only to a client that reads discounts. */
+const sellerRateFields = { ...rateFields, zoneId: z.uuid().optional() };
 export const deliveryRateSchema = z.discriminatedUnion("method", [
-  z.strictObject({ ...rateFields, method: z.literal("home") }),
-  z.strictObject({ ...rateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
+  z.strictObject({ ...sellerRateFields, method: z.literal("home") }),
+  z.strictObject({ ...sellerRateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
 ]);
 const buyerRateFields = { ...rateFields, orderTotal: ratePriceSchema, deliveryCharge: ratePriceSchema.optional() };
 /** A buyer's rate also carries the order total core computes for it, so the checkout never sums amounts in the browser. */

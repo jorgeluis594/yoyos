@@ -4,7 +4,7 @@ import { compare, type Money } from "@shared/money";
 import type { PeruDistrictCode } from "@shared/peru-geography";
 import type { Result } from "@shared/result";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
-import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment } from "@core/src/features/delivery-settings/domain/delivery-zone";
+import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment, DeliveryZoneId } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { CourierId } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import { applicableDeliveryOptions, type DeliveryConfiguration, type DeliveryRateId, type DeliverySettingsVersion, type QuotationId, type RateWithQuotation } from "@core/src/features/delivery-settings/domain/quotation";
 
@@ -14,6 +14,8 @@ export type ResolveSelectedRateInput =
 type ResolvedRateBase = Readonly<{
   quotationId: QuotationId; rateId: DeliveryRateId; optionId: DeliveryOptionId; price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null;
   settingsVersion: DeliverySettingsVersion;
+  /** The zone of the option as configured now. */
+  zoneId: DeliveryZoneId;
 }>;
 export type ResolvedDeliveryRate =
   | ResolvedRateBase & Readonly<{ method: "home" }>
@@ -55,7 +57,7 @@ export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, va
     if (price.data !== 0)
       return err({ code: "TOTAL_CHANGED", message: "Delivery price changed", currentPrice: { ...applicable.option.price } });
   }
-  const base = { quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: rate.price === null ? null : { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion };
+  const base = { quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: rate.price === null ? null : { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion, zoneId: applicable.option.zoneId };
   if (!eligible) return ok({ ...base, method: "home" });
   const { agency, courier } = eligible;
   return ok({ ...base, method: "agency", courier: { id: courier.id, name: courier.name },
