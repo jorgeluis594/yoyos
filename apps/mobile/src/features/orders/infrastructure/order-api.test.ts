@@ -574,3 +574,10 @@ test("reads the method name of each payment, and none for a payment without a me
   expect(await api.getPaymentMethods("nope")).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
   expect(await createOrderApi(async () => ok({ payments: "x" })).getPaymentMethods(orderId)).toMatchObject({ success: false });
 });
+
+test("cancelling without permission is not read as a lost session", async () => {
+  for (const code of ["PERMISSION_DENIED", "ACCESS_DEACTIVATED"] as const) {
+    const api = createOrderApi(async () => err({ code, message: "Refused", http: { status: 403, body: { code, error: "Refused" } } }));
+    expect(await api.cancel(id(1))).toEqual(err({ code, message: "Refused" }));
+  }
+});

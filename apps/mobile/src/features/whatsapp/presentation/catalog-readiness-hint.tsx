@@ -6,6 +6,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { useNotices } from "@mobile/features/notifications/composition";
+import { useCan } from "@mobile/features/users/presentation/use-can";
 import type { CatalogSearchReadinessState } from "@shared/contracts/catalog-search-readiness";
 
 type Hint = Exclude<CatalogSearchReadinessState, "ready">;
@@ -21,6 +22,7 @@ export function CatalogReadinessHint() {
   const theme = useTheme();
   const router = useRouter();
   const notices = useNotices();
+  const canManageProducts = useCan("products.manage");
   const [hint, setHint] = useState<Hint | null>(null);
   const load = notices?.loadCatalogReadiness;
 
@@ -37,7 +39,8 @@ export function CatalogReadinessHint() {
   return (
     <View style={[styles.hint, { backgroundColor: theme.backgroundElement }]}>
       <ThemedText type="small">{t(hintTexts[hint])}</ThemedText>
-      <Button variant="secondary" onPress={() => router.push("/products")}>{t("catalogHintGoToProducts")}</Button>
+      {canManageProducts ? <Button variant="secondary" onPress={() => router.push("/products")}>{t("catalogHintGoToProducts")}</Button>
+        : <ThemedText type="small">{t("askAdministrator")}</ThemedText>}
     </View>
   );
 }

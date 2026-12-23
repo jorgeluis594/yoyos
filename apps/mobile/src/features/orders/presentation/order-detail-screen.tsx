@@ -34,6 +34,7 @@ import { Button } from "@mobile/components/ui/button";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { useNotices } from "@mobile/features/notifications/composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { useCan } from "@mobile/features/users/presentation/use-can";
 import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
 import { orderLanguage } from "@mobile/features/orders/presentation/order-labels";
 import { PaymentRegisterSheet } from "@mobile/features/orders/presentation/order-payment-parts";
@@ -87,6 +88,7 @@ const fulfillmentKey = (operation: "ship" | "deliver" | null, code: string) => o
 
 /** What the item edit tells the seller: the bar shows the failures while editing, the products card shows how an edit ended. */
 type ItemsNotice = "saved" | "savedWaiting" | "savedTotal" | "savedWaitingTotal" | "saveShipped" | "saveDelivered" | "saveCancelled" | "conflict" | "offline" | "notFound" | "failed" | "doubt" | "checkFailed" | "deactivated";
+const refusedCancellation = new Set<string>(["PERMISSION_DENIED", "ACCESS_DEACTIVATED", "FEATURE_OFF"]);
 /** Answers that may have been lost after the request left: the order is read to know whether the edit went through. */
 const lostAnswerCodes = new Set<string>(["NETWORK_ERROR", "SERVER_ERROR", "INTERNAL_ERROR", "INVALID_RESPONSE"]);
 
@@ -105,6 +107,9 @@ function OrderDetail() {
   const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'es-PE';
   const { id, noticeAt } = useLocalSearchParams<{ id: string; noticeAt?: string }>();
   const { state } = useAccess();
+  const canCancelOrders = useCan("orders.cancel");
+  const canVoidPayments = useCan("payments.void");
+  const canConfigure = useCan("settings.manage");
   const { notice, clear } = useOrderResult();
   const [order, setOrderState] = useState<OrderAggregateResponse | null>(null);
   /** A write answer carries no store link: the order keeps the last one a load carried. */
@@ -465,7 +470,8 @@ function OrderDetail() {
     try {
       const result = await orders[verify ? "checkCancellation" : "cancelOrder"](order.id);
       if (!isCurrent()) return;
-      if (!result.success) { setCancellation({ kind: "failed", error: result.error }); return; }
+      // A refusal by role or access already shows its notice and takes the new access.
+      if (!result.success) { setCancellation(refusedCancellation.has(result.error.code) ? { kind: "idle" } : { kind: "failed", error: result.error }); return; }
       const outcome = result.data;
       if (outcome.kind === "uncertain") { setCancellation(outcome); return; }
       setOrder(previous => previous?.id === outcome.order.id ? { ...previous, ...outcome.order } : previous);
@@ -586,7 +592,7 @@ function OrderDetail() {
   const canEditItems = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
   const itemsLockedText = order.cancelled ? null : order.deliveryStatus === "pending" ? null : t(order.deliveryStatus === "shipped" ? "itemsEdit.lockedShipped" : "itemsEdit.lockedDelivered");
   const canEditDelivery = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
-  const canCancel = order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
+  const canCancel = canCancelOrders && order.status === "active" && order.deliveryStatus === "pending" && !order.cancelled;
   const confirmation = order.cancelled ? null : order.checkoutConfirmedAt ? t("orderDetail.buyerConfirmed")
     : order.status === "active" && checkoutLink.kind !== "subdomain_required" ? t("orderDetail.buyerPending") : null;
   const review = editor && editor !== "manual" ? editor : null;
@@ -649,7 +655,7 @@ function OrderDetail() {
             disabledReason={itemsDraft ? t("itemsEdit.saveFirst") : null} review={needsReview ? { counts } : null}
             copied={copied} copyFailedUrl={copyFailed && checkoutLink.kind === "ready" ? checkoutLink.url : null} sendFailed={sendFailed} meanwhile={meanwhile}
             onPress={pressLink} onRetry={() => { setLinkResult(null); setLinkRefresh(count => count + 1); }}
-            onAppearance={() => router.push("/settings/appearance?focus=catalog")} />} />
+            onAppearance={canConfigure ? () => router.push("/settings/appearance?focus=catalog") : undefined} />} />
         {order.cancelled ? <ThemedText accessibilityRole="alert">{t("orderCancellation.cancelled")}</ThemedText> : null}
         {cancellationBusy ? <ThemedText accessibilityRole="alert">{t(cancellation.kind === "verifying" ? "orderCancellation.verifying" : "orderCancellation.submitting")}</ThemedText> : null}
         {cancellation.kind === "failed" ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(`orderCancellation.${cancellation.error.code}`, { defaultValue: t("orderCancellation.failed") })}</ThemedText> : null}
@@ -687,7 +693,7 @@ function OrderDetail() {
         <OrderDetailPaymentCard order={order} locale={locale} format={format} names={names} units={units} estimate={estimate}
           line={paymentLine ? { text: t(paymentLine === "waiting" ? "paymentRecordedWaiting" : paymentLine === "walletConfirmed" ? "walletConfirmed" : "paymentRecorded"), success: paymentLine !== "waiting" } : null}
           error={paymentError && !editor ? paymentError : ""} busy={writeBusy} barPaymentId={bar?.kind === "review" ? bar.paymentId : null}
-          onReceipt={imageId => void viewReceipt(imageId)} onReview={reviewPayment} onVoid={askVoid}
+          onReceipt={imageId => void viewReceipt(imageId)} onReview={reviewPayment} onVoid={canVoidPayments ? askVoid : undefined}
           onCollect={bar?.kind === "fulfill" && !order.cancelled && order.balanceDue.amount > 0 ? () => openEditor("manual") : undefined} />
         {deliveryShown ? <OrderDetailDeliveryCard order={order} locale={locale} language={language} format={format}
           onEdit={canEditDelivery ? () => { setPaymentLine(null); router.push({ pathname: "/orders/delivery", params: { id: order.id } }); } : undefined} editDisabled={writeBusy}

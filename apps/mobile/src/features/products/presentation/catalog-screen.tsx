@@ -14,6 +14,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { ScreenState } from "@mobile/components/ui/screen-state";
 import { products } from "@mobile/features/products/composition";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { useCan } from "@mobile/features/users/presentation/use-can";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
 import type { ProductListItem, StockFilter } from "@mobile/features/products/domain/product";
 import translations from "@mobile/i18n";
@@ -36,6 +37,7 @@ export default function CatalogScreen() {
   const { t, i18n } = useTranslation();
   const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'es-PE';
   const { state } = useAccess();
+  const canManage = useCan("products.manage");
   const { showPrinterPicker } = usePrint();
   const [search, setSearch] = useState("");
   const [stock, setStock] = useState<Filter>("all");
@@ -149,11 +151,11 @@ export default function CatalogScreen() {
           style={({ pressed }) => [styles.iconButton, pressed ? { backgroundColor: theme.backgroundSelected } : null]}>
           <SymbolView name={{ ios: "clock.arrow.circlepath", android: "history" }} size={24} tintColor={theme.text} />
         </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel={t('addProduct')} onPress={() => router.push("/products/new")}
+        {canManage ? <Pressable accessibilityRole="button" accessibilityLabel={t('addProduct')} onPress={() => router.push("/products/new")}
           style={({ pressed }) => [styles.newButton, { backgroundColor: pressed ? theme.primaryPressed : theme.primary }]}>
           <SymbolView name={{ ios: "plus", android: "add" }} size={22} tintColor={theme.primaryForeground} />
           <ThemedText style={{ color: theme.primaryForeground, fontWeight: "600" }}>{t('catalogNew')}</ThemedText>
-        </Pressable>
+        </Pressable> : null}
       </View>
     </View>
     <View>
@@ -183,7 +185,7 @@ export default function CatalogScreen() {
     : query.search && filtered ? <ScreenState status="no-results" title={t('catalogSearchFilterEmpty')} description={t('catalogSearchFilterEmptyHint')} action={<Button variant="secondary" onPress={() => { setSearch(""); setStock("all"); }}>{t('catalogClearFilters')}</Button>} />
     : query.search ? <ScreenState status="no-results" title={t('noResults')} description={t('searchOtherProduct')} action={<Button variant="secondary" onPress={() => setSearch("")}>{t('clearSearch')}</Button>} />
     : filtered ? <ScreenState status="no-results" title={t('catalogFilterEmpty')} description={t('catalogFilterEmptyHint')} action={<Button variant="secondary" onPress={() => setStock("all")}>{t('catalogShowAll')}</Button>} />
-    : <ScreenState status="empty" title={t('noProducts')} description={t('createFirstProduct')} />;
+    : <ScreenState status="empty" title={t('noProducts')} description={t(canManage ? 'createFirstProduct' : 'askAdministrator')} />;
 
   const data = pending || (error && !items.length) ? [] : items;
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
@@ -198,7 +200,7 @@ export default function CatalogScreen() {
         ListEmptyComponent={<View style={styles.state}>{empty}</View>}
         renderItem={({ item }) => <Pressable
           accessibilityRole="button"
-          accessibilityHint={t('viewEditProduct')}
+          accessibilityHint={t(canManage ? 'viewEditProduct' : 'viewProductDetail')}
           onPress={() => router.push(`/products/${item.id}`)}
           style={({ pressed }) => [styles.product, { backgroundColor: pressed ? theme.backgroundSelected : theme.backgroundElement, borderColor: theme.border }]}
         >

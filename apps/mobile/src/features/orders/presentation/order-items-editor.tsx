@@ -1,5 +1,6 @@
 import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
+import { useCan } from "@mobile/features/users/presentation/use-can";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
 import { ThemedText } from "@mobile/components/themed-text";
@@ -61,6 +62,7 @@ type Props = { draft: ItemsDraft; pricing: VariantPricingById | null; onChange: 
 /** Edit-mode rows: a quantity control and **Quitar** per item. Adding products and changing variants are not offered on mobile. */
 export function OrderItemsEditor({ draft, pricing, onChange, disabled, format }: Props) {
   const { t } = useTranslation();
+  const lastItemText = useCan("orders.cancel") ? "itemsEdit.lastItem" : "itemsEdit.lastItemAskAdministrator";
   const theme = useTheme();
   const remaining = remainingItems(draft);
   const lastItem = remaining.length === 1;
@@ -81,11 +83,11 @@ export function OrderItemsEditor({ draft, pricing, onChange, disabled, format }:
           onChange={(next) => onChange({ ...draft, quantities: { ...draft.quantities, [item.id]: next } })}
           accessibilityLabel={t("itemsEdit.quantity", { name: item.productName })} decreaseLabel={t("itemsEdit.decrease", { name: item.productName })} increaseLabel={t("itemsEdit.increase", { name: item.productName })} />
         {quantity === null ? <ThemedText type="small" style={{ color: theme.error }} accessibilityRole="alert">{t("itemsEdit.quantityInvalid")}</ThemedText> : null}
-        <Button variant="ghost" accessibilityLabel={t("itemsEdit.removeLabel", { name: item.productName })} accessibilityHint={lastItem ? t("itemsEdit.lastItem") : undefined} disabled={disabled || lastItem}
+        <Button variant="ghost" accessibilityLabel={t("itemsEdit.removeLabel", { name: item.productName })} accessibilityHint={lastItem ? t(lastItemText) : undefined} disabled={disabled || lastItem}
           onPress={() => onChange({ ...draft, removed: new Set([...draft.removed, item.id]) })}>{t("itemsEdit.remove")}</Button>
       </View>;
     })}
-    {lastItem ? <ThemedText type="small" themeColor="textSecondary" style={styles.lastItem}>{t("itemsEdit.lastItem")}</ThemedText> : null}
+    {lastItem ? <ThemedText type="small" themeColor="textSecondary" style={styles.lastItem}>{t(lastItemText)}</ThemedText> : null}
   </View>;
 }
 

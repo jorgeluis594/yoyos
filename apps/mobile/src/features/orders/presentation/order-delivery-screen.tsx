@@ -13,6 +13,7 @@ import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settin
 import { orders } from "@mobile/features/orders/composition";
 import { deliverySettings } from "@mobile/features/delivery-settings";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
+import { useCan } from "@mobile/features/users/presentation/use-can";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
 import { Button } from "@mobile/components/ui/button";
@@ -33,6 +34,7 @@ export default function OrderDeliveryScreen() {
   const router = useRouter();
   const { t, i18n } = useTranslation();
   const { state } = useAccess();
+  const canConfigure = useCan("settings.manage");
   const theme = useTheme();
   const companyId = state.status === "ready" ? state.company.id : "";
   const [editingDistrict, setEditingDistrict] = useState(false);
@@ -155,7 +157,8 @@ export default function OrderDeliveryScreen() {
       <View style={styles.back}><Button variant="ghost" onPress={() => router.back()} disabled={busy}>{t("backToOrder")}</Button></View>
       <ThemedText type="title" accessibilityRole="header">{t(order.delivery ? "replaceOrderDelivery" : "assignOrderDelivery")}</ThemedText>
       {locked ? (!error ? <ThemedText>{t("orderDeliveryLocked")}</ThemedText> : null) : !settings.store.enabled && !settings.home.enabled && !settings.agency.enabled ? <View style={styles.section}>
-        <ThemedText>{t("orderDeliveryDisabled")}</ThemedText><Button variant="secondary" onPress={() => router.push("/settings/delivery")}>{t("configureOrderDelivery")}</Button>
+        <ThemedText>{t("orderDeliveryDisabled")}</ThemedText>{canConfigure ? <Button variant="secondary" onPress={() => router.push("/settings/delivery")}>{t("configureOrderDelivery")}</Button>
+          : <ThemedText>{t("askAdministrator")}</ThemedText>}
       </View> : <>
         <Controller control={control} name="method" render={({ field, fieldState }) => (
           <Field disabled={busy} invalid={fieldState.invalid}><FieldLabel>{t("orderDeliveryMethod")}</FieldLabel><OptionSelector testID="delivery-method" value={enabled ? field.value : null}

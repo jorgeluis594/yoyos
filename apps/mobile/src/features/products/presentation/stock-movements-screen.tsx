@@ -17,6 +17,7 @@ import {
   type MovementKindFilter, type MovementVariant, type StockMovement, type VariantChoice,
 } from "../domain/stock-movement";
 import { ProductTopBar } from "./product-top-bar";
+import { useCan } from "@mobile/features/users/presentation/use-can";
 import { StockKindSheet, StockVariantFilterSheet } from "./stock-filter-sheets";
 import { StockMovementSheet, useActorText, useKindText } from "./stock-movement-sheet";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -30,6 +31,7 @@ export default function StockMovementsScreen() {
   const { t } = useTranslation();
   const theme = useTheme();
   const router = useRouter();
+  const canAdjust = useCan("stock.adjust");
   const params = useLocalSearchParams<{ variantId?: string; kind?: string; fresh?: string }>();
   const kindText = useKindText();
   const actorText = useActorText();
@@ -106,8 +108,8 @@ export default function StockMovementsScreen() {
 
   const empty = load.status === "loading" ? <ScreenState status="loading" title={t("stockLoading")} />
     : load.status === "error" ? <ScreenState status="error" title={t("stockLoadError")} onRetry={() => void loadFirst(filters, false)} />
-    : !filtered ? <ScreenState status="empty" title={t("stockEmpty")} action={<Button onPress={newAdjustment}>{t("stockNewAdjustment")}</Button>} />
-    : filters.variantId && !filters.kind ? <ScreenState status="no-results" title={t("stockVariantEmpty")} action={<Button onPress={newAdjustment}>{t("stockNewAdjustment")}</Button>} />
+    : !filtered ? <ScreenState status="empty" title={t("stockEmpty")} action={canAdjust ? <Button onPress={newAdjustment}>{t("stockNewAdjustment")}</Button> : undefined} />
+    : filters.variantId && !filters.kind ? <ScreenState status="no-results" title={t("stockVariantEmpty")} action={canAdjust ? <Button onPress={newAdjustment}>{t("stockNewAdjustment")}</Button> : undefined} />
     : <ScreenState status="no-results" title={t("stockNoResults")} action={<Button variant="secondary" onPress={() => setFilters(noFilters)}>{t("stockClearFilters")}</Button>} />;
 
   const footer = load.status !== "ready" || items.length === 0 ? null
@@ -119,7 +121,7 @@ export default function StockMovementsScreen() {
 
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right", "bottom"]}>
     <ProductTopBar title={t("stockMovementsTitle")} back onClose={() => router.back()}>
-      <Button variant="secondary" onPress={newAdjustment}>{t("stockNewAdjustment")}</Button>
+      {canAdjust ? <Button variant="secondary" onPress={newAdjustment}>{t("stockNewAdjustment")}</Button> : null}
     </ProductTopBar>
     <View style={styles.container}>
       <FlatList
