@@ -38,11 +38,12 @@ async function store() {
     companyId, userId: seeded.sellerId as UserId, connectionId: randomUUID() as AssistantConnectionId, ...auditAccessData, scopes: ["orders:read", "products:read"], lastUsedAt: null,
   };
   const use = async (tool: { inputSchema: { parse: (raw: unknown) => unknown }; run: (input: never, access: AssistantAccess) => Promise<unknown> }, raw: unknown) =>
-    await run(async () => await tool.run(tool.inputSchema.parse(raw) as never, access)) as { success: boolean; error?: { message: string }; data: { output: Record<string, any> } };
+    await run(async () => await tool.run(tool.inputSchema.parse(raw) as never, access)) as { success: boolean; error?: { message: string }; data: { output: Output } };
   return { ...seeded, companyId, run, access, miraflores, use };
 }
 
-const salesOf = (output: Record<string, any>) => Number(/^S\/ ([\d,.]+)/.exec(output.bloques[0].ventas)![1]!.replaceAll(",", ""));
+type Output = { resumen?: string; mensaje?: string; bloques: { ventas: string }[]; preparacion: { texto: string } };
+const salesOf = (output: Output) => Number(/^S\/ ([\d,.]+)/.exec(output.bloques[0].ventas)![1]!.replaceAll(",", ""));
 
 test("the sales summary of the branches adds up to the whole business", async () => {
   const s = await store();
