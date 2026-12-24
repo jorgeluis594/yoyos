@@ -563,11 +563,13 @@ export async function findOrders(criteria: OrderCriteria) {
 const confirmedPaid = Prisma.sql`coalesce((SELECT sum(p.amount) FROM "Payment" p WHERE p."orderId" = o.id
   AND p."companyId" = o."companyId" AND p.status = 'confirmed'), 0)`;
 
-const paymentPredicates = {
+/** `to_review` does not depend on the order, so PostgreSQL reads the reported payments once. */
+const paymentPredicates = (companyId: CompanyId) => ({
   none: Prisma.sql`(${confirmedPaid} = 0 AND o.total > 0)`,
   partial: Prisma.sql`(${confirmedPaid} > 0 AND ${confirmedPaid} < o.total)`,
   paid: Prisma.sql`${confirmedPaid} >= o.total`,
-} as const;
+  to_review: Prisma.sql`o.id IN (SELECT p."orderId" FROM "Payment" p WHERE p."companyId" = ${companyId}::uuid AND p.status = 'reported')`,
+}) as const;
 const sourcePredicates = {
   catalog: Prisma.sql`o."fromCatalog"`,
   whatsapp: Prisma.sql`(NOT o."fromCatalog" AND o."chatId" IS NOT NULL)`,
@@ -608,7 +610,7 @@ function aggregatePredicates(criteria: AggregateCriteria, companyId: CompanyId) 
   if (criteria.view === "undelivered") predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN ('pending', 'shipped')`);
   if (criteria.unpaid) predicates.push(Prisma.sql`o.cancelled = false AND ${confirmedPaid} < o.total`);
   if (criteria.undelivered) predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN ('pending', 'shipped')`);
-  if (criteria.payments) predicates.push(Prisma.sql`o.cancelled = false AND (${Prisma.join(criteria.payments.map((state) => paymentPredicates[state]), " OR ")})`);
+  if (criteria.payments) predicates.push(Prisma.sql`o.cancelled = false AND (${Prisma.join(criteria.payments.map((state) => paymentPredicates(companyId)[state]), " OR ")})`);
   if (criteria.deliveries) predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN (${Prisma.join(criteria.deliveries)})`);
   if (criteria.methods) predicates.push(Prisma.sql`o.delivery ->> 'method' IN (${Prisma.join(criteria.methods)})`);
   if (criteria.sources) predicates.push(Prisma.sql`(${Prisma.join(criteria.sources.map((source) => sourcePredicates[source]), " OR ")})`);
