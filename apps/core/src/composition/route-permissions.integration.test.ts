@@ -54,7 +54,9 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "assistants.manage": [],
   "discounts.manage": [],
   "discounts.unlimited": [],
-  "branches.manage": [],
+  "branches.manage": [
+    "GET /api/places", "POST /api/places/branches", "PUT /api/places/branches/:id", "POST /api/places/warehouses", "PUT /api/places/warehouses/:id",
+  ],
   "team.manage": [
     "GET /api/team", "POST /api/team/invitations", "POST /api/team/invitations/:id/resend", "DELETE /api/team/invitations/:id",
     "PUT /api/team/members/:id/role", "PUT /api/team/members/:id/access",
