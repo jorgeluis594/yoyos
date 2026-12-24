@@ -23,6 +23,7 @@ import type { OrderId, PaymentId, PositiveInteger } from "@core/src/features/ord
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
+import { PageHeader } from "@core/app/components/ui/page-header";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { readOrderCheck } from "@core/src/features/orders/presentation/cancellation-client";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
@@ -193,7 +194,10 @@ export default function OrderNew() {
   const notice: ViewNotice | null = doubt ? { kind: "doubt", checking: doubt === "checking" } : outcome?.notice ?? null;
   const branchLine = <SaleBranch choice={loaded.saleBranch} branch={branch} onChoose={changeBranch} disabled={saving || doubt !== null} />;
   // Without a branch there is nothing to sell from; the draft stays for when there is one.
-  if (!ready) return branchLine;
+  if (!ready) return <div className="flex flex-col gap-6">
+    <PageHeader><PageHeader.Heading><PageHeader.Title>{t("orderView.header.newSale")}</PageHeader.Title></PageHeader.Heading></PageHeader>
+    {branchLine}
+  </div>;
   const view = <OrderView state={state} onStateChange={setState} settings={loaded.settings} paymentMethods={paymentMethods}
     links={{ sales: loaded.base, deliverySettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/delivery") : null,
       paymentSettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/payments") : null,

@@ -6,16 +6,22 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { rememberBranch, type SaleBranchChoice, type SaleBranchOption } from "@core/src/features/branches/presentation/selected-branch-cookie";
 
-/** The branch a screen is selling in. It starts in the one the loader chose and remembers the one the person picks. */
+/**
+ * The branch a screen is selling in. It starts in the one the loader chose and from then on changes only when the person picks another:
+ * a later read brings new options, never a new branch, even when the one held is no longer among them.
+ */
 export function useSaleBranch(choice: SaleBranchChoice) {
-  const [picked, setPicked] = useState<string | null>(null);
   const options = choice.kind === "branches" ? choice.options : [];
-  const wanted = picked ?? (choice.kind === "branches" ? choice.chosenId : null);
-  const branch = options.find((option) => option.id === wanted) ?? null;
+  const chosen = choice.kind === "branches" ? options.find((option) => option.id === choice.chosenId) ?? null : null;
+  const [held, setHeld] = useState<SaleBranchOption | null>(chosen);
+  if (held === null && chosen !== null) setHeld(chosen);
+  const current = held ?? chosen;
+  const branch = choice.kind === "off" || current === null ? null : options.find((option) => option.id === current.id) ?? current;
   const choose = (branchId: string) => {
-    if (choice.kind !== "branches") return;
+    const picked = options.find((option) => option.id === branchId);
+    if (choice.kind !== "branches" || !picked) return;
     rememberBranch(choice.userId, branchId);
-    setPicked(branchId);
+    setHeld(picked);
   };
   /** Nothing can be sold until there is a branch, unless the feature is off. */
   return { branch, choose, ready: choice.kind === "off" || branch !== null };
@@ -49,7 +55,7 @@ export function SaleBranch({ choice, branch, onChoose, disabled = false }: Reado
   </section>;
   return <div className="flex flex-wrap items-center gap-2 text-sm">
     <span className="font-medium">{t("saleBranch.current", { branch: branch.name })}</span>
-    {choice.options.length > 1 && <Button type="button" variant="link" className="px-1 max-md:min-h-touch" disabled={disabled} onClick={() => setOpen(true)}>{t("saleBranch.change")}</Button>}
+    {choice.options.some((option) => option.id !== branch.id) && <Button type="button" variant="link" className="px-1 max-md:min-h-touch" disabled={disabled} onClick={() => setOpen(true)}>{t("saleBranch.change")}</Button>}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader><DialogTitle>{t("saleBranch.choose")}</DialogTitle></DialogHeader>

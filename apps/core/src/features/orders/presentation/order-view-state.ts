@@ -623,8 +623,7 @@ export function buildEditRequest(state: OrderViewState, freeDeliveryLoss: "refus
   return parsed.success ? ok(parsed.data) : invalid("The request does not pass its schema");
 }
 
-/** The request of **Guardar venta**, for `completeOrderSchema`. */
-/** `branchId` is the branch the sale is made in; `null` while the business has no branches. */
+/** The request of **Guardar venta**, for `completeOrderSchema`; `branchId` is null while the business has no branches. */
 export function buildCreateRequest(state: OrderViewState, branchId: string | null = null): Result<CompleteOrderRequest, RequestError> {
   const { draft } = state;
   if (draft.items.length === 0 || invalidFields(state).length > 0) return invalid("The sale is incomplete");

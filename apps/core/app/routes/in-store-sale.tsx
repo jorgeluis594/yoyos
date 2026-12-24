@@ -30,16 +30,20 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const access = { companyId: company.id as CompanyId, userId: user.id as UserId, country: company.country };
   const workplace = { companyId: access.companyId, userId: access.userId, permissions, features };
   const saleBranch = await readSaleBranch(workplace, request);
-  const branchId = saleBranch.kind === "branches" ? saleBranch.chosenId as BranchId | null : null;
+  // The sale reading its options again names the branch on screen, which another tab's choice does not change. It counts only while it is theirs.
+  const asked = new URL(request.url).searchParams.get("branch");
+  const branchId = saleBranch.kind !== "branches" ? null
+    : (asked === null ? saleBranch.chosenId : saleBranch.options.find((option) => option.id === asked)?.id ?? null) as BranchId | null;
   // Without a branch there is no register to read; the screen shows why, or asks which one.
   const placed = saleBranch.kind === "off" || branchId !== null;
+  // A branch named that is no longer theirs lists nobody, so the screen keeps the people it had.
   const [found, people, voucherOptions] = await Promise.all([placed ? cashRegister.findOpenShift(branchId, workplace) : null,
-    inStoreSales.people(branchId), inStoreSales.voucherOptions(access)]);
+    asked !== null && branchId === null ? null : inStoreSales.people(branchId), inStoreSales.voucherOptions(access)]);
   // A failed read is its own state: it is never shown as a closed register.
   const register: RegisterState = !found ? { kind: "closed" } : !found.success ? { kind: "unavailable" } : found.data ? { kind: "open", shiftId: found.data.id } : { kind: "closed" };
   const path = new URL(request.url).pathname;
   const link = (to: string) => companyPath(path, company.country, to);
-  return { register, saleBranch, person: { id: user.id, name: user.name }, people: people.success ? people.data : [],
+  return { register, saleBranch, person: { id: user.id, name: user.name }, people: people?.success ? people.data : [],
     voucherOptions: voucherOptions.success ? voucherOptions.data : null, currency: countryCurrencies[company.country as Country],
     canConfigure: permissions.includes("settings.manage"), links: { paymentSettings: link("/settings/payments"), invoicingSettings: link("/settings/invoicing"), orders: link("/orders") } };
 }
@@ -77,12 +81,14 @@ function useRegister(loaded: RegisterState, loadedBranchId: string | null, branc
       return read.status === "open" ? { kind: "open", shiftId: read.shift.id } : { kind: "closed" };
     } });
   const { refetch } = register;
-  const shown = useRef(branchId);
+  const shown = useRef({ branchId, loadedBranchId });
   useEffect(() => {
-    if (shown.current === branchId) return;
-    shown.current = branchId;
-    if (branchId !== null) void refetch();
-  }, [branchId, refetch]);
+    const before = shown.current;
+    if (before.branchId === branchId && before.loadedBranchId === loadedBranchId) return;
+    shown.current = { branchId, loadedBranchId };
+    // A loader that now answers for another branch's register leaves the one on screen to be read.
+    if (branchId !== null && (before.branchId !== branchId || loadedBranchId !== branchId)) void refetch();
+  }, [branchId, loadedBranchId, refetch]);
   const reason = register.isError ? refusalOf(register.error) : null;
   const state: RegisterState = register.isError ? { kind: "unavailable", ...(reason ? { reason } : {}) }
     : register.isFetched && register.data ? register.data : branchId === loadedBranchId ? loaded : { kind: "loading" };
@@ -95,7 +101,10 @@ function useOptions(loaded: Pick<LoaderData, "people" | "voucherOptions" | "sale
   const { pathname } = useLocation();
   const load = useRef(fetcher.load);
   useEffect(() => { load.current = fetcher.load; });
-  const reload = useCallback(() => void load.current(`${pathname}?options=1`), [pathname]);
+  /** The branch on screen, which every read names. */
+  const named = useRef<string | null>(null);
+  const reload = useCallback(() => void load.current(`${pathname}?${new URLSearchParams({ options: "1", ...named.current ? { branch: named.current } : {} })}`), [pathname]);
+  const name = useCallback((branchId: string | null) => { named.current = branchId; }, []);
   // A failed read replaces the fetcher's data, so the last good one is kept here, field by field.
   const read = fetcher.data;
   const [kept, setKept] = useState<Readonly<{ seen: typeof read; people?: LoaderData["people"]; voucherOptions?: LoaderData["voucherOptions"];
@@ -103,18 +112,19 @@ function useOptions(loaded: Pick<LoaderData, "people" | "voucherOptions" | "sale
   // Branches that could not be read this time keep the ones already known.
   if (read !== kept.seen) setKept({ seen: read, people: read?.people.length ? read.people : kept.people, voucherOptions: read?.voucherOptions ?? kept.voucherOptions,
     saleBranch: read?.saleBranch && read.saleBranch.kind !== "unavailable" ? read.saleBranch : kept.saleBranch });
-  return [{ people: kept.people ?? loaded.people, voucherOptions: kept.voucherOptions ?? loaded.voucherOptions, saleBranch: kept.saleBranch ?? loaded.saleBranch }, reload] as const;
+  return [{ people: kept.people ?? loaded.people, voucherOptions: kept.voucherOptions ?? loaded.voucherOptions, saleBranch: kept.saleBranch ?? loaded.saleBranch }, reload, name] as const;
 }
 
 export default function InStoreSale() {
   const loaded = useLoaderData<typeof loader>();
-  const [{ saleBranch: choice, ...options }, reloadOptions] = useOptions(loaded);
+  const [{ saleBranch: choice, ...options }, reloadOptions, nameBranch] = useOptions(loaded);
   const { branch, choose } = useSaleBranch(choice);
   const branchId = branch?.id ?? null;
   const loadedBranchId = loaded.saleBranch.kind === "branches" ? loaded.saleBranch.chosenId : null;
   const [register, reloadRegister] = useRegister(loaded.register, loadedBranchId, branchId);
   // The people who can be named «Vendedor» are those of the branch.
-  const move = useCallback((next: string) => { choose(next); reloadOptions(); }, [choose, reloadOptions]);
+  useEffect(() => { nameBranch(branchId); }, [branchId, nameBranch]);
+  const move = useCallback((next: string) => { choose(next); nameBranch(next); reloadOptions(); }, [choose, nameBranch, reloadOptions]);
   const openRegisterForm = useCallback((handlers: OpeningHandlers) => <OpenRegisterForm key={branchId ?? "main"} branch={branch} {...handlers} />, [branch, branchId]);
   const methods = usePaymentMethods();
   const queryClient = useQueryClient();
