@@ -99,8 +99,8 @@ async function connect(access: SellerAccess, valid: ValidFiscalProfile, deps: Sa
   }
   for (const kind of taxDocumentKinds) {
     if (setup.seriesCreated[kind]) continue;
-    const { series, nextNumber } = valid.series[kind];
-    const created = await deps.onboarding.createSeries(token, issuer, { kind, series, nextNumber });
+    const { series } = valid.series[kind];
+    const created = await deps.onboarding.createSeries(token, issuer, { kind, series });
     if (!created.success) return setupFailed(created.error.reason);
     const recorded = await record({ kind: "series", documentKind: kind, series });
     if (!recorded.success) return recorded;
