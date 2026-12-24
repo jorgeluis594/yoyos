@@ -158,12 +158,16 @@ test("the migration run by a role without BYPASSRLS raises and changes nothing",
     const before = await optionRows(db);
     const role = `no_bypass_${randomUUID().replaceAll("-", "").slice(0, 12)}`;
     await db.query(`CREATE ROLE ${role} NOLOGIN NOBYPASSRLS`);
-    await db.query(`GRANT ALL ON SCHEMA public TO ${role}`);
-    expect(() => migrate(url, [migrations[target]], `SET ROLE ${role}`)).toThrow(/must bypass row level security/);
-    expect(await optionRows(db)).toEqual(before);
-    expect((await db.query(`SELECT 1 FROM information_schema.columns WHERE column_name IN ('courierId', 'deliveryTransitDays', 'transitDays') AND table_name IN ('DeliveryOption', 'DeliveryRate', 'Order')`)).rows).toEqual([]);
-    await db.query(`DROP OWNED BY ${role}`);
-    await db.query(`DROP ROLE ${role}`);
+    // A role belongs to the whole server, so it is dropped also when an expectation fails.
+    try {
+      await db.query(`GRANT ALL ON SCHEMA public TO ${role}`);
+      expect(() => migrate(url, [migrations[target]], `SET ROLE ${role}`)).toThrow(/must bypass row level security/);
+      expect(await optionRows(db)).toEqual(before);
+      expect((await db.query(`SELECT 1 FROM information_schema.columns WHERE column_name IN ('courierId', 'deliveryTransitDays', 'transitDays') AND table_name IN ('DeliveryOption', 'DeliveryRate', 'Order')`)).rows).toEqual([]);
+    } finally {
+      await db.query(`DROP OWNED BY ${role}`);
+      await db.query(`DROP ROLE ${role}`);
+    }
   } finally { await close(); }
 });
 

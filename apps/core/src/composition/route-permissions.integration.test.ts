@@ -11,7 +11,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
     "GET /api/orders", "GET /api/orders/mixed", "GET /api/orders/catalog", "GET /api/orders/variant-prices", "GET /api/orders/discount-limit", "GET /api/orders/:id", "GET /api/orders/:id/aggregate",
     "GET /api/orders/:id/customer", "GET /api/orders/:id/payment-methods", "GET /api/orders/:orderId/review", "GET /api/company/payment-methods",
     "GET /api/company/dispatch-sender", "GET /api/delivery-settings", "GET /api/delivery-settings/courier-catalog", "GET /api/delivery-settings/agency-catalog",
-    "GET /api/delivery-settings/zones",
+    "GET /api/delivery-settings/zones", "GET /api/delivery-settings/options",
   ],
   "orders.sell": [
     "POST /api/orders", "POST /api/orders/pending", "POST /api/orders/immediate-sale", "PUT /api/orders/:id/delivery", "POST /api/orders/:orderId/checkout-link",
@@ -45,7 +45,8 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "settings.manage": [
     "POST /api/company/payment-methods", "PUT /api/company/payment-methods/order", "POST /api/company/payment-methods/qr-checks",
     "PUT /api/company/payment-methods/:id/visibility", "PUT /api/company/payment-methods/:id", "DELETE /api/company/payment-methods/:id",
-    "PUT /api/company/dispatch-sender", "PUT /api/delivery-settings", "PUT /api/delivery-settings/zones",
+    "PUT /api/company/dispatch-sender", "PUT /api/delivery-settings", "PUT /api/delivery-settings/zones", "POST /api/delivery-settings/zones", "PUT /api/delivery-settings/zones/:zoneId",
+    "POST /api/delivery-settings/zones/:zoneId/options", "PUT /api/delivery-settings/options/:optionId",
     "GET /api/catalog/settings", "PUT /api/catalog/settings", "GET /api/catalog/subdomain-availability", "PUT /api/catalog/subdomain",
     "GET /api/store-appearance", "PUT /api/store-appearance",
   ],
