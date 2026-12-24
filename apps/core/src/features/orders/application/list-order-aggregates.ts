@@ -23,7 +23,7 @@ export function parseScheduledDispatchFilter(query: Readonly<{ scheduledFrom?: D
   return { success: true, data: { kind: "all" } };
 }
 
-export const paymentStates = ["none", "partial", "paid"] as const;
+export const paymentStates = ["none", "partial", "paid", "to_review"] as const;
 export const deliveryStates = ["pending", "shipped", "delivered"] as const;
 export const deliveryMethods = ["home", "agency", "store"] as const;
 export const orderSources = ["manual", "whatsapp", "catalog", "in_store"] as const;

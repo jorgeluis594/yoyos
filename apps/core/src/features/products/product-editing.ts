@@ -12,6 +12,8 @@ import { setVariantStock } from "@core/src/features/products/application/set-var
 import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import { saveProduct, type SaveProductDependencies, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { listProducts, type ListInput } from "@core/src/features/products/application/list";
+import { countVariantsByStockLevel, listVariantsByStockLevel, type ListVariantsByStockLevelInput } from "@core/src/features/products/application/list-variants-by-stock-level";
+import { variantStockRepository } from "@core/src/features/products/infrastructure/variant-stock-levels";
 import { findImages, listImages, publishProductAppearanceChanged, publishProductPhotosAdded } from "@core/src/features/products/composition";
 import { readAssistantCategories } from "@core/src/features/products/infrastructure/assistant-categories";
 import type { StoreCategory } from "@core/src/features/products/application/store-categories";
@@ -113,6 +115,12 @@ export const productEditing = {
   },
   list: (input: ListInput, options: Readonly<{ includeImages?: boolean }> = {}) =>
     listProducts(input, { repository: productRepository, ...(options.includeImages ? { images: listImages } : {}) }),
+};
+
+/** The variants sold out or low on stock of the current tenant: the list of Productos and its counters. */
+export const productStockLevels = {
+  list: (input: ListVariantsByStockLevelInput) => listVariantsByStockLevel(input, { repository: variantStockRepository }),
+  count: () => countVariantsByStockLevel({ repository: variantStockRepository }),
 };
 
 /** Every category of the store, for the assistant writes that resolve category names. */

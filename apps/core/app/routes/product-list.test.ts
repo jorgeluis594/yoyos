@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { LoaderFunctionArgs } from "react-router";
 import { loader } from "@core/app/routes/product-list";
 import { productCategories } from "@core/src/features/products/product-categories";
-import { productEditing } from "@core/src/features/products/product-editing";
+import { productEditing, productStockLevels } from "@core/src/features/products/product-editing";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
@@ -56,4 +56,22 @@ test("keeps invalid criteria and technical failures distinct", async () => {
   vi.spyOn(log, "error").mockImplementation(() => {});
   await expect(loader(args("http://localhost/es-PE/products?page=0"))).rejects.toMatchObject({ status: 400 });
   await expect(loader(args("http://localhost/es-PE/products"))).rejects.toMatchObject({ status: 503 });
+});
+
+test("a stock level in the address lists variants, and without it the list is one row per product", async () => {
+  categoriesOk();
+  const products = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  const variants = vi.spyOn(productStockLevels, "list").mockResolvedValue(emptyList);
+  expect(await loader(args(`http://localhost/es-PE/products?stock=low&category=${casacas.id}&search=polo&page=2`))).toMatchObject({ stock: "low", search: "polo", categoryId: casacas.id });
+  expect(variants).toHaveBeenCalledWith({ level: "low", search: "polo", categoryId: casacas.id, page: 2 });
+  expect(products).not.toHaveBeenCalled();
+  expect(await loader(args("http://localhost/es-PE/products?stock="))).toMatchObject({ stock: "" });
+  expect(products).toHaveBeenCalledTimes(1);
+});
+
+test("an unknown stock level is an invalid search", async () => {
+  categoriesOk();
+  const products = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  await expect(loader(args("http://localhost/es-PE/products?stock=available"))).rejects.toMatchObject({ status: 400 });
+  expect(products).not.toHaveBeenCalled();
 });
