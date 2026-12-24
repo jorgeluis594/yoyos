@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import ProductDetail, { shouldRevalidate } from "@core/app/routes/product-detail";
 import type { ProductDetailResponse } from "@shared/contracts/products";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -69,7 +70,7 @@ async function mount(initial: ProductDetailResponse["product"], answer: (body: R
       },
     ],
   }, { path: "/es-PE/other", element: <p>Otra página</p> }], { initialEntries: [`/es-PE/products/${initial.id}`] });
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
   return { router, loads: () => loads, posts: () => posts };
 }
 

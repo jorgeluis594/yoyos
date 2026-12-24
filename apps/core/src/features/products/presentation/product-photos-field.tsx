@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useMutation } from "@tanstack/react-query";
+import { z } from "zod";
 import { Loader2, Plus, RotateCcw, Star, Trash2, TriangleAlert, Undo2, X } from "lucide-react";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { ProductPhotoViewer } from "@core/src/features/products/presentation/product-photo-viewer";
-import { uploadImageFile } from "@core/src/shared/images/presentation/client";
+import { imageUpload } from "@core/src/shared/images/presentation/client";
+import { RequestError } from "@core/app/lib/request";
 import { imageUploadLimits } from "@shared/contracts/images";
 import {
   addSelection, cancelUpload, counter, failUpload, finishUpload, freePlaces, loadPhotoField, makePrimary, markForRemoval, markRejected, photosToSave, photoUploadSettings,
@@ -19,7 +22,6 @@ type Focus =
   | Readonly<{ kind: "limit" }>
   | Readonly<{ kind: "message" }>;
 type Local = Readonly<{ file: File; previewUrl: string | null }>;
-type Attempt = Readonly<{ controller: AbortController; timer: ReturnType<typeof setTimeout> }>;
 type Blocked = "uploading" | "failed" | null;
 
 type Translate = (key: (typeof failureKeys)[PhotoFailure]) => string;
@@ -30,6 +32,10 @@ const failureKeys = {
 const failureText = (translate: Translate, failure: PhotoFailure): string => translate(failureKeys[failure]);
 
 const accepted = "image/jpeg,image/png,image/webp";
+const codeSchema = z.object({ code: z.string() });
+/** What the server said about a refused upload; an upload without an answer has neither code nor status. */
+const uploadError = (error: unknown) => error instanceof RequestError
+  ? { code: codeSchema.safeParse(error.body).data?.code ?? "", status: error.status } : { code: "" };
 const isKept = (photo: FieldPhoto): photo is Extract<FieldPhoto, { kind: "saved" | "uploaded" }> => photo.kind === "saved" || photo.kind === "uploaded";
 const isMarked = (photo: FieldPhoto) => isKept(photo) && photo.marked;
 const keptKeys = (field: PhotoField): string[] => field.photos.filter((photo) => isKept(photo) && !photo.marked).map((photo) => photo.key);
@@ -45,7 +51,8 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
   const [field, setField] = useState<PhotoField>(initial);
   const fieldRef = useRef<PhotoField>(initial);
   const locals = useRef(new Map<string, Local>());
-  const attempts = useRef(new Map<string, Attempt>());
+  const attempts = useRef(new Map<string, AbortController>());
+  const { mutateAsync: upload } = useMutation(imageUpload);
   const sequence = useRef(0);
   const [previews, setPreviews] = useState<Readonly<Record<string, Local>>>({});
   const [notice, setNotice] = useState("");
@@ -70,16 +77,15 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
 
   const release = useCallback((key: string) => {
     const attempt = attempts.current.get(key);
-    if (attempt) { clearTimeout(attempt.timer); attempt.controller.abort(); attempts.current.delete(key); }
+    if (attempt) { attempt.abort(); attempts.current.delete(key); }
     const local = locals.current.get(key);
     if (local?.previewUrl) URL.revokeObjectURL(local.previewUrl);
     locals.current.delete(key);
     setPreviews((current) => Object.fromEntries(Object.entries(current).filter(([other]) => other !== key)));
   }, []);
 
-  const settle = useCallback((key: string, attempt: Attempt, outcome: Readonly<{ imageId: string; url: string }> | Readonly<{ code: string; status?: number }>) => {
+  const settle = useCallback((key: string, attempt: AbortController, outcome: Readonly<{ imageId: string; url: string }> | Readonly<{ code: string; status?: number }>) => {
     if (attempts.current.get(key) !== attempt) return;
-    clearTimeout(attempt.timer);
     attempts.current.delete(key);
     keepFocus(key);
     if ("imageId" in outcome) commit(finishUpload(fieldRef.current, key, outcome));
@@ -104,23 +110,11 @@ export function useProductPhotos(saved: readonly SavedPhoto[]) {
   function begin(key: string) {
     const local = locals.current.get(key)!;
     commit(startUpload(fieldRef.current, key, Date.now(), local.previewUrl));
-    const controller = new AbortController();
-    const attempt: Attempt = {
-      controller,
-      timer: setTimeout(() => {
-        if (attempts.current.get(key) !== attempt) return;
-        attempts.current.delete(key);
-        keepFocus(key);
-        controller.abort();
-        const reason = { failure: "connection", retryable: true } as const;
-        commit(failUpload(fieldRef.current, key, reason));
-        announce(translate.current("productPhotos.uploadFailed", { position: positionOf(key), reason: reasonText("connection") }));
-        pump();
-      }, photoUploadSettings.timeoutMs),
-    };
+    const attempt = new AbortController();
     attempts.current.set(key, attempt);
-    void uploadImageFile(local.file, { signal: controller.signal }).then((result) =>
-      settle(key, attempt, result.success ? { imageId: result.data.id, url: result.data.url } : result.error));
+    void upload({ file: local.file, signal: attempt.signal }).then(
+      (image) => settle(key, attempt, { imageId: image.id, url: image.url }),
+      (error: unknown) => settle(key, attempt, uploadError(error)));
   }
 
   useEffect(() => () => { for (const key of [...locals.current.keys()]) release(key); }, [release]);

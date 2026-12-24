@@ -6,7 +6,7 @@ import { blusa, click, dialog, find, mountForm, photoId, unmount, type Mounted }
 
 const uploads = vi.hoisted((): Array<{ resolve: (result: unknown) => void }> => []);
 vi.mock("@core/src/shared/images/presentation/client", () => ({
-  uploadImageFile: vi.fn(() => new Promise((resolve) => { uploads.push({ resolve }); })),
+  imageUpload: { mutationFn: vi.fn(() => new Promise((resolve) => { uploads.push({ resolve: (result) => resolve((result as { data: unknown }).data) }); })) },
 }));
 
 let mounted: Mounted | null = null;

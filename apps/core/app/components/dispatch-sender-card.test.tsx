@@ -4,10 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import resources from "@core/app/locales";
 import { DispatchSenderCard, draftOf, sameDraft } from "@core/app/components/dispatch-sender-card";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
-const render = (element: React.ReactElement) => renderToStaticMarkup(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>);
+const render = (element: React.ReactElement) => renderToStaticMarkup(withQueries(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>));
 const empty = { configured: { name: null, phone: null }, effective: { name: "Mi Negocio", phone: null } };
 const configured = { configured: { name: "Fantastidog", phone: "977 000 111" }, effective: { name: "Fantastidog", phone: "977 000 111" } };
 

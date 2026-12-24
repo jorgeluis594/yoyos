@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import ProductDetail from "@core/app/routes/product-detail";
 import type { ProductDetailResponse } from "@shared/contracts/products";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -30,7 +31,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlo
 async function open(loaded: { hidden: boolean; saved: boolean; catalogEmptied: boolean; created?: boolean }, action?: (request: Request) => Promise<null>) {
   const data = { canManage: true, product: product(loaded.hidden), catalog: "/es-PE/products", saved: loaded.saved, created: loaded.created ?? false, catalogEmptied: loaded.catalogEmptied, categories: [] as { id: string; name: string }[] };
   const router = createMemoryRouter([{ path: "/es-PE/products/:productId", element: <ProductDetail />, loader: () => data, action: ({ request }) => action ? action(request) : null }], { initialEntries: [`/es-PE/products/${id(50)}`] });
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
   return router;
 }
 const status = () => document.querySelector('[data-slot="toast-message"]')?.textContent ?? "";
@@ -78,7 +79,7 @@ async function openWithCategories(stored: { id: string; name: string }[], bodies
       action: async ({ request }) => { const body = await request.json() as { categories?: { id?: string }[] }; bodies.push(body);
         if (body.categories) data.categories = body.categories.map((entry) => ({ ...polos, id: entry.id ?? "" })); return null; } },
   ], { initialEntries: [`/es-PE/products/${id(50)}`] });
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
 }
 const submit = async () => { await act(async () => { container.querySelector("form")!.requestSubmit(); }); };
 const link = () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Agregar categoría")!;

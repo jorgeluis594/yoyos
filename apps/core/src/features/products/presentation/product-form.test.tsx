@@ -12,6 +12,7 @@ import type { ProductDetailResponse } from "@shared/contracts/products";
 import { saveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormProps, type ProductFormSubmission } from "@core/src/features/products/presentation/product-form";
 import { blusa, click as clickOn, find, mountForm, photoId, unmount, type Mounted } from "@core/src/features/products/presentation/variant-photos-test-kit";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -49,7 +50,7 @@ function mount(props: Partial<ProductFormProps> = {}) {
     { path: "/products/new", element: <><ProductForm currency="PEN" cancelTo="/products" pending={false} onSave={() => undefined} {...props} /><Link to="/products">Salir</Link></> },
     { path: "/products", element: <p>Lista</p> },
   ], { initialEntries: ["/products/new"] });
-  act(() => root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  act(() => root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   return router;
 }
 const byLabel = (label: string) => container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`) ?? [...container.querySelectorAll<HTMLInputElement>("input")].find((input) => container.querySelector(`label[for="${input.id}"]`)?.textContent?.startsWith(label))!;
@@ -245,7 +246,7 @@ test("Descartar restores the stored visibility", () => {
     return <ProductForm key={version} currency="PEN" cancelTo="/products" pending={false} onSave={() => undefined} hidden={false} draft={draftFromProduct(product(false))}
       onReload={() => { reloads++; setVersion((current) => current + 1); }} feedback={{ errors: { changed: "Cambió." }, issues: [] }} />;
   }
-  act(() => root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  act(() => root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   click(hideSwitch());
   expect(hideSwitch().getAttribute("aria-checked")).toBe("true");
   click(button("Recargar producto"));
@@ -655,7 +656,7 @@ test("removing or adding a chip marks the form as changed and discarding restore
     return <ProductForm key={version} currency="PEN" cancelTo="/products" pending={false} onSave={() => undefined} categories={stored} categoriesHref="/categories?form=1"
       draft={draftFromProduct(product(false))} onReload={() => setVersion((current) => current + 1)} feedback={{ errors: { changed: "Cambió." }, issues: [] }} />;
   }
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
   const chipNames = () => [...container.querySelectorAll("[data-testid=category-chip]")].map((chip) => chip.textContent);
   const prevented = () => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
   expect(chipNames()).toEqual(["Polos"]);

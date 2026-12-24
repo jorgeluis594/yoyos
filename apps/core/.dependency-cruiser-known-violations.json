@@ -942,23 +942,6 @@
   },
   {
     "type": "dependency",
-    "from": "app/components/agency-picker.tsx",
-    "to": "src/features/delivery-settings/infrastructure/agency-catalog-api.ts",
-    "unresolvedTo": "@core/src/features/delivery-settings/infrastructure/agency-catalog-api",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "web-imports-feature-infrastructure"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "app/components/checkout-delivery-fields.tsx",
     "to": "src/features/delivery-settings/infrastructure/quotation-api.ts",
     "unresolvedTo": "@core/src/features/delivery-settings/infrastructure/quotation-api",

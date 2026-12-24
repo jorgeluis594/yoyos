@@ -6,8 +6,10 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createRoutesStub, data, Link, Outlet } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { imageUploadLimits } from "@shared/contracts/images";
 import StoreAppearanceSettings, { shouldRevalidate } from "@core/app/routes/store-appearance-settings";
 import type { AppearancePart, PublicationPart } from "@core/app/components/store-appearance-editor-actions";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -59,7 +61,7 @@ async function mount(reads: Loaded[], actionAnswer: unknown = data({ intent: "sa
   ] }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/settings/store-appearance"]} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Stub initialEntries={["/settings/store-appearance"]} /></I18nextProvider>)));
   return { loader, action };
 }
 
@@ -519,4 +521,34 @@ test("shows the private design notice and the preview label in Portuguese", asyn
     await shows("A Yoyos o criou para a sua marca");
     await vi.waitFor(() => expect(previewLabel()).toBe("Design sob medida · Seus produtos"));
   } finally { await i18n.changeLanguage("es"); }
+});
+
+test("a logo of another type or too heavy is never sent, and a refused one says it is about its dimensions", async () => {
+  const answers = [Response.json({ code: "IMAGE_TOO_LARGE", error: "x" }, { status: 413 }), Response.json({ id: logoId, url: "https://cdn.test/logo.png" }, { status: 201 })];
+  const sent = vi.fn();
+  stubCards();
+  const cards = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (String(url) !== "/api/images") return cards(url, init);
+    sent();
+    return answers.shift()!;
+  });
+  await mount([loaded(readable("classic"))]);
+  const select = async (file: File) => {
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  await select(new File(["x"], "logo.gif", { type: "image/gif" }));
+  await shows("PNG");
+  const heavy = new File(["x"], "logo.png", { type: "image/png" });
+  Object.defineProperty(heavy, "size", { value: imageUploadLimits.maxBytes + 1 });
+  await select(heavy);
+  await shows(resources.es.translation.storeAppearance.uploadSizeError);
+  expect(sent).not.toHaveBeenCalled();
+  await select(new File(["x"], "logo.png", { type: "image/png" }));
+  await shows(resources.es.translation.storeAppearance.uploadDimensionsError);
+  await select(new File(["x"], "logo.png", { type: "image/png" }));
+  await shows("Logo cargado");
+  expect(container.querySelector("img")?.getAttribute("src")).toBe("https://cdn.test/logo.png");
 });

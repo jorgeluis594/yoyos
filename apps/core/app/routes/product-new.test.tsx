@@ -12,10 +12,11 @@ import ProductNew, { action as createAction } from "@core/app/routes/product-new
 import * as presenter from "@core/src/features/products/presentation/product-presenter";
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const uploaded = vi.hoisted(() => ({ count: 0 }));
 vi.mock("@core/src/shared/images/presentation/client", () => ({
-  uploadImageFile: vi.fn(async () => { uploaded.count += 1; return { success: true, data: { id: `00000000-0000-4000-8000-0000000002${String(uploaded.count).padStart(2, "0")}`, url: `https://img.test/${uploaded.count}.png` } }; }),
+  imageUpload: { mutationFn: vi.fn(async () => { uploaded.count += 1; return { id: `00000000-0000-4000-8000-0000000002${String(uploaded.count).padStart(2, "0")}`, url: `https://img.test/${uploaded.count}.png` }; }) },
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -52,7 +53,7 @@ test("creating a hidden product opens its page with the switch on and no last-vi
     { path: "/es-PE/products/new", element: <ProductNew />, loader: () => ({ currency: "PEN", catalog: "/es-PE/products" }), action: (args: ActionFunctionArgs) => createAction({ ...args, context }) },
     { path: "/es-PE/products/:productId", element: <ProductDetail />, loader: (args: LoaderFunctionArgs) => detailLoader({ ...args, context }) },
   ], { initialEntries: ["/es-PE/products/new"] });
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
 
   type(container.querySelector<HTMLInputElement>("#name")!, "Muestra polo");
   type(container.querySelector<HTMLInputElement>("#salePrice")!, "10");
@@ -76,7 +77,7 @@ test("a photo chosen for the Rojo variants before the first save is created with
   const router = createMemoryRouter([
     { path: "/es-PE/products/new", element: <ProductNew />, loader: () => ({ currency: "PEN", catalog: "/es-PE/products" }), action: (args: ActionFunctionArgs) => createAction({ ...args, context }) },
   ], { initialEntries: ["/es-PE/products/new"] });
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
   const text = (selector: string) => container.querySelector<HTMLInputElement>(selector)!;
   const byLabel = (label: string) => container.querySelector<HTMLInputElement>(`[aria-label="${label}"]`) ?? [...container.querySelectorAll<HTMLInputElement>("input")].find((candidate) => container.querySelector(`label[for="${candidate.id}"]`)?.textContent?.startsWith(label))!;
   const named = (name: string, scope: ParentNode = container) => [...scope.querySelectorAll("button, [role=radio]")].find((candidate) => candidate.textContent?.trim() === name || candidate.getAttribute("aria-label") === name)!;
