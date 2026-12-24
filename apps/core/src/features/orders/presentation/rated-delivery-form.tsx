@@ -124,11 +124,12 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
   // The saved option shows the price agreed in the order, unless another agency of it was chosen, which is priced today.
   const repriced = fields.optionId === savedOptionId && !kept;
 
-  const agreedRow = (value: string, name: string, badge: string | undefined, transitDays: number | null): OptionRow => {
+  const pointText = (point: Readonly<{ name: string; address: string; instructions: string | null }>) => <>{point.name} · {point.address}{point.instructions && <> · {point.instructions}</>}</>;
+  const agreedRow = (value: string, name: string, badge: string | undefined, transitDays: number | null, detail?: ReactNode): OptionRow => {
     const pricing = agreed && agreed.method !== "store" ? agreed.pricing : null;
     const price = pricing ? order!.deliveryCost : { amount: 0, currency: state.draft.currency };
     const terms = order?.discounts?.freeDelivery?.terms;
-    return { value, name, badge, price, atDestination: pricing?.deliveryPayment === "at_destination", extraFee: pricing?.extraFee ?? null,
+    return { value, name, badge, detail, price, atDestination: pricing?.deliveryPayment === "at_destination", extraFee: pricing?.extraFee ?? null,
       covered: pricing !== null && terms !== undefined && freeDelivery !== undefined && freeDelivery.products.amount >= terms.minimum.amount && (price?.amount ?? 0) > 0,
       transitDays, choose: () => onChange(chooseSaved(state, savedRate?.dispatch ?? quotation?.savedOption?.dispatch ?? null)) };
   };
@@ -141,10 +142,12 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
   const pickup = settings?.store.enabled ? settings.store.pickupPoint : null;
   // A saved delivery that is no longer offered comes first; while the options are unknown it is the saved one alone.
   const current: OptionRow[] = !agreed || !saved ? []
-    : agreed.method === "store" ? pickup ? [] : [agreedRow("store", t("orderDelivery.pickup"), t("orderDelivery.current"), null)]
+    : agreed.method === "store" ? pickup ? [] : [agreedRow("store", t("orderDelivery.pickup"), t("orderDelivery.current"), null, pointText(agreed.pickupPoint))]
     : atSavedDistrict && !savedRate ? [agreedRow(agreed.pricing.optionId, agreed.method === "agency" ? agreed.courier.name : t("orderDelivery.home"),
       t("orderDelivery.current"), order?.deliveryTransitDays ?? null)] : [];
-  const store: OptionRow[] = pickup ? [{ value: "store", name: t("orderDelivery.pickup"), detail: <>{pickup.name} · {pickup.address}{pickup.instructions && <> · {pickup.instructions}</>}</>,
+  // A saved pickup keeps the point agreed, whatever the store's is now.
+  const point = agreed?.method === "store" ? agreed.pickupPoint : pickup;
+  const store: OptionRow[] = pickup && point ? [{ value: "store", name: t("orderDelivery.pickup"), detail: pointText(point),
     price: { amount: 0, currency: state.draft.currency }, atDestination: false, extraFee: null, covered: false, transitDays: null, choose: () => onChange(chooseStore(state)) }] : [];
   const rows = [...current, ...rates.map(rateRow), ...store];
 
