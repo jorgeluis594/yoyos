@@ -12,13 +12,13 @@ import type { SaveChangesResult } from "@core/src/features/orders/presentation/o
 import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { order1042, revisions, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const read = vi.hoisted(() => vi.fn());
 const readCustomer = vi.hoisted(() => vi.fn());
 vi.mock("@core/src/features/orders/presentation/cancellation-client", () => ({ readCancellationOrder: read }));
 vi.mock("@core/src/features/orders/presentation/order-customer-client", () => ({ fetchOrderCustomer: readCustomer }));
 const fetchSearch = vi.hoisted(() => vi.fn());
-vi.mock("@core/src/features/customers/presentation/customer-client", () => ({ fetchCustomerSearch: fetchSearch, fetchCustomerConflicts: vi.fn(async () => ({ byPhone: null, byDocument: null })) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -39,8 +39,12 @@ describe("SavedCustomerCard", () => {
   const onSaved = vi.fn();
   const sent: unknown[] = [];
   let answer: () => SaveChangesResult = () => ({ operation: "save_changes", code: "INTERNAL_ERROR" });
-  beforeEach(() => { readCustomer.mockResolvedValue({ success: true, data: null }); });
-  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; methods = companyMethods; vi.clearAllMocks(); });
+  beforeEach(() => {
+    readCustomer.mockResolvedValue({ success: true, data: null });
+    // The customer routes: the search answers what `fetchSearch` says for its text and nobody owns a typed phone or document.
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => Response.json(url.includes("conflicts") ? { byPhone: null, byDocument: null } : await fetchSearch(JSON.parse(String(init.body)).q))));
+  });
+  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; methods = companyMethods; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
   let reload: (patch: Partial<OrderAggregateResponse>, current: CurrentCustomerJson | null) => void = () => {};
   let methods: PaymentMethodsState = companyMethods;
@@ -54,7 +58,7 @@ describe("SavedCustomerCard", () => {
     const router = createMemoryRouter([{ path: "/", element: <Probe initial={{ patch, current }} />, loader: () => null,
       action: async ({ request }) => { sent.push(await request.json()); return answer(); } }]);
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+    await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   }
   const card = () => document.getElementById("order-customer")!;
   const toast = () => document.querySelector("[data-slot=toast-message]")?.textContent;

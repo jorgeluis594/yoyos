@@ -10,6 +10,7 @@ import OrderDetail, { shouldRevalidate } from "@core/app/routes/order-detail";
 import { homeDelivery, order1042, orderId, pen, revisions, yape } from "@core/src/features/orders/presentation/order-1042.fixture";
 import { deadpoolM, lineCatalog } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -46,7 +47,7 @@ async function mount() {
   ], { initialEntries: [`/es-PE/orders/${orderId}`] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Pedido #1042"));
 }
 

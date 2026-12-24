@@ -7,6 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { OrderCustomerCard, type OrderCustomerCardProps } from "@core/src/features/orders/presentation/order-customer-card";
 import type { CustomerDraft, InvalidField } from "@core/src/features/orders/presentation/order-view-state";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -49,7 +50,7 @@ async function mount(options: Options = {}) {
   }
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>)));
   return { changes, onRemove };
 }
 const searchInput = () => document.body.querySelector<HTMLInputElement>("#customer-search")!;
@@ -371,4 +372,45 @@ test("shows the mark of an incomplete customer on the card and in the search", a
   expect(editButton()?.getAttribute("aria-describedby")).toBe("order-customer-error");
   await openEdit();
   expect(searchInput().getAttribute("aria-invalid")).toBe("true");
+});
+
+test("typing fast leaves the results of the last text in the customer search", async () => {
+  const waiting = new Map<string, (answer: unknown) => void>();
+  stubApi({ search: (q) => new Promise((resolve) => waiting.set(q, resolve)) });
+  await mount();
+  await openEdit();
+  for (const text of ["car", "carl", "carla"]) {
+    await type(searchInput(), text);
+    await vi.waitFor(() => expect(waiting.has(text)).toBe(true));
+  }
+  await act(async () => { waiting.get("carla")!(search([carla])); });
+  await vi.waitFor(() => expect(options().map((option) => option.textContent).join()).toContain("Carla Ríos"));
+  await act(async () => { waiting.get("car")!(search([{ ...carla, id: "00000000-0000-4000-8000-0000000000cb", name: "Carmen Vega" }])); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(document.body.textContent).not.toContain("Carmen Vega");
+});
+
+test("editing the phone while the conflicts are checked cancels the check and uses nobody", async () => {
+  const calls = stubApi({ search: () => search([], { hasCustomers: true }) });
+  const answering = vi.mocked(fetch).getMockImplementation()!;
+  let signal: AbortSignal | undefined;
+  vi.mocked(fetch).mockImplementation((input, init) => {
+    if (!String(input).includes("conflicts")) return answering(input, init);
+    signal = init!.signal!;
+    return new Promise<Response>((_resolve, reject) => signal!.addEventListener("abort", () => reject(signal!.reason)));
+  });
+  const { changes } = await mount();
+  await openEdit();
+  await type(searchInput(), "999888777");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("No hay clientes con"));
+  await click(buttonNamed("Nuevo cliente"));
+  await type(formInput("-name"), "Rosa Díaz");
+  await click(buttonNamed("Usar cliente"));
+  expect((buttonNamed("Usar cliente") as HTMLButtonElement).disabled).toBe(true);
+  await type(formInput("-phone"), "999888776");
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(signal!.aborted).toBe(true);
+  expect((buttonNamed("Usar cliente") as HTMLButtonElement).disabled).toBe(false);
+  expect(changes).toEqual([]);
+  expect(calls.length).toBeGreaterThan(0);
 });

@@ -10,9 +10,9 @@ import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/
 import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
 import { InStoreSaleScreen } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const customers = vi.hoisted(() => vi.fn());
-vi.mock("@core/src/features/customers/presentation/customer-client", () => ({ fetchCustomerSearch: customers, fetchCustomerConflicts: vi.fn(async () => ({ byPhone: null, byDocument: null })) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -55,6 +55,10 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
       const found = catalog.find((item) => item.sku === code);
       return json({ match: found ? { status: "sellable", variant: found } : null });
     }
+    if (url === "/api/customers/search?include=favorite") {
+      const answer = await customers();
+      return answer ? json(answer) : new Response("{}", { status: 500 });
+    }
     if (url === "/es-PE/in-store-sale/charge") return stubs.charge!();
     if (url.startsWith("/es-PE/in-store-sale/sales/")) return stubs.sale!();
     throw new Error(`Unexpected request ${url}`);
@@ -76,7 +80,7 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   ], { initialEntries: ["/es-PE/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   return { router, fetchStub };
 }
 

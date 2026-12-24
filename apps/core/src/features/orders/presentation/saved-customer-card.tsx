@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useFetcher, useRevalidator } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
@@ -15,7 +16,7 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PhoneField } from "@core/app/components/phone-field";
-import { CustomerForm as NewCustomerForm, CustomerSearch, closesOwnPopup, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
+import { CustomerForm as NewCustomerForm, CustomerSearch, closesOwnPopup, documentText, customerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
 import { readCancellationOrder } from "@core/src/features/orders/presentation/cancellation-client";
 import { currentCustomerData, hasCustomer, type CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { checkCustomerForm, customerFormAfterPick, customerFormOf, editTargetOf, favoriteChoiceOf, favoriteToSend, holdsCustomer, holdsTarget, type CheckedCustomer, type FavoriteChoice, type CustomerForm, type CustomerFormField, type CustomerFormIssue, type CustomerFormIssues, type CustomerLink } from "@core/src/features/orders/presentation/edit-customer-form";
@@ -95,6 +96,7 @@ function EditCustomerDialog({ order, revision, required, current, paymentMethods
   const [formDraft, setFormDraft] = useState<CustomerFormDraft | null>(null);
   const [searchFocus, setSearchFocus] = useState<"field" | "create" | "none">("none");
   const searchModel = useCustomerSearch();
+  const queryClient = useQueryClient();
   const changeButton = useRef<HTMLButtonElement>(null);
   const [changeFocus, setChangeFocus] = useState(0);
   useEffect(() => { if (changeFocus > 0) changeButton.current?.focus(); }, [changeFocus, view.kind]);
@@ -189,7 +191,7 @@ function EditCustomerDialog({ order, revision, required, current, paymentMethods
   async function useExisting(found: Readonly<{ id: string; name: string }>, field: "phone" | "document", typed: CustomerFormValue) {
     const query = field === "phone" ? typed.phone : typed.document?.number;
     if (!query) return false;
-    const answer = await fetchCustomerSearch(query, new AbortController().signal);
+    const answer = await queryClient.fetchQuery(customerSearch(query)).catch(() => null);
     const summary = answer?.customers.find(candidate => candidate.id === found.id);
     if (!summary) return false;
     pick(summary);

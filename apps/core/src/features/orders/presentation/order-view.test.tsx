@@ -11,6 +11,7 @@ import { initialDraft, setCustomer, type OrderViewState } from "@core/src/featur
 import { deadpoolM, order1042, savedState, trajeL, trajeM } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import { emptyPaymentMethods } from "@core/src/features/orders/presentation/payment-methods-state";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -42,7 +43,7 @@ async function mount(start: OrderViewState, over: Partial<OrderViewProps> = {}) 
   const router = createMemoryRouter([{ path: "/", element: <Harness /> }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
 }
 const button = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((element) => (element.getAttribute("aria-label") ?? element.textContent)?.trim().startsWith(name));
 const press = async (key: string, target: Element = document.body) => act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
