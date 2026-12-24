@@ -1,6 +1,6 @@
 # Branches and warehouses: product definition
 
-**Status:** draft, round 2 of the product gate. The gate answered the four questions ([below](#questions-decided-by-the-review-gate)); the founder confirms them in the final pull request. 2026-12-24. Todoist 6jFQPqm6r28whQM3. In main today: one warehouse per business ([products.md](../products.md)), one cash register ([cash-register.md](../cash-register.md)), roles and business features ([access.md](../access.md)), stock deduction and waiting orders ([orders.md](../orders.md)), discounts ([discounts.md](../discounts.md)). Changes the first four when merged. Every rule of those documents that is not named here stays as it is.
+**Status:** definition ready to implement; the review gate approved it in round 2 and answered the four questions ([below](#questions-decided-by-the-review-gate)), which the founder confirms in the final pull request. 2026-12-24. Todoist 6jFQPqm6r28whQM3. In main today: one warehouse per business ([products.md](../products.md)), one cash register ([cash-register.md](../cash-register.md)), roles and business features ([access.md](../access.md)), stock deduction and waiting orders ([orders.md](../orders.md)), discounts ([discounts.md](../discounts.md)). Changes the first four when merged. Every rule of those documents that is not named here stays as it is.
 
 ## Problem and situation
 
@@ -168,7 +168,7 @@ Luis is in Surco, but the browser still says Gamarra and he charges there: the s
 
 | Sale | Correction | What stays wrong |
 | --- | --- | --- |
-| Delivery pending | An administrator voids its confirmed payments and cancels it, which returns the units to the warehouse they left; it is recorded again in the right branch | Nothing, except the cancelled order in the list |
+| Delivery pending | An administrator voids its confirmed payments and cancels it, which returns the units to the warehouse they left; it is recorded again in the right branch | The cancelled order stays in the list. If it had a boleta or factura, cancelling does not void it, as today: it stays issued, and a second one for the new order would document the same sale twice. The cancel dialog already warns about it |
 | Delivered, in-store sales included | It cannot be cancelled. An administrator corrects **the stock** with two adjustments: adds the units in Gamarra and subtracts them in Surco | The sale counts in Gamarra. If it was an in-store sale paid in cash, Gamarra's register closes short and Surco's closes over by the same amount: S/ 45.00 |
 
 For a delivered sale the way out is partial, and the document says so instead of offering one: voiding the payment and charging again in Surco would fix both registers while Gamarra's shift is open, but would leave the first order «Por cobrar» and count the sale twice. The protection is before charging: the branch is always on screen and in the title of the dialog that charges.
@@ -254,7 +254,7 @@ An app installed before this feature neither shows nor sends a branch or a wareh
 | Almacenero | Adjusts their warehouse and sees its stock | Cannot save adjustments in that app |
 | Administrator (has them all) | While the business has one branch, sells as today; while it has one warehouse, adjusts and edits counts as today | With several branches, cannot record new sales in that app; with several warehouses, cannot save adjustments, counts or an initial stock above 0 |
 
-With several, the stock shown in products and in the sale is the total. Everything else works as today: seeing and working on any existing order (each already has its branch and warehouse), WhatsApp and its orders, customers, and editing a product without touching its stock.
+With several, the stock shown in products and in the sale is the total of all warehouses; for an almacenero it is only the sum of their own, as in the new version, never the business's. Everything else works as today: seeing and working on any existing order (each already has its branch and warehouse), WhatsApp and its orders, customers, and editing a product without touching its stock.
 
 What someone with several reads:
 
@@ -267,7 +267,8 @@ What someone with several reads:
 **A sale that app kept without connection,** also one made before the feature was switched on or before a second branch was assigned: when it arrives, a person with one branch has it recorded there. With several it is not recorded or retried; it waits on the phone as «Venta no guardada» in «Nueva venta», with its products, customer and payments. After updating, the person opens it, chooses the branch and saves it with the same identity, so it can never be recorded twice.
 
 - **Almacenero's other tabs:** Pedidos and WhatsApp remain as tabs, show no data, and say that the role does not allow the action. The almacenero's invitation shows as «Vendedor», because the app does not know the new role and would otherwise fail to read any invitation; on joining, they are Almacenero.
-- With the feature off, nothing changes in any app.
+- With the feature off, never used, nothing changes in any app.
+- **Switched off after use,** the table above does not apply: everything happens in the main branch, so whoever could not sell in an installed app for having several branches sells again there, into the main branch and its warehouse, and an administrator adjusts and edits counts of that warehouse. The stock shown is that warehouse's. An almacenero follows [Off after use](#states).
 
 ## Information that is kept
 
@@ -330,22 +331,24 @@ What someone with several reads:
 25. An order of Miraflores was deducted from the warehouse Miraflores and the branch now uses Surco: the order says «Stock descontado del almacén Miraflores», on web and mobile.
 26. The list says «Stock total: 27» and an order waits: it says «Esperando stock en el almacén Miraflores» and «4 en el pedido, hay 3».
 27. A cash sale of S/ 45.00 charged in Gamarra instead of Surco cannot be cancelled. With the two adjustments both stocks are right; the sale stays in Gamarra.
-28. Changing the main branch to a warehouse without stock warns that the whole catalog will show as sold out before it is applied.
+28. With the feature switched off after use, Luis (Gamarra and Surco) records a sale in an app installed before: it enters the main branch and takes stock from its warehouse.
+29. In an app installed before, an almacenero with Gamarra 5 and Surco 5, in a business with 30 units, reads 10.
+30. Changing the main branch to a warehouse without stock warns that the whole catalog will show as sold out before it is applied.
 
 ## Questions decided by the review gate
 
-Answered by the product reviewer and accepted by the coordinator in round 1, 2026-12-24. The founder confirms them in the final pull request.
+All four were decided by the product reviewer in round 1 and accepted by the coordinator, 2026-12-24; round 2 approved the document with no open questions. The founder confirms them in the final pull request.
 
 | Question | Answer and reason | Discarded |
 | --- | --- | --- |
-| 1. Branch of a sale recorded by hand in «Nueva venta» | The one the seller is in. The founder's sentence on online sales names catalog and WhatsApp orders, and a seller sells only in their branches. It does not settle a sale agreed by WhatsApp and typed by hand: **the founder is being told** | Always the main branch: a seller of Miraflores would sell another branch's stock. If the founder prefers it, the row «Branch of a sale recorded by hand» changes and «Nueva venta» loses its branch selector |
+| 1. Branch of a sale recorded by hand in «Nueva venta» | The one the seller is in. The founder's sentence on online sales names catalog and WhatsApp orders, and a seller sells only in their branches. It does not settle a sale agreed by WhatsApp and typed by hand. **Asked to the founder in chat, no answer yet; the gate's answer applies** | Always the main branch: a seller of Miraflores would sell another branch's stock. If the founder prefers it, the row «Branch of a sale recorded by hand» changes and «Nueva venta» loses its branch selector |
 | 2. Branch filter of the sales reports | The assistant's three sales tools, the sales list and the earlier shifts. They are the places with sales figures today | Only the list and the shifts: no total per branch. A new web report: overlaps with the dashboard |
 | 3. Stock in the product list | The total, with the detail on the product page. The same number for everyone, equal to the dashboard's counters | The stock of the person's branch: two people would read different numbers |
 | 4. Orders not yet deducted when a branch changes warehouse | They use the new one. No order waits on a warehouse its branch left | Keeping the previous one |
 
 ## Open items
 
-To be resolved in implementation: how each request of the app and the web names its branch or warehouse, how the installed app is told apart, and which refusal known to that app each case uses.
+To be resolved in implementation: how each request of the app and the web names its branch or warehouse, and how the installed app is told apart. For the technical draft: the refusal an installed app receives must be one it reads as final and has no message of its own for, because another would give the person a wrong reason (`INVALID_ORDER` and `INSUFFICIENT_STOCK` have theirs). `INVALID_INPUT` meets both for sales, and for adjustments it gives the text quoted above.
 
 Decided unless objected:
 
