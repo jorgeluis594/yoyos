@@ -97,7 +97,8 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
     {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
     {view.status === "loading" && <div role="status" aria-label={t("cashRegister.loading")} className="flex flex-col gap-3">
       {[0, 1, 2].map((key) => <Skeleton key={key} className="h-24 w-full" />)}</div>}
-    {register.isError && (view.status === "open" || view.status === "closed") && <Alert className="flex flex-col items-start gap-2">{t(refusal ? accessRefusalKeys[refusal] : "cashRegister.stale")}
+    {register.isError && (view.status === "open" || view.status === "closed") && <Alert className="flex flex-col items-start gap-2">
+      {refusal && <p>{t(accessRefusalKeys[refusal])}</p>}<p>{t("cashRegister.stale")}</p>
       <Button type="button" variant="outline" size="sm" disabled={register.isFetching} onClick={() => void reload()}>{t("cashRegister.retry")}</Button></Alert>}
     {view.status === "failed" && <Alert variant="destructive" className="flex flex-col items-start gap-2">{t(refusal ? accessRefusalKeys[refusal] : "cashRegister.loadError")}
       <Button type="button" variant="outline" size="sm" onClick={load}>{t("cashRegister.retry")}</Button></Alert>}
