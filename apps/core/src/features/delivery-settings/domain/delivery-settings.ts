@@ -56,11 +56,13 @@ export function parseCourierCatalogEntry(value: unknown): Result<CourierCatalogE
   return parsed.success ? ok(parsed.data) : err({ code: "INVALID_STORED_DATA", message: "Stored courier catalog is invalid" });
 }
 
-/** Derives the company couriers from the agency options: every referenced courier gets one, enabled only when an enabled option in an enabled zone ships with it; a courier missing from the catalog is never enabled. */
-export function syncCouriers(current: readonly Courier[], referenced: readonly CourierCatalogId[], shipping: readonly CourierCatalogId[],
+/**
+ * The company couriers with one for every courier an option uses. A company courier is the store's stable identity of a courier, the one orders and the
+ * courier filter keep: it is created when an option first uses the courier and never disabled afterwards. Its `enabled` is not read by quotation.
+ */
+export function addMissingCouriers(current: readonly Courier[], used: readonly CourierCatalogId[],
   catalog: readonly CourierCatalogEntry[], generateId: () => CourierId): readonly Courier[] {
-  const wanted = new Set(catalog.filter(entry => shipping.includes(entry.id)).map(entry => entry.id));
-  const added = catalog.filter(entry => referenced.includes(entry.id) && !current.some(courier => courier.catalogId === entry.id))
-    .map(entry => ({ id: generateId(), catalogId: entry.id, name: entry.name, enabled: wanted.has(entry.id), catalogEnabled: entry.enabled }));
-  return [...current.map(courier => ({ ...courier, enabled: wanted.has(courier.catalogId) })), ...added];
+  const added = catalog.filter(entry => used.includes(entry.id) && !current.some(courier => courier.catalogId === entry.id))
+    .map(entry => ({ id: generateId(), catalogId: entry.id, name: entry.name, enabled: true, catalogEnabled: entry.enabled }));
+  return [...current, ...added];
 }

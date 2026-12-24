@@ -12,3 +12,11 @@ test("zones response marks an agency inactive when its catalog courier is retire
   const response = toDeliveryZonesResponse(state([agency(1, true, true), agency(2, true, false), agency(3, false, true), agency(4, false, false)]));
   expect(response.agencies.map(value => value.enabled)).toEqual([true, false, false, false]);
 });
+
+test("an agency option answers every agency of its courier, as installed apps read it", () => {
+  const option = { id: id(3), zoneId: id(2), method: "agency", name: "Shalom", enabled: true, price: null, deliveryPayment: "at_destination", extraFee: null, dispatch: null };
+  const zone = { id: id(2), name: "Zone", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"],
+    options: [{ ...option, courierId: id(100) }, { ...option, id: id(4), name: "Sin courier", courierId: null }] };
+  const response = toDeliveryZonesResponse({ ...state([agency(1, true, true), agency(2, true, true)]), zones: [zone] } as unknown as DeliveryZonesState);
+  expect(response.zones[0].options).toMatchObject([{ agencyIds: [id(1), id(2)] }, { agencyIds: [] }]);
+});

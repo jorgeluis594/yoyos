@@ -28,6 +28,7 @@ function repository(configuration = initial()) {
     saveSettings: async (_companyId, settings) => { stored = { ...stored, settings }; return ok(null); },
     saveZones: async (_companyId, zones) => { stored = { ...stored, zones }; return ok(null); },
     readAgencies: async ids => ok(stored.agencies.filter(agency => ids.includes(agency.id))),
+    readCourierAgencies: async courierIds => ok(stored.agencies.filter(agency => agency.enabled && courierIds.includes(agency.courierId))),
   };
   return { deps, read: () => stored };
 }
@@ -85,61 +86,71 @@ test("configuration reads propagate storage errors and reject businesses outside
   expect(repo.read().settings.version).toBe(0);
 });
 
-test("agency options reference catalog agencies read for the request, including disabled ones, and the response returns them", async () => {
-  const catalogId = id(500);
-  const agency = (value: number, enabled: boolean) => ({ id: id(value), courierId: catalogId, name: `Agency ${value}`, address: "Street", districtCode: "150122",
-    enabled, courierEnabled: true }) as unknown as DeliveryAgency;
-  const settings = { ...initialDeliverySettings(), agency: { enabled: true }, couriers: [{ id: id(501), catalogId, name: "Courier", enabled: true, catalogEnabled: true }] } as never;
-  const repo = repository({ ...initial(), settings, agencies: [agency(60, true), agency(61, false), agency(62, true)] });
-  const option = (agencyIds: string[]) => ({ kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, extraFee: null, agencyIds });
-  const saved = await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [option([id(60), id(61)])] }] }, context, repo.deps);
-  expect(saved).toMatchObject({ success: true, data: { agencies: [{ id: id(60) }, { id: id(61), enabled: false }] } });
-  expect(repo.read().zones[0].options[0]).toMatchObject({ method: "agency", agencyIds: [id(60), id(61)] });
-  const rejected = await saveDeliveryZones({ expectedVersion: 1, zones: [{ kind: "existing", id: id(10), ...fields, options: [
-    { kind: "existing", id: id(11), method: "agency", name: "Agency", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [id(99)] }] }] }, context, repo.deps);
-  expect(rejected).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds" } });
-  expect(repo.read().zones[0].options[0]).toMatchObject({ agencyIds: [id(60), id(61)] });
+const shalomId = id(500) as CourierCatalogId;
+const olvaId = id(600) as CourierCatalogId;
+const agency = (value: number, courierId: CourierCatalogId = shalomId, enabled = true) => ({ id: id(value), courierId, name: `Agency ${value}`, address: "Street",
+  districtCode: "150122", enabled, courierEnabled: true }) as unknown as DeliveryAgency;
+const agencyOption = (agencyIds: string[], enabled = true) => ({ kind: "new" as const, method: "agency" as const, name: "Shalom", enabled, price: price(5),
+  deliveryPayment: "prepaid" as const, extraFee: null, agencyIds });
+const savedZone = (agencyIds: string[], enabled = true) => ({ kind: "existing" as const, id: id(10), ...fields, options: [
+  { ...agencyOption(agencyIds, enabled), kind: "existing" as const, id: id(11) }] });
+
+test("the agencies an installed app sends only tell the courier, and the answer lists every active agency of it", async () => {
+  const repo = repository({ ...initial(), agencies: [agency(60), agency(61, shalomId, false), agency(62), agency(63, olvaId)] });
+  const saved = await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [agencyOption([id(61)])] }] }, context, repo.deps);
+  expect(saved).toMatchObject({ success: true, data: { courierChangedCount: 0, agencies: [{ id: id(60) }, { id: id(62) }] } });
+  expect(repo.read().zones[0].options[0]).toMatchObject({ method: "agency", courierId: shalomId });
+  expect(repo.read().zones[0].options[0]).not.toHaveProperty("agencyIds");
 });
 
-test("the company couriers follow the agencies of the enabled options in the same versioned write", async () => {
-  const catalogId = id(500) as CourierCatalogId;
-  const agency = { id: id(60), courierId: catalogId, name: "Agency", address: "Street", districtCode: "150122", enabled: true, courierEnabled: true } as unknown as DeliveryAgency;
-  const option = { kind: "new" as const, method: "agency" as const, name: "Shalom", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [id(60)] };
-  const repo = repository({ ...initial(), agencies: [agency] });
-  expect(await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [option] }] }, context, repo.deps)).toMatchObject({ success: true });
-  expect(repo.read().settings).toMatchObject({ version: 1, agency: { enabled: false }, couriers: [{ id: id(10), catalogId, name: "Shalom", enabled: true }] });
-  const disabled = { ...initialDeliverySettings(), version: 3, couriers: [{ id: id(501) as CourierId, catalogId, name: "Shalom", enabled: false, catalogEnabled: true }] };
-  const again = repository({ ...initial(), settings: disabled, agencies: [agency] });
-  expect(await saveDeliveryZones({ expectedVersion: 3, zones: [{ kind: "new", ...fields, options: [option] }] }, context, again.deps)).toMatchObject({ success: true });
-  expect(again.read().settings.couriers).toEqual([{ ...disabled.couriers[0], enabled: true }]);
-  const enabled = { ...initialDeliverySettings(), version: 1, couriers: [{ id: id(501), catalogId, name: "Shalom", enabled: true, catalogEnabled: true }] } as never;
-  const off = repository({ ...initial(), settings: enabled, agencies: [agency] });
-  expect(await saveDeliveryZones({ expectedVersion: 1, zones: [{ kind: "new", ...fields, options: [{ ...option, enabled: false }] }] }, context, off.deps)).toMatchObject({ success: true });
-  expect(off.read().settings.couriers).toMatchObject([{ catalogId, enabled: false }]);
-  const delisted = id(599);
-  const retired = { ...initialDeliverySettings(), couriers: [{ id: id(502), catalogId: delisted, name: "Olva", enabled: false, catalogEnabled: false }] } as never;
-  const retiredRepo = repository({ ...initial(), settings: retired, agencies: [{ ...agency, courierId: delisted } as unknown as DeliveryAgency] });
-  expect(await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [option] }] }, context, retiredRepo.deps)).toMatchObject({ success: true });
-  expect(retiredRepo.read().settings.couriers).toMatchObject([{ catalogId: delisted, enabled: false }]);
+test("sending no agencies keeps the courier and sending those of another one changes it", async () => {
+  const repo = repository({ ...initial(), agencies: [agency(60), agency(63, olvaId)] });
+  const catalog = async () => ok([{ id: shalomId, code: "shalom" as CourierCode, name: "Shalom", enabled: true },
+    { id: olvaId, code: "olva" as CourierCode, name: "Olva Courier", enabled: true }]);
+  const deps = { ...repo.deps, readCourierCatalog: catalog };
+  await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [agencyOption([id(60)])] }] }, context, deps);
+  expect(await saveDeliveryZones({ expectedVersion: 1, zones: [savedZone([])] }, context, deps))
+    .toMatchObject({ success: true, data: { courierChangedCount: 0 } });
+  expect(repo.read().zones[0].options[0]).toMatchObject({ courierId: shalomId });
+  expect(await saveDeliveryZones({ expectedVersion: 2, zones: [savedZone([id(63)])] }, context, deps))
+    .toMatchObject({ success: true, data: { courierChangedCount: 1 } });
+  expect(repo.read().zones[0].options[0]).toMatchObject({ courierId: olvaId });
+  // The courier that stopped being used keeps its company courier as it was.
+  expect(repo.read().settings.couriers.map(courier => [courier.catalogId, courier.enabled])).toEqual([[shalomId, true], [olvaId, true]]);
 });
 
-test("an inactive agency option, or one in an inactive zone, with a courier new to the company is saved with that courier disabled", async () => {
-  const catalogId = id(500) as CourierCatalogId;
-  const agency = { id: id(60), courierId: catalogId, name: "Agency", address: "Street", districtCode: "150122", enabled: true, courierEnabled: true } as unknown as DeliveryAgency;
-  const option = { kind: "new" as const, method: "agency" as const, name: "Shalom", enabled: true, price: price(5), deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [id(60)] };
-  for (const zones of [[{ kind: "new" as const, ...fields, options: [{ ...option, enabled: false }] }], [{ kind: "new" as const, ...fields, enabled: false, options: [option] }]]) {
-    const repo = repository({ ...initial(), agencies: [agency] });
-    expect(await saveDeliveryZones({ expectedVersion: 0, zones }, context, repo.deps)).toMatchObject({ success: true });
-    expect(repo.read().settings.couriers).toMatchObject([{ catalogId, name: "Shalom", enabled: false }]);
+test("unknown agencies, agencies of several couriers and a new option without any are refused without changes", async () => {
+  const config = { ...initial(), agencies: [agency(60), agency(63, olvaId)] };
+  for (const agencyIds of [[id(99)], [id(60), id(63)], [id(60), id(60)], []]) {
+    const repo = repository(config);
+    expect(await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [agencyOption(agencyIds)] }] }, context, repo.deps))
+      .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds" } });
+    expect(repo.read()).toEqual(config);
   }
 });
 
-test("a save without agencies skips the courier catalog and still disables the company couriers", async () => {
-  const shalom = { id: id(501) as CourierId, catalogId: id(500) as CourierCatalogId, name: "Shalom", enabled: true, catalogEnabled: true };
-  const repo = repository({ ...initial(), settings: { ...initialDeliverySettings(), couriers: [shalom] } });
-  const deps = { ...repo.deps, readCourierCatalog: async () => { throw new Error("catalog read"); } };
-  expect(await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [newOption] }] }, context, deps)).toMatchObject({ success: true });
-  expect(repo.read().settings.couriers).toEqual([{ ...shalom, enabled: false }]);
+test("an option without courier cannot be turned on", async () => {
+  const stored = parseDeliveryZone({ id: id(10), name: "Nearby", enabled: true, districtCodes: ["150122"], options: [
+    { id: id(11), method: "agency", name: "Shalom", enabled: false, price: price(5), deliveryPayment: "prepaid", extraFee: null, courierId: null }] }, "PEN");
+  if (!stored.success) throw new Error(stored.error.message);
+  const repo = repository({ ...initial(), zones: [stored.data], agencies: [agency(60)] });
+  expect(await saveDeliveryZones({ expectedVersion: 0, zones: [savedZone([])] }, context, repo.deps))
+    .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds" } });
+  expect(await saveDeliveryZones({ expectedVersion: 0, zones: [savedZone([], false)] }, context, repo.deps)).toMatchObject({ success: true });
+  expect(await saveDeliveryZones({ expectedVersion: 1, zones: [savedZone([id(60)])] }, context, repo.deps)).toMatchObject({ success: true });
+});
+
+test("a courier gets its company courier when an option first uses it, also a turned off one, and one that is off is left as it is", async () => {
+  const repo = repository({ ...initial(), agencies: [agency(60)] });
+  expect(await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [agencyOption([id(60)], false)] }] }, context, repo.deps))
+    .toMatchObject({ success: true });
+  expect(repo.read().settings.couriers).toMatchObject([{ catalogId: shalomId, name: "Shalom", enabled: true }]);
+  const off = { id: id(501) as CourierId, catalogId: shalomId, name: "Shalom", enabled: false, catalogEnabled: true };
+  const again = repository({ ...initial(), settings: { ...initialDeliverySettings(), couriers: [off] }, agencies: [agency(60)] });
+  const deps = { ...again.deps, readCourierCatalog: async () => { throw new Error("catalog read"); } };
+  expect(await saveDeliveryZones({ expectedVersion: 0, zones: [{ kind: "new", ...fields, options: [agencyOption([id(60)])] }] }, context, deps))
+    .toMatchObject({ success: true });
+  expect(again.read().settings.couriers).toEqual([off]);
 });
 
 test("saveDeliveryZones accepts an input without unit arrays as districts only", async () => {

@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { deliverySettings } from "@core/src/features/delivery-settings";
-import { deleteAgencies, insertAgency, seededCatalogId } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
+import { deleteAgencies, insertAgency, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { readDeliveryConfiguration } from "@core/src/features/delivery-settings/infrastructure/delivery-zones-repository";
 import { resolveShippingCost } from "@core/src/features/orders/application/resolve-delivery-selection";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
@@ -75,8 +75,15 @@ test("agency resolution is serialized with zone saves: a snapshot never mixes an
   const companyId = randomUUID() as CompanyId;
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, async () => await work());
   const context = { companyId, userId: "seller" };
-  const catalogId = await seededCatalogId();
-  const [kept, dropped, unlinked] = await Promise.all(["Kept", "Dropped", "Unlinked"].map(name => insertAgency({ courierId: catalogId, name, districtCode: "150122" })));
+  // Couriers of its own: the agencies other files add to the seeded ones are never offered here.
+  const [catalogId, nextCourierId] = [randomUUID(), randomUUID()];
+  await withCatalogAdmin(async query => {
+    for (const [id, name] of [[catalogId, "Resolution courier"], [nextCourierId, "Next courier"]])
+      await query('INSERT INTO "Courier" (id, code, name, enabled) VALUES ($1, $2, $3, true)', [id, `t2_${id.replaceAll("-", "")}`, name]);
+  });
+  const [kept, dropped, unlinked] = await Promise.all([["Kept", "040110"], ["Dropped", "040110"], ["Unlinked", "040101"]]
+    .map(([name, districtCode]) => insertAgency({ courierId: catalogId, name, districtCode })));
+  const next = await insertAgency({ courierId: nextCourierId, name: "Next", districtCode: "040110" });
   try {
     await run(async () => {
       await prisma.company.create({ data: { id: companyId, name: "Agency resolution", country: "PE" } });
@@ -101,7 +108,7 @@ test("agency resolution is serialized with zone saves: a snapshot never mixes an
       });
       expect(await withinTransaction(() => resolve(unlinked))).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
       expect(await withinTransaction(() => resolve(dropped))).toMatchObject({ success: true, data: { cost: { amount: 4 }, delivery: { method: "agency",
-        courier: { name: "Shalom" }, agency: { id: dropped, name: "Dropped", address: "Av. Test 123", location: { districtCode: "150122" } },
+        courier: { name: "Resolution courier" }, agency: { id: dropped, name: "Dropped", address: "Av. Test 123", location: { districtCode: "040110" } },
         destination: { districtCode: "040110" }, pricing: { optionId: offered.rate.optionId } } } });
 
       let assigning!: () => void;
@@ -118,7 +125,7 @@ test("agency resolution is serialized with zone saves: a snapshot never mixes an
       await reached;
       const zone = saved.data.zones[0];
       const removal = run(() => deliverySettings.saveZones({ expectedVersion: 2, zones: [{ kind: "existing", id: zone.id, name: zone.name, enabled: true, districtCodes: zone.districtCodes,
-        options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 4, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [kept] }] }] }, context))
+        options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 4, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [next] }] }] }, context))
         .then(result => { zonesSaved = true; return result; });
       await new Promise(resolve => setTimeout(resolve, 300));
       expect(zonesSaved).toBe(false);
@@ -126,7 +133,8 @@ test("agency resolution is serialized with zone saves: a snapshot never mixes an
       expect(await assignment).toMatchObject({ success: true, data: { delivery: { agency: { id: dropped } } } });
       expect(await removal).toMatchObject({ success: true, data: { version: 3 } });
       expect(await withinTransaction(() => resolve(dropped))).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
-      expect(await withinTransaction(() => resolve(kept))).toMatchObject({ success: true, data: { delivery: { agency: { id: kept } } } });
+      // The option changed courier, so no agency of the previous one applies.
+      expect(await withinTransaction(() => resolve(kept))).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
     });
   } finally {
     await run(async () => {
@@ -140,6 +148,7 @@ test("agency resolution is serialized with zone saves: a snapshot never mixes an
       await prisma.companyDeliverySettings.deleteMany();
       await prisma.company.deleteMany({ where: { id: companyId } });
     });
-    await deleteAgencies([kept, dropped, unlinked]);
+    await deleteAgencies([kept, dropped, unlinked, next]);
+    await withCatalogAdmin(query => query('DELETE FROM "Courier" WHERE id = ANY($1::uuid[])', [[catalogId, nextCourierId]]));
   }
 });
