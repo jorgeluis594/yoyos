@@ -18,11 +18,13 @@ export type ButtonProps = {
   icon?: SymbolViewProps['name'];
   disabled?: boolean;
   loading?: boolean;
+  /** For a button that toggles one of several choices: announced as selected or not. */
+  selected?: boolean;
   accessibilityLabel?: string;
   accessibilityHint?: string;
 };
 
-export function Button({ children, onPress, variant = 'default', icon, disabled = false, loading = false, accessibilityLabel, accessibilityHint }: ButtonProps) {
+export function Button({ children, onPress, variant = 'default', icon, disabled = false, loading = false, selected, accessibilityLabel, accessibilityHint }: ButtonProps) {
   const theme = useTheme();
   const [focused, setFocused] = useState(false);
   const blocked = disabled || loading;
@@ -36,7 +38,7 @@ export function Button({ children, onPress, variant = 'default', icon, disabled 
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? children}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: blocked, busy: loading }}
+      accessibilityState={{ disabled: blocked, busy: loading, selected }}
       disabled={blocked}
       onPress={onPress}
       onFocus={() => setFocused(true)}
