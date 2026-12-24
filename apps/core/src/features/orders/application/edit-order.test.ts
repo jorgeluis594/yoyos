@@ -30,7 +30,7 @@ const payment: Payment = { id: id(60) as PaymentId, orderId: id(1) as OrderId, a
 const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: access.companyId, sellerId: "seller" as UserId, fromCatalog: false,
   buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
-  createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
+  createdAt: at, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,
   payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
   itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), taxSubmissionLock: null, billing: null, ...overrides,
@@ -97,7 +97,7 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
   const resolveRatedDelivery = vi.fn<EditOrderDependencies["resolveRatedDelivery"]>(async (_selection, _access, _currency, expectedPrice) => {
     const snapshot = parseDeliverySnapshot({ ...home, recordedBy: { kind: "seller", userId: access.userId } });
     if (!snapshot.success) throw new Error(snapshot.error.message);
-    return ok({ delivery: snapshot.data, cost: expectedPrice });
+    return ok({ delivery: snapshot.data, cost: expectedPrice, dispatch: null });
   });
   const customerDependencies: Pick<EditOrderDependencies, "findOrderContact" | "lockContact" | "ensureCustomerForContact" | "setOrderCustomer" | "moveContactToCustomer" | "rememberOrderDetails" | "findCustomerForOrder" | "settleTypedCustomer" | "correctCustomer" | "setFavoritePaymentMethod"> = { findOrderContact, lockContact, ensureCustomerForContact, setOrderCustomer, moveContactToCustomer, rememberOrderDetails,
     findCustomerForOrder: async ({ customerId }) => ok(store.rows.get(customerId) ?? null),

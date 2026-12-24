@@ -49,3 +49,20 @@ export async function readAgencyCatalog(courierId: CourierCatalogId): Promise<Re
     return parsed.success ? ok([...parsed.data].sort(byLocation)) : parsed;
   } catch (cause) { return persistenceError(cause, "agency_catalog_read_failed"); }
 }
+
+export type CourierDepartments = Readonly<{ courierId: CourierCatalogId; departmentCodes: readonly string[] }>;
+
+/** The departments where each active courier has active agencies, without reading the agencies. A courier with none is absent. */
+export async function readCourierDepartments(): Promise<Result<readonly CourierDepartments[], DeliverySettingsReadError>> {
+  try {
+    const rows = await prisma.$queryRaw<{ courierId: string; departmentCode: string }[]>`
+      SELECT DISTINCT a."courierId", left(a."districtCode", 2) AS "departmentCode" FROM "DeliveryAgency" a
+      JOIN "Courier" c ON c.id = a."courierId" WHERE a.enabled AND c.enabled ORDER BY 1, 2`;
+    const departments = new Map<CourierCatalogId, string[]>();
+    for (const { courierId, departmentCode } of rows) {
+      const id = courierId as CourierCatalogId;
+      departments.set(id, [...departments.get(id) ?? [], departmentCode]);
+    }
+    return ok([...departments].map(([courierId, departmentCodes]) => ({ courierId, departmentCodes })));
+  } catch (cause) { return persistenceError(cause, "courier_departments_read_failed"); }
+}

@@ -9,6 +9,7 @@ import type { QuotationStorageError } from "@core/src/features/delivery-settings
 import { readDeliverySettings } from "@core/src/features/delivery-settings/infrastructure/delivery-settings-repository";
 import { readAgencies } from "@core/src/features/delivery-settings/infrastructure/agency-catalog-repository";
 import { extraFeeFromColumns, extraFeeToColumns } from "@core/src/features/delivery-settings/infrastructure/extra-fee-columns";
+import { dispatchFromColumns } from "@core/src/features/delivery-settings/infrastructure/dispatch-columns";
 import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -34,8 +35,8 @@ export async function readDeliveryConfiguration(companyId: string, lockMode: "sh
         provinceCodes: row.provinces.map(province => province.provinceCode), districtCodes: row.districts.map(district => district.districtCode),
         options: row.options.map(option => ({ id: option.id, method: option.method, name: option.name, enabled: option.enabled,
           price: option.priceAmount === null ? null : { amount: option.priceAmount.toNumber(), currency: option.priceCurrency }, deliveryPayment: option.deliveryPayment,
-          extraFee: extraFeeFromColumns(option),
-          ...(option.method === "agency" ? { agencyIds: option.agencies.map(agency => agency.agencyId) } : {}) })) }, currency);
+          extraFee: extraFeeFromColumns(option), dispatch: dispatchFromColumns(option),
+          ...(option.method === "agency" ? { courierId: option.courierId, agencyIds: option.agencies.map(agency => agency.agencyId) } : {}) })) }, currency);
       if (!parsed.success) {
         log.error({ event: "delivery_zones_stored_data_invalid", companyId, zoneId: row.id }, "Invalid stored delivery zone");
         return err({ code: "INTERNAL_ERROR", message: "Invalid stored delivery zones" });

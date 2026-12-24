@@ -109,6 +109,12 @@ test("an aggregate with customerId serializes through orderAggregateSchema witho
   expect(orderAggregateSchema.safeParse(json).success).toBe(true);
 });
 
+test("the agreed transit time is in no answer", () => {
+  const json = toOrderAggregateJson({ ...orderWith([]), deliveryTransitDays: 2 }, null, { discounts: true });
+  expect(json).not.toHaveProperty("deliveryTransitDays");
+  expect(json).toEqual(toOrderAggregateJson(orderWith([]), null, { discounts: true }));
+});
+
 const listedConfirmation = { confirmedAt: reportedAt, confirmedBy: { kind: "seller", userId: "seller" }, evidence: { kind: "manual" } };
 const cashSnapshot = { id: id(40), name: "Efectivo", kind: "cash" };
 const walletSnapshot = { id: id(41), name: "Yape Rosa", kind: "digital_wallet", provider: "Yape", holder: "Rosa Quispe" };
