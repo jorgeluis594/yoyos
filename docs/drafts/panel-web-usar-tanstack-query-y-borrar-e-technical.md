@@ -329,8 +329,11 @@ ESLint, for all of `app/**` and `src/**`, tests and stories aside. It covers eve
 
 | Rule | Effect |
 | --- | --- |
-| `no-restricted-globals` and `no-restricted-properties` | Refuse `fetch`, `window.fetch`, `globalThis.fetch`, `XMLHttpRequest`, `EventSource` and `navigator.sendBeacon`, called or passed as a value |
-| `no-restricted-syntax`: `CallExpression[callee.name=/^request(Json\|File)$/]:not(Property[key.name=/^(queryFn\|mutationFn)$/] *)` | Refuses `requestJson` or `requestFile` outside a `queryFn` or a `mutationFn` |
+| `no-restricted-globals` | Refuses `fetch`, `XMLHttpRequest` and `EventSource`, called or passed as a value |
+| `no-restricted-syntax`: member expressions and destructured keys | Refuses `fetch`, `XMLHttpRequest`, `EventSource` and `sendBeacon` as a property of anything, so `self`, an alias of `window` or `navigator` do not get through |
+| `no-restricted-syntax`: the names `requestJson` and `requestFile` | Refuses any use outside a `queryFn` or a `mutationFn` but the import, an import under another name, and `import * as`, `import()` or `export * from` of `request` |
+
+A name built at run time and an `eslint-disable` comment still get through; review catches them.
 
 Exceptions, by file name and in three groups, each with its reason in a comment:
 
@@ -340,7 +343,7 @@ Exceptions, by file name and in three groups, each with its reason in a comment:
 | Pages outside the panel | `app/components/catalog-cart.tsx`, `src/features/orders/presentation/buyer-payment-content.tsx`, `src/features/delivery-settings/infrastructure/quotation-api.ts`, `app/register.ts`, `app/routes/invitations.tsx`, `app/routes/access-deactivated.tsx` |
 | Server adapters | `factpro-gateway.ts`, `factpro-files.ts`, `tiktok-social-network.ts` |
 
-A new server adapter that calls `fetch` adds itself to the third group, and the message of the rule says so. The first rule was run over the current code: besides `private-fetch.ts` and `team-client.ts`, which stop calling it, it reports exactly the files of the last two groups that exist today (`invitations.tsx` receives its call in T1). It does not report `typeof fetch`. The selector was tried on ESLint 9 with one good and one bad case. Both land in T5, when the last caller has moved.
+A new server adapter that calls `fetch` adds itself to the third group, and the message of the rule says so. No file outside these groups needs an exception. `typeof fetch` is not reported. The rule lands in T5, when the last caller has moved.
 
 ## 13. Observability
 

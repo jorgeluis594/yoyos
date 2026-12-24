@@ -7,6 +7,8 @@ import { defineConfig } from 'eslint/config';
 
 const how = 'A screen asks a JSON or file route with requestJson or requestFile inside a queryFn or a mutationFn, and the data of a page stays in its loader and action: see docs/frontend-development.md.';
 const browserRequest = `Requests from the browser go through TanStack Query. ${how} A new server adapter that calls fetch adds itself to the server exceptions of eslint.config.js.`;
+const requestApi = '/^(fetch|XMLHttpRequest|EventSource|sendBeacon)$/';
+const shared = '/^request(Json|File)$/';
 
 export default defineConfig([
   {
@@ -56,13 +58,19 @@ export default defineConfig([
     ],
     rules: {
       'no-restricted-globals': ['error', ...['fetch', 'XMLHttpRequest', 'EventSource'].map((name) => ({ name, message: browserRequest }))],
-      'no-restricted-properties': ['error',
-        ...['window', 'globalThis'].flatMap((object) => ['fetch', 'XMLHttpRequest', 'EventSource'].map((property) => ({ object, property, message: browserRequest }))),
-        { object: 'navigator', property: 'sendBeacon', message: browserRequest }],
-      'no-restricted-syntax': ['error', {
-        selector: 'CallExpression[callee.name=/^request(Json|File)$/]:not(Property[key.name=/^(queryFn|mutationFn)$/] *)',
-        message: how,
-      }],
+      // Names are matched wherever they appear, so an alias of `window` or of a function does not get through.
+      'no-restricted-syntax': ['error',
+        // `self.fetch`, `w['fetch']`, `navigator.sendBeacon`, and the same names destructured.
+        ...[`MemberExpression:matches([property.name=${requestApi}], [property.value=${requestApi}])`,
+          `ObjectPattern > Property:matches([key.name=${requestApi}], [key.value=${requestApi}])`,
+        ].map((selector) => ({ selector, message: browserRequest })),
+        // Any use of the shared functions but their import and a call, or a value, inside `queryFn` or `mutationFn`.
+        ...[`Identifier[name=${shared}]:not(ImportSpecifier > *):not(Property[key.name=/^(queryFn|mutationFn)$/] *)`,
+          // Imported under another name.
+          `ImportSpecifier:matches([imported.name=${shared}], [imported.value=${shared}]):not([local.name=${shared}])`,
+          // The whole module: `import * as`, `import()` and `export * from`.
+          ':matches(ImportDeclaration:has(ImportNamespaceSpecifier), ImportExpression, ExportAllDeclaration)[source.value=/(^|\\u002F)request$/]',
+        ].map((selector) => ({ selector, message: how }))],
     },
   },
 ]);
