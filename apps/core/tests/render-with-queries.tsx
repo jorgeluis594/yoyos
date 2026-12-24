@@ -6,8 +6,9 @@ import { createQueryClient } from "@core/app/lib/query-client";
 // The library tells React in a timer by default, which `act` does not wait for.
 notifyManager.setScheduler(queueMicrotask);
 
-/** Renders with a new client, the one of the private layout. */
+/** The element under a new client, the one of the private layout. */
+export const withQueries = (element: ReactNode) => <QueryClientProvider client={createQueryClient()}>{element}</QueryClientProvider>;
+
 export async function renderWithQueries(root: Root, element: ReactNode) {
-  const client = createQueryClient();
-  await act(async () => root.render(<QueryClientProvider client={client}>{element}</QueryClientProvider>));
+  await act(async () => root.render(withQueries(element)));
 }

@@ -10,14 +10,24 @@ export const inDoubt = (error: unknown) => !(error instanceof RequestError) || e
 
 type RequestOptions = RequestInit & Readonly<{ timeoutMs?: number }>;
 
-export async function requestJson<T>(url: string, schema: z.ZodType<T>, { timeoutMs = 15_000, signal, headers, ...init }: RequestOptions = {}): Promise<T> {
+async function send(url: string, { timeoutMs = 15_000, signal, headers, ...init }: RequestOptions): Promise<Response> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) throw new RequestError(0, null);
   const sent = new Headers(headers);
   sent.append("Accept", "application/json");
   const timeout = AbortSignal.timeout(timeoutMs);
   const response = await fetch(url, { ...init, cache: "no-store", headers: sent, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!response.ok) throw new RequestError(response.status, await response.json().catch(() => null));
+  return response;
+}
+
+export async function requestJson<T>(url: string, schema: z.ZodType<T>, options: RequestOptions = {}): Promise<T> {
+  const response = await send(url, options);
   return schema.parse(response.status === 204 ? null : await response.json());
+}
+
+export async function requestFile(url: string, options: RequestOptions = {}): Promise<Readonly<{ blob: Blob; headers: Headers }>> {
+  const response = await send(url, options);
+  return { blob: await response.blob(), headers: response.headers };
 }
 
 /** Method, JSON header and body of a save. */
