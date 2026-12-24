@@ -5,6 +5,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createRoutesStub, Link, RouterContextProvider } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import resources from "@core/app/locales";
 import { permissionsOf, type Role } from "@core/src/features/users/domain/role-permissions";
 
@@ -137,4 +138,33 @@ test("signing out empties the cache and another account starts with an empty one
   await act(async () => answer(teamOf("Ana")));
   await vi.waitFor(() => expect(container.textContent).toContain("Ana@example.test"));
   expect(container.textContent).not.toContain("Rosa@example.test");
+});
+
+test("signing out keeps the list on screen, without asking again, until sign in appears", async () => {
+  await i18n.changeLanguage("es");
+  const fetched = vi.fn(async () => new Response("{}", { status: 401 })).mockImplementationOnce(async () => Response.json({ members: [{ id: "r", name: "Rosa", email: "rosa@example.test", role: "admin", active: true, isSelf: true, hasAssistants: false }], invitations: [], paymentReaderOffered: false }));
+  vi.stubGlobal("fetch", fetched);
+  const cleared = vi.spyOn(QueryClient.prototype, "clear");
+  let openLogin: (value: null) => void = () => undefined;
+  const Stub = createRoutesStub([
+    { path: "/", Component: PrivateLayout, loader: () => ({ account: "kira:rosa", company: "Tienda", home: "/es-PE/dashboard", name: "Rosa", permissions: permissionsOf("admin"), sellsInStore: false }),
+      children: [{ path: "es-PE/team", Component: () => <TeamScreen store="Tienda" /> }] },
+    { path: "/es-PE/login", Component: () => <p>Ingresa</p>, loader: () => new Promise((resolve) => { openLogin = resolve; }) },
+  ]);
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/es-PE/team"]} /></I18nextProvider>));
+  await vi.waitFor(() => expect(container.textContent).toContain("rosa@example.test"));
+  await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Cerrar sesión")!.click());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(container.textContent).toContain("rosa@example.test");
+  expect(container.querySelector('[role="status"][aria-label]')).toBeNull();
+  expect(container.textContent).not.toContain("No pudimos cargar tu equipo.");
+  expect(cleared).not.toHaveBeenCalled();
+  await act(async () => openLogin(null));
+  await vi.waitFor(() => expect(container.textContent).toContain("Ingresa"));
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(cleared).toHaveBeenCalled();
+  cleared.mockRestore();
 });

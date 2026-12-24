@@ -104,7 +104,7 @@ export function TeamScreen({ store }: { store: string }) {
     setOpen(null);
   }
 
-  const failed = list.isError && (!list.data || outdated);
+  const failed = list.isError && !list.isFetching && (!list.data || outdated);
   const team = failed ? undefined : list.data;
   return <div className="flex flex-col gap-6">
     <PageHeader><PageHeader.Heading><PageHeader.Title>{t("team.title")}</PageHeader.Title>

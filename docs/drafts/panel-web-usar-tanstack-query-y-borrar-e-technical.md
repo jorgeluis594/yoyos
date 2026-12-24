@@ -307,7 +307,7 @@ Core does not change. In the browser:
 1. A press while a save is in flight does nothing: `isPending` disables the button, and the money actions keep their synchronous guard because the state arrives one render later.
 2. Ids against duplicates live where they live today (component state, `chargeReducer`), never in the mutation, and are renewed under the same conditions.
 3. Changing the text changes the key: the old request is cancelled by its `signal` and its answer cannot reach the screen.
-4. The client is created by the private layout, keyed by company and user. Signing out calls `clear()` and leaves the layout; another account mounts another client. The loader of the layout adds that key to its answer.
+4. The client is created by the private layout, keyed by company and user. The layout calls `clear()` when it unmounts, on signing out or changing account; another account mounts another client. The loader of the layout adds that key to its answer.
 
 ## 12. Code organization
 

@@ -169,3 +169,22 @@ test("a list that cannot be read after a change offers no action on the old one"
   expect(container.textContent).toContain("No pudimos cargar tu equipo.");
   expect(container.querySelector("li[data-member], li[data-invitation]")).toBeNull();
 });
+
+test("a change after a failed re-read keeps the list while the new one is read", async () => {
+  let loads = 0;
+  let answer: () => void = () => undefined;
+  const role: Answer[] = [refused("LAST_ADMINISTRATOR"), () => Response.json({ member: { id: "luis", name: "Luis Soto", email: "luis@example.test", role: "seller", active: true } })];
+  await mount({ role: () => role.shift()!(), load: () => {
+    loads += 1;
+    if (loads === 1) return Response.json(team);
+    return loads === 2 ? lost() : new Promise<Response>((resolve) => { answer = () => resolve(Response.json(team)); });
+  } });
+  for (let change = 0; change < 2; change += 1) {
+    await click(rowOf("Luis Soto"), "Cambiar rol");
+    await act(async () => { dialog().querySelector<HTMLElement>('[role="radio"][aria-checked="false"]')!.click(); });
+    await click(dialog(), "Guardar rol");
+  }
+  expect(container.textContent).not.toContain("No pudimos cargar tu equipo.");
+  await act(async () => answer());
+  expect(rowOf("Luis Soto")).toBeDefined();
+});

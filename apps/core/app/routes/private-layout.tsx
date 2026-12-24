@@ -117,6 +117,8 @@ export default function PrivateLayout() {
 function AccountLayout() {
   const { t } = useTranslation();
   const [queryClient] = useState(createQueryClient);
+  // Emptied once the screens are gone: clearing while one is shown makes it ask again without a session.
+  useEffect(() => () => queryClient.clear(), [queryClient]);
   const { company, home, name, invoicing, permissions, sellsInStore } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -163,7 +165,6 @@ function AccountLayout() {
     try {
       const result = await authClient.signOut();
       if (result.error) throw result.error;
-      queryClient.clear();
       setMenuOpen(false);
       navigate(localizedPath(location.pathname, "/login"));
     } catch {
