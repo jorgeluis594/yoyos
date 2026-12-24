@@ -46,7 +46,7 @@ function statusMessage(t: Translate, link: CatalogLink): Readonly<{ text: string
 }
 
 /**
- * Chooses the catalog link and publishes or hides the catalog. The link saves with its own button through a plain fetch,
+ * Chooses the catalog link and publishes or hides the catalog. The link saves with its own button through its JSON route,
  * and the switch saves at once through the action of the route that renders the card. Both sit outside the appearance
  * draft, so saving, discarding and leaving the editor never involve them.
  */
