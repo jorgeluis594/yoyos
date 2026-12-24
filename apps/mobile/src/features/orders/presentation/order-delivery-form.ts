@@ -2,10 +2,9 @@ import { arrivalDate, clearsDispatchDay, type OfferedDispatch, type TransitDays 
 import type { DispatchDate } from "@shared/dispatch-date";
 import { deliveryAmendmentSchema, ratedDeliverySelectionSchema, type ChangeOrderDeliveryRequest, type OrderAggregateResponse, type SetRatedOrderDeliveryRequest } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
-import type { AgencyLevelContract } from "@shared/contracts/delivery-dispatch";
 import { getPeruDistrict } from "@shared/peru-geography";
 import type { Money } from "@shared/money";
-import type { DeliveryQuotation, QuotedAgency, QuotedRate } from "@mobile/features/delivery-settings/application/quotation";
+import type { AgencyLevel, DeliveryQuotation, QuotedAgency, QuotedRate } from "@mobile/features/delivery-settings/application/quotation";
 
 type Delivery = NonNullable<OrderAggregateResponse["delivery"]>;
 export type DeliveryMethod = Delivery["method"];
@@ -63,7 +62,7 @@ export type DeliveryModel = Readonly<{
   method: DeliveryMethod | null;
   agencies: readonly FormAgency[];
   agencyId: string;
-  level: AgencyLevelContract | null;
+  level: AgencyLevel | null;
   day: string | null;
   /** The days that can be chosen, the saved one first when it is not offered. */
   dayOptions: readonly string[];
