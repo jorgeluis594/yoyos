@@ -7,6 +7,7 @@ import * as orderComposition from "@core/src/features/orders/composition";
 import { orders } from "@core/src/features/orders/composition";
 import { app as fullApp } from "@core/src/app";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
+import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
 
 const companyId = "00000000-0000-4000-8000-000000000001";
 const contactId = "00000000-0000-4000-8000-000000000002";
@@ -238,4 +239,20 @@ test("wallet match route validates the body and maps an unavailable read payment
   expect(confirm).not.toHaveBeenCalled();
   expect(await send({ walletPaymentId: "00000000-0000-4000-8000-000000000012" })).toMatchObject({ status: 409, body: { code: "WALLET_PAYMENT_UNAVAILABLE" } });
   expect(confirm).toHaveBeenCalledWith({ orderId, paymentId, walletPaymentId: "00000000-0000-4000-8000-000000000012" }, expect.objectContaining({ userId: "seller" }));
+});
+
+test("wallet match answers the transit time only with the dispatch header", async () => {
+  const id = "00000000-0000-4000-8000-000000000003";
+  const built = buildPendingOrder({ number: 1042 as never, id: id as never, companyId: companyId as never, sellerId: "seller" as never,
+    customer: { kind: "general_public" }, createdAt: new Date("2026-10-31T12:00:00Z"), items: [{ id: "00000000-0000-4000-8000-000000000005" as never, variantId: contactId as never,
+      productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 35, currency: "PEN" } }] });
+  if (!built.success) throw new Error("Invalid test order");
+  vi.spyOn(orders, "confirmWithWalletPayment").mockResolvedValue({ success: true, data: { order: { ...built.data, deliveryTransitDays: 2 }, stockDue: null, outcome: null } as never });
+  const post = (headers: Record<string, string> = {}) => request(`/${id}/payments/00000000-0000-4000-8000-000000000004/wallet-match`, "PE", { method: "POST",
+    headers: { "content-type": "application/json", ...headers }, body: JSON.stringify({ walletPaymentId: "00000000-0000-4000-8000-000000000006" }) });
+
+  expect(await post({ "x-delivery-dispatch": "1" })).toMatchObject({ status: 200, body: { order: { deliveryTransitDays: 2 } } });
+  const installed = await post();
+  expect(installed.status).toBe(200);
+  expect(installed.body.order).not.toHaveProperty("deliveryTransitDays");
 });
