@@ -11,6 +11,7 @@ import { app } from "@core/src/app";
 import { loader as callbackLoader } from "@core/app/routes/social-account-callback";
 import { action as authorizeAction, loader as authorizeLoader } from "@core/app/routes/assistant-authorize";
 import { requirePublicFeature } from "@core/app/page-access";
+import { middleware as privateAccess } from "@core/app/private-access";
 import { loadApiAccess, requireApiCompany } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { companyRepository } from "@core/src/features/companies/infrastructure/company-repository";
@@ -118,6 +119,29 @@ test("every private route refuses a deactivated person", async () => {
     const response = await fetch(`${main.base}/api/${path}`, { method, headers: { ...json, cookie: ana.cookie }, ...method === "POST" ? { body: "{}" } : {} });
     expect([response.status, (await response.json()).code], `${method} ${path}`).toEqual([403, "ACCESS_DEACTIVATED"]);
   }
+});
+
+/** What the guard of private pages and data routes throws for a request, without the page behind it. */
+const guardOf = (path: string, headers: Record<string, string>, method = "GET") =>
+  Promise.resolve(privateAccess[0]!({ request: new Request(`${origin}${path}`, { method, headers }), context: new RouterContextProvider(), params: {} } as never, async () => new Response()))
+    .then(() => { throw new Error("Not refused"); }, (thrown: Response) => thrown);
+const data = "/es-PE/cash-register/data";
+
+test("a data request without a session answers 401 in JSON", async () => {
+  const response = await guardOf(data, { accept: "application/json" });
+  expect([response.status, response.headers.get("cache-control"), (await response.json()).code]).toEqual([401, "no-store", "UNAUTHENTICATED"]);
+});
+
+test("a data request of a deactivated person answers 403 ACCESS_DEACTIVATED in JSON", async () => {
+  const ana = await member();
+  await setActive(ana.userId, false);
+  const response = await guardOf(data, { accept: "application/json", cookie: ana.cookie });
+  expect([response.status, (await response.json()).code]).toEqual([403, "ACCESS_DEACTIVATED"]);
+});
+
+test("a page, a form and the router's data request without a session still redirect to sign in", async () => {
+  const requests = [guardOf(data, { accept: "text/html,application/xhtml+xml" }), guardOf(data, { accept: "text/html" }, "POST"), guardOf(`${data}.data`, { accept: "*/*" })];
+  for (const response of await Promise.all(requests)) expect([response.status, response.headers.get("location")]).toEqual([302, "/es-PE/login"]);
 });
 
 test("a role change applies to the next request of an open session", async () => {
