@@ -35,6 +35,17 @@ export async function readAgencies(ids: readonly string[]): Promise<Result<reado
   } catch (cause) { return persistenceError(cause, "delivery_agencies_read_failed"); }
 }
 
+/** The active agencies of these couriers, in one query; with a department, only the ones there. */
+export async function readCourierAgencies(courierIds: readonly CourierCatalogId[], departmentCode?: string)
+  : Promise<Result<readonly DeliveryAgency[], DeliverySettingsReadError>> {
+  if (courierIds.length === 0) return ok([]);
+  try {
+    const rows = await prisma.deliveryAgency.findMany({ where: { courierId: { in: [...courierIds] }, enabled: true,
+      ...(departmentCode ? { districtCode: { startsWith: departmentCode } } : {}) }, orderBy: { id: "asc" }, include: { courier: { select: { enabled: true } } } });
+    return parseRows(rows, "delivery_agencies_stored_data_invalid");
+  } catch (cause) { return persistenceError(cause, "delivery_agencies_read_failed"); }
+}
+
 // Sorted in memory: department and district order is by catalog name, not by the numeric code the database sorts by.
 const byLocation = (a: DeliveryAgency, b: DeliveryAgency) => {
   const left = peruDeliveryDistrict(a.districtCode), right = peruDeliveryDistrict(b.districtCode);

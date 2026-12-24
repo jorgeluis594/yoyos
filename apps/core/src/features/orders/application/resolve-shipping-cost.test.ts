@@ -16,7 +16,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 function fixture(method: "home" | "agency" = "home") {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const zone = parseDeliveryZone({ id: id(1), name: "Zone", enabled: true, districtCodes: ["150122"], options: [{ id: id(7), method, name: "Option",
-    enabled: true, price: money(8), deliveryPayment: "prepaid", extraFee: null, ...(method === "agency" ? { agencyIds: [id(8)] } : {}) }] }, "PEN");
+    enabled: true, price: money(8), deliveryPayment: "prepaid", extraFee: null, ...(method === "agency" ? { courierId: id(6) } : {}) }] }, "PEN");
   if (!zone.success) throw new Error(zone.error.message);
   const settings = { ...initialDeliverySettings(), version: 2, home: { enabled: true }, agency: { enabled: method === "agency" },
     couriers: method === "agency" ? [{ id: id(5) as CourierId, catalogId: id(6) as CourierCatalogId, name: "Courier", enabled: true, catalogEnabled: true }] : [],
