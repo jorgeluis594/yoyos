@@ -20,6 +20,8 @@ import type { PublicStoreAppearance } from "@core/src/features/store-appearance/
 import { StoreBrandHeader } from "@core/src/features/store-appearance/presentation/store-brand-header";
 import { ProductThumbnail } from "@core/src/features/store-appearance/presentation/product-thumbnail";
 import { StoreTheme } from "@core/src/features/store-appearance/presentation/store-theme";
+import { formatDispatchDay } from "@core/app/components/dispatch-day-field";
+import type { DispatchDate } from "@shared/dispatch-date";
 import { PaidAtDestinationMark, destinationDeliveryOf, type DestinationDelivery, type DestinationExtraFee } from "@core/app/components/paid-at-destination";
 import { BuyerPaymentContent } from "@core/src/features/orders/presentation/buyer-payment-content";
 import { checkoutScreen } from "@core/src/features/orders/presentation/buyer-checkout-screen";
@@ -180,9 +182,19 @@ function DetailRow({ label, children }: Readonly<{ label: string; children: Reac
   return <><dt data-slot="label" className="text-xs font-medium text-muted-foreground sm:pt-0.5">{label}</dt><dd className="mb-3 min-w-0 break-words last:mb-0 sm:mb-0">{children}</dd></>;
 }
 
+type Dispatch = PublicCheckoutResponse["dispatch"];
+const dispatchText = (dispatch: NonNullable<Dispatch>, language: string) => ({
+  day: formatDispatchDay(dispatch.day as DispatchDate, language), arrival: formatDispatchDay(dispatch.arrival as DispatchDate, language) });
+
+/** «Despacho: jue 31 dic · llega aprox. sáb 2 ene», for the delivery the buyer keeps. Core sends it only when there is an arrival date. */
+export function DispatchSummary({ dispatch }: Readonly<{ dispatch: Dispatch }>) {
+  const { t, i18n } = useTranslation();
+  return dispatch ? <p>{t("checkoutDelivery.dispatch")}: {t("checkoutDelivery.dispatchSummary", dispatchText(dispatch, i18n.language))}</p> : null;
+}
+
 /** «Datos del comprador» as a label/value list: name, phone, delivery mode and, when there is one, where it goes. */
-export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: PublicCheckoutResponse["buyer"]; delivery: PublicCheckoutResponse["delivery"] }>) {
-  const { t } = useTranslation();
+export function CheckoutBuyerDetails({ buyer, delivery, dispatch }: Readonly<{ buyer: PublicCheckoutResponse["buyer"]; delivery: PublicCheckoutResponse["delivery"]; dispatch?: Dispatch }>) {
+  const { t, i18n } = useTranslation();
   if (!buyer) return null;
   const place = delivery ? placeLines(delivery, reference => t("checkoutSections.reference", { reference })) : null;
   return <section data-store-part="card" className={checkoutCard}><h2 data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.buyerDetails")}</h2>
@@ -195,6 +207,7 @@ export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: Publ
         {place.lines.map((line, index) => <span key={index} className={`block ${place.name ? "text-muted-foreground" : ""}`}>{line}</span>)}
         {place.notes.map((note, index) => <span key={index} className="mt-1 block text-sm text-muted-foreground">{note}</span>)}
       </DetailRow>}
+      {dispatch && <DetailRow label={t("checkoutDelivery.dispatch")}>{t("checkoutDelivery.dispatchSummary", dispatchText(dispatch, i18n.language))}</DetailRow>}
     </dl></section>;
 }
 

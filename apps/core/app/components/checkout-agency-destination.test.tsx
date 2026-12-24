@@ -27,11 +27,11 @@ const options = (html: string) => [...host(html).querySelectorAll("[data-store-p
 test("district level shows the destination agencies as radios with name, street and district, courier and price, without a notice or a select", () => {
   const html = render({ level: "district", choices: [olva, cayma] });
   const group = host(html).querySelector("[role=radiogroup]")!;
-  expect(group.querySelector("#delivery-agency-label")?.textContent).toBe("Agencia de destino");
+  expect(host(html).querySelector("#delivery-agency-label")?.textContent).toBe("Agencia de destino");
   expect(group.getAttribute("aria-labelledby")).toBe("delivery-agency-label");
   expect(html).not.toContain("<select");
   const [first, second] = options(html);
-  expect(first.querySelector("input[type=radio][name=delivery-agency]")?.getAttribute("value")).toBe("a1");
+  expect(first.querySelector("[role=radio]")?.getAttribute("value")).toBe("a1");
   expect([...first.querySelectorAll("span")].map(span => span.children.length === 0 ? span.textContent : null).filter(Boolean).map(text => text!.replace(/\s/g, " "))).toEqual(["Olva Cayma", "Av. Test 1 · Cayma", "Shalom", "S/ 10.00"]);
   expect(second.textContent).toContain("Agencia Cayma");
   expect(html).not.toContain('role="status"');
@@ -56,13 +56,13 @@ test("an unpriced agency reads «Se paga en destino» and a priced one paid at d
 
 test("province level shows the province notice above the list with catalog names", () => {
   const html = render({ level: "province", choices: [olva, cayma] });
-  expect(html).toContain("No hay agencias en CHARACATO; te mostramos las de la provincia de AREQUIPA");
+  expect(html).toContain("No hay agencias en CHARACATO. Estas son las de la provincia de AREQUIPA.");
   expect(html.indexOf("No hay agencias en")).toBeLessThan(html.indexOf("Agencia de destino"));
 });
 
 test("department level shows the department notice naming district, province and department", () => {
   const html = render({ level: "department", choices: [olva] });
-  expect(html).toContain("No hay agencias en CHARACATO ni en la provincia de AREQUIPA; te mostramos las del departamento de AREQUIPA");
+  expect(html).toContain("No hay agencias en CHARACATO. Estas son las del departamento de AREQUIPA.");
 });
 
 test("no agencies offers Cambiar distrito and Pasar a Entrega a domicilio only when home is offered", () => {
@@ -78,5 +78,5 @@ test("no agencies offers Cambiar distrito and Pasar a Entrega a domicilio only w
 
 test("a single agency renders selected", () => {
   const html = render({ level: "district", choices: [olva] }, { value: "a1" });
-  expect(host(html).querySelector<HTMLInputElement>("input[value=a1]")?.checked).toBe(true);
+  expect(host(html).querySelector("[role=radio][value=a1]")?.getAttribute("aria-checked")).toBe("true");
 });

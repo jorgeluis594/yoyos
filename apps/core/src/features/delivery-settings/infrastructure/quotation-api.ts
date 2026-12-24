@@ -1,4 +1,5 @@
 import { err, ok } from "@shared/functional";
+import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
 import type { Result } from "@shared/result";
 import { parsePeruDistrictCode } from "@shared/peru-geography";
 import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, type BuyerQuotationResponse } from "@shared/contracts/quotations";
@@ -23,7 +24,7 @@ export async function requestBuyerDeliveryQuotation(input: Readonly<{ districtCo
   const cancelled = () => err<QuotationRequestError>({ code: "CANCELLED", message: "Quotation request cancelled" });
   if (signal?.aborted) return cancelled();
   try {
-    const response = await fetcher("/api/quotations", { method: "POST", headers: { "content-type": "application/json" },
+    const response = await fetcher("/api/quotations", { method: "POST", headers: { "content-type": "application/json", [deliveryDispatchHeader]: "1" },
       credentials: "same-origin", cache: "no-store", body: JSON.stringify(request.data), signal });
     if (signal?.aborted) return cancelled();
     let body: unknown;
