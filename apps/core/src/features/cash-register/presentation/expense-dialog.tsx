@@ -1,12 +1,13 @@
 import { useId, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { useMutation } from "@tanstack/react-query";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
-import type { CashRegisterClient } from "@core/src/features/cash-register/presentation/cash-register-client";
+import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/access-refusal";
+import { expenseMutation, registerRefusal, type RegisterRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import { amountOf, money } from "@core/src/features/cash-register/presentation/register-format";
 import type { ExpenseJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
 
@@ -21,8 +22,8 @@ type Said = "not_sent" | "in_doubt" | "unverified" | "conflict" | AccessRefusal 
 type Verify = () => Promise<RegisterStateJson | null>;
 
 /** **Registrar gasto**. `expenseId` stays the same until an expense with it is known to be stored, so repeating never records two. */
-export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, onUnanswered, onShiftClosed, onConflict, onClose }: Readonly<{
-  shiftId: string; expenseId: string; client: Pick<CashRegisterClient, "recordExpense">; verify: Verify;
+export function ExpenseDialog({ shiftId, expenseId, verify, onRecorded, onUnanswered, onShiftClosed, onConflict, onClose }: Readonly<{
+  shiftId: string; expenseId: string; verify: Verify;
   onRecorded: () => void; onConflict: () => void; onClose: () => void;
   /** The expense may or may not have been stored: its id has to be looked for before another one is offered. */
   onUnanswered: () => void;
@@ -35,6 +36,7 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
   const [errors, setErrors] = useState<Readonly<{ amount?: boolean; motive?: boolean }>>({});
   const [said, setSaid] = useState<Said>(null);
   const [busy, setBusy] = useState(false);
+  const record = useMutation(expenseMutation);
   const amountId = useId(), motiveId = useId();
 
   /** Whether the unanswered expense was stored, before it is offered again. */
@@ -58,16 +60,21 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
     if (value === null || invalid.amount || invalid.motive) return;
     setSaid(null);
     setBusy(true);
-    const outcome = await client.recordExpense({ expenseId, shiftId, amount: value, motive: motive.trim() });
-    setBusy(false);
-    if (outcome.kind === "ok") onRecorded();
-    else if (outcome.kind === "not_sent") setSaid("not_sent");
-    else if (outcome.kind === "in_doubt") { onUnanswered(); await check(); }
-    else if (outcome.kind === "refused_access") setSaid(outcome.reason);
-    else if (outcome.error.code === "SHIFT_CLOSED") onShiftClosed(false);
-    else if (outcome.error.code === "EXPENSE_ID_CONFLICT") onConflict();
-    else if (outcome.error.code === "INVALID_EXPENSE") setErrors({ amount: true });
-    else setSaid("not_sent");
+    try {
+      await record.mutateAsync({ intent: "expense", expenseId, shiftId, amount: value, motive: motive.trim() });
+      setBusy(false);
+      onRecorded();
+    } catch (error) {
+      setBusy(false);
+      const refusal = registerRefusal(error);
+      if (refusal.kind === "not_sent") setSaid("not_sent");
+      else if (refusal.kind === "in_doubt") { onUnanswered(); await check(); }
+      else if (refusal.kind === "refused_access") setSaid(refusal.reason);
+      else if (refusal.error.code === "SHIFT_CLOSED") onShiftClosed(false);
+      else if (refusal.error.code === "EXPENSE_ID_CONFLICT") onConflict();
+      else if (refusal.error.code === "INVALID_EXPENSE") setErrors({ amount: true });
+      else setSaid("not_sent");
+    }
   }
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
@@ -96,23 +103,31 @@ export function ExpenseDialog({ shiftId, expenseId, client, verify, onRecorded, 
 }
 
 /** **Anular gasto**, asked twice. Voiding again is harmless, so a lost answer only reads the register. */
-export function VoidExpenseDialog({ expense, client, verify, onVoided, onClose }: Readonly<{
-  expense: ExpenseJson; client: Pick<CashRegisterClient, "voidExpense">; verify: Verify; onVoided: () => void; onClose: () => void;
+export function VoidExpenseDialog({ expense, verify, onVoided, onClose }: Readonly<{
+  expense: ExpenseJson; verify: Verify; onVoided: () => void; onClose: () => void;
 }>) {
   const { t, i18n } = useTranslation();
   const [said, setSaid] = useState<"not_sent" | "in_doubt" | "unverified" | "closed" | AccessRefusal | null>(null);
   const [busy, setBusy] = useState(false);
+  const voiding = useMutation(expenseMutation);
 
   async function confirm() {
     setSaid(null);
     setBusy(true);
-    const outcome = await client.voidExpense(expense.id);
-    if (outcome.kind === "ok") { onVoided(); return; }
-    if (outcome.kind === "not_sent" || outcome.kind === "refused_access") { setSaid(outcome.kind === "not_sent" ? "not_sent" : outcome.reason); setBusy(false); return; }
-    setSaid(outcome.kind === "in_doubt" ? "in_doubt" : outcome.error.code === "SHIFT_CLOSED" ? "closed" : "not_sent");
+    try {
+      await voiding.mutateAsync({ intent: "void_expense", expenseId: expense.id });
+      onVoided();
+    } catch (error) {
+      await refused(registerRefusal(error));
+    }
+  }
+
+  async function refused(refusal: RegisterRefusal) {
+    if (refusal.kind === "not_sent" || refusal.kind === "refused_access") { setSaid(refusal.kind === "not_sent" ? "not_sent" : refusal.reason); setBusy(false); return; }
+    setSaid(refusal.kind === "in_doubt" ? "in_doubt" : refusal.error.code === "SHIFT_CLOSED" ? "closed" : "not_sent");
     const state = await verify();
     setBusy(false);
-    if (outcome.kind !== "in_doubt") return;
+    if (refusal.kind !== "in_doubt") return;
     // Nothing is being checked any more: voiding again is offered, and it voids once.
     if (!state) { setSaid("unverified"); return; }
     if (state.status === "open" && state.summary.expenses.some((current) => current.id === expense.id && current.voided)) onVoided();

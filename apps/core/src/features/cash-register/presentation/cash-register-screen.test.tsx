@@ -6,9 +6,12 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
-import type { CashRegisterClient } from "@core/src/features/cash-register/presentation/cash-register-client";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createQueryClient } from "@core/app/lib/query-client";
 import { CashRegisterScreen } from "@core/src/features/cash-register/presentation/cash-register-screen";
 import type { RegisterStateJson, ShiftSummaryJson } from "@core/src/features/cash-register/presentation/schemas";
+import { withQueries } from "@core/tests/render-with-queries";
+import { serveRegister, type RegisterServer } from "@core/tests/register-server";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -17,7 +20,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 
 let root: Root | undefined;
 let container: HTMLDivElement;
-afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); document.body.innerHTML = ""; });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const shiftId = "00000000-0000-4000-8000-000000000001";
@@ -27,19 +30,22 @@ const summary = (expected: number, expenses: ShiftSummaryJson["expenses"] = []):
 const openState = (expected = 124, expenses: ShiftSummaryJson["expenses"] = []): RegisterStateJson =>
   ({ status: "open", shift: { id: shiftId, openingAmount: pen(50), openedAt: "2026-12-22T14:00:00.000Z", openedByName: "Ana" }, summary: summary(expected, expenses) });
 
-function fakeClient(overrides: Partial<CashRegisterClient> = {}): CashRegisterClient {
+function fakeClient(overrides: Partial<RegisterServer> = {}): RegisterServer {
   return { open: vi.fn(), read: vi.fn(async () => openState()), readShift: vi.fn(), recordExpense: vi.fn(), voidExpense: vi.fn(), close: vi.fn(), ...overrides };
 }
 
-async function mount(client: CashRegisterClient, permissions = { canVoidExpenses: true, mayReviewShifts: true }) {
+async function mount(client: RegisterServer, permissions = { canVoidExpenses: true, mayReviewShifts: true }) {
+  serveRegister(client);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><MemoryRouter><CashRegisterScreen {...permissions} shiftsHref="/shifts" client={client} /></MemoryRouter></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><MemoryRouter><CashRegisterScreen {...permissions} shiftsHref="/shifts" /></MemoryRouter></I18nextProvider>)));
+  await settle();
 }
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
 
 const text = () => document.body.textContent!.replace(/\s/g, " ");
 const button = (name: string) => [...document.querySelectorAll("button")].filter((element) => element.textContent === name).at(-1)!;
-const click = async (name: string) => { await act(async () => { button(name).click(); }); };
+const click = async (name: string) => { await act(async () => { button(name).click(); }); await settle(); };
 async function type(input: HTMLInputElement, value: string) {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); });
 }
@@ -62,7 +68,7 @@ test("the counted amount stays when the expected cash changed", async () => {
   await mount(fakeClient({ close }));
   await click("Cerrar caja");
   await type(dialogInputs()[0]!, "120");
-  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await press();
   expect(close).toHaveBeenCalledWith({ shiftId, countedAmount: 120, expectedCash: 124 });
   expect(text()).toContain("El efectivo esperado cambió mientras contabas. Ahora es S/ 213.00.");
   expect(dialogInputs()[0]!.value).toBe("120");
@@ -70,7 +76,7 @@ test("the counted amount stays when the expected cash changed", async () => {
 });
 
 test("a load failure is never shown as a closed register", async () => {
-  const read = vi.fn<CashRegisterClient["read"]>(async () => null);
+  const read = vi.fn<RegisterServer["read"]>(async () => null);
   await mount(fakeClient({ read }));
   expect(text()).toContain("No pudimos cargar la caja.");
   expect(text()).not.toContain("La caja está cerrada");
@@ -91,8 +97,8 @@ test("only who can void sees Anular gasto", async () => {
 });
 
 test("an unanswered expense is verified before it is offered again", async () => {
-  const read = vi.fn<CashRegisterClient["read"]>(async () => openState());
-  const recordExpense = vi.fn<CashRegisterClient["recordExpense"]>(async () => ({ kind: "in_doubt" }));
+  const read = vi.fn<RegisterServer["read"]>(async () => openState());
+  const recordExpense = vi.fn<RegisterServer["recordExpense"]>(async () => ({ kind: "in_doubt" }));
   await mount(fakeClient({ read, recordExpense }));
   await click("Registrar gasto");
   const [amount, motive] = dialogInputs();
@@ -100,16 +106,16 @@ test("an unanswered expense is verified before it is offered again", async () =>
   await type(motive!, "Taxi");
   const submit = () => document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!;
   read.mockResolvedValueOnce(null);
-  await act(async () => { submit().click(); });
+  await act(async () => { submit().click(); }); await settle();
   expect(submit().textContent).toBe("Verificar de nuevo");
   // Still unreadable nothing is sent again; once read without it, it is offered with the same id.
-  await act(async () => { submit().click(); });
+  await act(async () => { submit().click(); }); await settle();
   expect(recordExpense).toHaveBeenCalledTimes(1);
   expect(text()).toContain("No se pudo guardar.");
   expect(submit().textContent).toBe("Registrar gasto");
   const [{ expenseId }] = recordExpense.mock.calls[0]!;
   read.mockResolvedValue(openState(109, [{ ...expense, id: expenseId }]));
-  await act(async () => { submit().click(); });
+  await act(async () => { submit().click(); }); await settle();
   expect(recordExpense.mock.calls[1]![0].expenseId).toBe(expenseId);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(text()).toContain("Gasto registrado.");
@@ -121,12 +127,13 @@ test("a closing whose answer is lost shows the final summary", async () => {
   await mount(fakeClient({ close: async () => ({ kind: "in_doubt" }), readShift: async () => ({ kind: "ok", body: { shift } }) }));
   await click("Cerrar caja");
   await type(dialogInputs()[0]!, "120");
-  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await press();
   expect(text()).toContain("Turno cerrado");
   expect(text()).toContain("Faltan S/ 4.00");
   expect(button("Abrir caja")).toBeDefined();
 });
 
+const press = async () => { await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); }); await settle(); };
 const labelled = (label: string) => [...document.querySelectorAll("label")].find((element) => element.textContent === label)?.control;
 
 test("every field of the register is named by its label", async () => {
@@ -142,14 +149,14 @@ test("every field of the register is named by its label", async () => {
 });
 
 test("an expense after a shift closed meanwhile gets a new id", async () => {
-  const recordExpense = vi.fn<CashRegisterClient["recordExpense"]>(async () => ({ kind: "refused", error: { code: "SHIFT_CLOSED" } }));
+  const recordExpense = vi.fn<RegisterServer["recordExpense"]>(async () => ({ kind: "refused", error: { code: "SHIFT_CLOSED" } }));
   await mount(fakeClient({ recordExpense }));
   const record = async () => {
     await click("Registrar gasto");
     const [amount, motive] = dialogInputs();
     await type(amount!, "15");
     await type(motive!, "Taxi");
-    await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+    await press();
   };
   await record();
   await record();
@@ -162,21 +169,21 @@ test("a refused expense says why instead of staying unanswered", async () => {
   const [amount, motive] = dialogInputs();
   await type(amount!, "15");
   await type(motive!, "Taxi");
-  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await press();
   expect(text()).toContain("Tu sesión venció.");
   expect(text()).not.toContain("Verificando");
 });
 
 test("an unanswered expense found stored is said before another one is typed, which gets a new id", async () => {
-  const read = vi.fn<CashRegisterClient["read"]>(async () => openState());
-  const recordExpense = vi.fn<CashRegisterClient["recordExpense"]>(async () => ({ kind: "in_doubt" }));
+  const read = vi.fn<RegisterServer["read"]>(async () => openState());
+  const recordExpense = vi.fn<RegisterServer["recordExpense"]>(async () => ({ kind: "in_doubt" }));
   await mount(fakeClient({ read, recordExpense }));
   await click("Registrar gasto");
   const [amount, motive] = dialogInputs();
   await type(amount!, "15");
   await type(motive!, "Taxi");
   read.mockResolvedValueOnce(null);
-  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await press();
   const [{ expenseId }] = recordExpense.mock.calls[0]!;
   // Cancelled while unverified: the register read on closing has it.
   read.mockResolvedValue(openState(109, [{ ...expense, id: expenseId }]));
@@ -188,12 +195,12 @@ test("an unanswered expense found stored is said before another one is typed, wh
   const [nextAmount, nextMotive] = dialogInputs();
   await type(nextAmount!, "8");
   await type(nextMotive!, "Bolsas");
-  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await press();
   expect(recordExpense.mock.calls[1]![0].expenseId).not.toBe(expenseId);
 });
 
 test("an unanswered expense of a shift someone else closed is warned about", async () => {
-  const read = vi.fn<CashRegisterClient["read"]>(async () => openState());
+  const read = vi.fn<RegisterServer["read"]>(async () => openState());
   await mount(fakeClient({ read, recordExpense: vi.fn(async () => ({ kind: "in_doubt" as const })),
     close: vi.fn(async () => ({ kind: "refused" as const, error: { code: "SHIFT_ALREADY_CLOSED" as const, closedByName: "Luis" } })) }));
   await click("Registrar gasto");
@@ -201,20 +208,20 @@ test("an unanswered expense of a shift someone else closed is warned about", asy
   await type(amount!, "15");
   await type(motive!, "Taxi");
   read.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
-  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await press();
   await click("Cancelar");
   if (document.querySelector('[role="dialog"]')) await click("Descartar");
   await click("Cerrar caja");
   await type(dialogInputs()[0]!, "124");
-  await act(async () => { document.querySelector<HTMLButtonElement>('[role="dialog"] button[type="submit"]')!.click(); });
+  await press();
   expect(text()).toContain("El gasto puede haber quedado en ese turno");
 });
 
 test("a late read after a changed expected cash does not replace the final summary", async () => {
-  const read = vi.fn<CashRegisterClient["read"]>(async () => openState());
-  const closed = { id: shiftId, openingAmount: pen(50), openedAt: "2026-12-22T14:00:00.000Z", openedByName: "Ana", closedAt: "2026-12-22T23:00:00.000Z",
+  const read = vi.fn<RegisterServer["read"]>(async () => openState());
+  const closed = { id: shiftId, openedAt: "2026-12-22T14:00:00.000Z", openedByName: "Ana", closedAt: "2026-12-22T23:00:00.000Z",
     closedByName: "Ana", countedAmount: pen(130), difference: pen(0), summary: summary(130) };
-  const close = vi.fn<CashRegisterClient["close"]>()
+  const close = vi.fn<RegisterServer["close"]>()
     .mockResolvedValueOnce({ kind: "refused", error: { code: "EXPECTED_CASH_CHANGED", expectedCash: pen(130) } })
     .mockResolvedValueOnce({ kind: "ok", body: { shift: closed } });
   await mount(fakeClient({ read, close }));
@@ -227,6 +234,74 @@ test("a late read after a changed expected cash does not replace the final summa
   await submit();
   expect(text()).toContain("Turno cerrado");
   await act(async () => answer({ status: "closed" }));
+  await settle();
   expect(text()).toContain("Turno cerrado");
   expect(text()).not.toContain("La caja ya se cerró.");
+});
+
+test("a closing without an answer reads the shift before anything else is offered", async () => {
+  const readShift = vi.fn<RegisterServer["readShift"]>(async () => ({ kind: "failed" }));
+  const close = vi.fn<RegisterServer["close"]>(async () => ({ kind: "in_doubt" }));
+  await mount(fakeClient({ close, readShift }));
+  await click("Cerrar caja");
+  await type(dialogInputs()[0]!, "120");
+  await press();
+  expect(text()).toContain("No sabemos si se guardó.");
+  await press();
+  expect(readShift).toHaveBeenCalledTimes(2);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("pressing Registrar gasto or Cerrar caja twice sends one save", async () => {
+  const close = vi.fn<RegisterServer["close"]>(() => new Promise(() => {}));
+  await mount(fakeClient({ close }));
+  await click("Cerrar caja");
+  await type(dialogInputs()[0]!, "124");
+  await press();
+  await press();
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+test("coming back to Caja never shows the cash of the previous visit", async () => {
+  const read = vi.fn<RegisterServer["read"]>(async () => openState(124));
+  const server = fakeClient({ read });
+  const client = createQueryClient();
+  const show = (visible: boolean) => act(async () => root!.render(<QueryClientProvider client={client}><I18nextProvider i18n={i18n}><MemoryRouter>
+    {visible && <CashRegisterScreen canVoidExpenses mayReviewShifts shiftsHref="/shifts" />}</MemoryRouter></I18nextProvider></QueryClientProvider>));
+  serveRegister(server);
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await show(true);
+  await settle();
+  expect(text()).toContain("124.00");
+  await show(false);
+  await settle();
+  read.mockReturnValueOnce(new Promise(() => {}));
+  await show(true);
+  expect(text()).not.toContain("124.00");
+  expect(document.querySelector('[role="status"]')).not.toBeNull();
+});
+
+test("a register that cannot be read again after a change says so and offers to read it", async () => {
+  const read = vi.fn<RegisterServer["read"]>(async () => openState(109, [expense]));
+  await mount(fakeClient({ read, voidExpense: vi.fn(async () => ({ kind: "ok" as const, body: { expenseId: expense.id } })) }));
+  read.mockResolvedValueOnce(null);
+  await click("Anular gasto");
+  await click("Anular gasto");
+  expect(text()).toContain("Lo que ves puede estar desactualizado.");
+  expect(button("Anular gasto")).toBeUndefined();
+  await click("Reintentar");
+  expect(button("Anular gasto")).toBeDefined();
+});
+
+test("an expired session on reading is said instead of a closed register", async () => {
+  await mount(fakeClient());
+  act(() => root!.unmount()); container.remove();
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: "UNAUTHENTICATED", error: "x" }, { status: 401 })));
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><MemoryRouter><CashRegisterScreen canVoidExpenses mayReviewShifts shiftsHref="/shifts" /></MemoryRouter></I18nextProvider>)));
+  await settle();
+  expect(text()).toContain("Tu sesión venció.");
+  expect(text()).not.toContain("La caja está cerrada");
 });
