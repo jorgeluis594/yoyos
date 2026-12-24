@@ -19,8 +19,8 @@ export function readinessText(readiness: ProjectableReadiness, shortItems: reado
     case "PAYMENT_REQUIRED": return [t("orderFulfillment.PAYMENT_REQUIRED"), owed ? `Por cobrar: ${owed}.` : "", reason.pendingReport ? pendingReportSentence : ""].filter(Boolean).join(" ");
     case "STOCK_WAITING": {
       const items = shortItems.join(", ");
-      if (reason.warehouse === undefined) return t(`orderFulfillment.STOCK_WAITING_${operation}`, { items });
-      return `Para ${operation === "ship" ? "enviar" : "entregar"} falta stock de ${items} en el almacén ${reason.warehouse}.`;
+      return reason.warehouse === undefined ? t(`orderFulfillment.STOCK_WAITING_${operation}`, { items })
+        : t(`orderFulfillment.STOCK_WAITING_${operation}_in`, { items, warehouse: reason.warehouse });
     }
   }
 }

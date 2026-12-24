@@ -5,10 +5,10 @@ import type { AuditableVariant } from "@core/src/features/assistants/domain/writ
 export const editVariantDescription = [
   "Cambia una variante de un producto de la tienda: su precio de venta, su precio de compra, su SKU, su stock o si está a la venta. Úsala solo después de leer el producto con ver_producto, de mostrar al dueño cada cambio con su antes y su después y de recibir su sí.",
   "Indica la variante de una de dos formas: producto (el id que devuelve buscar_productos) más variante (su combinación con los valores separados por « / », en cualquier orden y sin distinguir mayúsculas ni tildes: «m / rojo» y «Rojo / M» son la misma; «Talla: M / Color: Rojo» cuando un valor está en dos opciones; no la envíes si el producto no tiene opciones), o sku (el SKU actual de la variante, solo para encontrarla).",
-  "Envía al menos un cambio y solo los que el dueño pidió: precio y precio_compra (montos con hasta dos decimales en la moneda de la tienda), nuevo_sku (el SKU nuevo), stock (el conteo nuevo, no una suma) y activa («sí» o «no»; solo los productos con opciones tienen variantes que activar o desactivar).",
+  "Envía al menos un cambio y solo los que el dueño pidió: precio y precio_compra (montos con hasta dos decimales en la moneda de la tienda), nuevo_sku (el SKU nuevo), stock (el conteo nuevo, no una suma; si la tienda usa almacenes, el de un solo almacén y no el total de la tienda) y activa («sí» o «no»; solo los productos con opciones tienen variantes que activar o desactivar).",
   "almacen: solo si la tienda usa almacenes, y solo junto con stock. El nombre del almacén cuyo conteo es stock. Si la tienda tiene varios y no lo envías, no se cambia nada y la respuesta los lista: pregunta al dueño cuál.",
   "Para borrar el precio de compra o el SKU envía null en precio_compra o nuevo_sku: ninguna palabra los borra. Repetir la misma llamada no cambia nada más.",
-  "No cambia fotos, opciones, valores ni precios por volumen, y no borra variantes. Si el «antes» del stock que responde no es el que se mostró al dueño, una venta cambió el conteo mientras tanto: díselo.",
+  "No cambia fotos, opciones, valores ni precios por volumen, y no borra variantes. Con almacenes, el «antes» del stock es el de ese almacén: compáralo con su cantidad en stock_por_almacen de ver_producto, 0 si no aparece, y nunca con el total. Si no es el que se mostró al dueño, una venta cambió el conteo mientras tanto: díselo.",
 ].join(" ");
 
 export const variantAmbiguousMessage =

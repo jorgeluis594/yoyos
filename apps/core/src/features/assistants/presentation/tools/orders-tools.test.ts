@@ -151,10 +151,10 @@ describe("ver_pedido", () => {
 });
 
 describe("an order waiting for stock", () => {
-  test("names its warehouse in the readiness", async () => {
-    const readiness = { kind: "blocked" as const, operation: "ship" as const, reason: { code: "STOCK_WAITING" as const, variantIds: ["v"], warehouse: "Miraflores" } };
+  test.each([["ship", "enviar"], ["deliver", "entregar"]] as const)("names its warehouse in the %s readiness", async (operation, verb) => {
+    const readiness = { kind: "blocked" as const, operation, reason: { code: "STOCK_WAITING" as const, variantIds: ["v"], warehouse: "Miraflores" } };
     const { call } = setup({ findOrder: vi.fn(async () => ok({ order: order(1001), stock: { stockDue: { kind: "waiting" as const } }, readiness })) });
-    expect((await call("ver_pedido", { numero: "1001" })).run).toMatchObject({ success: true, data: { output: { preparacion: { listo: false, texto: "Para enviar falta stock de Camisa en el almacén Miraflores." } } } });
+    expect((await call("ver_pedido", { numero: "1001" })).run).toMatchObject({ success: true, data: { output: { preparacion: { listo: false, texto: `Para ${verb} falta stock de Camisa en el almacén Miraflores.` } } } });
   });
 });
 

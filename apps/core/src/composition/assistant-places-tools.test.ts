@@ -13,6 +13,8 @@ import { createSalesSummaryDependencies, type SalesSummaryPorts } from "@core/sr
 import { createProductSalesTools, type ProductSalesPorts } from "@core/src/composition/assistant-product-sales-capabilities";
 import { createProductToolsDependencies, type ProductCapabilityPorts } from "@core/src/composition/assistant-product-capabilities";
 import { createEditVariantToolDependencies, type EditVariantCapabilityPorts } from "@core/src/composition/assistant-edit-variant-capabilities";
+import { productWritesInstructions } from "@core/src/features/assistants/presentation/tools/product-writes-texts";
+import { editVariantDescription } from "@core/src/features/assistants/presentation/tools/edit-variant-texts";
 import { mNegro, productId, shirts } from "@core/src/features/products/application/variant-action-fixtures";
 
 const access: AssistantAccess = {
@@ -93,15 +95,18 @@ describe("the stock tools by warehouse", () => {
     expect(answer).toMatchObject({ success: true, data: { product: { warehouses: ["Principal", "Surco"], variants: [{ byWarehouse: [{ warehouse: "Principal", stock: 3 }, { warehouse: "Surco", stock: 0 }] }] } } });
   });
 
-  function editTool() {
+  function editTool({ counted = 5, elsewhere = 0, active = true, enabled = true } = {}) {
     const product = shirts();
-    const at = (quantity: number) => ({ ...product.variants.find((variant) => variant.id === mNegro)!, stock: { variantId: mNegro, quantity } });
-    const edit = vi.fn<EditVariantCapabilityPorts["edit"]>(async () => ok({ product, before: at(2), after: at(5) } as never));
+    const at = (quantity: number, status = "active") => ({ ...product.variants.find((variant) => variant.id === mNegro)!, status, stock: { variantId: mNegro, quantity } });
+    const edit = vi.fn<EditVariantCapabilityPorts["edit"]>(async () => ok({ product, before: at(2), after: at(counted, active ? "active" : "inactive") } as never));
+    const recordWrite = vi.fn<EditVariantCapabilityPorts["recordWrite"]>(async () => ok(null));
+    const stockByWarehouse = vi.fn<EditVariantCapabilityPorts["stockByWarehouse"]>(async () => ok([{ variantId: mNegro, units: [{ warehouseId: "w1", quantity: elsewhere }, { warehouseId: "w2", quantity: counted }] }] as never));
     const tool = createEditVariantTool(createEditVariantToolDependencies({
-      edit, readPlaces, describe: store, transaction: async (_company, work) => work(), recordWrite: async () => ok(null),
+      edit, stockByWarehouse, recordWrite, describe: store, transaction: async (_company, work) => work(),
+      readPlaces: enabled ? readPlaces : async () => ok({ enabled: false as const, mainWarehouse: principal }),
       storeUrl: () => "", appLink: (id) => id, display, clock: () => new Date(), newId: () => "audit-1",
     }));
-    return { tool, edit };
+    return { tool, edit, recordWrite, stockByWarehouse };
   }
   const change = { producto: productId, variante: "M / Negro", stock: 5 };
 
@@ -118,7 +123,37 @@ describe("the stock tools by warehouse", () => {
     expect(edit).toHaveBeenCalledWith(expect.anything(), access.userId, { warehouseId: "w2", scope: ["w2"] });
   });
 
+  const warnings = async (tool: ReturnType<typeof editTool>["tool"], raw: object) => ((await runTool(tool, raw)) as { data: { output: { avisos: string[] } } }).data.output.avisos;
+
+  test("audits the warehouse the count is of, and none in a store without warehouses", async () => {
+    const withPlaces = editTool();
+    await runTool(withPlaces.tool, { ...change, almacen: "surco" });
+    expect(withPlaces.recordWrite.mock.lastCall![0].changes).toEqual([{ field: "stock", before: 2, after: 5, warehouse: { id: "w2", name: "Surco" } }]);
+
+    const without = editTool({ enabled: false });
+    await runTool(without.tool, change);
+    expect(without.recordWrite.mock.lastCall![0].changes).toStrictEqual([{ field: "stock", before: 2, after: 5 }]);
+  });
+
+  test("warns a deactivation with the units of all the warehouses, not only the counted one", async () => {
+    const deactivate = { ...change, stock: 0, activa: "no", almacen: "Surco" };
+    expect(await warnings(editTool({ counted: 0, elsewhere: 10, active: false }).tool, deactivate)).toContain("Tiene 10 unidades en stock.");
+    expect(await warnings(editTool({ counted: 0, elsewhere: 0, active: false }).tool, deactivate)).not.toContainEqual(expect.stringContaining("en stock"));
+
+    const without = editTool({ counted: 3, active: false, enabled: false });
+    expect(await warnings(without.tool, { ...change, stock: 3, activa: "no" })).toContain("Tiene 3 unidades en stock.");
+    expect(without.stockByWarehouse).not.toHaveBeenCalled();
+  });
+
   test("takes a warehouse only together with a stock count", () => {
     expect(editTool().tool.inputSchema.safeParse({ producto: productId, precio: 10, almacen: "Surco" }).success).toBe(false);
+  });
+});
+
+describe("the write instructions about stock", () => {
+  test("say the count and its «antes» are of one warehouse, not the total", () => {
+    expect(productWritesInstructions).toContain("Si la tienda usa almacenes, stock y «antes» son de un solo almacén y no el total de la tienda");
+    expect(productWritesInstructions).toContain("stock_por_almacen de ver_producto, 0 si no aparece");
+    expect(editVariantDescription).toContain("Con almacenes, el «antes» del stock es el de ese almacén");
   });
 });

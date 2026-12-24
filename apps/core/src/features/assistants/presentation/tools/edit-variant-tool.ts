@@ -96,8 +96,9 @@ export function createEditVariantTool(deps: EditVariantToolDependencies, options
       const title = variantTitle(product, after);
       const resumen = changed ? changeLines(title, before, after, money, warehouse)
         : [unchangedLine(product.hasOptions ? after.label : product.name, sentFields(input).map((field) => currentValue(field, after, money, warehouse)))];
+      const inStock = edited.data.unitsInAllWarehouses ?? after.stock;
       const avisos = [
-        ...changed && before.active && !after.active && after.stock > 0 ? [stockOnDeactivationNotice(after.stock)] : [],
+        ...changed && before.active && !after.active && inStock > 0 ? [stockOnDeactivationNotice(inStock)] : [],
         ...edited.data.lastActiveVariantGone === null ? [] : [lastActiveVariantGoneNotice(product.name, edited.data.lastActiveVariantGone)],
       ];
       return ok({
