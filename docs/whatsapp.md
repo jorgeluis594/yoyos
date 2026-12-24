@@ -29,6 +29,7 @@ core (features/chats): Contact → Chat → ChatMessage, then dispatch message_c
 | The library receives, and sends one thing: a text to an individual chat (Android). No groups, statuses, media, audio, documents or stickers. | The seller needs to answer the buyer; anything else adds risk to the number. |
 | Every send starts with a tap of the seller. Nothing is sent alone, not even when the connection returns, and a message without connection fails instead of waiting in a queue. | Automatic answers belong to another feature, and a late answer can arrive when it no longer applies. |
 | Linking is by QR only. One active WhatsApp account and one native client per installation. | Keeps one session and one durable queue per phone; changing account is `logout()` then a new QR. |
+| Yoyos sends through the linked device on the phone, never through an official API or from core. The library is not official and WhatsApp may block the number: accepted, because nothing is sent in bulk or automatically. | The session and conversations stay in the seller's custody. |
 | Reception does not require the app to be visible ("Live mode" with the screen on was rejected). Android keeps the client in a `remoteMessaging` foreground service. iOS does not receive while suspended. | Sellers keep using their phone; iOS offers no equivalent without a server receiver, which is excluded by the first decision. |
 | Reception is at-least-once and idempotent: WhatsApp is acknowledged once the decrypted entry is durable in the native inbox, without waiting for JavaScript. The app drains the inbox in batches of 100, stores each batch in one local transaction and only then deletes exactly those entries. It deduplicates by `message.id`. | A crash at any point never loses a message; duplicates are cheap to drop; the cost per message does not grow with the number of waiting entries. |
 | Three roles. Go is only a bridge: connection, QR linking, Signal, decryption, normalization to the public JSON shape and history decompression; it keeps no queue and decides nothing. Kotlin (Swift) is a dumb inbox: it stores what Go hands over in the same transaction as the Signal changes, reads the next entries in order and deletes given sequences, never loading the whole inbox. TypeScript holds all logic: pending LID resolution, what is stored in `yoyos-whatsapp.db`, delivery to the app and sync to core. | The cost per message must not depend on how many entries wait (a 6,800-entry backlog made every delivery take seconds and app start take minutes), and business rules belong in TypeScript. The Signal session stays native because Go needs it to connect while JavaScript is not running. |
@@ -147,13 +148,49 @@ Android only. A phone whose native module cannot send (today iPhone) has no box,
 
 - **Box.** Fixed at the bottom of a chat that has messages, growing to five lines. **Enviar** is disabled while it is empty or has only spaces, and over 4000 characters, where the text stays whole and a notice says so. It empties on the tap; if the message cannot be stored on the phone, the text comes back above whatever was written meanwhile. Sending or retrying brings the chat to its last message.
 - **Drafts.** Text not sent is kept per chat in memory while the app is open, and dropped on sign-out. Nothing but the seller erases it.
-- **Suggested question.** **Usar pregunta** puts it in the box, below what was written and never twice, and opens the keyboard.
-- **State.** Every outgoing message shows a clock while it is being sent, a check once WhatsApp has it (also those written in WhatsApp) or an error icon with the reason and **Reintentar** under the bubble. A message in doubt says it could not be confirmed and that a retry does not reach the buyer twice. A sent message is never shown as delivered or read.
-- **Connection notice.** A band above the box, in this order of precedence: not linked or linked to another company, session expired, disconnected, connecting (also while the connected number is not known), chat of another number. It blocks **Enviar**, **Enviar link** and **Reintentar** when no retry could leave from the right number: not linked, expired and other number. Disconnected and connecting only warn; a message sent then fails at once and can be retried.
-
+- **Suggested question.** **Usar pregunta** puts it in the box, below what was written and never twice, and opens the keyboard. In the order detail and the order review the button stays **Copiar pregunta**, since they have no box.
+- **State.** Every outgoing message shows a clock while it is being sent, a check once WhatsApp has it (also those written in WhatsApp) or an error icon with the reason and **Reintentar** under the bubble. A message in doubt says it could not be confirmed and that a retry does not reach the buyer twice. A sent message is never shown as delivered or read. A screen reader reads «Enviando», «Enviado» with the time, or the reason of a failure as an alert, and each **Reintentar** with the start of its message.
+- **Connection notice.** A band above the box, in this order of precedence: not linked or linked to another company, session expired, disconnected, connecting (also while the connected number is not known), chat of another number. It blocks **Enviar**, **Enviar link** and **Reintentar** when no retry could leave from the right number: not linked, expired and other number. Disconnected and connecting only warn; a message sent then fails at once and can be retried. Blocked buttons stay focusable as disabled, with the band's text as their reason, and what was written stays in the box.
 - **Order link.** **Enviar link** on the order strip sends the order's link through the same send ([checkout](checkout.md#send-link-from-the-chat)).
 
-The send rules (identity, order, retries, what reaches core) are enforced below the screen, in `application/send-message.ts` and `send-order-link.ts`; the screen only shows and disables.
+| Band | Action |
+| --- | --- |
+| «Vincula WhatsApp en este teléfono para responder.» | **Ir a WhatsApp**, to the link screen |
+| «La sesión de WhatsApp venció.» | **Volver a vincular**, to the link screen |
+| «WhatsApp está desconectado.» | **Reintentar conexión** |
+| «Conectando con WhatsApp…» | — |
+| «Este chat es de otro número de WhatsApp. Vincula ese número para responder aquí.» | — |
+
+The connected number is the one WhatsApp reports on connecting, not the one of the link's first message, so linking the same number again lets the seller answer at once.
+
+### Sending rules
+
+They are enforced below the screen, in `application/send-message.ts` and `send-order-link.ts`; the screen only shows and disables. How the library sends and classifies an attempt is in [`whatsapp-go-library-architecture.md`](whatsapp-go-library-architecture.md#45-sending-a-text).
+
+| Rule | Behavior | Reason |
+| --- | --- | --- |
+| Company | A send or retry needs the phone's active link to belong to the session's company; otherwise nothing is stored or sent. It needs no permission beyond `chats.attend` (the order link also asks `orders.sell`). | The native module compares the number, not the company, and a screen is not a barrier. |
+| Never twice | The message and its identity are stored on the phone before the first attempt, and every retry sends the same identity. A double tap starts one attempt. Two equal texts sent twice are two messages. | A retry, a double tap or a crash must not reach the buyer twice. |
+| One at a time | Messages leave in the order they were sent, one attempt at a time; one failing does not stop the next. Each attempt has 30 seconds. | The seller's order is the order the buyer reads. |
+| No queue for later | A message without connection fails, and waits for **Reintentar**. | A late answer can arrive when it no longer applies. |
+| Time and place | A message takes the time of its latest attempt and, once accepted, WhatsApp's time. It goes after the chat's latest dated message even when the phone's clock is slow. A retry moves it to the end of the chat and its chat up in the list. | That is when the buyer reads it, and the chat, the list and the reader go by send time. |
+| Who sent it | The message keeps who first sent it, also when another person retries it. | It records the author of the message, not of each attempt. |
+| Previous number | A message of a number the chat no longer uses is not retried. | A retry would give the chat that number again. |
+| Text | Sent as written, without the blank space at its start and end, without a link preview card. | — |
+| Order | Sending never changes the order; the message is context for the reader, like any outgoing one. | The seller's messages are not orders. |
+| What reaches core | Only sent messages, once each. A message being sent or failed stays on the phone and survives closing the app. A text also goes out while core is unreachable and is registered later. | The history and the order reader must hold only what WhatsApp has. |
+
+| State | Meaning | Leaves it |
+| --- | --- | --- |
+| Sending | An attempt is under way | To sent or failed |
+| Sent | WhatsApp has it; not that it was delivered or read | Final |
+| Failed: not connected, or refused by WhatsApp | It certainly did not leave | **Reintentar** |
+| Failed: in doubt | It may have arrived: no answer came, or the app closed during the attempt | **Reintentar**, or the buyer's delivery signal |
+
+- **In doubt.** It is shown as failed, with its own text, because «sent» needs evidence that WhatsApp has it. WhatsApp does not return to this phone what this phone sent. An accepted retry settles it, as does the signal that the buyer's phone received it, which keeps the time of the latest attempt. A retry that fails leaves it in doubt, even one that certainly did not leave, because the earlier attempt may have arrived.
+- **Closed app.** A message left as sending becomes in doubt when the app starts or returns to the foreground, or sent when its delivery signal already arrived. A signal that comes while JavaScript is not running waits in the inbox.
+- **Storage failure.** When the message cannot be stored on the phone, nothing is sent and the screen says «No se pudo guardar el mensaje. Inténtalo de nuevo.».
+- **Accepted limits.** A failed message cannot be edited or deleted, so a seller who already answered from WhatsApp and then taps **Reintentar** sends that answer again. A buyer's device that asks for a message again after the app process ended gets no answer and keeps waiting for it, while the seller sees it as sent. Each linked installation knows only what it sent.
 
 ### Order marks and strip
 
@@ -182,7 +219,7 @@ Cross-feature reads go through capabilities: `contacts` reads names through `cus
 
 `POST /api/messages` ([`mobile-message-routes.ts`](../apps/core/src/features/chats/presentation/mobile-message-routes.ts), use case [`register-mobile-message.ts`](../apps/core/src/features/chats/application/register-mobile-message.ts)). Request and response shapes and limits are in [`shared/contracts/whatsapp-messages.ts`](../shared/contracts/whatsapp-messages.ts).
 
-- A message sent from Yoyos carries who sent it (`sentFromApp`), because another person of the company may be the one who registers it. A core that does not know the field answers `UNKNOWN_FIELD`; the phone then keeps the message pending and retries, so it is delayed and never lost.
+- A message sent from Yoyos carries who sent it (`sentFromApp`), because another person of the company may be the one who registers it. A core that does not know the field answers `UNKNOWN_FIELD`; the phone then keeps the message pending and retries, so it is delayed and never lost. The field is accepted only on an outgoing text. A sender who is not a user of the company never blocks the message: it is stored without the mark and a warning is logged. The mark is not shown in the bubble; it measures how much sellers answer from Yoyos.
 - One message per request, authenticated with the Yoyos session. `companyId`, the uploading user and the registering session come only from the session; the body cannot choose them. The registering session (`registeredBySessionId`, first write wins) is the only recipient of the message's notices. `accountId` is declared provenance, not proof of control of the WhatsApp account.
 - The body is strict JSON of at most 100 KiB: unknown fields, duplicate keys and compressed bodies are rejected; `message.id` must decode to exactly its three identity fields. Responses use `Cache-Control: no-store`.
 - An image message must reference an image already uploaded to core (`imageId`); otherwise the response is 404 `IMAGE_NOT_FOUND`.
@@ -194,3 +231,4 @@ Cross-feature reads go through capabilities: `contacts` reads names through `cus
 
 - Credentials, decrypted content and image references never leave the phone except the message content and image bytes registered in core.
 - Every local read and sync filters by the company of the current session; the company is never inferred from content.
+- The text, number, link, chat and protocol ids of a sent message are never logged, on the phone, in Go or in core.

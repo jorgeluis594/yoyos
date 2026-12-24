@@ -284,7 +284,7 @@ When an admission does not fit the free inbox bytes, `Finished` receives `BUFFER
 
 ### 4.5 Sending a text
 
-The app asks `CreateOutgoingMessage` for an identity, stores it and calls `SendText`. The controller checks the connected account, whatsmeow encrypts for every device under the session lock, a hook marks the moment the frame is handed to the socket and the answer of WhatsApp gives the outcome. A later delivery receipt reaches the app through the inbox.
+The app asks `CreateOutgoingMessage` for an identity, stores it and calls `SendText`. The controller checks the connected account, whatsmeow encrypts for every device under the session lock, a hook marks the moment the frame is handed to the socket (slightly early: a failure between the mark and the write ends in doubt although nothing left, which is the safe side, since a retry keeps the identity) and the answer of WhatsApp gives the outcome. A later delivery receipt reaches the app through the inbox.
 
 ## 5. Native storage
 

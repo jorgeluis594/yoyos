@@ -52,7 +52,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | `payments.record` | Yes | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
 | `sale_documents.issue` | Yes | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |
 | `customers.manage` | Yes | Seeing and editing customers | `customers` | Customer list and detail |
-| `chats.attend` | Yes | Linking WhatsApp, answering the reader's questions, chat notices | `messages`, `contacts`, `push-devices`, `seller-notices`, `whatsapp-link/qr` and its socket | Link dialog |
+| `chats.attend` | Yes | Linking WhatsApp, [answering buyers](whatsapp.md#answering) from the phone, answering the reader's questions, chat notices | `messages`, `contacts`, `push-devices`, `seller-notices`, `whatsapp-link/qr` and its socket | Link dialog |
 | `products.view` | Yes | Products and stock movements, without cost | `GET` of `products`, variants and `stock` | Product list, product and variant pages, stock movements |
 | `orders.cancel` | No | Cancelling an order | `orders/:id/cancel` | Cancel of an order |
 | `payments.void` | No | Voiding a confirmed payment or a register expense, and seeing earlier shifts | `orders/:id/payments/:paymentId/void` | Void of an order; **Anular gasto** and «Turnos anteriores» |
