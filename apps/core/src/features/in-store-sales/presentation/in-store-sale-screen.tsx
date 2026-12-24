@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Currency } from "@shared/money";
@@ -18,17 +18,18 @@ import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { formatCurrency } from "@core/app/format-currency";
-import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
+import { accessRefusalKeys, refusalOf, type AccessRefusal } from "@core/app/lib/access-refusal";
+import { RequestError } from "@core/app/lib/request";
 import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-sales/presentation/charge-dialog";
 import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type Attempt, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
-import { chargeRequest, findCodeRequest, verifySale, voucherApi, type CodeLookup } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
+import { chargeFailure, chargeMutation, codeQuery, saleVerificationQuery, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { issueVoucher } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { VoucherFields } from "@core/src/features/in-store-sales/presentation/voucher-fields";
 import { prefilled, rememberedVoucherKind, rememberVoucherKind, untouchedVoucher, voucherKindOf, voucherRequestOf } from "@core/src/features/in-store-sales/presentation/voucher-state";
 import { SaleLines } from "@core/src/features/in-store-sales/presentation/sale-lines";
 import { limitReached, saleReducer, totalOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
-import type { ChargedSaleJson, ChargeErrorJson, ChargeRequest, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import type { ChargedSaleJson, ChargeErrorJson, ChargeRequest, CodeMatchJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
 import { VariantSearch } from "@core/src/features/in-store-sales/presentation/variant-search";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
@@ -55,7 +56,9 @@ export type InStoreSaleScreenProps = Readonly<{
   openRegisterForm: (handlers: OpeningHandlers) => ReactNode;
   /** Reads the register again without ever taking the sale off the screen; `true` when it could be read. */
   reloadRegister: () => Promise<boolean>;
-  readPaymentMethods: PaymentMethodsReader;
+  /** Loading and unreadable are states of their own; a list that was read stays through a failed re-read. */
+  methods: SaleMethodsState;
+  reloadMethods: () => void;
 }>;
 
 /** Who opened the register first, when and with how much. */
@@ -63,25 +66,9 @@ export type OpenedByOther = Readonly<{ openedByName: string; openedAt: string; o
 export type OpeningHandlers = Readonly<{ onOpened: () => void; onAlreadyOpen: (details: OpenedByOther) => void;
   /** Reads the register again; `true` says it was read, so a form that is still there opened nothing. */
   onInDoubt: () => Promise<boolean> }>;
-export type PaymentMethodsReader = () => Promise<Exclude<SaleMethodsState, { kind: "unavailable" }> | Readonly<{ kind: "unavailable" }>>;
-
-/** The methods list, read again when the window regains focus: they are configured in another tab. */
-function useSaleMethods(read: PaymentMethodsReader): readonly [SaleMethodsState, () => void] {
-  const [state, setState] = useState<Awaited<ReturnType<PaymentMethodsReader>>>({ kind: "loading" });
-  const load = useCallback(() => void read().then((next) => setState((previous) =>
-    // A failed re-read keeps the list that was already there.
-    next.kind === "unavailable" && previous.kind === "ready" ? previous : next)), [read]);
-  useEffect(() => {
-    load();
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, [load]);
-  return [useMemo(() => state.kind === "unavailable" ? { kind: "unavailable", retry: () => { setState({ kind: "loading" }); load(); } } : state, [state, load]), load];
-}
-
 const clock = () => Date.now();
 
-export function InStoreSaleScreen({ register, person, people, voucherOptions, reloadOptions, currency, canConfigure, links, openRegisterForm, reloadRegister, readPaymentMethods }: InStoreSaleScreenProps) {
+export function InStoreSaleScreen({ register, person, people, voucherOptions, reloadOptions, currency, canConfigure, links, openRegisterForm, reloadRegister, methods, reloadMethods }: InStoreSaleScreenProps) {
   const { t, i18n } = useTranslation();
   const [lines, setLines] = useState<readonly SaleLine[]>([]);
   /** The lines as they are now: what a scan resolves against can be older than the last change. */
@@ -90,7 +77,6 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   /** The quantity field focused when a burst began, and what its line had before the burst's keys changed it. */
   const burst = useRef<{ variantId: string; before: number | null } | null>(null);
   const [charge, dispatch] = useReducer(chargeReducer, initialCharge);
-  const [methods, reloadMethods] = useSaleMethods(readPaymentMethods);
   /** **Cobrar** was tapped: the dialog opens once no scan is left to resolve. */
   const [chargeRequested, setChargeRequested] = useState(false);
   /** The payment rows once touched; before that, one row for the current total. */
@@ -107,17 +93,19 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const [chosenSeller, setChosenSeller] = useState<Readonly<{ id: string; name: string }> | null>(null);
   const [voucher, setVoucher] = useState(untouchedVoucher);
   const [issues, setIssues] = useState<readonly BuyerIssue[]>([]);
+  const charging = useMutation(chargeMutation);
   const ticket = useMutation(printTicketMutation);
   const queryClient = useQueryClient();
   const issueDocument = useMutation(issueSaleDocumentMutation);
   const issueNote = useMutation(issueSalesNoteMutation);
   const searchRef = useRef<HTMLInputElement>(null);
 
-  // The fiscal data is completed in another tab.
+  // The fiscal data is completed and the payment methods are configured in another tab.
   useEffect(() => {
-    window.addEventListener("focus", reloadOptions);
-    return () => window.removeEventListener("focus", reloadOptions);
-  }, [reloadOptions]);
+    const reread = () => { reloadOptions(); reloadMethods(); };
+    window.addEventListener("focus", reread);
+    return () => window.removeEventListener("focus", reread);
+  }, [reloadOptions, reloadMethods]);
   const seller = chosenSeller ?? person;
   const team = people.some((item) => item.id === person.id) ? people : [person, ...people];
   // A later read can lack the chosen one: they stay until the charge refuses them.
@@ -171,8 +159,10 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     setChargeRequested(false);
     focusSearch();
   };
-  const found = (code: string, lookup: CodeLookup) => {
-    if (lookup.kind === "failed") return addedNothing(lookup.reason ? t(accessRefusalKeys[lookup.reason]) : t("inStoreSale.scan.failed", { code }));
+  /** One code of the queue, which never rejects: a lookup that failed says why. */
+  const lookUp = (code: string) => queryClient.fetchQuery(codeQuery(code)).then(({ match }) => ({ match }), (error: unknown) => ({ reason: refusalOf(error) }));
+  const found = (code: string, lookup: Readonly<{ match: CodeMatchJson } | { reason: AccessRefusal | null }>) => {
+    if ("reason" in lookup) return addedNothing(lookup.reason ? t(accessRefusalKeys[lookup.reason]) : t("inStoreSale.scan.failed", { code }));
     if (!lookup.match) return addedNothing(t("inStoreSale.scan.unknownCode", { code }));
     if (lookup.match.status === "deactivated") return addedNothing(t("inStoreSale.scan.deactivated", { name: lookup.match.name }));
     add(lookup.match.variant);
@@ -189,7 +179,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const clearSaid = () => { if (pending === 0) setScanSaid([]); };
   const enqueue = (code: string) => {
     clearSaid();
-    (queue.current ??= createScanQueue(findCodeRequest, found, setPending))(code);
+    (queue.current ??= createScanQueue(lookUp, found, setPending))(code);
   };
   const pick = (variant: SaleVariantJson) => {
     clearSaid();
@@ -296,16 +286,22 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   };
 
   const verify = async (attempt: Attempt, sent: Sent) => {
-    const verification = await verifySale(attempt.orderId, sent.at);
-    if (verification.kind === "recorded") { await recorded(verification.sale, attempt, sent); return; }
-    if (verification.kind === "unverified") {
-      dispatch({ type: "cannot_verify" });
-      setNotice(verification.reason ? t(accessRefusalKeys[verification.reason]) : null);
+    let sale: ChargedSaleJson;
+    try { ({ sale } = await queryClient.fetchQuery(saleVerificationQuery(attempt.orderId, sent.at))); }
+    catch (error) {
+      const reason = refusalOf(error);
+      // Only a sale still missing when the time ends was not recorded.
+      if (reason || !(error instanceof RequestError && error.status === 404)) {
+        dispatch({ type: "cannot_verify" });
+        setNotice(reason ? t(accessRefusalKeys[reason]) : null);
+        return;
+      }
+      dispatch({ type: "not_recorded" });
+      closeCharge();
+      setNotice(t("inStoreSale.refused.notRecorded"));
       return;
     }
-    dispatch({ type: "not_recorded" });
-    closeCharge();
-    setNotice(t("inStoreSale.refused.notRecorded"));
+    await recorded(sale, attempt, sent);
   };
 
   const confirm = async () => {
@@ -328,15 +324,19 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     const sent: Sent = { total, change: check.change, at: sentAt, voucher: request.voucher, customerName: buyer?.name ?? "",
       voucherOffered: voucherOptions !== "unavailable" };
     dispatch({ type: "confirm", sent });
-    const outcome = await chargeRequest(request);
-    if (outcome.kind === "charged") return recorded(outcome.sale, attempt, sent);
-    if (outcome.kind === "not_sent") { dispatch({ type: "not_recorded" }); setNotice(t("inStoreSale.charge.notSent")); return; }
-    // The sale and the dialog stay: it can be charged once the person is back in.
-    if (outcome.kind === "refused_access") { dispatch({ type: "not_recorded" }); setNotice(t(accessRefusalKeys[outcome.reason])); return; }
-    // An order id already used means an earlier attempt was recorded: read it.
-    if (outcome.kind === "refused" && outcome.error.code !== "ORDER_ALREADY_EXISTS") return refused(outcome.error);
-    dispatch({ type: "lost" });
-    await verify(attempt, sent);
+    let sale: ChargedSaleJson;
+    try { ({ sale } = await charging.mutateAsync(request)); }
+    catch (error) {
+      const failure = chargeFailure(error);
+      if (failure.kind === "not_sent") { dispatch({ type: "not_recorded" }); setNotice(t("inStoreSale.charge.notSent")); return; }
+      // The sale and the dialog stay: it can be charged once the person is back in.
+      if (failure.kind === "refused_access") { dispatch({ type: "not_recorded" }); setNotice(t(accessRefusalKeys[failure.reason])); return; }
+      // An order id already used means an earlier attempt was recorded: read it.
+      if (failure.kind === "refused" && failure.error.code !== "ORDER_ALREADY_EXISTS") return refused(failure.error);
+      dispatch({ type: "lost" });
+      return verify(attempt, sent);
+    }
+    await recorded(sale, attempt, sent);
   };
 
   const checkAgain = () => {

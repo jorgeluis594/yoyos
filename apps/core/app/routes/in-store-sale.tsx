@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isRouteErrorResponse, useFetcher, useLoaderData, useLocation, type ClientLoaderFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { countryCurrencies, type Country } from "@shared/country";
 import type { CompanyId, UserId } from "@shared/identity";
 import { sectionRefusalOf } from "@core/app/components/section-refused";
-import type { AccessRefusal } from "@core/app/lib/private-fetch";
+import { refusalOf } from "@core/app/lib/access-refusal";
 import { companyPath } from "@core/app/locale";
 import { requirePageFeature, requirePagePermission } from "@core/app/page-access";
 import { privateUserContext } from "@core/app/private-user-context";
@@ -12,7 +13,8 @@ import { lostResponse } from "@core/app/routes/lost-response";
 import { cashRegister } from "@core/src/features/cash-register/composition";
 import { inStoreSales } from "@core/src/features/in-store-sales/composition";
 import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
-import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
+import { registerQuery } from "@core/src/features/cash-register/presentation/register-query";
+import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { InStoreSaleScreen, type OpeningHandlers, type RegisterState } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -34,49 +36,39 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 }
 
 /** A redirect of the access guards is the login or the deactivated page; a role or a feature refusal is an error answer. */
-function accessRefusedRead(cause: unknown): AccessRefusal | null {
-  if (cause instanceof Response) {
-    if (cause.status < 300 || cause.status >= 400) return null;
-    return cause.headers.get("Location")?.endsWith("/login") ? "signed_out" : "forbidden";
-  }
-  const refusal = isRouteErrorResponse(cause) ? sectionRefusalOf(cause) : null;
-  return refusal === "section_forbidden" ? "forbidden" : refusal;
+function accessRefusedRead(cause: unknown): boolean {
+  if (cause instanceof Response) return cause.status >= 300 && cause.status < 400;
+  return isRouteErrorResponse(cause) && sectionRefusalOf(cause) !== null;
 }
 
 /**
- * The sale reads the register again with `?register=1` through a fetcher: a revalidation would also run the layout's loader, and either
- * failing would replace the screen with an error boundary and lose the sale. A read that got no answer is an unread register instead,
- * and so is one refused by the session, the role or the feature: following its redirect would take the sale off the screen.
+ * The sale reads the people and the voucher options again with `?options=1` through a fetcher: a revalidation would also run the layout's
+ * loader, and either failing would replace the screen with an error boundary and lose the sale. A read that got no answer keeps what was
+ * there instead, and so does one refused by the session, the role or the feature: following its redirect would take the sale off the screen.
  */
 export async function clientLoader({ request, serverLoader }: ClientLoaderFunctionArgs) {
   try { return await serverLoader<typeof loader>(); }
   catch (cause) {
-    const query = new URL(request.url).searchParams;
-    if (query.get("register") !== "1" && query.get("options") !== "1") throw cause;
-    const reason = accessRefusedRead(cause);
-    if (!reason && !lostResponse(cause)) throw cause;
-    return { register: { kind: "unavailable", ...(reason ? { reason } : {}) } as RegisterState, people: [], voucherOptions: null };
+    if (new URL(request.url).searchParams.get("options") !== "1" || !(accessRefusedRead(cause) || lostResponse(cause))) throw cause;
+    return { people: [], voucherOptions: null };
   }
 }
 
 type LoaderData = Awaited<ReturnType<typeof loader>>;
 
-/** `reload` answers `true` when the register could be read. */
+/**
+ * The register as the loader found it, read again from «Caja»'s own route only where the sale asks: that route builds the whole summary of the
+ * shift. A failed read is «unavailable» with its reason until another one answers. `reload` answers `true` when the register could be read.
+ */
 function useRegister(loaded: RegisterState) {
-  const fetcher = useFetcher<typeof clientLoader>();
-  const { pathname } = useLocation();
-  // Settled when the answer arrives: right after `load` resolves, `data` can still be the previous one.
-  const waiting = useRef<((read: boolean) => void)[]>([]);
-  useEffect(() => {
-    if (!fetcher.data) return;
-    const read = fetcher.data.register.kind !== "unavailable";
-    waiting.current.splice(0).forEach((resolve) => resolve(read));
-  }, [fetcher.data]);
-  const reload = () => new Promise<boolean>((resolve) => {
-    waiting.current.push(resolve);
-    void fetcher.load(`${pathname}?register=1`);
-  });
-  return [fetcher.data?.register ?? loaded, reload] as const;
+  const register = useQuery({ queryKey: ["in-store-sale", "register"], initialData: loaded, enabled: false,
+    queryFn: async (context): Promise<RegisterState> => {
+      const read = await registerQuery.queryFn(context);
+      return read.status === "open" ? { kind: "open", shiftId: read.shift.id } : { kind: "closed" };
+    } });
+  const reason = register.isError ? refusalOf(register.error) : null;
+  const state: RegisterState = register.isError ? { kind: "unavailable", ...(reason ? { reason } : {}) } : register.data;
+  return [state, () => register.refetch().then((read) => !read.isError)] as const;
 }
 
 /** The people and the voucher options, read again through a fetcher of their own; a read that failed keeps what was there. */
@@ -94,11 +86,13 @@ function useOptions(loaded: Pick<LoaderData, "people" | "voucherOptions">) {
 }
 
 const openRegisterForm = (handlers: OpeningHandlers) => <OpenRegisterForm {...handlers} />;
-const readMethods = () => readPaymentMethods();
 
 export default function InStoreSale() {
   const loaded = useLoaderData<typeof loader>();
   const [register, reloadRegister] = useRegister(loaded.register);
   const [options, reloadOptions] = useOptions(loaded);
-  return <InStoreSaleScreen {...loaded} {...options} reloadOptions={reloadOptions} register={register} reloadRegister={reloadRegister} openRegisterForm={openRegisterForm} readPaymentMethods={readMethods} />;
+  const methods = usePaymentMethods();
+  const queryClient = useQueryClient();
+  const reloadMethods = useCallback(() => void queryClient.refetchQueries({ queryKey: ["payment-methods"] }), [queryClient]);
+  return <InStoreSaleScreen {...loaded} {...options} reloadOptions={reloadOptions} register={register} reloadRegister={reloadRegister} openRegisterForm={openRegisterForm} methods={methods} reloadMethods={reloadMethods} />;
 }
