@@ -87,11 +87,13 @@ export const deliverySettings = {
       readAgencies: ids => agencyRead(readAgencies(ids)), readCourierAgencies: courierIds => agencyRead(readCourierAgencies(courierIds)),
       readCourierCatalog: () => readCourierCatalog("all"), generateZoneId: randomUUID, generateOptionId: randomUUID, generateCourierId: () => randomUUID() as CourierId,
     });
+    if (!result.success) return result;
+    const { courierChangedCount, ...state } = result.data;
     // While this appears, installed apps still save through this route and its module cannot be removed.
-    if (result.success) afterTransactionCommit(() => log.info({ event: "delivery_zones_saved_by_installed_app", companyId: context.companyId, userId: context.userId,
-      optionCount: result.data.zones.reduce((count, zone) => count + zone.options.length, 0), courierChangedCount: result.data.courierChangedCount,
-      settingsVersion: result.data.version }, "Delivery zones saved by the replacement of every zone"));
-    return result;
+    afterTransactionCommit(() => log.info({ event: "delivery_zones_saved_by_installed_app", companyId: context.companyId, userId: context.userId,
+      optionCount: state.zones.reduce((count, zone) => count + zone.options.length, 0), courierChangedCount,
+      settingsVersion: state.version }, "Delivery zones saved by the replacement of every zone"));
+    return ok(state);
   },
   get: (context: DeliverySettingsAccess, operation = "get_delivery_settings") => settingsTransaction(context, operation, undefined,
     () => getDeliverySettings(context, (companyId) => readDeliverySettings(companyId, "shared", undefined, operation))),
