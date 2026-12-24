@@ -648,7 +648,8 @@ async function fillRecipient(page: Page, document?: string) {
 const mode = (page: Page, value: string) => page.getByRole("radiogroup", { name: "Forma de entrega" }).locator(`input[value="${value}"]`);
 const agencyRadios = (page: Page) => page.getByRole("radiogroup", { name: "Agencia de destino" }).getByRole("radio");
 const agencyOptions = (page: Page) => page.getByRole("radiogroup", { name: "Agencia de destino" }).locator("label");
-const agencyRadio = (page: Page, id: string) => page.locator(`input[name="delivery-agency"][value="${id}"]`);
+const agencyRadio = (page: Page, id: string) => page.getByRole("radiogroup", { name: "Agencia de destino" }).locator(`[role="radio"][value="${id}"]`);
+const dayButtons = (page: Page) => page.locator(`[aria-labelledby="delivery-day-label"]`).getByRole("radio");
 
 test("buyer in Cayma chooses Envío a agencia, picks the cheaper Cayma agency and reaches payment with courier and agency in the snapshot", async ({ page }) => {
   const f = await fixture("none", true, false);
@@ -703,9 +704,9 @@ test("buyer moves from Cayma to Characato, sees the province agencies and switch
     await browserExpect(agency).toHaveCount(2);
     await agencyRadio(page, agencies[0]).check();
     await chooseDistrictInProvince(page, "040105");
-    await browserExpect(page.getByText("No hay agencias en CHARACATO; te mostramos las de la provincia de AREQUIPA", { exact: true })).toBeVisible();
+    await browserExpect(page.getByText("No hay agencias en CHARACATO. Estas son las de la provincia de AREQUIPA.", { exact: true })).toBeVisible();
     await browserExpect(agency).toHaveCount(3);
-    await browserExpect(page.locator('input[name="delivery-agency"]:checked')).toHaveCount(0);
+    await browserExpect(agencyRadios(page).and(page.locator("[data-state=checked]"))).toHaveCount(0);
     await mode(page, "home").check();
     await expectDistrict(page, "040105");
     await browserExpect(agency).toHaveCount(0);
@@ -736,6 +737,49 @@ test("buyer without agencies in the department switches to home delivery from th
     const options = await openOptions(page, "Tarifa de envío");
     await browserExpect(options).toHaveCount(1);
     await browserExpect(options).toContainText(["Home Mollendo"]);
+  } finally { await f.cleanup(); await deleteAgencies(agencies); }
+});
+
+test("a buyer chooses a nearby agency and a day and the seller reads the arrival date", async ({ page }) => {
+  const f = await fixture("none", true, false);
+  const agencies = [await insertAgency({ courierId: await seededCatalogId("shalom"), name: "Agencia Cayma", districtCode: "040103" })];
+  const plan = (dispatchWeekdays: number[], transitDays: number | null) => withTenantIsolation(f.companyId, async () => {
+    await prisma.deliveryOption.updateMany({ data: { dispatchWeekdays, transitDays } });
+  });
+  try {
+    await configureDelivery(f, [{ districtCodes: ["040103"], options: [{ name: "Shalom", price: 12, agencyIds: agencies }] }]);
+    await plan([1, 2, 3, 4, 5, 6, 7], 2);
+    await page.goto(f.path);
+    await pickDistrict(page, "04", "0401", "040103");
+    await fillRecipient(page, "12345678");
+    await browserExpect(agencyRadio(page, agencies[0])).toBeChecked();
+    await browserExpect(page.getByText("Llega en 2 días", { exact: true })).toBeVisible();
+    // Every day of the 14 from tomorrow, the first one selected.
+    await browserExpect(dayButtons(page)).toHaveCount(14);
+    await browserExpect(dayButtons(page).first()).toBeChecked();
+    await dayButtons(page).nth(1).click();
+    // The store stops dispatching on fixed days while the checkout is open.
+    await plan([], null);
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("alert")).toHaveText("Este envío ya no tiene día de despacho. Revisa tu entrega y confirma de nuevo.");
+    await browserExpect(dayButtons(page)).toHaveCount(0);
+    await browserExpect(page.getByLabel("Nombre de quien recibe")).toHaveValue("Recipient");
+    // It adds them back: none is selected until the buyer chooses.
+    await plan([1, 2, 3, 4, 5, 6, 7], 2);
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("alert")).toHaveText("La tienda ahora despacha en días fijos. Elige un día de despacho.");
+    await browserExpect(dayButtons(page)).toHaveCount(14);
+    await browserExpect(dayButtons(page).and(page.locator("[data-state=on]"))).toHaveCount(0);
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByText("Elige un día de despacho.", { exact: true })).toBeVisible();
+    await dayButtons(page).nth(1).click();
+    await browserExpect(page.getByText("Llega aproximadamente el", { exact: false })).toBeVisible();
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
+    await browserExpect(page.getByTestId("buyer-details")).toContainText(/Despacho.*llega aprox\./s);
+    const stored = await f.read();
+    expect(stored).toMatchObject({ deliveryTransitDays: 2 });
+    expect(stored.scheduledDispatchDate).not.toBeNull();
   } finally { await f.cleanup(); await deleteAgencies(agencies); }
 });
 
@@ -855,7 +899,7 @@ test("mobile buyer at 390 px confirms Envío a agencia with a province agency", 
     await configureDelivery(f, [{ districtCodes: ["040105"], options: [{ name: "Shalom", price: 12, agencyIds: agencies }] }]);
     await page.goto(f.path);
     await pickDistrict(page, "04", "0401", "040105");
-    await browserExpect(page.getByText("No hay agencias en CHARACATO; te mostramos las de la provincia de AREQUIPA", { exact: true })).toBeVisible();
+    await browserExpect(page.getByText("No hay agencias en CHARACATO. Estas son las de la provincia de AREQUIPA.", { exact: true })).toBeVisible();
     await fillRecipient(page, "12345678");
     await browserExpect(agencyRadio(page, agencies[0])).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

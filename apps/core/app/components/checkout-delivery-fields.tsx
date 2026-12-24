@@ -120,6 +120,8 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
     void request();
     return () => { controller.abort(); setInFlight(false); };
   }, [ready, quoting, draft.mode, districtCode, districtSource, orderId, revision, recoveryVersion]);
+  // A refused day is dropped, even when the store offers it again: the buyer chooses among the current ones.
+  useEffect(() => { if (dayRefused) form.setValue("day", ""); }, [dayRefused, recoveryVersion, form]);
   const savedPayment = saved && saved.method !== "store" ? saved.pricing.deliveryPayment : null;
   const savedExtraFee = saved && saved.method !== "store" ? saved.pricing.extraFee : null;
   const prepared = useMemo<CheckoutDeliveryDraft | null>(() => {

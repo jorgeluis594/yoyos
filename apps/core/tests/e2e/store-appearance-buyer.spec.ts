@@ -243,7 +243,7 @@ test.describe("buyer checkout with appearance", () => {
       await page.goto(f.path);
       await browserExpect.poll(() => primary(page)).toBe(boutique.colors.primary.toUpperCase());
       await chooseDistrict(page, "150122");
-      await browserExpect(page.locator(`input[name="delivery-agency"][value="${agencies[0]}"]`)).toBeChecked();
+      await browserExpect(page.locator(`[data-store-part="option"] [role="radio"][value="${agencies[0]}"]`)).toBeChecked();
       await page.getByLabel("Nombre", { exact: true }).fill("Ana");
       await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
       await page.getByLabel("Otra persona recibe el pedido").check();
@@ -318,7 +318,7 @@ test.describe("buyer checkout with appearance", () => {
 
         // Agency delivery chosen, S/ 8.00 on top of the two items.
         await chooseDistrict(page, "150122");
-        await browserExpect(page.locator(`input[name="delivery-agency"][value="${agencies[0]}"]`)).toBeChecked();
+        await browserExpect(page.locator(`[data-store-part="option"] [role="radio"][value="${agencies[0]}"]`)).toBeChecked();
         await page.getByLabel("Nombre", { exact: true }).fill("Ana");
         await page.getByLabel("Celular", { exact: true }).fill("+51987654321");
         await page.getByLabel("Otra persona recibe el pedido").check();
