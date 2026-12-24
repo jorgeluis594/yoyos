@@ -15,6 +15,7 @@ const buyerSchema = z.discriminatedUnion("kind", [
 ]);
 const lineSchema = z.strictObject({
   description: z.string(), unit: z.enum(["product", "service"]), quantity: z.number(), unitPrice: moneySchema, total: moneySchema, base: moneySchema, tax: moneySchema, code: z.string().nullable(),
+  productDiscount: moneySchema.optional(), orderDiscountShare: moneySchema.optional(),
 });
 const totalsSchema = z.strictObject({ taxable: moneySchema, tax: moneySchema, total: moneySchema });
 /** Strict schema of `SaleDocument.document`, on write and on read. */
@@ -50,7 +51,8 @@ export function buyerFromJson(value: unknown): Result<TaxBuyer, InvalidStoredDat
   return parsed.success ? ok(parsed.data as TaxBuyer) : invalid("Invalid stored sale document buyer");
 }
 
-const salesNoteLineSchema = z.strictObject({ description: z.string(), quantity: z.number(), unitPrice: moneySchema, total: moneySchema });
+const salesNoteLineSchema = z.strictObject({ description: z.string(), quantity: z.number(), unitPrice: moneySchema, total: moneySchema,
+  productDiscount: moneySchema.optional(), orderDiscountShare: moneySchema.optional() });
 /** Strict schema of `SaleDocument.document` for a nota de venta, on write and on read. */
 export const salesNoteDocumentSchema = z.strictObject({
   series: z.string(), number: z.number().int(), issuedOn: z.string(),

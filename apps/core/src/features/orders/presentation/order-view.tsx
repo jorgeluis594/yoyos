@@ -16,6 +16,12 @@ import { SavedCustomerCard } from "@core/src/features/orders/presentation/saved-
 import { SavedDeliveryCard, type FulfillmentOperation } from "@core/src/features/orders/presentation/saved-delivery-card";
 import { OrderPaymentsPanel } from "@core/src/features/orders/presentation/order-payments-panel";
 import { OrderProductsCard } from "@core/src/features/orders/presentation/order-products-card";
+import { DiscountDialog } from "@core/src/features/orders/presentation/discount-dialog";
+import { DiscountRefusalDialog, type DiscountRefusal } from "@core/src/features/orders/presentation/discount-refusal-dialog";
+import { FreeDeliveryLossDialog, type FreeDeliveryLoss } from "@core/src/features/orders/presentation/free-delivery-loss-dialog";
+import { sellerCapOf } from "@shared/discount-cap";
+import type { DiscountLimit } from "@core/src/features/orders/application/read-discount-limit";
+import { manualMarkText } from "@core/src/features/orders/presentation/order-discount-view";
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import { touchTargets } from "@core/src/features/orders/presentation/touch-targets";
@@ -26,8 +32,8 @@ import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-
 import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
-  applyCustomerSave, changesSaleDocument, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, isPaidAtDestination, screenLocks, setCustomer, unsavedParts,
-  type DeliveryDraft, type InvalidField, type OrderViewState,
+  applyCustomerSave, changesSaleDocument, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, isPaidAtDestination, linePrice, losesFreeDelivery, removeManualDiscounts, screenLocks, setCustomer, unsavedParts,
+  type DeliveryDraft, type DraftDiscount, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
 /** What the status line says besides the invalid-fields alert: a refused save or the in-doubt check of a lost answer. */
@@ -38,6 +44,9 @@ export type ViewNotice =
   | Readonly<{ kind: "success"; text: string }>
   /** A part changed elsewhere while the seller edited: the edits stay until **Recargar pedido**. */
   | Readonly<{ kind: "conflict" }>
+  /** Core refused the save because of its discounts, or would charge a delivery that was free: a dialog asks what to do. */
+  | Readonly<{ kind: "discount_refused"; refusal: DiscountRefusal }>
+  | Readonly<{ kind: "free_delivery_lost"; loss: FreeDeliveryLoss }>
   /** The order shipped, was delivered or was cancelled meanwhile; the text follows the order the view shows. */
   | Readonly<{ kind: "locked"; code: "DELIVERY_LOCKED" | "ORDER_CANCELLED" }>;
 
@@ -108,6 +117,14 @@ export type OrderViewProps = Readonly<{
   newPaymentId: () => string;
   onSave: () => void;
   onCheckAgain: () => void;
+  /** The person using the screen, named in the mark of a discount not saved yet. */
+  userName?: string;
+  /** What the person may give; absent or unlimited shows the screen without a cap. */
+  discountLimit?: DiscountLimit;
+  /** **Volver** and **Quitar descuentos** close the dialog of a refused save. */
+  onDismissNotice?: () => void;
+  /** **Guardar y cobrar entrega**: the same save, accepting the loss. */
+  onAcceptFreeDeliveryLoss?: () => void;
   /** **Descartar venta**, once confirmed: the route empties the view. */
   onDiscard?: () => void;
 }>;
@@ -210,6 +227,10 @@ export function OrderView(props: OrderViewProps) {
   const productsEditable = screenLocks(state).products === null;
   const totals = estimate(state);
   const money = (amount: number, currency: string) => formatCurrency(amount, currency, i18n.language);
+  /** The line (its variant) or the order whose discount is being edited. */
+  const [discounting, setDiscounting] = useState<Readonly<{ variantId: string }> | "order" | null>(null);
+  const formatted = (value: { amount: number; currency: string }) => money(value.amount, value.currency);
+  const userName = props.userName ?? "";
   const reviewSession = useOrderReviewSession(saved?.review, order, { unsavedItems: edits.includes("items"), unsavedAny: unsaved }, money);
 
   const marks = attempts > 0 ? invalidFields(state) : [];
@@ -240,8 +261,10 @@ export function OrderView(props: OrderViewProps) {
   const hasProducts = draft.items.length > 0;
   // Saving something the sale document contains (products, a delivery replacement) on an order with a live boleta or factura, or a nota de venta, asks first: the sale document does not change.
   // Customer, recipient and address saves do not ask.
+  const live = Boolean(saved && (order?.taxSubmissionLock || saved.taxSubmissionLock));
   const requestSave = () => {
-    if (!(saved && (order?.taxSubmissionLock || saved.taxSubmissionLock) && changesSaleDocument(state))) { props.onSave(); return; }
+    // A save that loses the free delivery says the document sentence in that notice instead: never two dialogs in a row.
+    if (!(live && changesSaleDocument(state)) || losesFreeDelivery(state)) { props.onSave(); return; }
     saveOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConfirmingSave(true);
   };
@@ -251,10 +274,28 @@ export function OrderView(props: OrderViewProps) {
   const canSave = !busy && (saved ? unsaved : hasProducts && methodsReady);
   const saveLabel = t(saving ? "orderView.header.saving" : saved ? "orderView.header.saveChanges" : "orderView.header.save");
   const zero = { amount: 0, currency: draft.currency };
+  const orderMark = draft.orderDiscount ? manualMarkText(t, draft.orderDiscount, userName, formatted, false) : null;
+  // Without a cap defined a seller gives no discount: only the ones the order has can be edited, to lower or remove them.
+  const canGiveDiscount = props.discountLimit?.kind !== "none";
+  const discountRow = { mark: orderMark, onEdit: productsEditable && totals.success && !busy && (canGiveDiscount || draft.orderDiscount) ? () => setDiscounting("order") : null };
+  const setOrderDiscount = (orderDiscount: DraftDiscount | null) => { change({ ...state, draft: { ...draft, orderDiscount } }); setDiscounting(null); };
+  const discountedLine = typeof discounting === "object" && discounting ? draft.items.find((line) => line.variantId === discounting.variantId) : undefined;
+  const lineQuantity = (quantityText: string) => Number(quantityText) || 0;
+  const discountedSubtotal = (except: string) => draft.items.reduce((sum, line) => line.variantId === except ? sum : sum + Math.round(linePrice(state, line).unitPrice.amount * 100) * lineQuantity(line.quantityText), 0) / 100;
+  /** The cap of the form of a line (its variant) or of the order (null); only a seller has one. */
+  const sellerCapFor = (target: string | null) => props.discountLimit?.kind !== "percent" && props.discountLimit?.kind !== "none" ? null : sellerCapOf({
+    percent: props.discountLimit.kind === "percent" ? props.discountLimit.percent : null, target, order: draft.orderDiscount?.value ?? null,
+    lines: draft.items.map((line) => ({ key: line.variantId, regularUnitPrice: linePrice(state, line).regularUnitPrice, quantity: lineQuantity(line.quantityText),
+      promotions: line.promotions ?? [], manual: line.discount?.value ?? null })),
+    saved: (target === null ? state.base?.items.orderDiscount : state.base?.items.saved.find((line) => line.variantId === target)?.discount)?.value ?? null });
+  const setLineDiscount = (variantId: string, discount: DraftDiscount | null) => {
+    change({ ...state, draft: { ...draft, items: draft.items.map((line) => line.variantId === variantId ? { ...line, discount } : line) } });
+    setDiscounting(null);
+  };
   const paymentTotals = totals.success ? totals.data : { subtotal: zero, delivery: zero, total: zero, paid: zero, balance: zero, excess: zero, destinationFee: null, extraFee: null };
   const units = draft.items.reduce((sum, line) => sum + (Number(line.quantityText) || 0), 0);
   const savedTotals = totals.success ? { ...totals.data, units }
-    : order ? { subtotal: order.itemsTotal, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units,
+    : order ? { subtotal: order.itemsTotal, discount: order.discounts?.order?.amount, delivery: order.deliveryCharge, total: order.total, excess: order.overpaidAmount, units,
       destinationFee: isPaidAtDestination(order.delivery) ? order.deliveryCost : null, destinationUnpriced: isPaidAtDestination(order.delivery) && order.deliveryCost === null,
       extraFee: order.delivery && order.delivery.method !== "store" ? order.delivery.pricing.extraFee : null } : null;
   const discardTitle = saved ? "orderView.discard.leaveTitle" : "orderView.discard.saleTitle";
@@ -311,17 +352,18 @@ export function OrderView(props: OrderViewProps) {
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
         <div className={cn("min-w-0", layout.first)}>
           <OrderProductsCard state={state} onChange={change} search={search} pickerOpen={pickerOpen} onPickerOpenChange={setPickerOpen}
-            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} compact />
+            createProductHref={links.createProduct} unavailableVariantId={unavailableVariantId} doubts={reviewSession.marks} compact
+            userName={userName} onDiscount={busy ? undefined : (variantId) => setDiscounting({ variantId })} canGiveDiscount={canGiveDiscount} />
         </div>
         {reviewSession.panel && <div className={cn("grid min-w-0 gap-6", layout.first)}>{reviewSession.panel}</div>}
         {reviewSession.changes && <div className={cn("grid min-w-0 gap-3", layout.first)}>{reviewSession.changes}</div>}
         <div className={cn("min-w-0", layout.second)}>
           {saved && order
             ? <OrderPaymentsPanel mode="saved" order={order} receiptUrls={saved.receiptUrls} manualPaymentId={saved.manualPaymentId} voidResult={saved.voidResult}
-              unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentNames={saved.paymentNames} paymentSettingsHref={links.paymentSettings} canVoid={saved.canVoidPayments} />
+              unsavedChanges={unsaved} totals={savedTotals!} estimated={unsaved} hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentNames={saved.paymentNames} paymentSettingsHref={links.paymentSettings} canVoid={saved.canVoidPayments} discountRow={discountRow} />
             : <OrderPaymentsPanel mode="new" payments={draft.payments} onChange={(payments) => change({ ...state, draft: { ...draft, payments } })}
               estimate={paymentTotals} units={units} newPaymentId={props.newPaymentId} invalidPaymentIds={marksOf("payments").flatMap((mark) => mark.id ? [mark.id] : [])}
-              hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentSettingsHref={links.paymentSettings} />}
+              hasProducts={hasProducts} busy={busy} format={format} paymentMethods={props.paymentMethods} paymentSettingsHref={links.paymentSettings} discountRow={discountRow} />}
         </div>
       </div>
       <div className="flex min-w-0 flex-col gap-6 max-xl:contents">
@@ -340,6 +382,17 @@ export function OrderView(props: OrderViewProps) {
     </div>
 
     {reviewSession.dialogs}
+    {discounting === "order" && totals.success && <DiscountDialog target={{ scope: "order", products: totals.data.subtotal }} current={draft.orderDiscount ?? null} money={formatted} cap={sellerCapFor(null)} newSale={!saved}
+      onApply={setOrderDiscount} onRemove={() => setOrderDiscount(null)} onClose={() => setDiscounting(null)} />}
+    {discountedLine && <DiscountDialog subject={[discountedLine.productName, ...Object.values(discountedLine.attributes)].join(" · ")}
+      target={{ scope: "line", regular: linePrice(state, discountedLine).regularUnitPrice, quantity: lineQuantity(discountedLine.quantityText), promotions: discountedLine.promotions ?? [],
+        otherProducts: { amount: discountedSubtotal(discountedLine.variantId), currency: discountedLine.unitPrice.currency }, orderDiscount: draft.orderDiscount?.value ?? null }}
+      current={discountedLine.discount ?? null} money={formatted} cap={sellerCapFor(discountedLine.variantId)} newSale={!saved} onApply={(discount) => setLineDiscount(discountedLine.variantId, discount)}
+      onRemove={() => setLineDiscount(discountedLine.variantId, null)} onClose={() => setDiscounting(null)} />}
+    {notice?.kind === "discount_refused" && <DiscountRefusalDialog refusal={notice.refusal} money={formatted} onBack={() => props.onDismissNotice?.()}
+      onRemove={() => { change(removeManualDiscounts(state)); props.onDismissNotice?.(); }} />}
+    {notice?.kind === "free_delivery_lost" && <FreeDeliveryLossDialog loss={notice.loss} money={formatted} documentSentence={live && changesSaleDocument(state) ? confirmCopy.body : null}
+      onAccept={() => props.onAcceptFreeDeliveryLoss?.()} onBack={() => props.onDismissNotice?.()} />}
     {saved?.saleDocument?.overlays}
     {headerOutOfView && <div className="fixed inset-x-0 bottom-0 z-40 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t bg-background px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] xl:hidden">
       <div className="min-w-0"><p className="text-xs text-muted-foreground">{t(stickyLabel)}</p>

@@ -3,7 +3,7 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import {
   applyCustomerSave, applySaveResult, buildCreateRequest, changesSaleDocument, buildEditRequest, clearCustomer, customerRequired, draftPaymentChecks, estimate, inDoubtOutcome, initialDraft, invalidFields, isEmptyDraft, lineWarnings,
-  lineUnitPrice, refreshFromLoader, screenLocks, setCustomer, unsavedParts, withPricing, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
+  lineUnitPrice, linePrice, losesFreeDelivery, removeManualDiscounts, refreshFromLoader, screenLocks, setCustomer, unsavedParts, withPricing, type DeliveryDraft, type DraftLine, type LoadedOrder, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
 const orderId = "00000000-0000-4000-8000-000000001042";
@@ -107,6 +107,7 @@ describe("edit request", () => {
     expect(expectRequest(buildEditRequest(edited))).toEqual({
       operation: "save_changes",
       items: { base: revisions.items, lines: [{ variantId: trajeM, quantity: 1 }, { variantId: trajeL, quantity: 1 }, { variantId: deadpoolM, quantity: 2 }] },
+      freeDeliveryLoss: "refuse",
     });
     const renamed = setCustomer(unmirrored(savedState()), { kind: "copy", name: "Ana Pérez", phone: "+51977909427" });
     expect(expectRequest(buildEditRequest(renamed))).toEqual({ operation: "save_changes", customer: { base: revisions.customer, value: { name: "Ana Pérez", phone: "+51977909427" } } });
@@ -697,5 +698,78 @@ describe("changesSaleDocument", () => {
     expect(mirrored.draft.delivery.fields.name).toBe("Marta");
     expect(unsavedParts(mirrored)).toContain("delivery");
     expect(changesSaleDocument(mirrored)).toBe(false);
+  });
+});
+
+describe("discounts", () => {
+  const polo = "00000000-0000-4000-8000-0000000000a9";
+  const promotion = { id: "00000000-0000-4000-8000-00000000aa01", name: "Semana del polo", value: { kind: "percent" as const, percent: 20 } };
+  const giver = { userId: "user-2", name: "Rosa Díaz" };
+  const freeTerms = { id: "00000000-0000-4000-8000-00000000fd01", name: "Envío gratis", minimum: pen(100), zones: { kind: "all" as const } };
+  const zoneId = "00000000-0000-4000-8000-00000000aa0f";
+  const poloOrder = (manual: boolean) => order1042({ items: [item("00000000-0000-4000-8000-000000000009", polo, "Polo", "M", 40, 2)],
+    itemsTotal: pen(80), total: pen(manual ? 82 : 90), delivery: homeDelivery, deliveryCost: pen(10), deliveryCharge: pen(10),
+    discounts: { lines: [{ itemId: "00000000-0000-4000-8000-000000000009", regularUnitPrice: pen(50), promotion, manual: null }],
+      order: manual ? { value: { kind: "percent", percent: 10 }, reason: "Cliente frecuente", givenBy: giver, amount: pen(8) } : null, freeDelivery: null } });
+  const poloState = (manual = true) => savedState({ order: poloOrder(manual), lineCatalog: null });
+
+  test("shows the reference order: 80 of subtotal, 8 of discount, 10 of delivery and 82 of total", () => {
+    const totals = estimate(poloState());
+    expect(totals).toMatchObject({ success: true, data: { subtotal: pen(80), discount: pen(8), delivery: pen(10), total: pen(82) } });
+  });
+
+  test("prices a new sale of a product in promotion with the engine and sends no discount for it", () => {
+    const start = initialDraft({ kind: "new", orderId, currency: "PEN" });
+    const state = { ...start, draft: { ...start.draft, items: [{ ...newLine(polo, "2"), unitPrice: pen(50), promotions: [promotion] }] } };
+    expect(linePrice(state, state.draft.items[0]!)).toMatchObject({ regularUnitPrice: pen(50), unitPrice: pen(40), applied: "promotion" });
+    expect(buildCreateRequest(state)).toMatchObject({ success: true, data: { items: [{ variantId: polo, quantity: 2 }] } });
+    expect(buildCreateRequest(state).success && buildCreateRequest(state)).not.toHaveProperty("data.items.0.discount");
+  });
+
+  test("sends only the discounts that changed, and null for the ones removed without saving", () => {
+    const start = poloState();
+    const manual = { value: { kind: "percent" as const, percent: 30 }, reason: null, givenBy: null };
+    const given = { ...start, draft: { ...start.draft, items: start.draft.items.map((line) => ({ ...line, discount: manual })) } };
+    expect(unsavedParts(given)).toEqual(["items"]);
+    expect(expectRequest(buildEditRequest(given)).items).toEqual({ base: revisions.items, lines: [{ variantId: polo, quantity: 2, discount: { value: manual.value, reason: null } }] });
+    const removed = removeManualDiscounts(given);
+    expect(linePrice(removed, removed.draft.items[0]!)).toMatchObject({ unitPrice: pen(40), applied: "promotion" });
+    expect(expectRequest(buildEditRequest(removed)).items).toEqual({ base: revisions.items, lines: [{ variantId: polo, quantity: 2 }], orderDiscount: null });
+  });
+
+  test("tells a lost answer of a discount apart from a save that did not apply", () => {
+    const start = poloState(false);
+    const draft = { ...start.draft, orderDiscount: { value: { kind: "percent" as const, percent: 10 }, reason: "Cliente frecuente", givenBy: null } };
+    expect(inDoubtOutcome(poloOrder(true), draft, start.base!)).toBe("applied");
+    expect(inDoubtOutcome(poloOrder(false), draft, start.base!)).toBe("not_applied");
+  });
+
+  test("keeps the discounts of a reread order after a refresh", () => {
+    const refreshed = refreshFromLoader(poloState(false), { order: poloOrder(true), revisions: { ...revisions, items: revision("Z") }, lineCatalog: null });
+    expect(refreshed.draft.orderDiscount).toMatchObject({ givenBy: "Rosa Díaz", reason: "Cliente frecuente" });
+    expect(estimate(refreshed)).toMatchObject({ success: true, data: { total: pen(82) } });
+  });
+
+  const freeOrder = () => order1042({ items: [item("00000000-0000-4000-8000-000000000009", polo, "Polo", "M", 60, 2)], itemsTotal: pen(120), total: pen(120),
+    deliveryCost: pen(12), deliveryCharge: pen(0), discounts: { lines: [], order: null, freeDelivery: { terms: freeTerms, given: pen(12) } } });
+
+  test("charges the delivery again when the products no longer reach the minimum, and says the free delivery is lost", () => {
+    const start = savedState({ order: freeOrder(), lineCatalog: null });
+    expect(estimate(start)).toMatchObject({ success: true, data: { delivery: pen(0), total: pen(120), freeDelivery: { cost: pen(12) } } });
+    expect(losesFreeDelivery(start)).toBe(false);
+    const lowered = typeQuantity(start, polo, "1");
+    expect(estimate(lowered)).toMatchObject({ success: true, data: { delivery: pen(12), total: pen(72), freeDelivery: null } });
+    expect(losesFreeDelivery(lowered)).toBe(true);
+  });
+
+  test("covers a newly quoted delivery only inside the zones of the offer", () => {
+    const zoned = { ...freeTerms, zones: { kind: "some" as const, zoneIds: [zoneId] } };
+    const start = savedState({ order: freeOrder(), lineCatalog: null });
+    const quoted = (rateZoneId: string) => withDelivery(start, { fields: { rateId: otherRateId, ratePrice: pen(15), rateZoneId, freeDeliveries: [zoned] } });
+    expect(estimate({ ...quoted(zoneId), loaded: { ...quoted(zoneId).loaded!, order: { ...freeOrder(), discounts: { lines: [], order: null, freeDelivery: null } } } }))
+      .toMatchObject({ success: true, data: { delivery: pen(0) } });
+    const outside = quoted(crown);
+    expect(estimate({ ...outside, loaded: { ...outside.loaded!, order: { ...freeOrder(), discounts: { lines: [], order: null, freeDelivery: { terms: zoned, given: pen(12) } } } } }))
+      .toMatchObject({ success: true, data: { delivery: pen(15), freeDelivery: null } });
   });
 });

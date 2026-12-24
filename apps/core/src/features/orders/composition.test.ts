@@ -11,6 +11,7 @@ vi.mock("@core/src/shared/infrastructure/persistance", () => ({ withinTransactio
   requireNoActiveTransaction: () => undefined, requireActiveTransaction: () => undefined, setLocalTimeouts: vi.fn(), withinReadSnapshot: (read: () => unknown) => read(), withinSavepoint: async () => ({ success: true, data: { kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") } }),
   withTenantIsolation: (_company: string, work: () => unknown) => work(),
   getCompanyId: () => "00000000-0000-4000-8000-000000000003" }));
+vi.mock("@core/src/features/discounts/reads-composition", () => ({ discountCapabilities: { activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null) } }));
 vi.mock("@core/src/features/delivery-settings", () => ({ deliverySettings: { get: async () => ok({ version: 0, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }) } }));
 const { findCheckoutOrderForUpdate } = vi.hoisted(() => ({ findCheckoutOrderForUpdate: vi.fn() }));
 vi.mock("@core/src/features/orders/infrastructure/checkout-repository", () => ({
@@ -23,8 +24,8 @@ vi.mock("@core/src/features/orders/infrastructure/order-repository", () => ({
   findChatOrderTarget: vi.fn(), findOrderAggregateByNumber: vi.fn(), existsOrder: vi.fn(), summarizeUnpaidOrders: vi.fn(), findDispatchCandidates: vi.fn(), countOrderAggregates: vi.fn(), findChatOrdersOpenedSince: vi.fn(), findChatOrderTargetForUpdate: vi.fn(), saveItemChanges: vi.fn(), recordProcessedMessage: vi.fn(), saveCancellation: vi.fn(),
 }));
 vi.mock("@core/src/features/products", () => ({
-  findSellableVariants: async (variantIds: readonly string[]) => ok(variantIds.map((variantId) => ({ variantId, productName: "Product", variantAttributes: {}, sku: null,
-    unitPrice: { amount: 1, currency: "PEN" }, volumePrices: [] }))), findVariantPricing: vi.fn(), lockVariantStock: vi.fn(), deductStockBulk: vi.fn(), restoreStockBulk: vi.fn(), findVariantStock: vi.fn(), searchSaleCatalog: vi.fn(),
+  findSellableVariants: async (variantIds: readonly string[]) => ok(variantIds.map((variantId) => ({ variantId, productId: variantId, productName: "Product", variantAttributes: {}, sku: null,
+    unitPrice: { amount: 1, currency: "PEN" }, volumePrices: [] }))), findVariantPricing: vi.fn(), lockVariantStock: vi.fn(), deductStockBulk: vi.fn(), restoreStockBulk: vi.fn(), findVariantStock: vi.fn(), searchSaleCatalog: vi.fn(), findProductIdsOfVariants: vi.fn(),
 }));
 vi.mock("@core/src/features/products/composition", () => ({ products: { identifyProductsInImage: vi.fn(), findVariantPhotos: vi.fn(), findOfferedVariants: vi.fn() } }));
 vi.mock("@core/src/features/orders/infrastructure/chat-pending-repository", () => ({ findChatPendings: vi.fn(), findChatPendingsForUpdate: vi.fn(), findChatMemory: vi.fn(), saveChatPendings: vi.fn(), saveLastIncomingPhotoOfMessageChat: vi.fn() }));
@@ -44,7 +45,7 @@ import { products } from "@core/src/features/products/composition";
 import { orders } from "@core/src/features/orders/composition";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
-const input = { id: id(1) as OrderId, items: [{ variantId: id(2) as VariantId, quantity: 1 as PositiveInteger }] } as const;
+const input = { pricing: "automatic_discounts", id: id(1) as OrderId, items: [{ variantId: id(2) as VariantId, quantity: 1 as PositiveInteger }] } as const;
 const context = { companyId: id(3) as CompanyId, userId: id(4) as UserId };
 
 test("returns a recoverable failure when transaction acquisition or commit fails", async () => {

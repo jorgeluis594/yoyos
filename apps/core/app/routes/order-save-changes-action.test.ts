@@ -41,7 +41,7 @@ test("uses session access and an explicit reviewed pickup price, with the recipi
   const edit = vi.spyOn(orders, "edit").mockResolvedValue(err({ code: "DELIVERY_UNAVAILABLE", message: "Unavailable" }));
   expect(await save(pickup)).toEqual({ operation: "save_changes", code: "DELIVERY_UNAVAILABLE" });
   expect(edit).toHaveBeenCalledWith({ orderId, delivery: { base, change: { kind: "replace", expectedPrice: { amount: 0, currency: "PEN" },
-    selection: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } } } } }, { companyId: access.company.id, userId: access.user.id });
+    selection: { method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } } } } }, { companyId: access.company.id, userId: access.user.id, discountAuthority: "unlimited" });
 });
 
 test.each(["DELIVERY_LOCKED", "ORDER_CANCELLED", "DELIVERY_METHOD_DISABLED", "RATE_UNAVAILABLE"] as const)("answers %s as its own code with no internal detail", async (code) => {
@@ -54,7 +54,7 @@ test("passes a reviewed rate separately from trusted seller access", async () =>
   expect(await save(rated)).toEqual({ operation: "save_changes", code: "RATE_UNAVAILABLE" });
   expect(edit).toHaveBeenCalledWith({ orderId, delivery: { base, change: { kind: "replace", expectedPrice: { amount: 8, currency: "PEN" },
     selection: { ...ratedSelection, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } }, destination: { ...ratedSelection.destination, address: "Calle QA" } } } } },
-  { companyId: access.company.id, userId: access.user.id });
+  { companyId: access.company.id, userId: access.user.id, discountAuthority: "unlimited" });
 });
 
 test("returns the current delivery price when the reviewed one is outdated and writes nothing", async () => {
@@ -87,7 +87,7 @@ test("passes the billing data with the customer and refuses a malformed RUC befo
   const billing = { documentType: "tax_id", number: " 20601234567 ", name: "Comercial Kira S.A.C.", address: null };
   expect(await save({ operation: "save_changes", customer: { ...customer, billing } })).toEqual({ operation: "save_changes", code: "ORDER_CANCELLED" });
   expect(edit).toHaveBeenCalledWith({ orderId, customer: { base, value: { name: "Ana", phone: "+51987654321" }, billing: { ...billing, number: "20601234567" } } },
-    { companyId: access.company.id, userId: access.user.id });
+    { companyId: access.company.id, userId: access.user.id, discountAuthority: "unlimited" });
   edit.mockClear();
   expect(await save({ operation: "save_changes", customer: { ...customer, billing: { ...billing, number: "1234" } } })).toEqual(invalid);
   expect(edit).not.toHaveBeenCalled();

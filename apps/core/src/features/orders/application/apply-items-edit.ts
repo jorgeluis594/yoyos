@@ -2,10 +2,13 @@ import { err, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
-import type { CompanyId, OrderId, OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
+import type { CompanyId, DiscountRequest, OrderDiscountError, OrderId, OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
+import type { DiscountAuthor } from "@core/src/features/orders/domain/order-discounts";
+import type { Promotion } from "@shared/discounts";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import { orderEdit, type OrderItemChanges, type OrderLineRequest, type VariantNotFound } from "@core/src/features/orders/domain/order-edit";
 import type { OrderAggregate, OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
-import type { VariantId } from "@core/src/features/products/domain/product";
+import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { VariantPricing } from "@shared/volume-prices";
 import type { UserId } from "@shared/identity";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
@@ -31,11 +34,15 @@ export type PlanItemsEditDependencies<E extends AppError> = Readonly<{
   /** Products capability: sale price and tiers of any variant, active or not. Read only for kept lines whose quantity is lowered. */
   findVariantPricing: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, VariantPricing>, E>>;
   newItemId: () => OrderItemId;
+  /** Products capability and discounts capability, read only when the edit adds a variant. */
+  findProductIdsOfVariants: (ids: readonly VariantId[]) => Promise<Result<ReadonlyMap<VariantId, ProductId>, E>>;
+  activePromotions: (productIds: readonly ProductId[]) => Promise<Result<ReadonlyMap<ProductId, readonly Promotion[]>, ActiveDiscountsError>>;
 }>;
 
 /** Plans and applies the final lines to the locked order in memory. It only reads. */
-export async function planItemsEdit<E extends AppError>(order: OrderAggregate, lines: readonly OrderLineRequest[], deps: PlanItemsEditDependencies<E>):
-  Promise<Result<PlannedItemsEdit, E | OrderDomainError | VariantNotFound>> {
+export async function planItemsEdit<E extends AppError>(order: OrderAggregate, lines: readonly OrderLineRequest[], deps: PlanItemsEditDependencies<E>,
+  request: Readonly<{ author: DiscountAuthor; orderDiscount?: DiscountRequest }>):
+  Promise<Result<PlannedItemsEdit, E | OrderDomainError | VariantNotFound | OrderDiscountError | ActiveDiscountsError>> {
   const plan = orderEdit.planItems(order, lines);
   if (!plan.success) return plan;
   let variants: readonly SellableVariant[] = [];
@@ -50,7 +57,23 @@ export async function planItemsEdit<E extends AppError>(order: OrderAggregate, l
     if (!read.success) return read;
     pricing = read.data;
   }
-  const applied = orderEdit.applyItems(order, lines, variants, pricing, deps.newItemId);
+  let productIds: ReadonlyMap<VariantId, ProductId> = new Map();
+  let promotions: ReadonlyMap<ProductId, readonly Promotion[]> = new Map();
+  const stored = order.items.map((item) => item.variantId);
+  const added = lines.map((line) => line.variantId).filter((variantId) => !stored.includes(variantId));
+  if (added.length > 0) {
+    const products = await deps.findProductIdsOfVariants([...stored, ...added]);
+    if (!products.success) return products;
+    productIds = products.data;
+    const had = new Set(stored.map((variantId) => productIds.get(variantId)));
+    const fresh = [...new Set(added.flatMap((variantId) => productIds.get(variantId) ?? []))].filter((productId) => !had.has(productId));
+    if (fresh.length > 0) {
+      const active = await deps.activePromotions(fresh);
+      if (!active.success) return active;
+      promotions = active.data;
+    }
+  }
+  const applied = orderEdit.applyItems(order, lines, variants, pricing, deps.newItemId, { ...request, productIds, promotions });
   if (!applied.success) return applied;
   const { changes } = applied.data;
   const returns = changes.removedItemIds.flatMap((itemId) => {

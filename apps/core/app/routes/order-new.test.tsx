@@ -19,7 +19,7 @@ const crown = { id: "00000000-0000-4000-8000-000000000002", name: "Corona de Pr�
 let root: Root | undefined;
 let container: HTMLDivElement;
 
-afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
+afterEach(() => { sessionStorage.clear(); act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
 
 type Answer = (body: { id: string }) => unknown;
 /** «Nueva venta» in a data router with a sales list behind it, so the history entry that Guardar venta leaves can be checked. */
@@ -62,6 +62,8 @@ test("replaces the history entry after Guardar venta so back opens Ventas", asyn
   await click(button("Guardar venta"));
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/orders/${orderId}`));
   expect(submitted).toEqual([expect.objectContaining({ id: orderId, items: [{ variantId, quantity: 1 }] })]);
+  // The saved view compares this total with the stored one.
+  expect(JSON.parse(sessionStorage.getItem("order-view-saved")!)).toEqual({ orderId, shownTotal: { amount: 25, currency: "PEN" } });
   await act(async () => { await router.navigate(-1); });
   expect(router.state.location.pathname).toBe("/orders");
 });
@@ -73,6 +75,7 @@ test("resolves an in-doubt Guardar venta by reading the order with the same id",
   await click(button("Guardar venta"));
   await vi.waitFor(() => expect(router.state.location.pathname).toBe(`/orders/${orderId}`));
   expect(fetchStub.mock.calls.map(([input]) => String(input))).toContain(`/api/orders/${orderId}/aggregate`);
+  expect(JSON.parse(sessionStorage.getItem("order-view-saved")!)).toEqual({ orderId, shownTotal: { amount: 25, currency: "PEN" } });
   await act(async () => { await router.navigate(-1); });
   expect(router.state.location.pathname).toBe("/orders");
 });

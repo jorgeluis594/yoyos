@@ -8,8 +8,12 @@ import { loader as variants } from "@core/app/routes/in-store-sale-variants";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createTestCompany, deleteSeededProducts, seedProduct, type SeedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { cashRegister } from "@core/src/features/cash-register/composition";
+import { orders } from "@core/src/features/orders/composition";
 import type { RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
-import type { CompanyId, UserId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
+import type { OrderLineQuantity } from "@core/src/features/orders/domain/order-edit";
+import type { BuyerName, PhoneNumber } from "@core/src/features/orders/domain/checkout";
+import type { VariantId } from "@core/src/features/products/domain/product";
 import { permissionsOf, type ReadyAccess } from "@core/src/features/users";
 import type { ChargeRequest, CodeMatchJson, SearchJson } from "@core/src/features/in-store-sales/presentation/schemas";
 
@@ -45,6 +49,7 @@ async function createStore() {
   cleanups.push(() => withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await deleteSeededProducts(); await prisma.order.deleteMany();
     await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany(); await prisma.companyPaymentMethod.deleteMany();
+    await prisma.productPromotion.deleteMany(); await prisma.freeDelivery.deleteMany(); await prisma.customer.deleteMany();
     await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   }));
   return { companyId, ana, luis, cash, card, shiftId, polo: polo!, add };
@@ -104,6 +109,62 @@ test("the change is not recorded", async () => {
   await withTenantIsolation(store.companyId, async () => {
     expect((await prisma.payment.findMany()).map((payment) => Number(payment.amount))).toEqual([59]);
   });
+});
+
+/** A promotion of 20 % on a product with a price by quantity, and a free delivery from S/ 1, all active. */
+async function promotedProduct(store: Store) {
+  const productId = randomUUID();
+  const [variantId] = await store.add({ id: productId, name: "Casaca", variants: [{ salePrice: 60, stock: 10, volumePrices: [{ minQuantity: 3, unitPrice: 50 }] }] });
+  await withTenantIsolation(store.companyId, async () => {
+    const period = { currency: "PEN", startsOn: new Date("2020-01-01"), endsOn: new Date("2099-12-31"), createdAt: new Date() };
+    const promotion = await prisma.productPromotion.create({ data: { id: randomUUID(), name: "Casacas 20", percent: 20, ...period } });
+    await prisma.productPromotionProduct.create({ data: { promotionId: promotion.id, productId } });
+    await prisma.freeDelivery.create({ data: { id: randomUUID(), name: "Desde 1", minimum: 1, allZones: true, ...period } });
+  });
+  return variantId! as VariantId;
+}
+const storedDiscounts = (store: Store, orderId: string) => withTenantIsolation(store.companyId, async () => ({
+  order: await prisma.order.findFirstOrThrow({ where: { id: orderId }, select: { discount: true, discountAmount: true, freeDelivery: true } }),
+  items: await prisma.orderItem.findMany({ where: { orderId }, select: { unitPrice: true, subtotal: true, discounts: true, orderDiscountShare: true } }),
+}));
+
+test("a product in promotion is charged its price by quantity, without discounts or free delivery", async () => {
+  const store = await createStore();
+  const jacket = await promotedProduct(store);
+  const amount = { amount: 150, currency: "PEN" as const };
+  const sale = saleOf(store, { items: [{ variantId: jacket, quantity: 3 }], expectedTotal: amount,
+    payments: [{ paymentId: randomUUID(), paymentMethodId: store.cash, amount }] });
+  expect((await send(store, sale)).status).toBe(201);
+  const stored = await storedDiscounts(store, sale.orderId);
+  expect(stored.order).toMatchObject({ discount: null, freeDelivery: null });
+  expect(Number(stored.order.discountAmount)).toBe(0);
+  expect(stored.items.map((item) => [Number(item.unitPrice), Number(item.subtotal), item.discounts, Number(item.orderDiscountShare)])).toEqual([[50, 150, null, 0]]);
+});
+
+test("editing an in-store sale gives it no promotion and refuses a manual discount", async () => {
+  const store = await createStore();
+  const jacket = await promotedProduct(store);
+  const amount = { amount: 60, currency: "PEN" as const };
+  const sale = saleOf(store, { items: [{ variantId: jacket, quantity: 1 }], expectedTotal: amount,
+    payments: [{ paymentId: randomUUID(), paymentMethodId: store.cash, amount }] });
+  expect((await send(store, sale)).status).toBe(201);
+  const orderId = sale.orderId as OrderId;
+  const access = { companyId: store.companyId, userId: store.ana, userName: "Ana", discountAuthority: "unlimited" as const };
+  await withTenantIsolation(store.companyId, async () => {
+    const found = await orders.getAggregate(orderId, access);
+    if (!found.success) throw new Error(found.error.message);
+    const revisions = orders.revisions(found.data);
+    const manual = { value: { kind: "percent" as const, percent: 10 }, reason: null };
+    expect(await orders.edit({ orderId, items: { base: revisions.items, lines: [{ variantId: jacket, quantity: 1 as OrderLineQuantity, discount: manual }] } }, access))
+      .toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
+    expect(await orders.edit({ orderId, items: { base: revisions.items, lines: [{ variantId: jacket, quantity: 1 as OrderLineQuantity }], orderDiscount: manual } }, access))
+      .toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
+    expect(await orders.edit({ orderId, customer: { base: revisions.customer, value: { name: "Carla" as BuyerName, phone: "+51977909427" as PhoneNumber } } }, access))
+      .toMatchObject({ success: true, data: { order: { total: amount } } });
+  });
+  const stored = await storedDiscounts(store, orderId);
+  expect(stored.order).toMatchObject({ discount: null, freeDelivery: null });
+  expect(stored.items.map((item) => [Number(item.unitPrice), item.discounts])).toEqual([[60, null]]);
 });
 
 test("a short product records nothing", async () => {

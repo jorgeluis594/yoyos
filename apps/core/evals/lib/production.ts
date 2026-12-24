@@ -13,6 +13,7 @@ import { productPresence } from "@core/src/features/products/infrastructure/cata
 import { hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { findSellableVariantsByQrCodes } from "@core/src/features/products/infrastructure/order-stock";
+import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { setVariantStatus } from "@core/src/features/products/infrastructure/variant-repository";
@@ -195,6 +196,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
   // The private company has no indexed photos: its catalog counts as searchable once it has active products.
   const readiness = company.scope === "private" ? { ...wiring.readiness, hasIndexedProducts: async () => ok(true) } : wiring.readiness;
   return {
+    ...orderDiscountDependencies,
     findOutcome,
     findSourceMessage: async (id) => {
       const found = await findOrderSourceMessage(id);

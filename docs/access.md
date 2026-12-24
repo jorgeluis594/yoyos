@@ -60,6 +60,8 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | `products.view_cost` | No | Seeing the purchase price | — | — |
 | `stock.adjust` | No | Changing a count by hand | `POST stock/adjustments` | New adjustment |
 | `settings.manage` | No | Payment methods, delivery, label sender, invoicing, catalog and store appearance | Writes of payment methods, delivery settings and sender; all of `catalog` and `store-appearance` | Settings pages, appearance preview and catalog cards |
+| `discounts.manage` | No | Promotions, free delivery from a minimum and the sellers' discount cap | — | «Descuentos» |
+| `discounts.unlimited` | No | Giving a manual discount of any size. Without it the person is held to the sellers' cap, and can always lower or remove a discount | The discount of an order, on `orders` writes | The discount of a sale, an order and its review |
 | `publications.manage` | No | Social publications and their sales view | — | Publications, TikTok callback |
 | `payment_reader.use` | No | Sending the payments read on the phone | `POST wallet-payments` | — |
 | `assistants.manage` | No | Connecting and keeping AI assistants | — | «Asistentes de IA», assistant authorization |
@@ -95,6 +97,7 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 | Place | Seller's version |
 | --- | --- |
 | Web menu | Inicio, Productos, Ventas, Clientes; with [in-store sale](cash-register.md) on, also «Venta en tienda» and «Caja» |
+| Manual discount (web and mobile) | With a cap: «Tu máximo para este pedido», and a higher one is refused. Without a cap: no action to give one; an existing one can be lowered or removed |
 | Mobile tabs | Inicio, Productos, Pedidos, WhatsApp; no Configuración |
 | Mobile Inicio | Without **Agregar producto** and without the payment reader indicator |
 | Product list | Same list, search and filters; without creating, **Gestionar categorías** or **Nuevo ajuste** |

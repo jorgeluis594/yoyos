@@ -15,7 +15,7 @@ import {
   confirmed, doubtfulChange, fakeApi, itemDeadpool, itemTrajeL, messageOne, messageTwo, noReview, point, reviewJson, sureChange, whatsappOrder,
   noPendings,
 } from "@core/src/features/orders/presentation/order-review.fixture";
-import type { OrderReviewResponse } from "@shared/contracts/order-review";
+import type { OrderReviewError, OrderReviewResponse } from "@shared/contracts/order-review";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -259,6 +259,21 @@ describe("the review dialog", () => {
     expect(dialog()!.textContent).toContain("Pregunta copiada");
   });
 
+  test("a line removed by a message shows that the discounts were removed, under its title", async () => {
+    const removed = (reason: Parameters<typeof doubtfulChange>[0]) => doubtfulChange({ kind: "removed", after: null, ...reason });
+    const change = removed({ decision: { kind: "doubtful", reason: { kind: "discounts_removed" } } });
+    const other = removed({ id: "00000000-0000-4000-8000-0000000000c9", before: { ...doubtfulChange().before!, itemId: "00000000-0000-4000-8000-00000000000a", productName: "Gorra" },
+      decision: { kind: "doubtful", reason: { kind: "removed", product: "Gorra" } } });
+    const review = reviewJson({ doubtful: [{ change, quote: "ya no quiero ese" }, { change: other, quote: null }] });
+    await mount({ review, api: fakeApi({ load: vi.fn(async () => ok({ review, order: whatsappOrder() })) }) });
+    await click(button("Copiar enlace"));
+    const rows = [...dialog()!.querySelectorAll("li")].filter((row) => row.textContent!.includes("Quitado por un mensaje"));
+    expect(rows.map((row) => row.querySelector('[data-testid="doubt-mark"]') !== null)).toEqual([true, false]);
+    expect(rows[0]!.textContent).toContain("Se quitaron los descuentos porque cubrían todo el pedido.");
+    expect(rows[0]!.textContent!.match(/ya no quiero ese/g)).toHaveLength(1);
+    expect(rows[1]!.textContent).not.toContain("Un mensaje quitó");
+  });
+
   test("the review dialog moves focus to its title and announces the mark with its item", async () => {
     await mount();
     await click(button("Copiar enlace"));
@@ -396,6 +411,54 @@ describe("the review dialog", () => {
     await click(button("Confirmar revisión"));
     await gone();
     expect(container.textContent).not.toContain("El total quedó en");
+  });
+
+  const discounted = () => whatsappOrder({ discounts: { order: { value: { kind: "amount", amount: pen(15) }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: pen(15) }, lines: [], freeDelivery: null } });
+  const refusedWith = (error: Extract<OrderReviewError, { code: "DISCOUNTS_COVER_PRODUCTS" | "FREE_DELIVERY_LOST" }>) => err({ code: "refused" as const, message: error.code, error });
+
+  test("a review refused for its discounts removes them only when confirmed again, showing the new total", async () => {
+    const order = discounted();
+    const confirm = vi.fn().mockResolvedValueOnce(refusedWith({ code: "DISCOUNTS_COVER_PRODUCTS", error: "covers" })).mockResolvedValue(ok(confirmed()));
+    const api = fakeApi({ load: vi.fn(async () => ok({ review: reviewJson(), order })), confirm });
+    await open({ api, order });
+    await click(button("Confirmar revisión"));
+    expect(document.body.textContent).toContain("Los descuentos cubren todo el pedido");
+    await click(button("Quitar descuentos"));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(dialog()!.textContent).toContain("Los descuentos dados a mano se quitarán al confirmar.");
+    expect(dialog()!.textContent).toContain(`Total: S/ ${(order.total.amount + 15).toFixed(2)}`.replace("S/ ", "S/\u00a0"));
+    await click(button("Confirmar revisión"));
+    await gone();
+    expect(confirm.mock.calls[0]![1]).not.toHaveProperty("removeDiscounts");
+    expect(confirm.mock.calls[1]![1]).toMatchObject({ removeDiscounts: true, freeDeliveryLoss: "refuse" });
+  });
+
+  test("an order changed meanwhile drops the pending removal of discounts", async () => {
+    const order = discounted();
+    const confirm = vi.fn().mockResolvedValueOnce(refusedWith({ code: "DISCOUNTS_COVER_PRODUCTS", error: "covers" }))
+      .mockResolvedValueOnce(err({ code: "refused" as const, message: "changed", error: { code: "ORDER_CHANGED" as const, error: "changed" } })).mockResolvedValue(ok(confirmed()));
+    const api = fakeApi({ load: vi.fn(async () => ok({ review: reviewJson(), order })), confirm });
+    await open({ api, order });
+    await click(button("Confirmar revisión"));
+    await click(button("Quitar descuentos"));
+    await click(button("Confirmar revisión"));
+    await settle();
+    expect(dialog()!.textContent).not.toContain("Los descuentos dados a mano se quitarán al confirmar.");
+    await click(button("Confirmar revisión"));
+    await gone();
+    expect(confirm.mock.calls[2]![1]).not.toHaveProperty("removeDiscounts");
+  });
+
+  test("a correction that loses the free delivery asks first and saves only when accepted", async () => {
+    const confirm = vi.fn().mockResolvedValueOnce(refusedWith({ code: "FREE_DELIVERY_LOST", error: "lost", reason: "minimum", minimum: pen(400), products: pen(258), deliveryCharge: pen(10), total: pen(268) })).mockResolvedValue(ok(confirmed()));
+    const api = fakeApi({ confirm });
+    await open({ api });
+    await click(button("Quitar Disfraz de Deadpool M"));
+    await click(button("Confirmar revisión"));
+    expect(document.body.textContent).toContain("Este pedido pierde la entrega gratis");
+    await click(button("Guardar y cobrar entrega"));
+    await gone();
+    expect(confirm.mock.calls.map((call) => call[1].freeDeliveryLoss)).toEqual(["refuse", "accept"]);
   });
 
   test("Quitar sends 0 and cannot take the last item", async () => {

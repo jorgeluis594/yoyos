@@ -5,7 +5,8 @@ import { createCompleteOrder, type CreateCompleteOrderInput } from "@core/src/fe
 import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmCheckoutDelivery, lookupCheckoutCustomer, type CheckoutCustomerDependencies, type CheckoutCustomerOutcome, type CheckoutLookupInput, type CheckoutDependencies, type CheckoutPhotoError, type GetOrderCheckoutDependencies, type ConfirmOrderCheckoutInput, type ConfirmCheckoutDeliveryInput } from "@core/src/features/orders/application/checkout";
 import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
-import type { OrderAccess } from "@core/src/features/orders/application/create-order";
+import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import { readDiscountLimit } from "@core/src/features/orders/application/read-discount-limit";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { randomUUID } from "node:crypto";
 import { classifyPersistenceFailure, isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
@@ -141,6 +142,8 @@ import type { CustomerId } from "@core/src/features/contacts/domain/contact";
 import { findAvailablePublicImage, readImageBytes, resolvePublicImages } from "@core/src/shared/images";
 import { companyPaymentMethods } from "@core/src/features/companies";
 import type { ImageId, VariantId } from "@core/src/features/products/domain/product";
+import { readSaleCatalog, readSaleVariantPrices } from "@core/src/features/orders/application/read-sale-prices";
+import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
@@ -399,6 +402,7 @@ export async function setConfiguredOrderDelivery(input: SetDeliveryInput, contex
   const started = performance.now();
   const observed: { previous: OrderAggregate | null; settingsVersion?: number; courierId?: string; optionId?: string; agencyId?: string; stage: string } = { previous: null, stage: "lock_order" };
   const result = await setOrderDelivery(input, context, {
+    ...orderDiscountDependencies,
     transaction: (companyId, work) => {
       if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
       return orderTransaction(work, { orderId: input.orderId, userId: context.userId }, producerOptions);
@@ -469,6 +473,7 @@ const newOrderCustomerDependencies = { findCustomerForOrder: customers.findCusto
 
 export async function createConfiguredOrder(input: CreateCompleteOrderInput, context: OrderAccess) {
   const result = await createCompleteOrder(input, context, {
+    ...orderDiscountDependencies,
     transaction: producerTransaction,
     create: orders.create,
     setDelivery: (delivery, access) => setConfiguredOrderDelivery(delivery, access),
@@ -509,7 +514,7 @@ export const checkoutCustomerDependencies: CheckoutCustomerDependencies = {
     return ok({ applied: false });
   },
 };
-const checkoutDependencies: CheckoutDependencies = { transaction: producerTransaction,
+const checkoutDependencies: CheckoutDependencies = { ...orderDiscountDependencies, transaction: producerTransaction,
   findOrder: findCheckoutOrder, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
   saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed, ...checkoutCustomerDependencies,
 };
@@ -702,6 +707,7 @@ async function createConfiguredCatalogOrder(input: CreateCatalogOrderInput, acce
   requireNoActiveTransaction();
   let inserted = false;
   const result = await withTenantIsolation(access.companyId, () => createCatalogOrder(input, access, {
+    ...orderDiscountDependencies,
     transaction: scopedOrderTransaction,
     findOrder: async (id) => {
       const found = await findAnyOrderAggregate(id, access.companyId, "create_catalog_order");
@@ -724,7 +730,7 @@ async function createConfiguredCatalogOrder(input: CreateCatalogOrderInput, acce
     clock: () => new Date(),
   }));
   if (result.success && inserted) log.info({ event: "catalog_order_created", companyId: access.companyId, orderNumber: result.data.number,
-    linesCount: result.data.items.length }, "Catalog order created");
+    linesCount: result.data.items.length, ...discountCounts(result.data) }, "Catalog order created");
   return result;
 }
 
@@ -783,7 +789,7 @@ function logCustomerEvents(companyId: CompanyId, order: OrderAggregate, events: 
   }
 }
 
-export async function editConfiguredOrder(input: EditOrderInput, access: OrderAccess) {
+export async function editConfiguredOrder(input: EditOrderInput, access: SellingAccess) {
   const started = performance.now();
   const observed: { previous: OrderAggregate | null; changes: OrderItemChanges | null; stage: string; lockWaitMs: number; saveItemsMs: number; deductStockMs: number } =
     { previous: null, changes: null, stage: "lock_order", lockWaitMs: 0, saveItemsMs: 0, deductStockMs: 0 };
@@ -792,6 +798,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     try { return await call(); } finally { record(Math.round(performance.now() - begun)); }
   };
   const result = await editOrder(input, access, {
+    ...orderDiscountDependencies,
     transaction: (companyId, work) => {
       if (getCompanyId() !== companyId) throw new Error("Order company differs from tenant context");
       return orderTransaction(work, { orderId: input.orderId, userId: access.userId }, producerOptions);
@@ -804,6 +811,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     },
     findSellableVariants: (ids) => { observed.stage = "resolve_variants"; return findSellableVariants(ids); },
     findVariantPricing: (ids) => { observed.stage = "resolve_variants"; return findVariantPricing(ids); },
+    findProductIdsOfVariants: (ids) => { observed.stage = "resolve_variants"; return findProductIdsOfVariants(ids); },
     resolveRatedDelivery: async (selection, context, currency, expectedPrice) => {
       observed.stage = "resolve_delivery";
       return resolveRatedShippingCost(selection, { companyId: context.companyId, author: { kind: "seller", userId: context.userId } }, currency, expectedPrice, {
@@ -845,7 +853,7 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
     const changes = observed.changes;
     const outcome = result.data.outcome;
     afterTransactionCommit(() => log.info({ event: "order_edit_saved", ...base, applied: result.data.applied, addedItems: changes?.added.length ?? 0, removedItems: changes?.removedItemIds.length ?? 0,
-      changedQuantities: changes?.updated.length ?? 0, repricedLines: result.data.repricedLines, deliveryChange: input.delivery?.change.kind ?? null,
+      changedQuantities: changes?.updated.length ?? 0, repricedLines: result.data.repricedLines, ...discountCounts(result.data.order), deliveryChange: input.delivery?.change.kind ?? null,
       customerChange: !input.customer || !result.data.applied.includes("customer") ? null : input.customer.value ? "set" : "cleared",
       stockOutcome: outcome?.kind ?? null, stockDeducted: result.data.order.stockDeducted, totalChanged: before?.total.amount !== result.data.order.total.amount,
       lockWaitMs: observed.lockWaitMs, stageMs: { lock_order: observed.lockWaitMs, save_items: observed.saveItemsMs, deduct_stock: observed.deductStockMs },
@@ -870,9 +878,16 @@ export async function editConfiguredOrder(input: EditOrderInput, access: OrderAc
   return result;
 }
 
+/** What the completion events say of an order's discounts: counts and booleans, never amounts. */
+function discountCounts(order: OrderAggregate) {
+  return { promotedLines: order.items.filter((item) => item.discounts?.promotion).length, manualLines: order.items.filter((item) => item.discounts?.manual).length,
+    orderDiscount: Boolean(order.discounts?.order), freeDelivery: Boolean(order.discounts?.freeDelivery) };
+}
+
 /** Undo runs in a producer-style transaction: lock waits end below Prisma's timer. The order lock comes first, then the chat's pendings, as the message apply does. */
 async function undoConfiguredMessage(input: UndoMessageInput, access: OrderAccess) {
   const undone = await undoMessageChanges(input, access, {
+    ...orderDiscountDependencies,
     transaction: (companyId, work) => producerTransaction(companyId, work),
     findOrderForUpdate,
     findChatPendingsForUpdate,
@@ -901,11 +916,12 @@ function loadConfiguredOrderReview(input: LoadOrderReviewInput, access: OrderAcc
 }
 
 /** Review confirmation runs in a producer-style transaction, because its corrections publish stock events like an edit does. */
-async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, access: OrderAccess) {
+async function confirmConfiguredOrderReview(input: ConfirmOrderReviewInput, access: SellingAccess) {
   const confirmed = await confirmOrderReview(input, access, {
+    ...orderDiscountDependencies,
     transaction: (companyId, work) => producerTransaction(companyId, work),
     findOrderForUpdate, findChatPendingsForUpdate, findLatestChatOrder, findReview, findChangesAfter, findChangesByIds, saveReview, markChangesReviewed, saveChatPendings, saveLinkAction,
-    findSellableVariants, findVariantPricing, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
+    findSellableVariants, findVariantPricing, findProductIdsOfVariants, newItemId: () => randomUUID() as OrderItemId, saveItemChanges: saveOrderItemChanges, setVerdictsForEdit, saveSellerActedAt, markCorrectedCases: markCorrectedCasesOfEdit, clock: () => new Date(),
     publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
     publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: access.companyId, variantIds }),
     findVariantStock, pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
@@ -970,6 +986,7 @@ export const orders = {
     requireNoActiveTransaction();
     bindRequestOperation({ operation: "confirm_checkout" });
     const result = await withTenantIsolation(access.companyId, () => confirmCheckoutDelivery(input, access, new Date(), {
+      ...orderDiscountDependencies,
       transaction: producerTransaction, findOrderForUpdate: findAnyCheckoutOrderForUpdate,
       saveBuyer: saveCheckoutBuyer, saveConfirmed: saveCheckoutConfirmed, ...checkoutCustomerDependencies,
       saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock,
@@ -1006,7 +1023,7 @@ export const orders = {
     return { match: result.data.match };
   },
   setDelivery: (input: SetDeliveryInput, context: OrderAccess) => setConfiguredOrderDelivery(input, context),
-  edit: (input: EditOrderInput, access: OrderAccess) => editConfiguredOrder(input, access),
+  edit: (input: EditOrderInput, access: SellingAccess) => editConfiguredOrder(input, access),
   undoMessage: (input: UndoMessageInput, access: OrderAccess) => undoConfiguredMessage(input, access),
   loadOrderReview: loadConfiguredOrderReview,
   confirmOrderReview: confirmConfiguredOrderReview,
@@ -1038,6 +1055,8 @@ export const orders = {
   getCheckout: (access: CheckoutAccess) => readCheckout(access, getCheckoutDependencies),
   /** The order total a quoted rate would produce, by the same charge rule as assigning it. */
   previewOrderTotal,
+  /** Discounts capability for the quotations, which may not read discounts themselves. */
+  activeFreeDeliveries: (companyId: CompanyId) => withTenantIsolation(companyId, () => orderDiscountDependencies.activeFreeDeliveries()),
   getCheckoutView: async (access: CheckoutAccess) => map(await readCheckout(access, getCheckoutViewDependencies), ({ checkout }) => checkout),
   confirmCheckout: async (input: ConfirmOrderCheckoutInput, access: CheckoutAccess) => {
     requireNoActiveTransaction();
@@ -1098,7 +1117,7 @@ export const orders = {
     return result;
   },
   registerImmediateSale: (input: Parameters<typeof registerImmediateSale>[0], context: Parameters<typeof registerImmediateSale>[1]) =>
-    registerImmediateSale(input, context, { transaction: immediateTransaction, orderExists,
+    registerImmediateSale(input, context, { ...orderDiscountDependencies, transaction: immediateTransaction, orderExists,
       findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment,
       newItemId: () => randomUUID() as OrderItemId, newPaymentId: () => randomUUID() as PaymentId, clock: () => new Date() }),
@@ -1162,12 +1181,16 @@ export const orders = {
     return result;
   },
   describeStockDue,
+  readDiscountLimit: (access: Pick<SellingAccess, "discountAuthority">) => readDiscountLimit(access, orderDiscountDependencies),
   create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) =>
-    createOrder(input, context, { transaction: pendingTransaction, orderExists,
+    createOrder(input, context, { ...orderDiscountDependencies, transaction: pendingTransaction, orderExists,
       findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
-  searchProducts: searchSaleCatalog,
+  /** The sale catalog with regular prices and the active promotions of each product. */
+  searchProducts: (search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
+    readSaleCatalog(() => searchSaleCatalog(search, variantIds, filter), orderDiscountDependencies),
+  findSalePrices: (ids: readonly VariantId[]) => readSaleVariantPrices(ids, { ...orderDiscountDependencies, findVariantPricing, findProductIdsOfVariants }),
   /** Sale price and tiers of any variant of the company, active or not: the estimate of the lines an edit keeps. */
   findVariantPricing,
   /** Runs `work` in the one budgeted repeatable-read snapshot of a sales call; every sales read below, and the storefront read, join it. Logs nothing: the caller owns the event. */
@@ -1210,6 +1233,7 @@ function legacyShadowReader(): ApplyChatMessageDependencies["shadowReader"] {
 }
 
 const chatMessageDependencies: ApplyChatMessageDependencies = {
+  ...orderDiscountDependencies,
   findOutcome,
   findSourceMessage: async (id) => {
     const found = await findOrderSourceMessage(id);

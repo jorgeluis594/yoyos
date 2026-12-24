@@ -27,7 +27,7 @@ export type CheckoutDeliveryChange = Readonly<{ kind: "keep"; recipient?: Readon
 export type ConfirmCheckoutDeliveryInput = ConfirmOrderCheckoutInput & Readonly<{ delivery: CheckoutDeliveryChange }>;
 export type ConfirmCheckoutDeliveryError = CheckoutError | SetDeliveryError;
 export type ConfirmCheckoutDeliveryDependencies = Pick<CheckoutDependencies, "saveBuyer" | "saveConfirmed"> & CheckoutCustomerDependencies &
-  Pick<SetDeliveryDependencies, "saveDelivery" | "publishStockEvent" | "findVariantStock"> & ResolveShippingDependencies & Readonly<{
+  Pick<SetDeliveryDependencies, "saveDelivery" | "publishStockEvent" | "findVariantStock" | "activeFreeDeliveries"> & ResolveShippingDependencies & Readonly<{
     transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, ConfirmCheckoutDeliveryError>>) => Promise<Result<T, ConfirmCheckoutDeliveryError>>;
     findOrderForUpdate: (access: CheckoutAccess) => Promise<Result<(CheckoutOrder & OrderAggregate) | null, ConfirmCheckoutDeliveryError>>;
   }>;
@@ -234,9 +234,14 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
       const resolved = await resolveShippingCost(input.delivery.selection, { companyId: access.companyId, author: { kind: "buyer" } },
         order.total.currency, input.delivery.expectedPrice, deps);
       if (!resolved.success) return resolved;
+      const offers = await deps.activeFreeDeliveries();
+      if (!offers.success) return offers;
       const changed = orderStateMachine.setDelivery(order, { resolved: resolved.data });
       if (!changed.success) return changed;
-      next = { ...changed.data, companyName: order.companyName };
+      // The buyer is never asked about a lost free delivery: the total they compare already charges it.
+      const settled = orderStateMachine.settleFreeDelivery(changed.data, offers.data);
+      if (!settled.success) return settled;
+      next = { ...settled.data, companyName: order.companyName };
     }
     const total = checkExpectedTotal(input.expectedTotal, next.total);
     if (!total.success) return total;

@@ -1,6 +1,8 @@
 import { listOrderAggregatesResponseSchema, listOrdersResponseSchema, orderAggregateSchema, orderAggregateSummarySchema, orderSchema } from "@shared/contracts/orders";
 import type { CurrentOrderCustomer } from "@core/src/features/orders/domain/order-customer";
 import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
+import { regularUnitPriceOf } from "@core/src/features/orders/domain/order";
+import { subtract } from "@shared/money";
 import { orderSource, orderStateMachine, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import type { Payment, PaymentKind, ReportData } from "@core/src/features/orders/domain/payment";
@@ -17,9 +19,9 @@ export function toLegacyOrderJson(order: OrderAggregate) {
       unitPrice: item.unitPrice.amount, subtotal: item.subtotal.amount, mentionedPrice: item.mentionedPrice ?? null })) });
 }
 
-/** The per-line deducted units are internal; the contract exposes the order-level stockDue instead. */
-function omitDeducted<T extends { stockDeductedQuantity: number }>(item: T): Omit<T, "stockDeductedQuantity"> {
-  return Object.fromEntries(Object.entries(item).filter(([key]) => key !== "stockDeductedQuantity")) as Omit<T, "stockDeductedQuantity">;
+/** The per-line deducted units are internal (the contract exposes the order-level stockDue) and the line discounts travel in `discounts`. */
+function omitInternal<T extends { stockDeductedQuantity: number; discounts?: unknown }>(item: T): Omit<T, "stockDeductedQuantity" | "discounts"> {
+  return Object.fromEntries(Object.entries(item).filter(([key]) => key !== "stockDeductedQuantity" && key !== "discounts")) as Omit<T, "stockDeductedQuantity" | "discounts">;
 }
 
 /** The items part of the order's revisions: the base a mobile edit sends back. */
@@ -61,14 +63,36 @@ function paymentJson(payment: Payment) {
       ...(payment.status === "voided" ? { voidedAt: payment.data.voidedAt.toISOString(), voidedBy: payment.data.voidedBy } : {}) } };
 }
 
-/** `stockDue` is described by the caller: inside the producer's transaction or in a read snapshot. Summaries and lists pass null and never expose it. */
-export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null) {
+/** The `discounts` of the aggregate; only lines with something of their own are listed. */
+function discountsJson(order: OrderAggregate) {
+  const { order: discount = null, freeDelivery = null } = order.discounts ?? {};
+  return {
+    lines: order.items.filter((item) => item.discounts).map((item) => ({ itemId: item.id, regularUnitPrice: regularUnitPriceOf(item),
+      promotion: item.discounts?.promotion ?? null, manual: item.discounts?.manual ?? null })),
+    order: discount,
+    freeDelivery: freeDelivery && order.deliveryCost ? { terms: freeDelivery, given: order.deliveryCost } : null,
+  };
+}
+
+/** An installed app knows no order discount: its rows add up to the total with `itemsTotal` already reduced. */
+function productsCharged(order: OrderAggregate) {
+  const discount = order.discounts?.order;
+  if (!discount) return order.itemsTotal;
+  const charged = subtract(discount.amount)(order.itemsTotal);
+  if (!charged.success) throw new Error("Invalid order aggregate response");
+  return charged.data;
+}
+
+/** `discounts` says that the client reads them (`x-order-discounts`); without it the shape is exactly the one installed apps parse.
+ * `stockDue` is described by the caller: inside the producer's transaction or in a read snapshot. Summaries and lists pass null and never expose it. */
+export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue | null, client: Readonly<{ discounts: boolean }>) {
   const lifecycle = orderStateMachine.getLifecycle(order);
   const payment = orderStateMachine.getPaymentSummary(order);
   if (!lifecycle.success || !payment.success) throw new Error("Invalid order aggregate response");
   // The contract exposes `source`, not the chat id, the catalog flag or the customer link: the installed apps parse it strictly.
-  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "inStore"].includes(key)));
-  return orderAggregateSchema.parse({ ...fields, items: order.items.map((item) => ({ ...omitDeducted(item), mentionedPrice: item.mentionedPrice ?? null })), source: legacyOrderSource(orderSource(order)), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
+  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "discounts", "deliveryZoneId", "inStore"].includes(key)));
+  return orderAggregateSchema.parse({ ...fields, items: order.items.map((item) => ({ ...omitInternal(item), mentionedPrice: item.mentionedPrice ?? null })),
+    ...client.discounts ? { discounts: discountsJson(order) } : { itemsTotal: productsCharged(order) }, source: legacyOrderSource(orderSource(order)), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,
     paymentStatus: payment.data.status, paidAmount: payment.data.paidAmount,
     balanceDue: payment.data.balanceDue, overpaidAmount: payment.data.overpaidAmount,
@@ -79,7 +103,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
 export function toOrderAggregateListJson(page: AggregatePage & Readonly<{ toReview?: ReadonlySet<string> }>) {
   const { toReview = new Set<string>(), ...rest } = page;
   return listOrderAggregatesResponseSchema.parse({ ...rest, items: page.items.map((item) => {
-    const { number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue, delivery } = toOrderAggregateJson(item, null);
+    const { number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue, delivery } = toOrderAggregateJson(item, null, { discounts: false });
     return orderAggregateSummarySchema.parse({ number, id, createdAt, scheduledDispatchDate, shippedAt, deliveredAt, completedAt, status, paymentStatus, deliveryStatus, stockDeducted, buyer, buyerContact, source, checkoutEnabledAt, checkoutConfirmedAt, sellerId, total, balanceDue,
       courier: delivery?.method === "agency" ? delivery.courier : null, toReview: toReview.has(id) });
   }) });

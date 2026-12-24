@@ -5,6 +5,7 @@ import { maxChatPendings, type ChatPending } from "@core/src/features/orders/dom
 import { isMarked, itemOfSnapshot, undoability, undoPendings, type ChangeSeq, type LineSnapshot, type OrderItemChange, type OrderItemChangeId, type UndoRefusal } from "@core/src/features/orders/domain/message-changes";
 import { isOpenForMessageItems, type ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
+import type { DiscountsBefore } from "@core/src/features/orders/domain/message-discounts";
 import type { OrderId, OrderItem, OrderItemId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import { orderRevisions, type OrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import type { DoubtReason } from "@core/src/features/orders/domain/reader/decision";
@@ -37,7 +38,7 @@ const pointKind = (pending: ChatPending): ReviewPoint["kind"] => (pending.subjec
 
 /** A message of the order that changed lines or pendings, as `OrderMessage` and its change rows are read. */
 export type MessageRowSource = Readonly<{ messageId: ChatMessageId; at: Date; undoneAt: Date | null; changes: readonly OrderItemChange[];
-  pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[] }>;
+  pendingsBefore: readonly ChatPending[]; pendingsAfter: readonly ChatPending[]; discountsBefore?: DiscountsBefore | null }>;
 export type MessageRows = OrderReviewProjection["messageRows"];
 
 /** «Cambios por mensajes»: each message with its changes, whether its undo is available, refused with a reason, or done, and the points an undo would bring back or end. */
@@ -104,7 +105,8 @@ export function reviewDelta(loaded: Readonly<{ changesThrough: ChangeSeq; points
  * The lines as they were when the review loaded: every change past the high-water mark is inverted, newest first. The caller compares the revision of the result
  * with the loaded one; equal means messages explain the whole difference.
  */
-export function loadedItemsRevision(lockedLines: readonly OrderItem[], newChanges: readonly Pick<OrderItemChange, "seq" | "before" | "after">[]): OrderRevision {
+export function loadedItemsRevision(lockedLines: readonly OrderItem[], newChanges: readonly Pick<OrderItemChange, "seq" | "before" | "after">[],
+  discounts?: OrderAggregate["discounts"]): OrderRevision {
   let lines = [...lockedLines];
   for (const change of [...newChanges].sort((a, b) => b.seq - a.seq)) {
     const { before, after } = change;
@@ -112,7 +114,7 @@ export function loadedItemsRevision(lockedLines: readonly OrderItem[], newChange
     else if (!after) lines.push(itemOfSnapshot(before));
     else lines = lines.map((line) => (line.id === after.itemId ? itemOfSnapshot(before) : line));
   }
-  return orderRevisions({ items: lines } as unknown as OrderAggregate).items;
+  return orderRevisions({ items: lines, discounts } as unknown as OrderAggregate).items;
 }
 
 export type ReviewProjectionInput = Readonly<{

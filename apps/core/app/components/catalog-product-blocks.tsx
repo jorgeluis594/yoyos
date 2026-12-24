@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { optionState } from "@core/src/features/catalog/presentation/variant-selection";
-import type { CatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import { promotedUnitPrice } from "@core/src/features/catalog/domain/promoted-catalog";
+import type { CatalogPrice, CatalogProduct } from "@core/src/features/products/domain/catalog-product";
+import type { Money } from "@shared/money";
 import { CatalogProductCategories, useCatalogText } from "@core/app/components/catalog-categories";
-import { formatCatalogAmount, formatCatalogPrice, headingFont } from "@core/app/components/catalog-sections";
+import { CatalogPriceText, headingFont } from "@core/app/components/catalog-sections";
 import { Button } from "@core/app/components/ui/button";
 import type { ProductPurchase } from "@core/app/storefront/use-product-purchase";
 
@@ -20,6 +22,12 @@ export function CatalogBackLink() {
   </Button>;
 }
 
+/** The price of one unit of a variant, with its regular price when a promotion takes something off. */
+export function unitCatalogPrice(regular: Money, variant: Readonly<{ promotions?: CatalogProduct["variants"][number]["promotions"] }>): CatalogPrice {
+  const amount = promotedUnitPrice(regular, variant.promotions ?? []);
+  return { kind: "single", amount, ...amount.amount < regular.amount ? { regular } : {} };
+}
+
 /** Name, categories, price (of the selected variant when there is one) and «Agotado». */
 export function CatalogProductSummary({ product, purchase, priceCaption }: Readonly<{ product: CatalogProduct; purchase: ProductPurchase; priceCaption?: ReactNode }>) {
   const text = useCatalogText();
@@ -28,7 +36,7 @@ export function CatalogProductSummary({ product, purchase, priceCaption }: Reado
     <h1 className="text-2xl font-semibold text-balance" style={headingFont}>{product.name}</h1>
     <CatalogProductCategories categories={product.categories} />
     {priceCaption}
-    <p className="text-xl font-semibold" style={priceFont}>{variant ? formatCatalogAmount(variant.price) : formatCatalogPrice(product.price)}</p>
+    <p className="text-xl font-semibold" style={priceFont}><CatalogPriceText price={variant ? unitCatalogPrice(variant.price, variant) : product.price} /></p>
     {product.soldOut && <p className="text-sm font-medium text-muted-foreground">{text("catalogProduct.soldOut")}</p>}
   </>;
 }

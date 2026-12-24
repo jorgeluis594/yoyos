@@ -2,6 +2,9 @@ import { useCallback, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { add, currencies, multiply, type Money } from "@shared/money";
 import { resolveUnitPrice } from "@shared/volume-prices";
+import type { DiscountValue } from "@shared/discounts";
+import { discountValueSchema } from "@shared/contracts/order-discounts";
+import { promotedUnitPrice } from "@core/src/features/catalog/domain/promoted-catalog";
 
 /** Cart limits; the server enforces the same ones in `continueToCheckoutSchema`. */
 export const maxCartLines = 30;
@@ -13,7 +16,9 @@ const lineSchema = z.object({ variantId: z.uuid(), productId: z.uuid(), quantity
   price: moneySchema, productName: z.string(), attributes: z.record(z.string(), z.string()),
   imageUrl: z.string().nullable(),
   /** Tiers of the variant at the last refresh; a line stored before they existed reads `[]` until the next refresh. */
-  volumePrices: z.array(z.object({ minQuantity: z.number().int(), unitPrice: moneySchema })).default([]) });
+  volumePrices: z.array(z.object({ minQuantity: z.number().int(), unitPrice: moneySchema })).default([]),
+  /** Values of the promotions active at the last refresh; `price` and the tiers stay regular. A line stored before them reads `[]`. */
+  promotions: z.array(discountValueSchema).default([]) });
 /** `continued`: this cart's current order id was already sent to Continuar. Absent in carts stored before it existed, which read as `false`. */
 const cartSchema = z.object({ orderId: z.uuid(), lines: z.array(lineSchema).max(maxCartLines), continued: z.boolean().optional() });
 export type CatalogCartLine = z.infer<typeof lineSchema>;
@@ -22,8 +27,10 @@ export type CatalogCart = z.infer<typeof cartSchema>;
 const newOrderId = (): string => crypto.randomUUID();
 export const emptyCart = (orderId = newOrderId()): CatalogCart => ({ orderId, lines: [] });
 
-/** What the buyer is shown for one unit of the line: the sale price, or the price of the tier its quantity reaches. */
-export const lineUnitPrice = (line: CatalogCartLine): Money => resolveUnitPrice({ salePrice: line.price, volumePrices: line.volumePrices }, line.quantity);
+/** What one unit of the line costs without promotion: the sale price, or the price of the tier its quantity reaches. */
+export const lineRegularPrice = (line: CatalogCartLine): Money => resolveUnitPrice({ salePrice: line.price, volumePrices: line.volumePrices }, line.quantity);
+/** What the buyer is shown, and charged, for one unit. */
+export const lineUnitPrice = (line: CatalogCartLine): Money => promotedUnitPrice(lineRegularPrice(line), line.promotions);
 
 /** The line's amount and the cart's subtotal, always through `shared/money.ts`; `null` only when money arithmetic cannot represent the amount. */
 export function lineAmount(line: CatalogCartLine): Money | null {
@@ -69,14 +76,14 @@ export const removeLine = (cart: CatalogCart, variantId: string, nextId = newOrd
   withLines(cart, cart.lines.filter((line) => line.variantId !== variantId), nextId);
 
 type FreshVariant = Readonly<{ variantId: string; productName: string; attributes: Readonly<Record<string, string>>; price: Money; imageUrl: string | null;
-  volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: Money }>[] }>;
+  volumePrices: readonly Readonly<{ minQuantity: number; unitPrice: Money }>[]; promotions: readonly DiscountValue[] }>;
 /** Current prices replace the shown ones; a changed price is a changed cart and gets a new order id. */
 export function applyRefresh(cart: CatalogCart, variants: readonly FreshVariant[], nextId = newOrderId): CatalogCart {
   const byId = new Map(variants.map((variant) => [variant.variantId, variant]));
   return withLines(cart, cart.lines.map((line) => {
     const fresh = byId.get(line.variantId);
     return fresh ? { ...line, productName: fresh.productName, attributes: { ...fresh.attributes }, price: { ...fresh.price }, imageUrl: fresh.imageUrl,
-      volumePrices: fresh.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { ...tier.unitPrice } })) } : line;
+      volumePrices: fresh.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { ...tier.unitPrice } })), promotions: [...fresh.promotions] } : line;
   }), nextId);
 }
 

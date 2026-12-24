@@ -26,7 +26,7 @@ const window = { since: new Date(Date.now() - 30 * day), until: new Date(Date.no
 async function shop() {
   const companyId = randomUUID() as CompanyId;
   const sellerId = randomUUID() as UserId;
-  const context = { companyId, userId: sellerId };
+  const context = { companyId, userId: sellerId, userName: "Seller", discountAuthority: "unlimited" as const };
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, async () => work());
   const seeded = await run(async () => {
     await createTestCompany({ data: { id: companyId, name: "Screenshot cases", country: "PE" } });
@@ -50,7 +50,7 @@ async function shop() {
   });
   const order = (variantId: VariantId = trajeS) => run(async () => {
     const id = randomUUID() as OrderId;
-    const created = await orders.create({ id, items: [{ variantId, quantity: 1 as PositiveInteger }] }, context);
+    const created = await orders.create({ pricing: "automatic_discounts", id, items: [{ variantId, quantity: 1 as PositiveInteger }] }, context);
     if (!created.success) throw new Error(created.error.message);
     const itemId = (await prisma.orderItem.findFirstOrThrow({ where: { orderId: id } })).id as OrderItemId;
     return { id, itemId };

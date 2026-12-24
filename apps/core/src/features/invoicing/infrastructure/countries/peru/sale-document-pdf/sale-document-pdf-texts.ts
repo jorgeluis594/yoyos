@@ -15,6 +15,7 @@ export const saleDocumentPdfTexts = {
   documentType: { national_id: "DNI", foreign_id: "CE", passport: "Pasaporte" } satisfies Record<BuyerDocumentType, string>,
   columns: { quantity: "Cant.", unit: "Unidad", description: "Descripción", unitPrice: "P. unit.", amount: "Importe" },
   units: { product: "Unidad", service: "Servicio" },
+  discount: "Descuento",
   taxable: "Op. gravada",
   tax: "IGV (18 %)",
   total: "Total",

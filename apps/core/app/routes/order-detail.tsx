@@ -42,16 +42,16 @@ import { checkOrderBilling } from "@shared/orders-billing";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { orderRevisionsSchema } from "@shared/contracts/order-revisions";
-import { editOrderRequestSchema, editOrderResultSchema, orderLineCatalogSchema, type EditOrderRequest } from "@core/src/features/orders/presentation/order-edit-schemas";
-import type { OrderId, PaymentId, CompanyId, UserId } from "@core/src/features/orders/domain/order";
+import { editOrderRequestSchema, editOrderResultSchema, orderLineCatalogSchema, type DiscountRefusalDetails, type EditOrderRequest } from "@core/src/features/orders/presentation/order-edit-schemas";
+import type { OrderId, PaymentId, CompanyId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
-import { clearSaleSaved, readSaleSaved } from "@core/src/features/orders/presentation/new-sale-outcome";
-import { saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
-import { buildEditRequest, discardChanges, initialDraft, inDoubtOutcome, invalidFields, refreshFromLoader, reloadAll, unsavedParts, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { clearSaleSaved, readSaleSaved, saleSavedText } from "@core/src/features/orders/presentation/new-sale-outcome";
+import { changesSavedText, saveChangesOutcome, type SaveChangesResult } from "@core/src/features/orders/presentation/save-changes-outcome";
+import { buildEditRequest, discardChanges, initialDraft, changedByOthers, inDoubtOutcome, invalidFields, refreshFromLoader, reloadAll, unsavedParts, type LoadedOrder, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import { resolvePublicImages } from "@core/src/shared/images";
 import { Button } from "@core/app/components/ui/button";
@@ -65,6 +65,8 @@ import { findUserNames } from "@core/src/features/users/composition";
 import { openTicket, printTicket } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { discountLimitOf } from "@core/app/lib/discount-limit";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
 async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" | "save_result") {
@@ -155,13 +157,15 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
   if (!review.success) throw new Response(review.error.message, { status: 503 });
   // «Datos actuales del cliente» and Editar cliente need the customer the order is tied to now.
   if (!currentCustomer.success) throw new Response(currentCustomer.error.message, { status: currentCustomer.error.code === "ORDER_NOT_FOUND" ? 404 : 503 });
-  return { ...orderDetailLoaderSchema.parse({ order: toOrderAggregateJson(order, described.data.get(order.id) ?? null), base: companyPath(pathname, access.company.country, "/orders"),
+  return { ...orderDetailLoaderSchema.parse({ order: toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: true }), base: companyPath(pathname, access.company.country, "/orders"),
     manualPaymentId: randomUUID(), receiptUrls }),
     revisions: orderRevisionsSchema.parse(orders.revisions(order)), lineCatalog,
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
     settingsPath: settingsLink("/settings/delivery"),
     paymentNames, paymentSettingsPath: settingsLink("/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
+    userName: access.user.name,
+    discountLimit: await discountLimitOf(access),
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
     inStore, canCancel: can("orders.cancel"), canVoidPayments: can("payments.void"), canCreateProducts: can("products.manage"), canChangeSender: can("settings.manage") };
@@ -183,7 +187,7 @@ async function orderLink(order: OrderAggregate, company: Readonly<{ id: string; 
   return { kind: "unavailable" };
 }
 
-type SaveChangesFailure = Readonly<{ operation: "save_changes"; code: string; parts?: readonly string[]; variantId?: string; currentPrice?: unknown; customer?: Readonly<{ id: string; name: string | null }> }>;
+type SaveChangesFailure = Readonly<{ operation: "save_changes"; code: string; parts?: readonly string[]; variantId?: string; currentPrice?: unknown; customer?: Readonly<{ id: string; name: string | null }> }> & DiscountRefusalDetails;
 const refused = (code: string, extra: object = {}) => ({ operation: "save_changes" as const, code, ...extra });
 
 /** The customer target of Editar cliente with its brands: the picked id, and the typed personal document through the same parser as the customers feature. */
@@ -203,11 +207,11 @@ function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput |
     for (const line of body.items.lines) {
       const quantity = parseOrderLineQuantity(line.quantity);
       if (!quantity.success) return null;
-      lines.push({ variantId: line.variantId as VariantId, quantity: quantity.data });
+      lines.push({ variantId: line.variantId as VariantId, quantity: quantity.data, ...line.discount !== undefined ? { discount: line.discount } : {} });
     }
     const [first, ...rest] = lines;
     if (!base.success || !first) return null;
-    input.items = { base: base.data, lines: [first, ...rest] };
+    input.items = { base: base.data, lines: [first, ...rest], ...body.items.orderDiscount !== undefined ? { orderDiscount: body.items.orderDiscount } : {} };
   }
   if (body.customer) {
     const base = parseOrderRevision(body.customer.base);
@@ -233,6 +237,7 @@ function editInputOf(orderId: OrderId, body: EditOrderRequest): EditOrderInput |
       input.delivery = { base: base.data, change: { kind: "replace", selection: selection.data, expectedPrice: change.expectedPrice } };
     }
   }
+  if (body.freeDeliveryLoss) input.freeDeliveryLoss = body.freeDeliveryLoss;
   return input;
 }
 
@@ -247,16 +252,18 @@ async function saveChangesAction({ params, request, context }: ActionFunctionArg
   if (!input) return refused("INVALID_INPUT");
   const access = context.get(privateUserContext);
   try {
-    const result = await orders.edit(input, { companyId: access.company.id as CompanyId, userId: access.user.id as UserId });
+    const result = await orders.edit(input, sellingAccessOf(access));
     if (!result.success) {
       const error = result.error;
       return refused(error.code, { ...(error.code === "ORDER_CHANGED" ? { parts: error.parts } : {}), ...(error.code === "VARIANT_NOT_FOUND" ? { variantId: error.variantId } : {}),
         ...(error.code === "PHONE_BELONGS_TO_OTHER_CUSTOMER" ? { customer: error.customer } : {}),
-        ...(error.code === "TOTAL_CHANGED" && "currentPrice" in error ? { currentPrice: error.currentPrice } : {}) } satisfies Omit<SaveChangesFailure, "operation" | "code">);
+        ...(error.code === "TOTAL_CHANGED" && "currentPrice" in error ? { currentPrice: error.currentPrice } : {}),
+        ...(error.code === "SELLER_DISCOUNT_LIMIT" ? { cause: error.cause, maximum: error.maximum, discounts: error.discounts } : {}),
+        ...(error.code === "FREE_DELIVERY_LOST" ? { reason: error.reason, minimum: error.minimum, products: error.products, deliveryCharge: error.deliveryCharge, total: error.total } : {}) } satisfies Omit<SaveChangesFailure, "operation" | "code">);
     }
     // After the commit and outside the lock, so the stock warnings reflect the new stock; an unreadable stock never turns a saved order into an error.
     const lineCatalog = await lineCatalogOf(result.data.order, "save_result");
-    return { operation: "save_changes" as const, ...editOrderResultSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue), revisions: orders.revisions(result.data.order),
+    return { operation: "save_changes" as const, ...editOrderResultSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: true }), revisions: orders.revisions(result.data.order),
       lineCatalog, applied: result.data.applied }) };
   } catch (cause) {
     log.error({ event: "order_edit_request_failed", operation: "edit_order", entryPoint: "web_action", orderId: id.data, userId: access.user.id, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to handle order edit request");
@@ -352,7 +359,7 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
     if (!isOrderId(orderId)) return { operation: "cancel", result: err({ code: "INVALID_INPUT", message: "Invalid order ID" }) } satisfies CancelOrderActionResult;
     try {
       const result = await orders.cancel(orderId, { companyId: access.company.id, userId: access.user.id });
-      return { operation: "cancel", result: result.success ? ok(cancelOrderResponseSchema.parse(toOrderAggregateJson(result.data, null))) : result } satisfies CancelOrderActionResult;
+      return { operation: "cancel", result: result.success ? ok(cancelOrderResponseSchema.parse(toOrderAggregateJson(result.data, null, { discounts: true }))) : result } satisfies CancelOrderActionResult;
     } catch (cause) {
       log.error({ event: "order_cancellation_request_failed", orderId, err: cause }, "Unable to cancel order");
       return { operation: "cancel", result: err({ code: "INTERNAL_ERROR", message: "Cancellation could not be confirmed" }) } satisfies CancelOrderActionResult;
@@ -387,7 +394,7 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
         if (!result.success) return { url: null, success: false, error: paymentErrorCode(result.error.code) };
         const described = await orders.describeStockDue([result.data.order]);
         if (!described.success) return { url: null, success: false, error: paymentErrorCode(described.error.code) };
-        return { url: null, success: true, error: false, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, described.data.get(result.data.order.id) ?? null)) };
+        return { url: null, success: true, error: false, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, described.data.get(result.data.order.id) ?? null, { discounts: true })) };
       }
       const parsed = registerPaymentSchema.safeParse({ paymentId: paymentId.data, source: fields.get("source"),
         amount: { amount: Number(fields.get("amount")), currency: fields.get("currency") },
@@ -397,7 +404,7 @@ export async function action({ params, context, request }: ActionFunctionArgs) {
       const result = await orders.registerPayment({ orderId: id.data as OrderId, paymentId: parsed.data.paymentId as PaymentId, source: parsed.data.source,
         amount: parsed.data.amount, choice: toPaymentChoice(parsed.data), deductStockIfPartial: parsed.data.deductStockIfPartial }, seller);
       if (!result.success) return { url: null, success: false, error: paymentErrorCode(result.error.code), ...(result.error.code === "PAYMENT_EXCEEDS_BALANCE" ? { balanceDue: result.error.balanceDue } : {}) };
-      return { url: null, success: true, error: false, recorded: true, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, result.data.stockDue)) };
+      return { url: null, success: true, error: false, recorded: true, order: orderAggregateSchema.parse(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: true })) };
     } catch (cause) {
       log.error({ event: "order_payment_request_failed", operation, orderId: id.data, userId: access.user.id, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to handle payment decision");
       return { url: null, success: false, error: "INTERNAL_ERROR" };
@@ -431,7 +438,10 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const navigation = useNavigation();
   const fetchers = useFetchers();
   const [state, setState] = useState<OrderViewState>(() => initialDraft({ kind: "saved", ...loadedOf(loaded) }));
-  const [notice, setNotice] = useState<ViewNotice | null>(() => readSaleSaved(loaded.order.id) ? { kind: "success", text: t("orderView.status.saved") } : null);
+  const [notice, setNotice] = useState<ViewNotice | null>(() => {
+    const mark = readSaleSaved(loaded.order.id);
+    return mark ? { kind: "success", text: saleSavedText(mark.shownTotal, loaded.order.total, { t, formatMoney: (money) => formatCurrency(money.amount, money.currency, i18n.language) }) } : null;
+  });
   const [headingFocus, setHeadingFocus] = useState(() => readSaleSaved(loaded.order.id) ? 1 : 0);
   const [attempts, setAttempts] = useState(0);
   const [unavailableVariantId, setUnavailableVariantId] = useState<string | null>(null);
@@ -495,13 +505,13 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
       const outcome = inDoubtOutcome(found.data, pinned.draft, pinned.base);
       setDoubt(null);
       if (outcome === "applied") {
-        setNotice({ kind: "success", text: t("orderView.status.changesSaved") });
+        setNotice({ kind: "success", text: changesSavedText(pinned, found.data, { t, formatMoney: (money) => formatCurrency(money.amount, money.currency, i18n.language) }, changedByOthers(found.data, pinned.draft, pinned.base)) });
         setHeadingFocus((count) => count + 1);
         void revalidator.revalidate();
       } else setNotice(outcome === "changed" ? { kind: "conflict" } : null);
     });
     return () => { current = false; };
-  }, [doubt, orderId, revalidator, t]);
+  }, [doubt, orderId, revalidator, t, i18n.language]);
 
   const unsaved = unsavedParts(state).length > 0;
   const guard = useUnsavedChangesGuard({ dirty: unsaved, inDoubt: doubt !== null });
@@ -533,8 +543,8 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     setNotice((current) => current?.kind === "success" ? null : current);
   }
 
-  function send(next: OrderViewState) {
-    const request = buildEditRequest(next);
+  function send(next: OrderViewState, freeDeliveryLoss: "refuse" | "accept" = "refuse") {
+    const request = buildEditRequest(next, freeDeliveryLoss);
     if (!request.success) return;
     setNotice(null);
     setUnavailableVariantId(null);
@@ -608,6 +618,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: canCreateProducts ? base.replace(/\/orders$/, "/products") + "/new" : null, customers: base.replace(/\/orders$/, "/customers") }}
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
+    userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setNotice(null)} onAcceptFreeDeliveryLoss={() => send(state, "accept")}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}
     saved={{ link, customer: loaded.customer, receiptUrls, manualPaymentId, paymentNames, voidResult, actionBusy: blocked && !saving && doubt === null, underHeader, onFulfill: operation => submit({ operation }, { method: "post" }), fulfillmentFeedback,
       onPrint: () => setPrintOpen(true), onDiscardChanges: discard, onReload: reload,

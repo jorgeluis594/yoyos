@@ -21,8 +21,8 @@ vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const instances = { es: createInstance(), pt: createInstance() };
-await instances.es.use(initReactI18next).init({ lng: "es", resources });
-await instances.pt.use(initReactI18next).init({ lng: "pt", resources });
+await instances.es.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
+await instances.pt.use(initReactI18next).init({ lng: "pt", resources, interpolation: { escapeValue: false } });
 
 const total = { amount: 10, currency: "PEN" as const };
 const checkout: PublicCheckoutResponse = { companyName: "Shop", number: 1001, buyer: null, delivery: null,
@@ -73,6 +73,15 @@ const choose = async (field: HTMLInputElement, text: string) => { await typed(fi
 const clear = async (field: HTMLInputElement) => { await typed(field, ""); await enter(field); };
 const open = (field: HTMLInputElement) => act(async () => { field.focus(); field.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
 const optionTexts = () => [...document.querySelectorAll('[role="option"]')].map(option => option.textContent);
+// The home rate is a design-system Select: a button that opens the list of rates.
+const ratesTrigger = () => document.querySelector<HTMLElement>("#delivery-rate")!;
+const openRates = () => act(async () => { ratesTrigger().click(); });
+/** Chooses from the list already open: clicking the trigger again may close it. */
+const pickOpenRate = (name: string) => act(async () => { [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent!.includes(name))!.click(); });
+const chooseRate = async (name: string) => {
+  await openRates();
+  await pickOpenRate(name);
+};
 const pickMethod = (value: string) => act(async () => { document.querySelector<HTMLInputElement>(`input[type=radio][value=${value}]`)!.click(); });
 const calls = () => requests.mock.calls.map(([request]) => [request.districtCode, request.trigger]);
 
@@ -381,6 +390,76 @@ test("a re-quotation caused by a confirmation recovery is quoted with trigger au
   expect(calls()).toEqual([["150122", "picked"], ["150122", "automatic"]]);
 });
 
+/** One quotation of the option the buyer picks and another one: every call creates new rate ids. */
+const quoted = (suffix: string, charge: number, orderTotal: number, optionId = "00000000-0000-4000-8000-0000000000e1") => ok({ rates: [
+  { id: `00000000-0000-4000-8000-0000000000${suffix}`, optionId, name: "Motorizado", zoneName: "Lima", method: "home" as const,
+    price: { amount: 10, currency: "PEN" as const }, deliveryCharge: { amount: charge, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null,
+    orderTotal: { amount: orderTotal, currency: "PEN" as const } },
+] } as never);
+
+async function mountRecovering(options: CheckoutDeliveryOptions) {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push(() => root.unmount());
+  const onChange = vi.fn();
+  const render = (recoveryVersion: number | object) => act(async () => root.render(<I18nextProvider i18n={instances.es}>
+    <CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={checkout} options={options}
+      recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} recoveryVersion={recoveryVersion} /></I18nextProvider>));
+  await render(0);
+  return { render, prepared: () => onChange.mock.calls.at(-1)![0] };
+}
+const writeAddress = () => typed(document.querySelector<HTMLInputElement>("#delivery-address")!, "Av. Larco 100");
+
+test("the re-quotation of a recovery keeps the chosen home option and shows its new total", async () => {
+  requests.mockResolvedValueOnce(quoted("c1", 0, 120)).mockResolvedValueOnce(quoted("c2", 10, 130));
+  const { render, prepared } = await mountRecovering(optionsOf(lima, null));
+  await choose(input("district"), "miraflores");
+  await chooseRate("Motorizado");
+  await writeAddress();
+  expect(prepared()).toMatchObject({ orderTotal: { amount: 120 } });
+  await render({});
+  expect(ratesTrigger().textContent).toMatch(/Motorizado · S\/\s10\.00/);
+  expect(prepared()).toMatchObject({ orderTotal: { amount: 130 }, delivery: { selection: { rateId: "00000000-0000-4000-8000-0000000000c2", destination: { address: "Av. Larco 100" } } } });
+});
+
+test("the re-quotation of a recovery leaves the rate empty when the chosen option is not in it", async () => {
+  requests.mockResolvedValueOnce(quoted("c1", 0, 120)).mockResolvedValueOnce(quoted("c2", 10, 130, "00000000-0000-4000-8000-0000000000e2"));
+  const { render, prepared } = await mountRecovering(optionsOf(lima, null));
+  await choose(input("district"), "miraflores");
+  await chooseRate("Motorizado");
+  await writeAddress();
+  await render({});
+  expect(ratesTrigger().textContent).toContain("Selecciona una tarifa");
+  expect(prepared()).toBeNull();
+});
+
+test("changing the district still clears the chosen home option", async () => {
+  requests.mockResolvedValue(quoted("c1", 0, 120));
+  const { prepared } = await mountRecovering(optionsOf(lima, null));
+  await choose(input("district"), "miraflores");
+  await chooseRate("Motorizado");
+  await writeAddress();
+  await choose(input("district"), "barranco");
+  expect(ratesTrigger().textContent).toContain("Selecciona una tarifa");
+  expect(prepared()).toBeNull();
+});
+
+test("the re-quotation of a recovery keeps the chosen agency and shows its new total", async () => {
+  const agencyOf = (id: string, name: string) => ({ id, name, address: `${name} 229`, courier: { id: "00000000-0000-4000-8000-0000000000c1", name: "Shalom" },
+    location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } });
+  const quotedAgencies = (suffix: string, orderTotal: number) => ok({ rates: [{ ...motorizado, id: `00000000-0000-4000-8000-0000000000${suffix}`, method: "agency",
+    deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: orderTotal, currency: "PEN" },
+    agencies: [agencyOf("00000000-0000-4000-8000-0000000000b1", "Miraflores Uno"), agencyOf("00000000-0000-4000-8000-0000000000b2", "Miraflores Dos")] }] } as never);
+  requests.mockResolvedValueOnce(quotedAgencies("d1", 120)).mockResolvedValueOnce(quotedAgencies("d2", 130));
+  const { render, prepared } = await mountRecovering(optionsOf(null, lima));
+  await choose(input("district"), "miraflores");
+  await act(async () => document.querySelector<HTMLElement>('input[value="00000000-0000-4000-8000-0000000000b2"]')!.click());
+  await typed(document.querySelector<HTMLInputElement>("#delivery-document")!, "73210567");
+  await render({});
+  expect(prepared()).toMatchObject({ orderTotal: { amount: 130 }, delivery: { selection: { rateId: "00000000-0000-4000-8000-0000000000d2", agencyId: "00000000-0000-4000-8000-0000000000b2" } } });
+});
+
 test("Pasar a Entrega a domicilio is absent from the no-agencies message when home is not offered", async () => {
   await mount(optionsOf(null, places({ districtCodes: ["150122"] })));
   expect(document.body.textContent).toContain("No hay agencias disponibles para envío a MIRAFLORES.");
@@ -411,9 +490,10 @@ test("a store covering the whole department Lima lists its 10 provinces with non
   expect(notice()).toBe("");
   await choose(input("district"), "huamantanga");
   expect(calls()).toEqual([["150403", "picked"]]);
-  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
-  expect(rates.textContent).toContain("Motorizado");
-  expect(rates.textContent).toMatch(/10[.,]00/);
+  await openRates();
+  expect(optionTexts()).toHaveLength(1);
+  expect(optionTexts()[0]).toContain("Motorizado");
+  expect(optionTexts()[0]).toMatch(/10[.,]00/);
 });
 
 test("without a delivery, the form starts home from the customer's last delivery district and address", async () => {
@@ -421,8 +501,7 @@ test("without a delivery, the form starts home from the customer's last delivery
   await mount(optionsOf(lima, null), { ...checkout, lastDelivery: { method: "home", districtCode: "150122", address: "Av. Larco 123", recipientDocument: null } });
   expect(values()).toEqual(["Lima", "Lima", "Miraflores"]);
   expect(calls()).toEqual([["150122", "automatic"]]);
-  const rates = document.querySelector<HTMLSelectElement>("#delivery-rate")!;
-  await act(async () => { rates.value = motorizado.id; rates.dispatchEvent(new Event("change", { bubbles: true })); });
+  await chooseRate("Motorizado");
   expect(document.querySelector<HTMLInputElement>("#delivery-address")!.value).toBe("Av. Larco 123");
 });
 
@@ -501,4 +580,30 @@ test("the preselection-only message has the same look as the group hint and the 
   expect(empty.textContent).toBe("");
   // The empty region pulls up by the fieldset gap it would otherwise add, so no blank row separates methods and fields.
   expect(empty.className).toContain("-mb-4");
+});
+
+test("a rate covered by free delivery shows its cost struck through and «Gratis» in the list and once chosen and reports no charge", async () => {
+  requests.mockResolvedValue(ok({ rates: [{ ...motorizado, orderTotal: { amount: 100, currency: "PEN" }, deliveryCharge: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] } as never));
+  await mount(optionsOf(lima, null), { ...checkout, lastDelivery: { method: "home", districtCode: "150122", address: "Av. Larco 123", recipientDocument: null } });
+  const struck = (element: Element) => element.querySelector("[data-slot=reduced-price] s")?.textContent?.replaceAll("\u00a0", " ");
+  await openRates();
+  const option = document.querySelector('[role="option"]')!;
+  expect(struck(option)).toBe("S/ 10.00");
+  expect(option.textContent).toContain("Gratis");
+  await pickOpenRate("Motorizado");
+  expect(struck(ratesTrigger())).toBe("S/ 10.00");
+  expect(ratesTrigger().textContent).toContain("Gratis");
+});
+
+test("store pickup on an order with an order discount totals the products after it", async () => {
+  const onChange = vi.fn();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  mounted.push(() => root.unmount());
+  await act(async () => root.render(<I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001"
+    checkout={{ ...checkout, itemsTotal: { amount: 50, currency: "PEN" }, discountAmount: { amount: 49, currency: "PEN" }, total: { amount: 11, currency: "PEN" } }}
+    options={{ home: { offered: false }, agency: { offered: false }, store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } } }}
+    recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} /></I18nextProvider>));
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ orderTotal: { amount: 1, currency: "PEN" } }));
 });

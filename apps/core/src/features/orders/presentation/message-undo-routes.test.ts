@@ -11,7 +11,7 @@ const orderId = "00000000-0000-4000-8000-000000000001";
 const messageId = "00000000-0000-4000-8000-000000000201";
 const servers: import("node:http").Server[] = [];
 
-async function post(path: string, deps: Parameters<typeof createMessageUndoRoutes>[0]) {
+async function post(path: string, deps: Parameters<typeof createMessageUndoRoutes>[0], headers: Record<string, string> = {}) {
   const app = express();
   app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: "00000000-0000-4000-8000-000000000002", country: "PE" }, user: { id: "seller" } }; next(); });
   app.use("/api/orders", createMessageUndoRoutes(deps));
@@ -20,7 +20,7 @@ async function post(path: string, deps: Parameters<typeof createMessageUndoRoute
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("No test port");
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/orders${path}`, { method: "POST" });
+  const response = await fetch(`http://127.0.0.1:${address.port}/api/orders${path}`, { method: "POST", headers });
   return { status: response.status, body: await response.json() };
 }
 afterEach(async () => { await Promise.all(servers.splice(0).map((server) => new Promise<void>((resolve) => server.close(() => resolve())))); });
@@ -59,4 +59,16 @@ test("answers 503 when persistence is unavailable and 400 for malformed ids", as
   const deps = { undo: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "x" }), loadReview: async () => ok(review) };
   expect(await post(`/${orderId}/messages/${messageId}/undo`, deps)).toMatchObject({ status: 503 });
   expect(await post(`/not-a-uuid/messages/${messageId}/undo`, deps)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
+});
+
+test("a client that does not read discounts is refused the undo and shown its row as a later change", async () => {
+  const refused = { undo: async () => err({ code: "UNDO_REFUSED" as const, message: "no", reason: "discounts_cover_products" as const }), loadReview: async () => ok(review) };
+  const rows = { ...review, messageRows: [{ messageId, at, changes: [], undo: { kind: "refused" as const, reason: "discounts_cover_products" as const }, pendings: { back: [], end: [] } }] } as unknown as OrderReviewProjection;
+  const succeeded = { undo: async () => ok(undone), loadReview: async () => ok(rows) };
+  const path = `/${orderId}/messages/${messageId}/undo`;
+
+  expect(await post(path, refused)).toMatchObject({ status: 409, body: { reason: "later_change" } });
+  expect(await post(path, succeeded)).toMatchObject({ body: { review: { messageRows: [{ undo: { reason: "later_change" } }] } } });
+  expect(await post(path, refused, { "x-order-discounts": "1" })).toMatchObject({ body: { reason: "discounts_cover_products" } });
+  expect(await post(path, succeeded, { "x-order-discounts": "1" })).toMatchObject({ body: { review: { messageRows: [{ undo: { reason: "discounts_cover_products" } }] } } });
 });

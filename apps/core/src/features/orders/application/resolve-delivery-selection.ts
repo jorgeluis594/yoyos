@@ -8,7 +8,8 @@ import { buildRatedDeliverySnapshot, parseRatedDeliverySelection, parseDeliveryS
   type DeliveryAuthor, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { SetDeliveryError } from "@core/src/features/orders/application/set-delivery";
 
-export type ResolveShippingError = SetDeliveryError | ResolveRateError | PeruDistrictError;
+/** Resolving a rate decides nothing about the free delivery, so it never refuses for losing it. */
+export type ResolveShippingError = Exclude<SetDeliveryError, { code: "FREE_DELIVERY_LOST" }> | ResolveRateError | PeruDistrictError;
 export type ResolveShippingDependencies = Readonly<{
   getStoreSettings: (companyId: CompanyId) => Promise<Result<DeliverySettings, ResolveShippingError>>;
   resolveSelectedDeliveryRate: (input: ResolveSelectedRateInput) => Promise<Result<ResolvedDeliveryRate, ResolveShippingError>>;
@@ -31,7 +32,7 @@ export async function resolveShippingCost(input: unknown, context: Readonly<{ co
     const snapshot = parseDeliverySnapshot({ ...selection, pickupPoint: found.data.store.pickupPoint,
       settingsVersion: found.data.version, recordedBy: context.author });
     if (!snapshot.success) return snapshot;
-    resolved = { delivery: snapshot.data, cost: { amount: 0, currency } };
+    resolved = { delivery: snapshot.data, cost: { amount: 0, currency }, zoneId: null };
   } else {
     const rate = await deps.resolveSelectedDeliveryRate(selection.method === "home"
       ? { companyId: context.companyId, rateId: selection.rateId, method: "home", districtCode: selection.destination.districtCode }
@@ -42,7 +43,7 @@ export async function resolveShippingCost(input: unknown, context: Readonly<{ co
     if (!price.success) return price;
     const snapshot = buildRatedDeliverySnapshot(selection, rate.data, context.author);
     if (!snapshot.success) return snapshot;
-    resolved = { delivery: snapshot.data, cost: price.data };
+    resolved = { delivery: snapshot.data, cost: price.data, zoneId: rate.data.zoneId };
   }
   // A price that appears or disappears is a new quote; only two different prices are a changed total.
   if ((resolved.cost === null) !== (expected.data === null)) return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });

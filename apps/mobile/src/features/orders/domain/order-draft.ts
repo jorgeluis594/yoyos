@@ -11,14 +11,22 @@ import type { CustomerDocument } from "@mobile/features/customers/domain/custome
 import type { OrderBilling } from "@shared/orders-billing";
 import { normalizeDecimalInput } from "@mobile/shared/decimal-input";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
+import { priceLine, type Promotion } from "@shared/discounts";
+import { discountOnProducts, type ManualDiscountInput } from "@mobile/features/orders/domain/order-discounts";
 
 export type OrderDraftItem = Readonly<{
   variantId: string;
   productName: string;
   variantAttributes: Readonly<Record<string, string>>;
   sku: string | null;
-  /** The unit price for `quantity`: the tier price when the variant has tiers (an estimate, core decides). */
+  /** The unit price charged for `quantity`: the tier price when the variant has tiers, after its discounts (an estimate, core decides). */
   shownUnitPrice: Money;
+  /** The price before discounts; only on a line with a promotion or a discount given by hand. */
+  regularUnitPrice?: Money;
+  /** The product's active promotions when the line was added. */
+  promotions?: readonly Promotion[];
+  /** The discount given by hand. */
+  discount?: ManualDiscountInput;
   /** What the variant costs now; with it, a quantity change shows the resolved unit price. */
   pricing?: VariantPricing;
   shownStock: number;
@@ -31,9 +39,22 @@ export function catalogVariantPricing(currency: Money["currency"], variant: Read
     volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: { amount: tier.unitPrice, currency } })) };
 }
 
-/** A new draft line for `quantity`, priced by the volume price rule. */
-export function newDraftItem(base: Omit<OrderDraftItem, "shownUnitPrice" | "pricing">, pricing: VariantPricing): OrderDraftItem {
-  return { ...base, pricing, shownUnitPrice: resolveLineUnitPrice({ kind: "new", pricing }, base.quantity) };
+/** The price before discounts of a draft line at `quantity`. */
+export const regularPriceOf = (item: OrderDraftItem, quantity = item.quantity): Money => item.pricing && Number.isSafeInteger(quantity) && quantity >= 1
+  ? resolveLineUnitPrice({ kind: "new", pricing: item.pricing }, quantity) : item.regularUnitPrice ?? item.shownUnitPrice;
+
+/** The line with its prices for `quantity`: regular price, then the best promotion or the manual discount. */
+function priced(item: OrderDraftItem, quantity: number): OrderDraftItem {
+  const regular = regularPriceOf(item, quantity);
+  const { regularUnitPrice: _regular, ...plain } = item;
+  if (!item.promotions?.length && !item.discount) return { ...plain, quantity, shownUnitPrice: regular };
+  return { ...plain, quantity, regularUnitPrice: regular,
+    shownUnitPrice: priceLine({ regularUnitPrice: regular, promotions: item.promotions ?? [], manual: item.discount?.value ?? null }).unitPrice };
+}
+
+/** A new draft line for `quantity`, priced by the volume price rule and the product's promotions. */
+export function newDraftItem(base: Omit<OrderDraftItem, "shownUnitPrice" | "regularUnitPrice" | "pricing">, pricing: VariantPricing): OrderDraftItem {
+  return priced({ ...base, pricing, shownUnitPrice: resolveLineUnitPrice({ kind: "new", pricing }, base.quantity) }, base.quantity);
 }
 
 /** What a payment is recorded with: a method of the company's list (its name is kept to label the row, never sent), or the country catalog when the list is known empty. */
@@ -55,7 +76,9 @@ export const customerInputOf = (customer: DraftCustomer): OrderCustomerInputJson
 export const draftCustomerOf = (input: OrderCustomerInputJson): DraftCustomer => "customerId" in input
   ? { kind: "picked", customerId: input.customerId, name: input.name, phone: input.phone, document: null, lastBilling: null }
   : { kind: "new", name: input.name, phone: input.phone, document: input.document ?? null };
-type DraftOptions = Readonly<{ customer?: DraftCustomer; payments?: readonly DraftPayment[]; ratedDelivery?: RatedDeliveryAssignment; deliverImmediately?: boolean; shipImmediately?: boolean; scheduledDispatchDate?: string }>;
+type DraftOptions = Readonly<{ orderDiscount?: ManualDiscountInput;
+  /** The chosen delivery option is given by a free delivery, so it adds nothing to the total. */
+  freeDelivery?: boolean; customer?: DraftCustomer; payments?: readonly DraftPayment[]; ratedDelivery?: RatedDeliveryAssignment; deliverImmediately?: boolean; shipImmediately?: boolean; scheduledDispatchDate?: string }>;
 const identity = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("absent") }),
   z.strictObject({ kind: z.literal("document"), documentType: z.enum(["national_id", "passport", "foreign_id"]), document: z.string().trim().min(1) })]);
 const recipient = z.strictObject({ name: z.string().trim().min(1), phone: z.string().trim().min(1), identity });
@@ -78,8 +101,17 @@ const submissionPayment = z.union([
   z.strictObject({ paymentId: z.uuid(), amount: draftAmount, method: z.enum(["digital_wallet", "bank_transfer"]), walletProvider: walletProviderSchema.optional(), deductStockIfPartial: z.boolean() })
     .refine(walletProviderFitsMethod),
 ]);
+/** A discount given by hand as it is sent: a whole percentage up to `maxPercent` or an amount, and an optional reason. `null` removes a stored one. */
+const submissionDiscount = (maxPercent: number) => z.strictObject({
+  value: z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("percent"), percent: z.number().int().min(1).max(maxPercent) }),
+    z.strictObject({ kind: z.literal("amount"), amount: z.strictObject({ amount: z.number().finite().positive().max(999999999.99).multipleOf(0.01), currency: z.enum(currencies) }) }),
+  ]),
+  reason: z.string().trim().max(200).nullable().transform((reason) => reason || null),
+}).nullable();
 const submissionSchema = z.strictObject({ id: z.uuid(), customer: orderCustomerInputSchema.optional(),
-  items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe() })).min(1),
+  items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe(), discount: submissionDiscount(100).optional() })).min(1),
+  orderDiscount: submissionDiscount(99).optional(),
   payments: z.array(submissionPayment).optional(),
   delivery: ratedDeliveryAssignmentSchema.optional(),
   deliverImmediately: z.boolean().optional(),
@@ -133,24 +165,68 @@ export function prepareOrder(draft: OrderDraft): Result<{ request: OrderSubmissi
   return prepared.success && draft.payments && paymentsOverLeft(draft.payments, prepared.data.shownTotal).length > 0 ? invalid() : prepared;
 }
 
+/** What the lines add up to, the order discount and what is left to charge for the products. Null when a line cannot be added. */
+export function summarizeDraft(draft: Readonly<{ items: readonly OrderDraftItem[]; orderDiscount?: ManualDiscountInput }>): Readonly<{ items: Money; discount: Money; products: Money }> | null {
+  let items: Money | null = null;
+  for (const item of draft.items) {
+    const subtotal = multiply(item.shownUnitPrice)(item.quantity);
+    if (!subtotal.success) return null;
+    if (items) {
+      const sum = add(subtotal.data)(items);
+      if (!sum.success) return null;
+      items = sum.data;
+    } else items = subtotal.data;
+  }
+  if (!items) return null;
+  const discount = discountOnProducts(draft.orderDiscount ?? null, items);
+  const products = subtract(discount)(items);
+  return products.success ? { items, discount, products: products.data } : null;
+}
+
+/** A discount given by hand leaves nothing to charge for the products. */
+export function draftDiscountsCover(draft: OrderDraft): boolean {
+  if (draft.kind === "empty" || (!draft.orderDiscount && !draft.items.some((item) => item.discount))) return false;
+  return summarizeDraft(draft)?.products.amount === 0;
+}
+
+/** Takes every discount given by hand out of the draft; promotions stay. */
+export function removeDraftDiscounts(draft: OrderDraft): OrderDraft {
+  if (draft.kind === "empty") return draft;
+  const { orderDiscount: _order, ...rest } = draft;
+  const items = draft.items.map((item) => { const { discount: _discount, ...plain } = item; return priced(plain, item.quantity); });
+  const [first, ...others] = items;
+  return { ...rest, kind: "items", id: draft.id, items: [first, ...others] };
+}
+
+/** Sets or removes the discount of a line; `variantId` null is the order's. */
+export function withDraftDiscount(draft: OrderDraft, variantId: string | null, discount: ManualDiscountInput | null): OrderDraft {
+  if (draft.kind === "empty") return draft;
+  if (variantId === null) {
+    const { orderDiscount: _order, ...rest } = draft;
+    return discount ? { ...rest, kind: "items", id: draft.id, items: draft.items, orderDiscount: discount } : { ...rest, kind: "items", id: draft.id, items: draft.items };
+  }
+  const items = draft.items.map((item) => {
+    if (item.variantId !== variantId) return item;
+    const { discount: _discount, ...plain } = item;
+    return priced(discount ? { ...plain, discount } : plain, item.quantity);
+  });
+  const [first, ...rest] = items;
+  return { ...draft, items: [first, ...rest] };
+}
+
 function prepareUnchecked(draft: OrderDraft): Result<{ request: OrderSubmission; shownTotal: Money }, CartError> {
   if (draft.kind === "empty" || new Set(draft.items.map((item) => item.variantId)).size !== draft.items.length) return invalid();
-  let total: Money | null = null;
   for (const item of draft.items) {
     if (!Number.isSafeInteger(item.quantity) || item.quantity < 1 || !Number.isSafeInteger(item.shownStock) ||
-      item.shownStock < 0 || item.shownUnitPrice.amount <= 0) return invalid();
-    const subtotal = multiply(item.shownUnitPrice)(item.quantity);
-    if (!subtotal.success) return invalid();
-    if (total) {
-      const sum = add(subtotal.data)(total);
-      if (!sum.success) return invalid();
-      total = sum.data;
-    } else total = subtotal.data;
+      item.shownStock < 0 || item.shownUnitPrice.amount < 0) return invalid();
   }
+  const summary = summarizeDraft(draft);
+  if (!summary || summary.products.amount <= 0) return invalid();
+  let total: Money = summary.products;
   if ("delivery" in draft && draft.delivery !== undefined) return invalid();
   const ratedDelivery = draft.ratedDelivery ? ratedDeliveryAssignmentSchema.safeParse(draft.ratedDelivery) : null;
   if (ratedDelivery && !ratedDelivery.success) return invalid();
-  if (ratedDelivery?.success && total) {
+  if (ratedDelivery?.success && !draft.freeDelivery) {
     const sum = ratedDelivery.data.expectedPrice === null ? null : add(ratedDelivery.data.expectedPrice)(total);
     if (sum && !sum.success) return invalid();
     if (sum) total = sum.data;
@@ -158,13 +234,14 @@ function prepareUnchecked(draft: OrderDraft): Result<{ request: OrderSubmission;
   if (new Set(draft.payments?.map(payment => payment.paymentId)).size !== (draft.payments?.length ?? 0)) return invalid();
   const parsed = submissionSchema.safeParse({ id: draft.id,
     ...(draft.customer ? { customer: customerInputOf(draft.customer) } : {}),
-    ...(draft.payments ? { payments: draft.payments.map(({ methodName: _name, ...payment }) => ({ ...payment, amount: { amount: Number(normalizeDecimalInput(payment.amount)), currency: total?.currency } })) } : {}),
+    ...(draft.payments ? { payments: draft.payments.map(({ methodName: _name, ...payment }) => ({ ...payment, amount: { amount: Number(normalizeDecimalInput(payment.amount)), currency: total.currency } })) } : {}),
     ...(ratedDelivery?.success ? { delivery: ratedDelivery.data } : {}),
     ...(draft.deliverImmediately !== undefined ? { deliverImmediately: draft.deliverImmediately } : {}),
     ...(draft.shipImmediately !== undefined ? { shipImmediately: draft.shipImmediately } : {}),
     ...(draft.scheduledDispatchDate ? { scheduledDispatchDate: draft.scheduledDispatchDate } : {}),
-    items: draft.items.map(({ variantId, quantity }) => ({ variantId, quantity })) });
-  return parsed.success && total ? ok({ request: parsed.data, shownTotal: total }) : invalid();
+    ...(draft.orderDiscount ? { orderDiscount: draft.orderDiscount } : {}),
+    items: draft.items.map(({ variantId, quantity, discount }) => ({ variantId, quantity, ...(discount ? { discount } : {}) })) });
+  return parsed.success ? ok({ request: parsed.data, shownTotal: total }) : invalid();
 }
 
 export function addDraftItem(draft: OrderDraft, item: OrderDraftItem, newId: () => string): Result<OrderDraft, CartError> {
@@ -178,17 +255,20 @@ export function addDraftItem(draft: OrderDraft, item: OrderDraftItem, newId: () 
 export function changeDraftQuantity(draft: OrderDraft, variantId: string, quantity: number): Result<OrderDraft, CartError> {
   if (draft.kind === "empty" || !draft.items.some((item) => item.variantId === variantId)) return invalid();
   const items = draft.items.map((item) => item.variantId !== variantId ? item
-    : { ...item, quantity, ...(item.pricing && Number.isSafeInteger(quantity) && quantity >= 1 ? { shownUnitPrice: resolveLineUnitPrice({ kind: "new", pricing: item.pricing }, quantity) } : {}) });
+    : priced(item, quantity));
   const [first, ...rest] = items;
   const next: OrderDraft = { ...draft, items: [first, ...rest] };
-  return prepareOrder({ ...next, payments: undefined, ratedDelivery: undefined, deliverImmediately: undefined, shipImmediately: undefined }).success ? ok(next) : invalid();
+  // A change that leaves the discounts covering everything is kept, so the seller can be offered to remove them.
+  return draftDiscountsCover(next) || prepareOrder({ ...next, payments: undefined, ratedDelivery: undefined, deliverImmediately: undefined, shipImmediately: undefined }).success ? ok(next) : invalid();
 }
 
 export function removeDraftItem(draft: OrderDraft, variantId: string): OrderDraft {
   if (draft.kind === "empty") return draft;
   const items = draft.items.filter((item) => item.variantId !== variantId);
   const [first, ...rest] = items;
-  return first ? { ...draft, items: [first, ...rest] } : { ...draft, kind: "empty", items: [] };
+  if (first) return { ...draft, items: [first, ...rest] };
+  const { orderDiscount: _order, ...kept } = draft;
+  return { ...kept, kind: "empty", items: [] };
 }
 
 const cents = (value: number) => Math.round(value * 100);

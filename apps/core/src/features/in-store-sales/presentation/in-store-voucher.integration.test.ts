@@ -158,7 +158,7 @@ test("an order with a voucher is not printed as a plain ticket while invoicing i
 
 test("the page is as tall as its content", async () => {
   const content = (name: string, rows: number): TicketContent => ({
-    document: { header: { tradeName: null, legalName: "Kira Store", taxIdLine: null, address: null, title: "Venta #1", documentId: "" }, meta: [], inWords: "", stamp: null, footer: "Pie",
+    document: { header: { tradeName: null, legalName: "Kira Store", taxIdLine: null, address: null, title: "Venta #1", documentId: "" }, meta: [], hasOrderDiscount: false, inWords: "", stamp: null, footer: "Pie",
       columns: { quantity: "", unit: null, description: "", unitPrice: "", amount: "" }, totals: [{ label: "Total", value: "S/ 89.00", strong: true }],
       rows: Array.from({ length: rows }, () => ({ quantity: "1", unit: null, description: name, unitPrice: "89.00", amount: "89.00" })) },
     payments: { title: "Pagos", lines: [] }, attendedBy: null,

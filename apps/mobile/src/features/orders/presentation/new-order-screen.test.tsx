@@ -22,12 +22,14 @@ const mockReviewOrder = jest.fn();
 const mockDiscardHeld = jest.fn();
 let mockDirty = false;
 let mockPermissions: readonly string[] | null = null;
+let mockDiscountLimit: unknown = { kind: "none" };
 let mockCountry = "PE";
 let mockNextId = 3;
 let mockDiscardVersion = 0;
 let mockOffline = false;
 let mockStock = 3;
 let mockTiers: { minQuantity: number; unitPrice: number }[] = [];
+let mockPromotions: { id: string; name: string; value: { kind: "percent"; percent: number } }[] = [];
 const mockSetDirty = jest.fn((value: boolean) => { mockDirty = value; });
 const mockDispatch = jest.fn();
 const mockUsePreventRemove = jest.fn();
@@ -49,9 +51,10 @@ jest.mock("@mobile/features/orders/composition", () => ({ orders: {
   loadPendingOrderReview: (...args: unknown[]) => mockLoadReview(...args),
   reviewPendingOrder: (...args: unknown[]) => mockReviewOrder(...args),
   discardHeldSale: (...args: unknown[]) => mockDiscardHeld(...args),
-  searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN",
+  searchOrderCatalog: async () => ({ success: true, data: [{ id: mockId(4), name: "Camisa", currency: "PEN", promotions: mockPromotions,
     variants: [{ id: mockId(2), attributes: { Talla: "M" }, sku: "CAM-M", price: 10, stock: mockStock, volumePrices: mockTiers }] }] }),
   completeOrder: (...args: unknown[]) => mockCompleteOrder(...args),
+  discountLimit: async () => ({ success: true, data: mockDiscountLimit }),
 } }));
 jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: {
   get: (...args: unknown[]) => mockSettingsGet(...args), createQuotation: (...args: unknown[]) => mockQuotation(...args),
@@ -193,7 +196,7 @@ test("delivered status explains missing payment and allows saving with a payment
 });
 beforeEach(() => { jest.clearAllMocks(); resetPaymentChoices(); mockQuotation.mockReset(); mockSettingsGet.mockReset();
   mockQuotation.mockResolvedValue(ok(quotation));
-  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; });
+  mockSettingsGet.mockResolvedValue(ok({ version: 1, home: { enabled: true }, store: { enabled: false, pickupPoint: null }, agency: { enabled: false }, couriers: [] })); mockNextId = 3; mockCountry = "PE"; mockDirty = false; mockPermissions = null; mockDiscountLimit = { kind: "none" }; mockDiscardVersion = 0; mockOffline = false; mockPending = ok([]); mockStock = 3; mockTiers = []; mockPromotions = []; });
 
 async function reviewWithQuantity(stock: number, quantity: number) {
   mockStock = stock;
@@ -970,4 +973,65 @@ describe("a sale held by a deactivation", () => {
     expect(screen.getByText("Venta no guardada")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Descartar venta" })).toBeNull();
   });
+});
+
+test("a sale with a promotion, 10 % on the order and a full payment is saved at the total shown", async () => {
+  mockPromotions = [{ id: mockId(50), name: "Liquidación", value: { kind: "percent", percent: 20 } }];
+  mockCompleteOrder.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "Offline" }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: "Agregar descuento" }));
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "10");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  expect(screen.getByText(/^S\/\s?8\.00$/)).toBeTruthy();
+  expect(screen.getByText(/−S\/\s?0\.80/)).toBeTruthy();
+  payFull(screen);
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  await waitFor(() => expect(mockCompleteOrder).toHaveBeenCalledTimes(1));
+  expect(mockCompleteOrder.mock.calls[0]![0]).toMatchObject({ orderDiscount: { value: { kind: "percent", percent: 10 } },
+    payments: [{ amount: "7.20" }] });
+});
+
+test("an invalid discount offers to remove the discounts and keeps the sale", async () => {
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_DISCOUNT", message: "Invalid" }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Revisa los descuentos", confirmLabel: "Quitar descuentos" })));
+  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeTruthy();
+});
+
+test("a seller without a cap sees no action to give a discount", async () => {
+  mockPermissions = sellerPermissions;
+  const screen = await review();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Agregar descuento" })).toBeNull());
+});
+
+test("a seller with a cap reads the maximum and cannot pass it, and a refusal says it", async () => {
+  mockPermissions = sellerPermissions;
+  mockDiscountLimit = { kind: "percent", percent: 10 };
+  mockCompleteOrder.mockResolvedValue(err({ code: "SELLER_DISCOUNT_LIMIT", message: "Over",
+    discountLimit: { cause: "given", maximum: null, discounts: { amount: 1, currency: "PEN" } } }));
+  const screen = await review();
+  fireEvent.press(await screen.findByRole("button", { name: "Agregar descuento" }));
+  expect(screen.getByText(/^Tu máximo para este pedido: S\/\s?1\.00 en total\.$/)).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "20");
+  expect(screen.getByText(/^Supera tu máximo\. Tu máximo para este pedido: S\/\s?1\.00 en total\.$/)).toBeTruthy();
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "10");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  await waitFor(() => expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Ya no puedes dar descuentos", confirmLabel: "Quitar descuentos" })));
+});
+
+test("a seller whose cap is removed during a new sale reads that discounts can no longer be given", async () => {
+  mockPermissions = sellerPermissions;
+  mockDiscountLimit = { kind: "percent", percent: 10 };
+  const screen = await review();
+  fireEvent.press(await screen.findByRole("button", { name: "Agregar descuento" }));
+  fireEvent.changeText(screen.getByLabelText(/Porcentaje de descuento/), "10");
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar descuento" }));
+  mockDiscountLimit = { kind: "none" };
+  fireEvent.press(screen.getByRole("button", { name: "Editar descuento" }));
+  expect(await screen.findByText("Ya no puedes dar descuentos.")).toBeTruthy();
+  expect(screen.queryByText("Solo puedes bajar o quitar este descuento.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Quitar descuento" })).toBeTruthy();
 });

@@ -1,5 +1,6 @@
 import { add, isCurrency, multiply, type Money } from "@shared/money";
 import { err, ok } from "@shared/functional";
+import type { DiscountValue, FreeDeliveryTerms, Promotion } from "@shared/discounts";
 import { internationalPhonePattern } from "@shared/phone";
 import type { Result } from "@shared/result";
 export type { CompanyId, UserId } from "@shared/identity";
@@ -20,7 +21,26 @@ export type OrderCustomer = Readonly<{ kind: "general_public" }> | Readonly<{ ki
 export type MentionedPrice = Readonly<{ amount: Money; units: number }>;
 export type OrderItem = Readonly<{ id: OrderItemId; variantId: VariantId; productName: string; variantAttributes: Readonly<Record<string, string>>; sku: string | null; quantity: PositiveInteger; unitPrice: Money; subtotal: Money; mentionedPrice?: MentionedPrice | null;
   /** Units already taken out of the variant stock; a line that was just added has 0. */
-  stockDeductedQuantity: number }>;
+  stockDeductedQuantity: number;
+  /** Absent on a line that entered without any discount; read it through `regularUnitPriceOf` and `orderShareOf`. */
+  discounts?: LineDiscounts }>;
+export type ManualDiscount = Readonly<{ value: DiscountValue; reason: string | null; givenBy: Readonly<{ userId: string; name: string }> }>;
+/** What a request asks: absent leaves the stored one, `null` removes it. */
+export type DiscountRequest = Readonly<{ value: DiscountValue; reason: string | null }> | null;
+export type DiscountAuthority = "unlimited" | "capped";
+/** `unitPrice` is the price charged; `regularUnitPrice` is the one before the product discount and `orderShare` the line's part of the order discount. */
+export type LineDiscounts = Readonly<{ regularUnitPrice: Money; promotion: Promotion | null; manual: ManualDiscount | null; orderShare: Money }>;
+/** Absent on an order without an order discount or a given delivery. */
+export type OrderDiscounts = Readonly<{ order: (ManualDiscount & Readonly<{ amount: Money }>) | null; freeDelivery: FreeDeliveryTerms | null }>;
+export type OrderDiscountError =
+  | Readonly<{ code: "INVALID_DISCOUNT"; message: string }>
+  | Readonly<{ code: "DISCOUNTS_COVER_PRODUCTS"; message: string }>
+  /** `given`: a discount was added or raised. `weighs_more`: products were removed or lowered. `maximum` null: no cap is defined. */
+  | Readonly<{ code: "SELLER_DISCOUNT_LIMIT"; message: string; cause: "given" | "weighs_more"; maximum: Money | null; discounts: Money }>
+  | Readonly<{ code: "FREE_DELIVERY_LOST"; message: string; reason: "minimum" | "option" | "at_destination"; minimum: Money; products: Money; deliveryCharge: Money; total: Money }>;
+
+export const regularUnitPriceOf = (item: Pick<OrderItem, "unitPrice" | "discounts">): Money => item.discounts?.regularUnitPrice ?? item.unitPrice;
+export const orderShareOf = (item: Pick<OrderItem, "unitPrice" | "discounts">): Money => item.discounts?.orderShare ?? { amount: 0, currency: item.unitPrice.currency };
 export type Order = OrderAggregate;
 export type PricedOrder = Pick<Order, "id" | "companyId" | "sellerId" | "createdAt" | "items" | "total"> & Readonly<{ customer: OrderCustomer }>;
 export type BuildOrderError = Readonly<{ code: "INVALID_ORDER" | "CURRENCY_MISMATCH"; message: string; item?: number }>;
@@ -30,12 +50,22 @@ export type BuildOrderInput = Readonly<Omit<PricedOrder, "items" | "total"> & { 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const maxTotalCents = 999999999999999;
 const maxUnitCents = 99999999999;
-const validAmount = (amount: number, maxCents: number) => {
-  if (!Number.isFinite(amount) || amount <= 0 || !/^\d+(?:\.\d{1,2})?$/.test(amount.toString())) return false;
+const validAmount = (amount: number, maxCents: number, allowZero = false) => {
+  if (!Number.isFinite(amount) || amount < 0 || (amount === 0 && !allowZero) || !/^\d+(?:\.\d{1,2})?$/.test(amount.toString())) return false;
   const [whole, fraction = ""] = amount.toString().split(".");
   return BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0")) <= BigInt(maxCents);
 };
 
+/** A discounted line never costs more than its regular price, and its share of the order discount fits in its subtotal. */
+function validLineDiscounts(item: BuildOrderItem, subtotal: Money): boolean {
+  if (!item.discounts) return true;
+  const { regularUnitPrice, orderShare } = item.discounts;
+  return regularUnitPrice.currency === item.unitPrice.currency && orderShare.currency === item.unitPrice.currency &&
+    validAmount(regularUnitPrice.amount, maxUnitCents) && regularUnitPrice.amount >= item.unitPrice.amount &&
+    validAmount(orderShare.amount, maxTotalCents, true) && orderShare.amount <= subtotal.amount;
+}
+
+/** A line may cost 0.00 only when a discount took it there; that the order still charges something is checked on the aggregate. */
 export function buildOrder(input: BuildOrderInput): Result<PricedOrder, BuildOrderError> {
   if (!uuid.test(input.id) || !uuid.test(input.companyId) || (input.sellerId !== null && !input.sellerId) || !(input.createdAt instanceof Date) || !Number.isFinite(input.createdAt.getTime()) || !input.items.length ||
     !["contact", "buyer", "general_public"].includes(input.customer.kind) ||
@@ -50,7 +80,7 @@ export function buildOrder(input: BuildOrderInput): Result<PricedOrder, BuildOrd
   for (const [index, item] of input.items.entries()) {
     if (!uuid.test(item.id) || itemIds.has(item.id) || !uuid.test(item.variantId) || seen.has(item.variantId) || !item.productName.trim() ||
       !Number.isSafeInteger(item.quantity) || item.quantity <= 0 || !isCurrency(item.unitPrice.currency) ||
-      !validAmount(item.unitPrice.amount, maxUnitCents) || (item.sku !== null && typeof item.sku !== "string") ||
+      !validAmount(item.unitPrice.amount, maxUnitCents, item.discounts !== undefined) || (item.sku !== null && typeof item.sku !== "string") ||
       !item.variantAttributes || Array.isArray(item.variantAttributes) || typeof item.variantAttributes !== "object" ||
       Object.values(item.variantAttributes).some((value) => typeof value !== "string")) {
       return err({ code: "INVALID_ORDER", message: "Invalid order item", item: index });
@@ -59,9 +89,9 @@ export function buildOrder(input: BuildOrderInput): Result<PricedOrder, BuildOrd
     itemIds.add(item.id);
     if (total && total.currency !== item.unitPrice.currency) return err({ code: "CURRENCY_MISMATCH", message: "Order items must use one currency", item: index });
     const subtotal = multiply(item.unitPrice)(item.quantity);
-    if (!subtotal.success || !validAmount(subtotal.data.amount, maxTotalCents)) return err({ code: "INVALID_ORDER", message: "Subtotal exceeds supported range", item: index });
+    if (!subtotal.success || !validAmount(subtotal.data.amount, maxTotalCents, item.discounts !== undefined) || !validLineDiscounts(item, subtotal.data)) return err({ code: "INVALID_ORDER", message: "Subtotal exceeds supported range", item: index });
     const nextTotal = total ? add(subtotal.data)(total) : ok(subtotal.data);
-    if (!nextTotal.success || !validAmount(nextTotal.data.amount, maxTotalCents)) return err({ code: "INVALID_ORDER", message: "Total exceeds supported range", item: index });
+    if (!nextTotal.success || !validAmount(nextTotal.data.amount, maxTotalCents, true)) return err({ code: "INVALID_ORDER", message: "Total exceeds supported range", item: index });
     total = nextTotal.data;
     items.push({ ...item, quantity: item.quantity as PositiveInteger, variantAttributes: { ...item.variantAttributes }, unitPrice: { ...item.unitPrice }, subtotal: subtotal.data, mentionedPrice: item.mentionedPrice ?? null, stockDeductedQuantity: item.stockDeductedQuantity ?? 0 });
   }

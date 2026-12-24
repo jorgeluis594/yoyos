@@ -28,10 +28,10 @@ const categoryRowSchema = z.object({ id: z.uuid().nullable(), name: categoryName
 const cardSchema = z.object({
   id: z.string().transform((value) => value as ProductId), name: z.string(),
   imageId: z.string().transform((value) => value as ImageId).nullable(), currency: z.enum(currencies),
-  minPrice: z.number().nonnegative(), maxPrice: z.number().nonnegative(), soldOut: z.boolean(),
+  prices: z.array(z.number().nonnegative()).min(1), soldOut: z.boolean(),
 });
 const sectionCardSchema = cardSchema.extend({ categoryId: z.uuid().transform((value) => value as CategoryId) });
-type CardRow = Readonly<{ id: string; name: string; imageId: string | null; currency: string; minPrice: Prisma.Decimal; maxPrice: Prisma.Decimal; soldOut: boolean }>;
+type CardRow = Readonly<{ id: string; name: string; imageId: string | null; currency: string; prices: number[]; soldOut: boolean }>;
 
 /** The one definition of «offered» for the raw statements (`list`, `listCategories`, `listNewestPerCategory`); `p` is the Product alias. */
 const offeredSql = (currency: string) => Prisma.sql`p.status = 'active' AND NOT p.hidden AND p.currency = ${currency}
@@ -69,7 +69,7 @@ export const catalogProductRepository: CatalogProductRepository = {
       // The page is cut first, with a semi-join on the active variants, so the aggregates below run for one page of products
       // and not for every product of the company; the primary photo joins the same page, not the whole catalog. They are SQL aggregates, so the cost does not grow with the variants per product.
       rows = await prisma.$queryRaw<CardRow[]>(Prisma.sql`SELECT p.id, p.name, pp."imageId", p.currency,
-          a."minPrice", a."maxPrice", COALESCE(a."inStock", false) = false AS "soldOut"
+          a.prices, COALESCE(a."inStock", false) = false AS "soldOut"
         FROM (SELECT p.id, p.name, p.currency, p."companyId", p."createdAt" FROM "Product" p
           WHERE p."companyId" = ${companyId}::uuid AND ${offeredSql(currency)}
             ${categoryId === null ? Prisma.empty : Prisma.sql`AND EXISTS (SELECT 1 FROM "ProductCategoryAssignment" a
@@ -77,14 +77,14 @@ export const catalogProductRepository: CatalogProductRepository = {
             ${pattern === null ? Prisma.empty : Prisma.sql`AND unaccent(lower(p.name)) LIKE unaccent(lower(${pattern}))`}
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${limit + 1} OFFSET ${offset}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
-        CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(s.quantity > 0) AS "inStock"
+        CROSS JOIN LATERAL (SELECT array_agg(DISTINCT v."salePrice"::float8) AS prices, bool_or(s.quantity > 0) AS "inStock"
           FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY p."createdAt" DESC, p.id ASC`);
     } catch (cause) {
       return unavailable("list_catalog_products", cause);
     }
-    const parsed = rows.slice(0, limit).map((row) => cardSchema.safeParse({ ...row, minPrice: new Prisma.Decimal(row.minPrice).toNumber(), maxPrice: new Prisma.Decimal(row.maxPrice).toNumber() }));
+    const parsed = rows.slice(0, limit).map((row) => cardSchema.safeParse(row));
     const cards: StoredCatalogCard[] = parsed.flatMap((result) => result.success ? [result.data] : []);
     if (cards.length !== parsed.length) return invalid("list_catalog_products");
     return ok({ rows: cards, hasMore: rows.length > limit });
@@ -96,7 +96,7 @@ export const catalogProductRepository: CatalogProductRepository = {
       // The inner LATERAL walks one category's assignments and keeps its newest `perCategory`; the card aggregates then run for at most
       // categories x perCategory products. `ord` keeps the requested order of the categories.
       rows = await prisma.$queryRaw<typeof rows>(Prisma.sql`SELECT s."categoryId", p.id, p.name, pp."imageId", p.currency,
-          a."minPrice", a."maxPrice", COALESCE(a."inStock", false) = false AS "soldOut"
+          a.prices, COALESCE(a."inStock", false) = false AS "soldOut"
         FROM unnest(${[...categoryIds]}::uuid[]) WITH ORDINALITY AS s("categoryId", ord)
         CROSS JOIN LATERAL (
           SELECT p.id, p.name, p.currency, p."companyId", p."createdAt"
@@ -105,14 +105,14 @@ export const catalogProductRepository: CatalogProductRepository = {
           WHERE ca."companyId" = ${companyId}::uuid AND ca."categoryId" = s."categoryId" AND ${offeredSql(currency)}
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${perCategory}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
-        CROSS JOIN LATERAL (SELECT min(v."salePrice") AS "minPrice", max(v."salePrice") AS "maxPrice", bool_or(s.quantity > 0) AS "inStock"
+        CROSS JOIN LATERAL (SELECT array_agg(DISTINCT v."salePrice"::float8) AS prices, bool_or(s.quantity > 0) AS "inStock"
           FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY s.ord, p."createdAt" DESC, p.id ASC`);
     } catch (cause) {
       return unavailable("list_catalog_sections", cause);
     }
-    const parsed = rows.map((row) => sectionCardSchema.safeParse({ ...row, minPrice: new Prisma.Decimal(row.minPrice).toNumber(), maxPrice: new Prisma.Decimal(row.maxPrice).toNumber() }));
+    const parsed = rows.map((row) => sectionCardSchema.safeParse(row));
     const cards: StoredCategoryCard[] = parsed.flatMap((result) => result.success ? [result.data] : []);
     return cards.length === parsed.length ? ok(cards) : invalid("list_catalog_sections");
   },

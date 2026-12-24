@@ -244,7 +244,7 @@ test("order detail names the origin in the line under the title and never prints
   if (!catalog.success || !manual.success) throw new Error("expected orders");
   const render = (order: OrderAggregate) => {
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
+      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
         settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/7bf00000-0000-4000-8000-000000000002" } } } } });
     try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
     finally { router.dispose(); }
@@ -268,7 +268,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
   if (!built.success) throw new Error("expected order");
   const render = (order: OrderAggregate) => {
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
+      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
         settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
     try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
     finally { router.dispose(); }
@@ -310,7 +310,7 @@ test("order detail labels a rejected payment as Pago rechazado and never as conf
   const order = { ...built.data, payments: [{ id: id(6), orderId: id(2), status: "rejected", currency: "PEN", amount: null, method: null,
     data: { report: { receiptImageId: id(20), reportedAt: at }, rejectedAt: at, rejectedBy: "seller", reason: "No coincide" } }] } as unknown as OrderAggregate;
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null), base: "/es-PE/orders", manualPaymentId: id(5),
+    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5),
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
@@ -362,7 +362,7 @@ test("a reported payment offers Ver captura instead of a thumbnail", async () =>
   const withReport = { ...order, payments: [{ id: id(6), orderId: id(2), status: "reported", currency: "PEN", amount: null, method: null,
     data: { receiptImageId: id(20), reportedAt: at } }] } as unknown as OrderAggregate;
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(withReport, null), base: "/es-PE/orders", manualPaymentId: id(5),
+    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(withReport, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5),
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
@@ -399,7 +399,7 @@ async function renderStockDetail(patch: { stockDue: StockDueJson; stockDeducted?
   const common = { id: stockId(2) as OrderId, companyId: companyId as CompanyId, number: 1012 as OrderNumber, customer: { kind: "general_public" } as const, createdAt: new Date("2026-10-17T12:00:00Z"), items };
   const built = patch.catalog ? buildPendingCatalogOrder(common) : buildPendingOrder({ ...common, sellerId: "seller" as UserId });
   if (!built.success) throw new Error("expected order");
-  const json = toOrderAggregateJson(built.data, null);
+  const json = toOrderAggregateJson(built.data, null, { discounts: false });
   const order = { ...json, paymentStatus: patch.paymentStatus ?? "paid", paidAmount: { amount: 160, currency: "PEN" as const }, balanceDue: { amount: 0, currency: "PEN" as const },
     stockDeducted: patch.stockDeducted ?? false, stockDue: patch.stockDue };
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
@@ -537,7 +537,7 @@ test("the loader answers an unknown line catalog when the stock read fails or th
 test("dispatches a JSON body by its operation", async () => {
   const edit = vi.spyOn(orders, "edit").mockResolvedValue(err({ code: "ORDER_NOT_FOUND", message: "missing" }));
   expect(await action(jsonArgs(customerBody))).toMatchObject({ operation: "save_changes", code: "ORDER_NOT_FOUND" });
-  expect(edit).toHaveBeenCalledWith({ orderId, customer: { base: revisionOf("B"), value: { name: "Ana Pérez", phone: "+51977909427" } } }, { companyId, userId: "authenticated-seller" });
+  expect(edit).toHaveBeenCalledWith({ orderId, customer: { base: revisionOf("B"), value: { name: "Ana Pérez", phone: "+51977909427" } } }, { companyId, userId: "authenticated-seller", discountAuthority: "unlimited" });
   edit.mockClear();
   // The old delivery body is no longer an operation, and neither is an unknown one.
   expect(await action(jsonArgs({ delivery: { method: "store" }, expectedPrice: { amount: 0, currency: "PEN" } }))).toEqual({ operation: "save_changes", code: "INVALID_INPUT" });
@@ -553,7 +553,7 @@ test("save_changes turns an empty reference into null, passes the pinned revisio
   const lineCatalog = vi.spyOn(orders, "lineCatalog").mockResolvedValue({ [orderId]: { stock: 9 } });
   const lines = [{ variantId: orderId, quantity: 2 }];
   const result = await action(jsonArgs({ operation: "save_changes", items: { base: revisionOf("A"), lines } }));
-  expect(edit).toHaveBeenCalledWith({ orderId, items: { base: revisionOf("A"), lines } }, { companyId, userId: "authenticated-seller" });
+  expect(edit).toHaveBeenCalledWith({ orderId, items: { base: revisionOf("A"), lines } }, { companyId, userId: "authenticated-seller", discountAuthority: "unlimited" });
   expect(lineCatalog).toHaveBeenCalledWith(expect.objectContaining({ id: orderId }), "save_result");
   expect(result).toMatchObject({ operation: "save_changes", applied: ["items"], lineCatalog: { [orderId]: { stock: 9 } }, order: { id: orderId }, revisions: orders.revisions(order) });
 });

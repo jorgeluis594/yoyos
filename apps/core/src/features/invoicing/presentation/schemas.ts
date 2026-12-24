@@ -69,7 +69,8 @@ export const saleDocumentCheckSchema = z.strictObject({ saleDocumentId: z.uuid()
 export const saleDocumentActionSchema = z.discriminatedUnion("intent", [previewRequestSchema, issueRequestSchema]);
 
 const amount = z.number();
-const lineSchema = z.strictObject({ description: z.string(), unit: z.enum(["product", "service"]), quantity: z.number(), unitPrice: amount, total: amount, base: amount, tax: amount });
+const lineSchema = z.strictObject({ description: z.string(), unit: z.enum(["product", "service"]), quantity: z.number(), unitPrice: amount, total: amount, base: amount, tax: amount,
+  productDiscount: amount.optional(), orderDiscountShare: amount.optional() });
 const totalsSchema = z.strictObject({ taxable: amount, tax: amount, total: amount });
 export const saleDocumentPreviewSchema = z.strictObject({
   kind: taxDocumentKindSchema, series: z.string(), issueDate: z.string(), lines: z.array(lineSchema), totals: totalsSchema, buyerRequiredAbove: amount, digest: z.string(),
@@ -88,7 +89,8 @@ export const salesNoteActionSchema = z.discriminatedUnion("intent", [
 export type SalesNoteIssueRequest = Omit<Extract<z.infer<typeof salesNoteActionSchema>, { intent: "issue" }>, "intent">;
 export const salesNotePreviewSchema = z.strictObject({
   series: z.string(), issueDate: z.string(), total: z.number(), digest: z.string(),
-  lines: z.array(z.strictObject({ description: z.string(), quantity: z.number().int(), unitPrice: z.number(), total: z.number() })),
+  lines: z.array(z.strictObject({ description: z.string(), quantity: z.number().int(), unitPrice: z.number(), total: z.number(),
+    productDiscount: z.number().optional(), orderDiscountShare: z.number().optional() })),
 });
 export type SalesNotePreviewJson = z.infer<typeof salesNotePreviewSchema>;
 /** What issuing answers: the note's row, which the card then shows. */

@@ -1,7 +1,11 @@
 import express, { type Response } from "express";
 import { buyerQuotationResponseSchema, createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema, type CreateQuotationRequest } from "@shared/contracts/quotations";
 import { orders } from "@core/src/features/orders";
-import type { Money } from "@shared/money";
+import { subtract, type Money } from "@shared/money";
+import { ok } from "@shared/functional";
+import type { CompanyId } from "@shared/identity";
+import type { FreeDeliveryTerms } from "@shared/discounts";
+import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { peruDeliveryDistrict, type PeruDistrictCode } from "@shared/peru-geography";
 import { agencyRatesInDestinationDepartment } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
@@ -11,9 +15,11 @@ import { apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals } 
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 
-function toRateContract(quoted: QuotedDeliveryRate) {
-  const { rate, name, zoneName } = quoted;
-  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee };
+/** `withZone` is the seller's quotation read by a client that shows discounts. */
+function toRateContract(quoted: QuotedDeliveryRate, withZone: boolean) {
+  const { rate, name, zoneName, zoneId } = quoted;
+  const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee,
+    ...withZone ? { zoneId } : {} };
   return "agencies" in quoted
     ? { ...common, method: "agency", agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
       location: peruDeliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
@@ -28,7 +34,7 @@ quotationRoutes.post("/", (request, response, next) => {
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid quotation request");
   response.locals.quotationInput = parsed.data;
   return next();
-}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller"; quotationItemsTotal?: Money }>, next) => {
+}, async (request, response: Response<unknown, AuthenticatedLocals & { quotationInput: CreateQuotationRequest; quotationCompanyId: string; quotationOrigin: "buyer" | "seller"; quotationProducts?: Money; quotationKept?: FreeDeliveryTerms }>, next) => {
   const input = response.locals.quotationInput as CreateQuotationRequest;
   // Order-link authorization takes precedence over any seller session.
   // The buyer's quotation is served on the brand host of the order's company; the seller's, on the app host only.
@@ -48,7 +54,11 @@ quotationRoutes.post("/", (request, response, next) => {
     if (checkout.data.state.kind === "cancelled") return apiError(response, 422, "ORDER_CANCELLED", "Order cancelled");
     response.locals.quotationCompanyId = access.data.companyId;
     response.locals.quotationOrigin = "buyer";
-    response.locals.quotationItemsTotal = checkout.data.itemsTotal;
+    // The rates are quoted over the products after the order discount.
+    const products = checkout.data.discountAmount ? subtract(checkout.data.discountAmount)(checkout.data.itemsTotal) : ok(checkout.data.itemsTotal);
+    if (!products.success) return apiError(response, 500, "INTERNAL_ERROR", "Checkout unavailable");
+    response.locals.quotationProducts = products.data;
+    response.locals.quotationKept = checkout.data.freeDelivery;
     return withTenantIsolation(access.data.companyId, next);
   }
   return loadApiAccess(request, response, () => requireApiCompany(request, response, () => {
@@ -58,7 +68,7 @@ quotationRoutes.post("/", (request, response, next) => {
     response.locals.quotationOrigin = "seller";
     next();
   }));
-}, async (_request, response) => {
+}, async (request, response) => {
   bindRequestOperation({ operation: "create_quotation" });
   const input = response.locals.quotationInput as CreateQuotationRequest;
   const companyId = response.locals.quotationCompanyId as string;
@@ -71,15 +81,21 @@ quotationRoutes.post("/", (request, response, next) => {
       ...("field" in error ? { field: error.field } : {}), ...("districtCode" in error ? { districtCode: error.districtCode } : {}) }));
   }
   const quotation = { id: result.data.quotation.id, destination: result.data.quotation.destination, createdAt: result.data.quotation.createdAt.toISOString() };
-  const rates = result.data.rates.map(toRateContract);
-  const itemsTotal = response.locals.quotationItemsTotal;
-  // The buyer's quotation carries the order total core computes for each rate; the seller's does not.
-  const buyerRates = response.locals.quotationOrigin === "buyer" && itemsTotal ? result.data.rates.map(({ rate }, index) => {
-    const total = orders.previewOrderTotal({ itemsTotal }, { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee });
-    return total.success ? { ...rates[index], orderTotal: total.data } : null;
+  const buyer = response.locals.quotationOrigin === "buyer";
+  const sellerReadsDiscounts = !buyer && readsDiscounts(request);
+  const rates = result.data.rates.map((quoted) => toRateContract(quoted, sellerReadsDiscounts));
+  const products = response.locals.quotationProducts;
+  // The buyer's totals are computed with the active free deliveries; the seller's screen receives them to estimate.
+  const offers = buyer || sellerReadsDiscounts ? await orders.activeFreeDeliveries(companyId as CompanyId) : null;
+  if (offers && !offers.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
+  // The buyer's quotation carries what core would charge and total for each rate; the seller's does not.
+  const buyerRates = buyer && products && offers ? result.data.rates.map(({ rate, zoneId }, index) => {
+    const preview = orders.previewOrderTotal({ products, kept: response.locals.quotationKept, offers: offers.data },
+      { price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, zoneId });
+    return preview.success ? { ...rates[index], orderTotal: preview.data.total, deliveryCharge: preview.data.deliveryCharge } : null;
   }) : null;
   const output = buyerRates ? buyerQuotationResponseSchema.safeParse({ ...quotation, rates: buyerRates })
-    : quotationResponseSchema.safeParse({ ...quotation, rates });
+    : quotationResponseSchema.safeParse({ ...quotation, rates, ...offers ? { freeDeliveries: offers.data } : {} });
   if (!output.success) {
     log.error({ event: "quotation_response_invalid", companyId }, "Invalid quotation response");
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");

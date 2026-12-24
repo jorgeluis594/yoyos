@@ -1,4 +1,6 @@
-import { add, multiply, subtract, type Money } from "@shared/money";
+import type { OrderDiscountsResponse } from "@shared/contracts/order-discounts";
+import { orderDiscountAmount, priceLine } from "@shared/discounts";
+import { multiply, type Money } from "@shared/money";
 import { maxOrderLineQuantity } from "@shared/orders-edit";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 
@@ -61,26 +63,48 @@ export function reconcile(corrections: Corrections, previous: readonly ReviewedI
 export type PricedItem = ReviewedItem & Readonly<{ variantId: string; unitPrice: Money; subtotal: Money }>;
 export type PricingByVariant = Readonly<Record<string, VariantPricing>>;
 
-/** What a corrected item shows: its resolved unit price (a variant with volume prices now) and the amount for the corrected quantity. Null while the correction does not change the item or its quantity is not valid. */
-export function correctedLine(item: PricedItem, corrections: Corrections, pricing: PricingByVariant): Readonly<{ unitPrice: Money; subtotal: Money }> | null {
+/** The discounts of the order as the aggregate sends them; absent on an order without any. */
+export type ReviewDiscounts = OrderDiscountsResponse;
+
+/** The price of an item at a quantity, with the engine core uses: its regular price, the promotion it stored and, unless `removing`, the discount given by hand. */
+function priceAt(item: PricedItem, quantity: number, pricing: PricingByVariant, discounts: ReviewDiscounts | undefined, removing: boolean): Money {
+  const stored = discounts?.lines.find((line) => line.itemId === item.id);
+  const regularUnitPrice = resolveLineUnitPrice({ kind: "kept", unitPrice: stored?.regularUnitPrice ?? item.unitPrice, quantity: item.quantity, pricing: pricing[item.variantId] ?? null }, quantity);
+  return priceLine({ regularUnitPrice, promotions: stored?.promotion ? [stored.promotion] : [], manual: removing ? null : stored?.manual?.value ?? null }).unitPrice;
+}
+
+/**
+ * What a changed item shows: its resolved unit price (a variant with volume prices now) and the amount for the quantity. `removing` takes its manual discount out.
+ * Null while nothing changes the item or its typed quantity is not valid.
+ */
+export function correctedLine(item: PricedItem, corrections: Corrections, pricing: PricingByVariant, discounts?: ReviewDiscounts, removing = false): Readonly<{ unitPrice: Money; subtotal: Money }> | null {
   const correction = corrections[item.id];
-  if (correction?.kind !== "quantity") return null;
-  const quantity = parseQuantity(correction.text);
+  const losesDiscount = removing && Boolean(discounts?.lines.find((line) => line.itemId === item.id)?.manual);
+  if (correction?.kind === "remove" || (!correction && !losesDiscount)) return null;
+  const quantity = correction ? parseQuantity(correction.text) : item.quantity;
   if (quantity === null) return null;
-  const unitPrice = resolveLineUnitPrice({ kind: "kept", unitPrice: item.unitPrice, quantity: item.quantity, pricing: pricing[item.variantId] ?? null }, quantity);
+  const unitPrice = priceAt(item, quantity, pricing, discounts, removing);
   const subtotal = multiply(unitPrice)(quantity);
   return subtotal.success ? { unitPrice, subtotal: subtotal.data } : null;
 }
 
+/** The order's delivery, to charge again a free delivery whose minimum the corrected products no longer reach. */
+export type ReviewDelivery = Readonly<{ cost: Money | null; atDestination: boolean }>;
+
 /** The review's «Total» with the corrections applied: each corrected item swaps its stored amount for the estimated one; a removed item leaves. The stored total is what counts after confirming. */
-export function estimatedTotal(total: Money, items: readonly PricedItem[], corrections: Corrections, pricing: PricingByVariant): Money {
-  return items.reduce((sum, item) => {
-    const correction = corrections[item.id];
-    if (!correction) return sum;
-    const replacement = correction.kind === "remove" ? { amount: 0, currency: item.subtotal.currency } satisfies Money : correctedLine(item, corrections, pricing)?.subtotal;
-    if (!replacement) return sum;
-    const without = subtract(item.subtotal)(sum);
-    const next = without.success ? add(replacement)(without.data) : null;
-    return next?.success ? next.data : sum;
-  }, total);
+export function estimatedTotal(total: Money, items: readonly PricedItem[], corrections: Corrections, pricing: PricingByVariant, discounts?: ReviewDiscounts, delivery?: ReviewDelivery, removing = false): Money {
+  if (!hasCorrections(corrections) && !removing) return total;
+  const cents = (money: Money) => Math.round(money.amount * 100);
+  let before = 0;
+  let after = 0;
+  for (const item of items) {
+    before += cents(item.subtotal);
+    if (!isRemoved(corrections, item.id)) after += cents((correctedLine(item, corrections, pricing, discounts, removing) ?? item).subtotal);
+  }
+  const orderDiscount = discounts?.order;
+  const taken = orderDiscount && !removing ? cents(orderDiscountAmount(orderDiscount.value, { amount: after / 100, currency: total.currency })) : 0;
+  const products = after - taken;
+  const free = discounts?.freeDelivery;
+  const charged = free && delivery?.cost && !delivery.atDestination && products < cents(free.terms.minimum) ? cents(delivery.cost) : 0;
+  return { amount: (cents(total) - (before - (orderDiscount ? cents(orderDiscount.amount) : 0)) + products + charged) / 100, currency: total.currency };
 }

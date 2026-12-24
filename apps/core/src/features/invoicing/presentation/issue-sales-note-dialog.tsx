@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { maxCustomerNameLength } from "@core/src/features/invoicing/domain/sales-note";
+import { OrderDiscountRow, SaleDocumentDetailLines } from "@core/src/features/invoicing/presentation/sale-document-detail-lines";
 import type { SaleDocumentApi, SaleDocumentApiError, SalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
 import type { SalesNotePreviewJson, SalesNoteRowJson } from "@core/src/features/invoicing/presentation/schemas";
 
@@ -119,12 +120,8 @@ export function IssueSalesNoteDialog({ api, readCard, initialCustomerName, money
           {load === "failed" && !preview && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-destructive">{t("saleDocument.salesNoteDialog.loadFailed")}</p>
             <Button type="button" variant="outline" onClick={() => void loadPreview()}>{t("saleDocument.retry")}</Button></div>}
           {preview && <>
-            <ul className="divide-y">{preview.lines.map((line, index) => <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
-              <span className="min-w-0 flex-1">{line.description}</span>
-              <span className="text-sm text-muted-foreground tabular-nums">{t("saleDocument.salesNoteDialog.lineQuantity", { quantity: line.quantity, price: money(line.unitPrice) })}</span>
-              <span className="tabular-nums">{money(line.total)}</span>
-            </li>)}</ul>
-            <dl className="grid gap-1 text-sm"><div className="flex justify-between font-semibold"><dt>{t("saleDocument.salesNoteDialog.total")}</dt><dd className="tabular-nums">{money(preview.total)}</dd></div></dl>
+            <SaleDocumentDetailLines lines={preview.lines} quantityKey="saleDocument.salesNoteDialog.lineQuantity" money={money} />
+            <dl className="grid gap-1 text-sm"><OrderDiscountRow lines={preview.lines} money={money} /><div className="flex justify-between font-semibold"><dt>{t("saleDocument.salesNoteDialog.total")}</dt><dd className="tabular-nums">{money(preview.total)}</dd></div></dl>
             <p className="text-sm text-muted-foreground">{t("saleDocument.salesNoteDialog.series", { series: preview.series })}</p>
             <p className="text-sm text-muted-foreground">{t("saleDocument.salesNoteDialog.issueDate", { date: dateText(preview.issueDate) })}</p>
           </>}

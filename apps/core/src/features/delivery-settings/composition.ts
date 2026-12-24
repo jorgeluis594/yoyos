@@ -49,6 +49,8 @@ export const deliverySettings = {
     () => getDeliverySettings({ companyId }, id => readDeliverySettings(id, "shared", undefined, "confirm_checkout"))),
   getCheckoutDeliveryOptions: (companyId: string) => quotationTransaction(companyId,
     () => getCheckoutDeliveryOptions({ companyId: companyId as CompanyId }, { readConfigurationForShare: id => readDeliveryConfiguration(id, "shared") })),
+  /** The methods, zones and options the store offers, with their prices, for what the buyer's cart says before choosing a delivery. */
+  getOfferedDelivery: (companyId: string) => quotationTransaction(companyId, () => readDeliveryConfiguration(companyId, "shared")),
   createQuotation: (input: CreateQuotationInput) => createQuotation(input, {
     generateId: randomUUID, now: () => new Date(), insertQuotationWithRates,
     readConfigurationForShare: companyId => readDeliveryConfiguration(companyId, "shared"),

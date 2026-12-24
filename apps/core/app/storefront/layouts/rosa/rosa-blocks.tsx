@@ -5,7 +5,7 @@ import { catalogAddress } from "@core/src/features/catalog/presentation/browse-s
 import type { CatalogCategory } from "@core/src/features/products/application/catalog-products";
 import { useCatalogText } from "@core/app/components/catalog-text";
 import { CatalogCartButton } from "@core/app/components/catalog-cart";
-import { CatalogGrid, CatalogProductImage, catalogPage, formatCatalogPrice, headingFont, type CatalogCardProps } from "@core/app/components/catalog-sections";
+import { CatalogGrid, CatalogProductImage, catalogPage, CatalogPriceText, headingFont, type CatalogCardProps } from "@core/app/components/catalog-sections";
 import { CatalogFloatingChat, CatalogHero, useStoreChatHref } from "@core/app/components/catalog-storefront-blocks";
 import { cn } from "@core/app/lib/utils";
 import type { ChatTarget, HomeSectionsData, StoreProfile, StorefrontCard, StorefrontContentData } from "@core/app/storefront/storefront-data";
@@ -204,7 +204,7 @@ export function RosaTileCard({ item, to }: CatalogCardProps) {
       {item.soldOut && <SoldOut />}
     </div>
     <span className="line-clamp-3 min-h-[2lh] px-1 text-[13px] leading-snug font-medium [overflow-wrap:anywhere] group-hover:underline">{item.name}</span>
-    <span className="mt-auto px-1 pb-1 text-base font-bold tabular-nums">{formatCatalogPrice(item.price)}</span>
+    <span className="mt-auto px-1 pb-1 text-base font-bold tabular-nums"><CatalogPriceText price={item.price} /></span>
   </>;
   return to
     ? <Link data-store-part="catalog-card" to={to} state={{ fromCatalog: true }} className={className}>{content}</Link>
@@ -223,7 +223,7 @@ function RosaRowCard({ item, to }: Readonly<{ item: StorefrontCard; to: string }
       <span className="line-clamp-4 min-w-0 flex-1 text-[13px] leading-snug font-medium break-words group-hover:underline">{item.name}</span>
     </div>
     <div className="mt-auto flex items-center justify-between gap-2">
-      <span className="text-base font-bold whitespace-nowrap tabular-nums">{formatCatalogPrice(item.price)}</span>
+      <span className={cn("text-base font-bold tabular-nums", !item.price.regular && "whitespace-nowrap")}><CatalogPriceText price={item.price} /></span>
       {item.soldOut
         ? <span data-store-part="catalog-sold-out" className="text-xs font-medium text-muted-foreground">Agotado</span>
         : <span className="rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground group-hover:bg-[var(--primary-hover)]">{text("rosaStorefront.add")}</span>}

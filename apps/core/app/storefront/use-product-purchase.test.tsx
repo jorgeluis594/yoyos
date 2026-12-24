@@ -32,7 +32,7 @@ async function mount() {
   await act(async () => root!.render(<I18nextProvider i18n={i18n}><Probe /></I18nextProvider>));
 }
 const line = (variant: CatalogProduct["variants"][number], quantity: number) => ({ variantId: variant.id, productId: product.id, quantity, price: variant.price,
-  productName: product.name, attributes: { ...variant.attributes }, imageUrl: null, volumePrices: [...variant.volumePrices] });
+  productName: product.name, attributes: { ...variant.attributes }, imageUrl: null, volumePrices: [...variant.volumePrices], promotions: [] });
 
 test("useProductPurchase adds the selected variant with the clamped quantity and its tiers and resets the quantity to one", async () => {
   await mount();

@@ -8,6 +8,7 @@ import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { TextLink } from "@core/app/components/ui/text-link";
+import { OrderDiscountRow, SaleDocumentDetailLines } from "@core/src/features/invoicing/presentation/sale-document-detail-lines";
 import type { BuyerDocumentType, TaxDocumentKind } from "@core/src/features/invoicing/domain/sale-document";
 import type { BuyerIssue } from "@core/src/features/invoicing/domain/invoicing-country-rules";
 import type { TaxBuyerJson, SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
@@ -248,12 +249,9 @@ export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settin
           {loading === "failed" && !preview && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-destructive">{t("saleDocument.dialog.loadFailed")}</p>
             <Button type="button" variant="outline" onClick={() => void loadPreview()}>{t("saleDocument.retry")}</Button></div>}
           {preview && <>
-            <ul className="divide-y">{preview.lines.map((line, index) => <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
-              <span className="min-w-0 flex-1">{line.description}</span>
-              <span className="text-sm text-muted-foreground tabular-nums">{t("saleDocument.dialog.lineQuantity", { quantity: line.quantity, price: money(line.unitPrice) })}</span>
-              <span className="tabular-nums">{money(line.total)}</span>
-            </li>)}</ul>
+            <SaleDocumentDetailLines lines={preview.lines} quantityKey="saleDocument.dialog.lineQuantity" money={money} />
             <dl className="grid gap-1 text-sm">
+              <OrderDiscountRow lines={preview.lines} money={money} />
               <div className="flex justify-between"><dt>{t("saleDocument.dialog.taxable")}</dt><dd className="tabular-nums">{money(preview.totals.taxable)}</dd></div>
               <div className="flex justify-between"><dt>{t("saleDocument.dialog.tax")}</dt><dd className="tabular-nums">{money(preview.totals.tax)}</dd></div>
               <div className="flex justify-between font-semibold"><dt>{t("saleDocument.dialog.total")}</dt><dd className="tabular-nums">{money(preview.totals.total)}</dd></div>

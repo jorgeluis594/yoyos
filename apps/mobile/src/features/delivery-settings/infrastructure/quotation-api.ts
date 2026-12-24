@@ -1,5 +1,6 @@
 import { createQuotationRequestSchema, quotationApiErrorSchema, quotationResponseSchema } from "@shared/contracts/quotations";
 import { z } from "zod";
+import { orderDiscountsHeader } from "@shared/contracts/order-discounts";
 import { err, ok } from "@shared/functional";
 import { getPeruDistrict } from "@shared/peru-geography";
 import type { Result } from "@shared/result";
@@ -16,7 +17,7 @@ export function createQuotationApi(request: Request): CreateDeliveryQuotation {
   return async districtCode => {
     const input = createQuotationRequestSchema.safeParse({ destination: { country: "PE", districtCode } });
     if (!input.success || !getPeruDistrict(districtCode)) return err({ code: "INVALID_INPUT", message: "Select a valid district" });
-    const result = await request("/api/quotations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input.data) });
+    const result = await request("/api/quotations", { method: "POST", headers: { "content-type": "application/json", [orderDiscountsHeader]: "1" }, body: JSON.stringify(input.data) });
     if (result.success) {
       const parsed = quotationResponseSchema.safeParse(result.data);
       if (!parsed.success || parsed.data.destination.districtCode !== districtCode ||
@@ -25,9 +26,10 @@ export function createQuotationApi(request: Request): CreateDeliveryQuotation {
         return err({ code: "INVALID_RESPONSE", message: "Invalid delivery quotation response" });
       return ok({ id: parsed.data.id, districtCode: parsed.data.destination.districtCode,
         rates: parsed.data.rates.map((rate): QuotedRate => {
-          const { id, name, zoneName, price, deliveryPayment, extraFee } = rate;
-          return rate.method === "agency" ? { id, method: "agency", name, zoneName, price, deliveryPayment, extraFee, agencies: rate.agencies } : { id, method: "home", name, zoneName, price, deliveryPayment, extraFee };
-        }) });
+          const { id, name, zoneName, price, deliveryPayment, extraFee, zoneId } = rate;
+          const fields = { id, name, zoneName, price, deliveryPayment, extraFee, ...(zoneId ? { zoneId } : {}) };
+          return rate.method === "agency" ? { ...fields, method: "agency", agencies: rate.agencies } : { ...fields, method: "home" };
+        }), ...(parsed.data.freeDeliveries ? { freeDeliveries: parsed.data.freeDeliveries } : {}) });
     }
     const error = result.error;
     if (!error.http || ["UNAUTHENTICATED", "COMPANY_REQUIRED", "RATE_LIMITED"].includes(error.code))
