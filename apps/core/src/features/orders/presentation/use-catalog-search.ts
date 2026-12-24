@@ -61,8 +61,8 @@ export function useCatalogSearch({ catalogEpoch, debounceMs = catalogSearchDebou
   const setText = useCallback((next: string) => {
     setTextState(next);
     // The empty search is asked at once; a failed one is asked again by a text that ends the same.
-    if (next.trim() === "") setAsked("");
-    else if (isError && next.trim() === asked) void refetch();
+    if (isError && next.trim() === asked) void refetch();
+    else if (next.trim() === "") setAsked("");
   }, [isError, asked, refetch]);
   const setInStock = useCallback((next: boolean) => { setInStockState(next); setAsked(query); }, [query]);
   const retry = useCallback(() => void refetch(), [refetch]);

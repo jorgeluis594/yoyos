@@ -194,6 +194,19 @@ describe("useCatalogSearch", () => {
     expect(latest.text).toBe("pr");
   });
 
+  test.each(["p", " "])("asks a failed first search again after %j is typed and deleted", async (typed) => {
+    await render(0);
+    await settle(() => latest.open());
+    await settle(() => pending[0].fail());
+    await settle(() => latest.setText(typed));
+    await settle(() => latest.setText(""));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(queries()).toEqual(["|null", "|null"]);
+    await settle(() => pending[1].resolve(["Corona"]));
+    expect(latest.status).toBe("ready");
+    expect(names()).toEqual(["Corona"]);
+  });
+
   test("sends no request after the picker closes", async () => {
     await render(0);
     await settle(() => latest.open());
