@@ -80,6 +80,7 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   const [dialog, setDialog] = useState<Issuing | null>(null);
   const [confirming, setConfirming] = useState<Issuing | null>(null);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
+  const [downloadFailed, setDownloadFailed] = useState<SaleDocumentFile | null>(null);
   const announced = useRef(0);
   /** The next read says nothing about what changed: an alert already says why it was asked. */
   const quiet = useRef(false);
@@ -133,10 +134,12 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     onError: (error) => { if (saleDocumentRefusal(error).code === "NOTHING_TO_CHECK") refresh(); } });
   const checkFailed = check.isError && saleDocumentRefusal(check.error).code !== "NOTHING_TO_CHECK";
 
-  const file = useMutation(saleDocumentFileMutation(saleDocumentsPath));
-  const downloadDocument = (document: Readonly<{ id: string; series: string; number: number }>, kind: SaleDocumentFile) =>
+  // Said from the hook's options, which hear every download: the callbacks of `mutate` hear only the last one.
+  const file = useMutation({ ...saleDocumentFileMutation(saleDocumentsPath), onError: (_error, asked) => setDownloadFailed(asked.file) });
+  const downloadDocument = (document: Readonly<{ id: string; series: string; number: number }>, kind: SaleDocumentFile) => {
+    setDownloadFailed(null);
     file.mutate({ id: document.id, file: kind, filename: `${documentNumberOf(document)}.${kind}` });
-  const downloadFailed = file.isError ? file.variables.file : null;
+  };
   const download = (taxDocument: Attempt, kind: SaleDocumentFile) => downloadDocument(taxDocument, kind);
 
   // Focus goes to the button after the render that replaces it (issuing swaps «Emitir comprobante» for «Imprimir comprobante»), not before.

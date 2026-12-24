@@ -218,6 +218,22 @@ describe("useOrderSaleDocumentActions", () => {
     expect(alerts()).toContain("No se pudo descargar el XML. Inténtalo de nuevo.");
   });
 
+  test("a download that fails is said although another one was asked meanwhile", async () => {
+    let fail!: () => void;
+    const download = vi.fn(async () => ok(null)).mockImplementationOnce(() => new Promise<never>((resolve) => { fail = () => resolve(err({ code: "FILE_UNAVAILABLE", message: "x" }) as never); }));
+    await mount({ card: attempt(), api: fakeApi({ download }) });
+    await click(button("Imprimir comprobante"));
+    await open("Más acciones");
+    await click(item("Descargar XML"));
+    await settle();
+    await act(async () => fail());
+    await settle();
+    expect(alerts()).toContain("No se pudo descargar el PDF. Inténtalo de nuevo.");
+    await click(button("Imprimir comprobante"));
+    await settle();
+    expect(alerts()).not.toContain("No se pudo descargar");
+  });
+
   test("SUNAT not confirmed yet adds Comprobar en SUNAT; a tax document voided at SUNAT says so next to its number", async () => {
     const check = vi.fn(async () => ok<SaleDocumentCardJson>(attempt()));
     await mount({ card: attempt({ taxAuthority: { kind: "stopped", description: null } }), api: fakeApi({ check }) });
