@@ -54,6 +54,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "assistants.manage": [],
   "discounts.manage": [],
   "discounts.unlimited": [],
+  "dashboard.view": [],
   "team.manage": [
     "GET /api/team", "POST /api/team/invitations", "POST /api/team/invitations/:id/resend", "DELETE /api/team/invitations/:id",
     "PUT /api/team/members/:id/role", "PUT /api/team/members/:id/access",
@@ -110,5 +111,5 @@ test("every private API route declares its permission", () => {
 
 test("the seller is left without exactly the administrator permissions", () => {
   expect((Object.keys(table) as Declared[]).filter((permission) => permission !== "any_active_person" && !permissionsOf("seller").includes(permission)).sort())
-    .toEqual(["assistants.manage", "discounts.manage", "discounts.unlimited", "orders.cancel", "payment_reader.use", "payments.void", "products.manage", "products.view_cost", "publications.manage", "settings.manage", "stock.adjust", "team.manage"]);
+    .toEqual(["assistants.manage", "dashboard.view", "discounts.manage", "discounts.unlimited", "orders.cancel", "payment_reader.use", "payments.void", "products.manage", "products.view_cost", "publications.manage", "settings.manage", "stock.adjust", "team.manage"]);
 });

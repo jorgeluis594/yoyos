@@ -190,3 +190,14 @@ test("web list loader returns the delivery method and district of each stored sn
     { deliveryMethod: "home", district: "MIRAFLORES" },
   ]);
 });
+
+test("the applied dispatch filter shows its label in both languages and its X removes only it", async () => {
+  const query = "payment=to_review&dispatch=overdue,today";
+  const spanish = listHtml(await i18nFor(), [sale()], query);
+  expect(spanish).toContain('aria-label="Quitar Atrasado, Para hoy"');
+  expect(spanish).toContain('aria-label="Quitar Pago por revisar"');
+  expect(spanish).toMatch(/aria-label="Quitar Atrasado, Para hoy"[^>]*href="\/es-PE\/orders\?payment=to_review"/);
+  const portuguese = listHtml(await i18nFor("pt"), [sale()], query);
+  expect(portuguese).toContain('aria-label="Remover Atrasado, Para hoje"');
+  expect(portuguese).toContain('aria-label="Remover Pagamento para revisar"');
+});
