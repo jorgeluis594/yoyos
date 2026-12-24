@@ -53,7 +53,7 @@ branchesRoutes.put("/branches/:id", async (request: Request<{ id: string }>, res
   const input = updateBranchRequestSchema.safeParse(request.body);
   if (!id.success || !input.success) return invalid(response);
   const { warehouseId, ...details } = input.data;
-  return answerSaved(response, await branches.updateBranch({ ...details, id: id.data as BranchId, warehouseId: warehouseId as WarehouseId }, accessOf(response)));
+  return answerSaved(response, await branches.updateBranch({ ...details, id: id.data as BranchId, warehouseId: warehouseId as WarehouseId | undefined }, accessOf(response)));
 });
 
 branchesRoutes.post("/warehouses", async (request, response: Locals) => {

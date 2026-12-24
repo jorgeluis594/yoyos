@@ -25,7 +25,8 @@ export type OrderPlace = z.infer<typeof orderPlaceSchema>;
 const writtenName = z.string().max(500);
 const branchDetails = { name: writtenName, address: z.string().max(500), phone: z.string().max(100), warehouseId: z.uuid() };
 export const createBranchRequestSchema = z.strictObject({ id: z.uuid(), ...branchDetails });
-export const updateBranchRequestSchema = z.strictObject(branchDetails);
+/** Without `warehouseId` the branch keeps the one it has: an edit that does not move it never brings back an older one. */
+export const updateBranchRequestSchema = z.strictObject({ ...branchDetails, warehouseId: branchDetails.warehouseId.optional() });
 export const createWarehouseRequestSchema = z.strictObject({ id: z.uuid(), name: writtenName });
 export const renameWarehouseRequestSchema = z.strictObject({ name: writtenName });
 export const savedPlaceResponseSchema = z.object({ id: z.uuid() });

@@ -28,7 +28,7 @@ export function BranchDialog({ branch, warehouses, onClose, onSaved, onReload }:
   const [confirming, setConfirming] = useState(false);
   // The select opens inside the dialog, which traps focus and clicks.
   const [content, setContent] = useState<HTMLDivElement | null>(null);
-  const save = useMutation({ mutationFn: (values: { name: string; address: string; phone: string; warehouseId: string }) => branch
+  const save = useMutation({ mutationFn: (values: { name: string; address: string; phone: string; warehouseId?: string }) => branch
     ? requestJson(`/api/places/branches/${id}`, savedPlaceResponseSchema, jsonBody("PUT", values))
     : requestJson("/api/places/branches", savedPlaceResponseSchema, jsonBody("POST", { id, ...values })) });
   const busy = save.isPending;
@@ -38,7 +38,8 @@ export function BranchDialog({ branch, warehouses, onClose, onSaved, onReload }:
 
   function send() {
     setConfirming(false);
-    save.mutate({ name, address, phone, warehouseId: warehouseId! }, {
+    // An edit names the warehouse only when the person changed it: another administrator may have moved the branch meanwhile.
+    save.mutate({ name, address, phone, ...branch?.warehouse.id === warehouseId ? {} : { warehouseId: warehouseId! } }, {
       onSuccess: () => onSaved(!branch),
       onError: (error) => {
         const code = placeProblem(error);

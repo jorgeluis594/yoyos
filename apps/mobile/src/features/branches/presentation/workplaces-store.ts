@@ -24,6 +24,10 @@ export function createWorkplacesStore(read: () => Promise<Result<WorkplacesRespo
   };
   const snapshot = (account: string): WorkplacesState => held?.account === account ? held.state : loading;
 
+  const fail = (account: string) => {
+    if (snapshot(account).status !== "ready") show(account, { status: "failed" });
+  };
+
   /** Reads again; callers meanwhile wait for the same answer. */
   function refresh(account: string): Promise<void> {
     if (reading?.account === account) return reading.done;
@@ -35,7 +39,11 @@ export function createWorkplacesStore(read: () => Promise<Result<WorkplacesRespo
       if (reading !== request) return;
       reading = null;
       if (result.success) show(account, { status: "ready", workplaces: result.data });
-      else if (snapshot(account).status !== "ready") show(account, { status: "failed" });
+      else fail(account);
+    }, () => {
+      if (reading !== request) return;
+      reading = null;
+      fail(account);
     });
     return request.done;
   }

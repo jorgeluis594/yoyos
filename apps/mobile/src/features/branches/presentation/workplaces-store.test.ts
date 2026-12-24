@@ -22,3 +22,12 @@ test("a failed first read can be retried, and a failed refresh keeps what was re
   await store.refresh("kira:rosa");
   expect(store.snapshot("kira:rosa")).toEqual({ status: "ready", workplaces: places });
 });
+
+test("a read that rejects counts as failed and can be retried", async () => {
+  const read = jest.fn().mockRejectedValueOnce(new Error("broken")).mockResolvedValue(ok(places));
+  const store = createWorkplacesStore(read);
+  await store.refresh("kira:rosa");
+  expect(store.snapshot("kira:rosa")).toEqual({ status: "failed" });
+  await store.refresh("kira:rosa");
+  expect(store.snapshot("kira:rosa")).toEqual({ status: "ready", workplaces: places });
+});

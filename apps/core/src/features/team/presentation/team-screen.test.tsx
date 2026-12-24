@@ -108,7 +108,7 @@ test("the payment reader sentence appears only for an administrator in a country
   await act(async () => { dialog().querySelector<HTMLButtonElement>('button[role="radio"][value="seller"]')!.click(); });
   expect(dialog().textContent).toContain(sentence);
   expect(dialog().textContent).toContain("Sus asistentes de IA se desconectarán.");
-  
+  expect(dialog().textContent).not.toContain("WhatsApp");
   act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = "";
 
   await mount({}, { ...team, paymentReaderOffered: false });

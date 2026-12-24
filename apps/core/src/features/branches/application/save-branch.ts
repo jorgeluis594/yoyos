@@ -12,6 +12,8 @@ export type SaveBranchError = Readonly<{
 type Unavailable = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
 export type BranchInput = Readonly<{ id: BranchId; name: string; address: string; phone: string; warehouseId: WarehouseId }>;
+/** Without a warehouse the branch keeps the one it has. */
+export type BranchEdit = Omit<BranchInput, "warehouseId"> & Readonly<{ warehouseId?: WarehouseId }>;
 export type BranchValues = Readonly<{ id: BranchId; name: PlaceName; nameKey: string; address: string | null; phone: string | null; warehouseId: WarehouseId }>;
 
 export type SaveBranchDependencies = Readonly<{
@@ -29,12 +31,12 @@ export type SavedBranch = Readonly<{ id: BranchId; created: boolean; warehouseCh
 
 const refuse = (code: SaveBranchError["code"], message: string) => err<SaveBranchError>({ code, message });
 
-function parseBranch(input: BranchInput): BranchValues | null {
+function parseBranch(input: BranchEdit): Omit<BranchValues, "warehouseId"> | null {
   const name = parsePlaceName(input.name);
   const address = input.address.trim();
   const phone = input.phone.trim();
   if (!name || address.length > maxBranchAddressLength || phone.length > maxBranchPhoneLength) return null;
-  return { id: input.id, name, nameKey: comparableText(name), address: address || null, phone: phone || null, warehouseId: input.warehouseId };
+  return { id: input.id, name, nameKey: comparableText(name), address: address || null, phone: phone || null };
 }
 
 /** The name is free and the warehouse is one of the company's. */
@@ -49,8 +51,9 @@ async function checkBranch(branch: BranchValues, deps: SaveBranchDependencies): 
 
 /** Creates a branch. Repeating an id answers the stored one without changes. */
 export function createBranch(input: BranchInput, deps: SaveBranchDependencies): Promise<Result<SavedBranch, SaveBranchError>> {
-  const branch = parseBranch(input);
-  if (!branch) return Promise.resolve(refuse("INVALID_INPUT", "Invalid branch"));
+  const parsed = parseBranch(input);
+  if (!parsed) return Promise.resolve(refuse("INVALID_INPUT", "Invalid branch"));
+  const branch = { ...parsed, warehouseId: input.warehouseId };
   return deps.transaction<SavedBranch>(async () => {
     const stored = await deps.findBranch(branch.id);
     if (!stored.success) return stored;
@@ -65,13 +68,14 @@ export function createBranch(input: BranchInput, deps: SaveBranchDependencies): 
   });
 }
 
-export function updateBranch(input: BranchInput, deps: SaveBranchDependencies): Promise<Result<SavedBranch, SaveBranchError>> {
-  const branch = parseBranch(input);
-  if (!branch) return Promise.resolve(refuse("INVALID_INPUT", "Invalid branch"));
+export function updateBranch(input: BranchEdit, deps: SaveBranchDependencies): Promise<Result<SavedBranch, SaveBranchError>> {
+  const parsed = parseBranch(input);
+  if (!parsed) return Promise.resolve(refuse("INVALID_INPUT", "Invalid branch"));
   return deps.transaction<SavedBranch>(async () => {
-    const stored = await deps.findBranch(branch.id);
+    const stored = await deps.findBranch(input.id);
     if (!stored.success) return stored;
     if (!stored.data) return refuse("BRANCH_NOT_FOUND", "Branch not found");
+    const branch = { ...parsed, warehouseId: input.warehouseId ?? stored.data.warehouseId };
     const checked = await checkBranch(branch, deps);
     if (!checked.success) return checked;
     const updated = await deps.updateBranch(branch);

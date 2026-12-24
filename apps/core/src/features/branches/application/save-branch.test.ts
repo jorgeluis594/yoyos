@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
-import { createBranch, type SaveBranchDependencies } from "@core/src/features/branches/application/save-branch";
+import { createBranch, updateBranch, type SaveBranchDependencies } from "@core/src/features/branches/application/save-branch";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
@@ -29,4 +29,12 @@ test("a repeated id answers the stored branch, and a warehouse of somebody else 
   const foreign = dependencies({ hasWarehouse: async () => ok(false) });
   expect(await createBranch(input, foreign.deps)).toMatchObject({ success: false, error: { code: "WAREHOUSE_NOT_FOUND" } });
   for (const { insertBranch } of [repeated, full, foreign]) expect(insertBranch).not.toHaveBeenCalled();
+});
+
+test("an edit that names no warehouse keeps the one the branch has now", async () => {
+  const update = vi.fn<SaveBranchDependencies["updateBranch"]>(async () => ok(null));
+  const { deps } = dependencies({ findBranch: async () => ok({ warehouseId: "moved" as WarehouseId }), updateBranch: update });
+  const edit = { id: input.id, name: input.name, address: input.address, phone: input.phone };
+  expect(await updateBranch(edit, deps)).toMatchObject({ success: true, data: { warehouseChanged: false } });
+  expect(update).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: "moved" }));
 });

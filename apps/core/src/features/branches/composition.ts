@@ -10,7 +10,7 @@ import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { createMainPlaces, type CreateMainPlacesDependencies } from "@core/src/features/branches/application/create-main-places";
 import { loadWorkplaces, type PlacesReadError, type WorkplaceAccess } from "@core/src/features/branches/application/load-workplaces";
 import { listPlaces } from "@core/src/features/branches/application/list-places";
-import { createBranch, updateBranch, type BranchInput, type SaveBranchDependencies } from "@core/src/features/branches/application/save-branch";
+import { createBranch, updateBranch, type BranchEdit, type BranchInput, type SaveBranchDependencies } from "@core/src/features/branches/application/save-branch";
 import type { Branch } from "@core/src/features/branches/domain/branch";
 import * as repository from "@core/src/features/branches/infrastructure/branch-repository";
 import { readTeamPlaces, replaceAssignments, type AssignedPlaces } from "@core/src/features/branches/infrastructure/assignment-repository";
@@ -78,7 +78,7 @@ const saving = (companyId: CompanyId): SaveBranchDependencies => ({
   hasWarehouse: repository.hasWarehouse, insertBranch: repository.insertBranch, updateBranch: repository.updateBranch,
 });
 
-async function saveBranch(access: Manager, work: typeof createBranch, input: BranchInput) {
+async function saveBranch<Input>(access: Manager, work: (input: Input, deps: SaveBranchDependencies) => ReturnType<typeof createBranch>, input: Input) {
   const result = await work(input, saving(access.companyId));
   if (result.success) log.info({ event: "branch_saved", companyId: access.companyId, userId: access.userId, branchId: result.data.id,
     created: result.data.created, warehouseChanged: result.data.warehouseChanged }, "branch_saved");
@@ -108,7 +108,7 @@ export const branches = {
   listPlaces: (companyId: CompanyId) => withTenantIsolation(companyId, () =>
     listPlaces({ listBranches: repository.listBranches, listWarehouses: () => productsWarehouses.list(companyId) })),
   createBranch: (input: BranchInput, access: Manager) => saveBranch(access, createBranch, input),
-  updateBranch: (input: BranchInput, access: Manager) => saveBranch(access, updateBranch, input),
+  updateBranch: (input: BranchEdit, access: Manager) => saveBranch(access, updateBranch, input),
   createWarehouse: productsWarehouses.create,
   renameWarehouse: productsWarehouses.rename,
   /** For «Equipo», which owns the changes of a person: both join its transaction. */
