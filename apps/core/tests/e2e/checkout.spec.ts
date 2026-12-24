@@ -17,6 +17,7 @@ import { chooseDistrict, chooseDistrictInProvince, expectDistrict } from "@core/
 import { copyOrderLink, orderTotal } from "@core/tests/e2e/order-view-helpers";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { replacementOf } from "@core/src/features/orders/application/set-delivery";
 
 function requestLogs(requestId: string) {
   return readFileSync("test-results/server.jsonl", "utf8").trim().split("\n")
@@ -1160,7 +1161,7 @@ test("buyer keeps a historical rate after its zone changes or replaces it with a
           recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } },
           destination: { districtCode: "150122", address: "Historical street", instructions: null } });
         if (!selection.success) throw new Error(selection.error.message);
-        expect((await orders.setDelivery({ orderId: f.orderId, delivery: selection.data, expectedPrice: { amount: 8, currency: "PEN" } }, access)).success).toBe(true);
+        expect((await orders.setDelivery(replacementOf({ orderId: f.orderId, delivery: selection.data, expectedPrice: { amount: 8, currency: "PEN" } }), access)).success).toBe(true);
         expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: [
           { kind: "existing", id: saved.data.zones[0].id, name: "Original", enabled: false, districtCodes: ["150122"],
             options: [{ kind: "existing", id: saved.data.zones[0].options[0].id, method: "home", name: "Home", enabled: true, price: { amount: 10, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] },
