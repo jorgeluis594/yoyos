@@ -113,7 +113,7 @@ export const saleDocumentTextsEs = {
     lineQuantity: "{{quantity}} × {{price}}", total: "Total", series: "Se emitirá con la serie {{series}}.", issueDate: "Fecha de emisión: {{date}}",
     issue: "Emitir nota de venta", issuing: "Emitiendo…", tooLong: "Usa hasta 200 caracteres.",
     orderChanged: "El pedido cambió mientras emitías. Revisa el detalle actualizado y emite de nuevo.", nothingToInvoice: "Este pedido no tiene importe para emitir.",
-    sendFailed: "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.", inDoubt: "No sabemos si se creó la nota de venta. Verificando…",
+    sendFailed: "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.", inDoubt: "No sabemos si se creó la nota de venta. Verificando…", unverified: "No sabemos si se creó la nota de venta.", verify: "Verificar de nuevo",
   },
   dialog: {
     title: { consumer: "Emitir boleta", business: "Emitir factura" }, description: "Revisa el detalle y los datos del comprador antes de emitir.", close: "Cerrar", cancel: "Cancelar",
@@ -133,7 +133,7 @@ export const saleDocumentTextsEs = {
     nothingToInvoice: "Este pedido no tiene importe para emitir.", profileIncomplete: "No se emitió: faltan tus datos de facturación.",
     tokenRefused: "La facturación electrónica no está disponible en este momento. Escríbenos para revisarlo.",
     sendFailed: "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.",
-    inDoubt: "No sabemos si se creó la {{type}}. Verificando…",
+    inDoubt: "No sabemos si se creó la {{type}}. Verificando…", unverified: "No sabemos si se creó la {{type}}.", verify: "Verificar de nuevo",
   },
 } as const;
 
@@ -167,7 +167,7 @@ export const saleDocumentTextsPt = {
     lineQuantity: "{{quantity}} × {{price}}", total: "Total", series: "Será emitida com a série {{series}}.", issueDate: "Data de emissão: {{date}}",
     issue: "Emitir nota de venda", issuing: "Emitindo…", tooLong: "Use até 200 caracteres.",
     orderChanged: "O pedido mudou enquanto você emitia. Revise o detalhe atualizado e emita de novo.", nothingToInvoice: "Este pedido não tem valor para emitir.",
-    sendFailed: "Não foi possível enviar. Verifique sua conexão e tente de novo.", inDoubt: "Não sabemos se a nota de venda foi criada. Verificando…",
+    sendFailed: "Não foi possível enviar. Verifique sua conexão e tente de novo.", inDoubt: "Não sabemos se a nota de venda foi criada. Verificando…", unverified: "Não sabemos se a nota de venda foi criada.", verify: "Verificar novamente",
   },
   dialog: {
     title: { consumer: "Emitir boleta", business: "Emitir fatura" }, description: "Revise o detalhe e os dados do comprador antes de emitir.", close: "Fechar", cancel: "Cancelar",
@@ -187,6 +187,6 @@ export const saleDocumentTextsPt = {
     nothingToInvoice: "Este pedido não tem valor para emitir.", profileIncomplete: "Não foi emitida: faltam seus dados de faturamento.",
     tokenRefused: "O faturamento eletrônico não está disponível neste momento. Escreva-nos para revisarmos.",
     sendFailed: "Não foi possível enviar. Verifique sua conexão e tente de novo.",
-    inDoubt: "Não sabemos se a {{type}} foi criada. Verificando…",
+    inDoubt: "Não sabemos se a {{type}} foi criada. Verificando…", unverified: "Não sabemos se a {{type}} foi criada.", verify: "Verificar novamente",
   },
 } as const;

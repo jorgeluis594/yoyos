@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { type OrderLink } from "@core/src/features/orders/presentation/order-link";
 import { catalogPublicationAnchor } from "@core/app/components/store-appearance-editor-actions";
 import { z } from "zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { useTranslation } from "react-i18next";
 import { randomUUID } from "node:crypto";
@@ -26,7 +26,6 @@ import { orders } from "@core/src/features/orders/composition";
 import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { toSaleDocumentCardJson, type SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { useOrderSaleDocumentActions } from "@core/src/features/invoicing/presentation/order-sale-document-actions";
-import { webSaleDocumentApi, webSalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
 import { saveConfirmLabelOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
 import { taxSubmissionCancelParts } from "@core/src/features/orders/presentation/sale-document-text";
 import { sellerOf } from "@core/app/routes/invoicing-seller";
@@ -63,7 +62,7 @@ import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-
 import type { Permission } from "@core/src/features/users";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { findUserNames } from "@core/src/features/users/composition";
-import { openTicket, printTicket } from "@core/src/features/in-store-sales/presentation/print-ticket";
+import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 import { discountLimitOf } from "@core/app/lib/discount-limit";
@@ -423,8 +422,6 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentNames, paymentSettingsPath, link, saleDocumentsPath, salesNotePath, invoicingSettingsPath, canCancel, canVoidPayments, canCreateProducts, canChangeSender } = loaded;
   const paymentMethods = usePaymentMethods();
   const saleDocumentCard = loaded.saleDocumentCard as SaleDocumentCardJson | null;
-  const saleDocumentApi = useMemo(() => webSaleDocumentApi(saleDocumentsPath), [saleDocumentsPath]);
-  const salesNoteApi = useMemo(() => webSalesNoteApi(salesNotePath), [salesNotePath]);
   const rawAction = useActionData<typeof clientAction>();
   const submit = useSubmit();
   const revalidator = useRevalidator();
@@ -446,7 +443,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const [seenAction, setSeenAction] = useState(rawAction);
   const [printOpen, setPrintOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [ticketFailed, setTicketFailed] = useState(false);
+  const ticket = useMutation(printTicketMutation);
   const money = (amount: { amount: number; currency: string }) => formatCurrency(amount.amount, amount.currency, i18n.language);
   const order = state.loaded?.order ?? loaded.order;
   const saveContext = { t, formatMoney: money };
@@ -597,13 +594,13 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
 
   // The cancel note and the save confirmation name the live document; an order whose card could not be read has the generic text.
   const taxSubmissionLock = saveConfirmLabelOf(order.taxSubmissionLock, saleDocumentCard);
-  const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, api: saleDocumentApi, salesNoteApi, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
+  const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, orderId: order.id, saleDocumentsPath, salesNotePath, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
     money: (amount) => formatCurrency(amount, "PEN", i18n.language), onChange: () => void revalidator.revalidate(),
     payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null && !loaded.inStore, billing: order.billing ?? null });
 
   const underHeader = <div className="flex flex-col gap-4 empty:hidden">
     {!order.cancelled && <StockDueNotice order={order} />}
-    {ticketFailed && <Alert variant="destructive"><AlertDescription>{t("orderSaved.header.ticketFailed")}</AlertDescription></Alert>}
+    {ticket.isError && <Alert variant="destructive"><AlertDescription>{t("orderSaved.header.ticketFailed")}</AlertDescription></Alert>}
     <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("orderCancellation.confirm")}</DialogTitle><DialogDescription>{t(order.stockDeducted ? "orderCancellation.effectsWithStock" : "orderCancellation.effects")}</DialogDescription>
@@ -626,9 +623,9 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
 
   // Where a hidden frame cannot print, the ticket opens in a tab from this same tap.
   const printOrderTicket = () => {
-    setTicketFailed(false);
-    if (!canPreviewPdfInline()) { openTicket(order.id); return; }
-    void printTicket(order.id).then((printed) => setTicketFailed(!printed));
+    ticket.reset();
+    if (!canPreviewPdfInline()) openTicket(order.id);
+    else ticket.mutate(order.id);
   };
 
   const fulfillmentFeedback = <>

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Currency } from "@shared/money";
 import type { BuyerIssue } from "@core/src/features/invoicing/domain/invoicing-country-rules";
 import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
+import { issueSaleDocumentMutation, issueSalesNoteMutation } from "@core/src/features/invoicing/client-composition";
 import { createCustomerOf, EditCustomerDialog, noCustomer, type CustomerDraft } from "@core/src/features/orders/customer-composition";
 import { salesTimeZone } from "@shared/orders-date";
 import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
@@ -21,7 +23,7 @@ import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-
 import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type Attempt, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
 import { chargeRequest, findCodeRequest, verifySale, voucherApi, type CodeLookup } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { issueVoucher } from "@core/src/features/in-store-sales/presentation/issue-voucher";
-import { openTicket, printTicket } from "@core/src/features/in-store-sales/presentation/print-ticket";
+import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { VoucherFields } from "@core/src/features/in-store-sales/presentation/voucher-fields";
 import { prefilled, rememberedVoucherKind, rememberVoucherKind, untouchedVoucher, voucherKindOf, voucherRequestOf } from "@core/src/features/in-store-sales/presentation/voucher-state";
 import { SaleLines } from "@core/src/features/in-store-sales/presentation/sale-lines";
@@ -105,7 +107,10 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const [chosenSeller, setChosenSeller] = useState<Readonly<{ id: string; name: string }> | null>(null);
   const [voucher, setVoucher] = useState(untouchedVoucher);
   const [issues, setIssues] = useState<readonly BuyerIssue[]>([]);
-  const [printFailed, setPrintFailed] = useState(false);
+  const ticket = useMutation(printTicketMutation);
+  const queryClient = useQueryClient();
+  const issueDocument = useMutation(issueSaleDocumentMutation);
+  const issueNote = useMutation(issueSalesNoteMutation);
   const searchRef = useRef<HTMLInputElement>(null);
 
   // The fiscal data is completed in another tab.
@@ -220,7 +225,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const openCharge = () => {
     setNotice(null);
     setIssues([]);
-    setPrintFailed(false);
+    ticket.reset();
     setBlockedScan(false);
     dispatch({ type: "open", attempt: newAttempt() });
     setRows(null);
@@ -238,11 +243,6 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     dismissCharge();
   };
 
-  const print = async (orderId: string) => {
-    setPrintFailed(false);
-    if (!await printTicket(orderId)) setPrintFailed(true);
-  };
-
   /** The sale is recorded: its voucher is issued with the id created before charging, and then the ticket prints. */
   const recorded = async (sale: ChargedSaleJson, attempt: Attempt, sent: Sent) => {
     dispatch({ type: "recorded", sale });
@@ -251,14 +251,14 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     let printable = true;
     if (sent.voucher.kind !== "none") {
       setNotice(null);
-      const outcome = await issueVoucher(voucherApi(sale.orderId, attempt.documentId, sent.voucher, sent.customerName));
+      const outcome = await issueVoucher(voucherApi({ queryClient, issueDocument: issueDocument.mutateAsync, issueNote: issueNote.mutateAsync }, sale.orderId, attempt.documentId, sent.voucher, sent.customerName));
       dispatch({ type: "voucher_done", outcome });
       // A voucher that failed or is unknown prints nothing by itself.
       printable = outcome === "issued";
     }
     emptySale();
     // Where a hidden frame cannot print, the ticket opens from the **Imprimir ticket** tap.
-    if (printable && canPreviewPdfInline()) await print(sale.orderId);
+    if (printable && canPreviewPdfInline()) ticket.mutate(sale.orderId);
   };
 
   /** Nothing was recorded: what each refusal does to the sale and to the dialog. */
@@ -392,10 +392,10 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
           <span>{[t("inStoreSale.done.sale", { number: charge.sale.number }), charge.change && t("inStoreSale.done.change", { amount: money(charge.change.amount) })].filter(Boolean).join(" ")}</span>
           {charge.voucher.kind !== "none" && (charge.voucher.outcome === "failed" || charge.voucher.outcome === "unknown") && <span className="text-destructive">
             {t(`inStoreSale.voucher.${charge.voucher.outcome === "failed" ? "issueFailed" : "issueUnknown"}.${charge.voucher.kind}`)} {t("inStoreSale.voucher.check")}</span>}
-          <Button type="button" variant="outline" onClick={() => canPreviewPdfInline() ? void print(charge.sale.orderId) : openTicket(charge.sale.orderId)}>{t("inStoreSale.done.print")}</Button>
+          <Button type="button" variant="outline" onClick={() => canPreviewPdfInline() ? ticket.mutate(charge.sale.orderId) : openTicket(charge.sale.orderId)}>{t("inStoreSale.done.print")}</Button>
           <TextLink href={`${links.orders}/${charge.sale.orderId}`}>{t("inStoreSale.done.view")}</TextLink>
         </AlertDescription></Alert>}
-        {printFailed && <Alert variant="destructive"><AlertDescription>{t("inStoreSale.done.printFailed")}</AlertDescription></Alert>}
+        {ticket.isError && <Alert variant="destructive"><AlertDescription>{t("inStoreSale.done.printFailed")}</AlertDescription></Alert>}
         {notice && rows === null && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <p className="min-w-0 break-words"><span className="text-muted-foreground">{t("inStoreSale.customer.label")}: </span>

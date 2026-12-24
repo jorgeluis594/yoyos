@@ -1,7 +1,7 @@
-import { map } from "@shared/functional";
+import type { QueryClient } from "@tanstack/react-query";
 import { localizedPath } from "@core/app/locale";
 import { accessRefusalOf, privateFetch, type AccessRefusal } from "@core/app/lib/private-fetch";
-import { webSaleDocumentApi, webSalesNoteApi } from "@core/src/features/invoicing/client-composition";
+import { saleDocumentPreviewQuery, salesNotePreviewQuery, type issueSaleDocumentMutation, type issueSalesNoteMutation } from "@core/src/features/invoicing/client-composition";
 import type { VoucherApi } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import {
   chargeErrorSchema, codeResponseSchema, saleResponseSchema, searchResponseSchema,
@@ -100,14 +100,21 @@ export async function findCodeRequest(code: string): Promise<CodeLookup> {
   } catch { return { kind: "failed" }; }
 }
 
+/** The sale documents' requests as the screen runs them. */
+export type VoucherRequests = Readonly<{
+  queryClient: QueryClient;
+  issueDocument: (input: Parameters<typeof issueSaleDocumentMutation.mutationFn>[0]) => Promise<unknown>;
+  issueNote: (input: Parameters<typeof issueSalesNoteMutation.mutationFn>[0]) => Promise<unknown>;
+}>;
+
 /** The order's own sale document routes, the ones the order view uses, with the id created before charging. */
-export function voucherApi(orderId: string, documentId: string, voucher: Exclude<VoucherRequest, { kind: "none" }>, customerName: string): VoucherApi {
+export function voucherApi({ queryClient, issueDocument, issueNote }: VoucherRequests, orderId: string, documentId: string, voucher: Exclude<VoucherRequest, { kind: "none" }>, customerName: string): VoucherApi {
   const order = localized(`/orders/${encodeURIComponent(orderId)}`);
   if (voucher.kind === "sales_note") {
-    const notes = webSalesNoteApi(`${order}/sales-note`);
-    return { preview: notes.preview, issue: (expectedDigest) => notes.issue({ documentId, customerName, expectedDigest }) };
+    const path = `${order}/sales-note`;
+    return { preview: () => queryClient.fetchQuery(salesNotePreviewQuery(path)), issue: (expectedDigest) => issueNote({ path, documentId, customerName, expectedDigest }) };
   }
-  const documents = webSaleDocumentApi(`${order}/sale-documents`);
-  return { preview: async () => map(await documents.preview(voucher.kind), ({ digest }) => ({ digest })),
-    issue: (expectedDigest) => documents.issue({ saleDocumentId: documentId, kind: voucher.kind, buyer: voucher.buyer, expectedDigest }) };
+  const path = `${order}/sale-documents`;
+  return { preview: () => queryClient.fetchQuery(saleDocumentPreviewQuery(path, voucher.kind)),
+    issue: (expectedDigest) => issueDocument({ path, saleDocumentId: documentId, kind: voucher.kind, buyer: voucher.buyer, expectedDigest }) };
 }

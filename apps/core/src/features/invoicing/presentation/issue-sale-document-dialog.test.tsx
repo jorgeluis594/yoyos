@@ -7,9 +7,10 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import resources from "@core/app/locales";
 import { IssueSaleDocumentDialog, type IssueSaleDocumentDialogProps } from "@core/src/features/invoicing/presentation/issue-sale-document-dialog";
-import type { SaleDocumentApi } from "@core/src/features/invoicing/presentation/sale-document-client";
 import type { SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import type { SaleDocumentPreviewJson } from "@core/src/features/invoicing/presentation/schemas";
+import { saleDocumentsPath, serveSaleDocuments, type SaleDocumentServer } from "@core/tests/sale-document-server";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -23,7 +24,7 @@ const preview = (over: Partial<SaleDocumentPreviewJson> = {}, total = 89): SaleD
 const attempt = (id: string, status: "issued" | "rejected" = "issued"): SaleDocumentCardJson => ({ kind: "tax_document",
   taxDocument: { id, kind: "consumer", series: "B001", number: 124, status, issuedAt: "2026-11-30T15:15:00.000Z", buyer: { kind: "anonymous" }, totals: { taxable: 75.42, tax: 13.58, total: 89 }, taxAuthority: null, rejection: null, overdue: false }, salesNote: null });
 
-function fakeApi(over: Partial<SaleDocumentApi> = {}): SaleDocumentApi {
+function fakeApi(over: Partial<SaleDocumentServer> = {}): SaleDocumentServer {
   return {
     read: vi.fn(async () => ok<SaleDocumentCardJson>({ kind: "open", profileComplete: true, salesNote: null, blocking: null })),
     preview: vi.fn(async (kind) => ok(preview({ kind, series: kind === "consumer" ? "B001" : "F001" }))),
@@ -35,22 +36,23 @@ function fakeApi(over: Partial<SaleDocumentApi> = {}): SaleDocumentApi {
 }
 
 let root: Root | undefined;
-afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; });
+afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
-async function mount(api: SaleDocumentApi, over: Partial<IssueSaleDocumentDialogProps> = {}) {
+async function mount(api: SaleDocumentServer, over: Partial<IssueSaleDocumentDialogProps> = {}) {
   const handlers = { onCancel: vi.fn(), onIssued: vi.fn(), onHasTaxDocument: vi.fn(), onOrderCancelled: vi.fn() };
+  serveSaleDocuments(api);
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}>
-    <IssueSaleDocumentDialog api={api} type="consumer" settingsHref="/es-PE/settings/invoicing" money={(amount) => `S/ ${amount.toFixed(2)}`} {...handlers} {...over} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}>
+    <IssueSaleDocumentDialog path={saleDocumentsPath} type="consumer" settingsHref="/es-PE/settings/invoicing" money={(amount) => `S/ ${amount.toFixed(2)}`} {...handlers} {...over} /></I18nextProvider>)));
   await settle();
   return handlers;
 }
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"]')!;
 const text = () => (dialog().textContent ?? "").replaceAll(" ", " ");
 const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>("button")];
 const button = (name: string) => buttons().find((element) => (element.getAttribute("aria-label") ?? element.textContent)?.trim() === name)!;
-const click = (element: Element) => act(async () => { (element as HTMLElement).click(); });
+const click = (element: Element) => act(async () => { (element as HTMLElement).click(); await new Promise((resolve) => setTimeout(resolve, 5)); });
 const field = (id: string) => document.getElementById(id) as HTMLInputElement & HTMLSelectElement;
 async function type(id: string, value: string) {
   await act(async () => {
@@ -153,8 +155,8 @@ describe("IssueSaleDocumentDialog", () => {
   });
 
   test("while sending the button reads Emitiendo… and Cancelar, the close icon and Esc are locked", async () => {
-    let finish: (value: Awaited<ReturnType<SaleDocumentApi["issue"]>>) => void = () => {};
-    const api = fakeApi({ issue: vi.fn(() => new Promise<Awaited<ReturnType<SaleDocumentApi["issue"]>>>((resolve) => { finish = resolve; })) });
+    let finish: (value: Awaited<ReturnType<SaleDocumentServer["issue"]>>) => void = () => {};
+    const api = fakeApi({ issue: vi.fn(() => new Promise<Awaited<ReturnType<SaleDocumentServer["issue"]>>>((resolve) => { finish = resolve; })) });
     const { onCancel } = await mount(api);
     await click(issueButton());
     expect(button("Emitiendo…").getAttribute("aria-busy")).toBe("true");
@@ -250,8 +252,8 @@ describe("IssueSaleDocumentDialog", () => {
   });
 
   test("a lost answer says it is in doubt while the order is read again, and the dialog stays when no document exists", async () => {
-    let release: (value: Awaited<ReturnType<SaleDocumentApi["read"]>>) => void = () => undefined;
-    const read = vi.fn(() => new Promise<Awaited<ReturnType<SaleDocumentApi["read"]>>>((resolve) => { release = resolve; }));
+    let release: (value: Awaited<ReturnType<SaleDocumentServer["read"]>>) => void = () => undefined;
+    const read = vi.fn(() => new Promise<Awaited<ReturnType<SaleDocumentServer["read"]>>>((resolve) => { release = resolve; }));
     const api = fakeApi({ issue: vi.fn(async () => err({ code: "no_answer", message: "x" })), read });
     await mount(api);
     await click(issueButton());
@@ -295,5 +297,38 @@ describe("IssueSaleDocumentDialog", () => {
     expect(issueButton().disabled).toBe(true);
     await click(button("Reintentar"));
     expect(issueButton().disabled).toBe(false);
+  });
+
+  test("while the card cannot be read after a lost answer nothing is sent again, only read", async () => {
+    let id = "";
+    const read = vi.fn().mockResolvedValueOnce(err({ code: "no_answer", message: "x" })).mockImplementation(async () => ok(attempt(id)));
+    const issue = vi.fn(async (request: { saleDocumentId: string }) => { id = request.saleDocumentId; return err({ code: "no_answer", message: "x" }); });
+    const { onIssued } = await mount(fakeApi({ issue, read }));
+    await click(issueButton());
+    expect(text()).toContain("No sabemos si se creó la boleta.");
+    expect(issueButton()).toBeUndefined();
+    await click(button("Verificar de nuevo"));
+    expect(issue).toHaveBeenCalledTimes(1);
+    expect(onIssued).toHaveBeenCalledOnce();
+  });
+
+  test("an expired session is said and what was typed stays", async () => {
+    await mount(fakeApi());
+    await type("sale-document-name", "Rosa Quispe");
+    await type("sale-document-document-number", "45678912");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ code: "UNAUTHENTICATED", error: "x" }, { status: 401 })));
+    await click(issueButton());
+    expect(text()).toContain("Tu sesión venció.");
+    expect(text()).not.toContain("No sabemos");
+    expect(field("sale-document-name").value).toBe("Rosa Quispe");
+  });
+
+  test("pressing Emitir twice sends one issue", async () => {
+    const api = fakeApi({ issue: vi.fn(() => new Promise<Awaited<ReturnType<SaleDocumentServer["issue"]>>>(() => {})) });
+    await mount(api);
+    const send = issueButton();
+    await act(async () => { send.click(); });
+    await act(async () => { send.click(); });
+    expect(api.issue).toHaveBeenCalledTimes(1);
   });
 });

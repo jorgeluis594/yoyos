@@ -8,6 +8,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import InStoreSale, { clientLoader } from "@core/app/routes/in-store-sale";
 import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
+import { withQueries } from "@core/tests/render-with-queries";
 import type { RegisterState } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
 
 // The server loader is stubbed: the route's server composition is not loaded.
@@ -71,7 +72,7 @@ async function mount(rereads: (() => RegisterState)[], optionReads: (() => Vouch
   { initialEntries: ["/es-PE/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
 }
 
 const text = () => document.body.textContent!.replace(/\s/g, " ");
