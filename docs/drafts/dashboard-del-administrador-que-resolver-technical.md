@@ -1,6 +1,6 @@
 # Administrator dashboard on web Inicio: technical design
 
-**Status:** design complete without open questions, awaiting the architecture review gate, 2026-12-24. Based on [dashboard-del-administrador-que-resolver.md](dashboard-del-administrador-que-resolver.md). Base: `dashboard-del-administrador-que-resolver` at `d1d8058c6` (`main` after PR #688).
+**Status:** design closed, pending implementation, 2026-12-24; the architecture review gate approved it in round 1 without blockers (the founder confirms it in the final pull request). Based on [dashboard-del-administrador-que-resolver.md](dashboard-del-administrador-que-resolver.md). Base: `dashboard-del-administrador-que-resolver` at `d1d8058c6` (`main` after PR #688).
 
 ## 1. Technical goal
 
@@ -19,7 +19,7 @@ counter ─ link ─▶ /orders?payment=to_review · /orders?dispatch=overdue,to
 
 | Topic | Decision |
 | --- | --- |
-| Scope | Core and web only. No change in mobile, the API under `/api`, events, jobs or the database schema. |
+| Scope | Core and web only. No change in the mobile app (only a test fixture), the API under `/api`, events, jobs or the database schema. |
 | Where it lives | A new feature `apps/core/src/features/dashboard/` owns the intention «read the state of the business». Orders, products and catalog keep owning their figures and are supplied from `apps/core/src/composition/administrator-dashboard.ts`, as `publication-weeks.ts` does. No existing feature can own it without depending on the other two. |
 | Permission | `dashboard.view`, only for the administrator, in `role-permissions.ts`. The page stays open to any active person: the loader asks whether the person has the permission and, without it, returns `dashboard: null`. It does not use `requirePagePermission`, which would refuse the seller's own Inicio and log `access_refused` on every visit. |
 | Counter equals list | The order counters are `orders.countAggregates` with the criteria derived from the same `OrderListFilters` constant that builds the link. The variant counters and the variant list share one SQL condition. |
@@ -57,7 +57,7 @@ Paths under `apps/core/` unless stated.
 | Store currency and catalog state | `catalogStorefront.describe` in `src/features/catalog/composition.ts` | One statement; joins an open snapshot. Reused |
 | Budgeted snapshot | `src/shared/infrastructure/budgeted-snapshot.ts` | Reused with a budget of its own |
 | Publication card anchor | `catalogPublicationAnchor` in `app/components/store-appearance-editor-actions.ts` | `#catalog-publication`. Reused |
-| Day helpers | `shared/orders-date.ts` | `limaCalendarDay`, `limaMidnightUtc`, `nextCalendarDay`. No previous day |
+| Day helpers | `shared/orders-date.ts` | `limaCalendarDay`, `limaMidnightUtc`, `nextCalendarDay`. The day before comes from `addDays`, which returns a `DispatchDate` and lives in `src/features/orders/presentation/order-list-filters.ts`, out of reach of another feature: moves to this file |
 
 ## 4. Gaps this design closes
 
@@ -94,7 +94,7 @@ export async function readDashboard(input: Readonly<Record<string, never>>, acce
 
 Flow, with the clock read once and every read in the snapshot, one after another on its single connection:
 
-1. `today = limaCalendarDay(clock())`. The windows are `[midnight of the day, midnight of the next day)` for today and for `previousCalendarDay(today)`.
+1. `today = limaCalendarDay(clock())`. The windows are `[midnight of the day, midnight of the next day)` for today and for `addDays(today, -1)`.
 2. Read the store and the sales of both windows.
 3. If `storeHasOrders` is false, read `hasProducts` and return `first_steps`.
 4. Otherwise read the receivable, the three order counters and the variant counters, apply `summarizeToday` (§6) and return `summary`.
@@ -166,7 +166,7 @@ export function summarizeToday(input: Readonly<{ storeCurrency: Currency; curren
 | Change | Reason |
 | --- | --- |
 | `centsOf`, `roundHalfUp` and `averageCents` move from `assistants/domain/sales-figures.ts` to `src/shared/domain/cents.ts`, with their tests | Two features need the same rounding and neither may import the other's rules. The assistants keep shares, comparisons and texts |
-| `previousCalendarDay(day)` in `shared/orders-date.ts`, next to `nextCalendarDay` | The dashboard and the dispatch filter need it |
+| `addDays(day, days)` moves unchanged from `order-list-filters.ts` to `shared/orders-date.ts` | The dashboard, the dispatch filter and the «Ayer» of the date filter get the day before in one way, `addDays(today, -1)`. No other helper is added |
 | `"dashboard.view"` in `adminOnlyPermissions` | The guard asks for a permission, never for the role |
 | `orderListPaymentOptions` gains `"to_review"`; new `orderListDispatchOptions = ["overdue", "today"]` and `dispatch` in `orderListFiltersSchema` | Used by the web only; the file is shared, but mobile imports none of them |
 | `drawerGroups` gains `"dispatch"`, after `"delivery"` | Label, removal, address and counting button derive from it |
@@ -199,7 +199,7 @@ Every statement filters by `companyId` explicitly, in addition to row-level secu
 
 ## 8. Contracts between applications
 
-None changes between core and mobile. `GET /api/me` includes `dashboard.view` for administrators and the installed app ignores it. `GET /api/orders` and `GET /api/products` keep their parameters: `to_review` and `dispatch` exist only in the address of the web list.
+None changes between core and mobile. `GET /api/me` includes `dashboard.view` for administrators and the installed app ignores it; the test fixture that copies the answer of core for each role, `apps/mobile/src/features/users/application/permissions.fixture.ts`, gains it. `GET /api/orders` and `GET /api/products` keep their parameters: `to_review` and `dispatch` exist only in the address of the web list.
 
 Addresses of the web lists:
 
@@ -274,7 +274,7 @@ The reused reads keep their own events (`unable_to_summarize_sales`, `unable_to_
 `src/shared/domain/cents.test.ts` (moved): the current cases of `averageCents`, `centsOf` and `roundHalfUp`.
 
 `shared/orders-date.spec.mjs`:
-- `test("the day before the 1st of a month is the last day of the previous month")`
+- `test("one day before the 1st of a month is the last day of the previous month")`
 
 `features/dashboard/domain/dashboard.test.ts`:
 - `test("a day without sales shows zero sold and received in the store currency and no average ticket")`
@@ -351,6 +351,8 @@ The reused reads keep their own events (`unable_to_summarize_sales`, `unable_to_
 `composition/administrator-dashboard-load.integration.test.ts`, on request with `SALES_LOAD=1` over `seedStore`:
 - `test("with 10,000 orders and 3,000 products of 4 variants the dashboard is read in under one second")`
 
+`seedStore` leaves every order without a scheduled date and few variants at 0 to 3 units, so the counters would measure almost nothing. After seeding, the test gives half of the pending orders a scheduled date (some before today, some today, some later) and leaves a third of the variants at 0 and another third between 1 and 3 units. Some orders fall today and some yesterday. Before measuring, it checks that every counter and both days of sales are above zero. `seedStore` does not change.
+
 **Web E2E**, `tests/e2e/dashboard.spec.ts`:
 - `test("the administrator goes from first steps to the dashboard, opens the payments to review from its counter and sees one less after reviewing one")`
 
@@ -359,11 +361,12 @@ The reused reads keep their own events (`unable_to_summarize_sales`, `unable_to_
 ## 15. Limits and checks during implementation
 
 - Pending orders without a scheduled date are in no counter. The product flags it as a risk; the design adds nothing for them.
+- Deferred: Productos draws one link per page, so a level with thousands of variants draws hundreds of links. It is the existing pattern of the list and an extreme case.
 - No cache. If the load test does not hold, the statement that fails it is corrected before considering one.
 - `limaCalendarDay`, `limaMidnightUtc` and `salesTimeZone` fix one time zone in general code, against «Country Modules» of `docs/architecture.md`. Every sales read already depends on them. Taking the zone from the company's country is a task of its own, proposed here and not included.
 - Check with `EXPLAIN` that the payments counter uses `Payment_companyId_reported_idx` and that the dispatch counter does not need more than a scan of the company's orders. The delivery state travels as a parameter, so a generic plan may skip the partial index `Order_dispatch_queue_idx`; at 10,000 orders either plan fits the budget.
 - Check with `EXPLAIN` the variant list with 12,000 variants at the level: the saved order is computed for every matching variant before cutting the page.
-- Check that the existing E2E suites that start on Inicio (`auth`, `navigation`, `theme`, `orders`, `products-create`) do not find by text or link name something the dashboard now repeats.
+- Check that the existing E2E suites that open or reach Inicio (`auth`, `navigation`, `theme`, `orders`, `products-create`, `products-edit`, `discounts`, `delivery-settings`, `in-store-sale`, `store-appearance-preview`, `team-invitations`) do not find by text or link name something the dashboard now repeats.
 
 ## 16. Implementation plan
 
@@ -378,7 +381,7 @@ Wave 2: T2 (dashboard) after T1
 
 ### T1. Filter Ventas by payment to review and dispatch date, and Productos by stock level
 
-**Scope:** §5.2 and §5.3 except the loader of Inicio; the contract options, `drawerGroups` and `previousCalendarDay` of §6; §7; both lists of §10 with their texts; the event `variant_stock_read_failed`. About 950 lines.
+**Scope:** §5.2 and §5.3 except the loader of Inicio; the contract options, `drawerGroups` and the move of `addDays` of §6; §7; both lists of §10 with their texts; the event `variant_stock_read_failed`. About 950 lines.
 
 **Out of scope:** Inicio, the permission, the move of the cents rules, the API and mobile, rows and quick toggles of Ventas.
 
@@ -421,7 +424,7 @@ Wave 2: T2 (dashboard) after T1
 
 **Tests:** those of §14 for `cents`, `features/dashboard`, `role-permissions`, `administrator-dashboard`, its load test and `dashboard.spec.ts`.
 
-**Files:** modifies `apps/core/app/routes/dashboard.tsx`, `apps/core/app/locales.ts`, `apps/core/src/features/users/domain/role-permissions.ts` and its test, `apps/core/src/features/orders/presentation/order-list-filters.ts` (`pendingOrderFilters`), `apps/core/src/features/assistants/domain/{sales-figures,sales-projection,product-sales-projection}.ts` and `sales-figures.test.ts` (the move only); creates `apps/core/src/features/dashboard/**`, `apps/core/src/composition/administrator-dashboard.ts`, `apps/core/src/shared/domain/cents.ts`, `apps/core/tests/e2e/dashboard.spec.ts` and their tests. Pattern to follow: `apps/core/src/composition/assistant-sales-summary-capabilities.ts` for the wiring in one snapshot, and `product-list.tsx` for the loader that sends less to who lacks a permission.
+**Files:** modifies `apps/core/app/routes/dashboard.tsx`, `apps/core/app/locales.ts`, `apps/core/src/features/users/domain/role-permissions.ts` and its test, `apps/core/src/features/orders/presentation/order-list-filters.ts` (`pendingOrderFilters`), `apps/core/src/features/assistants/domain/{sales-figures,sales-projection,product-sales-projection}.ts` and `sales-figures.test.ts` (the move only), `apps/mobile/src/features/users/application/permissions.fixture.ts` (`dashboard.view` in `adminPermissions`, test fixture only); creates `apps/core/src/features/dashboard/**`, `apps/core/src/composition/administrator-dashboard.ts`, `apps/core/src/shared/domain/cents.ts`, `apps/core/tests/e2e/dashboard.spec.ts` and their tests. Pattern to follow: `apps/core/src/composition/assistant-sales-summary-capabilities.ts` for the wiring in one snapshot, and `product-list.tsx` for the loader that sends less to who lacks a permission.
 
 **Review:** own — sales totals and a new permission.
 
@@ -430,3 +433,15 @@ Wave 2: T2 (dashboard) after T1
 ### Final verification
 
 The acceptance criteria of the product draft on the integration branch, the load test with its measured time, and the manual checks of §14. The results go in the pull request description. On merge, the rules of both drafts move to a new `docs/dashboard.md`, to «Filters drawer» of `docs/orders.md`, to the list of `docs/products.md` and to the permission table of `docs/access.md`.
+
+## 17. Questions decided by the review gate
+
+The design left no questions and the gate raised none, so there are no answers to confirm. The gate had no objections to the decided list. Its suggestions were decided by the coordinator:
+
+| Suggestion | Decision | Reason | Discarded |
+| --- | --- | --- | --- |
+| One way to compute the day before | Accepted: `addDays` moves to `shared/orders-date.ts` | It exists and returns the `DispatchDate` the filter needs | A new `previousCalendarDay`, a second way to compute the same day |
+| Load test with scheduled dates and variants at 0 to 3 units | Accepted (§14) | Without them the counters are measured over almost no rows | Measuring over `seedStore` as it is |
+| Six more E2E suites that reach Inicio | Accepted (§15) | They run the same risk of repeated texts and link names | Checking only the five first listed |
+| `dashboard.view` in the mobile permissions fixture | Accepted (T2) | The fixture says it is what core answers | Leaving it out of date |
+| Fewer page links with thousands of variants | Not accepted, deferred (§15) | It is the existing pattern of the list and an extreme case | Changing the paging of Productos in this task |
