@@ -1,6 +1,6 @@
 # Customer signup by email: technical design
 
-**Status:** draft without open questions, pending the architecture gate. Based on [the product definition](alta-de-clientes-por-correo-activar-la-c.md). Base: `c54468ef0`.
+**Status:** design closed, pending implementation. Based on [the product definition](alta-de-clientes-por-correo-activar-la-c.md). Base: `c54468ef0`.
 
 ## 1. Technical goal
 
@@ -184,7 +184,7 @@ model AccountSignupDay {
 - `verification` is not reused: the library deletes its expired rows and it has no place for the store name.
 - The person's name is stored in `user.name`, not in `AccountSignup`. Without a name it is `""`.
 
-`infrastructure/account-signup-repository.ts` uses `systemPrisma` and validates its rows with Zod:
+`infrastructure/account-signup-repository.ts` uses `systemPrisma` and validates its rows with Zod. It writes `user` and `account` through the Prisma client, never raw SQL, because Prisma sets their `updatedAt` and `connection-lookup.ts` reads the credential's as the date of the last password change. Raw SQL is only for the counter and the `FOR UPDATE` locks.
 
 | Operation | Statement |
 | --- | --- |
@@ -215,9 +215,10 @@ Strict object: an unknown field, `null` or an empty name is refused, so a mistyp
 | Invalid data | `400 INVALID_INPUT` with `issues: [{ field, reason }]` |
 | No key, wrong key or operation off | `401 UNAUTHENTICATED`, identical in the three |
 | Daily limit | `429 RATE_LIMITED` |
+| Body above 100 kB | `413 PAYLOAD_TOO_LARGE`, the current answer of `/api` |
 | Database unavailable | `503 SERVICE_UNAVAILABLE` |
 
-The router is mounted before the `/api` JSON parser and has its own (10 kB) after the key guard: without a valid key not even malformed JSON answers differently. The guard compares SHA-256 digests with `timingSafeEqual`. The key and limits are parameters of the router factory, so tests build one router per key.
+The router is mounted before the `/api` JSON parser and has its own, with the same 100 kB limit, after the key guard: without a valid key not even malformed JSON answers differently. The guard compares SHA-256 digests with `timingSafeEqual`. The key and limits are parameters of the router factory, so tests build one router per key.
 
 The caller waits at least 20 seconds before treating it as «no answer».
 
@@ -273,9 +274,19 @@ When the invitations cannot be read while activating, the invitation screen read
 
 | Variable | Default | Where |
 | --- | --- | --- |
-| `ACCOUNT_SIGNUP_KEY` | empty: off | Secret of `yoyos-web` in production; `compose.prod.yaml` passes it to `web` with `:-` |
+| `ACCOUNT_SIGNUP_KEY` | empty: off | `compose.yaml` and `.env.example`; in production, the pending step below |
 | `ACCOUNT_SIGNUPS_PER_DAY` | 50 | Same |
 | `ACCOUNT_ACTIVATION_DAYS` | 3 | Same |
+
+An empty variable takes its default.
+
+**Pending production step, outside T1 and T2:** `compose.prod.yaml` changes only with the founder's explicit permission. Until these lines are in the `environment` of `web` and `ACCOUNT_SIGNUP_KEY` has a value in `yoyos-web`, the operation stays off in production and answers `401`:
+
+```yaml
+      ACCOUNT_SIGNUP_KEY: ${ACCOUNT_SIGNUP_KEY:-}
+      ACCOUNT_SIGNUPS_PER_DAY: ${ACCOUNT_SIGNUPS_PER_DAY:-50}
+      ACCOUNT_ACTIVATION_DAYS: ${ACCOUNT_ACTIVATION_DAYS:-3}
+```
 
 What the permanent document explains on merge:
 
@@ -298,9 +309,12 @@ Both lock the `user` row first, so they never wait for each other in a cycle.
 | Two activations | The second waits and sees the account active. One store: only the one that wrote continues to create it |
 | Two signups of one email | One account by the unique email. The last to commit has the valid link |
 | Signups at the limit | The counter's row is locked by the statement: number 51 never passes |
-| Recovery completed while activating | Better Auth does not take this lock; the last password written stays. Both prove the same inbox |
+| Recovery completed while activating | Better Auth does not take this lock. With a password already stored, the last one written stays. Without one, see the second accepted limit |
 
-**Accepted limit:** Better Auth's public registration creates the user and its password in two steps. A signup that falls between them can leave that password stored until the activation replaces it. It cannot sign in, because the email is unverified, unless the person also opens the separate verification email.
+**Accepted limits:**
+
+- Better Auth's public registration creates the user and its password in two steps. A signup that falls between them can leave that password stored until the activation replaces it. It cannot sign in, because the email is unverified, unless the person also opens the separate verification email.
+- `account` has no unique key on user and provider. If a recovery and the activation are saved at the same instant on an account without a password, each may create its own `credential` row, and sign-in uses the first it finds, which may not be the password typed last. Both come from the same inbox, and another recovery overwrites both rows.
 
 ## 12. Code organization
 
@@ -319,7 +333,7 @@ New files, under `apps/core/`:
 | `src/composition/account-signups.ts` | Wires the use cases with companies, team, `auth`, country and day |
 | `app/routes/activate-account.tsx` | §9 |
 
-Modified: `prisma/schema.prisma`, `src/app.ts`, `src/features/team/infrastructure/emails/invitation-email.tsx`, `app/routes.ts`, `app/locales.ts`, `eslint.config.js` (`fetch` exception for the page), `.env.example`, `scripts/run-tests.sh` (test key and a high daily limit, because the test database keeps the day's count) and the root `compose.yaml` and `compose.prod.yaml`.
+Modified: `prisma/schema.prisma`, `src/app.ts`, `src/features/team/infrastructure/emails/invitation-email.tsx`, `app/routes.ts`, `app/locales.ts`, `eslint.config.js` (`fetch` exception for the page), `.env.example`, `scripts/run-tests.sh` (test key and a high daily limit, because the test database keeps the day's count) and the root `compose.yaml`. `compose.prod.yaml` is not touched (§10).
 
 `auth.ts` imports `users/composition.ts`. The new wiring is in `src/composition/` and `users/composition.ts` does not import it, so no import cycle appears.
 
@@ -381,6 +395,7 @@ A failed store or invitation read is already logged by its own feature. Never lo
 - `test("the slot after the limit is refused, also with simultaneous requests, and the next day starts again")`
 - `test("two simultaneous signups of one email leave one account and one valid link")`
 - `test("no answer or log of a signup contains the link, the email or the names")`
+- `test("the count of the day is kept by a new instance of the application")`
 - `test("a changed key refuses the previous one")`
 
 **Core integration: activation** (`src/composition/account-activation.integration.test.ts`)
@@ -396,6 +411,8 @@ A failed store or invitation read is already logged by its own feature. Never lo
 - `test("an account verified by the registration email activates with its store")`
 - `test("activating replaces the session of another account in that browser")`
 - `test("a link sent before changing the key still activates")`
+- `test("a name typed on the activation page is the one the account shows")`
+- `test("no answer or log of a link check or an activation contains the token, the password, the email or the name")`
 
 **Web E2E** (`tests/e2e/account-signup.spec.ts`, phone viewport)
 
@@ -425,8 +442,8 @@ Wave 1: T1 (signup and email)  ──▶  Wave 2: T2 (page and activation)
 
 ### T1. Sign up an account and send its activation email
 
-**Scope:** migration, domain, `signUpAccount`, repository operations of the signup, configuration, key guard, `POST /api/account-signups`, daily limit, activation email, `sendEmailWithin`, environment files and test variables.
-**Out of scope:** the page, `checkActivationLink`, `activateAccount`, permanent documents.
+**Scope:** migration, domain, `signUpAccount`, repository operations of the signup, configuration, key guard, `POST /api/account-signups`, daily limit, activation email, `sendEmailWithin`, local environment files and test variables.
+**Out of scope:** `compose.prod.yaml`, the page, `checkActivationLink`, `activateAccount`, permanent documents.
 **Acceptance criteria:**
 
 1. `rosa@example.com` with «Rosa Díaz» and «Kira Store» answers `email_sent`; Mailpit has one email, «Activa tu cuenta de Yoyos y elige tu contraseña», with a link to `/activate-account?token=` and neither name. No company exists.
@@ -437,7 +454,7 @@ Wave 1: T1 (signup and email)  ──▶  Wave 2: T2 (page and activation)
 6. With a limit of 50, request 51 of the Lima day answers `429` without an account or an email, also after a restart and with simultaneous requests.
 7. The invitation email behaves as before. The signup tests of §14 (unit and integration), with those of the domain, the email and `sendEmailWithin`, are green.
 
-**Files:** creates the domain file, `sign-up-account.ts`, `account-signup-repository.ts`, `activation-secret.ts`, `account-signup-config.ts`, `activation-email.tsx`, `account-signup-schemas.ts`, `account-signup-routes.ts`, `send-email-within.ts`, `src/composition/account-signups.ts`, the migration and their tests; modifies `schema.prisma`, `src/app.ts`, `invitation-email.tsx`, `app/locales.ts` (`emails`), `.env.example`, `scripts/run-tests.sh`, `compose.yaml` and `compose.prod.yaml`. Patterns to follow: `src/features/team/application/invite-person.ts` and `src/features/team/infrastructure/emails/invitation-email.tsx`.
+**Files:** creates the domain file, `sign-up-account.ts`, `account-signup-repository.ts`, `activation-secret.ts`, `account-signup-config.ts`, `activation-email.tsx`, `account-signup-schemas.ts`, `account-signup-routes.ts`, `send-email-within.ts`, `src/composition/account-signups.ts`, the migration and their tests; modifies `schema.prisma`, `src/app.ts`, `invitation-email.tsx`, `app/locales.ts` (`emails`), `.env.example`, `scripts/run-tests.sh` and `compose.yaml`. Patterns to follow: `src/features/team/application/invite-person.ts` and `src/features/team/infrastructure/emails/invitation-email.tsx`.
 **Implementation notes:** the foreign key to `user` locks that table against writes while it is added, so the migration sets `SET LOCAL lock_timeout = '5s'` in its transaction, as `20261223115518_add_discounts` does.
 **Review:** own — a private key, account credentials, concurrency of the limit and an external contract.
 **Depends on:** nothing.
@@ -465,7 +482,7 @@ Wave 1: T1 (signup and email)  ──▶  Wave 2: T2 (page and activation)
 
 ### Final verification
 
-With the web app and Mailpit: the complete journey on a phone viewport in Spanish, the four states of the page, the page in Portuguese, and a normal registration, a recovery and an invitation without changes. In production, one signup of an own address with the real provider. Results go in the pull request description.
+With the web app and Mailpit: the complete journey on a phone viewport in Spanish, the four states of the page, the page in Portuguese, and a normal registration, a recovery and an invitation without changes. In production, after the pending step of §10, one signup of an own address with the real provider. Results go in the pull request description.
 
 ## 17. Coverage of the product criteria
 
@@ -473,11 +490,26 @@ With the web app and Mailpit: the complete journey on a phone viewport in Spanis
 | --- | --- |
 | 1, 2, 3, 17, 19, 20, 21, 25 | T2; the `activateAccount` tests and the E2E. For 25, the existing company form already offers the country |
 | 4, 5, 6, 7, 12, 13, 22 | T2; link state, concurrency and page tests |
-| 8, 9, 11, 14, 15, 16, 27 | T1; signup tests |
+| 8, 9, 11, 14, 15, 27 | T1; signup tests |
+| 16 | T1 and T2; the test of answers and logs of each |
 | 10, 23, 24, 26 | T2; activation integration tests |
 | 18 | Existing tests, in both tasks |
 
-## 18. Decided unless objected
+## 18. Questions decided by the review gate
+
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Technical questions for the founder | None were raised. The gate approved round 1 without blockers and without objections to §19 | Reviewer (architecture gate, round 1) | The closed product definition settles what belongs to the founder | — |
+| Does this feature change `compose.prod.yaml`? | No. It is a pending production step with its three lines in §10 | Coordinator | It needs the founder's explicit permission, and without it the operation stays off, which is safe | Editing it in T1 |
+| What covers leaks of the token and password in T2? | A test of answers and logs of the check and the activation | Reviewer (round 1, suggestion 1) | The activation receives both | Only the signup's test |
+| What proves the typed name and the count after a restart? | One integration test each | Reviewer (round 1, suggestion 2) | They were criteria without a test | Relying on the design |
+| Which password stays when a recovery and the activation are saved at once without a previous one? | Either of the two: accepted limit (§11) | Reviewer (round 1, suggestion 3) and coordinator | There is no simple guarantee inside this design; both come from the same inbox and another recovery fixes it | Promising the last one; a unique key on `account`, which would change Better Auth's flows |
+| How are `user` and `account` written? | Through the Prisma client | Reviewer (round 1, suggestion 4) | It sets `updatedAt`, read as the date of the last password change | Raw SQL |
+| What does a body that is too large answer? | `413 PAYLOAD_TOO_LARGE` above 100 kB, as the rest of `/api` | Reviewer (round 1, suggestion 5) | The current message names that limit | A 10 kB limit with a false figure |
+
+**Deferred items with real risk:** none of loss, duplication or blocking. The production step of §10 must be done before Ventas uses the operation.
+
+## 19. Decided unless objected
 
 - `users` owns the signup and the activation; there is no new feature folder.
 - The signup row stays after activation, without the store name, to recognize old links.
