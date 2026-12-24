@@ -1,6 +1,6 @@
 import { log } from "@core/src/shared/infrastructure/logger";
 import type { Request, Response } from "express";
-import { productApiIssueSchema, productIssueReasonSchema } from "@shared/contracts/products";
+import { productApiIssueSchema, productIssueReasonSchema, type VariantStockWhere } from "@shared/contracts/products";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { apiError } from "@core/src/shared/infrastructure/api-auth-middleware";
 
@@ -30,9 +30,13 @@ export function domainIssues(issues: readonly object[]) {
 }
 
 /** Every business or technical outcome of a product operation as its HTTP answer (§8.2). */
-export function sendOperationError(response: Response, error: { code?: string; issues?: readonly object[] }) {
+export function sendOperationError(response: Response, error: { code?: string; issues?: readonly object[] }, where?: VariantStockWhere) {
+  // `where` is resolved only for a client that sends the branches header: it names where the units of a refused deletion are.
+  if (where && error.code === "VARIANT_HAS_STOCK") return response.status(409).json({ code: error.code, error: "Variant has stock", where });
   switch (error.code) {
-    case "VALIDATION_ERROR": return apiError(response, 422, "VALIDATION_ERROR", "Invalid product", domainIssues(error.issues ?? []));
+    case "VALIDATION_ERROR": return where
+      ? response.status(422).json({ code: "VALIDATION_ERROR", error: "Invalid product", issues: domainIssues(error.issues ?? []), where })
+      : apiError(response, 422, "VALIDATION_ERROR", "Invalid product", domainIssues(error.issues ?? []));
     case "DUPLICATE_SKU": return apiError(response, 409, "DUPLICATE_SKU", "SKU is already used");
     case "PRODUCT_ID_CONFLICT": return apiError(response, 409, "PRODUCT_ID_CONFLICT", "Product ID is already used");
     case "ID_CONFLICT": return apiError(response, 409, "ID_CONFLICT", "Identifier is already used");
