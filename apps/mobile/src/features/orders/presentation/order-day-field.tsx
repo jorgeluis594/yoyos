@@ -24,7 +24,7 @@ export function OrderDayField({ label, value, onChange, row = false, display }: 
       <ThemedText themeColor="textSecondary" style={styles.label}>{label}</ThemedText>
       <ThemedText style={styles.value}>{shown}</ThemedText>
       <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={20} tintColor={theme.textSecondary} />
-    </Pressable> : row ? <DeliveryRow symbol={deliveryRowSymbols.dispatch} label={label} value={value || t('chooseDay')} muted={!value} onPress={() => setOpen(true)} /> : <>
+    </Pressable> : row ? <DeliveryRow symbol={deliveryRowSymbols.dispatch} label={label} value={shown} muted={!value} onPress={() => setOpen(true)} /> : <>
       <ThemedText type="small">{label}</ThemedText>
       <Button variant="secondary" accessibilityLabel={`${label}: ${value || t('chooseDay')}`} onPress={() => setOpen(true)}>{value || t('chooseDay')}</Button>
     </>}

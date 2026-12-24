@@ -9,6 +9,9 @@ import { formatPhone } from "@mobile/features/customers/ui-composition";
 import { documentTypeLabel, type Language } from "@mobile/features/orders/presentation/order-labels";
 import { DetailCard, DetailNote } from "@mobile/features/orders/presentation/order-detail-card";
 import { OrderDayField } from "@mobile/features/orders/presentation/order-day-field";
+import { shortDispatchDay } from "@mobile/features/orders/presentation/order-delivery-form";
+import { arrivalDate } from "@shared/dispatch-days";
+import { parseDispatchDate } from "@shared/dispatch-date";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 
@@ -78,7 +81,10 @@ export function OrderDetailDeliveryCard({ order, locale, language, format, onEdi
   const { t } = useTranslation();
   const rows = deliveryRows(order, t, language, format);
   const day = order.scheduledDispatchDate;
-  const shortDay = day ? new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`)) : undefined;
+  const parsed = day ? parseDispatchDate(day) : null;
+  const transit = order.deliveryTransitDays ?? null;
+  const shortDay = !parsed?.success ? undefined : transit === null ? shortDispatchDay(parsed.data, locale)
+    : t("orderDetail.delivery.dispatchArrival", { day: shortDispatchDay(parsed.data, locale), arrival: shortDispatchDay(arrivalDate(parsed.data, transit), locale) });
   const longDate = (value: string) => new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short", timeZone: "America/Lima" }).format(new Date(value));
   return <DetailCard title={t("orderDetail.delivery.title")} action={onEdit ? { label: t(order.delivery ? "orderDetail.delivery.edit" : "orderDetail.delivery.assign"), accessibilityLabel: order.delivery ? t("orderDetail.delivery.editLabel") : undefined, disabled: editDisabled, onPress: onEdit } : undefined}>
     {rows.map(row => <LabelValue key={row.label} row={row} />)}

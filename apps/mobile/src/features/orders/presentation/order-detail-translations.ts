@@ -77,7 +77,7 @@ export const orderDetailTranslations = {
       delivery: {
         title: 'Entrega', assign: 'Asignar datos', edit: 'Editar', modality: 'Modalidad', address: 'Dirección', agency: 'Agencia', pickupPoint: 'Punto de recojo',
         needsPayment: { ship: 'Se puede enviar cuando haya un pago confirmado.', deliver: 'Se puede entregar cuando haya un pago confirmado.' },
-        editLabel: 'Editar entrega', instructions: 'Indicaciones', receives: 'Recibe', internalCost: 'Costo interno', dispatch: 'Despacho', undefined: 'Por definir',
+        editLabel: 'Editar entrega', instructions: 'Indicaciones', receives: 'Recibe', internalCost: 'Costo interno', dispatch: 'Despacho', dispatchArrival: '{{day}} · llega aprox. {{arrival}}', undefined: 'Por definir',
         method: { home: 'Domicilio', agency: 'Agencia', store: 'Recojo en tienda' },
       },
       customer: { title: 'Cliente', call: 'Llamar a {{phone}}' },
@@ -163,7 +163,7 @@ export const orderDetailTranslations = {
       delivery: {
         title: 'Entrega', assign: 'Definir dados', edit: 'Editar', modality: 'Modalidade', address: 'Endereço', agency: 'Agência', pickupPoint: 'Ponto de retirada',
         needsPayment: { ship: 'Pode ser enviado quando houver um pagamento confirmado.', deliver: 'Pode ser entregue quando houver um pagamento confirmado.' },
-        editLabel: 'Editar entrega', instructions: 'Instruções', receives: 'Recebe', internalCost: 'Custo interno', dispatch: 'Despacho', undefined: 'A definir',
+        editLabel: 'Editar entrega', instructions: 'Instruções', receives: 'Recebe', internalCost: 'Custo interno', dispatch: 'Despacho', dispatchArrival: '{{day}} · chega aprox. {{arrival}}', undefined: 'A definir',
         method: { home: 'Domicílio', agency: 'Agência', store: 'Retirada na loja' },
       },
       customer: { title: 'Cliente', call: 'Ligar para {{phone}}' },
