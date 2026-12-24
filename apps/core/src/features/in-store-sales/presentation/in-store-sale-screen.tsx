@@ -70,7 +70,9 @@ export type InStoreSaleScreenProps = Readonly<{
 export type OpenedByOther = Readonly<{ openedByName: string; openedAt: string; openingAmount: Readonly<{ amount: number; currency: string }> }>;
 export type OpeningHandlers = Readonly<{ onOpened: () => void; onAlreadyOpen: (details: OpenedByOther) => void;
   /** Reads the register again; `true` says it was read, so a form that is still there opened nothing. */
-  onInDoubt: () => Promise<boolean> }>;
+  onInDoubt: () => Promise<boolean>;
+  /** The opening was refused for the branch. */
+  onBranchRefused: () => void }>;
 const clock = () => Date.now();
 const noBranches: NonNullable<InStoreSaleScreenProps["saleBranch"]> = { choice: { kind: "off" }, branch: null, choose: () => {} };
 
@@ -134,7 +136,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   // While the voucher is issued the sale is already recorded: there is nothing to discard.
   const guard = useUnsavedChangesGuard({ dirty: lines.length > 0 && charge.step !== "issuing", inDoubt });
   const settled = charge.step === "charged" || charge.step === "issuing";
-  const formOverSale = closed && lines.length > 0;
+  // A branch the person lost takes the form away, so the choice of another one is within reach.
+  const formOverSale = closed && lines.length > 0 && !lostBranch;
   const rows = chargeRequested && pending === 0 && lines.length > 0 ? editedRows ?? firstRows(methods, total) : null;
   // A sale recorded while the leave question waited is shown: there is nothing left to discard.
   const leaving = guard.blocked && !settled;
@@ -401,7 +404,11 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     void reloadRegister();
   };
   const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
-    onInDoubt: reloadRegister });
+    onInDoubt: reloadRegister, onBranchRefused: () => {
+      setLostBranch(saleBranch.branch?.name ?? null);
+      // The options read again bring the branches the person has now.
+      reloadOptions();
+    } });
   const branchLine = <>
     {lostBranch && <Alert variant="destructive"><AlertDescription>{t("saleBranch.noLonger", { branch: lostBranch })}</AlertDescription></Alert>}
     <SaleBranch choice={saleBranch.choice} branch={saleBranch.branch} onChoose={saleBranch.choose} disabled={inDoubt || charge.step === "issuing"} />
@@ -423,7 +430,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   else if (!hasSale) content = <ErrorState title={registerSaid} action={retryRegister} />;
   else if (!hasSearch) content = <div className="mx-auto w-full max-w-sm">
     {blockedScan && <Alert className="mb-4"><AlertDescription>{t("inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
-    {openForm}
+    {!lostBranch && openForm}
   </div>;
   else content = <div className="flex flex-col gap-4">
     {registerUnread && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3"><span>{registerSaid}</span>{retryRegister}</AlertDescription></Alert>}

@@ -205,6 +205,21 @@ test("a charge refused for the branch keeps the notice until another one is chos
   expect(lines()).toHaveLength(1);
 });
 
+test("an opening refused for the branch over a sale leaves the branch choice within reach", async () => {
+  const branches = vi.fn().mockReturnValueOnce(sellingIn(miraflores, miraflores, surco)).mockReturnValue(sellingIn(surco, surco));
+  await mount([closed], [], [], { branches });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === "/es-PE/cash-register/data" && init?.method === "POST" ? json({ error: { code: "BRANCH_NOT_ALLOWED" } }, 409) : served(input, init)));
+  await chargeOnClosedRegister();
+  await loseTheOpening();
+  await vi.waitFor(() => expect(text()).toContain("Ya no vendes en Miraflores. Elige otra sucursal."));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(button("Cambiar")).toBeDefined();
+  expect(branches.mock.calls.length).toBeGreaterThan(1);
+  expect(lines()).toHaveLength(1);
+});
+
 test("only a lost or refused re-read of the options is answered without them", async () => {
   const run = (path: string, cause: unknown) => clientLoader({ request: new Request(`http://test${path}`), serverLoader: async () => { throw cause; } } as never);
   const without = { voucherOptions: null };

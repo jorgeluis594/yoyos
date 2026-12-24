@@ -1,5 +1,6 @@
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useLoaderData, useLocation, type LoaderFunctionArgs } from "react-router";
+import { useLoaderData, useLocation, useRevalidator, type LoaderFunctionArgs } from "react-router";
 import type { CompanyId, UserId } from "@shared/identity";
 import { PageHeader } from "@core/app/components/ui/page-header";
 import { readSaleBranch } from "@core/src/features/branches/presentation/read-sale-branch";
@@ -25,6 +26,8 @@ export default function CashRegister() {
   const { pathname } = useLocation();
   const { t } = useTranslation();
   const { branch, choose, ready } = useSaleBranch(saleBranch);
+  const { revalidate } = useRevalidator();
+  const readBranches = useCallback(() => void revalidate(), [revalidate]);
   const branchLine = <SaleBranch choice={saleBranch} branch={branch} onChoose={choose} />;
   // Without a branch there is no register to show: which one, or why there is none.
   if (!ready) return <div className="flex flex-col gap-6">
@@ -32,6 +35,6 @@ export default function CashRegister() {
     {branchLine}
   </div>;
   // One screen per branch: what was said or typed about another register does not follow.
-  return <CashRegisterScreen key={branch?.id ?? "main"} canVoidExpenses={canVoidExpenses} mayReviewShifts={mayReviewShifts} branch={branch} branchLine={branchLine}
+  return <CashRegisterScreen key={branch?.id ?? "main"} canVoidExpenses={canVoidExpenses} mayReviewShifts={mayReviewShifts} branch={branch} branchLine={branchLine} onBranchRefused={readBranches}
     shiftsHref={companyPath(pathname, country, "/cash-register/shifts")} />;
 }

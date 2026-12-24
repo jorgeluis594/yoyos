@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -30,11 +30,13 @@ const branchRefused = (error: unknown) => {
 };
 
 /** «Caja»: loading, unreadable, closed, open and just closed. A failed read is never shown as a closed register. */
-export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHref, branch = null, branchLine }: Readonly<{
+export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHref, branch = null, branchLine, onBranchRefused }: Readonly<{
   canVoidExpenses: boolean; mayReviewShifts: boolean; shiftsHref: string;
   /** The branch of this register; `null` while the business has no branches. */
   branch?: Readonly<{ id: string; name: string }> | null;
   branchLine?: ReactNode;
+  /** The person no longer sells in `branch`: the branches they have now are to be read again. */
+  onBranchRefused?: () => void;
 }>) {
   const { t, i18n } = useTranslation();
   const register = useQuery(registerQuery(branch?.id ?? null));
@@ -48,6 +50,10 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
   // Renewed only once an expense with it is known to be stored, or its shift is gone.
   const [attempt, setAttempt] = useState<Readonly<{ id: string; shiftId: string; unanswered: boolean }> | null>(null);
 
+  /** A save was refused for the branch. A refused read says it too, also over what was read before. */
+  const [refused, setRefused] = useState(false);
+  const branchLost = branch !== null && (refused || branchRefused(register.error));
+  useEffect(() => { if (branchLost) onBranchRefused?.(); }, [branchLost, onBranchRefused]);
   const view: View = final ? { status: "final", shift: final } : outdated === "reading" ? { status: "loading" } : outdated === "failed" ? { status: "failed" }
     : register.data ?? { status: register.isError ? "failed" : "loading" };
   /** A failed read is said by the query, which keeps what was read; `null` then, which is never «closed». */
@@ -60,6 +66,7 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
   const refusal = refusalOf(register.error);
   const notify = (text: string) => setToast({ id: Date.now(), text });
   const closeDialog = () => setDialog(null);
+  const loseBranch = () => { closeDialog(); setRefused(true); };
   const closedElsewhere = (said: string) => {
     closeDialog();
     // The next shift's expense is a new one, even if this attempt was stored and its answer lost.
@@ -95,7 +102,7 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
       </PageHeader.Heading>
       <PageHeader.Actions>
         {mayReviewShifts && <Button asChild variant="outline"><Link to={shiftsHref}>{t("cashRegister.earlierShifts")}</Link></Button>}
-        {view.status === "open" && <>
+        {view.status === "open" && !branchLost && <>
           <Button type="button" variant="outline" onClick={() => offerExpense(view.shift.id, view.summary.expenses)}>{t("cashRegister.expense.record")}</Button>
           <Button type="button" onClick={() => setDialog({ kind: "close" })}>{t("cashRegister.close.title")}</Button>
         </>}
@@ -103,16 +110,17 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
       </PageHeader.Actions>
     </PageHeader>
     {branchLine}
+    {branchLost && view.status !== "failed" && <Alert variant="destructive"><AlertDescription>{t("saleBranch.noLonger", { branch: branch.name })}</AlertDescription></Alert>}
     {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
     {view.status === "loading" && <div role="status" aria-label={t("cashRegister.loading")} className="flex flex-col gap-3">
       {[0, 1, 2].map((key) => <Skeleton key={key} className="h-24 w-full" />)}</div>}
-    {register.isError && (view.status === "open" || view.status === "closed") && <Alert className="flex flex-col items-start gap-2">
+    {register.isError && !branchLost && (view.status === "open" || view.status === "closed") && <Alert className="flex flex-col items-start gap-2">
       {refusal && <p>{t(accessRefusalKeys[refusal])}</p>}<p>{t("cashRegister.stale")}</p>
       <Button type="button" variant="outline" size="sm" disabled={register.isFetching} onClick={() => void reload()}>{t("cashRegister.retry")}</Button></Alert>}
-    {view.status === "failed" && <Alert variant="destructive" className="flex flex-col items-start gap-2">{branch && branchRefused(register.error) ? t("saleBranch.noLonger", { branch: branch.name }) : t(refusal ? accessRefusalKeys[refusal] : "cashRegister.loadError")}
+    {view.status === "failed" && <Alert variant="destructive" className="flex flex-col items-start gap-2">{branchLost ? t("saleBranch.noLonger", { branch: branch.name }) : t(refusal ? accessRefusalKeys[refusal] : "cashRegister.loadError")}
       <Button type="button" variant="outline" size="sm" onClick={load}>{t("cashRegister.retry")}</Button></Alert>}
-    {view.status === "closed" && <div className="max-w-form">
-      <OpenRegisterForm branch={branch}
+    {view.status === "closed" && !branchLost && <div className="max-w-form">
+      <OpenRegisterForm branch={branch} onBranchRefused={loseBranch}
         onOpened={() => { setNotice(null); load(); }}
         onAlreadyOpen={(details) => { setNotice(t("cashRegister.open.alreadyOpen", { name: details.openedByName, time: timeOf(details.openedAt, i18n.language),
           amount: money(details.openingAmount, i18n.language) }));
@@ -121,19 +129,19 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
         onInDoubt={async () => (await reload()) !== null} />
     </div>}
     {view.status === "open" && <ShiftSummaryView summary={view.summary} askAdmin={!canVoidExpenses}
-      onVoid={canVoidExpenses && !register.isError ? (expense) => setDialog({ kind: "void", expense }) : undefined} />}
+      onVoid={canVoidExpenses && !register.isError && !branchLost ? (expense) => setDialog({ kind: "void", expense }) : undefined} />}
     {view.status === "final" && <ShiftSummaryView summary={view.shift.summary} closing={view.shift} />}
 
     {/* The dialogs stay while the register is read again behind them. */}
-    {dialog?.kind === "expense" && view.status === "open" && attempt && <ExpenseDialog shiftId={view.shift.id} expenseId={attempt.id} verify={reload}
+    {dialog?.kind === "expense" && !branchLost && view.status === "open" && attempt && <ExpenseDialog onBranchRefused={loseBranch} shiftId={view.shift.id} expenseId={attempt.id} verify={reload}
       onClose={() => { closeDialog(); if (attempt.unanswered) void reload(); }}
       onUnanswered={() => setAttempt((current) => current && { ...current, unanswered: true })}
       onRecorded={() => { closeDialog(); setAttempt(null); setNotice(null); notify(t("cashRegister.expense.recorded")); void reload(); }}
       onShiftClosed={(maybeRecorded) => closedElsewhere(t(maybeRecorded ? "cashRegister.expense.maybeInClosedShift" : "cashRegister.closedMeanwhile"))}
       onConflict={() => { closeDialog(); setAttempt(null); setNotice(t("cashRegister.expense.conflict")); void reload(); }} />}
-    {dialog?.kind === "void" && <VoidExpenseDialog expense={dialog.expense} verify={reload} onClose={closeDialog}
+    {dialog?.kind === "void" && !branchLost && <VoidExpenseDialog onBranchRefused={loseBranch} expense={dialog.expense} verify={reload} onClose={closeDialog}
       onVoided={() => { closeDialog(); setNotice(null); notify(t("cashRegister.expense.voided")); void reload(); }} />}
-    {dialog?.kind === "close" && view.status === "open" && <CloseDialog shiftId={view.shift.id} expected={view.summary.cash.expected} verify={reload} onClose={closeDialog}
+    {dialog?.kind === "close" && !branchLost && view.status === "open" && <CloseDialog onBranchRefused={loseBranch} shiftId={view.shift.id} expected={view.summary.cash.expected} verify={reload} onClose={closeDialog}
       onClosed={(shift) => { closeDialog(); setNotice(null); setFinal(shift); }}
       onClosedByOther={(name) => closedElsewhere(name ? t("cashRegister.closedByOther", { name }) : t("cashRegister.closedMeanwhile"))} />}
     {toast && <SuccessToast key={toast.id} open onOpenChange={(open) => { if (!open) setToast(null); }}>{toast.text}</SuccessToast>}

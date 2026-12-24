@@ -10,20 +10,22 @@ import { openRegisterMutation, registerRefusal, type RegisterRefusal } from "@co
 import { amountOf, money, timeOf } from "@core/src/features/cash-register/presentation/register-format";
 import type { OpenShiftJson, ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
 
-type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "unverified" | "shift_closed" | "branch_refused" }> | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }>
+type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "unverified" | "shift_closed" }> | Readonly<{ kind: "already_open"; details: ShiftAlreadyOpenJson }>
   | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;
 
 /**
  * «La caja está cerrada» with **Abrir caja**. One shift id lives as long as the form, so repeating a lost opening never creates a second shift.
  * The caller decides what replaces the form: it hears of the opened shift, of someone else's and of an answer it has to verify.
  */
-export function OpenRegisterForm({ branch = null, onOpened, onAlreadyOpen, onInDoubt }: Readonly<{
+export function OpenRegisterForm({ branch = null, onOpened, onAlreadyOpen, onInDoubt, onBranchRefused }: Readonly<{
   /** The branch whose register is opened; `null` while the business has no branches. */
   branch?: Readonly<{ id: string; name: string }> | null;
   onOpened: (shift: OpenShiftJson) => void;
   onAlreadyOpen?: (details: ShiftAlreadyOpenJson) => void;
   /** Read the register again. Answering `true`, it was read and the form is still needed: nothing was saved. */
   onInDoubt: () => void | Promise<boolean | void>;
+  /** The person no longer sells in `branch`: opening its register again can never work, so the caller says it. */
+  onBranchRefused?: () => void;
 }>) {
   const { t, i18n } = useTranslation();
   const [typed, setTyped] = useState("");
@@ -53,7 +55,7 @@ export function OpenRegisterForm({ branch = null, onOpened, onAlreadyOpen, onInD
     if (refusal.kind === "refused") {
       const { error } = refusal;
       if (error.code === "SHIFT_ALREADY_OPEN") { setSaid({ kind: "already_open", details: error }); onAlreadyOpen?.(error); return; }
-      if (error.code === "BRANCH_NOT_ALLOWED" && branch) { setSaid({ kind: "branch_refused" }); return; }
+      if (error.code === "BRANCH_NOT_ALLOWED" && onBranchRefused) { onBranchRefused(); return; }
       // A shift that was already closed never opens again: the next attempt is a new shift.
       if (error.code === "SHIFT_ALREADY_CLOSED") { shiftId.current = null; setSaid({ kind: "shift_closed" }); return; }
       setSaid({ kind: error.code === "INVALID_AMOUNT" ? "invalid_amount" : "not_sent" });
@@ -76,7 +78,6 @@ export function OpenRegisterForm({ branch = null, onOpened, onAlreadyOpen, onInD
     {(said?.kind === "not_sent" || said?.kind === "in_doubt" || said?.kind === "unverified" || said?.kind === "shift_closed") && <Alert variant="destructive"><AlertDescription>
       {t(said.kind === "not_sent" ? "cashRegister.open.notSent" : said.kind === "in_doubt" ? "cashRegister.open.inDoubt" : said.kind === "unverified" ? "cashRegister.open.unverified"
         : "cashRegister.open.shiftClosed")}</AlertDescription></Alert>}
-    {said?.kind === "branch_refused" && branch && <Alert variant="destructive"><AlertDescription>{t("saleBranch.noLonger", { branch: branch.name })}</AlertDescription></Alert>}
     <Field invalid={said?.kind === "invalid_amount"}>
       <FieldLabel htmlFor={amountId}>{t("cashRegister.open.amount")}</FieldLabel>
       <Input id={amountId} inputMode="decimal" value={typed} aria-invalid={said?.kind === "invalid_amount" || undefined} onChange={(event) => { setTyped(event.target.value); setSaid(null); }} />

@@ -22,9 +22,10 @@ type Said = "not_sent" | "in_doubt" | "unverified" | "conflict" | AccessRefusal 
 type Verify = () => Promise<RegisterStateJson | null>;
 
 /** **Registrar gasto**. `expenseId` stays the same until an expense with it is known to be stored, so repeating never records two. */
-export function ExpenseDialog({ shiftId, expenseId, verify, onRecorded, onUnanswered, onShiftClosed, onConflict, onClose }: Readonly<{
+export function ExpenseDialog({ shiftId, expenseId, verify, onRecorded, onUnanswered, onShiftClosed, onConflict, onBranchRefused, onClose }: Readonly<{
   shiftId: string; expenseId: string; verify: Verify;
   onRecorded: () => void; onConflict: () => void; onClose: () => void;
+  onBranchRefused: () => void;
   /** The expense may or may not have been stored: its id has to be looked for before another one is offered. */
   onUnanswered: () => void;
   /** `true` when the unanswered expense may be in the closed shift. */
@@ -70,6 +71,7 @@ export function ExpenseDialog({ shiftId, expenseId, verify, onRecorded, onUnansw
       if (refusal.kind === "not_sent") setSaid("not_sent");
       else if (refusal.kind === "in_doubt") { onUnanswered(); await check(); }
       else if (refusal.kind === "refused_access") setSaid(refusal.reason);
+      else if (refusal.error.code === "BRANCH_NOT_ALLOWED") onBranchRefused();
       else if (refusal.error.code === "SHIFT_CLOSED") onShiftClosed(false);
       else if (refusal.error.code === "EXPENSE_ID_CONFLICT") onConflict();
       else if (refusal.error.code === "INVALID_EXPENSE") setErrors({ amount: true });
@@ -103,8 +105,8 @@ export function ExpenseDialog({ shiftId, expenseId, verify, onRecorded, onUnansw
 }
 
 /** **Anular gasto**, asked twice. Voiding again is harmless, so a lost answer only reads the register. */
-export function VoidExpenseDialog({ expense, verify, onVoided, onClose }: Readonly<{
-  expense: ExpenseJson; verify: Verify; onVoided: () => void; onClose: () => void;
+export function VoidExpenseDialog({ expense, verify, onVoided, onBranchRefused, onClose }: Readonly<{
+  expense: ExpenseJson; verify: Verify; onVoided: () => void; onBranchRefused: () => void; onClose: () => void;
 }>) {
   const { t, i18n } = useTranslation();
   const [said, setSaid] = useState<"not_sent" | "in_doubt" | "unverified" | "closed" | AccessRefusal | null>(null);
@@ -124,6 +126,7 @@ export function VoidExpenseDialog({ expense, verify, onVoided, onClose }: Readon
 
   async function refused(refusal: RegisterRefusal) {
     if (refusal.kind === "not_sent" || refusal.kind === "refused_access") { setSaid(refusal.kind === "not_sent" ? "not_sent" : refusal.reason); setBusy(false); return; }
+    if (refusal.kind === "refused" && refusal.error.code === "BRANCH_NOT_ALLOWED") { onBranchRefused(); return; }
     setSaid(refusal.kind === "in_doubt" ? "in_doubt" : refusal.error.code === "SHIFT_CLOSED" ? "closed" : "not_sent");
     const state = await verify();
     setBusy(false);
