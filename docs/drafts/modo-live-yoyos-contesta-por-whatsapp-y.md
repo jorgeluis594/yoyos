@@ -1,6 +1,6 @@
 # Modo live, Yoyos answers buyers on WhatsApp: product definition
 
-**Status:** draft; the review gate answered its questions in round 1 and has to approve this revision. 2026-12-23. Todoist 6jCVjxFRJx9GG593. Message reading, orders from messages, notices, suggested questions, the link message and sending from the Android app already exist ([message-to-order](../message-to-order.md), [message-reader](../message-reader.md), [notifications](../notifications.md), [order-review](../order-review.md), [checkout](../checkout.md#send-link-from-the-chat), [whatsapp](../whatsapp.md#answering)). This feature is the exception to three rules of those documents: Yoyos never writes to the buyer on its own, every send starts with a tap of the seller, and the link always passes a review. They are corrected when it is merged.
+**Status:** definition ready to implement; the review gate approved it in round 2 and answered its questions (the founder confirms them in the final pull request). 2026-12-23. Todoist 6jCVjxFRJx9GG593. Message reading, orders from messages, notices, suggested questions, the link message and sending from the Android app already exist ([message-to-order](../message-to-order.md), [message-reader](../message-reader.md), [notifications](../notifications.md), [order-review](../order-review.md), [checkout](../checkout.md#send-link-from-the-chat), [whatsapp](../whatsapp.md#answering)). This feature is the exception to three rules of those documents: Yoyos never writes to the buyer on its own, every send starts with a tap of the seller, and the link always passes a review. They are corrected when it is merged.
 
 ## Problem and situation
 
@@ -28,7 +28,7 @@ Hypothesis: more orders started during a live end confirmed by the buyer. It wou
 - One product per order.
 - Fixed texts in Spanish and Portuguese; Yoyos answers in the buyer's language as the reader detects it.
 - One link message everywhere, now with the order summary: Yoyos's answer, **Enviar link** in the chat and **Enviar enlace** of an order (web and mobile).
-- Order of work: first, the test on a real Android phone with the app in the background (receive, process, answer). The rest is built only once it is known to work.
+- Order of work: first, the test on a real Android phone with the app in the background (receive, process, answer). The rest is built only once it is known to work. The same test records how [automatic messages](#automatic-messages-of-whatsapp-business) arrive and how often a real reply of the seller falls within 5 seconds of a buyer's message.
 
 ## Out of this version
 
@@ -84,7 +84,7 @@ Alternative paths:
 | On, WhatsApp not connected | «Yoyos no está contestando: WhatsApp no está conectado.» The screen's own connection state and buttons stay as today |
 | On, no connection to Yoyos | «Yoyos no está contestando: no hay conexión.» |
 
-**Stock line.** Only when some product on sale has a size, color or its only variant at 0, the card adds under the text, on or off: «Hay productos agotados: 12. Si te los piden, no mandamos el link y te avisamos.» with **Ver productos**. It counts products, not variants. The seller sees before the live which orders will come to them, and a store that does not keep its stock up to date sees almost its whole catalog counted. It never blocks the switch; if the count cannot be read, the line is not shown.
+**Stock line.** Only when some product on sale has a size, color or its only variant at 0, the card adds under the text, on or off: «Productos con algo agotado: 12. Si piden lo agotado, te avisamos y no mandamos el link.» («Produtos com algo esgotado: 12. Se pedirem o que está esgotado, avisamos você e não enviamos o link.») with **Ver productos**. It counts products, not variants: a polo with only its M sold out counts once, and its other sizes still get the link. The seller sees before the live which orders will come to them, and a store that does not keep its stock up to date sees almost its whole catalog counted. It never blocks the switch; if the count cannot be read, the line is not shown.
 
 **Turning it off** shows the toast «Modo live apagado. Yoyos solo termina los pedidos que ya estaba armando.».
 
@@ -156,7 +156,7 @@ Yoyos relies on what the reader decided about the message. **While Yoyos attends
 
 - Products, quantities, prices, total and link come from the saved order at the moment of sending, never from the reader or a model. The total has the order's promotions and discounts applied.
 - **One link message.** Yoyos, **Enviar link** and **Enviar enlace** send the same text. **Copiar enlace** and **Compartir enlace** still give only the link.
-- **Language.** What Yoyos sends goes in the language the buyer writes in. What the seller sends by hand goes in the language of the business's country, as today. **Reintentar** keeps the language the message had.
+- **Language.** What Yoyos sends goes in the language the buyer writes in. What the seller sends by hand goes in the language of the business's country, as today. **Reintentar**, and **Enviar link** when it resends an unsent message, keep the language the message had.
 - **Many products.** The summary shows the first 5 lines of the order, in its order, and then «y 3 más» («e mais 3») for the lines left. The total is always that of the whole order, and the link shows everything. It only happens in manual sends, or when one product has more than 5 variants in the order.
 - A product without options shows only its name and quantity: «Gorra trucker · ×1».
 - While the order has no delivery defined, the total line reads «Total sin entrega: S/ 35.00» («Total sem entrega»), because the checkout adds the delivery the buyer chooses.
@@ -189,6 +189,7 @@ Yoyos relies on what the reader decided about the message. **While Yoyos attends
 | --- | --- |
 | What stops it | The seller writing: a text or photo sent in that chat after «Modo live» was turned on, from WhatsApp or from Yoyos (including **Usar pregunta** and **Enviar link**). Also an order with a second product. |
 | What does not | [Automatic messages of WhatsApp Business](#automatic-messages-of-whatsapp-business), messages from before it was turned on, Yoyos's own messages (also when another phone reports them), and **Reintentar** on a message from Yoyos. |
+| **Enviar link** over an unsent link message from Yoyos | It is a tap of the seller, so Yoyos stops in that chat, as with any **Enviar link**. It resends that same message instead of creating another, as today, so the buyer does not get it twice; the message keeps the label «Yoyos» and its language. |
 | Other passes to the seller | A question, a complaint or an unrecognized product only leaves that message unanswered. If the buyer then writes «el polo negro en M», Yoyos answers it. |
 | Meanwhile | The chat works as with «Modo live» off: orders keep changing and today's notices apply. |
 | The seller is told | When the message that stopped it was written in WhatsApp, the first buyer message left without an answer, including one whose answer was dropped, sends the notice «Yoyos dejó de contestar en este chat» in place of any other. Only messages that needed an answer or a notice count, and it goes once per chat until «Modo live» is turned on again. Written from Yoyos, it is certainly the seller and there is no such notice. |
@@ -202,8 +203,8 @@ A welcome or away message is not the seller writing, so it never takes a chat fr
 | --- | --- |
 | How it is recognized | By WhatsApp's own mark, if the device test finds a reliable one. Without it, a message sent from WhatsApp up to 5 seconds after a buyer's message in that chat counts as automatic (initial value, adjusted with the test). If they do not reach Yoyos at all, there is nothing to recognize. |
 | What happens | Nothing changes: Yoyos answers that buyer as usual, after the store's welcome. |
-| One taken for the seller (it left later than 5 seconds) | Yoyos stops in that chat and the seller gets the notice above, so the buyer never waits without the seller knowing. |
-| The seller taken for an automatic message (they wrote from WhatsApp within 5 seconds) | Yoyos can still answer that buyer once more. The seller's next message stops it. Writing from Yoyos always stops it at once. |
+| One taken for the seller (it left later than 5 seconds) | Yoyos stops in that chat from then on; an answer already sent stands. A waiting answer is dropped, and the seller gets the notice above, so the buyer never waits without the seller knowing. |
+| The seller taken for an automatic message (they wrote from WhatsApp within 5 seconds) | Yoyos can still answer that buyer once more. The seller's next message stops it. Writing from Yoyos always stops it at once. The device test measures how often this happens, also when buyers send several messages in a row, and the 5 seconds are adjusted with both errors in view. |
 
 Example: a new buyer writes «el polo negro en M» at 20:41:10. At 20:41:11 the store's «¡Hola! Gracias por escribirnos» leaves by itself. At 20:41:16 Yoyos sends the summary and the link.
 
@@ -292,7 +293,7 @@ The risk of a buyer talking Yoyos into something is closed by design: no model w
 | With doubt, the buyer confirms by reading the summary | The buyer knows best what they asked for |
 | The link leaves without review only when Yoyos sends it | The seller is on camera; elsewhere the review still protects |
 | The seller writing stops Yoyos in that chat; an automatic message does not | Two voices in one chat confuse the buyer, but a welcome message is not the seller attending |
-| One link message, with the summary, for Yoyos and for the seller | One text to maintain, and the buyer always sees what was understood |
+| One link message, with the summary, for Yoyos and for the seller | One text to maintain, and the buyer reads what was understood in the chat; past 5 lines, the rest is in the link |
 | Notices do not wake the app | Rule of [notifications](../notifications.md) |
 
 ## Acceptance criteria
@@ -314,37 +315,40 @@ The risk of a buyer talking Yoyos into something is closed by design: no model w
 15. The app is killed during a send: the buyer never gets the same answer twice, and the seller sees it as sent or in doubt.
 16. WhatsApp refuses an answer: the bubble shows the error with **Reintentar** and the seller gets «No se envió una respuesta».
 17. With a WhatsApp Business welcome message on, a new buyer who writes «el polo negro en M» gets the welcome and then the summary and link. The same holds with an away message, and for the buyer's next messages.
-18. If an automatic message leaves 20 seconds after the buyer's, Yoyos does not answer in that chat and the seller gets one «Yoyos dejó de contestar en este chat» about the buyer's message. A second buyer message there does not repeat it.
+18. An automatic message that leaves 20 seconds after the buyer's «el polo negro en M» does not undo the answer already sent. The buyer's next message that needs something gets no answer, and the seller gets one «Yoyos dejó de contestar en este chat»; a later one does not repeat it. If the first answer was still waiting to leave, for example without connection, it is dropped and the notice is about that first message.
 19. The seller writes from Yoyos one second after the buyer: Yoyos stops at once, without that notice.
 20. **Enviar link** and **Enviar enlace** of an order with 8 lines send 5 lines, «y 3 más», the total of the whole order and the link, in Spanish for a store in Peru even if the buyer writes in Portuguese.
 21. An order that had a gorra since yesterday gets a polo during the live: no answer, and the notice says that the order has more than one product.
-22. With 12 products that have something sold out, the card says so before it is turned on; with none, there is no line.
+22. With 12 products that have something sold out, the card says «Productos con algo agotado: 12…» before it is turned on; with none, there is no line. For a polo with only its M sold out, «el polo en M» gets the notice and «el polo en L» gets the link.
 23. Without a store link the switch does not turn on and says what to do. With notices off it warns first.
 24. Signing out and in again leaves «Modo live» off. A second phone's switch does not change with the first one's.
 25. On iPhone the card says it is not available and has no switch.
 26. With «Modo live» off, or when the seller taps **Enviar link** while it is on, the review is still asked for.
 27. A message from Yoyos carries the label «Yoyos» in the chat and «Yoyos: » in the list; one written by the seller does not.
 28. A buyer who writes in Portuguese gets the texts in Portuguese.
+29. Yoyos's link message was refused by WhatsApp and the seller taps **Enviar link**: the same message leaves, with its label «Yoyos» and its language, the buyer gets it once, and Yoyos stops answering in that chat.
 
 ## Open items
 
-To be resolved in implementation: how the phone learns that an answer is ready without waking the app; how the reader tells a complaint from small talk, and an order from an order with a question; how the phone's send failures become notices; how WhatsApp Business automatic messages arrive, which the first device test records (with a mark, without one, how many seconds after the buyer's message, or not at all). Whether the reader sees ended pendings is confirmed first with a test that fails.
+To be resolved in implementation: how the phone learns that an answer is ready without waking the app; how the reader tells a complaint from small talk, and an order from an order with a question; how the phone's send failures become notices; how WhatsApp Business automatic messages arrive, which the first device test records (with a mark, without one, how many seconds after the buyer's message, or not at all), together with how often a real reply of the seller falls within 5 seconds. Whether the reader sees ended pendings is confirmed first with a test that fails.
 
 ## Questions decided by the review gate
 
-Round 1, for the founder to confirm in the final pull request.
+Rounds 1 and 2, for the founder to confirm in the final pull request.
 
 | Question | Answer | Who and why | Discarded |
 | --- | --- | --- | --- |
 | Until when does Yoyos finish an order it was building, after turning it off? | Until the buyer gives what is missing, while the request is alive | Reviewer: founder decision 3 says those orders are finished, and it adds no new rule | Only 2 hours: a buyer who answers later waits for the seller, and needs a new notice |
 | When does Yoyos answer again in a chat the seller took over? | The next time «Modo live» is turned on | Reviewer: the same customers return to each live, and turning it on is deliberate | Never: the feature shrinks with every live |
 | What does it ask when size and color are both missing? | Both in one question. The suggested question changes outside «Modo live» too | Reviewer: still once per pending, and the order can be completed | Only the first one: that buyer always ends with the seller |
+| Does the summary also go in the link message the seller sends by hand? | Yes, one message everywhere. Manual sends keep the language of the business's country, and the summary shows up to 5 lines | Reviewer and coordinator: founder decision 7 already settles it | Only in the one Yoyos sends: two link messages, against that decision |
+| Do WhatsApp Business welcome and away messages take the chat from Yoyos? | No, only the seller writing does | Reviewer: founder decision 4 speaks of the seller writing, and otherwise a store with a welcome message would get no answers | Letting them stop Yoyos and asking the seller to turn them off: it fails in silence |
+| **Exception to founder decision 4.** If WhatsApp gives no mark, how are they told apart? | A message sent from WhatsApp up to 5 seconds after the buyer's counts as automatic. A seller who really replied that fast from WhatsApp does not stop Yoyos until their next message; writing from Yoyos always stops it at once | Reviewer: the error is limited to one more answer, and the device test measures it | Any message stops Yoyos: with a welcome message on, it would answer nobody |
 
 Decided unless objected:
 
-- A message sent from WhatsApp within 5 seconds of the buyer's counts as automatic, so a seller who answers that fast from WhatsApp does not stop Yoyos until their next message.
 - When Yoyos stops because of a message written in WhatsApp, the seller gets one notice per chat, also when they did write it.
-- The link message shows up to 5 lines and then «y N más»; manual sends keep the language of the business's country.
+- **Enviar link** over an unsent message from Yoyos resends it with its label and language, and Yoyos stops in that chat.
 - The card says how many products have something sold out.
 - «Modo live» is a card with a switch at the top of the WhatsApp tab, only on the phone. It stays on until turned off, with no timer, also after closing and reopening the app; signing out or unlinking turns it off.
 - Each phone has its own switch, off by default.
