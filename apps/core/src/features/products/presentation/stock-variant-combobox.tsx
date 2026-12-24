@@ -25,7 +25,7 @@ const flatten = (products: readonly SearchProduct[]): readonly VariantEntry[] =>
  * The text typed and the results for it. Each change waits `delayMs` before asking (it starts at 1 character) and only the
  * answer to the latest text is shown: a new text is a new key, so an older answer cannot reach the screen.
  */
-export function useVariantSearch(delayMs = 300) {
+export function useVariantSearch(delayMs = 300, warehouseId: string | null = null) {
   const [text, setTextState] = useState("");
   const [asked, setAsked] = useState("");
   const typed = text.trim().slice(0, stockVariantSearchLimits.searchLength);
@@ -35,12 +35,12 @@ export function useVariantSearch(delayMs = 300) {
     return () => clearTimeout(timer);
   }, [typed, asked, delayMs]);
   const search = useQuery({
-    queryKey: ["stock", "variants", asked],
+    queryKey: ["stock", "variants", asked, warehouseId],
     enabled: asked !== "",
     // The last results stay listed while the next ones are asked; an emptied field, which asks nothing, forgets them.
     placeholderData: keepPreviousData,
     initialData: asked === "" ? { products: [] } : undefined,
-    queryFn: ({ signal }) => requestJson(`/api/stock/variants?${new URLSearchParams({ search: asked })}`, stockVariantSearchResponseSchema, { signal }),
+    queryFn: ({ signal }) => requestJson(`/api/stock/variants?${new URLSearchParams({ search: asked, ...(warehouseId ? { warehouseId } : {}) })}`, stockVariantSearchResponseSchema, { signal }),
   });
   const entries = useMemo(() => flatten(search.data?.products ?? []), [search.data]);
   const view: VariantSearchView = typed === "" ? { kind: "idle" }
@@ -69,12 +69,14 @@ type Props = Readonly<{
   disabled?: boolean;
   /** Why the field cannot be used (the limit of variants), shown under it. */
   hint?: string;
+  /** Whose stock the results show; without it, the one the server resolves for the person. */
+  warehouseId?: string | null;
 }>;
 
 /** «Agregar variante» / «Variante»: a combobox over the company's products and variants, hidden and inactive ones included. */
-export function StockVariantCombobox({ id, label, mode, onPick, pickedIds, disabled, hint }: Props) {
+export function StockVariantCombobox({ id, label, mode, onPick, pickedIds, disabled, hint, warehouseId = null }: Props) {
   const { t } = useTranslation();
-  const { text, view, setText, retry, clear } = useVariantSearch();
+  const { text, view, setText, retry, clear } = useVariantSearch(300, warehouseId);
   const [open, setOpen] = useState(false);
   const entries = view.kind === "results" ? view.entries : view.kind === "searching" ? view.previous : noEntries;
   const message = view.kind === "searching" ? t("stock.searching") : view.kind === "empty" ? t("stock.noResults", { search: text.trim() })

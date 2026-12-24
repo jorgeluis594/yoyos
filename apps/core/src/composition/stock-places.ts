@@ -58,8 +58,12 @@ export function writtenWarehouse(named: string | undefined | null, needed: boole
  */
 export async function variantStockWhere(variantIds: readonly string[], workplaces: Workplaces): Promise<VariantStockWhere | undefined> {
   if (variantIds.length === 0) return undefined;
-  const held = await products.readVariantHoldings(variantIds as readonly VariantId[]);
-  if (!held.success || held.data.length === 0) return undefined;
+  // A failed read never hides the refusal it would have detailed.
+  const held = await products.readVariantHoldings(variantIds as readonly VariantId[]).catch((cause: unknown) => {
+    log.error({ event: "unable_to_read_variant_holdings", err: cause }, "unable_to_read_variant_holdings");
+    return undefined;
+  });
+  if (!held?.success || held.data.length === 0) return undefined;
   if (workplaces.enabled) return { kind: "named", warehouses: held.data.map(({ name, quantity }) => ({ name, quantity })) };
   return held.data.some((holding) => holding.warehouseId !== workplaces.main.warehouse.id) ? { kind: "hidden" } : undefined;
 }

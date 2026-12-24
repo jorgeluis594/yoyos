@@ -14,6 +14,7 @@ import { VariantActions, type VariantActionsConfig } from "@core/src/features/pr
 import { groupValues, photoNote, replacesText, tickedTitle, valuesText, type PanelValue, type Selection } from "@core/src/features/products/presentation/variant-panel-model";
 import { VariantPhotoChooser } from "@core/src/features/products/presentation/variant-photo-chooser";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
+import { StockByWarehouse } from "@core/src/features/products/presentation/warehouse-stock";
 
 type Key = "salePrice" | "purchasePrice" | "stock";
 type Parsed = Readonly<{ ok: true; value: number | null }> | Readonly<{ ok: false }>;
@@ -134,7 +135,7 @@ function OnePanel({ view, draft, edit, currency, photoField, cells, tableMarks, 
       {field("salePrice", `${t("productEditor.salePrice")} (${currency}) *`,
         <VolumePricesField tiers={row.volumePrices} salePrice={salePrice} currency={currency} subtitle={label} review={mark && salePrice !== null ? tiersAtOrAbove(salePrice, row.volumePrices) : undefined} onChange={(volumePrices) => set({ volumePrices })} />)}
       {field("purchasePrice", `${t("productEditor.purchasePrice")} (${currency})`)}
-      {field("stock", t("productEditor.stock"), row.id !== null ? <ViewMovementsLink variantId={row.id} /> : undefined)}
+      {field("stock", t("productEditor.stock"), row.id !== null ? <><StockByWarehouse variantId={row.id} /><ViewMovementsLink variantId={row.id} /></> : undefined)}
       <PanelField id="panel-sku" label={t("productEditor.sku")} error={skuError}>
         <Input id="panel-sku" value={sku} maxLength={100} disabled={disabled} aria-invalid={Boolean(skuError) || undefined} aria-describedby={skuError ? "panel-sku-error" : undefined} onChange={(event) => { setSku(event.target.value); set({ sku: event.target.value.trim() === "" ? null : event.target.value }); }} />
       </PanelField>

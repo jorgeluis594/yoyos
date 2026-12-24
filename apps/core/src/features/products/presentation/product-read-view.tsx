@@ -15,6 +15,7 @@ import { PageHeader } from "@core/app/components/ui/page-header";
 import { ViewMovementsLink } from "@core/src/features/products/presentation/stock-movements-link";
 import { variantLabel } from "@core/src/features/products/presentation/variant-detail-model";
 import { VariantLabel, type LabelHandle } from "@core/src/features/products/presentation/variant-label";
+import { StockByWarehouse } from "@core/src/features/products/presentation/warehouse-stock";
 
 type Product = ProductDetailResponse["product"];
 type Variant = Product["variants"][number];
@@ -68,6 +69,7 @@ export function ProductReadView({ product, categories, catalog }: Readonly<{ pro
               <DescriptionItem><DescriptionTerm>SKU</DescriptionTerm><DescriptionDetails>{variant.sku ?? t("products.noSku")}</DescriptionDetails></DescriptionItem>
               <DescriptionItem><DescriptionTerm>{t("productRead.status")}</DescriptionTerm><DescriptionDetails>{t(variant.status === "active" ? "productRead.active" : "productEditor.tagInactive")}</DescriptionDetails></DescriptionItem>
             </DescriptionList>
+            <StockByWarehouse variantId={variant.id} />
             <ViewMovementsLink variantId={variant.id} />
             <div><Button type="button" variant="outline" className="min-h-touch" onClick={() => print(variant)}><Printer aria-hidden="true" data-icon="inline-start" />{t("productEditor.panel.print")}</Button></div>
             {noFit === variant.id && <FieldError role="alert">{t("variantDetail.labelNoFit")}</FieldError>}

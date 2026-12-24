@@ -78,7 +78,7 @@ export function rowView(row: AdjustmentRow): RowView {
 export const firstBlockedRow = (rows: readonly AdjustmentRow[]): AdjustmentRow | undefined => rows.find((row) => rowView(row).issue !== null);
 
 /** The body of the request: only when every row can be sent. The note is trimmed and an empty one is null. */
-export function buildRequest(id: string, rows: readonly AdjustmentRow[], note: string): StockAdjustmentRequest | null {
+export function buildRequest(id: string, rows: readonly AdjustmentRow[], note: string, warehouseId?: string | null): StockAdjustmentRequest | null {
   const lines: { variantId: string; quantity: number }[] = [];
   for (const row of rows) {
     const parsed = adjustmentRowIssue(row.quantity, row.stock) === null ? parseAdjustmentQuantity(row.quantity) : null;
@@ -87,7 +87,7 @@ export function buildRequest(id: string, rows: readonly AdjustmentRow[], note: s
   }
   if (lines.length === 0) return null;
   const trimmed = note.trim();
-  return { id, lines, note: trimmed === "" ? null : trimmed };
+  return { id, lines, note: trimmed === "" ? null : trimmed, ...(warehouseId ? { warehouseId } : {}) };
 }
 
 export type Rejection = Readonly<{
@@ -114,6 +114,10 @@ export function applyRejection(rows: readonly AdjustmentRow[], error: StockApiEr
   for (const row of marked) { const parsed = parseAdjustmentQuantity(row.quantity); if (parsed.success) quantities[row.variantId] = parsed.data; }
   return { rows: updated, marks, summary: { kind, lines: marked, quantities } };
 }
+
+/** The rows with the stock of another warehouse; a variant it does not hold has 0. */
+export const withWarehouseCounts = (rows: readonly AdjustmentRow[], stockOf: ReadonlyMap<string, number>): readonly AdjustmentRow[] =>
+  rows.map((row) => ({ ...row, stock: stockOf.get(row.variantId) ?? 0 }));
 
 /** Where an adjustment is in its life; «in doubt» keeps exactly what was sent. */
 export type Phase =
