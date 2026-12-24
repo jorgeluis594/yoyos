@@ -10,6 +10,7 @@ import type { OrderId } from "@core/src/features/orders";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { stockMovementKinds, type StockMovementId } from "@core/src/features/products/domain/stock-movement";
 import type { ListStockMovementsError, MovementCriteria, MovementVariant, StoredMovementRow } from "@core/src/features/products/application/list-stock-movements";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { loadAttributesOfVariants } from "@core/src/features/products/infrastructure/variant-combinations";
 
 const safeBig = z.bigint().refine((value) => value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)).transform(Number);
@@ -28,9 +29,9 @@ const withOptions = (variant: Variant, attributes: Awaited<ReturnType<typeof loa
  * One page of the company's movements, newest first, with the total of the filter and the filtered variant, in one read snapshot and a fixed number of queries:
  * the page joined to its variant, product and adjustment note; the total; the filtered variant; and one attribute read for every variant shown.
  */
-export async function readMovementPage(criteria: MovementCriteria, companyId: CompanyId): Promise<Result<Readonly<{ rows: readonly StoredMovementRow[]; total: number; variant: MovementVariant | null }>, ListStockMovementsError>> {
+export async function readMovementPage(scope: StockScope, criteria: MovementCriteria, companyId: CompanyId): Promise<Result<Readonly<{ rows: readonly StoredMovementRow[]; total: number; variant: MovementVariant | null }>, ListStockMovementsError>> {
   try {
-    const where = Prisma.sql`m."companyId" = ${companyId}::uuid
+    const where = Prisma.sql`m."companyId" = ${companyId}::uuid AND m."warehouseId" = ANY(${[...scope]}::uuid[])
       ${criteria.variantId ? Prisma.sql`AND m."variantId" = ${criteria.variantId}::uuid` : Prisma.empty}
       ${criteria.kind ? Prisma.sql`AND m.kind = ${criteria.kind}` : Prisma.empty}`;
     const read = await withinReadSnapshot(async () => {

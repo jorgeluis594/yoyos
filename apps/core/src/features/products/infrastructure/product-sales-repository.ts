@@ -11,7 +11,8 @@ import type { ProductReadError } from "@core/src/features/products/application/r
 import type { DescribedVariant, DescribeVariantsInput } from "@core/src/features/products/application/describe-variants-for-assistant";
 import type { ListStockedInput, StockedProduct, StockedRows } from "@core/src/features/products/application/list-stocked-for-assistant";
 import { productMatchesText } from "@core/src/features/products/infrastructure/product-text-match";
-import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { stockIn } from "@core/src/features/products/infrastructure/warehouse-repository";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 
 type Stage = "describe_variants" | "stocked";
 
@@ -84,7 +85,7 @@ export async function readDescribedVariants(input: DescribeVariantsInput): Promi
  * One row per product matching `text` (all when none) with the stock summary of its active variants, plus whether the store has any product.
  * The variant ids (every variant, deactivated included) are returned only for the products the tool will check: stock today and created before the cutoff.
  */
-export function stockedSql(companyId: string, input: ListStockedInput): Prisma.Sql {
+export function stockedSql(companyId: string, input: ListStockedInput, scope: StockScope): Prisma.Sql {
   const matching = input.text ? Prisma.sql`AND ${productMatchesText(input.text)}` : Prisma.empty;
   const active = Prisma.sql`v.status = 'active'`;
   return Prisma.sql`WITH matching AS (
@@ -99,15 +100,15 @@ export function stockedSql(companyId: string, input: ListStockedInput): Prisma.S
           THEN array_agg(v.id::text) ELSE ARRAY[]::text[] END AS "variantIds"
       FROM matching m
       JOIN "ProductVariant" v ON v."companyId" = ${companyId}::uuid AND v."productId" = m.id
-      JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
+      CROSS JOIN ${stockIn(scope)}
       GROUP BY m.id, m.name, m."createdAt"
     )
     SELECT e.has AS "storeHasProducts", st.id::text AS id, st.name, st."createdAt", st.total, st."soldOut", st.low, st."activeCount", st."variantIds"
     FROM (SELECT EXISTS (SELECT 1 FROM "Product" WHERE "companyId" = ${companyId}::uuid) AS has) e LEFT JOIN stocked st ON true`;
 }
 
-export async function readStockedProducts(input: ListStockedInput): Promise<Result<StockedRows, ProductReadError>> {
-  const rows = await read("stocked", stockedSql(getCompanyId(), input), stockedRow);
+export async function readStockedProducts(input: ListStockedInput, scope: StockScope): Promise<Result<StockedRows, ProductReadError>> {
+  const rows = await read("stocked", stockedSql(getCompanyId(), input, scope), stockedRow);
   if (!rows.success) return rows;
   const storeHasProducts = rows.data[0]?.storeHasProducts ?? false;
   const products: StockedProduct[] = [];

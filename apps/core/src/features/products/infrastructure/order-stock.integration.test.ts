@@ -3,10 +3,10 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { deductStockBulk, lockVariantStock } from "@core/src/features/products/stock-writer";
-import { findOfferedVariants, findSellableVariantsByQrCodes, findSellableVariants, findSellableVariantStock, findVariantStock, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
+import { findSellableVariantsByQrCodes } from "@core/src/features/products/infrastructure/order-stock";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
+import { deductStockBulk, findOfferedVariants, findSellableVariantStock, findSellableVariants, findVariantStock, lockVariantStock, searchSaleCatalog } from "@core/tests/support/main-stock";
 
 async function withStock<T>(stocks: number[], status: "active" | "inactive", work: (companyId: string, variants: VariantId[]) => Promise<T>) {
   const companyId = randomUUID();

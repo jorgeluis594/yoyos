@@ -1,7 +1,7 @@
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("the seller sees the buyer's mentioned price under the unit price of an order item", async ({ page }) => {
   const email = `mentioned-price-${crypto.randomUUID()}@example.test`;

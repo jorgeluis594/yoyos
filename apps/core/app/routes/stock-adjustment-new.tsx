@@ -7,6 +7,7 @@ import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { listConfiguredStockMovements } from "@core/src/composition/stock-movements";
+import { withMainStock } from "@core/src/features/branches/composition";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { AdjustmentRow } from "@core/src/features/products/presentation/stock-adjustment-model";
 import { StockAdjustmentForm } from "@core/src/features/products/presentation/stock-adjustment-form";
@@ -27,7 +28,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const variantId = url.searchParams.get("variantId");
   if (variantId === null || !uuid.test(variantId)) return { base, initialRows: [] as readonly AdjustmentRow[] };
   try {
-    const result = await listConfiguredStockMovements({ variantId: variantId as VariantId, kind: null, page: 1 }, { companyId: company.id as CompanyId, userId: user.id as UserId });
+    const result = await withMainStock((stock) => listConfiguredStockMovements({ variantId: variantId as VariantId, kind: null, page: 1 },
+      { companyId: company.id as CompanyId, userId: user.id as UserId }, stock.scope));
     if (!result.success || !result.data.variant) return { base, initialRows: [] as readonly AdjustmentRow[] };
     const { variant, items } = result.data;
     const row: AdjustmentRow = { variantId: variant.id, productId: variant.productId, productName: variant.productName, optionValues: variant.optionValues, hasOptions: variant.optionValues.length > 0,

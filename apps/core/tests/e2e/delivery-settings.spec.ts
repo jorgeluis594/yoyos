@@ -2,10 +2,10 @@ import { deliverySettingsSchema } from "@shared/contracts/delivery-settings";
 import { mkdir } from "node:fs/promises";
 import { browserExpect, expect, openOptions, prepareVerifiedCompany, subdomainOf, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("seller toggles delivery methods and the pickup point without a save button and they persist after reload", async ({ page, request }) => {
   const email = `delivery-settings-${crypto.randomUUID()}@example.test`;

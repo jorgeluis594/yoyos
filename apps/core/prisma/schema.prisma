@@ -745,13 +745,12 @@ model Warehouse {
   name           String                @db.VarChar(60)
   /// `comparableText(name)`: one warehouse per name, ignoring case, accents and spaces.
   nameKey        String
-  /// The warehouse the stock reads and writes until they name their warehouse; it goes then.
-  isMain         Boolean               @default(false)
   createdAt      DateTime              @default(now())
   stocks         WarehouseStock[]
   stockMovements StockMovement[]
   branches       Branch[]
   assignments    WarehouseAssignment[]
+  orders         Order[]
 
   @@unique([companyId, id])
   @@unique([companyId, nameKey])
@@ -854,6 +853,7 @@ model StockMovement {
   @@index([companyId, variantId, position(sort: Desc)])
   @@index([companyId, kind, position(sort: Desc)])
   @@index([companyId, adjustmentId])
+  @@index([companyId, warehouseId, position(sort: Desc)])
 }
 
 model Contact {
@@ -997,6 +997,9 @@ model Order {
   cancelled             Boolean           @default(false)
   cancelledAt           DateTime?         @db.Timestamptz(3)
   stockDeductedAt       DateTime?         @db.Timestamptz(3)
+  /// The warehouse the units left, stored by the first deduction; null before it. CHECK: a deducted order has it (migration move_stock_to_branch_warehouses).
+  stockWarehouseId      String?           @db.Uuid
+  stockWarehouse        Warehouse?        @relation(fields: [companyId, stockWarehouseId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
   createdAt             DateTime
   scheduledDispatchDate DateTime?         @db.Date
   shippedAt             DateTime?

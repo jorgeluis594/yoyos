@@ -1,9 +1,9 @@
 import { startMobileWeb } from "@core/tests/e2e/mobile-web";
 import { goToSales, openMoreActions, orderLabels } from "@core/tests/e2e/order-view-helpers";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("seller ships or delivers directly, refreshes details and list, and preserves payments", async ({ page }) => {
   const email = `fulfillment-${crypto.randomUUID()}@example.test`;

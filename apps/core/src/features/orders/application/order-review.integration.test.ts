@@ -1,4 +1,5 @@
 import type { BranchId } from "@core/src/features/branches/domain/branch";
+import { mainStock } from "@core/tests/support/main-stock";
 import { chatOrderBuyerCopy } from "@core/src/features/orders/domain/chat-order";
 import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/orders/infrastructure/message-change-repository";
 import type { OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
@@ -261,7 +262,7 @@ test("confirming a review with corrections on a shipped order answers DELIVERY_L
   const f = await fixture();
   try {
     const order = await orderWithDoubtfulItem(f);
-    await inTenant(f, () => prisma.order.update({ where: { id: order.id }, data: { deliveryStatus: "shipped", shippedAt: new Date(), stockDeducted: true, stockDeductedAt: new Date() } }));
+    await inTenant(f, async () => prisma.order.update({ where: { id: order.id }, data: { deliveryStatus: "shipped", shippedAt: new Date(), stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date() } }));
     const review = await load(f, order.id);
     expect(review.status).toMatchObject({ openForMessages: false, entry: "detail", toReview: true, doubtfulCount: 1 });
     expect(await confirm(f, review, order.id, { corrections: [{ itemId: itemOf(order, f.variantIds[1]!).id as OrderItemId, quantity: 0 }] })).toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });

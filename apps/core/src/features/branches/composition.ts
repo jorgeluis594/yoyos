@@ -4,7 +4,7 @@ import type { CompanyId, UserId } from "@shared/identity";
 import { inLockedCompany } from "@core/src/shared/infrastructure/company-transaction";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { EventHandler } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { createMainPlaces, type CreateMainPlacesDependencies } from "@core/src/features/branches/application/create-main-places";
@@ -15,8 +15,9 @@ import type { Branch } from "@core/src/features/branches/domain/branch";
 import * as repository from "@core/src/features/branches/infrastructure/branch-repository";
 import { readTeamPlaces, replaceAssignments, type AssignedPlaces } from "@core/src/features/branches/infrastructure/assignment-repository";
 import { productsWarehouses } from "@core/src/features/products/warehouses-composition";
-import { findMainBranch, insertMainBranch, newBranchId } from "@core/src/features/branches/infrastructure/branch-repository";
+import { findMainBranch, findMainBranchWarehouseId, insertMainBranch, newBranchId } from "@core/src/features/branches/infrastructure/branch-repository";
 import { readPlaces } from "@core/src/features/branches/infrastructure/workplaces-repository";
+import type { StockScope, WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { createProductsMainWarehouse } from "@core/src/features/products/main-warehouse-composition";
 import { branchesFeature } from "@core/src/features/business-features/composition";
 
@@ -36,6 +37,25 @@ function mainBranch(companyId: CompanyId, stage: string): Promise<Result<Branch,
     return err({ code: "INVALID_STORED_DATA" as const, message: "The business has no main branch" });
   });
 }
+
+/** The main branch's warehouse, as where stock is written and as what a read adds up. */
+export type MainStock = Readonly<{ warehouseId: WarehouseId; scope: StockScope }>;
+
+/** Runs `work` with the main warehouse of the company of the tenant context, for the callers that name no warehouse yet. */
+export async function withMainStock<R>(work: (stock: MainStock) => Promise<R>): Promise<R | Result<never, PlacesReadError>> {
+  const companyId = getCompanyId() as CompanyId;
+  const found = await withTenantIsolation(companyId, () => findMainBranchWarehouseId());
+  if (!found.success) return found;
+  const id = found.data;
+  if (!id) {
+    reportMainBranchMissing(companyId, "main_stock");
+    return err({ code: "INVALID_STORED_DATA" as const, message: "The business has no main branch" });
+  }
+  return work({ warehouseId: id, scope: [id] });
+}
+
+/** The main branch's stock, for the reads that resolve it before opening their budgeted snapshot. */
+export const mainStockScope = () => withMainStock(async ({ scope }) => ok(scope));
 
 /** Both inserts or neither; a failed statement leaves the transaction rolled back. */
 const transaction: CreateMainPlacesDependencies["transaction"] = async (work) => {

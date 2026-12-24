@@ -4,6 +4,7 @@ import type { Result } from "@shared/result";
 import type { DeliveryStatus, OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 export type NonNegativeInteger = number & { readonly __brand: "NonNegativeInteger" };
 /** A variant missing from the map counts as 0. */
@@ -13,10 +14,12 @@ export type StockLine = Readonly<{ variantId: VariantId; quantity: PositiveInteg
 /** A line with the units of it already taken out of the variant's stock (`deducted` never above `quantity` once an edit is settled). */
 export type StockOrderLine = Readonly<{ variantId: VariantId; quantity: PositiveInteger; deducted: NonNegativeInteger }>;
 export type ShortItem = Readonly<{ variantId: VariantId; available: NonNegativeInteger }>;
-/** What deduction needs from an order; OrderAggregate satisfies it through toStockOrder. */
-export type StockOrder = Readonly<{ id: OrderId; createdAt: Date; cancelled: boolean; stockDeducted: boolean;
+/** What the stock rule reads of an order; OrderAggregate satisfies it through toStockOrder. */
+export type StockFacts = Readonly<{ id: OrderId; createdAt: Date; cancelled: boolean; stockDeducted: boolean;
   deliveryStatus: DeliveryStatus; total: Money; items: readonly [StockOrderLine, ...StockOrderLine[]];
   confirmedPayments: readonly Readonly<{ amount: Money; deductStockIfPartial: boolean }>[] }>;
+/** What deduction needs: the facts and the warehouse it works on, the stored one once deducted, else the one of the order's branch. */
+export type StockOrder = StockFacts & Readonly<{ warehouseId: WarehouseId }>;
 export type DueStockDeductionPlan =
   | Readonly<{ kind: "not_due" }>
   | Readonly<{ kind: "short"; shortItems: readonly [ShortItem, ...ShortItem[]] }>
@@ -28,7 +31,7 @@ export type StockDue =
   | Readonly<{ kind: "deducting" }>;
 export type OrderWithStockDue = Readonly<{ order: OrderAggregate; stockDue: StockDue | null }>;
 
-export function toStockOrder(order: OrderAggregate): StockOrder {
+export function toStockOrder(order: OrderAggregate): StockFacts {
   const [first, ...rest] = order.items;
   const line = (item: typeof first): StockOrderLine => ({ variantId: item.variantId, quantity: item.quantity, deducted: item.stockDeductedQuantity as NonNegativeInteger });
   return { id: order.id, createdAt: order.createdAt, cancelled: order.cancelled, stockDeducted: order.stockDeducted,
@@ -42,12 +45,12 @@ const cents = (money: Money) => Math.round(money.amount * 100);
 const pendingOf = (line: StockOrderLine) => Math.max(0, line.quantity - line.deducted);
 
 /** A deducted order with lines whose units were not all taken out yet (an edit added units that did not fit). */
-export function hasPendingStock(order: StockOrder): boolean {
+export function hasPendingStock(order: StockFacts): boolean {
   return order.stockDeducted && !order.cancelled && order.deliveryStatus === "pending" && order.items.some((line) => pendingOf(line) > 0);
 }
 
 /** Not cancelled, delivery pending, and either the stock is not deducted and payments cover the total or a confirmed payment asked to deduct, or deducted lines are still pending. */
-export function isStockDeductionDue(order: StockOrder): boolean {
+export function isStockDeductionDue(order: StockFacts): boolean {
   if (order.cancelled || order.deliveryStatus !== "pending") return false;
   if (order.stockDeducted) return hasPendingStock(order);
   if (order.confirmedPayments.some((payment) => payment.deductStockIfPartial)) return true;
@@ -55,16 +58,16 @@ export function isStockDeductionDue(order: StockOrder): boolean {
 }
 
 /** The lines whose pending units do not fit. */
-function shortItemsOf(order: StockOrder, stock: VariantStock): ShortItem[] {
+function shortItemsOf(order: StockFacts, stock: VariantStock): ShortItem[] {
   return order.items.flatMap((item) => {
     const available = stock.get(item.variantId) ?? 0 as NonNegativeInteger;
     return available < pendingOf(item) ? [{ variantId: item.variantId, available }] : [];
   });
 }
 
-const needed = (order: StockOrder): StockLine[] => order.items.flatMap((item) => pendingOf(item) > 0 ? [{ variantId: item.variantId, quantity: pendingOf(item) as PositiveInteger, orderId: order.id }] : []);
+const needed = (order: StockFacts): StockLine[] => order.items.flatMap((item) => pendingOf(item) > 0 ? [{ variantId: item.variantId, quantity: pendingOf(item) as PositiveInteger, orderId: order.id }] : []);
 
-export function planDueStockDeduction(order: StockOrder, stock: VariantStock): DueStockDeductionPlan {
+export function planDueStockDeduction(order: StockFacts, stock: VariantStock): DueStockDeductionPlan {
   if (!isStockDeductionDue(order)) return { kind: "not_due" };
   const [first, ...rest] = shortItemsOf(order, stock);
   if (first) return { kind: "short", shortItems: [first, ...rest] };
@@ -72,7 +75,7 @@ export function planDueStockDeduction(order: StockOrder, stock: VariantStock): D
   return firstLine ? { kind: "deduct", lines: [firstLine, ...otherLines] } : { kind: "not_due" };
 }
 
-export function describeStockDue(order: StockOrder, stock: VariantStock): StockDue | null {
+export function describeStockDue(order: StockFacts, stock: VariantStock): StockDue | null {
   const plan = planDueStockDeduction(order, stock);
   if (plan.kind === "not_due") return null;
   if (plan.kind === "deduct") return { kind: "deducting" };

@@ -18,7 +18,7 @@ import { findOpenChatOrderCandidate, findOrderAggregate, findOrderAggregates, fi
 import { storefrontConfig } from "@core/src/features/catalog/infrastructure/storefront-config";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
-import { findProductIdsOfVariants, findVariantStock } from "@core/src/features/products";
+import { findProductIdsOfVariants } from "@core/src/features/products";
 import * as products from "@core/src/features/products";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { applyChatActions, type ResolvedChatAction } from "@core/src/features/orders/domain/chat-order";
@@ -26,7 +26,6 @@ import type { CompanyId, ContactId, OrderId, PaymentId, PositiveInteger, UserId 
 import { noticeAmountMismatch, type AmountMismatch, type ImageId, type WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import { updatePayment } from "@core/src/features/orders/infrastructure/order-repository";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import { catalogProductRepository } from "@core/src/features/products/infrastructure/catalog-products-repository";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
@@ -38,6 +37,11 @@ import { withOrderTableGate } from "@core/tests/support/order-table-lock";
 import type { FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { catalogProductRepository, mainStock } from "@core/tests/support/main-stock";
+import { findVariantStock as findWarehouseStock } from "@core/src/features/products";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+
+const readOrderStock = orderStockReader(findWarehouseStock);
 
 
 async function fixture() {
@@ -1701,7 +1705,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     await withTenantIsolation(f.companyId, async () => {
       expect(await confirmCheckoutDelivery({ ...input, expectedTotal: { amount: 0.1, currency: "PEN" } }, failed, new Date(), {
         transaction: (_company, work) => withinTransaction(work), findOrderForUpdate: findCheckoutOrderForUpdate, ...checkoutCustomerDependencies,
-        saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock, saveBuyer: saveCheckoutBuyer, activeFreeDeliveries: async () => ok([]),
+        saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_delivery_changed", payload), findVariantStock: readOrderStock, saveBuyer: saveCheckoutBuyer, activeFreeDeliveries: async () => ok([]),
         saveConfirmed: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Confirmation failed" }),
         getStoreSettings: deliverySettings.getForCompany, resolveSelectedDeliveryRate: deliverySettings.resolveSelectedDeliveryRate,
       })).toMatchObject({ error: { code: "PERSISTENCE_UNAVAILABLE" } });
@@ -1872,8 +1876,8 @@ test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders
       cancelled: (order) => prisma.order.update({ where: { id: order.id }, data: { cancelled: true, cancelledAt: new Date() } }),
       completed: (order) => prisma.order.update({ where: { id: order.id }, data: { completedAt: new Date() } }),
       checkoutConfirmed: (order) => prisma.order.update({ where: { id: order.id }, data: { checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date() } }),
-      stockDeducted: (order) => prisma.order.update({ where: { id: order.id }, data: { stockDeducted: true, stockDeductedAt: new Date() } }),
-      shipped: (order) => prisma.order.update({ where: { id: order.id }, data: { stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } }),
+      stockDeducted: async (order) => prisma.order.update({ where: { id: order.id }, data: { stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date() } }),
+      shipped: async (order) => prisma.order.update({ where: { id: order.id }, data: { stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } }),
       confirmedPayment: (order) => prisma.payment.create({ data: { id: randomUUID(), orderId: order.id, status: "confirmed", amount: new Prisma.Decimal("1"), currency: "PEN",
         method: "digital_wallet", data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } } }),
       reportedPayment: (order) => prisma.payment.create({ data: { id: randomUUID(), orderId: order.id, status: "reported", currency: "PEN",
@@ -2040,7 +2044,7 @@ test("findChatOrderTargetForUpdate says why the chat has no open order", async (
       expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds))).toEqual(ok({ kind: "cancelled" }));
       const second = chatOrder(f, { createdAt: new Date("2026-10-02T00:00:00Z") });
       await withinTransaction(() => savePendingOrder(second, chat.source));
-      await prisma.order.update({ where: { id: second.id }, data: { stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
+      await prisma.order.update({ where: { id: second.id }, data: { stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
       expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds))).toEqual(ok({ kind: "closed", orderId: second.id, number: second.number }));
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
@@ -2346,7 +2350,7 @@ test("deducting a restored order again keeps the first deduction time", async ()
       const first = (await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt;
       expect(await orders.cancel(orderId, context)).toMatchObject({ success: true });
       expect(await restoreCancelledStock.handler({ orderId, companyId: f.companyId, userId: context.userId } as never, {} as never, {} as never)).toMatchObject({ success: true });
-      expect(await withinTransaction(() => saveStockDeductions([orderId], context.companyId, new Date(Date.now() + 60_000)))).toMatchObject({ success: true, data: 1 });
+      expect(await withinTransaction(async () => saveStockDeductions([orderId], context.companyId, new Date(Date.now() + 60_000), (await mainStock()).warehouseId))).toMatchObject({ success: true, data: 1 });
       expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).stockDeductedAt).toEqual(first);
     });
   } finally { await f.cleanup(); }
@@ -2365,7 +2369,7 @@ test("a twenty-item order and an immediate sale resolve their variants with one 
     await withTenantIsolation(f.companyId, async () => {
       expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items }, context)).toMatchObject({ success: true, data: { items: expect.arrayContaining([expect.anything()]) } });
       expect(lookup).toHaveBeenCalledTimes(1);
-      expect(lookup).toHaveBeenLastCalledWith(variantIds);
+      expect(lookup).toHaveBeenLastCalledWith((await mainStock()).scope, variantIds);
       expect(await orders.registerImmediateSale({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items }, context)).toMatchObject({ success: true, data: { stockDeducted: true } });
       expect(lookup).toHaveBeenCalledTimes(2);
     });
@@ -2379,8 +2383,8 @@ test("a variant deleted between the sellable read and the item insert answers VA
     const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
     const doomed = f.variantIds[1] as VariantId;
     const real = products.findSellableVariants;
-    const lookup = vi.spyOn(products, "findSellableVariants").mockImplementation(async (ids) => {
-      const found = await real(ids);
+    const lookup = vi.spyOn(products, "findSellableVariants").mockImplementation(async (scope, ids) => {
+      const found = await real(scope, ids);
       await prisma.warehouseStock.deleteMany({ where: { variantId: doomed } });
       await prisma.productVariant.delete({ where: { id: doomed } });
       return found;

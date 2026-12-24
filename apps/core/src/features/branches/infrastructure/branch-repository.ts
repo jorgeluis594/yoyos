@@ -31,6 +31,16 @@ export async function insertMainBranch(branch: Readonly<{ id: BranchId; name: Pl
 
 const columns = { id: true, name: true, address: true, phone: true, isMain: true, warehouse: { select: { id: true, name: true } } } as const;
 
+/** Only the warehouse the main branch uses, in one statement: the reads and writes of stock need nothing else of the branch. */
+export async function findMainBranchWarehouseId(): Promise<Result<WarehouseId | null, PersistenceError>> {
+  try {
+    const row = await prisma.branch.findFirst({ where: { companyId: getCompanyId(), isMain: true }, select: { warehouseId: true } });
+    return ok(row ? (row.warehouseId as WarehouseId) : null);
+  } catch (cause) {
+    return failed("main_branch_read_failed", cause);
+  }
+}
+
 const toBranch = (row: { id: string; name: string; address: string | null; phone: string | null; isMain: boolean; warehouse: { id: string; name: string } }): Branch =>
   ({ ...row, id: row.id as BranchId, name: row.name as PlaceName, warehouse: { id: row.warehouse.id as WarehouseId, name: row.warehouse.name } });
 

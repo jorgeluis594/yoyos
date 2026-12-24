@@ -19,6 +19,7 @@ import { variantAmbiguousMessage, variantWithoutOptionsMessage } from "@core/src
 import { writeIssueLines } from "@core/src/features/assistants/presentation/tools/write-issue-texts";
 import { assistantWriteTransaction, recordWrite } from "@core/src/composition/assistant-write-transaction";
 import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
+import { withMainStock } from "@core/src/features/branches/composition";
 import type { AssistantVariantEdit, AssistantVariantEdited, EditVariantForAssistantError } from "@core/src/features/products/application/edit-variant-for-assistant";
 import { toWriteIssues } from "@core/src/composition/assistant-write-issues";
 import type { AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
@@ -235,7 +236,7 @@ export function createEditVariantToolDependencies(ports: EditVariantCapabilityPo
 }
 
 export const editVariantToolDependencies: EditVariantToolDependencies = createEditVariantToolDependencies({
-  edit: (input, userId) => productAssistantVariant.edit(input, userId),
+  edit: (input, userId) => withMainStock((stock) => productAssistantVariant.edit(input, userId, stock)),
   describe: (companyId) => catalogStorefront.describe(companyId),
   transaction: assistantWriteTransaction, recordWrite,
   storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),

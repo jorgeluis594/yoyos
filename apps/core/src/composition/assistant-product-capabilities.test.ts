@@ -35,6 +35,7 @@ function ports(overrides: Partial<ProductCapabilityPorts> = {}): ProductCapabili
   return {
     snapshot: async (work) => work(),
     describe: async () => ok(published),
+    stockScope: async () => ok([]),
     search: async () => ok({ items: [summary()], page: 1, total: 1, storeHasProducts: true }),
     find: async () => ok({ product: product(), searchedVariantId: null, categories: ["Polos"], photoSources: new Map() }),
     photoUrl: async (key) => `https://img.yoyos.lat/${encodeURIComponent(key)}`,

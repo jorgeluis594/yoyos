@@ -20,6 +20,7 @@ import { assistantWriteTransaction, lockCreate, recordWrite } from "@core/src/co
 import { photoLinkConfig, photoLinkPorts } from "@core/src/composition/assistant-photo-links";
 import { productToolsDependencies } from "@core/src/composition/assistant-product-capabilities";
 import { productAssistantCreate } from "@core/src/features/products/product-assistant-create";
+import { withMainStock } from "@core/src/features/branches/composition";
 import type { AssistantCreateError, AssistantCreateInput, AssistantCreateRequest, AssistantCreated } from "@core/src/features/products/application/create-for-assistant";
 import type { AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
@@ -110,7 +111,7 @@ export function createCreateProductCapabilities(ports: CreateProductCapabilityPo
 
 /** The real bindings; the integration tests spread them and replace one port. */
 export const createProductCapabilityPorts: CreateProductCapabilityPorts = {
-  create: (input, userId) => productAssistantCreate.create(input, userId),
+  create: (input, userId) => withMainStock((stock) => productAssistantCreate.create(input, userId, stock)),
   precheck: (request) => productAssistantCreate.precheck(request),
   findRecentTwin: (request, since) => productAssistantCreate.findRecentTwin(request, since),
   describe: (companyId) => catalogStorefront.describe(companyId),

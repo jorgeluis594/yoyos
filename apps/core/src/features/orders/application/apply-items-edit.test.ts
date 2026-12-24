@@ -18,7 +18,7 @@ const item = (n: number, quantity: number, deducted = 0): OrderItem => ({ id: id
   quantity: quantity as PositiveInteger, unitPrice: money(10), subtotal: money(10 * quantity), mentionedPrice: null, stockDeductedQuantity: deducted });
 const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({ branchId: testBranchId, number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
   sellerId: "seller" as UserId, fromCatalog: false, buyerContact: null, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
-  completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+  completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0),
   total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), taxSubmissionLock: null, billing: null, ...overrides });
 const line = (n: number, quantity: number): OrderLineRequest => ({ variantId: variantOf(n), quantity: quantity as OrderLineQuantity });
@@ -108,18 +108,18 @@ test("stops at the first write that fails", async () => {
 
 const actor = "seller-1" as UserId;
 const stockDeps = () => ({ publishStockEvent: vi.fn(async () => ok({ kind: "not_due" as const })), publishStockIncreased: vi.fn(async () => ok(null)),
-  findVariantStock: async () => ok(new Map<VariantId, bigint>()) });
+  findVariantStock: async (due: readonly OrderAggregate[]) => ok(new Map(due.map((order) => [order.id, new Map<VariantId, bigint>()]))) });
 
 test("settles the stock with one order_edited carrying the returns, then serves waiting orders", async () => {
   const before = order([item(3, 2, 2), item(4, 1, 1)], { stockDeducted: true, stockDeductedAt: at });
   const after = order([item(3, 2, 2)], { stockDeducted: true, stockDeductedAt: at });
   const deps = stockDeps();
-  deps.publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", returnedUnits: 1, deductedUnits: 0, pending: [], deductedByVariant: new Map(), returnedVariantIds: [variantOf(4)] } as never));
+  deps.publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", warehouseId: "w", returnedUnits: 1, deductedUnits: 0, pending: [], deductedByVariant: new Map(), returnedVariantIds: [variantOf(4)] } as never));
   const result = await settleEditStock(before, after, { items: true, delivery: false }, [{ variantId: variantOf(4), quantity: 1 as PositiveInteger }], actor, deps);
   expect(result.success).toBe(true);
   expect(deps.publishStockEvent).toHaveBeenCalledTimes(1);
   expect(deps.publishStockEvent).toHaveBeenCalledWith({ companyId: before.companyId, orderId: before.id, userId: actor, returns: [{ variantId: variantOf(4), quantity: 1 }] });
-  expect(deps.publishStockIncreased).toHaveBeenCalledWith([variantOf(4)]);
+  expect(deps.publishStockIncreased).toHaveBeenCalledWith("w", [variantOf(4)]);
 });
 
 test("rolls a deducted order back when the listener failed", async () => {

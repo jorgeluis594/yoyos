@@ -3,6 +3,7 @@ import type { Money } from "@shared/money";
 import type { DiscountValue } from "@shared/discounts";
 import { orders, type CompanyId, type OrderId } from "@core/src/features/orders";
 import { products } from "@core/src/features/products/composition";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { cartFreeDelivery, type CartFreeDelivery } from "@core/src/features/catalog/domain/cart-free-delivery";
@@ -24,7 +25,7 @@ export type CartVariant = Readonly<{ variantId: string; productId: string; produ
 
 async function refreshCart(companyId: CompanyId, variantIds: readonly VariantId[]) {
   return withTenantIsolation(companyId, async () => {
-    const found = await products.findOfferedVariants(variantIds);
+    const found = await withMainStock(({ scope }) => products.findOfferedVariants(scope, variantIds));
     if (!found.success) return found;
     // Without the promotions the cart would show regular prices as the ones charged, so their failure is the refresh's.
     const promotions = await discountCapabilities.activePromotions([...new Set(found.data.map((variant) => variant.productId as ProductId))]);

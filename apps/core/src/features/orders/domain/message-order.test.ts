@@ -17,7 +17,7 @@ const open = (): OrderAggregate => ({
   buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null,
     quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
-  payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+  payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(10), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10), taxSubmissionLock: null, billing: null,
 });
 const confirmed: ConfirmedPayment = { id: id(60) as PaymentId, orderId: id(1) as OrderId, status: "confirmed", amount: money(4), method: "digital_wallet", deductStockIfPartial: false,

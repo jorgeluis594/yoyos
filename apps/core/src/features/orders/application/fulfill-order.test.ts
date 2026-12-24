@@ -26,8 +26,9 @@ function deductedOrder(deducted: readonly [number, number]): OrderAggregate {
 function setup(stock: ReadonlyMap<VariantId, number>, bulkResult?: number) {
   const calls = { lock: vi.fn(), deduct: vi.fn(), save: vi.fn(), settle: vi.fn() };
   const deps = {
-    lockVariantStock: async (variantIds: readonly VariantId[]) => { calls.lock(variantIds); return ok(new Map([...stock].filter(([variant]) => variantIds.includes(variant)))); },
-    deductStockBulk: async (lines: readonly unknown[]) => { calls.deduct(lines); return ok(bulkResult ?? lines.length); },
+    findOrderWarehouse: async () => ok("w" as never),
+    lockVariantStock: async (_warehouse: unknown, variantIds: readonly VariantId[]) => { calls.lock(variantIds); return ok(new Map([...stock].filter(([variant]) => variantIds.includes(variant)))); },
+    deductStockBulk: async (_warehouse: unknown, lines: readonly unknown[]) => { calls.deduct(lines); return ok(bulkResult ?? lines.length); },
     saveStockDeduction: async () => { calls.save(); return ok(null); },
     settleUnreviewedChanges: async (orderId: OrderId, settledAt: Date) => { calls.settle(orderId, settledAt); return ok(null); },
   } as unknown as FulfillOrderDependencies;
@@ -42,7 +43,7 @@ test("pendingStockLines lists only what each line still lacks", () => {
 
 test("deductPendingStock takes only the pending part when it fits", async () => {
   const f = setup(new Map([[variantA, 2], [variantB, 0]]));
-  expect(await deductPendingStock(deductedOrder([1, 2]), at, f.deps)).toEqual(ok(null));
+  expect(await deductPendingStock(deductedOrder([1, 2]), at, f.deps)).toEqual(ok(expect.anything()));
   expect(f.calls.deduct).toHaveBeenCalledWith([{ variantId: variantA, quantity: 2, orderId: id(2) as OrderId }]);
   expect(f.calls.save).toHaveBeenCalledTimes(1);
 });

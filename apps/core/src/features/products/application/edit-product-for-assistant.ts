@@ -32,7 +32,7 @@ export type AssistantEditDependencies = Readonly<{
   /** The product's category names, main first. */
   readProductCategories: (id: ProductId) => Promise<Result<readonly string[], ProductReadError>>;
   /** The form's save, bound by the entry to the caller's transaction. */
-  saveProduct: (input: SaveProductInput) => Promise<Result<SavedProduct, SaveProductError>>;
+  saveProduct: (input: Omit<SaveProductInput, "warehouseId">) => Promise<Result<SavedProduct, SaveProductError>>;
 }>;
 export type AssistantEditPrecheckDependencies = Pick<AssistantEditDependencies, "listCategories"> & Readonly<{
   /** A plain read of the product, outside the write transaction. */

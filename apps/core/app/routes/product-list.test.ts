@@ -5,6 +5,9 @@ import { loader } from "@core/app/routes/product-list";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
+// Stock is the main branch's: the lookup is not what these tests are about.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/features/branches/composition")>(),
+  withMainStock: (work: (stock: unknown) => unknown) => work({ warehouseId: "w", scope: ["w"] }) }));
 
 const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
@@ -19,7 +22,7 @@ test("filters by a known category and exposes the select options", async () => {
   categoriesOk();
   const list = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
   expect(await loader(args(`http://localhost/es-PE/products?category=${casacas.id}&search=jean`))).toMatchObject({ categoryId: casacas.id, categories: [{ id: casacas.id, name: "Casacas" }], search: "jean" });
-  expect(list).toHaveBeenCalledWith({ search: "jean", categoryId: casacas.id });
+  expect(list).toHaveBeenCalledWith({ search: "jean", categoryId: casacas.id }, ["w"]);
 });
 
 test("an address with an unknown category redirects to the list without the category", async () => {
@@ -43,9 +46,9 @@ test("passes URL criteria to the catalog operation", async () => {
   categoriesOk();
   const list = vi.spyOn(productEditing, "list").mockResolvedValue({ success: true, data: { items: [], page: 2, pageSize: 20, total: 0 } });
   expect(await loader(args("http://localhost/es-PE/products?search=blue&page=2"))).toMatchObject({ search: "blue", list: { page: 2 } });
-  expect(list).toHaveBeenCalledWith({ search: "blue", page: 2 });
+  expect(list).toHaveBeenCalledWith({ search: "blue", page: 2 }, ["w"]);
   await loader(args("http://localhost/es-PE/products?page=0x10"));
-  expect(list).toHaveBeenLastCalledWith({ page: NaN });
+  expect(list).toHaveBeenLastCalledWith({ page: NaN }, ["w"]);
   expect(await loader(args("http://localhost/pt-BR/products"))).toMatchObject({ base: "/pt-BR/products" });
 });
 

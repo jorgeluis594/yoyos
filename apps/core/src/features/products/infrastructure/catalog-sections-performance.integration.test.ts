@@ -4,8 +4,8 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { CompanyId } from "@shared/identity";
 import { prisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
-import { products } from "@core/src/features/products/composition";
 import type { CategoryId } from "@core/src/features/products/domain/category";
+import { listNewestPerCategory } from "@core/tests/support/main-stock";
 
 // Opt-in: `CATALOG_SECTIONS_PERFORMANCE=1 sh scripts/run-tests.sh integration src/features/products/infrastructure/catalog-sections-performance.integration.test.ts`
 // seeds 5,000 offered products and 100 categories as `core_app` (plans differ under RLS), all products in category 1 (the worst case:
@@ -62,7 +62,7 @@ const requested = Array.from({ length: sectionCount }, (_, index) => categoryOf(
 
 describe.skipIf(!enabled)("catalog sections on a 5,000-product store", () => {
   test("reads 8 sections of 4 products within budget at 5,000 products and prints the plan", async () => {
-    const run = () => withTenantIsolation(loaded, () => products.listNewestPerCategory({ currency: "PEN", categoryIds: requested, perCategory: 4 }));
+    const run = () => withTenantIsolation(loaded, () => listNewestPerCategory({ currency: "PEN", categoryIds: requested, perCategory: 4 }));
     await run();
     const times: number[] = [];
     for (let index = 0; index < 7; index++) {

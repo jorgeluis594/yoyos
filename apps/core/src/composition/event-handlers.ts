@@ -53,8 +53,8 @@ export function defineEventHandler<Events extends object, Name extends EventName
 const restorationTransaction = { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 } as const;
 
 /** Gives the cancelled order's units back in one stock write; a missing stock row or a failed statement is retried like any other restoration failure. */
-async function restoreCancelledLines(lines: Parameters<typeof restoreStockBulk>[0], userId: Parameters<typeof restoreStockBulk>[1]["userId"]) {
-  const restored = await restoreStockBulk(lines, { kind: "cancellation", userId });
+async function restoreCancelledLines(warehouseId: Parameters<typeof restoreStockBulk>[0], lines: Parameters<typeof restoreStockBulk>[1], userId: Parameters<typeof restoreStockBulk>[2]["userId"]) {
+  const restored = await restoreStockBulk(warehouseId, lines, { kind: "cancellation", userId });
   if (restored.success && restored.data === lines.length) return ok(null);
   return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to restore stock" });
 }

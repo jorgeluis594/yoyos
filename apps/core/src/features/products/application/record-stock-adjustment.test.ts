@@ -15,7 +15,7 @@ const m = "00000000-0000-4000-8000-00000000000a" as VariantId;
 const l = "00000000-0000-4000-8000-00000000000b" as VariantId;
 const q = (n: number) => n as NonZeroInteger;
 const input = (...quantities: [VariantId, number][]): RecordStockAdjustmentInput => ({ id: "00000000-0000-4000-8000-0000000000ff" as StockAdjustmentId,
-  lines: quantities.map(([variantId, quantity]) => ({ variantId, quantity: q(quantity) })) as unknown as RecordStockAdjustmentInput["lines"], note: null });
+  warehouseId: "w" as WarehouseId, lines: quantities.map(([variantId, quantity]) => ({ variantId, quantity: q(quantity) })) as unknown as RecordStockAdjustmentInput["lines"], note: null });
 const served: ServeOutcome = { candidates: 1, deducted: 1, skippedLocked: 0, skippedInvalid: 0, budgetExhausted: false, failed: null };
 
 function fixture(overrides: Partial<RecordStockAdjustmentDependencies> = {}, stock: [VariantId, number][] = [[m, 8], [l, 3]]) {
@@ -26,7 +26,7 @@ function fixture(overrides: Partial<RecordStockAdjustmentDependencies> = {}, sto
     transaction: async (_company, work) => work(),
     insertAdjustment: async () => { calls.push("insert"); return ok(true); },
     // The real engine over an in-memory stock: it locks, plans and writes as it does in production.
-    applyStockMovements: (moves) => applyStockMovements(moves, {
+    applyStockMovements: (warehouseId, moves) => applyStockMovements(warehouseId, moves, {
       lockStock: async () => { calls.push("lock"); return ok({ warehouseId: "w" as WarehouseId, quantities: new Map(stock.map(([id, n]) => [id, n as NonNegativeInteger])) }); },
       writeStock: async (_warehouse, change) => { calls.push("apply"); applied.push(change.movements.map(({ move }) => move));
         return ok(change.movements.map(({ move, resultingStock }, index): StockMovement => ({ ...move, id: `id${index}` as StockMovementId, resultingStock, createdAt: new Date(0) }))); },
@@ -44,7 +44,7 @@ test("records an adjustment, applies its moves and publishes the increased varia
   expect(result).toMatchObject({ success: true, data: { serving: served, adjustment: { userId: "u1" } } });
   expect(f.calls).toEqual(["insert", "lock", "apply", "publish"]);
   expect(f.applied[0]!.map((move) => move.quantity)).toEqual([12, -2]);
-  expect(f.published).toEqual([{ companyId: access.companyId, variantIds: [m] }]);
+  expect(f.published).toEqual([{ companyId: access.companyId, warehouseId: "w", variantIds: [m] }]);
 });
 
 test("a line without a stock row is not found and nothing is written", async () => {

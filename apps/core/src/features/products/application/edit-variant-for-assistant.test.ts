@@ -34,7 +34,7 @@ function setup(product: Product = shirts(), skuOwners: Record<string, VariantId>
   const deps: EditVariantForAssistantDependencies = {
     lockProduct: async () => ok(true), loadProduct: async () => ok(current),
     findSkuProduct: async (sku) => ok(current.variants.some((v) => v.sku?.toLowerCase() === sku) ? productId : null),
-    updateVariant: (input) => updateVariant(input, access, update),
+    updateVariant: (input) => updateVariant({ ...input, warehouseId: null }, access, update),
     changeVariantStatus: (input) => changeVariantStatus(input, access, status),
   };
   return { deps, stockWrites, fieldWrites, statusWrites };
@@ -59,7 +59,7 @@ describe("edit variant for assistant", () => {
   test("writes stock through setVariantStock", async () => {
     const context = setup(shirts({ [mAzul]: 2 }));
     const result = await editVariantForAssistant({ ref: { productId, combination: "azul / m" }, changes: { stock: 5, priceCents: 3000, active: false } }, context.deps);
-    expect(context.stockWrites).toEqual([{ counts: [{ variantId: mAzul, stock: 5 }] }]);
+    expect(context.stockWrites).toEqual([{ warehouseId: null, counts: [{ variantId: mAzul, stock: 5 }] }]);
     expect(context.statusWrites).toEqual([{ variantId: mAzul, status: "inactive" }]);
     expect(result).toEqual({ success: true, data: expect.objectContaining({
       before: expect.objectContaining({ id: mAzul, status: "active", stock: { variantId: mAzul, quantity: 2 } }),

@@ -21,7 +21,7 @@ export type StockMovementCause =
   | Readonly<{ kind: "count_edit"; userId: UserId }>
   | Readonly<{ kind: "initial_stock"; userId: UserId | null }>;
 
-/** One signed change of one variant's main-warehouse stock. */
+/** One signed change of one variant's stock in the warehouse the caller names. */
 export type StockMove = Readonly<{ variantId: VariantId; quantity: NonZeroInteger; cause: StockMovementCause }>;
 /** The seller's count replace: «set the stock to N». The engine records the difference from the locked stock; an equal count records nothing. */
 export type StockCountSet = Readonly<{ variantId: VariantId; setTo: NonNegativeInteger; cause: Extract<StockMovementCause, { kind: "count_edit" }> }>;
@@ -57,7 +57,7 @@ export function causeColumns(cause: StockMovementCause): Readonly<{ kind: StockM
 
 /** The stock of each variant as read under its row lock; a variant without a stock row is an absent key. */
 export type LockedQuantities = ReadonlyMap<VariantId, NonNegativeInteger>;
-/** The product of each locked variant and that product's main-warehouse total, read under the same lock. */
+/** The product of each locked variant and that product's total over every warehouse, read under the same lock. */
 export type ProductTotals = ReadonlyMap<VariantId, Readonly<{ productId: string; total: NonNegativeInteger }>>;
 /** A new count of one variant's stock row. */
 export type StockRowCount = Readonly<{ variantId: VariantId; quantity: NonNegativeInteger }>;

@@ -29,7 +29,7 @@ async function verifiedSession() {
   return signedIn.headers.get("set-cookie")!.split(";")[0];
 }
 
-const mainWarehouses = (companyId: string) => withTenantIsolation(companyId, async () => await prisma.warehouse.findMany({ where: { companyId, isMain: true } }));
+const mainWarehouses = (companyId: string) => withTenantIsolation(companyId, async () => await prisma.warehouse.findMany({ where: { companyId } }));
 
 afterEach(() => { vi.restoreAllMocks(); delete events.__yoyosEvents; });
 afterAll(async () => {
@@ -53,7 +53,9 @@ test("POST /api/company leaves the new company with its main warehouse once the 
     const { companyId } = await response.json();
     companies.push(companyId);
     await expect.poll(async () => (await mainWarehouses(companyId)).length, { timeout: 15_000 }).toBe(1);
-    expect(await mainWarehouses(companyId)).toMatchObject([{ name: "Principal", isMain: true }]);
+    expect(await mainWarehouses(companyId)).toMatchObject([{ name: "Principal" }]);
+    const [warehouse] = await mainWarehouses(companyId);
+    expect(await withTenantIsolation(companyId, async () => await prisma.branch.findMany({ where: { companyId } }))).toMatchObject([{ isMain: true, warehouseId: warehouse!.id }]);
     // An account that is already linked answers 200 and publishes nothing more.
     expect((await post("/api/company", { name: "Otra", country: "PE" }, cookie)).status).toBe(200);
   } finally { await registered.data(); await runtime.provider.stop(); }

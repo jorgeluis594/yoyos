@@ -33,7 +33,7 @@ const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,
-  payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+  payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), taxSubmissionLock: null, billing: null, ...overrides,
 });
 const withHome = (overrides: Partial<OrderAggregate> = {}) => order({ delivery: home, deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(308), ...overrides });
@@ -109,7 +109,7 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery,
     findProductIdsOfVariants: async () => ok(new Map()), activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null),
     reportDiscountRefused: () => {}, reportFreeDeliveryLossRefused: () => {}, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
-    findVariantStock: async () => ok(new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])), newItemId: () => id(900) as OrderItemId, ...overrides };
+    findVariantStock: async (due) => ok(new Map(due.map((order) => [order.id, new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])]))), newItemId: () => id(900) as OrderItemId, ...overrides };
   return { deps, writes, calls, store, setOrderCustomer, moveContactToCustomer, rememberOrderDetails, ensureCustomerForContact, findOrderContact, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }
 const revisionsOf = (stored: OrderAggregate) => orderRevisions(stored);
@@ -181,11 +181,11 @@ test("answers the pending part of an adjusted order as partial_waiting and serve
   const stored = order({ stockDeducted: true, stockDeductedAt: at, items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)]
     .map((entry) => ({ ...entry, stockDeductedQuantity: entry.quantity })) as never });
   const { deps, publishStockEvent, publishStockIncreased } = dependencies({ current: stored });
-  publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", returnedUnits: 1, deductedUnits: 0, pending: [{ variantId: variantOf(4), available: 0 as never }],
+  publishStockEvent.mockResolvedValue(ok({ kind: "adjusted", warehouseId: "w" as never, returnedUnits: 1, deductedUnits: 0, pending: [{ variantId: variantOf(4), available: 0 as never }],
     deductedByVariant: new Map(), returnedVariantIds: [variantOf(5)] }));
   const result = await editOrder(input, access, deps);
   expect(result).toMatchObject({ success: true, data: { stockDue: { kind: "partial_waiting", shortItems: [{ variantId: variantOf(4) }] } } });
-  expect(publishStockIncreased).toHaveBeenCalledWith([variantOf(5)]);
+  expect(publishStockIncreased).toHaveBeenCalledWith("w", [variantOf(5)]);
 });
 
 test("rolls the edit back when the listener could not settle the stock of a deducted order", async () => {
@@ -304,7 +304,7 @@ test("publishes nothing for a customer-only edit", async () => {
 test("returns the order deducted when the edit covers the total and stock fits", async () => {
   const stored = order();
   const deductedAt = new Date("2026-09-29T13:00:00Z");
-  const { deps } = dependencies({ current: stored }, { publishStockEvent: async () => ok({ kind: "deducted", stock: new Map(), deductedAt }) });
+  const { deps } = dependencies({ current: stored }, { publishStockEvent: async () => ok({ kind: "deducted", stock: new Map(), deductedAt, warehouseId: "w" as never }) });
   const result = await editOrder(request(stored, { items: { lines: lines(line(5, 1)) } }), access, deps);
   expect(result).toMatchObject({ success: true, data: { order: { stockDeducted: true, stockDeductedAt: deductedAt, total: money(120) }, stockDue: null } });
 });

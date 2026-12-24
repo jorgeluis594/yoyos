@@ -6,6 +6,7 @@ import { createProductRequestSchema, productListQuerySchema, saveProductRequestS
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { apiError, requireApiPermission, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { productEditing } from "@core/src/features/products/product-editing";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { resolveCatalogEmptied, type StorefrontReading } from "@core/src/features/products/presentation/catalog-emptied";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { products } from "@core/src/features/products/composition";
@@ -34,7 +35,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     const parsed = productListQuerySchema.safeParse(values);
     if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid query", zodIssues(parsed.error));
     try {
-      const result = await productEditing.list(parsed.data, { includeImages: true });
+      const result = await withMainStock((stock) => productEditing.list(parsed.data, stock.scope, { includeImages: true }));
       if (!result.success) return sendOperationError(response, result.error);
       return response.json(toProductListResponse(result.data));
     } catch (error) {
@@ -66,7 +67,7 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     const id = productIdFrom(request, response);
     if (!id) return;
     try {
-      const result = await productEditing.get(id);
+      const result = await withMainStock((stock) => productEditing.get(id, stock.scope));
       if (!result.success) {
         if (result.error.code === "IMAGE_NOT_FOUND") {
           return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
@@ -85,7 +86,8 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     const parsed = createProductRequestSchema.safeParse(request.body);
     if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid product input", zodIssues(parsed.error));
     try {
-      const result = await productEditing.create(toCreateInput(parsed.data), response.locals.auth.user.id as UserId);
+      const userId = response.locals.auth.user.id as UserId;
+      const result = await withMainStock((stock) => productEditing.create({ ...toCreateInput(parsed.data), warehouseId: stock.warehouseId }, userId));
       if (!result.success) return sendOperationError(response, result.error);
       return response.status(201).json(toProductIdResponse(result.data));
     } catch (error) {
@@ -100,7 +102,8 @@ export function createProductRoutes({ describeStorefront }: ProductRouteDependen
     const parsed = saveProductRequestSchema.safeParse(request.body);
     if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid product input", zodIssues(parsed.error));
     try {
-      const result = await productEditing.save(toSaveInput(id, parsed.data), response.locals.auth.user.id as UserId);
+      const userId = response.locals.auth.user.id as UserId;
+      const result = await withMainStock((stock) => productEditing.save({ ...toSaveInput(id, parsed.data), warehouseId: stock.warehouseId }, userId, stock.scope));
       if (!result.success) return sendOperationError(response, result.error);
       const catalogEmptied = await resolveCatalogEmptied(result.data, { companyId: getCompanyId() as CompanyId }, describeStorefront);
       return response.json(toSaveProductResponse(result.data.detail, catalogEmptied, canSeeCost(response)));

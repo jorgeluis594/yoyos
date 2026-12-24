@@ -32,7 +32,7 @@ function fixture(outcome: DeductionOutcome) {
 }
 
 test("an immediate sale still pays exactly its total and delivers it with its stock deducted", async () => {
-  const f = fixture({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") });
+  const f = fixture({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z"), warehouseId: "w" as never });
   expect(await registerImmediateSale(input, context, f.deps)).toMatchObject({ success: true, data: { deliveryStatus: "delivered", stockDeducted: true } });
   expect(f.events).toEqual([{ companyId: context.companyId, orderId: input.id, paymentId: id(6) }]);
 });

@@ -33,7 +33,7 @@ export type AssistantCreateDependencies = Readonly<{
   listCategories: () => Promise<Result<readonly StoreCategory[], ProductReadError>>;
   findSkuOwners: (normalizedSkus: readonly string[]) => Promise<Result<ReadonlyMap<string, VariantId>, ProductReadError>>;
   /** The form's create use case, bound by the entry to the caller's transaction. */
-  createProduct: (input: CreateInput) => Promise<Result<ProductId, CreateError>>;
+  createProduct: (input: Omit<CreateInput, "warehouseId">) => Promise<Result<ProductId, CreateError>>;
   readProduct: (id: ProductId) => Promise<Result<Product | null, ProductReadError>>;
   newId: () => string;
 }>;

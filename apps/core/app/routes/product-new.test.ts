@@ -5,6 +5,9 @@ import type { ActionFunctionArgs, ClientActionFunctionArgs } from "react-router"
 import { action, clientAction } from "@core/app/routes/product-new";
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { ProductId } from "@core/src/features/products/domain/product";
+// Stock is the main branch's: the lookup is not what these tests are about.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/features/branches/composition")>(),
+  withMainStock: (work: (stock: unknown) => unknown) => work({ warehouseId: "w", scope: ["w"] }) }));
 
 const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as ActionFunctionArgs["context"];
 const valid = {

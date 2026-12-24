@@ -15,6 +15,9 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 import { withQueries } from "@core/tests/render-with-queries";
 
 const uploaded = vi.hoisted(() => ({ count: 0 }));
+// Stock is the main branch's: the lookup is not what these tests are about.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/features/branches/composition")>(),
+  withMainStock: (work: (stock: unknown) => unknown) => work({ warehouseId: "w", scope: ["w"] }) }));
 vi.mock("@core/src/shared/images/presentation/client", () => ({
   imageUpload: { mutationFn: vi.fn(async () => { uploaded.count += 1; return { id: `00000000-0000-4000-8000-0000000002${String(uploaded.count).padStart(2, "0")}`, url: `https://img.test/${uploaded.count}.png` }; }) },
 }));

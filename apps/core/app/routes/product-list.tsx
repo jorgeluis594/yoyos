@@ -19,6 +19,7 @@ import type { CategoryId } from "@core/src/features/products/domain/category";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { privateUserContext } from "@core/app/private-user-context";
 import { productEditing } from "@core/src/features/products/product-editing";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { requirePagePermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
@@ -42,7 +43,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       query.delete("category");
       throw redirect(query.size ? `${base}?${query}` : base);
     }
-    const result = await productEditing.list(input);
+    const result = await withMainStock((stock) => productEditing.list(input, stock.scope));
     if (!result.success) throw new Response("Criterios de búsqueda no válidos.", { status: 400 });
     return { canManage: permissions.includes("products.manage"), list: result.data, search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })) };
   } catch (cause) {

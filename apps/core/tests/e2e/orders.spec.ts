@@ -2,7 +2,6 @@ import { formatCurrency } from "@core/app/format-currency";
 import { browserExpect, chooseOption, expect, openOptions, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { orders } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -11,6 +10,7 @@ import { chooseDistrict, chooseDistrictInProvince } from "@core/tests/e2e/distri
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { addPayment, addToOrder, editDelivery, goToSales, orderLabels, orderTotal } from "@core/tests/e2e/order-view-helpers";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("seller completes a wallet sale and sees backend totals and stock", async ({ page, request }) => {
   // The browser's own leave warning on reload and close is accepted: this test reloads and navigates with a sale started.

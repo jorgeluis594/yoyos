@@ -15,7 +15,7 @@ const stock = (entries: [VariantId, number][]) => new Map(entries) as unknown as
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const day = (value: string) => value as DispatchDate;
 const candidate = (overrides: Partial<DispatchCandidate> = {}): DispatchCandidate => ({ id: id(1) as OrderId, createdAt: new Date("2026-10-20T10:00:00Z"),
-  cancelled: false, stockDeducted: false, deliveryStatus: "pending", total: money(80), items: [{ variantId: camisaM, quantity: 4 as never, deducted: 0 as never }],
+  cancelled: false, stockDeducted: false, warehouseId: "w" as never, deliveryStatus: "pending", total: money(80), items: [{ variantId: camisaM, quantity: 4 as never, deducted: 0 as never }],
   confirmedPayments: [{ amount: money(80), deductStockIfPartial: false }], number: 1050 as OrderNumber, scheduledDispatchDate: day("2026-10-30"),
   deliveryMethod: "home", hasReportedPayment: false, ...overrides });
 const classify = (overrides: Partial<DispatchCandidate>, entries: [VariantId, number][] = [[camisaM, 10]]) => classifyDispatchCandidate(candidate(overrides), stock(entries)).readiness;

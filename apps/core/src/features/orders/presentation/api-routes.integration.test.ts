@@ -1,4 +1,5 @@
 import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
+import { mainStock } from "@core/tests/support/main-stock";
 import { applicationEventBus } from "@core/src/composition/event-bus";
 import { orders } from "@core/src/features/orders/composition";
 import { createCancellationOperations } from "@mobile/features/orders/application/cancel-order";
@@ -449,7 +450,8 @@ test("orders HTTP combines Lima-day UTC bounds with stable pages", async () => {
   // Random ids, ascending like the order numbers: fixed ones collide with orders other integration files leave in the shared test database.
   const ids = Array.from({ length: 21 }, () => randomUUID()).sort();
   await withTenantIsolation(seller.companyId, async () => {
-    await prisma.order.createMany({ data: ids.map((id, index) => ({ number: BigInt(1001 + index), id, branchId: seller.companyId, sellerId: seller.userId, currency: "PEN", total: 10, itemsTotal: 10,
+    const { warehouseId: stockWarehouseId } = await mainStock();
+    await prisma.order.createMany({ data: ids.map((id, index) => ({ stockWarehouseId, number: BigInt(1001 + index), id, branchId: seller.companyId, sellerId: seller.userId, currency: "PEN", total: 10, itemsTotal: 10,
       deliveryStatus: "delivered", stockDeducted: true, stockDeductedAt: new Date("2026-09-28T12:00:00.000Z"),
       completedAt: new Date("2026-09-28T12:00:00.000Z"), createdAt: new Date("2026-09-28T12:00:00.000Z") })) });
     await prisma.orderBuyer.createMany({ data: ids.map((orderId) => ({ orderId, contactId: seller.contactId, name: "Ana", phone: "+51999999999" })) });
@@ -482,17 +484,18 @@ test("orders HTTP filters by dispatch status, courier, scheduled and shipped dat
   const ids = Array.from({ length: 5 }, () => randomUUID());
   const [pendingScheduled, pendingUnscheduled, cancelledPending, shipped, otherTenant] = ids;
   await withTenantIsolation(seller.companyId, async () => {
+    const { warehouseId: stockWarehouseId } = await mainStock();
     await prisma.order.createMany({ data: [
-      { branchId: getCompanyId() as BranchId, ...base, number: 1001n, id: pendingScheduled, sellerId: seller.userId, scheduledDispatchDate: new Date("2026-10-05"), delivery },
-      { branchId: getCompanyId() as BranchId, ...base, number: 1002n, id: pendingUnscheduled, sellerId: seller.userId },
-      { branchId: getCompanyId() as BranchId, ...base, number: 1003n, id: cancelledPending, sellerId: seller.userId, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-05") },
-      { branchId: getCompanyId() as BranchId, ...base, number: 1004n, id: shipped, sellerId: seller.userId, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-06") },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, number: 1001n, id: pendingScheduled, sellerId: seller.userId, scheduledDispatchDate: new Date("2026-10-05"), delivery },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, number: 1002n, id: pendingUnscheduled, sellerId: seller.userId },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, number: 1003n, id: cancelledPending, sellerId: seller.userId, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-05") },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, number: 1004n, id: shipped, sellerId: seller.userId, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-06") },
     ] });
     await prisma.orderItem.createMany({ data: [pendingScheduled, pendingUnscheduled, cancelledPending, shipped].map((orderId) => ({ orderId, orderCreatedAt: base.createdAt, variantId: seller.variantId,
       productName: "Sample product", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 })) });
   });
   await withTenantIsolation(other.companyId, async () => {
-    await prisma.order.create({ data: { branchId: getCompanyId(), ...base, number: 1001n, id: otherTenant, sellerId: other.userId, scheduledDispatchDate: new Date("2026-10-05") } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), ...base, stockWarehouseId: (await mainStock()).warehouseId, number: 1001n, id: otherTenant, sellerId: other.userId, scheduledDispatchDate: new Date("2026-10-05") } });
   });
   const list = async (query: string) => {
     const response = await call(`/api/orders/mixed?${query}`, seller.cookie);
@@ -1340,11 +1343,12 @@ test("reading mixed orders for label preparation never changes states, payments 
   const base = { currency: "PEN", total: 10, itemsTotal: 10, stockDeducted: true, stockDeductedAt: new Date("2026-09-28T12:00:00.000Z"), sellerId: seller.userId, createdAt: new Date("2026-09-28T12:00:00.000Z") };
   const [complete, incomplete, shipped, cancelled] = [1, 2, 3, 4].map(() => randomUUID());
   await withTenantIsolation(seller.companyId, async () => {
+    const { warehouseId: stockWarehouseId } = await mainStock();
     await prisma.order.createMany({ data: [
-      { branchId: getCompanyId() as BranchId, ...base, id: complete, number: 2001n, scheduledDispatchDate: new Date("2026-10-05"), delivery: agency },
-      { branchId: getCompanyId() as BranchId, ...base, id: incomplete, number: 2002n },
-      { branchId: getCompanyId() as BranchId, ...base, id: shipped, number: 2003n, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), delivery: agency },
-      { branchId: getCompanyId() as BranchId, ...base, id: cancelled, number: 2004n, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), delivery: agency },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, id: complete, number: 2001n, scheduledDispatchDate: new Date("2026-10-05"), delivery: agency },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, id: incomplete, number: 2002n },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, id: shipped, number: 2003n, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), delivery: agency },
+      { branchId: getCompanyId() as BranchId, ...base, stockWarehouseId, id: cancelled, number: 2004n, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), delivery: agency },
     ] });
     await prisma.orderItem.createMany({ data: [complete, incomplete, shipped, cancelled].map((orderId) => ({ orderId, orderCreatedAt: base.createdAt, variantId: seller.variantId,
       productName: "Sample product", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 })) });

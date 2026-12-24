@@ -7,7 +7,7 @@ const v1 = id(11) as StockOrder["items"][number]["variantId"];
 const v2 = id(12) as typeof v1;
 const stock = (entries: [typeof v1, number][]) => new Map(entries) as unknown as VariantStock;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
-const order = (overrides: Partial<StockOrder> = {}): StockOrder => ({ id: id(1) as OrderId, createdAt: new Date("2026-10-01T10:00:00Z"), cancelled: false,
+const order = (overrides: Partial<StockOrder> = {}): StockOrder => ({ id: id(1) as OrderId, warehouseId: "w" as never, createdAt: new Date("2026-10-01T10:00:00Z"), cancelled: false,
   stockDeducted: false, deliveryStatus: "pending", total: money(120), items: [{ variantId: v1, quantity: 4 as never, deducted: 0 as never }, { variantId: v2, quantity: 1 as never, deducted: 0 as never }],
   confirmedPayments: [{ amount: money(120), deductStockIfPartial: false }], ...overrides });
 

@@ -7,7 +7,8 @@ import { parsePriceAmount } from "@core/src/features/products/domain/price-amoun
 import { toWriteIssues } from "@core/src/composition/assistant-write-issues";
 import type { AssistantWriteIssue } from "@core/src/features/products/application/assistant-write-issues";
 import { productAssistantEdit } from "@core/src/features/products/product-assistant-edit";
-import { productRepository } from "@core/src/features/products/infrastructure/repository";
+import { productRepositoryIn } from "@core/src/features/products/infrastructure/repository";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { publicImageUrl } from "@core/src/shared/images";
 import { authIssuer } from "@core/src/shared/infrastructure/auth";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -82,15 +83,18 @@ function issuesOf(issues: readonly AssistantWriteIssue[], request: Readonly<{ pr
 
 type EditPorts = Readonly<{
   readForWrite: typeof productAssistantEdit.readForWrite;
-  precheck: typeof productAssistantEdit.precheck;
-  edit: typeof productAssistantEdit.edit;
-  getProduct: (id: ProductId) => ReturnType<typeof productRepository.get>;
+  precheck: (request: Parameters<typeof productAssistantEdit.precheck>[0]) => ReturnType<typeof productAssistantEdit.precheck>;
+  edit: (request: Parameters<typeof productAssistantEdit.edit>[0], userId: Parameters<typeof productAssistantEdit.edit>[1]) => ReturnType<typeof productAssistantEdit.edit>;
+  getProduct: (id: ProductId) => ReturnType<ReturnType<typeof productRepositoryIn>["get"]>;
   photoUrl: (storageKey: string) => Promise<string | null>;
   describe: typeof catalogStorefront.describe;
 }>;
 const realPorts: EditPorts = {
-  readForWrite: productAssistantEdit.readForWrite, precheck: productAssistantEdit.precheck, edit: productAssistantEdit.edit,
-  getProduct: (id) => productRepository.get(id), photoUrl: publicImageUrl, describe: (companyId) => catalogStorefront.describe(companyId),
+  readForWrite: productAssistantEdit.readForWrite,
+  // The assistant names no warehouse yet: stock is read from and written to the main branch's.
+  precheck: (request) => withMainStock(({ scope }) => productAssistantEdit.precheck(request, scope)),
+  edit: (request, userId) => withMainStock((stock) => productAssistantEdit.edit(request, userId, stock)),
+  getProduct: (id) => withMainStock(({ scope }) => productRepositoryIn(scope).get(id)), photoUrl: publicImageUrl, describe: (companyId) => catalogStorefront.describe(companyId),
 };
 
 const logOf: WriteLog = {
