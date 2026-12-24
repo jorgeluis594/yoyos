@@ -8,7 +8,7 @@ People interested in Yoyos leave their email on TikTok or WhatsApp, and Ventas o
 
 ## Goal
 
-Ventas signs a person up with their email; the person receives one email, chooses a password and enters. Hypothesis: more of the people signed up by Ventas get in without asking for help. It would show in the share of signups that end activated. Yoyos keeps no count of it: the emails signed up are in Ventas's chats, and whether each account is verified is looked up by hand.
+Ventas signs a person up with their email; the person receives one email, chooses a password and enters. Hypothesis: more of the people signed up by Ventas get in without asking for help. It would show in the share of signups that end activated. Yoyos keeps no count of it: the emails signed up are in Ventas's chats, and Yoyos's operator, who has access to the database, looks up by hand which of those accounts were activated. Ventas cannot.
 
 ## Users and surfaces
 
@@ -116,7 +116,7 @@ No answer contains the link, nor says whether the person has a store or invitati
 | Effect of saving | Verifies the email, sets the password, creates the store if it applies and signs the person in |
 | Invitation | Checked when activating, not at signup. If it cannot be checked, no store is created and today's invitation screen offers **Reintentar** |
 | «¿Olvidaste tu contraseña?» before activating | It sets a password but does not verify the email, so she still cannot sign in. The activation link still works and its password replaces that one. Ventas tells her to use the «Activa tu cuenta de Yoyos» email, or repeats the signup |
-| Email verified by a normal registration email before activating | While she has no password, the activation link still works, with its store. If she sets the password with «¿Olvidaste tu contraseña?» instead, the account is active, the received store name is not used and she sees the company form |
+| Email verified by a normal registration email before activating | While she has no password, the activation link still works, with its store. If she sets the password with «¿Olvidaste tu contraseña?» instead, the account is active, the received store name is not used and she sees the company form. Accepted limit: if the signup had no person's name either, the account ends active with an empty name, because only the activation page asks for it |
 | Another account signed in on that browser | The activated account replaces that session, as when signing in |
 | Signup repeated while the person chooses a password | The first to finish wins. If the signup did, saving shows «Este enlace ya no sirve» and the new email is the valid one. If saving did, the signup answers that the account exists |
 | Saved twice, or in two tabs | Activated once, one store. The second sees «Tu cuenta ya está activa» |
@@ -197,4 +197,4 @@ The account and the names received, until activation uses them. The store's name
 
 | Question | Answer | Decided by | Reason | Discarded |
 | --- | --- | --- | --- | --- |
-| 1. If the signup has no person's name, where does it come from? | The activation page asks for it, only in that case | Reviewer (product gate, round 1), confirmed by the coordinator | It is shown to the team and printed on tickets, and no screen changes it afterwards | The part of the email before the @: a lasting wrong name |
+| 1. If the signup has no person's name, where does it come from? | The activation page asks for it, only in that case | Reviewer (product gate, round 1; approved in round 2) | It is shown to the team and printed on tickets, and no screen changes it afterwards | The part of the email before the @: a lasting wrong name |
