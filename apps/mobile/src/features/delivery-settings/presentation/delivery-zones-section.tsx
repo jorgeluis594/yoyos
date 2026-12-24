@@ -13,7 +13,7 @@ const money = (amount: number) => `S/ ${amount.toFixed(2)}`;
 
 /** What an option's row says: the lines under its name, its price and the same words for a screen reader. */
 export function optionSummary(option: ZoneOptionContract, couriers: DeliveryOptionsResponse["couriers"], t: TFunction) {
-  const price = option.price === null ? t("zonesUnpriced") : option.price.amount === 0 ? t("zonesFree") : money(option.price.amount);
+  const price = option.price === null ? t("zonesUnpriced") : option.price.amount === 0 ? t("optionFree") : money(option.price.amount);
   const under = [
     ...(option.price !== null && option.deliveryPayment === "at_destination" ? [t("optionPaidAtDestination")] : []),
     ...(option.extraFee ? [`${option.extraFee.name} · ${money(option.extraFee.amount.amount)}${option.extraFee.payment === "at_destination" ? ` · ${t("optionPaidAtDestination")}` : ""}`] : []),

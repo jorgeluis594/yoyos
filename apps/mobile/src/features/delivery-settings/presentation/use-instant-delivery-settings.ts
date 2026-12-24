@@ -8,7 +8,9 @@ import { saveIsInDoubt, settingsRequest, type DeliverySettingsError, type Settin
 /** Where the state of a save shows: under a method switch, or inside the open editor. */
 export type SaveTarget = "store" | "home" | "agency" | "editor";
 type Saved = DeliverySettingsResponse | DeliveryOptionsResponse;
-type Operation = Readonly<{ target: SaveTarget; send: () => Promise<Result<Saved, DeliverySettingsError>>; done?: () => void; pending?: boolean }>;
+type Operation = Readonly<{ target: SaveTarget; send: () => Promise<Result<Saved, DeliverySettingsError>>; done?: () => void; pending?: boolean;
+  /** Whether the refreshed data shows that an unanswered save of something new was stored; its retry only answers a conflict. */
+  stored?: (fresh: DeliveryOptionsResponse) => boolean }>;
 export type SaveStatus =
   | Readonly<{ kind: "idle" }>
   | Readonly<{ kind: "saving"; operation: Operation }>
@@ -34,10 +36,12 @@ export function useDeliverySettings(companyId: string, country: string) {
     reading.current = true;
     setLoading(true);
     const [next, zones] = await Promise.all([deliverySettings.get(), country === "PE" ? deliverySettings.getOptions() : Promise.resolve(ok(null))]);
-    if (next.success && zones.success) { setSettings(next.data); setOptions(zones.data); setLoadFailed(false); }
+    const read = next.success && zones.success;
+    if (read) { setSettings(next.data); setOptions(zones.data); setLoadFailed(false); }
     else setLoadFailed(true);
     reading.current = false;
     setLoading(false);
+    return read ? zones.data : null;
   }, [companyId, country]);
   const initialized = useRef(false);
   useEffect(() => {
@@ -52,7 +56,7 @@ export function useDeliverySettings(companyId: string, country: string) {
     setLoadFailed(false);
   };
 
-  const run = async (operation: Operation) => {
+  const run = async (operation: Operation, retrying = false) => {
     lane.current = "saving";
     setStatus({ kind: "saving", operation });
     const result = await operation.send();
@@ -68,13 +72,19 @@ export function useDeliverySettings(companyId: string, country: string) {
     } else {
       lane.current = "free";
       const gone = ["DELIVERY_SETTINGS_CONFLICT", "ZONE_NOT_FOUND", "OPTION_NOT_FOUND"].includes(result.error.code);
-      setStatus(gone ? { kind: "conflict", target } : { kind: "refused", target, error: result.error });
-      if (gone) await load();
+      const recoverable = retrying && result.error.code === "DELIVERY_SETTINGS_CONFLICT" && !!operation.stored;
+      // While that is checked the save stays in progress, so the editor cannot be saved again.
+      if (!recoverable) setStatus(gone ? { kind: "conflict", target } : { kind: "refused", target, error: result.error });
+      const fresh = gone ? await load() : null;
+      if (!recoverable) return;
+      if (!fresh || !operation.stored?.(fresh)) { setStatus({ kind: "conflict", target }); return; }
+      setStatus({ kind: "saved", target });
+      operation.done?.();
     }
   };
 
   const save = (operation: Operation) => { if (lane.current === "free" && !reading.current) void run(operation); };
-  const retry = () => { if (status.kind === "doubt" && lane.current === "doubt") void run(status.operation); };
+  const retry = () => { if (status.kind === "doubt" && lane.current === "doubt") void run(status.operation, true); };
   /** Forgets the last outcome. An unanswered save is given up and the screen reads what was really stored. */
   const dismiss = () => {
     if (lane.current === "saving") return;

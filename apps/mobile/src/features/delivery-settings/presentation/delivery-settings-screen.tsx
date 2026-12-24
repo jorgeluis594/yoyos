@@ -169,7 +169,7 @@ export default function DeliverySettingsScreen() {
       <View style={styles.heading}><ThemedText type="title" accessibilityRole="header">{t("deliverySettingsTitle")}</ThemedText>
         <ThemedText themeColor="textSecondary">{t("deliverySettingsDescription")}</ThemedText></View>
       {data.loadFailed ? <View style={styles.heading}><ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t("deliverySettingsLoadError")}</ThemedText>
-        <Button variant="secondary" disabled={data.loading} onPress={data.reload}>{t("reloadDeliverySettings")}</Button></View> : null}
+        <Button variant="secondary" disabled={data.loading || status.kind === "saving"} onPress={data.reload}>{t("reloadDeliverySettings")}</Button></View> : null}
       <ThemedText type="subtitle" accessibilityRole="header">{t("methodsTitle")}</ThemedText>
       {methodCard("store", t("pickupStoreTitle"), t("pickupEnabled"), editor?.kind === "pickup"
         ? <>{editor.activating ? <ThemedText type="small" themeColor="textSecondary">{t("pickupActivate")}</ThemedText> : null}
@@ -191,12 +191,14 @@ export default function DeliverySettingsScreen() {
       <DeliveryZoneEditor key={editing.key} zone={zone} zones={options.zones} status={status} locked={locked} onDirtyChange={editing.setDirty}
         onRetry={data.retry} onCancel={editing.cancel} onSave={input => {
           const request = { ...input, expectedVersion: options.version };
-          data.save({ target: "editor", send: () => deliverySettings.saveZone(editor.zoneId, request), done: editing.closer() });
+          const before = new Set(options.zones.map(value => value.id));
+          data.save({ target: "editor", send: () => deliverySettings.saveZone(editor.zoneId, request), done: editing.closer(),
+            stored: editor.zoneId === null ? fresh => fresh.zones.some(value => !before.has(value.id) && value.name === request.name) : undefined });
         }} />
     </EditorSheet> : null}
     {options && editor?.kind === "option" && zone ? <EditorSheet title={t(editor.optionId === null ? "optionAdd" : "optionEditTitle")} onClose={editing.close}>
       <DeliveryOptionEditor key={editing.key} zone={zone} option={option} couriers={options.couriers} currency={options.currency} status={status} locked={locked}
-        onDirtyChange={editing.setDirty} onRetry={data.retry} onCancel={editing.cancel} onSave={(input, method) => {
+        onDirtyChange={editing.setDirty} onRetry={data.retry} onCancel={editing.cancel} onEdit={data.dismiss} onSave={(input, method) => {
           const request = { ...input, expectedVersion: options.version };
           const { zoneId, optionId } = editor;
           data.save({ target: "editor", done: editing.closer(),

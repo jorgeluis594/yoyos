@@ -3,7 +3,7 @@ import { StyleSheet, Switch, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import type { DeliveryOptionsResponse, ZoneOptionContract, ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
 import { transitDayChoices, type DispatchWeekday, type TransitDays } from "@shared/dispatch-days";
-import { lacksAgencies, newOptionDraft, optionDraft, optionInput, weekdays, type OptionDraft, type OptionErrors,
+import { newOptionDraft, optionDraft, optionInput, weekdays, type OptionDraft, type OptionErrors,
   type DeliverySettingsError, type OptionInput } from "@mobile/features/delivery-settings/application/delivery-settings";
 import type { SaveStatus } from "@mobile/features/delivery-settings/presentation/use-instant-delivery-settings";
 import { EditorStatus } from "@mobile/features/delivery-settings/presentation/delivery-zone-editor";
@@ -25,10 +25,10 @@ function refusedErrors(error: DeliverySettingsError, draft: OptionDraft): Option
   return error.field === "dispatch" ? { dispatch: "amountInvalid" } : {};
 }
 
-export function DeliveryOptionEditor({ zone, option, couriers, currency, status, locked, onSave, onRetry, onCancel, onDirtyChange }: Readonly<{
+export function DeliveryOptionEditor({ zone, option, couriers, currency, status, locked, onSave, onRetry, onCancel, onDirtyChange, onEdit }: Readonly<{
   zone: ZoneWithOptionsContract; option: ZoneOptionContract | null; couriers: DeliveryOptionsResponse["couriers"]; currency: DeliveryOptionsResponse["currency"];
   status: SaveStatus; locked: boolean; onSave: (input: OptionInput, method: OptionDraft["method"]) => void; onRetry: () => void; onCancel: () => void;
-  onDirtyChange: (dirty: boolean) => void;
+  onDirtyChange: (dirty: boolean) => void; onEdit: () => void;
 }>) {
   const { t } = useTranslation();
   const theme = useTheme();
@@ -39,7 +39,13 @@ export function DeliveryOptionEditor({ zone, option, couriers, currency, status,
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
-  const change = (next: Partial<OptionDraft>) => setDraft(current => ({ ...current, ...next }));
+  // The name the last save sent: a taken name is about that one, not about what is being typed.
+  const [sentName, setSentName] = useState("");
+  const change = (next: Partial<OptionDraft>) => {
+    // Core's refusal was about what was sent; it goes once that changes.
+    if (status.kind === "refused") onEdit();
+    setDraft(current => ({ ...current, ...next }));
+  };
   const refused = status.kind === "refused" && status.target === "editor" ? refusedErrors(status.error, draft) : {};
   const errors: OptionErrors = { ...invalid, ...refused };
   const amountError = (error: OptionErrors[keyof OptionErrors]) => error ? t(error === "amountInvalid" ? "rateAmountInvalid" : error) : null;
@@ -49,12 +55,14 @@ export function DeliveryOptionEditor({ zone, option, couriers, currency, status,
   const courier = couriers.find(value => value.id === draft.courierId);
   const courierUnavailable = draft.method === "agency" && (choices.length === 0 || (courier !== undefined && !courier.selectable));
   const toggleDay = (day: DispatchWeekday) =>
-    change({ weekdays: draft.weekdays.includes(day) ? draft.weekdays.filter(value => value !== day) : [...draft.weekdays, day] });
+    // Kept in week order, so unmarking a day and marking it again is not a change.
+    change({ weekdays: weekdays.filter(value => value === day ? !draft.weekdays.includes(value) : draft.weekdays.includes(value)) });
   const toggleEnabled = (enabled: boolean) => {
     if (enabled && draft.method === "agency" && draft.courierId === null) { setInvalid(current => ({ ...current, courierId: "courierRequired" })); return; }
     change({ enabled });
   };
   const submit = () => {
+    setSentName(draft.name.trim());
     const result = optionInput(draft, { zone, saved: option, couriers, currency });
     if ("errors" in result) { setInvalid(result.errors); return; }
     setInvalid({});
@@ -71,7 +79,7 @@ export function DeliveryOptionEditor({ zone, option, couriers, currency, status,
         onValueChange={method => { setInvalid({}); change({ method: method === "agency" ? "agency" : "home" }); }} />}
     {draft.method === "home" ? <Field invalid={!!errors.name} disabled={locked} required><FieldLabel>{t("optionHomeName")}</FieldLabel>
       <Input accessibilityLabel={t("optionHomeName")} maxLength={120} value={draft.name} onChangeText={name => change({ name })} />
-      {errors.name ? <FieldError>{t(errors.name, { name: draft.name.trim() })}</FieldError> : null}
+      {errors.name ? <FieldError>{t(errors.name, { name: sentName })}</FieldError> : null}
     </Field> : <Field invalid={!!errors.courierId} disabled={locked} required><FieldLabel>{t("optionCourier")}</FieldLabel>
       {choices.length > 0 ? <OptionSelector testID="option-courier" allowEmpty={false} value={draft.courierId}
         options={choices.map(({ id, name }) => ({ value: id, label: name }))} onValueChange={courierId => { setInvalid(current => ({ ...current, courierId: undefined })); change({ courierId }); }} /> : null}
@@ -110,7 +118,6 @@ export function DeliveryOptionEditor({ zone, option, couriers, currency, status,
     </View> : <Button variant="ghost" disabled={locked} onPress={() => setFeeOpen(true)}>{t("extraFeeAdd")}</Button>}
     {option ? <View style={styles.toggle}><ThemedText style={styles.label}>{t("optionActive")}</ThemedText>
       <Switch accessibilityLabel={t("optionActive")} value={draft.enabled} disabled={locked} trackColor={{ true: theme.primary }} onValueChange={toggleEnabled} /></View> : null}
-    {option && lacksAgencies(option, couriers) && !courierUnavailable ? <ThemedText type="small" themeColor="textSecondary">{t("noAgencies")}</ThemedText> : null}
     <EditorStatus status={status} onRetry={onRetry} fieldsMarked={Object.keys(refused).length > 0} />
     <Button disabled={locked} loading={status.kind === "saving"} onPress={submit}>{t("optionSave")}</Button>
     <Button variant="ghost" disabled={status.kind === "saving"} onPress={onCancel}>{t("cancelEdit")}</Button>

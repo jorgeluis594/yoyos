@@ -236,6 +236,20 @@ test("a name core finds taken is shown next to it and the draft stays", async ()
   expect(screen.getByRole("button", { name: "Guardar envío" }).props.accessibilityState.disabled).toBe(false);
 });
 
+test("a district is found by its exact name, and by its province when many share it", async () => {
+  saveZone.mockResolvedValueOnce(ok({ ...options, version: 6 }));
+  const screen = await open();
+  fireEvent.press(screen.getByText("Agregar zona"));
+  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Norte");
+  const search = screen.getByPlaceholderText("Buscar departamento, provincia o distrito");
+  fireEvent.changeText(search, "ate");
+  expect(screen.getByText("Ate · distrito, Lima")).toBeTruthy();
+  fireEvent.changeText(search, "santa rosa lima");
+  fireEvent.press(screen.getByText("Santa Rosa · distrito, Lima"));
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(null, { expectedVersion: 5, name: "Norte", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150139"] }));
+});
+
 test("places are found by two letters, say what they are and are removed by their chip", async () => {
   saveZone.mockResolvedValueOnce(ok({ ...options, version: 6 }));
   const screen = await open();
@@ -278,4 +292,91 @@ test("Cancelar leaves the editor without asking and keeps nothing", async () => 
   fireEvent.press(row(screen, "Shalom"));
   expect(price(screen).props.value).toBe("12");
   expect(focus).not.toHaveBeenCalled();
+});
+
+test("choosing a courier with agencies removes the notice of the saved one", async () => {
+  const andes = { id: "00000000-0000-4000-8000-000000000103", name: "Andes", selectable: true, departmentCodes: ["15"] };
+  getOptions.mockResolvedValue(ok({ ...options, couriers: [{ ...shalom, selectable: false, departmentCodes: [] }, andes] }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Shalom"));
+  expect(screen.getByText("Sin agencias disponibles")).toBeTruthy();
+  const actions = screen.getAllByTestId("menu")[0]!.props.actions.map((action: { title: string }) => action.title);
+  choose(screen, 0, actions.indexOf("Andes"));
+  expect(screen.queryByText("Sin agencias disponibles")).toBeNull();
+});
+
+const addZone = async (answer: DeliveryOptionsResponse) => {
+  saveZone.mockResolvedValueOnce(offline).mockResolvedValueOnce(stale);
+  getOptions.mockResolvedValueOnce(ok(options)).mockResolvedValueOnce(ok(answer));
+  get.mockResolvedValueOnce(ok(settings)).mockResolvedValueOnce(ok({ ...settings, version: answer.version }));
+  const screen = await open();
+  fireEvent.press(screen.getByText("Agregar zona"));
+  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Sur");
+  const search = screen.getByPlaceholderText("Buscar departamento, provincia o distrito");
+  fireEvent.changeText(search, "arequipa");
+  fireEvent.press(screen.getByText("Arequipa · departamento"));
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await screen.findByText("No pudimos confirmar si se guardó.");
+  fireEvent.press(screen.getByText("Reintentar"));
+  return screen;
+};
+const south = { ...zone, id: "00000000-0000-4000-8000-000000000020", name: "Sur", departmentCodes: ["04"], districtCodes: [], options: [] };
+
+test("retrying a new zone that had been stored closes its editor instead of offering to create it again", async () => {
+  const screen = await addZone({ ...options, version: 6, zones: [zone, south] });
+  await waitFor(() => expect(screen.queryByText("Guardar zona")).toBeNull());
+  expect(screen.getByText("Sur")).toBeTruthy();
+  expect(screen.queryByText("La configuración cambió mientras editabas. Revisa los datos actuales y guarda de nuevo.")).toBeNull();
+});
+
+test("retrying a new zone that was not stored keeps the draft and says the settings changed", async () => {
+  const screen = await addZone({ ...options, version: 7 });
+  await screen.findByText("La configuración cambió mientras editabas. Revisa los datos actuales y guarda de nuevo.");
+  expect(screen.getByLabelText("Nombre de la zona *").props.value).toBe("Sur");
+});
+
+test("a valid extra fee is sent and shown in its row", async () => {
+  const extraFee = { name: "Embalaje", amount: money(2.5), payment: "prepaid" as const };
+  saveOption.mockResolvedValueOnce(ok({ ...options, version: 6, zones: [{ ...zone, options: [{ ...home, price: money(0), extraFee }, agency] }] }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Motorizado"));
+  fireEvent.press(screen.getByText("Cargo adicional"));
+  fireEvent.changeText(screen.getByLabelText("Nombre del cargo"), "Embalaje");
+  fireEvent.changeText(screen.getByLabelText("Monto del cargo (S/)"), "2.50");
+  fireEvent.changeText(price(screen), "0");
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await waitFor(() => expect(saveOption).toHaveBeenCalledWith(home.id, expect.objectContaining({ price: money(0), extraFee })));
+  expect(await screen.findByText("Embalaje · S/ 2.50")).toBeTruthy();
+  expect(screen.getByText("Gratis")).toBeTruthy();
+});
+
+test("a zone says which enabled zones share its places and ignores disabled ones", async () => {
+  const off = { ...zone, id: south.id, name: "Apagada", enabled: false, options: [] };
+  getOptions.mockResolvedValue(ok({ ...options, zones: [off] }));
+  const screen = render(<DeliverySettingsScreen />);
+  await screen.findByText("Apagada");
+  fireEvent.press(screen.getByText("Agregar zona"));
+  fireEvent.changeText(screen.getByPlaceholderText("Buscar departamento, provincia o distrito"), "miraflores");
+  fireEvent.press(screen.getByText("Miraflores · distrito, Lima"));
+  expect(screen.queryByText(/^Comparte/)).toBeNull();
+});
+
+test("core's refusal goes away when the option is edited", async () => {
+  saveOption.mockResolvedValueOnce(err({ code: "INVALID_DELIVERY_OPTION", field: "name", reason: "name_taken", message: "Private detail" }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Motorizado"));
+  fireEvent.changeText(screen.getByLabelText("Nombre *"), "Taxi");
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await screen.findByText("Esta zona ya tiene un envío con el nombre Taxi.");
+  fireEvent.changeText(screen.getByLabelText("Nombre *"), "Taxi Sur");
+  expect(screen.queryByText(/Esta zona ya tiene un envío/)).toBeNull();
+});
+
+test("unmarking a day and marking it again is not a change", async () => {
+  const screen = await open();
+  fireEvent.press(row(screen, "Shalom"));
+  fireEvent.press(screen.getByRole("button", { name: "Martes" }));
+  expect(mockUsePreventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
+  fireEvent.press(screen.getByRole("button", { name: "Martes" }));
+  expect(mockUsePreventRemove).toHaveBeenLastCalledWith(false, expect.any(Function));
 });
