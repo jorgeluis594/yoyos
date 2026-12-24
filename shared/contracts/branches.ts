@@ -1,15 +1,10 @@
 import { z } from "zod";
+import { maxBranchAddressLength, maxBranches, maxBranchPhoneLength, maxPlaceNameLength, maxWarehouses } from "../place-limits.js";
 
 /** A client that sends this header as `1` knows branches; without it core takes the request for an installed app. It grants nothing. */
 export const branchesHeader = "x-branches";
 
-/** Limits of one business (initial values, adjustable). */
-export const maxBranches = 20;
-export const maxWarehouses = 20;
-/** Characters of the name of a branch or warehouse, trimmed, and of the optional details of a branch. */
-export const maxPlaceNameLength = 60;
-export const maxBranchAddressLength = 200;
-export const maxBranchPhoneLength = 30;
+export { maxBranches, maxWarehouses, maxPlaceNameLength, maxBranchAddressLength, maxBranchPhoneLength };
 
 const placeSchema = z.object({ id: z.uuid(), name: z.string() });
 

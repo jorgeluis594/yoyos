@@ -1,4 +1,4 @@
-import { maxBranchAddressLength, maxBranches, maxBranchPhoneLength } from "@shared/contracts/branches";
+import { maxBranchAddressLength, maxBranches, maxBranchPhoneLength } from "@shared/place-limits";
 import { comparableText } from "@shared/comparable-text";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";

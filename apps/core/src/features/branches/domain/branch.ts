@@ -1,4 +1,4 @@
-import { maxPlaceNameLength } from "@shared/contracts/branches";
+import { maxPlaceNameLength } from "@shared/place-limits";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 export type BranchId = string & { readonly __brand: "BranchId" };

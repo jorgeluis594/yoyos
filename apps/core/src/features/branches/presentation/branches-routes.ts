@@ -6,7 +6,7 @@ import type { CompanyId, UserId } from "@shared/identity";
 import { apiError, requireApiPermission, type PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { branches } from "@core/src/features/branches/composition";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
-import { requireApiFeature } from "@core/src/features/business-features/presentation/feature-guard";
+import { requireApiFeature } from "@core/src/features/business-features/http-composition";
 import { branchesFeature } from "@core/src/features/business-features/composition";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
