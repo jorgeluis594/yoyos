@@ -24,7 +24,7 @@ async function spreadPendingWork(companyId: string) {
   await admin.query(`UPDATE "Order" SET "scheduledDispatchDate" = $2::date + ((number / 2) % 3 - 1)::int WHERE "companyId" = $1 AND NOT cancelled AND number % 2 = 0`, [companyId, today]);
   // A third of the variants sold out and another third between 1 and 3 units.
   await admin.query(`WITH ranked AS (SELECT "variantId", row_number() OVER (ORDER BY "variantId") AS n FROM "WarehouseStock" WHERE "companyId" = $1)
-    UPDATE "WarehouseStock" s SET quantity = CASE r.n % 3 WHEN 0 THEN 0 WHEN 1 THEN 1 + r.n % 3 ELSE 20 END FROM ranked r WHERE s."companyId" = $1 AND s."variantId" = r."variantId"`, [companyId]);
+    UPDATE "WarehouseStock" s SET quantity = CASE r.n % 3 WHEN 0 THEN 0 WHEN 1 THEN 1 + (r.n / 3) % 3 ELSE 20 END FROM ranked r WHERE s."companyId" = $1 AND s."variantId" = r."variantId"`, [companyId]);
 }
 
 describe.skipIf(!salesLoadEnabled)("the dashboard on a large store", () => {

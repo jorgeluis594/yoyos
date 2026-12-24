@@ -34,7 +34,7 @@ export function TodayBlock({ today, receivableLink }: Readonly<{ today: Today; r
     <section aria-labelledby="dashboard-today" className="flex flex-col gap-3">
       <h2 id="dashboard-today" className="text-lg font-semibold">{t("dashboard.today.title")}</h2>
       <ul className="grid gap-3 sm:grid-cols-2">
-        {figures.map((figure) => <li key={figure.key}><Card className="flex h-full p-4"><Figure {...figure} /></Card></li>)}
+        {figures.map(({ key, ...figure }) => <li key={key}><Card className="flex h-full p-4"><Figure {...figure} /></Card></li>)}
         <li className={figures.length % 2 === 0 ? "sm:col-span-2" : undefined}>
           {owing
             ? <Link to={receivableLink} className={`${linkCardClass} h-full`}>{receivable}<ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /></Link>
