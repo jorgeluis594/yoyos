@@ -55,6 +55,9 @@ export default function StockMovementsScreen() {
   const filtersRef = useRef(filters);
   useEffect(() => { filtersRef.current = filters; }, [filters]);
 
+  /** The filtered warehouse stopped being theirs: its rows go and the places are read again. */
+  const showLost = useCallback(() => { setItems([]); setLoad({ status: "lost" }); void refreshPlaces.current(); }, []);
+
   /** Page 1 replaces the list; `quiet` keeps the rows on screen while it loads (pull to refresh). */
   const loadFirst = useCallback(async (current: Filters, quiet: boolean) => {
     const mine = ++ticket.current;
@@ -64,13 +67,13 @@ export default function StockMovementsScreen() {
     if (mine !== ticket.current) return;
     setRefreshing(false);
     if (!result.success) {
-      // The filtered warehouse stopped being theirs: its rows go even on a pull to refresh.
-      if (result.error.code === "WAREHOUSE_NOT_ALLOWED") { setItems([]); setLoad({ status: "lost" }); void refreshPlaces.current(); }
+      // A lost warehouse drops the rows even on a pull to refresh.
+      if (result.error.code === "WAREHOUSE_NOT_ALLOWED") showLost();
       else if (!quiet) { setItems([]); setLoad({ status: "error" }); }
       return;
     }
     setItems(result.data.items); setTotal(result.data.total); setPage(1); setFilterVariant(result.data.variant); setLoad({ status: "ready" });
-  }, []);
+  }, [showLost]);
 
   useEffect(() => {
     const timer = setTimeout(() => { void loadFirst(filters, false); }, 0);
@@ -93,7 +96,11 @@ export default function StockMovementsScreen() {
     setMoreState("loading");
     const result = await stock.listStockMovements(queryOf(current, page + 1));
     if (mine !== ticket.current) return;
-    if (!result.success) { setMoreState("error"); return; }
+    if (!result.success) {
+      if (result.error.code === "WAREHOUSE_NOT_ALLOWED") { setMoreState("idle"); showLost(); }
+      else setMoreState("error");
+      return;
+    }
     setItems((loaded) => appendPage(loaded, result.data.items)); setTotal(result.data.total); setPage(page + 1); setMoreState("idle");
   };
 

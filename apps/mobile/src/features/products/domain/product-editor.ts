@@ -23,9 +23,9 @@ export const editorDraftOf = (product: Product): EditorDraft => draftFromProduct
 export const withProductStock = (product: Product, stockOf: (variantId: string, current: number) => number): Product =>
   ({ ...product, variants: product.variants.map((variant) => ({ ...variant, stock: stockOf(variant.id, variant.stock) })) });
 
-/** The saved counts of the draft become those of another warehouse; nothing else typed changes. */
+/** The saved counts of the draft become those of another warehouse; a count the seller typed stays. */
 export const withDraftStock = (draft: EditorDraft, stockOf: (variantId: string) => number): EditorDraft => ({ ...draft, rows: draft.rows.map((row) => {
   if (row.id === null || row.original === null) return row;
   const stock = stockOf(row.id);
-  return { ...row, stock, original: { ...row.original, stock } };
+  return { ...row, stock: row.stock === row.original.stock ? stock : row.stock, original: { ...row.original, stock } };
 }) });

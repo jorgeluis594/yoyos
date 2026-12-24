@@ -936,3 +936,19 @@ test("Guardar variante does not save a pending chosen photo and blocks Eliminar 
   expect(mockEditor.draft!.rows[0].photoId).toBe(photoIds[0]);
   expect(mockEditor.draft!.rows[0].original?.photoId).toBeNull();
 });
+
+test("a status change keeps the counts of the chosen warehouse", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    const draft = savedProduct();
+    // Core answers a status change with the units of every warehouse.
+    mockStatus.mockResolvedValue(ok(detailOf(draft, (index) => ({ stock: 99, ...(index === 0 ? { status: "inactive" } : {}) }))));
+    renderSaved(draft);
+    act(() => mockEditor.setWarehouseId("w1"));
+    open("S / Negro");
+    fireEvent.press(screen.getByRole("button", { name: "Desactivar variante" }));
+    await act(async () => { (alert.mock.calls[0][2] as { text: string; onPress?: () => void }[]).find((button) => button.text === "Desactivar")!.onPress!(); });
+    expect(mockEditor.draft!.rows[0]).toMatchObject({ status: "inactive", stock: 4 });
+    expect(mockEditor.detail!.variants.map((variant) => variant.stock)).toEqual(draft.rows.map((row) => row.stock));
+  } finally { alert.mockRestore(); }
+});

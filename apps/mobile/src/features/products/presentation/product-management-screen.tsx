@@ -11,6 +11,7 @@ import { categoriesChanged, chipsOf, type CategoryChip } from "@shared/product-c
 import { ScreenState } from "@/components/ui/screen-state";
 import { Button } from "@mobile/components/ui/button";
 import { ThemedView } from "@/components/themed-view";
+import { ThemedText } from "@mobile/components/themed-text";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { products } from "@mobile/features/products/composition";
@@ -51,7 +52,6 @@ export default function ProductManagementScreen() {
   const { startAttempt } = usePrint();
   const editor = useProductEditor();
   const places = useStockPlaces();
-  const placesKnown = places.status !== "loading";
   /** The warehouse picked on this screen; until then the main branch's. */
   const chosen = useRef<string | null>(null);
   const targetWarehouse = () => places.enabled ? chosen.current ?? places.mainWarehouseId : null;
@@ -72,6 +72,8 @@ export default function ProductManagementScreen() {
   const [printing, setPrinting] = useState(false);
   /** The save that just succeeded, or the creation that opened this screen; it goes away with the next edit. */
   const [saved, setSaved] = useState<{ catalogEmptied: boolean } | null>(created === "1" ? { catalogEmptied: false } : null);
+  // Only the first load waits for the places: reading them again never reloads a product on screen, which would drop what was typed.
+  const placesKnown = product !== null || places.status !== "loading";
   const { discardVersion } = useProductDraft();
   const discardVersionRef = useRef(discardVersion);
   const requestKey = `${productId}:${reloadKey}`;
@@ -150,14 +152,6 @@ export default function ProductManagementScreen() {
   // The editor session restarts with each load; its identity changes with its own state.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productId, reloadKey, requestKey, placesKnown]);
-
-  // Branches learnt after the counts were read: read them again as one warehouse's.
-  useEffect(() => {
-    if (!places.enabled || loading || editor.warehouseId !== null || dirty || places.mainWarehouseId === null) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the places arrive from outside this screen.
-    setReloadKey((value) => value + 1);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [places.enabled]);
 
   // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.
   const rowTiers = editor.draft?.rows[0]?.volumePrices;
@@ -294,7 +288,7 @@ export default function ProductManagementScreen() {
     setPrinting(false);
   };
 
-  /** The saved counts shown become those of the warehouse chosen; nothing else typed changes. */
+  /** The saved counts shown become those of the warehouse chosen; nothing typed changes. */
   const chooseWarehouse = (next: string) => {
     const data = byWarehouse.data;
     if (!data) return;
@@ -304,7 +298,7 @@ export default function ProductManagementScreen() {
     editor.recount(stockOf);
     setProduct(withProductStock(product, stockOf));
     const single = simple ? product.variants[0] : undefined;
-    if (single) setValues((current) => current ? { ...current, stock: String(stockOf(single.id)) } : current);
+    if (single) setValues((current) => current && current.stock === String(single.stock) ? { ...current, stock: String(stockOf(single.id)) } : current);
   };
   const single = simple && draft.options.length === 0 ? product.variants[0] : undefined;
 
@@ -341,11 +335,15 @@ export default function ProductManagementScreen() {
       onOpenVariants={() => openEditor("variants")}
       volumeCount={loneTiers.length}
       onOpenVolumePrices={openVolumePrices}
-      warehouseField={places.enabled && editor.warehouseId !== null ? <>
+      warehouseField={places.enabled ? <>
         <WarehouseField warehouses={places.warehouses} value={editor.warehouseId} onChange={chooseWarehouse}
-          disabled={saving || uncertain || unsavedCounts || !byWarehouse.data} help={unsavedCounts ? t('stockWarehouseSaveFirst') : undefined} />
+          disabled={saving || uncertain || (editor.warehouseId !== null && unsavedCounts) || !byWarehouse.data}
+          help={editor.warehouseId !== null && unsavedCounts ? t('stockWarehouseSaveFirst') : undefined} />
         {/* A product with options shows its figures on each variant; here only why the warehouse cannot be changed. */}
-        {!single && byWarehouse.failed ? <Button variant="secondary" onPress={byWarehouse.retry}>{`${t('stockByWarehouseError')} ${t('stockRetry')}`}</Button> : null}
+        {!single && byWarehouse.failed ? <>
+          <ThemedText type="small" accessibilityRole="alert">{t('stockByWarehouseError')}</ThemedText>
+          <Button variant="secondary" onPress={byWarehouse.retry}>{t('stockRetry')}</Button>
+        </> : null}
       </> : undefined}
       stockByWarehouse={places.enabled && single ? <StockByWarehouse stock={byWarehouse} variantId={single.id} /> : undefined}
       saving={saving}

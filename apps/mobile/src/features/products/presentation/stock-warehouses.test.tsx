@@ -22,13 +22,16 @@ const mockRefresh = jest.fn();
 const mockSave = jest.fn();
 let mockWarehouses = [principal, surco];
 let mockPermissions: readonly string[] = warehouseKeeperPermissions;
+let mockStatus: "loading" | "failed" | "ready" = "ready";
+let mockEnabled = true;
+let mockParams: Record<string, string> = { productId: "p1" };
 
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
-  state: { status: "ready", workplaces: { enabled: true, branches: [], warehouses: mockWarehouses } }, refresh: mockRefresh,
+  state: mockStatus === "ready" ? { status: mockStatus, workplaces: { enabled: mockEnabled, branches: [], warehouses: mockWarehouses } } : { status: mockStatus }, refresh: mockRefresh,
 }) }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ dismissTo: jest.fn(), back: jest.fn(), push: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
-  useLocalSearchParams: () => ({ productId: "p1" }),
+  useLocalSearchParams: () => mockParams,
   useNavigation: () => ({ dispatch: jest.fn() }),
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
 }));
@@ -67,6 +70,9 @@ beforeEach(async () => {
   jest.clearAllMocks();
   mockWarehouses = [principal, surco];
   mockPermissions = warehouseKeeperPermissions;
+  mockStatus = "ready";
+  mockEnabled = true;
+  mockParams = { productId: "p1" };
   mockStockRead.mockResolvedValue(ok(units));
   mockSearch.mockResolvedValue(ok([polo]));
   await i18n.changeLanguage("es");
@@ -187,4 +193,76 @@ test("a count goes to the chosen warehouse and keeps what else was typed", async
   await fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
   await act(async () => {});
   expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: surco.id, name: "Polo nuevo" }));
+});
+
+const productScreen = () => <ProductEditorProvider upload={jest.fn()}><ProductManagementScreen /></ProductEditorProvider>;
+const saveProduct = async () => { await fireEvent.press(screen.getByRole("button", { name: "Guardar" })); await act(async () => {}); };
+
+test.each([true, false])("reading the places again after a failure keeps what was typed in the product (branches %s)", async (enabled) => {
+  mockPermissions = adminPermissions;
+  mockEnabled = enabled;
+  mockStatus = "failed";
+  mockLoad.mockResolvedValue(ok(product));
+  const view = await render(productScreen());
+  await act(async () => {});
+  await fireEvent.changeText(screen.getByLabelText("Nombre *"), "Polo nuevo");
+  for (const status of ["loading", "ready"] as const) {
+    mockStatus = status;
+    await view.rerender(productScreen());
+    await act(async () => {});
+  }
+  expect(screen.getByLabelText("Nombre *").props.value).toBe("Polo nuevo");
+  expect(mockLoad).toHaveBeenCalledTimes(1);
+});
+
+test("a count typed before the places were known is saved in the warehouse chosen afterwards", async () => {
+  mockPermissions = adminPermissions;
+  mockStatus = "failed";
+  mockLoad.mockResolvedValue(ok(product));
+  mockSave.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "offline" }));
+  const view = await render(productScreen());
+  await act(async () => {});
+  await fireEvent.changeText(screen.getByLabelText("Stock"), "7");
+  mockStatus = "ready";
+  await view.rerender(productScreen());
+  await act(async () => {});
+  await choose("Surco");
+  expect(screen.getByLabelText("Stock").props.value).toBe("7");
+  await saveProduct();
+  expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: surco.id }));
+  expect(mockSave.mock.calls[0]![0].draft.rows[0]).toMatchObject({ stock: 7, original: { stock: 3 } });
+});
+
+const searches = () => {
+  const answers: ((stock: number) => Promise<void>)[] = [];
+  mockSearch.mockImplementation(() => new Promise((resolve) => {
+    answers.push(async (stock) => { await act(async () => { resolve(ok([{ ...polo, variants: [{ ...polo.variants[0]!, stock }] }])); }); });
+  }));
+  return answers;
+};
+
+test("a variant still being added follows the warehouse chosen meanwhile", async () => {
+  mockParams = { variantId, search: "Polo", warehouseId: principal.id };
+  mockRecord.mockResolvedValue({ status: "saved", variants: 1 });
+  const answers = searches();
+  await openAdjustment();
+  await choose("Surco");
+  expect(mockSearch).toHaveBeenLastCalledWith("Polo", undefined, surco.id);
+  await answers[0]!(20);
+  expect(screen.queryByLabelText("Cantidad para Polo")).toBeNull();
+  await answers[1]!(3);
+  expect(screen.getByText("Stock actual 3")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Cantidad para Polo"), "1");
+  await save();
+  expect(mockRecord).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: surco.id }));
+});
+
+test("a variant still being added appears when the first warehouse is chosen meanwhile", async () => {
+  mockParams = { variantId, search: "Polo" };
+  const answers = searches();
+  await openAdjustment();
+  await choose("Surco");
+  await answers[0]!(23);
+  await answers[1]!(3);
+  expect(screen.getByText("Stock actual 3")).toBeTruthy();
 });

@@ -57,17 +57,21 @@ export default function StockAdjustmentScreen() {
   const { add, warehouseId } = form;
 
   // «Nuevo ajuste» from a variant's history opens with that variant already added, once the places are known.
+  // A warehouse chosen while it is searched drops that answer and searches again: its stock is of the chosen one.
   const prefilled = useRef(false);
   useEffect(() => {
     const { variantId, search } = params;
-    if (!variantId || !search || places.status !== "ready" || prefilled.current) return;
-    prefilled.current = true;
+    if (!variantId || !search || places.status !== "ready" || form.reading !== "idle" || prefilled.current) return;
+    let current = true;
     void stock.searchStockVariants(search, undefined, warehouseId ?? undefined).then((result) => {
+      if (!current) return;
+      prefilled.current = true;
       const found = result.success ? variantChoices(result.data).find((choice) => choice.variantId === variantId) : undefined;
       if (found) add(found); else showToast({ tone: "error", message: t("stockAddVariantFailed") });
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only once per opening
-  }, [places.status]);
+    return () => { current = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- until one current answer arrives
+  }, [places.status, warehouseId, form.reading]);
 
   useEffect(() => { if (inDoubt) announceFocus(notice.current); }, [inDoubt]);
 

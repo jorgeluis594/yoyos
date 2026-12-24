@@ -25,8 +25,8 @@ export type ProductIssue = Readonly<{ field: string; reason: string; message?: s
 type MobileTransportCode = Extract<TransportError["code"], "UNAUTHENTICATED" | "COMPANY_REQUIRED" | "NETWORK_ERROR" | "SERVICE_UNAVAILABLE" | "RATE_LIMITED" | "SERVER_ERROR" | "INVALID_RESPONSE" | "OPERATION_CANCELLED" | "SECURE_STORAGE_ERROR" | "API_ERROR">;
 type ProductTransportFailure = Readonly<{ code: MobileTransportCode; message: string }>;
 type ApiFailure =
-  | Readonly<{ code: "INVALID_INPUT"; message: string; issues?: readonly ProductIssue[] }>
-  | Readonly<{ code: "VALIDATION_ERROR"; message: string; issues?: readonly ProductIssue[] }>
+  | Readonly<{ code: "INVALID_INPUT"; message: string; issues?: readonly ProductIssue[]; where?: VariantStockWhere | undefined }>
+  | Readonly<{ code: "VALIDATION_ERROR"; message: string; issues?: readonly ProductIssue[]; where?: VariantStockWhere | undefined }>
   | Readonly<{ code: "DUPLICATE_SKU"; message: string }>
   | Readonly<{ code: "PRODUCT_ID_CONFLICT"; message: string }>
   | Readonly<{ code: "ID_CONFLICT"; message: string }>
