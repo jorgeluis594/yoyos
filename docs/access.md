@@ -77,7 +77,7 @@ Every private route declares a permission, also the ones both roles use, so anot
 | --- | --- |
 | API route | `requireApiPermission("…")` on the route or its router, mounted after `requireApiCompany`; `anyActivePerson` when any active person may use it. Then add the route to the table of `apps/core/src/composition/route-permissions.integration.test.ts` |
 | Page | `requirePagePermission(context, "…")` in the loader and `requireActionPermission(context, request, "…")` in the action (`apps/core/app/page-access.ts`), with the route inside `private-section.tsx` in `routes.ts`. A restricted page needs a loader even with nothing to load, because a client navigation to a page without one never reaches the server. Then add it to `apps/core/src/composition/page-permissions.integration.test.ts` |
-| Client of a private page | `privateFetch` (`app/lib/private-fetch.ts`) instead of `fetch`, so a deactivation or role change under an open screen leaves it |
+| Client of a private page | `requestJson` or `requestFile` inside a TanStack Query query or mutation ([Requests from the browser](frontend-development.md#requests-from-the-browser)), so a deactivation or role change under an open screen leaves it |
 | Something a feature adds | `requireApiFeature`, `requirePageFeature` or, for a page without a person, `requirePublicFeature` |
 
 Both coverage tests fail for a route or page that declares nothing. Permissions are enforced where a request enters core (API route, web loader, web action), not inside each use case: cancelling and voiding have only those entries, and assistants are closed as a whole by `assistants.manage`. A guard in the app only hides; core decides.
@@ -85,6 +85,7 @@ Both coverage tests fail for a route or page that declares nothing. Permissions 
 | Refusal | Answer |
 | --- | --- |
 | API route without the permission | `403 PERMISSION_DENIED` |
+| Data request of a panel screen (`Accept: application/json`) without a session, or of a deactivated person | `401 UNAUTHENTICATED` or `403 ACCESS_DEACTIVATED` in JSON; a page or a form redirects to sign in or to the deactivated screen. A followed redirect would reach the screen as a successful HTML page |
 | Page without the permission | «No tienes acceso a esta sección», «Pídeselo a quien administra la tienda.» and **Ir a Inicio**, with the menu on screen. It never shows part of the section |
 | Action sent from an old screen | Nothing is saved, «Tu rol ya no permite esta acción.» and the screen takes the new access |
 | Feature off, API or page | `403 FEATURE_OFF`; the page says «Esta función no está activada en tu negocio.» with **Ir a Inicio** |

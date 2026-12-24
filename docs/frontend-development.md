@@ -85,3 +85,45 @@ accessible name instead of a visible label) and to `wrapAction`, which moves the
 action under the field when both do not fit; Products keeps its visible label.
 Drawer filters in use show under the bar as removable labels whose X links name
 the filter they remove («Quitar Últimos 7 días»).
+
+## Requests from the browser
+
+A screen of the panel (a page inside the private layout) has two owners for its requests, and one rule to choose:
+
+| Request | Owner | Reason |
+| --- | --- | --- |
+| Data of a page: its loader and its action, also through `<Form>`, `useSubmit`, `useRevalidator` or `useFetcher` | React Router | The router owns their state, and their answer is not JSON a client can read |
+| A JSON or file route | TanStack Query | Loading, error, cancellation, late answers and cache are the library's |
+
+A read a page's own loader already answers stays with `useFetcher` rather than adding a JSON route for it. The public store, the buyer checkout and payment page and the account pages outside the private layout use neither the library nor the shared functions, so their bundle does not grow.
+
+`requestJson` and `requestFile` (`apps/core/app/lib/request.ts`) are the only way to ask, inside a `queryFn` or a `mutationFn`; lint refuses `fetch` and either function anywhere else. They validate the body with a Zod schema, stop at a time limit and throw `RequestError` with the status and body. Declare a request in place, or as a plain options object when two screens use it.
+
+```tsx
+const register = useQuery({ queryKey: ["cash-register"],
+  queryFn: ({ signal }) => requestJson(path, registerStateSchema, { signal }) });
+const open = useMutation({ mutationFn: (input: OpenRegister) =>
+  requestJson(path, openShiftResponseSchema, jsonBody("POST", input)) });
+```
+
+- The library repeats nothing by itself and nothing waits for a connection (`app/lib/query-client.ts`): a late charge or an old cash amount is worse than asking again.
+- A refusal of access is classified by `refusalOf` (`app/lib/access-refusal.ts`). Never say «we do not know if it was saved» for one: it comes before anything is stored.
+- A failure that is not a `RequestError` left the browser without a usable answer. Each save says which answers mean nothing was saved; the rest are verified.
+- Keep the guard against a second press and the id against duplicates in the screen, never in the mutation: its state arrives one render later.
+- Verifying is always a read that starts after the save ended. A one-off verification uses `fetchQuery` with a key no other query has, because `fetchQuery` joins a read already in flight.
+- What a save does to the screen when it ends (navigating, a notice, closing a dialog) goes in the callbacks passed to `mutate`, which do not run once the component is gone.
+- A screen that keeps its list looks at `data` before `isError`: both can be set after a failed re-read. Previous results while searching come from `placeholderData: keepPreviousData`.
+- Never call `revalidate()` after a lost answer on a screen with unsaved work: a loader that fails replaces the screen.
+
+### A loader value and later reads
+
+`initialData` only counts when the query is created. When a query starts from the loader and is read again, the newest loader value rules, and a later read rules over it until the loader brings another:
+
+```ts
+useEffect(() => {
+  void queryClient.cancelQueries({ queryKey, exact: true }).then(() => queryClient.setQueryData(queryKey, loaded));
+}, [loaded]);
+```
+
+Cancel first, so a read that started before never arrives over the new value, and keep `exact: true`, so longer keys keep reading. A screen that must not follow the loader while it is open starts from it and then only reads by itself.
+
