@@ -70,7 +70,7 @@ afterAll(async () => {
   for (const id of companies) await withTenantIsolation(id, async () => {
     await prisma.productCategory.deleteMany();
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });

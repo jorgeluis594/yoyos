@@ -112,7 +112,7 @@ test("the tag-product handler tags a saved product end to end with the fake tagg
     await withTenantIsolation(companyId, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id: companyId } });
     });

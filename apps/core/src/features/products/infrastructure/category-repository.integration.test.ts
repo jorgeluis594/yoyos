@@ -20,7 +20,7 @@ afterAll(async () => {
   for (const id of [companyA, companyB]) await inCompany(id, async () => {
     await deleteSeededProducts();
     await prisma.productCategory.deleteMany();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id } });
   });

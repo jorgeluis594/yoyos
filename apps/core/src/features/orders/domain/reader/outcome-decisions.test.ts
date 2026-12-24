@@ -11,6 +11,7 @@ import { decideChange, riskOf } from "@core/src/features/orders/domain/reader/de
 import { problemKinds, type ChangeDecision } from "@core/src/features/orders/domain/reader/decision";
 import type { VerifiedRequest } from "@core/src/features/orders/domain/reader/quotes";
 import type { ContextMessageRef, ExtractedRequest, ItemRef, PendingRef, ProductResolution, Quote, RequestRef } from "@core/src/features/orders/domain/reader/readings";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 /** «Every current outcome under the new decisions» of the product document, one row per outcome. */
 const say = (text: string): Quote => ({ source: "current", text });
@@ -124,7 +125,7 @@ describe("every current outcome under the new decisions", () => {
 
   describe("outcomes the order domain produces while applying", () => {
     const ids = { newOrderId: () => id(900) as OrderId, newItemId: () => id(901) as OrderItemId, newPendingId: () => id(902) as ChatPendingId };
-    const seed = { number: 1023 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId: id(50) as ChatId, contactId: id(60) as ContactId, buyer: { kind: "none" as const }, messageId: id(70) as ChatMessageId };
+    const seed = { branchId: testBranchId, number: 1023 as OrderNumber, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId: id(50) as ChatId, contactId: id(60) as ContactId, buyer: { kind: "none" as const }, messageId: id(70) as ChatMessageId };
     const none = { kind: "none" } as const;
 
     test("names quantity_above_limit and ready_with_pendings as urgent problems", () => {

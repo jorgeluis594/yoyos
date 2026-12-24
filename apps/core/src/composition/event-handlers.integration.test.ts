@@ -71,7 +71,7 @@ async function fixture() {
       for (const table of ["chatMessageOutcome", "orderMessage", "payment", "orderItem", "order", "chatMessage", "chat", "contact", "customer", "warehouseStock", "productVariant", "productOption", "product", "image"] as const)
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
       await systemPrisma.user.deleteMany({ where: { companyId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };

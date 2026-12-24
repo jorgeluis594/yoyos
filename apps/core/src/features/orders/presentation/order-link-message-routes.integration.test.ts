@@ -4,6 +4,7 @@ import { orderLinkMessageResponseSchema } from "@shared/contracts/order-link-mes
 import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createTestCompany, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -33,7 +34,7 @@ async function vendedor(country: "PE" | "BR") {
   await withTenantIsolation(companyId, async () => {
     await seedProduct({ id: randomUUID(), name: "Polo", qrCode: randomUUID(), variants: [{ id: variantId, attributes: {}, sku: `SKU-${variantId}`, salePrice: 10, stock: 5, qrCode: variantId }] });
     const createdAt = new Date();
-    await prisma.order.create({ data: { id: orderId, number: 1042n, sellerId: userId, currency: country === "BR" ? "BRL" : "PEN", total: 10, itemsTotal: 10, createdAt, checkoutEnabledAt: createdAt } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), id: orderId, number: 1042n, sellerId: userId, currency: country === "BR" ? "BRL" : "PEN", total: 10, itemsTotal: 10, createdAt, checkoutEnabledAt: createdAt } });
     await prisma.orderItem.create({ data: { orderId, orderCreatedAt: createdAt, variantId, productName: "Polo", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 } });
   });
   return { companyId, subdomain, orderId, cookie };
@@ -46,7 +47,7 @@ afterAll(async () => {
         await (prisma[table] as unknown as { deleteMany(): Promise<unknown> }).deleteMany();
     });
     await systemPrisma.user.delete({ where: { id: userId } });
-    await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
+    await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } }); });
   }
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });

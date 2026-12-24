@@ -28,7 +28,7 @@ afterAll(async () => {
   await withTenantIsolation(company, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany({});
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: company } });
   });
   await systemPrisma.$disconnect();

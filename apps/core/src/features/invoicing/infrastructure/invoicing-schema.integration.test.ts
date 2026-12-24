@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { insertMainPlaces } from "@core/tests/support/main-places-sql";
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Schema tests require administrative test credentials");
@@ -16,7 +17,8 @@ beforeAll(async () => {
   await app.connect();
   for (const [company, order, number] of [[companyA, orderA, 1001], [companyB, orderB, 1001]] as const) {
     await admin.query(`INSERT INTO "Company" (id, name, country) VALUES ($1, 'Invoicing schema', 'PE')`, [company]);
-    await admin.query(`INSERT INTO "Order" (id, "companyId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, $3, 'PEN', 10, 10, now(), true)`, [order, company, number]);
+    await insertMainPlaces(admin, company);
+    await admin.query(`INSERT INTO "Order" (id, "companyId", "branchId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, $2, $3, 'PEN', 10, 10, now(), true)`, [order, company, number]);
   }
 });
 
@@ -27,6 +29,8 @@ afterAll(async () => {
   await admin.query(`DELETE FROM "DocumentSeries" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "FiscalProfile" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "Order" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
+  await admin.query(`DELETE FROM "Branch" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
+  await admin.query(`DELETE FROM "Warehouse" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "Company" WHERE id IN ($1, $2)`, [companyA, companyB]);
   await admin.end();
   await app.end();
@@ -115,7 +119,7 @@ test("a submission needs its document and its document cannot be deleted under i
 
 test("a series and number belong to one submission of the company", async () => {
   const other = randomUUID();
-  await admin.query(`INSERT INTO "Order" (id, "companyId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, 1002, 'PEN', 10, 10, now(), true)`, [other, companyA]);
+  await admin.query(`INSERT INTO "Order" (id, "companyId", "branchId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, $2, 1002, 'PEN', 10, 10, now(), true)`, [other, companyA]);
   await asTenant(companyA, async (query) => {
     await store(query, randomUUID(), orderA);
     expect(await failure(store(query, randomUUID(), other))).toMatchObject({ code: "23505", constraint: "SaleDocument_companyId_series_number_key" });
@@ -258,7 +262,7 @@ test("the due-checks function lists each company with a due, unclaimed submissio
   const now = new Date("2026-12-01T12:00:00Z");
   const at = (seconds: number) => new Date(now.getTime() + seconds * 1000);
   for (const [order, number] of [[dueOrder, 2001], [claimedOrder, 2002], [futureOrder, 2003]] as const)
-    await admin.query(`INSERT INTO "Order" (id, "companyId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, $3, 'PEN', 10, 10, now(), true)`, [order, companyA, number]);
+    await admin.query(`INSERT INTO "Order" (id, "companyId", "branchId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, $2, $3, 'PEN', 10, 10, now(), true)`, [order, companyA, number]);
   await asTenant(companyA, async (query) => {
     await store(query, randomUUID(), claimedOrder, { number: 11, nextCheckAt: at(-10), checkClaimedUntil: at(60) });
     await store(query, randomUUID(), futureOrder, { number: 12, nextCheckAt: at(60) });

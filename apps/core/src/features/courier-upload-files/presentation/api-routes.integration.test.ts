@@ -5,6 +5,7 @@ import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { limaCalendarDay } from "@shared/orders-date";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -51,7 +52,7 @@ async function seller(country = "PE") {
     const id = randomUUID();
     const createdAt = new Date();
     await withTenantIsolation(companyId, async () => {
-      await prisma.order.create({ data: { id, number: next++, sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt,
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: next++, sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt,
         delivery: delivery as object ?? undefined, cancelled: extra.cancelled ?? false, ...(extra.cancelled ? { cancelledAt: new Date() } : {}) } });
       await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId, productName: "Camisa", variantAttributes: { Talla: "M" }, sku: null, quantity: 1n, unitPrice: 10, subtotal: 10 } });
     });
@@ -74,7 +75,7 @@ afterAll(async () => {
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: userId } });
-    await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });

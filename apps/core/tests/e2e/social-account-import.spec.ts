@@ -107,7 +107,7 @@ test("an owner connects TikTok, the first import brings her videos and the heade
       await prisma.chatMessage.deleteMany(); await prisma.chat.deleteMany(); await prisma.contact.deleteMany();
       await prisma.socialAccountConnection.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId! } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId! } });
     });
   }
 }, 120000);

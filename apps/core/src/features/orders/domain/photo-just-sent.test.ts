@@ -8,6 +8,7 @@ import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-messa
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -18,7 +19,7 @@ const orderId = id(1) as OrderId;
 const quantity = (n: number) => n as PositiveInteger;
 
 const orderWith = (amount: number) => {
-  const built = buildPendingOrder({ number: 1023 as OrderNumber, id: orderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1023 as OrderNumber, id: orderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
     createdAt: new Date("2026-10-22T12:00:00Z"), items: [{ id: id(100) as OrderItemId, variantId: capVariant, productName: "Gorra", variantAttributes: {}, sku: null, unitPrice: money(25), quantity: amount }] });
   if (!built.success) throw new Error(built.error.message);
   return built.data;

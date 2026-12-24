@@ -64,6 +64,6 @@ test("private Portuguese views preserve the locale", async ({ page }) => {
     await browserExpect(page).toHaveURL(/\/pt-BR\/orders$/);
   } finally {
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
+    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
   }
 });

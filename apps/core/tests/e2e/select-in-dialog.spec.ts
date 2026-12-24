@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 const district = { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "Lima", department: "Lima" };
 const recipient = { name: "Ana Pérez", phone: "999 888 777", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
@@ -18,7 +19,7 @@ async function prepareOrder(page: Page, email: string) {
     const variantId = randomUUID();
     await seedProduct({ id: productId, name: "Camisa", qrCode: productId, variants: [{ id: variantId, attributes: { Talla: "M" }, sku: `SKU-${variantId}`, salePrice: 10, qrCode: variantId }] });
     const createdAt = new Date();
-    await prisma.order.create({ data: { id: orderId, number: 3001n, sellerId: seller.id, currency: "PEN", total: 10, itemsTotal: 10, delivery: delivery as object, createdAt } });
+    await prisma.order.create({ data: { branchId: await seedMainPlaces(), id: orderId, number: 3001n, sellerId: seller.id, currency: "PEN", total: 10, itemsTotal: 10, delivery: delivery as object, createdAt } });
     await prisma.orderItem.create({ data: { orderId, orderCreatedAt: createdAt, variantId, productName: "Camisa", variantAttributes: { Talla: "M" }, sku: null, quantity: 1n, unitPrice: 10, subtotal: 10 } });
   });
   return { companyId, orderId };
@@ -29,7 +30,7 @@ async function cleanup(companyId: string | undefined, email: string) {
   await withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await deleteSeededProducts();
     await systemPrisma.user.deleteMany({ where: { email } });
-    await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
 }
 

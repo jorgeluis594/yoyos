@@ -11,9 +11,6 @@ import { getImages, readImageBytes } from "@core/src/shared/images/application/i
 import { imageRepository } from "@core/src/shared/images/infrastructure/image-repository";
 import { createR2ImageStorage } from "@core/src/shared/images/infrastructure/r2-image-storage";
 import type { ImageId, ProductId } from "@core/src/features/products/domain/product";
-import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
-import { createMainWarehouse } from "@core/src/features/products/application/create-main-warehouse";
-import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
 import { indexProductPhotos, indexProductPhotosPolicy, type EmbedImage, type PhotoIndexFailure } from "@core/src/features/products/application/index-product-photos";
 import type { EmbeddingModel } from "@core/src/features/products/domain/image-identification";
 import { findPhotoIndexState, saveEmbedding } from "@core/src/features/products/infrastructure/image-embeddings";
@@ -257,25 +254,8 @@ function logPhotoFailure(failure: PhotoIndexFailure, base: Readonly<{ companyId:
     err: { code: failure.code, message: failure.message } }, "product_photo_index_failed");
 }
 
-/** Handler of `company_created`: the company gets its main warehouse; a repeated or retried job answers `existing` and creates nothing. */
-export const createMainWarehouseHandler: EventHandler<AppEvents, "company_created"> = async (payload, _metadata, context) => {
-  const started = performance.now();
-  let warehouseId: WarehouseId | null = null;
-  const result = await withTenantIsolation(payload.companyId, () => createMainWarehouse(payload, {
-    insertMainWarehouse,
-    newWarehouseId: () => (warehouseId = newWarehouseId()),
-  }));
-  if (!result.success) {
-    log.error({ event: "main_warehouse_create_failed", companyId: payload.companyId, errorCode: result.error.code, attempt: context.attempt, retryable: true, err: result.error }, "main_warehouse_create_failed");
-    return err({ code: result.error.code, message: result.error.message, retryable: true });
-  }
-  const created = result.data === "created";
-  log.info({ event: "main_warehouse_created", companyId: payload.companyId, warehouseId: created ? warehouseId : null, created, attempt: context.attempt,
-    durationMs: Math.round(performance.now() - started) }, "main_warehouse_created");
-  return ok(undefined);
-};
-
 export const products = {
+  /** The main warehouse of the company of the tenant context; joins the transaction that creates its main branch. */
   /** The vocabulary of a store with no tags, for callers that have none to read. */
   emptyTagVocabulary,
   /** Runs `work` in one budgeted read snapshot that the assistant reads below join; `operation` names it in `product_search_failed`. */

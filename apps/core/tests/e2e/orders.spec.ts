@@ -134,7 +134,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
       await prisma.warehouseStock.updateMany({ where: { variantId: stock.variantId }, data: { quantity: 25n } });
       const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
       for (let index = 0; index < 21; index++) {
-        expect(await orders.registerImmediateSale({ pricing: "automatic_discounts", id: crypto.randomUUID() as OrderId, 
+        expect(await orders.registerImmediateSale({ place: { kind: "main" }, pricing: "automatic_discounts", id: crypto.randomUUID() as OrderId, 
           items: [{ variantId: stock.variantId as VariantId, quantity: 1 as PositiveInteger }] },
         { companyId: tenantId as CompanyId, userId: sellerId as UserId })).toMatchObject({ success: true });
       }
@@ -180,7 +180,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
         await prisma.product.deleteMany();
       });
       await systemPrisma.user.deleteMany({ where: { email: accountEmail } });
-      if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+      if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
     }
   }
 });
@@ -234,7 +234,7 @@ test("pending order remains active when paid before delivery", async ({ page }) 
       await prisma.product.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
   }
 });
 
@@ -336,6 +336,6 @@ test("new order saves partial payments, paid pending delivery and configured del
       await prisma.companyDeliverySettings.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
   }
 });

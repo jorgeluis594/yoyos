@@ -44,6 +44,6 @@ test("a seller records a sale with a transfer method and the order shows its nam
       await prisma.companyPaymentMethod.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
   }
 });

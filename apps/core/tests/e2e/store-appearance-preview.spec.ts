@@ -162,7 +162,7 @@ test("applies the theme draft to the preview without changing the public checkou
       });
       await removeCompanyAppearance(companyId);
       await withTenantIsolation(companyId, async () => {
-        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId! } });
+        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId! } });
       });
     } else await systemPrisma.user.deleteMany({ where: { email } });
   }

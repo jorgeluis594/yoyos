@@ -54,11 +54,12 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "assistants.manage": [],
   "discounts.manage": [],
   "discounts.unlimited": [],
+  "branches.manage": [],
   "team.manage": [
     "GET /api/team", "POST /api/team/invitations", "POST /api/team/invitations/:id/resend", "DELETE /api/team/invitations/:id",
     "PUT /api/team/members/:id/role", "PUT /api/team/members/:id/access",
   ],
-  "any_active_person": ["POST /api/images", "GET /api/images/:id"],
+  "any_active_person": ["GET /api/workplaces", "POST /api/images", "GET /api/images/:id"],
 };
 
 type Handle = ((...args: never[]) => unknown) & { permission?: Declared; stack?: readonly Layer[] };
@@ -110,5 +111,5 @@ test("every private API route declares its permission", () => {
 
 test("the seller is left without exactly the administrator permissions", () => {
   expect((Object.keys(table) as Declared[]).filter((permission) => permission !== "any_active_person" && !permissionsOf("seller").includes(permission)).sort())
-    .toEqual(["assistants.manage", "discounts.manage", "discounts.unlimited", "orders.cancel", "payment_reader.use", "payments.void", "products.manage", "products.view_cost", "publications.manage", "settings.manage", "stock.adjust", "team.manage"]);
+    .toEqual(["assistants.manage", "branches.manage", "discounts.manage", "discounts.unlimited", "orders.cancel", "payment_reader.use", "payments.void", "products.manage", "products.view_cost", "publications.manage", "settings.manage", "stock.adjust", "team.manage"]);
 });

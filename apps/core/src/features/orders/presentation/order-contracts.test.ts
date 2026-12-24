@@ -7,6 +7,7 @@ import { buildPendingOrder, parseRatedDeliverySelection, parseDeliverySnapshot }
 import { expect, test } from "vitest";
 import { orderAggregateSchema, orderSchema, orderBuyerSchema, orderCustomerSchema, completeOrderSchema, deliverySnapshotSchema, ratedDeliverySelectionSchema, setRatedOrderDeliverySchema, listOrdersSchema, orderApiErrorSchema, registerPaymentSchema } from "@shared/contracts/orders";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 test("a Lima calendar day has its own UTC bounds across an offset change", () => {
   expect(limaMidnightUtc("1989-12-31")).toBe("1989-12-31T05:00:00.000Z");
@@ -152,7 +153,7 @@ test("accepts orders whose buyer and contact customer have a null phone", () => 
 
 test("serializes the order source and defaults to manual", () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid fixture");
@@ -163,7 +164,7 @@ test("serializes the order source and defaults to manual", () => {
 
 test("the aggregate contract exposes the tax submission lock status only and ORDER_HAS_TAX_DOCUMENT is no longer an error code", () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid fixture");

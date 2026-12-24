@@ -7,6 +7,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { listCompaniesWithExpiredCatalogOrders } from "@core/src/features/orders/infrastructure/order-repository";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 // Rows live in 2001 so the sweep cannot touch data of tests running in parallel.
 const now = new Date("2001-01-10T09:00:00.000Z");
@@ -32,13 +33,13 @@ async function company() {
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: sellerId } });
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   }));
   const order = (values: Readonly<{ createdAt: Date; fromCatalog?: boolean; confirmed?: boolean }>) => withTenantIsolation(companyId, async () => {
     const id = randomUUID();
     const catalog = values.fromCatalog ?? true;
-    await prisma.order.create({ data: { id, number: number += 1n, currency: "PEN", total: 10, itemsTotal: 10, createdAt: values.createdAt,
+    await prisma.order.create({ data: { branchId: getCompanyId(), id, number: number += 1n, currency: "PEN", total: 10, itemsTotal: 10, createdAt: values.createdAt,
       fromCatalog: catalog, sellerId: catalog ? null : sellerId, checkoutEnabledAt: catalog ? values.createdAt : null,
       checkoutConfirmedAt: values.confirmed ? values.createdAt : null } });
     await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: values.createdAt, variantId, productName: "Polo", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 } });

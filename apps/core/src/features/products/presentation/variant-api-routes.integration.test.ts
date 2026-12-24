@@ -11,6 +11,7 @@ import { applicationEventBus } from "@core/src/composition/event-bus";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
 import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -67,7 +68,7 @@ async function seller() {
       await prisma.order.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -101,7 +102,7 @@ const addOrder = (owner: Seller, variantId: string, values: { fromCatalog?: bool
   const catalog = values.fromCatalog ?? true;
   const now = new Date();
   const last = await prisma.order.aggregate({ _max: { number: true } });
-  await prisma.order.create({ data: { id, number: (last._max.number ?? 1000n) + 1n, currency: "PEN", total: 25, itemsTotal: 25, createdAt: now, fromCatalog: catalog,
+  await prisma.order.create({ data: { branchId: getCompanyId(), id, number: (last._max.number ?? 1000n) + 1n, currency: "PEN", total: 25, itemsTotal: 25, createdAt: now, fromCatalog: catalog,
     checkoutEnabledAt: catalog ? now : null, checkoutConfirmedAt: values.confirmed ? now : null } });
   await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: now, variantId, productName: "Polo", variantAttributes: { Talla: "M", Color: "Negro" }, quantity: 1n, unitPrice: 25, subtotal: 25 } });
   return id;

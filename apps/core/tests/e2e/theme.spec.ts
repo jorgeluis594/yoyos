@@ -26,6 +26,6 @@ test("system preference, manual selection, persistence, and keyboard activation"
     await browserExpect.poll(() => page.evaluate(() => localStorage.getItem("yoyos-theme"))).toBe("light");
   } finally {
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
+    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
   }
 });

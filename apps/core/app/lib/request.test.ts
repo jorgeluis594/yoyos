@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { z } from "zod";
-import { jsonBody, requestJson, RequestError } from "./request";
+import { jsonBody, requestFile, requestJson, RequestError } from "./request";
 
 const schema = z.object({ id: z.string() });
 const answerWith = (response: () => Response) => { const fetched = vi.fn<typeof fetch>(async () => response()); vi.stubGlobal("fetch", fetched); return fetched; };
@@ -11,11 +11,18 @@ test("returns the parsed body and rejects one that does not match the schema", a
   expect(await requestJson("/api/x", schema, jsonBody("POST", { n: 1 }))).toEqual({ id: "a" });
   const [, init] = fetched.mock.calls[0]!;
   expect(init).toMatchObject({ method: "POST", cache: "no-store", body: '{"n":1}' });
-  expect(Object.fromEntries(init!.headers as Headers)).toEqual({ accept: "application/json", "content-type": "application/json" });
+  expect(Object.fromEntries(init!.headers as Headers)).toEqual({ accept: "application/json", "content-type": "application/json", "x-branches": "1" });
   answerWith(() => Response.json({ other: 1 }));
   await expect(requestJson("/api/x", schema)).rejects.toThrow(z.ZodError);
   answerWith(() => new Response(null, { status: 204 }));
   expect(await requestJson("/api/x", z.null())).toBeNull();
+});
+
+test("every web request to core says that it knows branches", async () => {
+  const fetched = answerWith(() => Response.json({ id: "a" }));
+  await requestJson("/api/x", schema);
+  await requestFile("/api/file", { headers: { Accept: "application/pdf" } });
+  expect(fetched.mock.calls.map(([, init]) => (init!.headers as Headers).get("x-branches"))).toEqual(["1", "1"]);
 });
 
 test("throws the status and the body of an answer that is not correct", async () => {

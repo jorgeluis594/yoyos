@@ -1,3 +1,4 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { z } from "zod";
 import { checkoutState, parseOrderNumber, type OrderBuyer, type OrderNumber, type PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -145,7 +146,7 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   const buyerContact = mapBuyerContact(row);
   const orderDiscounts = orderDiscountsFromRow(row, row.currency);
   if (!orderDiscounts) throw new InvalidStoredOrderError("Invalid stored order discounts");
-  const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
+  const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, branchId: row.branchId as BranchId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
     ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
@@ -203,7 +204,7 @@ export async function savePendingOrder(order: OrderAggregate, source?: OrderChat
   const items = [...order.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
   let inserting: string | null = null;
   try {
-    await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
+    await prisma.order.create({ data: { number: BigInt(order.number), id: order.id, companyId: order.companyId, branchId: order.branchId, sellerId: order.sellerId, fromCatalog: order.fromCatalog,
       ...(source ? { chatId: source.chatId, customerId: source.customerId } : order.customerId ? { customerId: order.customerId } : {}),
       ...(order.billing ? { billing: order.billing } : {}),
       ...(order.inStore ? { registerShiftId: order.inStore.shiftId, cashierId: order.inStore.cashierId } : {}),

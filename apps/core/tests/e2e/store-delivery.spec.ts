@@ -29,7 +29,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       const created = await productEditing.create({ name: "Pickup product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!created.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: created.data } });
-      expect(await orders.create({ pricing: "automatic_discounts", id: orderId as OrderId, 
+      expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId as OrderId, 
         items: [{ variantId: variant.id as VariantId, quantity: 2 as PositiveInteger }] },
       { companyId: tenantId as CompanyId, userId: sellerId as UserId })).toMatchObject({ success: true });
       return variant.id;
@@ -145,7 +145,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email: { in: [email, otherEmail] } } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

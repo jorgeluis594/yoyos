@@ -43,7 +43,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
   const create = (items: [VariantId, number][] = [[trajeS, 1], [trajeM, 1], [deadpool, 1]]) => run(async () => {
     const id = randomUUID() as OrderId;
     const [first, ...rest] = items.map(([variantId, quantity]) => ({ variantId, quantity: q(quantity) }));
-    const created = await orders.create({ pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
     if (!created.success) throw new Error(created.error.message);
     return id;
   });
@@ -76,7 +76,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
     const { deleteSeededProducts } = await import("@core/src/features/products/infrastructure/product-seed");
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: sellerId } });
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
   return { companyId, sellerId, context, trajeS, trajeM, deadpool, run, create, pay, load, stock, edit, lines, cleanup };

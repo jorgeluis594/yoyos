@@ -22,7 +22,7 @@ async function fixture(tiedTo: "carla" | "nobody") {
     await systemPrisma.user.create({ data: { id: userId, name: "Seller", email: `${userId}@example.test`, companyId, companyRole: "admin" } });
     const product = await seedProduct({ name: "Vestido", variants: [{ attributes: { Talla: "M" }, salePrice: 10, stock: 3 }] });
     await prisma.customer.create({ data: { id: carlaId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", documentType: "national_id", documentNumber: "45678912", lastBilling: kira } });
-    const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, { companyId, userId });
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, { companyId, userId });
     if (!created.success) throw new Error("Order fixture failed");
     await prisma.order.update({ where: { id: orderId }, data: { ...tiedTo === "carla" ? { customerId: carlaId, billing: kira } : {},
       delivery: { method: "home", recipient: { name: "Recipient", phone: "+51999999999", identity: { kind: "absent" } },
@@ -37,7 +37,7 @@ async function fixture(tiedTo: "carla" | "nobody") {
       await withTenantIsolation(companyId, async () => {
         await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.customer.deleteMany();
         await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
-        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+        await systemPrisma.user.delete({ where: { id: userId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
       });
     } };
 }
@@ -49,7 +49,7 @@ async function cleanupCompany(email: string) {
     await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
   });
   await systemPrisma.user.deleteMany({ where: { email } });
-  if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+  if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
 }
 
 test("seller picks a searched customer in a new sale and the buyer confirms with DNI and Necesito factura", async ({ page }) => {
@@ -160,7 +160,7 @@ test("seller corrects a customer's phone in Editar cliente and sees Cliente guar
       // Carla's phone was mistyped (…472); Rosa Díaz has +51 988 111 222.
       await prisma.customer.create({ data: { id: carlaId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909472" } });
       await prisma.customer.create({ data: { id: rosaId, createdAt: new Date(), name: "Rosa Díaz", phone: "+51988111222" } });
-      const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
+      const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
         customer: { kind: "picked", customerId: carlaId as CustomerId, name: "Carla Ríos" as BuyerName, phone: "+51977909472" as PhoneNumber } }, { companyId: tenantId as CompanyId, userId: user.id as UserId });
       if (!created.success) throw new Error("Order fixture failed");
     });
@@ -210,7 +210,7 @@ async function sectionFixture(page: Parameters<typeof prepareVerifiedCompany>[0]
     const product = await seedProduct({ name: "Vestido floral", variants: [{ attributes: { Talla: "M" }, salePrice: 80, stock: 5 }] });
     await prisma.customer.create({ data: { id: carlaId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", documentType: "national_id", documentNumber: "45678912" } });
     await prisma.customer.create({ data: { id: rosaId, createdAt: new Date(), name: "Rosa Díaz", phone: "+51988111222" } });
-    const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: product.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }],
       customer: { kind: "picked", customerId: carlaId as CustomerId, name: "Carla Ríos" as BuyerName, phone: "+51977909427" as PhoneNumber } }, { companyId: tenantId as CompanyId, userId: user.id as UserId });
     if (!created.success) throw new Error("Order fixture failed");
   });

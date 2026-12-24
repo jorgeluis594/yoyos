@@ -38,12 +38,13 @@ function openShift(companyId: CompanyId, row: unknown): Result<OpenShift, Regist
     openingAmount: { amount: Number(openingAmount), currency }, openedAt, openedByUserId: openedByUserId as OpenShift["openedByUserId"] });
 }
 
-/** A concurrent first opening waits on the unique main register and then reads the winner's row. */
+/** The register of the main branch. A concurrent first opening waits on the unique register of the branch and then reads the winner's row. */
 export async function ensureMainRegister(id: CashRegisterId, createdAt: Date, companyId: CompanyId): Promise<Result<CashRegisterId, RegisterFailure>> {
   requireActiveTransaction(companyId);
   try {
-    await prisma.$executeRaw`INSERT INTO "CashRegister" (id, "isMain", "createdAt") VALUES (${id}::uuid, true, ${createdAt}) ON CONFLICT DO NOTHING`;
-    const main = await prisma.cashRegister.findFirstOrThrow({ where: { companyId, isMain: true }, select: { id: true } });
+    await prisma.$executeRaw`INSERT INTO "CashRegister" (id, "branchId", "createdAt")
+      SELECT ${id}::uuid, b.id, ${createdAt} FROM "Branch" b WHERE b."companyId" = ${companyId}::uuid AND b."isMain" ON CONFLICT DO NOTHING`;
+    const main = await prisma.cashRegister.findFirstOrThrow({ where: { companyId, branch: { isMain: true } }, select: { id: true } });
     return ok(main.id as CashRegisterId);
   } catch (cause) { return unavailable(companyId, "ensure_main_register", cause); }
 }
@@ -61,10 +62,10 @@ export async function insertShift(shift: OpenShift, companyId: CompanyId): Promi
 
 const columns = { id: true, registerId: true, currency: true, openingAmount: true, openedAt: true, openedByUserId: true } as const;
 
-/** The open shift of the company's main register, or null when the register is closed. */
+/** The open shift of the main branch's register, or null when the register is closed. */
 export async function findOpenShift(companyId: CompanyId): Promise<Result<OpenShift | null, RegisterFailure>> {
   try {
-    const row = await prisma.registerShift.findFirst({ where: { companyId, closedAt: null, register: { isMain: true } }, select: columns });
+    const row = await prisma.registerShift.findFirst({ where: { companyId, closedAt: null, register: { branch: { isMain: true } } }, select: columns });
     return row ? openShift(companyId, { ...row, openingAmount: row.openingAmount.toString() }) : ok(null);
   } catch (cause) { return unavailable(companyId, "find_open_shift", cause); }
 }

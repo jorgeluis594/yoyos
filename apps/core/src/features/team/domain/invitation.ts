@@ -11,7 +11,7 @@ export type InvalidEmailError = Readonly<{ code: "INVALID_EMAIL"; message: strin
 
 export type Invitation = Readonly<{ id: InvitationId; email: InvitationEmail; role: Role; expiresAt: Date; sentAt: Date }>;
 /** A valid invitation of the signed-in account's own address. */
-export type ReceivedInvitation = Readonly<{ companyId: CompanyId; companyName: string; role: Role; sentAt: Date }>;
+export type ReceivedInvitation = Readonly<{ companyId: CompanyId; companyName: string; role: Exclude<Role, "warehouse_keeper">; sentAt: Date }>;
 
 const emailSchema = z.email();
 

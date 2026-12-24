@@ -4,12 +4,11 @@ import { ok } from "@shared/functional";
 import { getCompanyId, prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
-import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
 import { applyStockMovements, insertStockRows } from "@core/src/features/products/stock-writer";
 import { resetCompanyStock } from "@core/tests/support/admin-sql";
-import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
 export type SeedOption = Readonly<{ name: string; values: readonly string[] }>;
@@ -54,10 +53,9 @@ export type SeededProduct = Readonly<{
   valueIds: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }>;
 
-/** Test helper: gives the current company its main warehouse, as the `create-main-warehouse` job does; running it twice changes nothing. Call it inside withTenantIsolation. */
+/** Test helper: gives the current company its main warehouse and branch, as the `company_created` job does. Call it inside withTenantIsolation. */
 export async function seedMainWarehouse(): Promise<void> {
-  const inserted = await insertMainWarehouse({ id: newWarehouseId(), name: mainWarehouseName });
-  if (!inserted.success) throw new Error("Unable to seed the main warehouse");
+  await seedMainPlaces();
 }
 
 function orFail(result: { success: boolean }): void {
@@ -74,7 +72,7 @@ export async function setTestStock(variantId: string, quantity: number): Promise
   if (difference !== 0) orFail(await withinTransaction(async () => applyStockMovements([{ variantId: variantId as VariantId, quantity: difference as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }])));
 }
 
-/** Test helper: creates the company and its main warehouse, as registration and the `create-main-warehouse` job do. Call it inside withTenantIsolation of that company. */
+/** Test helper: creates the company and its main warehouse and branch, as registration and the `create-main-warehouse` job do. Call it inside withTenantIsolation of that company. */
 export async function createTestCompany(args: Parameters<typeof prisma.company.create>[0]) {
   const company = await prisma.company.create(args);
   await seedMainWarehouse();

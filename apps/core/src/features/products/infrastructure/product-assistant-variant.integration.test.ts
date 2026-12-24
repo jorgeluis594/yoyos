@@ -19,7 +19,7 @@ afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
   await withTenantIsolation(companyId, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });

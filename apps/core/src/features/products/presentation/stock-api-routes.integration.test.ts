@@ -53,7 +53,7 @@ async function seller() {
       await prisma.contact.deleteMany();
       await deleteSeededProducts();
       await systemPrisma.user.delete({ where: { id: userId } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -112,7 +112,7 @@ test("an adjustment of +5 deducts the waiting order in the same transaction and 
   const [m] = await polo(s, [0, 0]);
   const orderId = randomUUID() as OrderId;
   await s.run(async () => {
-    const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: m, quantity: 2 as PositiveInteger }] }, { companyId: s.companyId, userId: s.userId });
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: m, quantity: 2 as PositiveInteger }] }, { companyId: s.companyId, userId: s.userId });
     if (!created.success) throw new Error(created.error.message);
     const paid = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 20, currency: "PEN" },
       choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, { companyId: s.companyId, userId: s.userId });
@@ -131,7 +131,7 @@ test("the sale of an order served by an adjustment is listed above the adjustmen
   const [m] = await polo(s, [0, 0]);
   const orderId = randomUUID() as OrderId;
   await s.run(async () => {
-    const created = await orders.create({ pricing: "automatic_discounts", id: orderId, items: [{ variantId: m, quantity: 2 as PositiveInteger }] }, { companyId: s.companyId, userId: s.userId });
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: m, quantity: 2 as PositiveInteger }] }, { companyId: s.companyId, userId: s.userId });
     if (!created.success) throw new Error(created.error.message);
     const paid = await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 20, currency: "PEN" },
       choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }, { companyId: s.companyId, userId: s.userId });
@@ -203,7 +203,7 @@ test("filtering by sale lists catalog, WhatsApp and manual sales and nothing els
   await s.run(async () => {
     const context = { companyId: s.companyId, userId: s.userId };
     for (const id of Object.values(ids)) {
-      const created = await orders.create({ pricing: "automatic_discounts", id, items: [{ variantId: m, quantity: 1 as PositiveInteger }] }, context);
+      const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id, items: [{ variantId: m, quantity: 1 as PositiveInteger }] }, context);
       if (!created.success) throw new Error(created.error.message);
     }
     await prisma.order.update({ where: { id: ids.catalog }, data: { fromCatalog: true } });

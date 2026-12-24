@@ -1,5 +1,6 @@
 import { browserExpect, expect, prepareVerifiedCompany, test, waitForReactHydration } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 const day = 24 * 60 * 60 * 1000;
 const limaOffsetMs = 5 * 60 * 60 * 1000;
@@ -59,7 +60,7 @@ test("a store with three weeks of publications, chats and sales sees the chart a
         }
         for (let chat = 0; chat < week.newChats; chat += 1) await chatFor(at(monday, 2, 14), at(monday, 2, 14));
         for (let sale = 0; sale < week.sales; sale += 1) {
-          await prisma.order.create({ data: { id: crypto.randomUUID(), number: BigInt(orderNumber++), sellerId: user.id, currency: "PEN", total: 10, itemsTotal: 10, createdAt: at(monday, 3, 15) } });
+          await prisma.order.create({ data: { branchId: await seedMainPlaces(), id: crypto.randomUUID(), number: BigInt(orderNumber++), sellerId: user.id, currency: "PEN", total: 10, itemsTotal: 10, createdAt: at(monday, 3, 15) } });
         }
       }
     });
@@ -112,7 +113,7 @@ test("a store with three weeks of publications, chats and sales sees the chart a
       await prisma.socialPublication.deleteMany(); await prisma.order.deleteMany();
       await prisma.chatMessage.deleteMany(); await prisma.chat.deleteMany(); await prisma.contact.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });

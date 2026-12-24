@@ -82,7 +82,7 @@ function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledD
   const [first, ...rest] = value.items;
   if (!first) throw new Error("Validated order has no items");
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
-  return { id: value.id as OrderId, pricing: "automatic_discounts", scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
+  return { id: value.id as OrderId, place: { kind: "main" }, pricing: "automatic_discounts", scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
     ...value.customer ? { customer: toOrderCustomerInput(value.customer) } : {}, items: [item(first), ...rest.map(item)] };
 }
 

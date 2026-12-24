@@ -1,3 +1,4 @@
+import { testBranchId } from "@core/tests/support/test-branch";
 import { expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { registerImmediateSale, type RegisterImmediateSaleDependencies } from "@core/src/features/orders/application/register-immediate-sale";
@@ -9,13 +10,14 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const context = { companyId: id(1) as CompanyId, userId: "seller" as UserId };
 const variantId = id(3) as VariantId;
-const input = { pricing: "automatic_discounts" as const, id: id(2) as OrderId, items: [{ variantId, quantity: 2 as PositiveInteger }] as const };
+const input = { place: { kind: "main" as const }, pricing: "automatic_discounts" as const, id: id(2) as OrderId, items: [{ variantId, quantity: 2 as PositiveInteger }] as const };
 
 function fixture(outcome: DeductionOutcome) {
   const events: unknown[] = [];
   const deps: RegisterImmediateSaleDependencies = {
     transaction: async (_company, work) => work(),
     orderExists: async () => ok(false),
+    resolveSaleBranch: async () => ok(testBranchId),
     activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {}, findVariants: async () => ok([{ variantId, productId: variantId, productName: "Camisa", variantAttributes: {}, sku: null, unitPrice: { amount: 10, currency: "PEN" }, volumePrices: [] }]),
     allocateNumber: async () => ok(1001 as OrderNumber),
     saveOrder: async () => ok(null),

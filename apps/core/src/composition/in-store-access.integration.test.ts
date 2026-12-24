@@ -108,7 +108,7 @@ afterAll(async () => {
   });
   await systemPrisma.user.deleteMany({ where: { id: { in: userIds } } });
   for (const companyId of companyIds) await withTenantIsolation(companyId, async () => {
-    await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();

@@ -14,6 +14,7 @@ import type { DeductionOutcome } from "@core/src/features/orders/application/ded
 import type { ConfirmWalletPaymentDependencies, ConsumedWalletPayment } from "@core/src/features/orders/application/confirm-wallet-payment";
 import type { MatchWalletPaymentDependencies } from "@core/src/features/orders/application/match-wallet-payment";
 import { confirmWalletPayment } from "@core/src/features/orders/application/confirm-wallet-payment";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export const companyId = id(1) as CompanyId;
@@ -41,7 +42,7 @@ export function createWorld(options: { outcome?: DeductionOutcome; failPersisten
   const outcome = options.outcome ?? { kind: "deducted", stock: new Map(), deductedAt: now };
 
   function addOrder(n: number, total = 25, createdAt = new Date("2026-12-07T10:30:00Z"), buyerName: string | null = defaultBuyer): OrderAggregate {
-    const built = buildPendingOrder({ number: (1000 + n) as OrderNumber, id: orderIdOf(n), companyId, sellerId: "seller-1" as UserId, customer: { kind: "general_public" }, createdAt,
+    const built = buildPendingOrder({ branchId: testBranchId, number: (1000 + n) as OrderNumber, id: orderIdOf(n), companyId, sellerId: "seller-1" as UserId, customer: { kind: "general_public" }, createdAt,
       items: [{ id: id(400 + n) as OrderItemId, variantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: total, currency: "PEN" } }] });
     if (!built.success) throw new Error("Invalid fixture order");
     const withBuyer = { ...built.data, buyer: buyerName === null ? null : { contactId: null, name: buyerName, phone: "+51987654321" } };

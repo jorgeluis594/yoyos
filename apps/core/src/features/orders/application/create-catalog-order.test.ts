@@ -1,3 +1,4 @@
+import { testBranchId } from "@core/tests/support/test-branch";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
@@ -20,7 +21,7 @@ function dependencies(variants: readonly OfferedVariant[] = [variant(black, 45, 
   let item = 10;
   const deps: CreateCatalogOrderDependencies = { transaction: async (_companyId, work) => work(), findOrder: async () => ok(null),
     findOfferedVariants: async () => ok(variants), activePromotions: async () => ok(new Map()), allocateNumber, saveCatalogOrder,
-    newItemId: () => id(item++) as OrderItemId, clock: () => new Date("2026-10-17T12:00:00Z") };
+    mainBranchId: async () => ok(testBranchId), newItemId: () => id(item++) as OrderItemId, clock: () => new Date("2026-10-17T12:00:00Z") };
   return { deps, saveCatalogOrder, allocateNumber };
 }
 

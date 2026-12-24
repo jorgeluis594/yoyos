@@ -28,7 +28,7 @@ afterAll(async () => {
   await cleanupCompanies();
   for (const id of companies) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id } });
   });
@@ -37,7 +37,7 @@ afterAll(async () => {
 const newProduct = (stock: number) => ({ id: randomUUID() as ProductId, name: "Polo", currency: "PEN" as const, photoIds: [], options: [], variants: [{ values: [], salePrice: 20, initialStock: stock }] as const });
 const secondWarehouse = async (variantId: string, quantity: number) => {
   const id = randomUUID();
-  await prisma.warehouse.create({ data: { id, name: "Secundario", isMain: false } });
+  await prisma.warehouse.create({ data: { id, name: "Secundario", nameKey: "secundario", isMain: false } });
   await prisma.warehouseStock.create({ data: { warehouseId: id, variantId, quantity: BigInt(quantity) } });
 };
 
@@ -57,7 +57,7 @@ test("creating a product fails with INVALID_STORED_DATA and logs main_warehouse_
   const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
   try {
     await withTenantIsolation(companyId, async () => {
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       const created = await productEditing.create(newProduct(5), testSeller());
       expect(created).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
       expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "write_stock" }), "main_warehouse_missing");
@@ -73,7 +73,7 @@ test("a deduction on a company without a main warehouse is a contained failure",
     await withTenantIsolation(companyId, async () => {
       const seeded = await seedProduct({ variants: [{ stock: 3 }] });
       await resetCompanyStock(companyId);
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       const variantId = seeded.variantIds[0] as VariantId;
       const outcome = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 1, orderId: randomUUID() as OrderId }])));
       expect(outcome).toMatchObject({ success: true, data: { success: false, error: { code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "main_warehouse" } } });

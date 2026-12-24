@@ -26,6 +26,8 @@ import { deleteAgencies, insertAgency, seededCourier, withCatalogAdmin } from "@
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const shalomId = (await seededCourier("shalom")).id;
 
@@ -145,7 +147,7 @@ async function fixture(country: "PE" | "CL" | "BR") {
       await prisma.image.deleteMany();
       await systemPrisma.user.delete({ where: { id: userId } });
       await prisma.customer.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -447,7 +449,7 @@ test("orders HTTP combines Lima-day UTC bounds with stable pages", async () => {
   // Random ids, ascending like the order numbers: fixed ones collide with orders other integration files leave in the shared test database.
   const ids = Array.from({ length: 21 }, () => randomUUID()).sort();
   await withTenantIsolation(seller.companyId, async () => {
-    await prisma.order.createMany({ data: ids.map((id, index) => ({ number: BigInt(1001 + index), id, sellerId: seller.userId, currency: "PEN", total: 10, itemsTotal: 10,
+    await prisma.order.createMany({ data: ids.map((id, index) => ({ number: BigInt(1001 + index), id, branchId: seller.companyId, sellerId: seller.userId, currency: "PEN", total: 10, itemsTotal: 10,
       deliveryStatus: "delivered", stockDeducted: true, stockDeductedAt: new Date("2026-09-28T12:00:00.000Z"),
       completedAt: new Date("2026-09-28T12:00:00.000Z"), createdAt: new Date("2026-09-28T12:00:00.000Z") })) });
     await prisma.orderBuyer.createMany({ data: ids.map((orderId) => ({ orderId, contactId: seller.contactId, name: "Ana", phone: "+51999999999" })) });
@@ -481,16 +483,16 @@ test("orders HTTP filters by dispatch status, courier, scheduled and shipped dat
   const [pendingScheduled, pendingUnscheduled, cancelledPending, shipped, otherTenant] = ids;
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.order.createMany({ data: [
-      { ...base, number: 1001n, id: pendingScheduled, sellerId: seller.userId, scheduledDispatchDate: new Date("2026-10-05"), delivery },
-      { ...base, number: 1002n, id: pendingUnscheduled, sellerId: seller.userId },
-      { ...base, number: 1003n, id: cancelledPending, sellerId: seller.userId, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-05") },
-      { ...base, number: 1004n, id: shipped, sellerId: seller.userId, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-06") },
+      { branchId: getCompanyId() as BranchId, ...base, number: 1001n, id: pendingScheduled, sellerId: seller.userId, scheduledDispatchDate: new Date("2026-10-05"), delivery },
+      { branchId: getCompanyId() as BranchId, ...base, number: 1002n, id: pendingUnscheduled, sellerId: seller.userId },
+      { branchId: getCompanyId() as BranchId, ...base, number: 1003n, id: cancelledPending, sellerId: seller.userId, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-05") },
+      { branchId: getCompanyId() as BranchId, ...base, number: 1004n, id: shipped, sellerId: seller.userId, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), scheduledDispatchDate: new Date("2026-10-06") },
     ] });
     await prisma.orderItem.createMany({ data: [pendingScheduled, pendingUnscheduled, cancelledPending, shipped].map((orderId) => ({ orderId, orderCreatedAt: base.createdAt, variantId: seller.variantId,
       productName: "Sample product", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 })) });
   });
   await withTenantIsolation(other.companyId, async () => {
-    await prisma.order.create({ data: { ...base, number: 1001n, id: otherTenant, sellerId: other.userId, scheduledDispatchDate: new Date("2026-10-05") } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), ...base, number: 1001n, id: otherTenant, sellerId: other.userId, scheduledDispatchDate: new Date("2026-10-05") } });
   });
   const list = async (query: string) => {
     const response = await call(`/api/orders/mixed?${query}`, seller.cookie);
@@ -1339,10 +1341,10 @@ test("reading mixed orders for label preparation never changes states, payments 
   const [complete, incomplete, shipped, cancelled] = [1, 2, 3, 4].map(() => randomUUID());
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.order.createMany({ data: [
-      { ...base, id: complete, number: 2001n, scheduledDispatchDate: new Date("2026-10-05"), delivery: agency },
-      { ...base, id: incomplete, number: 2002n },
-      { ...base, id: shipped, number: 2003n, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), delivery: agency },
-      { ...base, id: cancelled, number: 2004n, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), delivery: agency },
+      { branchId: getCompanyId() as BranchId, ...base, id: complete, number: 2001n, scheduledDispatchDate: new Date("2026-10-05"), delivery: agency },
+      { branchId: getCompanyId() as BranchId, ...base, id: incomplete, number: 2002n },
+      { branchId: getCompanyId() as BranchId, ...base, id: shipped, number: 2003n, deliveryStatus: "shipped", shippedAt: new Date("2026-10-06T15:00:00.000Z"), delivery: agency },
+      { branchId: getCompanyId() as BranchId, ...base, id: cancelled, number: 2004n, cancelled: true, cancelledAt: new Date("2026-09-28T12:00:00.000Z"), delivery: agency },
     ] });
     await prisma.orderItem.createMany({ data: [complete, incomplete, shipped, cancelled].map((orderId) => ({ orderId, orderCreatedAt: base.createdAt, variantId: seller.variantId,
       productName: "Sample product", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 })) });
@@ -1361,9 +1363,9 @@ test("seller list and detail do not include unconfirmed catalog orders, and incl
   const base = { currency: "PEN", total: 10, itemsTotal: 10, sellerId: null, fromCatalog: true, checkoutEnabledAt: enabledAt, createdAt: enabledAt };
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.order.createMany({ data: [
-      { ...base, id: open, number: 3001n },
+      { branchId: getCompanyId() as BranchId, ...base, id: open, number: 3001n },
       // Unreachable in practice; proves the legacy completed-sales list filters too.
-      { ...base, id: completed, number: 3002n, completedAt: enabledAt },
+      { branchId: getCompanyId() as BranchId, ...base, id: completed, number: 3002n, completedAt: enabledAt },
     ] });
     await prisma.orderItem.createMany({ data: [open, completed].map((orderId) => ({ orderId, orderCreatedAt: base.createdAt, variantId: seller.variantId,
       productName: "Camisa", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 })) });
@@ -1410,7 +1412,7 @@ test("GET /api/orders/:id/customer returns current customer data (the favorite o
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.customer.create({ data: { id: customerId, createdAt: new Date(), name: "Carla Ríos", phone: "+51977909427", documentType: "national_id", documentNumber: "45678912" } });
     for (const [id, number, customer] of [[tied, 7001, customerId], [free, 7002, null]] as const)
-      await prisma.order.create({ data: { id, number: BigInt(number), sellerId: seller.userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(), customerId: customer } });
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(number), sellerId: seller.userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(), customerId: customer } });
   });
   expect(await (await call(`/api/orders/${tied}/customer`, seller.cookie)).json()).toEqual({
     customer: { id: customerId, name: "Carla Ríos", phone: "+51977909427", document: { type: "national_id", number: "45678912" } } });

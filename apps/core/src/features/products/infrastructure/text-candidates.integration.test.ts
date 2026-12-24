@@ -43,7 +43,7 @@ afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 });
@@ -53,7 +53,7 @@ test("search readiness reports no searchable photos until an active product imag
   const empty = randomUUID();
   await withTenantIsolation(empty, async () => await createTestCompany({ data: { id: empty, name: empty, country: "PE" } }));
   expect(await withTenantIsolation(empty, () => catalogSearchReadiness(deps(model)))).toEqual({ success: true, data: "no_active_products" });
-  await withTenantIsolation(empty, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: empty } }); });
+  await withTenantIsolation(empty, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: empty } }); });
 
   const imageId = randomUUID();
   await withTenantIsolation(companyB, async () => await prisma.image.create({ data: { id: imageId, storageKey: `images/${imageId}` } }));
@@ -81,7 +81,7 @@ async function freshCompany() {
 async function dropCompany(id: string) {
   await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id } });
   });
 }

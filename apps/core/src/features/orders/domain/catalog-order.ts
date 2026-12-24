@@ -1,3 +1,4 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingCatalogOrder, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
@@ -73,10 +74,10 @@ export function cartPricesChanged(lines: readonly CartLine[], priced: readonly P
     (line.expectedUnitPrice.amount !== priced[index]!.unitPrice.amount || line.expectedUnitPrice.currency !== priced[index]!.unitPrice.currency));
 }
 
-export type BuildCatalogOrderInput = Readonly<{ id: OrderId; companyId: CompanyId; number: OrderNumber; lines: readonly PricedCartLine[];
+export type BuildCatalogOrderInput = Readonly<{ id: OrderId; companyId: CompanyId; branchId: BranchId; number: OrderNumber; lines: readonly PricedCartLine[];
   itemIds: readonly OrderItemId[]; now: Date }>;
 
 export function buildCatalogOrder(input: BuildCatalogOrderInput): Result<OrderAggregate, BuildOrderError> {
-  return buildPendingCatalogOrder({ id: input.id, companyId: input.companyId, number: input.number, customer: { kind: "general_public" },
+  return buildPendingCatalogOrder({ id: input.id, companyId: input.companyId, branchId: input.branchId, number: input.number, customer: { kind: "general_public" },
     createdAt: input.now, items: input.lines.map((line, index) => ({ ...line, id: input.itemIds[index]! })) });
 }
