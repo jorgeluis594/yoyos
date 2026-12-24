@@ -21,7 +21,7 @@ export type StockMovementCause =
   | Readonly<{ kind: "count_edit"; userId: UserId }>
   | Readonly<{ kind: "initial_stock"; userId: UserId | null }>;
 
-/** One signed change of one variant's main-warehouse stock. */
+/** One signed change of one variant's stock in the warehouse the caller names. */
 export type StockMove = Readonly<{ variantId: VariantId; quantity: NonZeroInteger; cause: StockMovementCause }>;
 /** The seller's count replace: «set the stock to N». The engine records the difference from the locked stock; an equal count records nothing. */
 export type StockCountSet = Readonly<{ variantId: VariantId; setTo: NonNegativeInteger; cause: Extract<StockMovementCause, { kind: "count_edit" }> }>;

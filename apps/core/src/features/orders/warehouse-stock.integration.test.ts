@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
+import { recordConfiguredStockAdjustment } from "@core/src/composition/stock-movements";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { branchesFeature } from "@core/src/features/business-features/domain/feature";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
@@ -11,7 +12,7 @@ import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-
 import { products } from "@core/src/features/products/composition";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
-import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
+import type { NonZeroInteger, StockAdjustmentId } from "@core/src/features/products/domain/stock-movement";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { applyStockMovements, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
@@ -68,6 +69,11 @@ async function store(main = 0) {
     const published = await publishStockEvent("product_stock_increased", { companyId, warehouseId, variantIds: [variantId] });
     return published.success ? ok(published.data) : published;
   }));
+  const adjust = (warehouseId: WarehouseId, quantity: number) => run(async () => {
+    const recorded = await recordConfiguredStockAdjustment({ id: randomUUID() as StockAdjustmentId, note: null, warehouseId,
+      lines: [{ variantId, quantity: quantity as NonZeroInteger }] }, { companyId, userId });
+    expect(recorded).toMatchObject({ success: true });
+  });
   const recover = (orderId: OrderId) => recoveryDependencies.publishOverdueInOwnTransaction(companyId, orderId);
   /** For every warehouse with a row or a movement, the movements add up to the stock. */
   const expectMovementsToAddUp = () => run(async () => {
@@ -79,7 +85,7 @@ async function store(main = 0) {
       expect(added, id).toBe(Number(rows.find((row) => row.warehouseId === id)?.quantity ?? 0n));
     }
   });
-  return { companyId, productId, variantId, mainWarehouse, context, run, warehouse, branch, moveBranch, count, stock, create, pay, order, edit, cancel, restock, recover, expectMovementsToAddUp };
+  return { companyId, productId, variantId, mainWarehouse, context, run, warehouse, branch, moveBranch, count, stock, create, pay, order, edit, cancel, restock, adjust, recover, expectMovementsToAddUp };
 }
 
 test("an order deducted from one warehouse returns and adds units there after its branch moves", async () => {
@@ -212,6 +218,7 @@ test("movements add up to the stock of every variant in every warehouse", async 
   await s.cancel(cancelled);
   await s.restock(miraflores, 5);
   await s.count(s.mainWarehouse, 2);
-  expect([await s.stock(s.mainWarehouse), await s.stock(miraflores)]).toEqual([2, 8]);
+  await s.adjust(miraflores, -3);
+  expect([await s.stock(s.mainWarehouse), await s.stock(miraflores)]).toEqual([2, 5]);
   await s.expectMovementsToAddUp();
 });

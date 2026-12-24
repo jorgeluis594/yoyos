@@ -14,7 +14,7 @@ import { hasIndexedProducts } from "@core/src/features/products/infrastructure/i
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
 import { findSellableVariantsByQrCodes } from "@core/src/features/products/infrastructure/order-stock";
 import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
-import { findVariantPricing, findProductIdsOfVariants } from "@core/src/features/products";
+import { findVariantPricing, findProductIdsOfVariants, findVariantStock } from "@core/src/features/products";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { setVariantStatus } from "@core/src/features/products/infrastructure/variant-repository";
 import { saveCheckoutBuyer, saveCheckoutConfirmed } from "@core/src/features/orders/infrastructure/checkout-repository";
@@ -57,7 +57,7 @@ import { catalogOf, describeVariantId, findVariant, productById, productIdOf, va
 import type { EventStep, MessageInput, MessageStep, OrderLine, PendingSeed } from "@core/evals/cases/schema";
 import { evalCompanyId, privateCompanyId, readRegisteredImage, registerImageFile, scopeOfCompany, sellerOfCompany } from "@core/evals/lib/eval-catalog";
 import { SimulatedClock, runConversationSteps, type StepResult } from "@core/evals/lib/conversation";
-import { readOrderStock } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 
 /**
  * The production code path of message-to-order, wired as `orders/composition.ts` and `products/composition.ts` wire it, against the
@@ -533,7 +533,7 @@ async function applyEvent(step: EventStep, chat: Chat, company: EvalCompany, clo
     if (!aggregate) throw new Error("Order not found");
     await run(() => registerPayment({ orderId, paymentId: id as PaymentId, source, amount: partial ? { ...aggregate.total, amount: Math.floor(Math.round(aggregate.total.amount * 100) / 2) / 100 } : aggregate.total, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false },
       access, { transaction, findOrderForUpdate, savePayment, updatePayment, saveCompletion, settleUnreviewedChanges, findPaymentMethodsForPayments: async () => ok(new Map()),
-        publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: readOrderStock, clock }));
+        publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), findVariantStock: orderStockReader(findVariantStock), clock }));
   };
   switch (step.event) {
     case "cancel_order":

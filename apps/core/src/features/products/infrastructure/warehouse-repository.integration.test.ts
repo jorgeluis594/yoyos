@@ -23,7 +23,7 @@ afterEach(async () => {
   });
 });
 
-test("rejects a second main warehouse for the same company and accepts one in another company", async () => {
+test("accepts a second warehouse in a company and a same-named one in another", async () => {
   const [a, b] = [await newCompany(), await newCompany()];
   await withTenantIsolation(a, () => insertMainWarehouse({ id: newWarehouseId(), name: "Principal" }));
   await expect(withTenantIsolation(a, async () => await prisma.warehouse.create({ data: { id: randomUUID(), name: "Secundario", nameKey: "secundario" } }))).resolves.toMatchObject({ name: "Secundario" });

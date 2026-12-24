@@ -18,7 +18,10 @@ import { seedProduct, createTestCompany } from "@core/src/features/products/infr
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { findSellableVariants, mainStock } from "@core/tests/support/main-stock";
-import { readOrderStock } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { findVariantStock as findWarehouseStock } from "@core/src/features/products";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+
+const readOrderStock = orderStockReader(findWarehouseStock);
 
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" as const } };

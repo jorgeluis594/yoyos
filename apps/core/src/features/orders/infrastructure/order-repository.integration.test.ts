@@ -38,7 +38,10 @@ import type { FavoritePaymentMethodId } from "@core/src/features/customers/domai
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { catalogProductRepository, mainStock } from "@core/tests/support/main-stock";
-import { readOrderStock } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { findVariantStock as findWarehouseStock } from "@core/src/features/products";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+
+const readOrderStock = orderStockReader(findWarehouseStock);
 
 
 async function fixture() {

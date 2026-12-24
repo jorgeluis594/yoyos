@@ -8,7 +8,7 @@ import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
 import { branches, saleBranch, withMainStock } from "@core/src/features/branches/composition";
 import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-place-repository";
-import { readOrderStock } from "@core/src/features/orders/infrastructure/order-stock-reader";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { SalePlace } from "@core/src/features/orders/application/create-order";
 import { readDiscountLimit } from "@core/src/features/orders/application/read-discount-limit";
@@ -153,6 +153,8 @@ import { orderDiscountDependencies } from "@core/src/features/orders/discount-co
 import { orderStateMachine, previewOrderTotal } from "@core/src/features/orders/domain/order-state-machine";
 import type { BuyerPaymentView } from "@shared/contracts/orders";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
+
+const readOrderStock = orderStockReader(findVariantStock);
 
 async function orderTransaction<T, E extends AppError>(callback: () => Promise<Result<T, E>>, deliveryContext?: Readonly<{ orderId: string; userId: string }>, options?: TransactionOptions): Promise<Result<T, E | Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>>> {
   try {
