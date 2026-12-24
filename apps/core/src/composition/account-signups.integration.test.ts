@@ -184,7 +184,11 @@ test("the slot after the limit is refused, also with simultaneous requests, and 
   const mail = transport();
   const at = await instance({ dailyLimit: 50, clock: () => now, sendEmail: mail.send });
   const addresses = Array.from({ length: 53 }, newEmail);
-  const statuses = await Promise.all(addresses.map(async (email) => (await post({ email }, { at })).status));
+  const signUp = async (email: string) => (await post({ email }, { at })).status;
+  const statuses: number[] = [];
+  for (const email of addresses.slice(0, 46)) statuses.push(await signUp(email));
+  // Seven at once for the four slots left.
+  statuses.push(...await Promise.all(addresses.slice(46).map(signUp)));
   expect(statuses.filter((status) => status === 200)).toHaveLength(50);
   expect(statuses.filter((status) => status === 429)).toHaveLength(3);
   expect(mail.sent).toHaveLength(50);

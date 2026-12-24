@@ -22,13 +22,12 @@ function failure(event: string, cause: unknown): Result<never, Unavailable> {
 /** Counts one request of the day in a single statement, so simultaneous requests never pass the limit. Only today and the previous day are kept. */
 export const takeDailySlot: SignUpAccountDependencies["takeDailySlot"] = async (day, limit) => {
   try {
-    return ok(await systemPrisma.$transaction(async (tx) => {
-      const taken = await tx.$queryRaw<unknown[]>(Prisma.sql`INSERT INTO "AccountSignupDay" ("day", "requests") VALUES (${day}::date, 1)
-        ON CONFLICT ("day") DO UPDATE SET "requests" = "AccountSignupDay"."requests" + 1 WHERE "AccountSignupDay"."requests" < ${limit}
-        RETURNING "requests"`);
-      await tx.$executeRaw(Prisma.sql`DELETE FROM "AccountSignupDay" WHERE "day" < ${day}::date - 1`);
-      return taken.length > 0;
-    }));
+    // One statement, so no connection is held between the count and the cleanup.
+    const taken = await systemPrisma.$queryRaw<unknown[]>(Prisma.sql`WITH "old" AS (DELETE FROM "AccountSignupDay" WHERE "day" < ${day}::date - 1)
+      INSERT INTO "AccountSignupDay" ("day", "requests") VALUES (${day}::date, 1)
+      ON CONFLICT ("day") DO UPDATE SET "requests" = "AccountSignupDay"."requests" + 1 WHERE "AccountSignupDay"."requests" < ${limit}
+      RETURNING "requests"`);
+    return ok(taken.length > 0);
   } catch (cause) { return failure("unable_to_take_signup_slot", cause); }
 };
 
