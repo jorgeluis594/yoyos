@@ -6,7 +6,7 @@ export const accountInvitationsResponseSchema = z.object({
   invitations: z.array(z.object({
     companyId: z.uuid(),
     companyName: z.string().min(1),
-    role: z.enum(["admin", "seller"]),
+    role: z.enum(["admin", "seller", "warehouse_keeper"]),
   }).readonly()).readonly(),
 }).readonly();
 

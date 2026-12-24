@@ -3,6 +3,7 @@ import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import { managesTeam, type Member } from "@core/src/features/team/domain/team-change";
 import type { Invitation, InvitationEmail } from "@core/src/features/team/domain/invitation";
+import type { MemberPlaces, TeamCatalog } from "@core/src/features/team/domain/member-places";
 
 export type TeamAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 export type Unavailable = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -16,6 +17,14 @@ export type ActorDependencies = Readonly<{
   lockCompany: (companyId: CompanyId) => Promise<Result<LockedCompany | null, Unavailable>>;
   findMembers: (companyId: CompanyId) => Promise<Result<readonly Member[], Unavailable>>;
 }>;
+
+export type TeamPlaces = Readonly<{ catalog: TeamCatalog; assignments: ReadonlyMap<UserId, MemberPlaces> }>;
+
+export type PlaceDependencies = Readonly<{
+  /** The places of the business and who has which. */
+  readPlaces: (companyId: CompanyId) => Promise<Result<TeamPlaces, Unavailable>>;
+}>;
+export type ReplaceAssignments = (companyId: CompanyId, userId: UserId, places: MemberPlaces) => Promise<Result<null, Unavailable>>;
 
 export type SendInvitation = (input: Readonly<{ invitation: Invitation; companyName: string; language: "es" | "pt" }>) => Promise<Result<unknown, Readonly<{ code: string; message: string }>>>;
 
