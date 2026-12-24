@@ -89,10 +89,11 @@ async function storeWithOptions() {
   return { ...store, zoneId, state, shalom };
 }
 
-const storedOptions = (companyId: string) => withTenantIsolation(companyId, () => prisma.deliveryOption.findMany({ orderBy: { id: "asc" } }));
+// Async callbacks: a Prisma query only runs when awaited, so it must be awaited inside the company context.
+const storedOptions = (companyId: string) => withTenantIsolation(companyId, async () => await prisma.deliveryOption.findMany({ orderBy: { id: "asc" } }));
 const storedVersion = (companyId: string) => withTenantIsolation(companyId,
   async () => (await prisma.companyDeliverySettings.findUnique({ where: { companyId } }))?.version);
-const storedCouriers = (companyId: string) => withTenantIsolation(companyId, () => prisma.companyCourier.findMany());
+const storedCouriers = (companyId: string) => withTenantIsolation(companyId, async () => await prisma.companyCourier.findMany());
 
 test("saving one option changes no other option or zone", async () => {
   const store = await storeWithOptions();
