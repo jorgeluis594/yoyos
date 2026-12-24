@@ -84,3 +84,30 @@ test("a failed search shows the error and Reintentar asks again; an empty answer
   await type("");
   expect(current().view.kind).toBe("idle");
 });
+
+test("after a failed search, any edit asks again, even one that ends as the failed text", async () => {
+  await renderWithQueries(root, <Probe />);
+  const fail = () => answer("polo", new Response("{}", { status: 503 }));
+  await type("polo");
+  await wait(300);
+  await fail();
+  // A trailing space.
+  await type("polo ");
+  await wait(300);
+  expect(calls).toHaveLength(2);
+  await fail();
+  expect(current().view.kind).toBe("error");
+  act(() => current().retry());
+  await wait(1);
+  expect(calls).toHaveLength(3);
+  await fail();
+  // Typed and deleted within the pause, rendered apart and then together.
+  await type("polo x");
+  await type("polo");
+  await wait(300);
+  expect(calls).toHaveLength(4);
+  await fail();
+  act(() => { current().setText("polox"); current().setText("polo"); });
+  await wait(300);
+  expect(calls).toEqual(["polo", "polo", "polo", "polo", "polo"]);
+});

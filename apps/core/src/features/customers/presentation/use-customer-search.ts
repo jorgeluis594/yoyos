@@ -39,10 +39,10 @@ export function useCustomerSearch(): CustomerSearch {
   const query = stripSpaces(text);
   const wanted = searchable(query);
   useEffect(() => {
-    if (!wanted) return;
+    if (!wanted || asked === query) return;
     const timer = setTimeout(() => setAsked(query), customerSearchDebounceMs);
     return () => clearTimeout(timer);
-  }, [query, wanted]);
+  }, [query, wanted, asked]);
   // The last results stay listed while the next ones are asked; a text that asks nothing forgets them.
   const { data, isFetching, isError, refetch } = useQuery({
     ...customerSearch(asked),

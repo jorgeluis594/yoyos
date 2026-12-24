@@ -30,10 +30,10 @@ export function useVariantSearch(delayMs = 300) {
   const [asked, setAsked] = useState("");
   const typed = text.trim().slice(0, stockVariantSearchLimits.searchLength);
   useEffect(() => {
-    if (typed === "") return;
+    if (typed === "" || asked === typed) return;
     const timer = setTimeout(() => setAsked(typed), delayMs);
     return () => clearTimeout(timer);
-  }, [typed, delayMs]);
+  }, [typed, asked, delayMs]);
   const search = useQuery({
     queryKey: ["stock", "variants", asked],
     enabled: asked !== "",

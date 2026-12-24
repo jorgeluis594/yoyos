@@ -429,3 +429,20 @@ test("an emptied customer search forgets the results before the next one", async
   await vi.waitFor(() => expect(waiting.has("ros")).toBe(true));
   expect(document.body.textContent).not.toContain("Carla Ríos");
 });
+
+test("after a failed customer search, a space or a character typed and deleted asks again", async () => {
+  const calls = stubApi({ failSearch: true });
+  await mount();
+  await openEdit();
+  const failedSearches = async (count: number) => {
+    await vi.waitFor(() => expect(calls).toHaveLength(count));
+    await vi.waitFor(() => expect(buttonNamed("Reintentar")).toBeDefined());
+  };
+  await type(searchInput(), "9998");
+  await failedSearches(1);
+  await type(searchInput(), "9998 ");
+  await failedSearches(2);
+  await type(searchInput(), "99981");
+  await type(searchInput(), "9998");
+  await failedSearches(3);
+});
