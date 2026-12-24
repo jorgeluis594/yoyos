@@ -1,4 +1,6 @@
 import { z } from "zod";
+import type { DispatchDate } from "@shared/dispatch-date";
+import { arrivalDate, type TransitDays } from "@shared/dispatch-days";
 import { ok, err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { compare, currencies, type Money } from "@shared/money";
@@ -58,6 +60,9 @@ export type CheckoutOrder = Readonly<{
   total: Money;
   delivery: DeliverySnapshot | null;
   deliveryCost: Money | null;
+  /** The day of dispatch and the transit time agreed with the delivery. */
+  scheduledDispatchDate?: DispatchDate | null;
+  deliveryTransitDays?: TransitDays | null;
   cancelled: boolean;
   checkoutEnabledAt: Date | null;
   checkoutConfirmedAt: Date | null;
@@ -89,6 +94,8 @@ export type CheckoutView = Readonly<{
   total: Money;
   delivery: CheckoutDelivery | null;
   deliveryCost: Money | null;
+  /** The dispatch day and arrival date, only when there is an arrival date: a day the seller noted without one stays internal. */
+  dispatch?: Readonly<{ day: DispatchDate; arrival: DispatchDate }>;
   state: Exclude<CheckoutState, { kind: "not_enabled" }>;
 }>;
 
@@ -154,6 +161,10 @@ function publicDelivery(snapshot: DeliverySnapshot): CheckoutDelivery {
   return delivery;
 }
 
+function publicDispatch({ scheduledDispatchDate: day, deliveryTransitDays: transit }: CheckoutOrder): CheckoutView["dispatch"] {
+  return day && transit !== undefined && transit !== null ? { day, arrival: arrivalDate(day, transit) } : undefined;
+}
+
 export function checkoutView(order: CheckoutOrder): Result<CheckoutView, CheckoutError> {
   const state = checkoutState(order);
   if (!state.success) return state;
@@ -165,6 +176,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
   const name = order.buyer?.name ?? customer?.name ?? null;
   const phone = order.buyer?.phone ?? customer?.phone ?? null;
   const document = prefill.document ?? customer?.document ?? undefined;
+  const dispatch = publicDispatch(order);
   return ok({ companyName: order.companyName, number: order.number,
     buyer: order.buyer || name || phone || document ? { name, phone, ...document ? { document } : {} } : null,
     ...prefill.invoice ? { invoice: prefill.invoice } : {},
@@ -172,7 +184,7 @@ export function checkoutView(order: CheckoutOrder): Result<CheckoutView, Checkou
     items: order.items.map(({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal, discounts }) => ({ variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal,
       ...discounts && discounts.regularUnitPrice.amount > unitPrice.amount ? { regularUnitPrice: discounts.regularUnitPrice } : {} })),
     itemsTotal: order.itemsTotal, ...order.discounts?.order ? { discountAmount: order.discounts.order.amount } : {},
-    ...order.discounts?.freeDelivery ? { deliveryCharge: { amount: 0, currency: order.total.currency }, freeDelivery: order.discounts.freeDelivery } : {}, delivery, deliveryCost: order.deliveryCost, total: order.total, state: state.data });
+    ...order.discounts?.freeDelivery ? { deliveryCharge: { amount: 0, currency: order.total.currency }, freeDelivery: order.discounts.freeDelivery } : {}, delivery, deliveryCost: order.deliveryCost, ...dispatch ? { dispatch } : {}, total: order.total, state: state.data });
 }
 
 export function canAccessBuyerPayment(order: Pick<CheckoutOrder, "checkoutEnabledAt" | "checkoutConfirmedAt" | "cancelled" | "buyer">): Result<null, CheckoutError> {

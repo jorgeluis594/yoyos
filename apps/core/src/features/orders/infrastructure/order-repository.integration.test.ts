@@ -1744,7 +1744,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     const parsed = parseRatedDeliverySelection({ method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } });
     if (!parsed.success) throw new Error("Invalid pickup");
     const input = { buyer: buyer.data, expectedTotal: { amount: 0.2, currency: "PEN" as const },
-      delivery: { kind: "replace" as const, selection: parsed.data, expectedPrice: { amount: 0, currency: "PEN" as const } } };
+      delivery: { kind: "replace" as const, selection: parsed.data, expectedPrice: { amount: 0, currency: "PEN" as const }, dispatchDay: null } };
     await withTenantIsolation(f.companyId, async () => {
       expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: false }, store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, context)).success).toBe(true);
     });
@@ -1820,7 +1820,7 @@ test("a checkout confirmation sets the hidden favorite method on a customer with
       if (!buyer.success) throw new Error("Invalid buyer");
       const access = await create();
       expect(await orders.confirmCheckoutDelivery({ buyer: buyer.data, expectedTotal: { amount: 0.1, currency: "PEN" },
-        delivery: { kind: "replace", selection: pickup.data, expectedPrice: { amount: 0, currency: "PEN" } }, favoritePaymentMethodId: favoritePaymentMethodId as FavoritePaymentMethodId }, access)).toMatchObject({ success: true });
+        delivery: { kind: "replace", selection: pickup.data, expectedPrice: { amount: 0, currency: "PEN" }, dispatchDay: null }, favoritePaymentMethodId: favoritePaymentMethodId as FavoritePaymentMethodId }, access)).toMatchObject({ success: true });
       return withTenantIsolation(f.companyId, async () => (await prisma.customer.findFirstOrThrow({ where: { phone } })).favoritePaymentMethodId);
     };
     expect(await confirm("+51987654321", randomUUID())).toBeNull();
@@ -1852,7 +1852,7 @@ test("checkout validates immutable home rate and current price before total and 
       expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: [existingZone(zone, { amount: 10 })] }, context)).success).toBe(true);
       return { selection: selection.data, zone };
     });
-    const input = { buyer: buyer.data, delivery: { kind: "replace" as const, selection: prepare.selection, expectedPrice: { amount: 8, currency: "PEN" as const } }, expectedTotal: { amount: 10.2, currency: "PEN" as const } };
+    const input = { buyer: buyer.data, delivery: { kind: "replace" as const, selection: prepare.selection, expectedPrice: { amount: 8, currency: "PEN" as const }, dispatchDay: null }, expectedTotal: { amount: 10.2, currency: "PEN" as const } };
     expect(await orders.confirmCheckoutDelivery(input, access)).toMatchObject({ error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10 } } });
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.orderBuyer.findUnique({ where: { orderId: access.orderId } })).toBeNull();

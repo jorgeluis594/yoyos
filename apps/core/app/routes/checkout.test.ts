@@ -162,7 +162,12 @@ test("delivery confirmation constructs domain selection and redirects to payment
   expect(result).toBeInstanceOf(Response);
   expect((result as Response).headers.get("Location")).toBe(`/checkout/${params.orderId}`);
   expect((result as Response).headers.get("Cache-Control")).toBe("no-store");
-  expect(confirm).toHaveBeenCalledWith({ ...body, delivery: { ...delivery, selection: { ...delivery.selection, recipient: { ...delivery.selection.recipient, phone: body.buyer.phone } } } }, access);
+  expect(confirm).toHaveBeenCalledWith({ ...body, delivery: { ...delivery, dispatchDay: null, selection: { ...delivery.selection, recipient: { ...delivery.selection.recipient, phone: body.buyer.phone } } } }, access);
+});
+
+test("a refused dispatch day answers its code without a text, for the page to write it and quote again", async () => {
+  vi.spyOn(orders, "confirmCheckoutDelivery").mockResolvedValue(err({ code: "DISPATCH_DAY_UNAVAILABLE", message: "private" }));
+  expect(await action(args(body))).toMatchObject({ data: { checkout: null, code: "DISPATCH_DAY_UNAVAILABLE", message: null }, init: { status: 422 } });
 });
 
 describe("recipient rule", () => {
