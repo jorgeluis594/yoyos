@@ -4,15 +4,18 @@ import type { CompanyId, UserId } from "@shared/identity";
 import type { Country } from "@shared/country";
 import type { Member } from "@core/src/features/team/domain/team-change";
 import { isExpired, type Invitation } from "@core/src/features/team/domain/invitation";
-import type { TeamAccess, TeamTransaction, Unavailable } from "@core/src/features/team/application/team-ports";
+import { noPlaces, type MemberPlaces, type TeamCatalog } from "@core/src/features/team/domain/member-places";
+import type { PlaceDependencies, TeamAccess, TeamTransaction, Unavailable } from "@core/src/features/team/application/team-ports";
 
 export type TeamView = Readonly<{
-  members: readonly (Member & Readonly<{ isSelf: boolean; hasAssistants: boolean }>)[];
+  members: readonly (Member & MemberPlaces & Readonly<{ isSelf: boolean; hasAssistants: boolean }>)[];
   invitations: readonly (Invitation & Readonly<{ expired: boolean }>)[];
   paymentReaderOffered: boolean;
+  /** Null with branches and warehouses off: no place is shown or asked. */
+  places: TeamCatalog | null;
 }>;
 
-export type LoadTeamDependencies = Readonly<{
+export type LoadTeamDependencies = PlaceDependencies & Readonly<{
   transaction: TeamTransaction;
   findMembers: (companyId: CompanyId) => Promise<Result<readonly Member[], Unavailable>>;
   findInvitations: (companyId: CompanyId) => Promise<Result<readonly Invitation[], Unavailable>>;
@@ -24,7 +27,7 @@ export type LoadTeamDependencies = Readonly<{
 /** Active people first, then by name. */
 const byPresence = (left: Member, right: Member) => Number(right.active) - Number(left.active) || left.name.localeCompare(right.name);
 
-export function loadTeam(input: Readonly<{ country: Country }>, access: TeamAccess, deps: LoadTeamDependencies): Promise<Result<TeamView, Unavailable>> {
+export function loadTeam(input: Readonly<{ country: Country; enabled: boolean }>, access: TeamAccess, deps: LoadTeamDependencies): Promise<Result<TeamView, Unavailable>> {
   return deps.transaction(access.companyId, async (): Promise<Result<TeamView, Unavailable>> => {
     const members = await deps.findMembers(access.companyId);
     if (!members.success) return members;
@@ -32,11 +35,14 @@ export function loadTeam(input: Readonly<{ country: Country }>, access: TeamAcce
     if (!invitations.success) return invitations;
     const connected = await deps.findAccountsWithAssistants(access.companyId);
     if (!connected.success) return connected;
+    const stored = await deps.readPlaces(access.companyId);
+    if (!stored.success) return stored;
     const now = deps.clock();
     return ok({
-      members: [...members.data].sort(byPresence).map((member) => ({ ...member, isSelf: member.id === access.userId, hasAssistants: connected.data.has(member.id) })),
+      members: [...members.data].sort(byPresence).map((member) => ({ ...member, ...stored.data.assignments.get(member.id) ?? noPlaces, isSelf: member.id === access.userId, hasAssistants: connected.data.has(member.id) })),
       invitations: invitations.data.map((invitation) => ({ ...invitation, expired: isExpired(invitation, now) })),
       paymentReaderOffered: deps.offersPaymentReader(input.country),
+      places: input.enabled ? stored.data.catalog : null,
     });
   });
 }

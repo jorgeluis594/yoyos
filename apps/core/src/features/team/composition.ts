@@ -7,6 +7,7 @@ import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrast
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { createFixedWindowLimiter } from "@core/src/shared/infrastructure/fixed-window-limiter";
 import { sendEmail } from "@core/src/shared/emails/composition";
+import { branches } from "@core/src/features/branches/composition";
 import { accountAssistantConnections } from "@core/src/features/assistants/composition";
 import { offersPaymentReader } from "@core/src/features/wallet-payments/composition";
 import type { Role } from "@core/src/features/users";
@@ -14,9 +15,10 @@ import { loadTeam } from "@core/src/features/team/application/load-team";
 import { invitePerson } from "@core/src/features/team/application/invite-person";
 import { resendInvitation } from "@core/src/features/team/application/resend-invitation";
 import { cancelInvitation } from "@core/src/features/team/application/cancel-invitation";
-import { changeMemberRole, setMemberAccess, type ChangedMember } from "@core/src/features/team/application/change-member";
+import { changeMemberAccess, setMemberAccess, type ChangedMember } from "@core/src/features/team/application/change-member";
 import { joinCompany } from "@core/src/features/team/application/join-company";
 import { listMyInvitations } from "@core/src/features/team/application/list-my-invitations";
+import type { MemberPlaces } from "@core/src/features/team/domain/member-places";
 import type { TeamAccess, TeamTransaction } from "@core/src/features/team/application/team-ports";
 import type { InvitationId } from "@core/src/features/team/domain/invitation";
 import type { MemberChangeError } from "@core/src/features/team/domain/team-change";
@@ -40,9 +42,11 @@ const emailsOfTheDay = createFixedWindowLimiter(teamConfig.invitationEmailsPerDa
   (companyId) => log.warn({ event: "team_invitation_limit_reached", companyId }, "team_invitation_limit_reached"));
 
 const clock = () => new Date();
+const places = { readPlaces: branches.readTeamPlaces, replaceAssignments: branches.replaceAssignments };
 const actor = { transaction, lockCompany: team.lockCompany, findMembers: team.findMembers };
 const sending = {
   ...actor,
+  readPlaces: places.readPlaces,
   takeEmailSlot: (companyId: CompanyId) => emailsOfTheDay(companyId).allowed,
   sendInvitation: createSendInvitation(sendEmail, process.env.BETTER_AUTH_URL ?? "http://localhost:3000"),
   clock,
@@ -60,6 +64,8 @@ function logSaved(access: TeamAccess, result: Readonly<{ invitation: { id: strin
 }
 
 function logged(access: TeamAccess, result: Result<ChangedMember, MemberChangeError>) {
+  if (result.success && result.data.placesChanged) log.info({ event: "member_places_changed", companyId: access.companyId, userId: access.userId,
+    memberId: result.data.member.id, branchCount: result.data.places.branchIds.length, warehouseCount: result.data.places.warehouseIds.length }, "member_places_changed");
   if (result.success && result.data.changed) log.info({ event: "team_member_changed", companyId: access.companyId, userId: result.data.member.id, actorUserId: access.userId,
     role: result.data.member.role, active: result.data.member.active, endedConnections: result.data.endedConnections }, "team_member_changed");
   return result;
@@ -67,9 +73,9 @@ function logged(access: TeamAccess, result: Result<ChangedMember, MemberChangeEr
 
 /** The administrator's operations; the route has already asked for `team.manage`. */
 export const companyTeam = {
-  load: (country: Country, access: TeamAccess) => loadTeam({ country }, access, { transaction, findMembers: team.findMembers, findInvitations: invitations.findInvitations,
-    findAccountsWithAssistants: accountAssistantConnections.findAccounts, offersPaymentReader, clock }),
-  async invite(input: Readonly<{ email: string; role: Role; language: "es" | "pt" }>, access: TeamAccess) {
+  load: (input: Readonly<{ country: Country; enabled: boolean }>, access: TeamAccess) => loadTeam(input, access, { transaction, findMembers: team.findMembers, findInvitations: invitations.findInvitations,
+    findAccountsWithAssistants: accountAssistantConnections.findAccounts, readPlaces: places.readPlaces, offersPaymentReader, clock }),
+  async invite(input: Readonly<{ email: string; role: Role; language: "es" | "pt"; enabled: boolean }> & MemberPlaces, access: TeamAccess) {
     const result = await invitePerson(input, access, { ...sending, saveInvitation: invitations.saveInvitation });
     if (result.success && result.data.status === "invited") logSaved(access, result.data, false);
     return result;
@@ -84,7 +90,8 @@ export const companyTeam = {
     if (result.success && result.data.cancelled) log.info({ event: "team_invitation_cancelled", companyId: access.companyId, invitationId }, "team_invitation_cancelled");
     return result;
   },
-  changeRole: async (memberId: UserId, role: Role, access: TeamAccess) => logged(access, await changeMemberRole({ memberId, role }, access, changes)),
+  changeAccess: async (input: Readonly<{ memberId: UserId; role: Role; enabled: boolean }> & MemberPlaces, access: TeamAccess) =>
+    logged(access, await changeMemberAccess(input, access, { ...changes, ...places })),
   setAccess: async (memberId: UserId, active: boolean, access: TeamAccess) => logged(access, await setMemberAccess({ memberId, active }, access, changes)),
 };
 
@@ -93,7 +100,7 @@ export const myInvitations = {
   list: (userId: UserId) => listMyInvitations({ userId }, { findAccount: team.findAccount, findReceivedInvitations: invitations.findReceivedInvitations, findCompanyName: team.findCompanyName }),
   async join(companyId: CompanyId, userId: UserId) {
     const result = await joinCompany({ companyId }, { userId }, { transaction, lockCompany: team.lockCompany, findAccount: team.findAccount,
-      consumeInvitation: invitations.consumeInvitation, linkAccount: team.linkAccount, clock });
+      consumeInvitation: invitations.consumeInvitation, linkAccount: team.linkAccount, ...places, clock });
     if (result.success && result.data.joined) log.info({ event: "team_member_joined", companyId, userId, role: result.data.role }, "team_member_joined");
     return result;
   },

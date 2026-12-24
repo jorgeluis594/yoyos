@@ -6,6 +6,7 @@ import { comparableText } from "@shared/comparable-text";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
 import type { Branch, BranchId, PlaceName } from "@core/src/features/branches/domain/branch";
+import type { BranchValues } from "@core/src/features/branches/application/save-branch";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
@@ -40,11 +41,47 @@ export async function findMainBranchWarehouseId(): Promise<Result<WarehouseId | 
   }
 }
 
+const toBranch = (row: { id: string; name: string; address: string | null; phone: string | null; isMain: boolean; warehouse: { id: string; name: string } }): Branch =>
+  ({ ...row, id: row.id as BranchId, name: row.name as PlaceName, warehouse: { id: row.warehouse.id as WarehouseId, name: row.warehouse.name } });
+
 export async function findMainBranch(): Promise<Result<Branch | null, PersistenceError>> {
   try {
     const row = await prisma.branch.findFirst({ where: { companyId: getCompanyId(), isMain: true }, select: columns });
-    return ok(row ? { ...row, id: row.id as BranchId, name: row.name as PlaceName, warehouse: { id: row.warehouse.id as WarehouseId, name: row.warehouse.name } } : null);
+    return ok(row ? toBranch(row) : null);
   } catch (cause) {
     return failed("main_branch_read_failed", cause);
   }
 }
+
+async function inBranches<T>(event: string, work: () => Promise<T>): Promise<Result<T, PersistenceError>> {
+  try { return ok(await work()); }
+  catch (cause) { return failed(event, cause); }
+}
+
+export const listBranches = () => inBranches("branch_list_failed", async () => (await prisma.branch.findMany({ where: { companyId: getCompanyId() },
+  select: columns, orderBy: [{ isMain: "desc" }, { createdAt: "asc" }, { id: "asc" }] })).map(toBranch));
+
+export const findBranch = (id: BranchId) => inBranches("branch_read_failed", async () => {
+  const row = await prisma.branch.findFirst({ where: { id, companyId: getCompanyId() }, select: { warehouseId: true } });
+  return row && { warehouseId: row.warehouseId as WarehouseId };
+});
+
+export const findBranchByName = (nameKey: string) => inBranches("branch_read_failed", async () => {
+  const row = await prisma.branch.findFirst({ where: { nameKey, companyId: getCompanyId() }, select: { id: true } });
+  return row && { id: row.id as BranchId };
+});
+
+export const countBranches = () => inBranches("branch_count_failed", () => prisma.branch.count({ where: { companyId: getCompanyId() } }));
+
+export const hasWarehouse = (id: WarehouseId) => inBranches("branch_warehouse_read_failed", async () =>
+  (await prisma.warehouse.count({ where: { id, companyId: getCompanyId() } })) > 0);
+
+export const insertBranch = (branch: BranchValues) => inBranches("branch_insert_failed", async () => {
+  await prisma.branch.create({ data: { ...branch, isMain: false } });
+  return null;
+});
+
+export const updateBranch = ({ id, ...values }: BranchValues) => inBranches("branch_update_failed", async () => {
+  await prisma.branch.update({ where: { id, companyId: getCompanyId() }, data: values });
+  return null;
+});

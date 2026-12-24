@@ -24,6 +24,13 @@ function open() {
   return operations;
 }
 
+test('an almacenero invitation shows its own role', async () => {
+  mockList.mockResolvedValue(ok({ email: 'ana@gmail.com', currentCompanyName: null, invitations: [{ ...invitation(1, 'Kira Store'), role: 'warehouse_keeper' as const }] }));
+  open();
+  await screen.findByText('Kira Store te invitó como Almacenero');
+  expect(screen.getByText('Ve los productos y ajusta el stock de sus almacenes. No ve ventas, clientes ni dinero.')).toBeTruthy();
+});
+
 test('invitations are checked before the company form', async () => {
   let answer: (value: unknown) => void = () => undefined;
   mockList.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
