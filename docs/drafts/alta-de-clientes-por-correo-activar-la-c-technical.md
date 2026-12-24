@@ -438,6 +438,7 @@ Wave 1: T1 (signup and email)  ──▶  Wave 2: T2 (page and activation)
 7. The invitation email behaves as before. The signup tests of §14 (unit and integration), with those of the domain, the email and `sendEmailWithin`, are green.
 
 **Files:** creates the domain file, `sign-up-account.ts`, `account-signup-repository.ts`, `activation-secret.ts`, `account-signup-config.ts`, `activation-email.tsx`, `account-signup-schemas.ts`, `account-signup-routes.ts`, `send-email-within.ts`, `src/composition/account-signups.ts`, the migration and their tests; modifies `schema.prisma`, `src/app.ts`, `invitation-email.tsx`, `app/locales.ts` (`emails`), `.env.example`, `scripts/run-tests.sh`, `compose.yaml` and `compose.prod.yaml`. Patterns to follow: `src/features/team/application/invite-person.ts` and `src/features/team/infrastructure/emails/invitation-email.tsx`.
+**Implementation notes:** the foreign key to `user` locks that table against writes while it is added, so the migration sets `SET LOCAL lock_timeout = '5s'` in its transaction, as `20261223115518_add_discounts` does.
 **Review:** own — a private key, account credentials, concurrency of the limit and an external contract.
 **Depends on:** nothing.
 
