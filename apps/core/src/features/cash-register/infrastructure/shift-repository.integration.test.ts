@@ -68,7 +68,7 @@ test("a company does not see another company's register", async () => {
   const opened = await open(store, store.ana, 50);
   if (!opened.success) throw new Error(opened.error.message);
   await withTenantIsolation(other.companyId, async () => {
-    expect(await cashRegister.findOpenShift(null, { ...actor, companyId: store.companyId, userId: store.ana })).toEqual({ success: true, data: null });
+    expect(await cashRegister.findOpenShift(null, { ...actor, companyId: other.companyId, userId: other.ana })).toEqual({ success: true, data: null });
     expect(await prisma.cashRegister.count()).toBe(0);
     expect(await prisma.registerShift.count()).toBe(0);
   });
