@@ -5,8 +5,8 @@ import type { SalesReadFailure, SalesWindow } from "@core/src/features/orders/ap
 
 /** Exact, in any date and any currency; both dates are null for a variant sold in the window, and `firstAfter` is null unless it was asked for. */
 export type VariantSaleDates = Readonly<{ variantId: string; soldInWindow: boolean; lastBefore: Date | null; firstAfter: Date | null }>;
-/** `needFirstAfter`: the period ended before today, so a later sale can exist. */
-export type FindVariantSaleDatesInput = Readonly<{ window: SalesWindow; variantIds: readonly string[]; needFirstAfter: boolean }>;
+/** `needFirstAfter`: the period ended before today, so a later sale can exist. `branchId` counts only the sales of one branch. */
+export type FindVariantSaleDatesInput = Readonly<{ window: SalesWindow; variantIds: readonly string[]; needFirstAfter: boolean; branchId?: string }>;
 export type FindVariantSaleDatesDependencies = Readonly<{
   readSaleDates: (input: FindVariantSaleDatesInput, companyId: CompanyId) => Promise<Result<readonly VariantSaleDates[], SalesReadFailure>>;
 }>;

@@ -10,7 +10,7 @@ import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { SalesReadFailure } from "@core/src/features/orders/application/sales-types";
 import type { CurrencySoldTotals, SoldVariant, SoldVariantsSummary, SummarizeSoldVariantsInput } from "@core/src/features/orders/application/summarize-sold-variants";
 import type { FindVariantSaleDatesInput, VariantSaleDates } from "@core/src/features/orders/application/find-variant-sale-dates";
-import { visibleOrder } from "@core/src/features/orders/infrastructure/order-visibility";
+import { ofBranch, visibleOrder } from "@core/src/features/orders/infrastructure/order-visibility";
 import { centsText, moneyOfCents } from "@core/src/features/orders/infrastructure/sales-cents";
 
 const count = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().refine(Number.isSafeInteger));
@@ -53,7 +53,7 @@ export function soldVariantsSql(companyId: string, input: SummarizeSoldVariantsI
   const narrowed = input.variantIds === undefined ? Prisma.empty : Prisma.sql`HAVING GROUPING(i."variantId") = 1 OR i."variantId" = ANY(${[...input.variantIds]}::uuid[])`;
   return Prisma.sql`WITH w AS (
       SELECT o.id, o.currency FROM "Order" o
-      WHERE o."companyId" = ${companyId}::uuid AND o."createdAt" >= ${input.window.from} AND o."createdAt" < ${input.window.before} AND NOT o.cancelled AND ${visibleOrder}
+      WHERE o."companyId" = ${companyId}::uuid AND o."createdAt" >= ${input.window.from} AND o."createdAt" < ${input.window.before} AND NOT o.cancelled AND ${visibleOrder} ${ofBranch(input.branchId)}
     ), sold AS (
       SELECT w.currency, i."variantId", GROUPING(i."variantId") AS whole, sum(i.quantity) AS units, sum(i.subtotal - i."orderDiscountShare") AS amount
       FROM w JOIN "OrderItem" i ON i."companyId" = ${companyId}::uuid AND i."orderId" = w.id AND i."orderId" = ANY(ARRAY(SELECT id FROM w))
@@ -94,6 +94,7 @@ export async function readSoldVariants(input: SummarizeSoldVariantsInput, compan
  * the dates before and after are looked up only for a variant not sold in the window. The `OFFSET 0` fence keeps the planner from flattening the probe into a join.
  */
 export function saleDatesSql(companyId: string, input: FindVariantSaleDatesInput): Prisma.Sql {
+  if (input.branchId !== undefined) return branchSaleDatesSql(companyId, input);
   const probe = (condition: Prisma.Sql, direction: Prisma.Sql) => Prisma.sql`SELECT oi."orderCreatedAt" FROM "OrderItem" oi
       JOIN "Order" o ON o."companyId" = oi."companyId" AND o.id = oi."orderId"
       WHERE oi."companyId" = ${companyId}::uuid AND oi."variantId" = ids.variant_id AND ${condition} AND NOT o.cancelled AND ${visibleOrder}
@@ -106,6 +107,34 @@ export function saleDatesSql(companyId: string, input: FindVariantSaleDatesInput
       ${input.needFirstAfter ? Prisma.sql`CASE WHEN NOT s.sold THEN (${probe(after, Prisma.sql`ASC`)}) END` : Prisma.sql`NULL::timestamp`} AS "firstAfter"
     FROM unnest(${[...input.variantIds]}::uuid[]) AS ids(variant_id)
     CROSS JOIN LATERAL (SELECT (${probe(inWindow, Prisma.sql`ASC`)}) IS NOT NULL AS sold OFFSET 0) s`;
+}
+
+/**
+ * The same rows for one branch. A probe per variant would walk the whole history of a variant that sells in other branches and never in this one, because
+ * only the order knows its branch; so the branch's valid orders are read once, from `Order (companyId, branchId, createdAt, id)`, and hash joined with the
+ * items of the requested variants, read per variant from the item date index (`OFFSET 0` keeps that probe, so the item table of other companies is never scanned).
+ * The cost follows this branch's orders and these variants' items. The CTE is not materialized: a materialized one hides its columns' statistics, and a small
+ * store then joins it by nested loop.
+ */
+function branchSaleDatesSql(companyId: string, input: FindVariantSaleDatesInput): Prisma.Sql {
+  const { from, before } = input.window;
+  // Later sales are read only when they are asked for.
+  const upTo = input.needFirstAfter ? Prisma.empty : Prisma.sql`AND oi."orderCreatedAt" < ${before}`;
+  return Prisma.sql`WITH branch_orders AS NOT MATERIALIZED (
+      SELECT o.id FROM "Order" o WHERE o."companyId" = ${companyId}::uuid ${ofBranch(input.branchId)} AND NOT o.cancelled AND ${visibleOrder}
+    ), sales AS (
+      SELECT ids.variant_id, bool_or(i.at >= ${from} AND i.at < ${before}) AS sold,
+        max(i.at) FILTER (WHERE i.at < ${from}) AS last_before, min(i.at) FILTER (WHERE i.at >= ${before}) AS first_after
+      FROM unnest(${[...input.variantIds]}::uuid[]) AS ids(variant_id)
+      CROSS JOIN LATERAL (SELECT oi."orderId" AS order_id, oi."orderCreatedAt" AS at FROM "OrderItem" oi
+        WHERE oi."companyId" = ${companyId}::uuid AND oi."variantId" = ids.variant_id ${upTo} OFFSET 0) i
+      JOIN branch_orders b ON b.id = i.order_id
+      GROUP BY ids.variant_id
+    )
+    SELECT ids.variant_id::text AS "variantId", COALESCE(s.sold, false) AS "soldInWindow",
+      CASE WHEN s.sold THEN NULL ELSE s.last_before END AS "lastBefore",
+      CASE WHEN s.sold THEN NULL ELSE s.first_after END AS "firstAfter"
+    FROM unnest(${[...input.variantIds]}::uuid[]) AS ids(variant_id) LEFT JOIN sales s ON s.variant_id = ids.variant_id`;
 }
 
 export async function readSaleDates(input: FindVariantSaleDatesInput, companyId: CompanyId): Promise<Result<readonly VariantSaleDates[], SalesReadFailure>> {
