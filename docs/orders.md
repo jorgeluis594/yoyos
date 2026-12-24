@@ -403,8 +403,9 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 | Filter | Options | Selection |
 | --- | --- | --- |
 | «Fecha» | «Hoy», «Ayer», «Últimos 7 días», «Últimos 30 días», «Este mes», «Entre dos fechas» («Desde», «Hasta») | One |
-| «Pago» | «Sin pago», «Pago parcial», «Pagado» | Several |
+| «Pago» | «Sin pago», «Pago parcial», «Pagado», «Pago por revisar» | Several |
 | «Entrega» | «Sin enviar», «Enviado», «Entregado» | Several |
+| «Fecha de despacho» | «Atrasado», «Para hoy» | Several |
 | «Modalidad de entrega» | «Domicilio», «Agencia», «Recojo en tienda» | Several |
 | «Origen» | «Registrado por el vendedor», «WhatsApp», «Catálogo», and «Venta en tienda» while the [feature](cash-register.md) is on | Several |
 | «Categoría» | «Todas las categorías» and the store's categories | One |
@@ -412,7 +413,9 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 
 - Options of one filter add up (OR); filters, toggles and search narrow each other (AND).
 - «Sin cliente» returns only orders without an `OrderBuyer` row. A chat order always has one (even empty, tied to its contact), so it is never listed under «Sin cliente», including one whose row shows the contact's number or username. Search matches the buyer's phone, not the contact's number or username (finding a chat order by its contact number is not offered).
-- «Pago» counts confirmed payments only: «Sin pago» nothing confirmed, «Pago parcial» above zero and below the total, «Pagado» covering it (completed sales included). «Entrega» matches the delivery state (completed sales are «Entregado»). Cancelled sales never match a toggle or a «Pago» or «Entrega» option; they match the rest.
+- «Pago» counts confirmed payments only: «Sin pago» nothing confirmed, «Pago parcial» above zero and below the total, «Pagado» covering it (completed sales included). «Entrega» matches the delivery state (completed sales are «Entregado»). Cancelled sales never match a toggle or a «Pago», «Entrega» or «Fecha de despacho» option; they match the rest.
+- «Pago por revisar» is the exception to confirmed payments: not cancelled sales with at least one reported payment neither approved nor rejected, fully paid ones included, each listed once.
+- «Fecha de despacho» reads the scheduled dispatch date of sales with delivery pending, so shipped, delivered and undated ones match neither option: «Atrasado» is scheduled before today and «Para hoy» today. These two filters are what the [dashboard](dashboard.md) counters open.
 - «Modalidad» is the delivery chosen for the sale; one with no delivery yet matches none. «Origen»: registered in Yoyos by any user of the store, created from a chat, placed from the catalog, or charged at the counter, which «Registrado por el vendedor» leaves out. «Categoría» matches a sale with any product currently in that category.
 - Dates are whole Lima days on the creation date, relative to the day the list is opened; «Últimos 7 días» is today and the six days before, «Este mes» from the 1st to today, and a range includes both days, either may be empty.
 - Choices apply only with the primary button, which counts the matches with the current search and toggles: «Ver 9 ventas», «Ver 1 venta». While the count loads or if it fails it reads «Ver ventas» and still applies. Closing the drawer discards the choices; **Limpiar** unselects everything without applying. At 390 px the drawer is full width and its buttons stay visible while the content scrolls.
@@ -421,7 +424,7 @@ Creating and reviewing an order share one screen, described in [Order view](orde
 
 - Under the search row, «Filtrando por:» shows one label per drawer filter in use («Últimos 7 días», «1 dic – 11 dic», «Desde 1 dic», «Sin pago, Pago parcial», the category name, «Sin cliente»), each with an X named «Quitar …», and **Borrar filtros**, which clears only the drawer filters. «Filtros» shows how many labels there are. Search and toggles are not labels.
 - Without sales: «Aún no hay pedidos. Crea tu primera venta para comenzar.». With no matches: «No hay ventas con estos filtros.» and **Ver todas las ventas**, which also clears search and toggles. Load errors and invalid filters in the address show «No se pudieron cargar las ventas» / «Filtros no válidos» with «Volver a ventas».
-- Search, toggles, filters and page live in the address (`search`, `unpaid=1`, `undelivered=1`, `date`, `from`, `to`, `payment`, `delivery`, `method`, `source`, `category`, `customer`, `page`): back, reload and a shared link keep them, and any change returns to page 1. The drawer count comes from `/orders/count` with the same query.
+- Search, toggles, filters and page live in the address (`search`, `unpaid=1`, `undelivered=1`, `date`, `from`, `to`, `payment`, `delivery`, `dispatch`, `method`, `source`, `category`, `customer`, `page`): back, reload and a shared link keep them, and any change returns to page 1. The drawer count comes from `/orders/count` with the same query.
 - The texts belong to the web list only; the order view and the mobile app keep theirs. Every text exists in Spanish and Portuguese.
 
 ## Mobile sales flow
