@@ -3,7 +3,8 @@ import type { Result } from "@shared/result";
 import type { Money } from "@shared/money";
 import type { CatalogSubdomain } from "@shared/catalog-subdomain";
 import { products, type AssistantReadOperation } from "@core/src/features/products/composition";
-import { withMainStock } from "@core/src/features/branches/composition";
+import { mainStockScope } from "@core/src/features/branches/composition";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { catalogStorefront, storeUrl, type StorefrontState } from "@core/src/features/catalog";
 import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { stockLevelOf } from "@core/src/features/products/domain/stock-level";
@@ -32,8 +33,10 @@ type Snapshot = <T, E extends ReadError>(work: () => Promise<Result<T, E>>, oper
 export type ProductCapabilityPorts = Readonly<{
   snapshot: Snapshot;
   describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<StorefrontState, ReadError>>;
-  search: (request: ProductSearchRequest) => Promise<Result<AssistantSearchOutcome, SearchForAssistantError>>;
-  find: (reference: ProductReferenceRequest) => Promise<Result<FoundProduct | null, AssistantReadError>>;
+  /** The warehouses whose stock the call adds up; read before the snapshot, so its statements are not the snapshot's. */
+  stockScope: () => Promise<Result<StockScope, ReadError>>;
+  search: (request: ProductSearchRequest, scope: StockScope) => Promise<Result<AssistantSearchOutcome, SearchForAssistantError>>;
+  find: (reference: ProductReferenceRequest, scope: StockScope) => Promise<Result<FoundProduct | null, AssistantReadError>>;
   listCategories: (currency: StorefrontState["currency"]) => Promise<Result<readonly AssistantCategory[], AssistantReadError>>;
   photoUrl: (storageKey: string) => Promise<string | null>;   // from the storage key, no network; null when the address cannot be built
   storeUrl: (subdomain: string, path?: string) => string;
@@ -117,6 +120,14 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
     };
   }
 
+  /** The stock scope, or the logged reading-failure answer. */
+  async function scopeFor(tool: string, access: AssistantAccess): Promise<Result<StockScope, ToolRunError>> {
+    const scope = await ports.stockScope();
+    if (scope.success) return scope;
+    log.error({ event: "assistant_tool_failed", companyId: access.companyId, connectionId: access.connectionId, tool, errorCode: scope.error.code }, "assistant_tool_failed");
+    return err(failure());
+  }
+
   /** Takes a slot, runs one budgeted snapshot, and turns any read failure into the logged reading-failure answer. */
   async function guarded<T>(tool: string, operation: AssistantReadOperation, access: AssistantAccess, work: () => Promise<Result<T, ReadError | SearchForAssistantError>>): Promise<Result<T, ToolRunError>> {
     const slot = await slots.acquire();
@@ -148,12 +159,14 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
       });
     },
     async search(request, access) {
+      const scope = await scopeFor("buscar_productos", access);
+      if (!scope.success) return scope;
       return guarded<ProductSearchAnswer>("buscar_productos", "search", access, async () => {
         const described = await ports.describe(access.companyId);
         if (!described.success) return described;
         const state = described.data;
         const storefront = projectStorefront(state, ports.storeUrl);
-        const found = await ports.search(request);
+        const found = await ports.search(request, scope.data);
         if (found.success) {
           if ("kind" in found.data) return ok({ storefront, kind: "unknown_category", categories: found.data.categories });
           const { items, page, total, storeHasProducts } = found.data;
@@ -167,11 +180,13 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
       });
     },
     async find(reference, access) {
+      const scope = await scopeFor("ver_producto", access);
+      if (!scope.success) return scope;
       return guarded("ver_producto", "detail", access, async () => {
         const described = await ports.describe(access.companyId);
         if (!described.success) return described;
         const state = described.data;
-        const found = await ports.find(reference);
+        const found = await ports.find(reference, scope.data);
         if (!found.success) return found;
         const storefront = projectStorefront(state, ports.storeUrl);
         return ok({ storefront, product: found.data === null ? null : productOf(found.data.product, found.data.searchedVariantId, found.data.categories, state, await photosOf(found.data)) });
@@ -183,9 +198,10 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
 export const productToolsDependencies: ProductToolsDependencies = createProductToolsDependencies({
   snapshot: (work, operation) => products.readForAssistant(work, operation),
   describe: (companyId) => catalogStorefront.describe(companyId),
-  search: (request) => withMainStock(({ scope }) => products.searchForAssistant(request, scope)),
+  stockScope: mainStockScope,
+  search: (request, scope) => products.searchForAssistant(request, scope),
   listCategories: (currency) => products.listCategoriesForAssistant({ currency }),
-  find: (reference) => withMainStock(({ scope }) => products.findForAssistant(reference.by === "id" ? { by: "id", id: reference.id as ProductId } : reference, scope)),
+  find: (reference, scope) => products.findForAssistant(reference.by === "id" ? { by: "id", id: reference.id as ProductId } : reference, scope),
   photoUrl: publicImageUrl,
   storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),
   appLink: (productId) => `${authIssuer}/products/${productId}`,

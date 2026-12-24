@@ -134,12 +134,13 @@ test("rolls back the edit when the caller's transaction fails after it", async (
 test("an edit with name, price and photos runs at most 32 statements under the product lock (ceiling 36)", async () => {
   const seeded = await polo();
   const productId = seeded.productId as ProductId;
+  const stock = await asCompany(() => mainStock());
   const measured = await asCompany(() => countedStatements(() => withinTransaction(async () => productAssistantEdit.edit({
-    productId, patch: { name: "Polo medido", priceCents: 6990, photos: { mode: "append", entries: [{ kind: "new", imageId: images[3]! }] } } }, testSeller(), await mainStock()))));
+    productId, patch: { name: "Polo medido", priceCents: 6990, photos: { mode: "append", entries: [{ kind: "new", imageId: images[3]! }] } } }, testSeller(), stock))));
   expect(measured.result.success).toBe(true);
   expect(measured.statements.length, measured.statements.join("\n")).toBeLessThanOrEqual(32);
   const withCategories = await asCompany(() => countedStatements(() => withinTransaction(async () => productAssistantEdit.edit({
-    productId, patch: { name: "Polo con categorías", priceCents: 7990, categoryNames: ["faldas", "blusas"] } }, testSeller(), await mainStock()))));
+    productId, patch: { name: "Polo con categorías", priceCents: 7990, categoryNames: ["faldas", "blusas"] } }, testSeller(), stock))));
   expect(withCategories.result.success).toBe(true);
   expect(withCategories.statements.length, withCategories.statements.join("\n")).toBeLessThanOrEqual(34);
 });

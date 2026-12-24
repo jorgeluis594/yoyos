@@ -5,7 +5,7 @@ import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { ok } from "@shared/functional";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { productSaveDependencies, productTransaction } from "@core/src/features/products/product-editing";
+import { productEditing as editing, productSaveDependencies, productTransaction } from "@core/src/features/products/product-editing";
 import { saveProduct, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { applyStructureChange } from "@core/src/features/products/infrastructure/repository";
 import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
@@ -124,7 +124,8 @@ test("save issues the same statement count for two and for one hundred variants,
       const seeded = await seedGrid(shape, true);
       const product = await load(seeded.productId);
       expect(product.variants).toHaveLength(shape[0] * shape[1]);
-      const { result, statements, elapsedMs } = await countedStatements(() => productEditing.save(heavySave(product), testSeller()));
+      const { warehouseId, scope } = await mainStock();
+      const { result, statements, elapsedMs } = await countedStatements(() => editing.save({ ...heavySave(product), warehouseId }, testSeller(), scope));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
       expect(statements.length, statements.join("\n")).toBeLessThanOrEqual(42); // 37 + the main warehouse lookup of the stock deletion and of the stock insertion + the volume prices of the load and of the reload + the product categories of the reload
@@ -333,7 +334,8 @@ test("a save that sets 12 photos uses the same number of statements as one that 
       const seeded = await seedProduct({ name: "Fotos", variants: [{ salePrice: 10 }] });
       const product = await load(seeded.productId);
       // The images module needs storage to resolve URLs; the reload only has to read the aggregate.
-      const deps = { ...productSaveDependencies(companyA, seeded.productId, (await mainStock()).scope), reload: async () => ok({ product: await load(seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
+      const { scope } = await asCompany(companyA, () => mainStock());
+    const deps = { ...productSaveDependencies(companyA, seeded.productId, scope), reload: async () => ok({ product: await load(seeded.productId), orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
       const { result, statements } = await countedStatements(() => saveProduct({ ...formOf(product), photoIds: images as never }, { companyId: companyA as CompanyId, userId: testSellerOf(companyA) }, deps));
       if (!result.success) throw new Error(JSON.stringify(result.error));
       counts.push(statements.length);
@@ -349,7 +351,8 @@ test("a lock timeout during the photo lookup is reported once by the save transa
   const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
   const timeout = new Prisma.PrismaClientKnownRequestError("canceling statement due to lock timeout 55P03", { code: "P2010", clientVersion: "7.10.0" });
   try {
-    const deps = { ...productSaveDependencies(companyA, seeded.productId, (await mainStock()).scope), findImages: async () => { throw timeout; } };
+    const { scope } = await asCompany(companyA, () => mainStock());
+    const deps = { ...productSaveDependencies(companyA, seeded.productId, scope), findImages: async () => { throw timeout; } };
     const result = await asCompany(companyA, () => saveProduct({ ...formOf(product), photoIds: [randomUUID() as never] }, { companyId: companyA as CompanyId, userId: testSellerOf(companyA) }, deps));
     expect(result).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
     const failures = errorLog.mock.calls.map(([entry]) => entry as Record<string, unknown>).filter((entry) => entry.event === "product_save_failed");
@@ -366,7 +369,8 @@ test("a product save changing stock on 100 variants issues one ProductStock UPDA
     const seeded = await seedGrid([10, 10]);
     const product = await load(seeded.productId);
     const form = formOf(product);
-    const { result, statements } = await countedStatements(() => productEditing.save({ ...form, variants: form.variants.map((variant) => ({ ...variant, stock: 7 })) }, testSeller()));
+    const { warehouseId, scope } = await mainStock();
+    const { result, statements } = await countedStatements(() => editing.save({ ...form, warehouseId, variants: form.variants.map((variant) => ({ ...variant, stock: 7 })) }, testSeller(), scope));
     if (!result.success) throw new Error(JSON.stringify(result.error));
     expect(statements.filter((text) => /UPDATE "WarehouseStock"/.test(text)), statements.join("\n")).toHaveLength(1);
     expect((await load(seeded.productId)).variants.every((variant) => variant.stock.quantity === 7)).toBe(true);

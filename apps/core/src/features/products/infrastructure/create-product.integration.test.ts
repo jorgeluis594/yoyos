@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productGetDependencies } from "@core/src/features/products/product-editing";
+import { productEditing as editing, productGetDependencies } from "@core/src/features/products/product-editing";
+import { productRepositoryIn } from "@core/src/features/products/infrastructure/repository";
 import { getProduct } from "@core/src/features/products/application/get";
 import type { CreateInput } from "@core/src/features/products/application/create";
 import { findForeignOptionIds, findSkuOwners, insertProduct } from "@core/src/features/products/infrastructure/repository";
@@ -34,6 +35,12 @@ async function countedStatements<T>(work: () => Promise<T>): Promise<{ result: T
     const result = await work();
     return { result, elapsedMs: performance.now() - started, statements: sent.filter((text) => !/^(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)\b/i.test(text) && !/set_config\('app\.company_id'/.test(text)) };
   } finally { counting = false; }
+}
+
+/** The statements of the creation alone: the warehouse is read before the count starts. */
+async function countedCreate(input: Parameters<typeof productEditing.create>[0]) {
+  const { warehouseId } = await mainStock();
+  return countedStatements(() => editing.create({ ...input, warehouseId }, testSeller()));
 }
 
 beforeAll(async () => {
@@ -157,8 +164,8 @@ test("findSkuOwners matches SKUs ignoring case and surrounding spaces", async ()
 
 test("create issues the same statement count for two and for one hundred variants, under the ceiling and the timeout", async () => {
   await withTenantIsolation(companyA, async () => {
-    const small = await countedStatements(() => productEditing.create(grid([2, 1, 1], "SM"), testSeller()));
-    const large = await countedStatements(() => productEditing.create(grid([5, 5, 4], "LG"), testSeller()));
+    const small = await countedCreate(grid([2, 1, 1], "SM"));
+    const large = await countedCreate(grid([5, 5, 4], "LG"));
     expect(small.result.success && large.result.success).toBe(true);
     expect(large.statements.length).toBe(small.statements.length);
     expect(small.statements.length).toBeLessThanOrEqual(10);
@@ -178,7 +185,8 @@ test("list summaries cover only active variants without loading options", async 
       { attributes: { Talla: "S" }, salePrice: 5, stock: 3, status: "inactive" }, { attributes: { Talla: "M" }, salePrice: 6, stock: 4, status: "inactive" },
     ] });
     const single = await seedProduct({ name: "ZZ single", variants: [{ salePrice: 9, sku: "ZZ-ONE", stock: 4 }] });
-    const listed = await countedStatements(() => productRepository.list({ search: "ZZ", sort: "name", page: 1, pageSize: 20 }));
+    const { scope } = await mainStock();
+    const listed = await countedStatements(() => productRepositoryIn(scope).list({ search: "ZZ", sort: "name", page: 1, pageSize: 20 }));
     expect(listed.statements.some((text) => text.includes('"ProductOption"') || text.includes('"ProductVariantOptionValue"'))).toBe(false);
     expect(listed.statements, listed.statements.join("\n")).toHaveLength(2);
     if (!listed.result.success) throw new Error("Listing failed");
@@ -223,8 +231,8 @@ const withTiers = (input: Omit<CreateInput, "warehouseId">): Omit<CreateInput, "
 
 test("create with tiers keeps the same statement count for two and one hundred variants", async () => {
   await withTenantIsolation(companyA, async () => {
-    const small = await countedStatements(() => productEditing.create(withTiers(grid([2, 1, 1], "TSM")), testSeller()));
-    const large = await countedStatements(() => productEditing.create(withTiers(grid([5, 5, 4], "TLG")), testSeller()));
+    const small = await countedCreate(withTiers(grid([2, 1, 1], "TSM")));
+    const large = await countedCreate(withTiers(grid([5, 5, 4], "TLG")));
     expect(small.result.success && large.result.success, JSON.stringify([small.result, large.result])).toBe(true);
     expect(large.statements.length, large.statements.join("\n---\n")).toBe(small.statements.length);
     expect(small.statements.length).toBeLessThanOrEqual(11);

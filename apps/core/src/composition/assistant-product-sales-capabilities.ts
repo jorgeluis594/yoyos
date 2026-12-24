@@ -1,9 +1,12 @@
-import { ok } from "@shared/functional";
+import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { Currency } from "@shared/money";
+import { log } from "@core/src/shared/infrastructure/logger";
+import { salesReadFailureMessage } from "@core/src/features/assistants/presentation/tools/sales-texts";
 import { orders } from "@core/src/features/orders";
 import { products } from "@core/src/features/products/composition";
-import { withMainStock } from "@core/src/features/branches/composition";
+import { mainStockScope } from "@core/src/features/branches/composition";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { catalogStorefront, type StorefrontState } from "@core/src/features/catalog";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { authIssuer } from "@core/src/shared/infrastructure/auth";
@@ -25,7 +28,9 @@ export type ProductSalesPorts = Readonly<{
   soldVariants: typeof orders.summarizeSoldVariants;
   saleDates: typeof orders.findVariantSaleDates;
   describeVariants: typeof products.describeVariantsForAssistant;
-  listStocked: (input: Parameters<typeof products.listStockedForAssistant>[0]) => ReturnType<typeof products.listStockedForAssistant>;
+  /** The warehouses whose stock the call adds up; read before the snapshot, so its statements are not the snapshot's. */
+  stockScope: () => Promise<Result<StockScope, ReadError>>;
+  listStocked: (input: Parameters<typeof products.listStockedForAssistant>[0], scope: StockScope) => ReturnType<typeof products.listStockedForAssistant>;
   appLink: (productId: string) => string;
   clock: () => Date;
 }>;
@@ -64,8 +69,13 @@ export function createProductSalesDependencies(ports: ProductSalesPorts): Readon
 
   async function readUnsold(request: UnsoldProductsRequest & Readonly<{ needFirstAfter: boolean }>, access: AssistantAccess) {
     const window = windowOf(request.period);
+    const scope = await ports.stockScope();
+    if (!scope.success) {
+      log.error({ event: "assistant_tool_failed", companyId: access.companyId, connectionId: access.connectionId, tool: "productos_sin_ventas", errorCode: scope.error.code }, "assistant_tool_failed");
+      return err({ code: "FAILURE" as const, message: salesReadFailureMessage });
+    }
     return ports.salesRead("unsold", access, periodDays(request.period), async (step): Promise<Result<UnsoldProductsAnswer, ReadError>> => {
-      const stocked = await step("stocked", "catalog", () => ports.listStocked({ createdBefore: window.before, ...request.text === undefined ? {} : { text: request.text } }));
+      const stocked = await step("stocked", "catalog", () => ports.listStocked({ createdBefore: window.before, ...request.text === undefined ? {} : { text: request.text } }, scope.data));
       if (!stocked.success) return stocked;
       const { checked, storeHasProducts, matching, withStock } = stocked.data;
       const variantIds = checked.flatMap((product) => product.variantIds);
@@ -95,7 +105,8 @@ export const productSalesTools: ToolModule["tools"] = createProductSalesTools({
   soldVariants: (input, access) => orders.summarizeSoldVariants(input, access),
   saleDates: (input, access) => orders.findVariantSaleDates(input, access),
   describeVariants: (input) => products.describeVariantsForAssistant(input),
-  listStocked: (input) => withMainStock(({ scope }) => products.listStockedForAssistant(input, scope)),
+  stockScope: mainStockScope,
+  listStocked: (input, scope) => products.listStockedForAssistant(input, scope),
   appLink: (productId) => `${authIssuer}/products/${productId}`,
   clock: () => new Date(),
 });

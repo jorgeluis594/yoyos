@@ -9,7 +9,7 @@ import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { createMainPlaces, type CreateMainPlacesDependencies } from "@core/src/features/branches/application/create-main-places";
 import { loadWorkplaces, type PlacesReadError, type WorkplaceAccess } from "@core/src/features/branches/application/load-workplaces";
 import type { Branch } from "@core/src/features/branches/domain/branch";
-import { findMainBranch, insertMainBranch, newBranchId } from "@core/src/features/branches/infrastructure/branch-repository";
+import { findMainBranch, findMainBranchWarehouseId, insertMainBranch, newBranchId } from "@core/src/features/branches/infrastructure/branch-repository";
 import { readPlaces } from "@core/src/features/branches/infrastructure/workplaces-repository";
 import type { StockScope, WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { createProductsMainWarehouse } from "@core/src/features/products/main-warehouse-composition";
@@ -37,11 +37,19 @@ export type MainStock = Readonly<{ warehouseId: WarehouseId; scope: StockScope }
 
 /** Runs `work` with the main warehouse of the company of the tenant context, for the callers that name no warehouse yet. */
 export async function withMainStock<R>(work: (stock: MainStock) => Promise<R>): Promise<R | Result<never, PlacesReadError>> {
-  const main = await mainBranch(getCompanyId() as CompanyId, "main_stock");
-  if (!main.success) return main;
-  const { id } = main.data.warehouse;
+  const companyId = getCompanyId() as CompanyId;
+  const found = await withTenantIsolation(companyId, () => findMainBranchWarehouseId());
+  if (!found.success) return found;
+  const id = found.data;
+  if (!id) {
+    reportMainBranchMissing(companyId, "main_stock");
+    return err({ code: "INVALID_STORED_DATA" as const, message: "The business has no main branch" });
+  }
   return work({ warehouseId: id, scope: [id] });
 }
+
+/** The main branch's stock, for the reads that resolve it before opening their budgeted snapshot. */
+export const mainStockScope = () => withMainStock(async ({ scope }) => ok(scope));
 
 /** Both inserts or neither; a failed statement leaves the transaction rolled back. */
 const transaction: CreateMainPlacesDependencies["transaction"] = async (work) => {
