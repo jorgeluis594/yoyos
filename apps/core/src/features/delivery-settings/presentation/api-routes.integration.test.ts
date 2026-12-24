@@ -590,6 +590,8 @@ test("an installed app changes a courier through its agencies and a mix is refus
   const branch = await catalogAgency(other.id, "Branch", "150141");
   const send = (version: number, agencyIds: string[]) => request("/api/delivery-settings/zones", store.cookie, { expectedVersion: version,
     zones: asSaved(store.zones).map(zone => ({ ...zone, options: zone.options.map(option => ({ ...option, agencyIds })) })) }, "PUT");
+  const info = vi.spyOn(log, "info");
+  const logged = () => info.mock.calls.flatMap(([fields]) => (fields as { event?: string }).event === "delivery_zones_saved_by_installed_app" ? [fields] : []);
   const mixed = await send(store.zones.version, [store.surquillo, branch]);
   expect(mixed.status).toBe(422);
   expect(await mixed.json()).toMatchObject({ code: "INVALID_DELIVERY_OPTION", field: "agencyIds" });
@@ -598,4 +600,8 @@ test("an installed app changes a courier through its agencies and a mix is refus
   expect(deliveryZonesSchema.parse(await changed.json()).zones[0].options).toMatchObject([{ agencyIds: [branch] }]);
   expect((await store.storedOption()).courierId).toBe(other.id);
   expect(await store.tenant(() => prisma.companyCourier.count())).toBe(2);
+  // Only the accepted save is logged, with how many options changed courier.
+  expect(logged()).toEqual([{ event: "delivery_zones_saved_by_installed_app", companyId: store.companyId, userId: expect.any(String),
+    optionCount: 1, courierChangedCount: 1, settingsVersion: store.zones.version + 1 }]);
+  info.mockRestore();
 });
