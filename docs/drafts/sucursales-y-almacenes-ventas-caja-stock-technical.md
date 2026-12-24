@@ -1,6 +1,6 @@
 # Branches and warehouses: technical design
 
-**Status:** draft without open questions; the blockers of review round 1 are resolved and its answers are in [§17](#17-questions-decided-by-the-review-gate). Pending: round 2 of the review gate. Based on [sucursales-y-almacenes-ventas-caja-stock.md](sucursales-y-almacenes-ventas-caja-stock.md). Base: `sucursales-y-almacenes-ventas-caja-stock` at `93ab1b733`.
+**Status:** design closed, pending implementation. The review gate approved it on 2026-12-24; its answers, which the founder confirms in the final pull request, are in [§17](#17-questions-decided-by-the-review-gate). Based on [sucursales-y-almacenes-ventas-caja-stock.md](sucursales-y-almacenes-ventas-caja-stock.md). Base: `sucursales-y-almacenes-ventas-caja-stock` at `93ab1b733`.
 
 ## 1. Technical goal
 
@@ -30,7 +30,7 @@ Branch ──(warehouseId)──▶ Warehouse ◀── WarehouseStock ── Pr
 | Who has every branch | The permission `branches.manage` (administrator). Who sees every warehouse's stock: `orders.view`. Nobody else compares a role. |
 | New role | `warehouse_keeper`, with `products.view` and `stock.adjust`. Typed counts stay under `products.manage`, so it cannot type one. |
 | How a request names its place | An optional `branchId` or `warehouseId`. Absent means «the only one the person has»; with none or several it is refused. The installed app never sends it, so no version check decides a write. |
-| How the new app is told apart | The header `x-branches: 1`, as `x-order-discounts` does today. It decides only the shape of answers and which error code an unnamed place gets. |
+| How an installed app is told apart | By the missing header `x-branches: 1`, as with `x-order-discounts` today. The web and the new app always send it ([§8](#8-contracts-between-applications)). It decides only the shape of answers and which error code an unnamed place gets. |
 | Refusal for an installed app | `400 INVALID_INPUT`, which it already treats as final for sales, adjustments and products. |
 | Branch on the device | Web: a cookie per account, so loaders read it and no screen starts in the wrong branch. Mobile: `expo-secure-store`, as the printer preference. Core validates the branch every time. |
 | Invitations | Two UUID arrays on `TeamInvitation`. An invitation is short-lived and a branch is never deleted, so a join table adds nothing; the foreign key is checked when the person joins. |
@@ -90,7 +90,7 @@ Pure rules over `Workplaces`, used by every entry point:
 | --- | --- |
 | `saleBranch(named, workplaces)` | Feature off: the main branch, whatever was named, if the person sells. On: the named one if it is in `sellsIn`, else `BRANCH_NOT_ALLOWED`; none named: the only one, else `BRANCH_REQUIRED` |
 | `adjustableWarehouse(named, workplaces)` | The same with `warehouses`: `WAREHOUSE_NOT_ALLOWED`, `WAREHOUSE_REQUIRED` |
-| `productStockScope(named, workplaces, client)` | Reads of products, variants and movements. Feature off: the main branch's warehouse, whatever was named, if it is in `warehouses`; otherwise empty. On: the named one if it is in `warehouses`, else `WAREHOUSE_NOT_ALLOWED`; none named: all of `warehouses`. For an installed app, a seller with one branch gets that branch's warehouse |
+| `productStockScope(named, workplaces, client)` | Reads of products, variants and movements. Feature off: the main branch's warehouse, whatever was named, if it is in `warehouses`; otherwise empty. On: the named one if it is in `warehouses`, else `WAREHOUSE_NOT_ALLOWED`; none named: all of `warehouses`. `client` is `"current"` or `"installed"`, decided by the header ([§8](#8-contracts-between-applications)): for `"installed"`, a seller with one branch gets that branch's warehouse |
 | `saleStockScope(named, workplaces)` | Reads of a sale. The warehouse of the branch `saleBranch` allows, with its `BRANCH_NOT_ALLOWED`; none named and several: `warehouses` |
 
 A branch or warehouse that does not exist, belongs to another company or is not the person's gets the same `…_NOT_ALLOWED`, when reading and when writing, so the answer reveals nothing. `products.view` alone never decides whose stock is shown: every API route and page loader that shows stock to a person builds its `StockScope` with one of these functions, and `products` offers no read without a scope.
@@ -238,8 +238,9 @@ FROM "Branch" b JOIN "Branch" m ON m."companyId" = b."companyId" AND m."isMain";
 | `Warehouse.isMain` is gone | Product list and page, public catalog, variant pickers and scan, stock counts and adjustments, stock deductions, returns and their recovery |
 | `CashRegister.isMain` is gone | Opening and reading the register, and with it the in-store sale |
 | `Order.branchId` is required | Recording any order |
+| The old code does not know the assignments | A seller who joins a team in those seconds is left without a branch |
 
-They are errors, not wrong data, because each statement fails whole. They end when the new version replaces the old one. The app keeps its sales and sends them again; WhatsApp messages, cancellations and deductions are retried by their jobs; on the web, the buyer or the seller repeats. Deploying outside selling hours makes the window harder to notice.
+The first three are errors, not wrong data, because each statement fails whole, and they end when the new version replaces the old one. The last one gives no error and does not end by itself: that seller cannot sell until an administrator saves their access in «Equipo», which gives them the main branch or the ones chosen. The app keeps its sales and sends them again; WhatsApp messages, cancellations and deductions are retried by their jobs; on the web, the buyer or the seller repeats. Deploying outside selling hours makes the window harder to notice.
 
 Rows read are validated with Zod, as in the neighbouring repositories.
 
@@ -280,6 +281,16 @@ export const orderPlaceSchema = z.strictObject({ branch: z.object({ id: z.uuid()
 | No place named, person with one | Used | Used |
 | No place named, none or several | `400 BRANCH_REQUIRED` or `WAREHOUSE_REQUIRED` | `400 INVALID_INPUT` |
 | Named place not allowed, when writing or reading | `409 BRANCH_NOT_ALLOWED` or `WAREHOUSE_NOT_ALLOWED` | Cannot happen |
+
+**Who sends the header.** Core takes a request without it for an installed app, so each client sets it in one place and no screen adds it by hand:
+
+| Client | Where it is set | Task |
+| --- | --- | --- |
+| Web, requests from the browser | `send` in `apps/core/app/lib/request.ts`, which every `requestJson` and `requestFile` goes through: variant picker, adjustments, catalog search, order review and cancellation | T1 |
+| Web, page loaders and forms | No header: they run in core and call the use cases directly, always as a client that knows branches (`client: "current"`) | T4, T5 |
+| New app | `apps/mobile/src/shared/infrastructure/api-client.ts` | T3 |
+
+The web calls that use `fetch` directly (access, joining, the buyer's payment, quotations, the catalog cart) receive no place and do not need it. A new web call to a route that names places uses `requestJson`. The header never grants anything: permissions and assignments are checked the same with or without it.
 
 The refusal of a place is not `PERMISSION_DENIED`: that code makes the app show the role notice and reload the access.
 
@@ -403,6 +414,7 @@ Names, addresses, phones, amounts, quantities and notes are never logged. `place
 - `test("with the feature off a named warehouse reads the main one")`
 - `test("a repeated company event finds the main places and succeeds")`
 - `test("the short lines of a refused charge show the units of the shift's branch")`
+- `test("every web request to core says that it knows branches")`
 - `test("the web starts in the remembered branch and asks again when it was lost")`
 - `test("moving the main branch to a warehouse without stock warns that the catalog shows sold out")`
 - `test("saving a seller without branches or an almacenero without warehouses is refused")`
@@ -503,29 +515,32 @@ Eight tasks. Why not fewer:
 
 If a task in progress goes clearly past its figure, its worker reports it instead of cutting tests. T4 has a natural cut: the register and the in-store sale on one side, the orders on the other.
 
-Files edited by several tasks of a wave, where small conflicts are expected at each merge:
+Files edited by tasks that can be open at the same time, where small conflicts are expected at each merge. T4, T5 and T6 need only T2, so they may start while T3 is still open:
 
 | File | Tasks |
 | --- | --- |
-| `products/composition.ts`, `products/infrastructure/warehouse-repository.ts` | T2, T3 (wave 2) |
-| `app/locales.ts`, one file with every web text | T4, T5 (wave 3) |
-| `orders/composition.ts` | T4, T6 (wave 3) |
+| `app/locales.ts`, one file with every web text | T3, T4, T5 |
+| `products/composition.ts` | T2, T3, T5 |
+| `products/infrastructure/warehouse-repository.ts` | T2, T3 |
+| `app/routes/private-layout.tsx`, `src/composition/route-permissions.integration.test.ts` | T3, T5 |
+| `orders/composition.ts` | T4, T6 |
 
-T3 adds no migration and creates warehouses without naming `isMain`, so it compiles before and after T2 drops the column. `app/routes/private-layout.tsx` is edited by T3 and T5, which are in different waves. Mobile texts are per feature, so T7 and T8 do not meet there.
+The conflicts are of text, not of behavior: whoever merges second brings the integration branch in and resolves them. Merging T3 before T4 and T5 avoids most of them, but they do not wait for it. T3 adds no migration and creates warehouses without naming `isMain`, so it compiles before and after T2 drops the column. Mobile texts are per feature, so T7 and T8 do not meet there.
 
 The product's slices map to T1 (1), T2, T3 and T5 (2), T3, T4 and T7 (3), T3, T5 and T8 (4), T4, T5 and T6 (5). All acceptance criteria below cite the numbers of the product definition. Every user-facing text is added in Spanish and Portuguese; a hardcoded one is a blocker.
 
 ### T1. Main branch and places
 
-**Scope:** the T1 migrations; `branches` with `loadWorkplaces`, the rules of §5.1, `mainBranch` and `createMainPlaces`; feature key, role and permission; `shared/contracts/branches.ts`, `reads-branches.ts` and `GET /api/workplaces`; `Order.branchId`, with `SalePlace` and `resolveSaleBranch` in order creation; the register looked up by the main branch. Every existing caller passes the main branch.
+**Scope:** the T1 migrations; `branches` with `loadWorkplaces`, the rules of §5.1, `mainBranch` and `createMainPlaces`; feature key, role and permission; `shared/contracts/branches.ts`, `reads-branches.ts` and `GET /api/workplaces`; the header in every web request; `Order.branchId`, with `SalePlace` and `resolveSaleBranch` in order creation; the register looked up by the main branch. Every existing caller passes the main branch.
 **Out of scope:** any change in how stock is read or written, which keeps using `Warehouse.isMain` until T2; a register for another branch; any screen; anything in mobile; new fields in existing requests; offering the new role.
 **Acceptance criteria:**
 1. With the feature off, the existing core, mobile and E2E tests pass with no change in what they expect (16).
 2. After migrating a database with orders, a register and two sellers, each order and the register have the main branch, and each seller one assignment.
 3. With branches inserted by the test and the feature on, a seller of Miraflores gets it as the only branch to sell in and an administrator gets all; with the feature off, both get only the main one.
 4. Places of another company are never read (11).
-**Tests:** unit tests of `Workplaces` and its rules, reading scopes included, and of the repeated company event; integration tests of the migration, isolation and the route's permission.
-**Files:** modifies `prisma/schema.prisma`, `scripts/seed.ts`, `tests/e2e/fixtures.ts`, `tests/support/sales-load-fixture.ts`, `orders/composition.ts`, `orders/application/{create-order,create-complete-order,register-immediate-sale,create-catalog-order,apply-chat-message}.ts`, `orders/infrastructure/order-repository.ts`, `cash-register/{composition,application/open-register,infrastructure/shift-repository}.ts`, `products/application/create-main-warehouse.ts`, `products/infrastructure/warehouse-repository.ts`, `users/domain/role-permissions.ts`, `business-features/domain/feature.ts`, `src/composition/event-handlers.ts`; creates `src/features/branches/{domain,application,infrastructure}`, `branches/presentation/workplaces-routes.ts` and the test helper of §15; adds its route to `src/composition/route-permissions.integration.test.ts`. Pattern: migration `20261223034210_add_roles_and_business_features`.
+5. Every request made with `requestJson` or `requestFile` carries `x-branches: 1`.
+**Tests:** unit tests of `Workplaces` and its rules, reading scopes included, of the repeated company event and of the web's header; integration tests of the migration, isolation and the route's permission.
+**Files:** modifies `app/lib/request.ts` and its test, `prisma/schema.prisma`, `scripts/seed.ts`, `tests/e2e/fixtures.ts`, `tests/support/sales-load-fixture.ts`, `orders/composition.ts`, `orders/application/{create-order,create-complete-order,register-immediate-sale,create-catalog-order,apply-chat-message}.ts`, `orders/infrastructure/order-repository.ts`, `cash-register/{composition,application/open-register,infrastructure/shift-repository}.ts`, `products/application/create-main-warehouse.ts` and its test, `products/infrastructure/warehouse-repository.ts`, `users/domain/role-permissions.ts`, `business-features/domain/feature.ts`, `src/composition/event-handlers.ts`; creates `src/features/branches/{domain,application,infrastructure}`, `branches/presentation/workplaces-routes.ts` and the test helper of §15; adds its route to `src/composition/route-permissions.integration.test.ts`. Pattern: migration `20261223034210_add_roles_and_business_features`.
 **Implementation notes** (performance): read the person's places at most once per request, plus the read inside the transaction of a sale. The index of orders by branch is declared in the Prisma schema; T4 and T6 check with `EXPLAIN` that they use it.
 **Review:** own — isolation, permissions and a migration that changes existing data.
 **Depends on:** nothing.
@@ -540,7 +555,7 @@ The product's slices map to T1 (1), T2, T3 and T5 (2), T3, T4 and T7 (3), T3, T5
 3. For every variant, the movements of each warehouse add up to its stock after sales, cancellations, edits, adjustments and counts (12).
 4. After migrating, each deducted order has the main warehouse.
 **Tests:** unit tests of the order's warehouse and of restocking; integration tests of the view, the engine, waiting orders, overdue companies and movements.
-**Files:** modifies `prisma/schema.prisma`, `scripts/provision-role.sql`, `products/{stock-writer,composition}.ts`, `products/application/{apply-stock-movements,restore-cancelled-order-stock,events,create-main-warehouse}.ts`, the product use cases of §5.3, the repositories of §3, `src/composition/{stock-movements,event-handlers}.ts`, `orders/composition.ts`, `orders/application/{deduct-due-stock,describe-order-stock-due,fulfill-order,list-dispatch-queue}.ts`, `orders/infrastructure/order-repository.ts`, and the fixtures that still name `isMain` (`tests/e2e/fixtures.ts`, `tests/support/sales-load-fixture.ts`, `evals/lib/production-seeding.integration.test.ts`); creates `orders/infrastructure/order-place-repository.ts`. Pattern: migration `20261219060000_move_stock_to_main_warehouse`.
+**Files:** modifies `prisma/schema.prisma`, `scripts/provision-role.sql`, `products/{stock-writer,composition}.ts`, `products/application/{apply-stock-movements,restore-cancelled-order-stock,events,create-main-warehouse}.ts`, the product use cases of §5.3, the repositories of §3, `src/composition/{stock-movements,event-handlers}.ts`, `orders/composition.ts`, `orders/application/{deduct-due-stock,describe-order-stock-due,fulfill-order,list-dispatch-queue}.ts`, `orders/infrastructure/order-repository.ts`, and, mechanically, the fixtures and tests that still name `isMain`: `tests/e2e/fixtures.ts`, `tests/support/sales-load-fixture.ts`, `evals/lib/production-seeding.integration.test.ts`, `companies/register-company.integration.test.ts` and `products/infrastructure/{warehouse-repository,main-warehouse-stock,product-options-migration}.integration.test.ts` (the other migration tests stop at an earlier migration and keep it); creates `orders/infrastructure/order-place-repository.ts`. Pattern: migration `20261219060000_move_stock_to_main_warehouse`.
 **Implementation notes** (performance): filter waiting orders by the event's warehouse in the SQL of `listWaitingOrderIds`, before its `LIMIT`, so orders of other warehouses do not use up the batch. Resolve the warehouse of each branch once per statement (a small CTE over the view), not with the feature lookup per order row. `stockIn(scope)` is written here, so the lateral sum per variant described in T5 applies from this task: check the product list and its «in stock» filters with `EXPLAIN` and several warehouses.
 **Review:** own — stock, concurrency, isolation of the view and a migration that changes existing data.
 **Depends on:** T1.
@@ -569,7 +584,7 @@ The product's slices map to T1 (1), T2, T3 and T5 (2), T3, T4 and T7 (3), T3, T5
 1. 1, 3, 9, 13, 14, 17 and 20 of the product definition, and the register part of 2.
 2. A saved order names its branch and the warehouse its figures come from, in every state of the table «Saved order» (25, 26).
 3. A sale without a branch from a person with several and without the header answers `400 INVALID_INPUT` and records nothing; with one, it is recorded in it (18, 28).
-4. Without the header, no order answer has `place`.
+4. Without the header, no order answer has `place`; the web's review and cancellation, which send it, name the branch.
 5. A charge refused for lack of stock shows the units of the shift's branch.
 **Tests:** unit tests of charging, short lines, ticket and the remembered branch; integration tests of refusals, shifts, switching off and on, creation without a branch and answers without the header; the E2E test of selling in a branch.
 **Files:** modifies `shared/contracts/orders.ts`, `orders/presentation/**` (`api-routes.ts`, `order-json.ts`, view and list), `orders/composition.ts`, `src/features/{cash-register,in-store-sales}/**`, `app/routes/{in-store-sale*,cash-register*,order-new,order-list,order-detail,order-ticket}`, `app/locales.ts`; creates `branches/presentation/{sale-branch.tsx,selected-branch-cookie.ts}`. Pattern: `reads-discounts.ts` and the handling of `discounts` in `order-json.ts`.
@@ -586,7 +601,8 @@ The product's slices map to T1 (1), T2, T3 and T5 (2), T3, T4 and T7 (3), T3, T5
 2. An unnamed count or adjustment of an administrator with 4 warehouses changes nothing; a price-only edit is saved (22).
 3. Without the header, an almacenero with 5 and 5 of 30 units reads 10 (29); one with a single warehouse adjusts it and is refused orders (the core part of 19).
 4. Pedro, of «Principal», asks for Surco in the product, its stock per warehouse, the variant search and the movements: each one answers `WAREHOUSE_NOT_ALLOWED` and no units. The web pages with Surco in their address do the same.
-5. Deleting a variant with 3 units in Surco says so; with the feature off it says that there are units in another warehouse.
+5. On the web, a seller with one branch reads the total of all warehouses in the variant picker, not that branch's.
+6. Deleting a variant with 3 units in Surco says so; with the feature off it says that there are units in another warehouse.
 **Tests:** unit tests of saving without stock; integration tests of reading a warehouse of somebody else through each route, of the setup's total, of the almacenero without the header and of deletion; the E2E test of the almacenero.
 **Files:** modifies `shared/contracts/{products,stock}.ts`, `shared/product-variants.ts`, `products/presentation/**`, `products/composition.ts`, `products/application/{save-product,update-variant,create,delete-variant,record-stock-adjustment,list-stock-movements}.ts`, `src/composition/stock-movements.ts`, `app/routes/{product-*,stock-*,dashboard,private-layout}.tsx`, `app/locales.ts`, `src/composition/route-permissions.integration.test.ts`; creates the «Stock por almacén» component in `products/presentation/`. Pattern: `stock-api-routes.ts`.
 **Implementation notes** (performance): add up the stock of the scope in a lateral subquery per variant before grouping by product, so several warehouses neither multiply rows nor change the count of variants. Read «Stock por almacén» in one statement for all variants and warehouses, and only when the section is shown.
@@ -646,7 +662,7 @@ The product's slices map to T1 (1), T2, T3 and T5 (2), T3, T4 and T7 (3), T3, T5
 
 ## 17. Questions decided by the review gate
 
-Decided by the technical reviewer in round 1 and accepted by the coordinator, 2026-12-24. The founder confirms them in the final pull request.
+Decided by the technical reviewer in round 1 and accepted by the coordinator, 2026-12-24; round 2 approved the design without new questions. The founder confirms them in the final pull request.
 
 | Question | Answer and reason | Discarded |
 | --- | --- | --- |
