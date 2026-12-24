@@ -151,7 +151,9 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   const closeDialog = () => { setDialog(null); focusButton(); };
   // Issuing prints Yoyos's own PDF at once, whatever the provider does; the button prints it again later.
   const issued = (next: SaleDocumentCardJson) => {
-    setDialog(null); take(next); focusButton(card);
+    // A card the page already brought replaces nothing on screen, so there is no render to wait out.
+    const before = queryClient.getQueryData<SaleDocumentCardJson | null>(queryKey);
+    setDialog(null); take(next); focusButton(JSON.stringify(before) === JSON.stringify(next) ? undefined : before);
     if (next.kind !== "tax_document") return;
     const { taxDocument } = next;
     if (taxDocument.status === "queued" || taxDocument.status === "unconfirmed") announce("polite", t("saleDocument.announce.created", { type: t(`saleDocument.typeTitle.${taxDocument.kind}`), number: documentNumberOf(taxDocument) }));
@@ -165,7 +167,7 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     const joins = current !== null && current.kind !== "unavailable";
     if (joins) take({ ...current, salesNote: note }, true);
     announce("polite", t("saleDocument.announce.salesNoteCreated", { number: documentNumberOf(note) }));
-    focusButton(joins ? current : undefined);
+    focusButton(joins && current.salesNote?.id !== note.id ? current : undefined);
     downloadDocument(note, "pdf");
   };
   const hasSalesNote = () => { setDialog(null); announce("alert", t("saleDocument.announce.hasSalesNote")); refresh(true); focusButton(); };

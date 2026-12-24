@@ -305,3 +305,14 @@ test("an expired session on reading is said instead of a closed register", async
   expect(text()).toContain("Tu sesión venció.");
   expect(text()).not.toContain("La caja está cerrada");
 });
+
+test("an expired session on a later read is said together with the old register", async () => {
+  await mount(fakeClient({ read: vi.fn(async () => openState(109, [expense])), voidExpense: vi.fn(async () => ({ kind: "ok" as const, body: { expenseId: expense.id } })) }));
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    init?.method === "POST" ? served(input, init) : Response.json({ code: "UNAUTHENTICATED", error: "x" }, { status: 401 })));
+  await click("Anular gasto");
+  await click("Anular gasto");
+  expect(text()).toContain("Tu sesión venció.");
+  expect(text()).toContain("Lo que ves puede estar desactualizado.");
+});
