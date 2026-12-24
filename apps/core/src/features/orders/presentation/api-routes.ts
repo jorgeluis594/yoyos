@@ -11,6 +11,7 @@ import { toSaleCatalogJson, toVariantPricesJson } from "@core/src/features/order
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { orders, createConfiguredOrder } from "@core/src/features/orders/composition";
+import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { toLegacyOrderJson, toOrderAggregateJson, toOrderAggregateListJson, toOrderListJson } from "@core/src/features/orders/presentation/order-json";
 import type { CreateOrderDiscounts, CreateOrderInput, OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
 import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
@@ -55,7 +56,7 @@ async function sendOrder(response: Response, order: OrderAggregate, options: Rea
   const described = await orders.describeStockDue([order]);
   if (!described.success) return operationError(response, described.error);
   const link = options.checkoutLink;
-  const json = { ...toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: readsDiscounts(response.req) }), ...(link && link.kind !== "unknown" ? { checkoutLink: link } : {}) };
+  const json = { ...toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: readsDiscounts(response.req), dispatch: readsDispatch(response.req) }), ...(link && link.kind !== "unknown" ? { checkoutLink: link } : {}) };
   return response.status(options.status ?? 200).json(options.parse ? options.parse(json) : json);
 }
 
@@ -235,7 +236,7 @@ orderRoutes.post("/:id/payments", requireApiPermission("payments.record"), async
     const input: RegisterPaymentInput = { orderId: parsedId.data as OrderId, paymentId: parsed.data.paymentId as PaymentId, source: parsed.data.source,
       amount: parsed.data.amount, choice: toPaymentChoice(parsed.data), deductStockIfPartial: parsed.data.deductStockIfPartial };
     const result = await orders.registerPayment(input, orderContext(response));
-    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) }) }))
+    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) }) }))
       : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -260,7 +261,7 @@ orderRoutes.post("/:id/payments/:paymentId/wallet-match", requireApiPermission("
   try {
     const result = await orders.confirmWithWalletPayment({ orderId: parsedId.data as OrderId, paymentId: parsedPaymentId.data as PaymentId,
       walletPaymentId: parsed.data.walletPaymentId as WalletPaymentId }, orderContext(response));
-    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) }) }))
+    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) }) }))
       : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -339,7 +340,7 @@ orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, respo
       payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
         deductStockIfPartial: payment.deductStockIfPartial })), delivery,
       deliverImmediately: parsed.data.deliverImmediately, shipImmediately: parsed.data.shipImmediately }, context);
-    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) })) : creationError(response, result.error);
+    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) })) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 

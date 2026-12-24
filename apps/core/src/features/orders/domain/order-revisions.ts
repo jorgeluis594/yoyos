@@ -38,6 +38,13 @@ const lineDiscountsDigest = ({ regularUnitPrice, promotion, manual }: LineDiscou
 
 const digest = (part: OrderPart, value: unknown) => createHash("sha256").update(canonical({ part, value })).digest("base64url") as OrderRevision;
 
+/** An order without a day nor a transit time digests exactly as before dispatch days existed, so an edit open on it stays valid. */
+function deliveryContent(order: OrderAggregate) {
+  const day = order.scheduledDispatchDate ?? null;
+  const transitDays = order.deliveryTransitDays ?? null;
+  return day === null && transitDays === null ? order.delivery : { delivery: order.delivery, ...day === null ? {} : { day }, ...transitDays === null ? {} : { transitDays } };
+}
+
 /**
  * One token per editable part. Payments, totals, stock and fulfillment are excluded on purpose, and so is any copied catalog data
  * (name, attributes, SKU), so a catalog edit or a payment never invalidates an edit in progress.
@@ -49,5 +56,5 @@ export function orderRevisions(order: OrderAggregate): OrderRevisions {
   const orderDiscount = order.discounts?.order;
   const buyer = order.buyer ? { contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : null;
   // An order without discounts digests exactly as before discounts existed.
-  return { items: digest("items", orderDiscount ? { lines: items, order: manualDigest(orderDiscount) } : items), customer: digest("customer", { customerId: order.customerId ?? null, buyer, ...order.billing === null ? {} : { billing: order.billing } }), delivery: digest("delivery", order.delivery) };
+  return { items: digest("items", orderDiscount ? { lines: items, order: manualDigest(orderDiscount) } : items), customer: digest("customer", { customerId: order.customerId ?? null, buyer, ...order.billing === null ? {} : { billing: order.billing } }), delivery: digest("delivery", deliveryContent(order)) };
 }

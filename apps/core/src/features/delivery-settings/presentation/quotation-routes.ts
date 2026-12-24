@@ -6,8 +6,9 @@ import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { FreeDeliveryTerms } from "@shared/discounts";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
-import { peruDeliveryDistrict, type PeruDistrictCode } from "@shared/peru-geography";
-import { agencyRatesInDestinationDepartment } from "@core/src/features/delivery-settings/domain/quotation-metrics";
+import { peruDeliveryDistrict } from "@shared/peru-geography";
+import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
+import { quotationMetrics } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { BrandHostLocals } from "@core/src/shared/infrastructure/brand-host-locals";
@@ -15,13 +16,13 @@ import { apiError, loadApiAccess, requireApiCompany, type AuthenticatedLocals } 
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
 
-/** `withZone` is the seller's quotation read by a client that shows discounts. */
-function toRateContract(quoted: QuotedDeliveryRate, withZone: boolean) {
+/** `withZone` is the seller's quotation read by a client that shows discounts; `withDispatch`, a client that reads dispatch days. */
+function toRateContract(quoted: QuotedDeliveryRate, { withZone, withDispatch }: Readonly<{ withZone: boolean; withDispatch: boolean }>) {
   const { rate, name, zoneName, zoneId } = quoted;
   const common = { id: rate.id, optionId: rate.optionId, name, zoneName, price: rate.price, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee,
-    ...withZone ? { zoneId } : {} };
+    ...withZone ? { zoneId } : {}, ...withDispatch ? { dispatch: quoted.dispatch } : {} };
   return "agencies" in quoted
-    ? { ...common, method: "agency", agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
+    ? { ...common, method: "agency", ...withDispatch ? { level: quoted.level } : {}, agencies: quoted.agencies.map(({ agency, courier }) => ({ id: agency.id, name: agency.name, address: agency.address,
       location: peruDeliveryDistrict(agency.districtCode), courier: { id: courier.id, name: courier.name } })) }
     : { ...common, method: "home" };
 }
@@ -72,8 +73,11 @@ quotationRoutes.post("/", (request, response, next) => {
   bindRequestOperation({ operation: "create_quotation" });
   const input = response.locals.quotationInput as CreateQuotationRequest;
   const companyId = response.locals.quotationCompanyId as string;
+  const buyer = response.locals.quotationOrigin === "buyer";
   const result = await deliverySettings.createQuotation({ companyId, country: input.destination.country, districtCode: input.destination.districtCode,
-    address: input.destination.address ?? null, instructions: input.destination.instructions ?? null });
+    address: input.destination.address ?? null, instructions: input.destination.instructions ?? null,
+    // The saved delivery of an order is the seller's to ask about.
+    savedOptionId: buyer ? undefined : input.savedOptionId });
   if (!result.success) {
     const error = result.error;
     const status = error.code === "SERVICE_UNAVAILABLE" ? 503 : error.code === "INTERNAL_ERROR" ? 500 : error.code === "INVALID_INPUT" ? 400 : 422;
@@ -81,9 +85,9 @@ quotationRoutes.post("/", (request, response, next) => {
       ...("field" in error ? { field: error.field } : {}), ...("districtCode" in error ? { districtCode: error.districtCode } : {}) }));
   }
   const quotation = { id: result.data.quotation.id, destination: result.data.quotation.destination, createdAt: result.data.quotation.createdAt.toISOString() };
-  const buyer = response.locals.quotationOrigin === "buyer";
+  const withDispatch = readsDispatch(request);
   const sellerReadsDiscounts = !buyer && readsDiscounts(request);
-  const rates = result.data.rates.map((quoted) => toRateContract(quoted, sellerReadsDiscounts));
+  const rates = result.data.rates.map((quoted) => toRateContract(quoted, { withZone: sellerReadsDiscounts, withDispatch }));
   const products = response.locals.quotationProducts;
   // The buyer's totals are computed with the active free deliveries; the seller's screen receives them to estimate.
   const offers = buyer || sellerReadsDiscounts ? await orders.activeFreeDeliveries(companyId as CompanyId) : null;
@@ -95,7 +99,8 @@ quotationRoutes.post("/", (request, response, next) => {
     return preview.success ? { ...rates[index], orderTotal: preview.data.total, deliveryCharge: preview.data.deliveryCharge } : null;
   }) : null;
   const output = buyerRates ? buyerQuotationResponseSchema.safeParse({ ...quotation, rates: buyerRates })
-    : quotationResponseSchema.safeParse({ ...quotation, rates, ...offers ? { freeDeliveries: offers.data } : {} });
+    : quotationResponseSchema.safeParse({ ...quotation, rates, ...offers ? { freeDeliveries: offers.data } : {},
+      ...withDispatch ? { savedOption: result.data.savedOption } : {} });
   if (!output.success) {
     log.error({ event: "quotation_response_invalid", companyId }, "Invalid quotation response");
     return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
@@ -105,7 +110,7 @@ quotationRoutes.post("/", (request, response, next) => {
     log.info({ event: "buyer_quotation_created", quotationId: output.data.id, trigger: input.trigger ?? "picked", homeRateCount,
       agencyRateCount: result.data.rates.length - homeRateCount,
       atDestinationRateCount: result.data.rates.filter(({ rate }) => rate.deliveryPayment === "at_destination").length,
-      agencyRateInDepartmentCount: agencyRatesInDestinationDepartment(result.data.rates, result.data.quotation.destination.districtCode as PeruDistrictCode) },
+      ...quotationMetrics(result.data.rates) },
     "Buyer quotation created");
   }
   return response.status(201).json(output.data);

@@ -22,7 +22,8 @@ export type RegisterImmediateSaleDependencies = Omit<CreateOrderDependencies, "t
 
 export async function registerImmediateSale(input: CreateOrderInput, context: OrderAccess, deps: RegisterImmediateSaleDependencies): Promise<Result<OrderAggregate, RegisterImmediateSaleError>> {
   return deps.transaction(context.companyId, async () => {
-    const created = await createOrderInTransaction(input, context, deps);
+    // Delivered on saving, so the sale has no day to dispatch, whatever the client sent.
+    const created = await createOrderInTransaction({ ...input, scheduledDispatchDate: undefined }, context, deps);
     if (!created.success) return created;
     const confirmed = confirmPayment({ id: deps.newPaymentId(), orderId: input.id, source: "manual", amount: created.data.total,
       method: "digital_wallet", deductStockIfPartial: false, confirmedBy: { kind: "seller", userId: context.userId }, confirmedAt: deps.clock() }, null);

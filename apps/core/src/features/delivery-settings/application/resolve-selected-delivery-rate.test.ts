@@ -76,7 +76,7 @@ test("agency rates require agency delivery, an enabled courier and an eligible a
   const f = fixture();
   const agencyId = id(70);
   const catalogId = id(61) as unknown as Courier["catalogId"];
-  const option = { ...f.zone.options[0], method: "agency" as const, courierId: catalogId, agencyIds: [agencyId as unknown as DeliveryAgencyId] };
+  const option = { ...f.zone.options[0], method: "agency" as const, courierId: catalogId };
   const agency = { id: agencyId as unknown as DeliveryAgencyId, courierId: catalogId, name: "Agency", address: "Street",
     districtCode: "150122" as typeof f.input.districtCode, enabled: true, courierEnabled: true };
   const courier: Courier = { id: id(60) as Courier["id"], catalogId, name: "Courier", enabled: true, catalogEnabled: true };
@@ -88,16 +88,31 @@ test("agency rates require agency delivery, an enabled courier and an eligible a
   expect(await resolveSelectedDeliveryRate(input, deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId, optionId: option.id, zoneId: f.zone.id,
     price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, dispatch: null, method: "agency", courier: { id: courier.id, name: "Courier" },
     agency: { id: agency.id, name: "Agency", address: "Street", districtCode: "150122" } }));
-  // An agency outside the option's associations is unavailable, even when it exists in the catalog.
+  // An agency that is not one of the courier's is unavailable.
   expect(await resolveSelectedDeliveryRate({ ...input, agencyId: id(71) as unknown as DeliveryAgencyId }, deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   // A vanished agency wins over a price change: the buyer must pick again, not just accept a new total.
   expect(await resolveSelectedDeliveryRate(input, { ...deps, readConfigurationForShare: async () => ok({ ...configuration, agencies: [],
     zones: [{ ...configuration.zones[0], options: [{ ...option, price: { amount: 9, currency: "PEN" } }] }] }) })).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   for (const change of [{ settings: { ...configuration.settings, couriers: [{ ...courier, catalogEnabled: false }] } }, { agencies: [] }, { agencies: [{ ...agency, enabled: false }] }, { agencies: [{ ...agency, courierEnabled: false }] },
-    { settings: { ...configuration.settings, couriers: [{ ...courier, enabled: false }] } }, { settings: { ...configuration.settings, agency: { enabled: false } } }]) {
+    { settings: { ...configuration.settings, agency: { enabled: false } } }]) {
     expect(await resolveSelectedDeliveryRate(input, { ...deps, readConfigurationForShare: async () => ok({ ...configuration, ...change }) }))
       .toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   }
+});
+
+test("a rate with an agency outside the nearest level is unavailable", async () => {
+  const f = fixture();
+  const catalogId = id(61) as unknown as Courier["catalogId"];
+  const agency = (value: number, districtCode: string) => ({ id: id(value) as unknown as DeliveryAgencyId, courierId: catalogId, name: "Agency", address: "Street",
+    districtCode: districtCode as typeof f.input.districtCode, enabled: true, courierEnabled: true });
+  const courier: Courier = { id: id(60) as Courier["id"], catalogId, name: "Courier", enabled: true, catalogEnabled: true };
+  const configuration: DeliveryConfiguration = { ...f.configuration, zones: [{ ...f.zone, options: [{ ...f.zone.options[0], method: "agency", courierId: catalogId }] }],
+    agencies: [agency(70, "150122"), agency(71, "150141")], settings: { ...f.configuration.settings, agency: { enabled: true }, couriers: [courier] } };
+  const deps = { ...f.deps, readConfigurationForShare: async () => ok(configuration),
+    findRateWithQuotation: async () => ok({ ...f.value, rate: { ...f.value.rate, method: "agency" as const } }) };
+  const chosen = (agencyId: number) => resolveSelectedDeliveryRate({ ...f.input, method: "agency", agencyId: id(agencyId) as unknown as DeliveryAgencyId }, deps);
+  expect(await chosen(70)).toMatchObject({ success: true });
+  expect(await chosen(71)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
 });
 
 test("rejects a selected rate whose fee amount or payment differs from the current option", async () => {

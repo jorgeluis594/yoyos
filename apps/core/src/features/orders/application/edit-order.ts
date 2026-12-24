@@ -16,7 +16,11 @@ import type { IdentityField, PhoneConflict } from "@core/src/features/customers/
 import type { CorrectCustomerInput, CustomerNotFound } from "@core/src/features/customers/application/correct-customer";
 import type { SettleInput, SettleTypedResult } from "@core/src/features/customers/application/settle-customer";
 import { orderRevisions, type OrderRevision } from "@core/src/features/orders/domain/order-revisions";
-import { orderStateMachine, type OrderAggregate, type OrderDomainError, type RatedDeliverySelection, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
+import { orderStateMachine, type OrderAggregate, type OrderDomainError, type RatedDeliverySelection, type ResolvedDelivery, type DispatchScheduleChange } from "@core/src/features/orders/domain/order-state-machine";
+import type { OfferedDispatch } from "@shared/dispatch-days";
+import type { DeliveryOptionId } from "@core/src/features/delivery-settings";
+import { dispatchAfterReplacement, unstatedDispatch, type DispatchRequest } from "@core/src/features/orders/domain/delivery-dispatch";
+import { movedDay, type DeliveryWrite } from "@core/src/features/orders/application/set-delivery";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VariantPricing } from "@shared/volume-prices";
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
@@ -38,7 +42,8 @@ export type EditOrderInput = Readonly<{
   freeDeliveryLoss?: "refuse" | "accept";
   /** `billing` absent leaves the stored billing data as it is; `favoritePaymentMethodId` absent leaves the customer's «Pago favorito» as it is, `null` removes it. */
   customer?: Readonly<{ base: OrderRevision; value: BuyerData | null; billing?: OrderBilling | null; target?: EditCustomerTarget; favoritePaymentMethodId?: FavoritePaymentMethodId | null }>;
-  delivery?: Readonly<{ base: OrderRevision; change: DeliveryEdit }>;
+  /** Without `change` only the dispatch day moves. */
+  delivery?: Readonly<{ base: OrderRevision; change?: DeliveryEdit; dispatch?: DispatchRequest }>;
 }>;
 export type EditOrderAccess = SellingAccess;
 
@@ -85,7 +90,11 @@ export type EditOrderDependencies = Readonly<{
   /** Customers capability: writes the «Pago favorito» only when it differs; a method that is not a current one of the company is refused. */
   setFavoritePaymentMethod: (input: Readonly<{ customerId: CustomerId; paymentMethodId: FavoritePaymentMethodId | null }>) => Promise<Result<Readonly<{ changed: boolean }>, EditOrderError>>;
   saveOrderBilling: (id: OrderId, companyId: CompanyId, billing: OrderBilling | null) => Promise<Result<null, EditOrderError>>;
-  saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total">) => Promise<Result<null, EditOrderError>>;
+  saveDelivery: (id: OrderId, companyId: CompanyId, change: DeliveryWrite) => Promise<Result<null, EditOrderError>>;
+  /** The write of the day alone, which also serves an order without delivery. */
+  saveDispatchSchedule: (id: OrderId, companyId: CompanyId, change: DispatchScheduleChange) => Promise<Result<null, EditOrderError>>;
+  /** Delivery settings capability: the days an option offers now, read only when a day is added to a delivery without transit time. */
+  readOptionDispatch: (companyId: CompanyId, optionId: DeliveryOptionId) => Promise<Result<OfferedDispatch | null, EditOrderError>>;
   /** In-transaction event: the orders listener deducts the stock when the edit made the order due and it fits, or settles the difference of an order that is already deducted. */
   publishStockEvent: (payload: OrderEdited) => Promise<Result<DeductionOutcome, TransactionEndingError>>;
   /** In-transaction event after units went back to the stock: waiting orders that now fit are served. Contained failures come back inside the outcome and are ignored. */
@@ -259,6 +268,8 @@ const itemsRecords = (deps: EditOrderDependencies): ItemsEditRecords<EditOrderEr
  */
 export async function editOrder(input: EditOrderInput, access: EditOrderAccess, deps: EditOrderDependencies): Promise<Result<EditedOrder, EditOrderError>> {
   if (!input.items && !input.customer && !input.delivery) return err({ code: "INVALID_INPUT", message: "An edit needs at least one part" });
+  if (input.delivery && !input.delivery.change && input.delivery.dispatch?.kind !== "stated")
+    return err({ code: "INVALID_INPUT", message: "A delivery part needs a change or a day" });
   if (input.customer?.value === null && input.customer.target) return err({ code: "INVALID_INPUT", message: "A customer target needs a customer" });
   return deps.transaction(access.companyId, async () => {
     // Contact before order, as chat message handling locks them. Only an edit of the customer takes the contact lock, so item and delivery edits never queue behind chat messages.
@@ -305,24 +316,37 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
       planned = plan.data;
     }
     if (parts.includes("customer") && input.customer) next = orderEdit.applyCustomer(next, input.customer.value, input.customer.billing);
+    // A day alone leaves the delivery as it is: it is saved with its transit time and nothing else of the delivery happens.
+    const change = parts.includes("delivery") ? input.delivery?.change : undefined;
+    const dayAlone = parts.includes("delivery") && !change;
     if (parts.includes("delivery") && input.delivery) {
-      const change = input.delivery.change;
-      const author = { kind: "seller" as const, userId: access.userId };
-      if (change.kind === "amend") {
-        const amended = orderEdit.amendDelivery(next, change.amendment, author);
-        if (!amended.success) return amended;
-        next = amended.data;
-      } else {
+      const dispatch = input.delivery.dispatch ?? unstatedDispatch;
+      if (!change) {
+        const allowed = orderStateMachine.canSetDelivery(next);
+        if (!allowed.success) return allowed;
+      }
+      if (change?.kind === "replace") {
         const allowed = orderStateMachine.canSetDelivery(next);
         if (!allowed.success) return allowed;
         const resolved = await deps.resolveRatedDelivery(change.selection, access, next.total.currency, change.expectedPrice);
         if (!resolved.success) return resolved;
         const replaced = orderStateMachine.setDelivery(next, { resolved: resolved.data });
         if (!replaced.success) return replaced;
-        next = replaced.data;
+        next = { ...replaced.data, ...dispatchAfterReplacement(order, resolved.data.dispatch, dispatch) };
+      } else {
+        if (change) {
+          const amended = orderEdit.amendDelivery(next, change.amendment, { kind: "seller", userId: access.userId });
+          if (!amended.success) return amended;
+          next = amended.data;
+        }
+        if (dispatch.kind === "stated") {
+          const moved = await movedDay(order, dispatch.day, deps);
+          if (!moved.success) return moved;
+          next = { ...next, ...moved.data };
+        }
       }
     }
-    if (parts.includes("items") || (parts.includes("delivery") && input.delivery?.change.kind === "replace")) {
+    if (parts.includes("items") || change?.kind === "replace") {
       const settled = await settleEditFreeDelivery(order, next, input.freeDeliveryLoss, deps);
       if (!settled.success) return settled;
       next = settled.data;
@@ -341,7 +365,7 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
     }
     if (planned) {
       // With a delivery part the items are written as planned, under the stored delivery, and the delivery step writes what both settled.
-      const saved = await writeItemsEdit(order, parts.includes("delivery") ? planned : { ...planned, order: next }, itemsRecords(deps));
+      const saved = await writeItemsEdit(order, change ? planned : { ...planned, order: next }, itemsRecords(deps));
       if (!saved.success) return saved;
     }
     if (parts.includes("customer")) {
@@ -352,17 +376,20 @@ export async function editOrder(input: EditOrderInput, access: EditOrderAccess, 
         if (!billing.success) return billing;
       }
     }
-    if (parts.includes("delivery")) {
+    if (change) {
       const saved = await deps.saveDelivery(order.id, order.companyId, next);
+      if (!saved.success) return saved;
+    } else if (dayAlone) {
+      const saved = await deps.saveDispatchSchedule(order.id, order.companyId, next);
       if (!saved.success) return saved;
     }
     const favorite = await applyFavorite(link.customerId, input.customer, deps);
     if (!favorite.success) return favorite;
     if (favorite.data) link = { ...link, events: [...link.events, favorite.data] };
-    const remembered = await rememberDetails(order, next, link, { billing: input.customer?.billing !== undefined && parts.includes("customer"), delivery: parts.includes("delivery") }, deps);
+    const remembered = await rememberDetails(order, next, link, { billing: input.customer?.billing !== undefined && parts.includes("customer"), delivery: change !== undefined }, deps);
     if (!remembered.success) return remembered;
 
-    const settled = await settleEditStock(order, next, { items: parts.includes("items"), delivery: parts.includes("delivery") }, planned?.returns ?? [], access.userId, deps);
+    const settled = await settleEditStock(order, next, { items: parts.includes("items"), delivery: change !== undefined }, planned?.returns ?? [], access.userId, deps);
     if (!settled.success) return settled;
     const applied = favorite.data ? (["items", "customer", "delivery"] as const).filter((part) => part === "customer" || parts.includes(part)) : parts;
     return ok({ ...settled.data, applied, repricedLines: planned?.repricedLines ?? 0, customerEvents: link.events });

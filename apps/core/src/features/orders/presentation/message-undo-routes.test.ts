@@ -72,3 +72,13 @@ test("a client that does not read discounts is refused the undo and shown its ro
   expect(await post(path, refused, { "x-order-discounts": "1" })).toMatchObject({ body: { reason: "discounts_cover_products" } });
   expect(await post(path, succeeded, { "x-order-discounts": "1" })).toMatchObject({ body: { review: { messageRows: [{ undo: { reason: "discounts_cover_products" } }] } } });
 });
+
+test("undo answers the transit time only with the dispatch header", async () => {
+  const deps = { undo: async () => ok({ ...undone, order: { ...order, deliveryTransitDays: 2 } as OrderAggregate }), loadReview: async () => ok(review) };
+  const path = `/${orderId}/messages/${messageId}/undo`;
+
+  expect(await post(path, deps, { "x-delivery-dispatch": "1" })).toMatchObject({ status: 200, body: { order: { deliveryTransitDays: 2 } } });
+  const installed = await post(path, deps);
+  expect(installed.status).toBe(200);
+  expect(installed.body.order).not.toHaveProperty("deliveryTransitDays");
+});

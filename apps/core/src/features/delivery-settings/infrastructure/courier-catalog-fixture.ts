@@ -30,3 +30,16 @@ export async function insertAgency(fields: { courierId: string; name: string; di
 }
 
 export const deleteAgencies = (ids: readonly string[]) => withCatalogAdmin(query => query('DELETE FROM "DeliveryAgency" WHERE id = ANY($1::uuid[])', [[...ids]]));
+
+/** A catalog courier of one test: an option offers every agency of its courier, so the seeded ones carry what other files add. */
+export async function insertCourier(name: string): Promise<CourierCatalogId> {
+  const id = randomUUID() as CourierCatalogId;
+  await withCatalogAdmin(query => query('INSERT INTO "Courier" (id, code, name, enabled) VALUES ($1, $2, $3, true)', [id, `test_${id.replaceAll("-", "")}`, name]));
+  return id;
+}
+
+/** Removes the couriers of a test with their agencies, once no company uses them. */
+export const deleteCouriers = (ids: readonly string[]) => withCatalogAdmin(async query => {
+  await query('DELETE FROM "DeliveryAgency" WHERE "courierId" = ANY($1::uuid[])', [[...ids]]);
+  await query('DELETE FROM "Courier" WHERE id = ANY($1::uuid[])', [[...ids]]);
+});

@@ -5,7 +5,7 @@ import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
-import type { DeliveryAgency, DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
+import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { CourierCatalogId } from "@core/src/features/delivery-settings/domain/delivery-settings";
 
 export type DeliveryZoneId = string & { readonly __brand: "DeliveryZoneId" };
@@ -19,7 +19,7 @@ type DeliveryOptionBase = Readonly<{ id: DeliveryOptionId; zoneId: DeliveryZoneI
   dispatch: DispatchPlan | null }>;
 export type HomeDeliveryOption = DeliveryOptionBase & Readonly<{ method: "home" }>;
 /** `courierId` is null only on an option left without courier, which parses but has nothing to ship with. */
-export type AgencyDeliveryOption = DeliveryOptionBase & Readonly<{ method: "agency"; courierId: CourierCatalogId | null; agencyIds: readonly DeliveryAgencyId[] }>;
+export type AgencyDeliveryOption = DeliveryOptionBase & Readonly<{ method: "agency"; courierId: CourierCatalogId | null }>;
 export type DeliveryOption = HomeDeliveryOption | AgencyDeliveryOption;
 export type DeliveryZone = Readonly<{
   id: DeliveryZoneId;
@@ -43,14 +43,12 @@ export type DeliveryZoneError = Readonly<{
 
 const zoneId = z.uuid().transform(value => value as DeliveryZoneId);
 const optionId = z.uuid().transform(value => value as DeliveryOptionId);
-const agencyId = z.uuid().transform(value => value as DeliveryAgencyId);
 const courierId = z.uuid().transform(value => value as CourierCatalogId).nullable().default(null);
 const deliveryPayment = z.enum(["prepaid", "at_destination"]);
 const optionFields = { name: z.string().trim().min(1).max(120), enabled: z.boolean(), price: z.unknown(), deliveryPayment, extraFee: z.unknown(), dispatch: z.unknown().optional() };
 const optionSchema = z.discriminatedUnion("method", [
   z.strictObject({ id: optionId, zoneId, method: z.literal("home"), ...optionFields }),
-  z.strictObject({ id: optionId, zoneId, method: z.literal("agency"), ...optionFields, courierId,
-    agencyIds: z.array(agencyId).refine(values => new Set(values).size === values.length) }),
+  z.strictObject({ id: optionId, zoneId, method: z.literal("agency"), ...optionFields, courierId }),
 ]);
 const zoneFields = {
   name: z.string().trim().min(1).max(120),
@@ -95,7 +93,7 @@ export function parseDeliveryZone(value: unknown, currency: Currency): Result<De
   const options: DeliveryOption[] = [];
   for (const [optionIndex, raw] of parsed.data.options.entries()) {
     const option = optionSchema.safeParse(typeof raw === "object" && raw !== null ? { ...raw, zoneId: parsed.data.id } : raw);
-    if (!option.success) return err({ code: "INVALID_DELIVERY_OPTION", optionIndex, message: "An option requires an identity, method, name and unique agencies" });
+    if (!option.success) return err({ code: "INVALID_DELIVERY_OPTION", optionIndex, message: "An option requires an identity, method and name" });
     // «No price» is only valid when the courier charges the receiver: a prepaid option needs its price.
     const price = option.data.price === null && option.data.deliveryPayment === "at_destination"
       ? ok(null) : parseDeliveryPrice(option.data.price, currency);
@@ -156,12 +154,12 @@ export function prepareDeliveryZones(input: readonly DeliveryZoneInput[], contex
     const id = zone.kind === "existing" ? zone.id : context.generateZoneId();
     const options = zone.options.map(option => {
       const stored = option.kind === "existing" ? currentOptions.get(option.id) : undefined;
-      // This save never writes days, so they stay as stored. The database sets the courier from the agencies written; with none it stays.
+      // This save never writes days, so they stay as stored. The agencies sent only tell the courier; with none it stays.
       const storedCourier = stored?.method === "agency" ? stored.courierId : null;
       return { id: option.kind === "existing" ? option.id : context.generateOptionId(), zoneId: id,
         method: option.method, name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment,
         extraFee: option.extraFee, dispatch: stored?.dispatch ?? null,
-        ...(option.method === "agency" ? { agencyIds: option.agencyIds, courierId: agencies.get(option.agencyIds[0])?.courierId ?? storedCourier } : {}) };
+        ...(option.method === "agency" ? { courierId: agencies.get(option.agencyIds[0])?.courierId ?? storedCourier } : {}) };
     });
     const result = parseDeliveryZone({ id, name: zone.name, enabled: zone.enabled, departmentCodes: zone.departmentCodes,
       provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes, options }, context.currency);
@@ -179,16 +177,14 @@ export function prepareDeliveryZones(input: readonly DeliveryZoneInput[], contex
       const key = option.name.toLowerCase();
       if (names.has(key)) return err({ code: "INVALID_DELIVERY_OPTION", field: "name", index, optionIndex, message: "Option names must be unique within a zone" });
       names.add(key);
-      if (option.method !== "agency") continue;
-      const couriersOf = new Set(option.agencyIds.map(id => agencies.get(id)?.courierId));
-      if (couriersOf.has(undefined)) return err({ code: "INVALID_DELIVERY_OPTION", field: "agencyIds", index, optionIndex, message: "An option's agencies must exist" });
-      const previous = stored?.method === "agency" ? stored.agencyIds : undefined;
-      if (!previous && option.agencyIds.length === 0)
-        return err({ code: "INVALID_DELIVERY_OPTION", field: "agencyIds", index, optionIndex, message: "A new agency option requires agencies" });
-      // Options stored before the single-courier rule may mix couriers: they stay saveable until their agencies change.
-      const changed = !previous || previous.length !== option.agencyIds.length || option.agencyIds.some(id => !previous.includes(id));
-      if (changed && couriersOf.size > 1)
-        return err({ code: "INVALID_DELIVERY_OPTION", field: "agencyIds", index, optionIndex, message: "An option's agencies must belong to a single courier" });
+      if (option.method !== "agency" || original.method !== "agency") continue;
+      const refused = (message: string) => err<DeliveryZoneError>({ code: "INVALID_DELIVERY_OPTION", field: "agencyIds", index, optionIndex, message });
+      const couriersOf = new Set(original.agencyIds.map(id => agencies.get(id)?.courierId));
+      if (couriersOf.has(undefined) || new Set(original.agencyIds).size !== original.agencyIds.length) return refused("An option's agencies must exist once each");
+      if (couriersOf.size > 1) return refused("An option's agencies must belong to a single courier");
+      if (!stored && original.agencyIds.length === 0) return refused("A new agency option requires agencies");
+      const alreadyOn = stored?.enabled === true;
+      if (option.enabled && option.courierId === null && !alreadyOn) return refused("An option without courier cannot be turned on");
     }
     zones.push(result.data);
   }

@@ -28,20 +28,22 @@ test("zones normalize names and allow districts across provinces; options carry 
   expect(parseDeliveryZone({ ...zoneValue(1, [homeOption(2, " Free ", 0)]), districtCodes: ["150122", "040110"] }, "PEN"))
     .toMatchObject({ success: true, data: { name: "Nearby", districtCodes: ["150122", "040110"],
       options: [{ id: id(2), zoneId: id(1), method: "home", name: "Free", price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }] } });
-  expect(parseDeliveryZone({ ...zoneValue(1, [{ ...homeOption(2), method: "agency", agencyIds: [id(70)] }]) }, "PEN"))
-    .toMatchObject({ success: true, data: { options: [{ method: "agency", agencyIds: [id(70)] }] } });
+  expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), method: "agency", courierId: id(61) }]), "PEN"))
+    .toMatchObject({ success: true, data: { options: [{ method: "agency", courierId: id(61) }] } });
+  expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), method: "agency" }]), "PEN"))
+    .toMatchObject({ success: true, data: { options: [{ method: "agency", courierId: null }] } });
 });
 
-test("zone and option parsing rejects invalid names, districts, methods, prices and agency lists", () => {
+test("zone and option parsing rejects invalid names, districts, methods, prices and couriers", () => {
   for (const change of [{ id: "bad" }, { name: " " }, { name: "n".repeat(121) }, { districtCodes: [] }, { districtCodes: ["999999"] },
     { districtCodes: ["150122", "150122"] }, { enabled: "true" }, { companyId: id(1) }, { price: price(8), deliveryPayment: "prepaid" as const, extraFee: null }, { method: "home" }]) {
     expect(parseDeliveryZone({ ...zoneValue(1), ...change }, "PEN")).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_ZONE" } });
   }
-  for (const change of [{ method: "store" }, { name: " " }, { enabled: "yes" }, { agencyIds: [id(70)] }, { id: "bad" }]) {
+  for (const change of [{ method: "store" }, { name: " " }, { enabled: "yes" }, { courierId: id(61) }, { id: "bad" }]) {
     expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), ...change }]), "PEN"))
       .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", optionIndex: 0 } });
   }
-  expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), method: "agency", agencyIds: [id(70), id(70)] }]), "PEN").success).toBe(false);
+  expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), method: "agency", agencyIds: [id(70)] }]), "PEN").success).toBe(false);
   for (const value of [null, { amount: 8.001, currency: "PEN" }, { amount: 8, currency: "USD" }, { amount: -1, currency: "PEN" }]) {
     expect(parseDeliveryZone(zoneValue(1, [{ ...homeOption(2), price: value }]), "PEN"))
       .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "price", optionIndex: 0 } });
@@ -114,19 +116,16 @@ test("agency options accept only catalog agencies of a single courier, including
     .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds", optionIndex: 0 } });
 });
 
-test("stored agency options stay saveable without agencies or with mixed couriers until their agencies change", () => {
-  const other = { ...agency(id(62) as typeof courier.catalogId), id: id(71) } as unknown as DeliveryAgency;
-  const stored = (agencyIds: string[]) => [zone(1, [{ ...homeOption(2), method: "agency", agencyIds }])];
+test("an existing agency option takes the courier of the agencies sent and keeps its own without any", () => {
+  const otherId = id(62) as typeof courier.catalogId;
+  const other = { ...agency(otherId), id: id(71) } as unknown as DeliveryAgency;
+  const current = [zone(1, [{ ...homeOption(2), method: "agency", courierId: courier.catalogId }])];
   const input = (agencyIds: string[]): DeliveryZoneInput[] => [{ kind: "existing", id: id(1), ...fields,
     options: [{ kind: "existing", id: id(2), method: "agency", name: "Agency", enabled: true, price: price(10), deliveryPayment: "prepaid" as const, extraFee: null, agencyIds }] }];
-  const agencies = [agency(), other, { ...agency(), id: id(72) } as unknown as DeliveryAgency];
-  expect(prepareDeliveryZones(input([]), context({ current: stored([]) })).success).toBe(true);
-  expect(prepareDeliveryZones(input([id(71), id(70)]), context({ current: stored([id(70), id(71)]), agencies })).success).toBe(true);
-  expect(prepareDeliveryZones(input([id(70), id(71), id(72)]), context({ current: stored([id(70), id(71)]), agencies })))
-    .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds", index: 0, optionIndex: 0 } });
-  expect(prepareDeliveryZones(input([id(70), id(71)]), context({ current: stored([]), agencies })))
-    .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds" } });
-  expect(prepareDeliveryZones(input([id(70), id(72)]), context({ current: stored([id(70), id(71)]), agencies })).success).toBe(true);
+  const saved = (agencyIds: string[]) => prepareDeliveryZones(input(agencyIds), context({ current, agencies: [agency(), other] }));
+  expect(saved([])).toMatchObject({ success: true, data: [{ options: [{ courierId: courier.catalogId }] }] });
+  expect(saved([id(71)])).toMatchObject({ success: true, data: [{ options: [{ courierId: otherId }] }] });
+  expect(saved([id(70), id(71)])).toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds", index: 0, optionIndex: 0 } });
 });
 
 test("generated identities must be valid and unique across the configuration", () => {

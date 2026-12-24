@@ -13,6 +13,8 @@ const root = resolve(import.meta.dirname, "../..");
  */
 const sourceFiles = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
   .filter((file) => /\.tsx?$/.test(file) && !/\.(test|spec)\.tsx?$|(^|\/)test-|fixtures?\.ts$|contract\.ts$/.test(file))
+  // Screen texts that never reach a model; their «(S/)» in the price labels reads as an example equal to the size S.
+  .filter((file) => !file.endsWith("delivery-settings/presentation/delivery-settings-texts.ts"))
   .map((file) => relative(root, join(root, "src", file)));
 
 /** Files known to hold the text that reaches a model; the discovery above must include them. */
