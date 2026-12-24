@@ -36,7 +36,7 @@ import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-p
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 
 export type RegisterState = Readonly<{ kind: "open"; shiftId: string }> | Readonly<{ kind: "closed" }>
-  /** `reason` says why when the session or the feature refused the read; a refused role reloads the page instead. */
+  /** `reason` says why when access refused the read; a refused role also loads the page again. */
   | Readonly<{ kind: "unavailable"; reason?: AccessRefusal }>;
 export type InStoreSaleScreenProps = Readonly<{
   register: RegisterState;
