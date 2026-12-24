@@ -12,7 +12,7 @@ const pricingSchema = variantPricesResponseSchema.transform((entries) => Object.
 /** Sale price and tiers of the company's variants, any status: the estimate of kept and corrected lines. */
 export const variantPricesQuery = (variantIds: readonly string[]) => ({
   queryKey: ["orders", "variant-prices", variantIds],
-  queryFn: ({ signal }: Readonly<{ signal?: AbortSignal }>) =>
+  queryFn: ({ signal }: Readonly<{ signal: AbortSignal }>) =>
     requestJson(`/api/orders/variant-prices?${new URLSearchParams({ variantIds: variantIds.join(",") })}`, pricingSchema, { signal, headers: discountHeaders }),
 });
 

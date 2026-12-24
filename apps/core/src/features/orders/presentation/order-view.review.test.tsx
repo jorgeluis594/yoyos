@@ -422,7 +422,7 @@ describe("the review dialog", () => {
 
   test("a review refused for its discounts removes them only when confirmed again, showing the new total", async () => {
     const order = discounted();
-    const confirm = vi.fn<ReviewServer["confirm"]>(() => json(confirmed())).mockImplementationOnce(refusedWith({ code: "DISCOUNTS_COVER_PRODUCTS", error: "covers" }));
+    const confirm = reviewServer().confirm.mockImplementationOnce(refusedWith({ code: "DISCOUNTS_COVER_PRODUCTS", error: "covers" }));
     const api = reviewServer({ review: vi.fn(() => json(reviewJson())), order: vi.fn(() => json(order)), confirm });
     await open({ api, order });
     await click(button("Confirmar revisión"));
@@ -439,7 +439,7 @@ describe("the review dialog", () => {
 
   test("an order changed meanwhile drops the pending removal of discounts", async () => {
     const order = discounted();
-    const confirm = vi.fn<ReviewServer["confirm"]>(() => json(confirmed())).mockImplementationOnce(refusedWith({ code: "DISCOUNTS_COVER_PRODUCTS", error: "covers" }))
+    const confirm = reviewServer().confirm.mockImplementationOnce(refusedWith({ code: "DISCOUNTS_COVER_PRODUCTS", error: "covers" }))
       .mockImplementationOnce(() => json({ code: "ORDER_CHANGED", error: "changed" }, 409));
     const api = reviewServer({ review: vi.fn(() => json(reviewJson())), order: vi.fn(() => json(order)), confirm });
     await open({ api, order });
@@ -454,7 +454,7 @@ describe("the review dialog", () => {
   });
 
   test("a correction that loses the free delivery asks first and saves only when accepted", async () => {
-    const confirm = vi.fn<ReviewServer["confirm"]>(() => json(confirmed())).mockImplementationOnce(refusedWith({ code: "FREE_DELIVERY_LOST", error: "lost", reason: "minimum", minimum: pen(400), products: pen(258), deliveryCharge: pen(10), total: pen(268) }));
+    const confirm = reviewServer().confirm.mockImplementationOnce(refusedWith({ code: "FREE_DELIVERY_LOST", error: "lost", reason: "minimum", minimum: pen(400), products: pen(258), deliveryCharge: pen(10), total: pen(268) }));
     const api = reviewServer({ confirm });
     await open({ api });
     await click(button("Quitar Disfraz de Deadpool M"));
@@ -613,5 +613,78 @@ describe("the review dialog", () => {
     await act(async () => answer());
     await settle();
     expect(dialog()!.textContent).toContain("Por resolver");
+  });
+});
+
+describe("the requests of the review", () => {
+  const forbidden = () => json({ code: "PERMISSION_DENIED", error: "no" }, 403);
+  const reviewed = () => reviewJson({ doubtful: [], status: { ...reviewJson().status, toReview: false, doubtfulCount: 0 } });
+  const open = async (over: Partial<Over> = {}) => { const mounted = await mount(over); await click(button("Copiar enlace")); return mounted; };
+  const undoFromThePage = async () => { await click(button("Deshacer mensaje de las")); await click(button("Deshacer cambios")); };
+
+  test.each([
+    ["the dialog read", async () => { await open({ api: reviewServer({ order: vi.fn(forbidden) }) }); }],
+    ["a confirmation", async () => { await open({ api: reviewServer({ confirm: vi.fn(forbidden) }) }); await click(button("Confirmar revisión")); }],
+    ["an undo", async () => { await mount({ api: reviewServer({ undo: vi.fn(forbidden) }) }); await undoFromThePage(); }],
+    ["the trace of the link", async () => { await open({ review: reviewed(), api: reviewServer({ linkAction: vi.fn(forbidden) }) }); }],
+    ["the prices read", async () => { await open({ api: reviewServer({ prices: vi.fn(forbidden) }) }); await type(input(quantityLabel), "2"); await settle(); }],
+  ])("a refusal of access to %s leaves the screen", async (_, act) => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { assign, href: "https://app.test/es-PE/orders/1042", pathname: "/es-PE/orders/1042" });
+    await act();
+    expect(assign).toHaveBeenCalledExactlyOnceWith("https://app.test/es-PE/orders/1042?denied=role");
+  });
+
+  test("a confirmation without an answer repeats with the same id and ends confirmed once", async () => {
+    const api = reviewServer();
+    api.confirm.mockImplementationOnce(noAnswer);
+    const { onChanged } = await open({ api, retryDelaysMs: [0] });
+    await click(button("Confirmar revisión"));
+    await gone();
+    expect(api.confirm).toHaveBeenCalledTimes(2);
+    expect(api.confirm.mock.calls[1]![1]).toEqual(api.confirm.mock.calls[0]![1]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  test("an undo without an answer repeats for the same message", async () => {
+    const api = reviewServer();
+    api.undo.mockImplementationOnce(noAnswer);
+    await mount({ api, retryDelaysMs: [0] });
+    await undoFromThePage();
+    await gone();
+    expect(api.undo.mock.calls.map((call) => call[1])).toEqual([messageOne, messageOne]);
+    expect(container.textContent).toContain("Cambios deshechos.");
+  });
+
+  test("a refused undo is not repeated and reloads the order", async () => {
+    const api = reviewServer({ undo: vi.fn(() => json({ code: "UNDO_REFUSED", error: "no", reason: "later_change" }, 409)) });
+    const { onChanged } = await mount({ api, retryDelaysMs: [0] });
+    await undoFromThePage();
+    await gone();
+    expect(api.undo).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(container.textContent).not.toContain("Cambios deshechos.");
+  });
+
+  test("the trace of the link repeats once with the same id and never shows an error", async () => {
+    const api = reviewServer({ linkAction: vi.fn(noAnswer) });
+    await open({ review: reviewed(), api });
+    await settle();
+    expect(api.linkAction).toHaveBeenCalledTimes(2);
+    expect(api.linkAction.mock.calls[1]![1]).toEqual(api.linkAction.mock.calls[0]![1]);
+    expect(container.textContent).toContain("Enlace copiado");
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  test("a failed price read lets the variant be asked again", async () => {
+    const api = reviewServer({ prices: vi.fn(() => json([{ variantId: deadpoolM, salePrice: pen(120), volumePrices: [{ minQuantity: 10, unitPrice: pen(100) }] }])) });
+    api.prices.mockImplementationOnce(noAnswer);
+    await open({ api });
+    await type(input(quantityLabel), "10");
+    await settle();
+    expect(dialog()!.textContent).toMatch(/Total: S\/\s1,?378\.00/);
+    await type(input(quantityLabel), "11");
+    await vi.waitFor(() => expect(dialog()!.textContent).toMatch(/Total: S\/\s1,?278\.00/));
+    expect(api.prices).toHaveBeenCalledTimes(2);
   });
 });

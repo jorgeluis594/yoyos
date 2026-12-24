@@ -51,15 +51,16 @@ export const json = (body: unknown, status = 200) => new Response(JSON.stringify
 export const noAnswer = (): never => { throw new TypeError("Failed to fetch"); };
 
 type Answer = Response | Promise<Response>;
+type Body = Record<string, unknown>;
 /** What core answers to each request of the review; a test replaces the ones it cares about. */
 function answers() {
   return {
-    review: vi.fn((_orderId: string): Answer => json(reviewJson())),
-    order: vi.fn((_orderId: string): Answer => json(whatsappOrder())),
-    confirm: vi.fn((_orderId: string, _body: Record<string, unknown>): Answer => json(confirmed())),
-    undo: vi.fn((_orderId: string, _messageId: string): Answer => json({ order: whatsappOrder(), review: reviewJson({ doubtful: [], messageRows: [] }) })),
-    linkAction: vi.fn((_orderId: string, _body: Record<string, unknown>): Answer => new Response(null, { status: 204 })),
-    prices: vi.fn((_variantIds: string[]): Answer => json([])),
+    review: vi.fn<(orderId: string) => Answer>(() => json(reviewJson())),
+    order: vi.fn<(orderId: string) => Answer>(() => json(whatsappOrder())),
+    confirm: vi.fn<(orderId: string, body: Body) => Answer>(() => json(confirmed())),
+    undo: vi.fn<(orderId: string, messageId: string) => Answer>(() => json({ order: whatsappOrder(), review: reviewJson({ doubtful: [], messageRows: [] }) })),
+    linkAction: vi.fn<(orderId: string, body: Body) => Answer>(() => new Response(null, { status: 204 })),
+    prices: vi.fn<(variantIds: string[]) => Answer>(() => json([])),
   };
 }
 export type ReviewServer = ReturnType<typeof answers>;
@@ -71,7 +72,7 @@ export function reviewServer(over: Partial<ReviewServer> = {}): ReviewServer {
     const url = new URL(input, "http://localhost");
     if (url.pathname === "/api/orders/variant-prices") return server.prices(url.searchParams.get("variantIds")!.split(","));
     const [, , , id = "", resource, messageId = ""] = url.pathname.split("/");
-    const body = () => JSON.parse(String(init!.body)) as Record<string, unknown>;
+    const body = () => JSON.parse(String(init!.body)) as Body;
     switch (resource) {
       case "review": return server.review(id);
       case "aggregate": return server.order(id);
