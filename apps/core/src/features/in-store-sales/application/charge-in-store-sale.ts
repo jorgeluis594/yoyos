@@ -10,7 +10,7 @@ import type { OrderWithStockDue } from "@core/src/features/orders/domain/stock-d
 import type { Branch, BranchId } from "@core/src/features/branches/domain/branch";
 import type { Workplaces } from "@core/src/features/branches/domain/workplaces";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
-import type { ActivePerson } from "@core/src/features/users/infrastructure/active-people-repository";
+import type { ActivePerson } from "@core/src/features/users/application/active-person";
 import type { Permission } from "@core/src/features/users/domain/role-permissions";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VoucherChoice, VoucherRefusal } from "@core/src/features/invoicing/application/voucher-check";

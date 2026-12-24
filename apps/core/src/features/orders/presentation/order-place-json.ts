@@ -1,6 +1,6 @@
 import type { Response } from "express";
 import type { OrderPlace } from "@shared/contracts/branches";
-import { branchesFeature } from "@core/src/features/business-features/domain/feature";
+import { branchesFeature } from "@core/src/features/business-features/composition";
 import { orders } from "@core/src/features/orders/composition";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import type { PrivateLocals } from "@core/src/shared/infrastructure/api-auth-middleware";

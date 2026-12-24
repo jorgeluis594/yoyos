@@ -1,10 +1,9 @@
 import { err, ok } from "@shared/functional";
+import type { ActivePerson } from "@core/src/features/users/application/active-person";
 import type { Role } from "@core/src/features/users/domain/role-permissions";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { getCompanyId, prisma } from "@core/src/shared/infrastructure/persistance";
-
-export type ActivePerson = Readonly<{ id: string; name: string; role: Role | null }>;
 
 const columns = { id: true, name: true, companyRole: true } as const;
 const person = ({ companyRole, ...row }: Readonly<{ id: string; name: string; companyRole: Role | null }>): ActivePerson => ({ ...row, role: companyRole });
