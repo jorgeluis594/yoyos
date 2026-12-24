@@ -18,6 +18,11 @@ export const accountSignupRequestSchema = z.strictObject({
 
 export const accountSignupResponseSchema = z.object({ status: z.enum(["email_sent", "email_not_sent", "account_exists"]) });
 
+/** The password and the name are judged by the use case, which reports all the wrong ones together. */
+export const accountActivationRequestSchema = z.strictObject({ token: z.string(), password: z.string(), name: z.string().optional() });
+
+export const accountActivationResponseSchema = z.object({ status: z.enum(["activated", "already_active", "unusable"]) });
+
 export function signupIssues(error: z.ZodError) {
   return error.issues.flatMap((issue) => issue.code === "unrecognized_keys"
     ? issue.keys.map((field) => ({ field, reason: "UNKNOWN_FIELD" }))
