@@ -170,7 +170,12 @@ test("store pickup without a saved point turns on only when the point is saved",
   get.mockResolvedValue(ok({ ...settings, store: { enabled: false, pickupPoint: null } }));
   save.mockResolvedValueOnce(ok({ ...settings, version: 6, store: { enabled: true, pickupPoint: point } }));
   const screen = await open();
+  fireEvent.press(screen.getByLabelText("Editar recojo en tienda"));
+  fireEvent.changeText(screen.getByLabelText("Nombre del punto de recojo *"), "Tienda");
   fireEvent(screen.getByLabelText("Ofrecer recojo en tienda"), "valueChange", true);
+  expect(mockShowConfirmation).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Nombre del punto de recojo *").props.value).toBe("Tienda");
+  fireEvent.changeText(screen.getByLabelText("Nombre del punto de recojo *"), "");
   expect(screen.getByText("Completa el nombre y la dirección para activar el recojo.")).toBeTruthy();
   expect(screen.getByLabelText("Ofrecer recojo en tienda").props.value).toBe(false);
   fireEvent.press(screen.getByText("Guardar"));

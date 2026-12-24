@@ -108,7 +108,9 @@ function useEditor(data: DeliverySettingsState) {
   usePreventRemove(dirty, ({ data: event }) => confirmDiscard(() => navigation.dispatch(event.action)));
   /** Closes without asking, unless another editor was opened while the save that asks for it was answered. */
   const closer = () => { const number = opened.current; return () => { if (opened.current === number) { setDirty(false); setEditor(null); } }; };
-  return { editor, key, setDirty, open: guarded, close: () => guarded(null), cancel: () => show(null), closer };
+  /** Turning store pickup on without a point: an open pickup editor keeps what was typed. */
+  const activatePickup = () => editor?.kind === "pickup" ? setEditor({ kind: "pickup", activating: true }) : guarded({ kind: "pickup", activating: true });
+  return { editor, key, setDirty, activatePickup, open: guarded, close: () => guarded(null), cancel: () => show(null), closer };
 }
 
 export default function DeliverySettingsScreen() {
@@ -134,7 +136,7 @@ export default function DeliverySettingsScreen() {
 
   const toggleStore = (enabled: boolean) => {
     // Store pickup needs a saved point: its fields open and it turns on when they are saved.
-    if (enabled && !point) { editing.open({ kind: "pickup", activating: true }); return; }
+    if (enabled && !point) { editing.activatePickup(); return; }
     if (point) data.change({ method: "store", store: { enabled, pickupPoint: point } });
   };
   const savePickup = (draft: Record<PickupField, string>, activating: boolean) => {
