@@ -18,7 +18,7 @@ export const orderSavedTextsEs = {
   },
   delivery: {
     edit: "Editar", done: "Listo", cancel: "Cancelar", modality: "Modalidad", address: "Dirección", instructions: "Indicaciones", receives: "Recibe",
-    internalCost: "Costo interno", agency: "Agencia", pickupPoint: "Punto de recojo", undefined: "Entrega por definir", inStore: "Entregado en tienda",
+    internalCost: "Costo interno", agency: "Agencia", dispatch: "Despacho", dispatchArrival: "{{day}} · llega aprox. {{arrival}}", pickupPoint: "Punto de recojo", undefined: "Entrega por definir", inStore: "Entregado en tienda",
     method: { home: "Domicilio", agency: "Agencia", store: "Recojo en tienda" }, shippedOn: "Enviado el {{date}}.",
     needsPayment: { ship: "Se puede enviar cuando haya un pago confirmado.", deliver: "Se puede entregar cuando haya un pago confirmado." },
   },
@@ -56,7 +56,7 @@ export const orderSavedTextsPt = {
   },
   delivery: {
     edit: "Editar", done: "Pronto", cancel: "Cancelar", modality: "Modalidade", address: "Endereço", instructions: "Instruções", receives: "Recebe",
-    internalCost: "Custo interno", agency: "Agência", pickupPoint: "Ponto de retirada", undefined: "Entrega a definir", inStore: "Entregue na loja",
+    internalCost: "Custo interno", agency: "Agência", dispatch: "Despacho", dispatchArrival: "{{day}} · chega aprox. {{arrival}}", pickupPoint: "Ponto de retirada", undefined: "Entrega a definir", inStore: "Entregue na loja",
     method: { home: "Domicílio", agency: "Agência", store: "Retirada na loja" }, shippedOn: "Enviado em {{date}}.",
     needsPayment: { ship: "Pode ser enviado quando houver um pagamento confirmado.", deliver: "Pode ser entregue quando houver um pagamento confirmado." },
   },
