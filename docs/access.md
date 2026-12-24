@@ -177,6 +177,7 @@ On their phone the app stops receiving WhatsApp messages and reading payments as
 | --- | --- |
 | Role, deactivation, feature | From the next request, in sessions already open and in connected assistants; nobody signs in again |
 | A screen already open | Keeps what it loaded until the person acts, reloads or returns to the app. What was shown cannot be withdrawn |
+| A refused request of an open panel screen | A deactivation goes to the deactivated screen and a refused role loads the page again with «Tu rol ya no permite esta acción.». An expired session or a feature that is off keeps the screen and what was typed, and says why where the screen reports it: leaving would lose the person's work |
 | An action already accepted | Finishes |
 | App | Asks for its access again on returning to it and on a refusal by role, deactivation or feature, without unmounting the screen; a network or server failure keeps the current one |
 | Open WhatsApp linking QR | Rechecked on each heartbeat, so it closes within 30 seconds; a database failure keeps it open and asks again |
@@ -229,6 +230,7 @@ The team repositories use the tenant client, so reads and writes of `user` (a ta
 ## Limits
 
 - The daily invitation limit lives in the web process memory: it starts again on each deploy and multiplies with more instances. It only guards against abuse. Rejected: counting it in the database, a table and a write per email.
+- The sale document routes and the store appearance's catalog cards refuse with the page guards, not with the data routes' `403 PERMISSION_DENIED`. Both roles issue documents today and the cards fall back to samples; a role without the permission would read a generic failure instead of the notice.
 - An account with a business, or deactivated in one, joins another business only with a different email.
 - Deleting a company with linked people fails a database check: the foreign key clears `companyId` but not the role.
 - Not offered: a history of access changes, team management in the app, moving an account between businesses.
