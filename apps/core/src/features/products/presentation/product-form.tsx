@@ -251,7 +251,9 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
       <div className="order-2 grid min-w-0 gap-4 lg:order-none lg:col-start-1 lg:row-start-3">
         {warehouses && warehouses.options.length > 0 && <WarehouseSelect id="product-warehouse" options={warehouses.options} value={warehouseId} onChange={chooseWarehouse}
           disabled={pending || unsavedCounts || unread} help={unsavedCounts ? t("warehouseStock.saveFirst") : undefined} />}
-        <PriceStockCard draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
+        {warehouses && saved && stockByWarehouse?.failed && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{t("warehouseStock.loadError")}
+          <Button type="button" variant="outline" size="sm" onClick={stockByWarehouse.retry}>{t("warehouseStock.retry")}</Button></AlertDescription></Alert>}
+        <PriceStockCard warehouseId={warehouseId} draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
           currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
           onClearOptions={() => setDraft((current) => clearOptions(current))}
           stockTotalLabel={warehouses && t("warehouseStock.totalIn", { name: warehouses.options.find((option) => option.id === warehouseId)?.name ?? "" })}

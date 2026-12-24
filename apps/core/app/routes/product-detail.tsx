@@ -154,11 +154,14 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate, formAc
 
 export default function ProductDetail() {
   const loaded = useLoaderData<typeof loader>();
-  const page = loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} />;
+  // Every run of the loader reads the stock per warehouse again: a save can leave the figures on screen equal and change another warehouse's.
+  const [run, setRun] = useState({ loaded, count: 0 });
+  if (run.loaded !== loaded) setRun({ loaded, count: run.count + 1 });
+  const page = loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} noStock={loaded.noWarehouse} />;
   const notice = loaded.noWarehouse && <PageContainer><NoWarehouseNotice /></PageContainer>;
   // With the feature off nothing about warehouses shows.
   if (!loaded.warehouses || loaded.noWarehouse) return <>{notice}{page}</>;
-  return <WarehouseStockProvider key={loaded.product.id} productId={loaded.product.id} revision={loaded.product.variants.map((variant) => `${variant.id}:${variant.stock}`).join(",")}>{page}</WarehouseStockProvider>;
+  return <WarehouseStockProvider key={loaded.product.id} productId={loaded.product.id} revision={String(run.count)}>{page}</WarehouseStockProvider>;
 }
 
 function ProductEditor({ product, categories, catalog, saved, created, catalogEmptied, warehouses, selected }: Awaited<ReturnType<typeof loader>>) {

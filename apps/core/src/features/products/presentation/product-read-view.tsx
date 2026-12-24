@@ -21,7 +21,9 @@ type Product = ProductDetailResponse["product"];
 type Variant = Product["variants"][number];
 
 /** The product page of a person who cannot change products: everything they sell with, no form and no cost. */
-export function ProductReadView({ product, categories, catalog }: Readonly<{ product: Product; categories: readonly Readonly<{ id: string; name: string }>[]; catalog: string }>) {
+export function ProductReadView({ product, categories, catalog, noStock }: Readonly<{ product: Product; categories: readonly Readonly<{ id: string; name: string }>[]; catalog: string;
+  /** A person with no warehouse: their units are not 0, there are none to show. */
+  noStock?: boolean }>) {
   const { t, i18n } = useTranslation();
   const label = useRef<LabelHandle>(null);
   const [printing, setPrinting] = useState<Variant>();
@@ -65,7 +67,7 @@ export function ProductReadView({ product, categories, catalog }: Readonly<{ pro
               {variant.volumePrices.length > 0 && <DescriptionItem><DescriptionTerm>{t("volumePrices.title")}</DescriptionTerm><DescriptionDetails>
                 {variant.volumePrices.map((tier) => <span key={tier.minQuantity} className="block">{t("productRead.volumeTier", { quantity: tier.minQuantity, amount: money(tier.unitPrice) })}</span>)}
               </DescriptionDetails></DescriptionItem>}
-              <DescriptionItem><DescriptionTerm>{t("products.stock")}</DescriptionTerm><DescriptionDetails>{variant.stock}</DescriptionDetails></DescriptionItem>
+              {!noStock && <DescriptionItem><DescriptionTerm>{t("products.stock")}</DescriptionTerm><DescriptionDetails>{variant.stock}</DescriptionDetails></DescriptionItem>}
               <DescriptionItem><DescriptionTerm>SKU</DescriptionTerm><DescriptionDetails>{variant.sku ?? t("products.noSku")}</DescriptionDetails></DescriptionItem>
               <DescriptionItem><DescriptionTerm>{t("productRead.status")}</DescriptionTerm><DescriptionDetails>{t(variant.status === "active" ? "productRead.active" : "productEditor.tagInactive")}</DescriptionDetails></DescriptionItem>
             </DescriptionList>
