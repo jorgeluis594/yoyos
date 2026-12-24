@@ -43,7 +43,7 @@ import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { orderRevisionsSchema } from "@shared/contracts/order-revisions";
 import { editOrderRequestSchema, editOrderResultSchema, orderLineCatalogSchema, type DiscountRefusalDetails, type EditOrderRequest } from "@core/src/features/orders/presentation/order-edit-schemas";
-import type { OrderId, PaymentId, CompanyId, UserId } from "@core/src/features/orders/domain/order";
+import type { OrderId, PaymentId, CompanyId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
@@ -68,18 +68,10 @@ import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-r
 import { discountLimitOf } from "@core/app/lib/discount-limit";
 import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 import { orderPlaceFor } from "@core/src/features/orders/presentation/order-place-json";
-import { branches } from "@core/src/features/branches/composition";
 import type { ReadyAccess } from "@core/src/features/users";
 
 /** The branch and warehouse the page names, only with the feature on. */
 const placeOf = (orderId: OrderId, access: Pick<ReadyAccess, "features">) => orderPlaceFor(orderId, { readsBranches: true, features: access.features });
-
-/** The product picker reads the order's branch only if the person sells there; otherwise it reads what they can see. */
-async function pickerBranchOf(branchId: string | undefined, access: ReadyAccess) {
-  if (!branchId) return null;
-  const workplaces = await branches.loadWorkplaces({ companyId: access.company.id as CompanyId, userId: access.user.id as UserId, permissions: access.permissions, features: access.features });
-  return workplaces.success && workplaces.data.sellsIn.some((branch) => branch.id === branchId) ? branchId : null;
-}
 
 /** The stock of the lines, for the warnings: unknown (`null`) when the read fails or throws, because it never fails the page or the save. */
 async function lineCatalogOf(order: OrderAggregate, entryPoint: "detail_loader" | "save_result") {
@@ -178,7 +170,7 @@ export async function loader({ params, context, request }: LoaderFunctionArgs) {
     settingsPath: settingsLink("/settings/delivery"),
     paymentNames, paymentSettingsPath: settingsLink("/settings/payments"),
     link, review: toOrderReviewJson(review.data), customer: toCurrentCustomerJson(currentCustomer.data.customer),
-    userName: access.user.name, pickerBranchId: await pickerBranchOf(place?.branch.id, access),
+    userName: access.user.name,
     discountLimit: await discountLimitOf(access),
     saleDocumentCard, saleDocumentsPath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sale-documents`,
     salesNotePath: `${companyPath(pathname, access.company.country, "/orders")}/${order.id}/sales-note`, invoicingSettingsPath: settingsLink("/settings/invoicing"),
@@ -651,7 +643,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
 
   return <OrderView state={state} onStateChange={edit} settings={settings} paymentMethods={paymentMethods}
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: canCreateProducts ? base.replace(/\/orders$/, "/products") + "/new" : null, customers: base.replace(/\/orders$/, "/customers") }}
-    catalogEpoch={catalogEpoch} catalogBranchId={loaded.pickerBranchId} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
+    catalogEpoch={catalogEpoch} catalogScope={{ orderId: order.id }} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setNotice(null)} onAcceptFreeDeliveryLoss={() => send(state, "accept")}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}

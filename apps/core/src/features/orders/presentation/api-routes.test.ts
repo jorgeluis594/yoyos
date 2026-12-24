@@ -187,6 +187,21 @@ test("passes the in-stock flag to the catalog search and rejects other values", 
   expect(await request(`/catalog?variantIds=${"00000000-0000-4000-8000-000000000001"}&inStock=true`)).toMatchObject({ status: 400 });
 });
 
+test("the catalog of a saved order reads its warehouse, and never takes a branch with it", async () => {
+  const orderId = "00000000-0000-4000-8000-000000000009";
+  const read = vi.spyOn(orders, "readOrderStockScope").mockResolvedValue({ success: true, data: saleScope });
+  const sale = vi.spyOn(orders, "readSaleScope");
+  const search = vi.spyOn(orders, "searchProducts").mockResolvedValue({ success: true, data: [] });
+  expect(await request(`/catalog?orderId=${orderId}`)).toMatchObject({ status: 200 });
+  expect(read).toHaveBeenCalledWith(orderId, { companyId, userId: "seller" });
+  expect(search).toHaveBeenCalledWith(saleScope, "", undefined, { inStock: false });
+  expect(sale).not.toHaveBeenCalled();
+  expect(await request(`/catalog?orderId=${orderId}&branchId=${orderId}`)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
+  expect(await request(`/catalog?variantIds=${orderId}&orderId=${orderId}&branchId=${orderId}`)).toMatchObject({ status: 400 });
+  read.mockResolvedValue({ success: false, error: { code: "ORDER_NOT_FOUND", message: "Order not found" } });
+  expect(await request(`/catalog?orderId=${orderId}`)).toMatchObject({ status: 404, body: { code: "ORDER_NOT_FOUND" } });
+});
+
 test("answers 409 PAYMENT_EXCEEDS_BALANCE with the pending balance", async () => {
   vi.spyOn(orders, "registerPayment").mockResolvedValue({ success: false,
     error: { code: "PAYMENT_EXCEEDS_BALANCE", message: "private detail", balanceDue: { amount: 60, currency: "PEN" } } });

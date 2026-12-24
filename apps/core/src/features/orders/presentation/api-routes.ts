@@ -37,9 +37,12 @@ import { sellingAccessOf } from "@core/src/features/orders/application/selling-a
 
 const maxCatalogVariantIds = 100;
 const branchId = z.uuid().optional();
-const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional(), branchId });
+/** Whose units the catalog shows: the branch of a new sale, or a saved order's own warehouse. */
+const catalogPlace = { branchId, orderId: z.uuid().optional() };
+const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional(), ...catalogPlace });
 const catalogQuerySchema = z.union([searchSchema, z.strictObject({ variantIds: z.string().transform(value => value.split(","))
-  .pipe(z.array(z.uuid()).min(1).max(maxCatalogVariantIds).refine(values => new Set(values).size === values.length)), branchId })]);
+  .pipe(z.array(z.uuid()).min(1).max(maxCatalogVariantIds).refine(values => new Set(values).size === values.length)), ...catalogPlace })])
+  .refine(query => !query.branchId || !query.orderId);
 
 /**
  * A place the person may not use, or did not name among several. An installed app cannot name one and only reads `INVALID_INPUT`
@@ -149,7 +152,8 @@ orderRoutes.get("/catalog", requireApiPermission("orders.view"), async (request,
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid search");
   try {
     const { company, user, permissions, features } = response.locals.auth;
-    const scope = await orders.readSaleScope(parsed.data.branchId as BranchId | undefined ?? null, { companyId: company.id as CompanyId, userId: user.id as UserId, permissions, features });
+    const scope = parsed.data.orderId ? await orders.readOrderStockScope(parsed.data.orderId as OrderId, orderContext(response))
+      : await orders.readSaleScope(parsed.data.branchId as BranchId | undefined ?? null, { companyId: company.id as CompanyId, userId: user.id as UserId, permissions, features });
     if (!scope.success) return isPlaceRefusal(scope.error.code) ? placeRefused(response, "read_catalog", scope.error.code) : operationError(response, scope.error);
     const result = await orders.searchProducts(scope.data, "search" in parsed.data ? parsed.data.search : "", "variantIds" in parsed.data ? parsed.data.variantIds : undefined,
       { inStock: "inStock" in parsed.data && parsed.data.inStock === "true" });

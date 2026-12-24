@@ -204,3 +204,24 @@ test("an order answered without the header has no place", async () => {
   expect((await api(store.rosa, `/api/orders/mixed?branchIds=${store.surco}`)).body).toMatchObject({ total: 1, items: [{ id: input.id }] });
   expect((await api(store.rosa, `/api/orders/mixed?branchIds=${store.miraflores}`)).body).toMatchObject({ total: 0 });
 });
+
+test("the products added to an order show its warehouse to a seller of another branch", async () => {
+  const store = await createStore();
+  const input = orderOf(store, store.surco);
+  expect((await api(store.luis, "/api/orders", { body: input })).status).toBe(201);
+  const catalog = (who: Person, orderId: string) => api(who, `/api/orders/catalog?variantIds=${store.variantId}&orderId=${orderId}`);
+  const units = (count: number) => ({ status: 200, body: [{ variants: [{ id: store.variantId, stock: count }] }] });
+  // Ana sells only in Miraflores, which has three.
+  expect(await catalog(store.ana, input.id)).toMatchObject(units(1));
+  const paid = { ...orderOf(store, store.surco), payments: [{ paymentId: randomUUID(), amount: { amount: 59, currency: "PEN" }, method: "digital_wallet", walletProvider: "yape", deductStockIfPartial: false }] };
+  expect((await api(store.luis, "/api/orders", { body: paid })).status).toBe(201);
+  // Once deducted, the order keeps the warehouse its units left, wherever its branch takes them from now.
+  await store.run(async () => {
+    const from = await prisma.branch.findFirstOrThrow({ where: { id: store.miraflores } });
+    await prisma.branch.update({ where: { id: store.surco }, data: { warehouseId: from.warehouseId } });
+  });
+  expect(await catalog(store.ana, paid.id)).toMatchObject(units(0));
+  expect(await catalog(store.ana, input.id)).toMatchObject(units(3));
+  const other = await createStore();
+  expect(await catalog(other.rosa, input.id)).toMatchObject({ status: 404, body: { code: "ORDER_NOT_FOUND" } });
+});

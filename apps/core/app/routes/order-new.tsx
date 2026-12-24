@@ -202,7 +202,7 @@ export default function OrderNew() {
     links={{ sales: loaded.base, deliverySettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/delivery") : null,
       paymentSettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/payments") : null,
       createProduct: loaded.canCreateProducts ? loaded.base.replace(/\/orders$/, "/products") + "/new" : null }}
-    catalogEpoch={catalogEpoch} catalogBranchId={branchId} guard={guard} saving={saving} notice={notice} attempts={attempts}
+    catalogEpoch={catalogEpoch} catalogScope={branchId ? { branchId } : null} guard={guard} saving={saving} notice={notice} attempts={attempts}
     unavailableVariantId={outcome?.unavailableVariantId ?? null} coverRequired={outcome?.coverRequired ?? false}
     format={{ amount: money, date: (iso) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(iso)) }}
     userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setOutcome((current) => current && { ...current, notice: null })}

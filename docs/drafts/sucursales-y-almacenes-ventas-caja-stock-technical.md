@@ -264,7 +264,7 @@ export const orderPlaceSchema = z.strictObject({ branch: z.object({ id: z.uuid()
 | --- | --- |
 | `completeOrderSchema`, `createOrderSchema`, `pendingOrderSchema` | Optional `branchId` |
 | `orderAggregateSchema` | Optional `place`, sent only with the header and the feature on. `stockDue` does not change: clients join it with `place.warehouse.name` to write «Esperando stock en el almacén …» |
-| `GET /api/orders/catalog` | Optional `branchId` |
+| `GET /api/orders/catalog` | Optional `branchId` (the branch of a new sale) or `orderId` (the warehouse of that order, for anyone with `orders.view`; `404 ORDER_NOT_FOUND`), never both (`400 INVALID_INPUT`) |
 | `GET /api/orders/mixed` | Optional `branchIds`, comma separated, because the route refuses a repeated parameter |
 | `orderApiErrorSchema` | `BRANCH_NOT_ALLOWED`, `BRANCH_REQUIRED` |
 | Product create, save and variant patch | Optional `warehouseId` |

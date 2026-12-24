@@ -325,6 +325,14 @@ async function readSaleScope(branchId: BranchId | null, access: WorkplaceAccess)
   return workplaces.success ? saleStockScope(branchId, workplaces.data) : workplaces;
 }
 
+/** The warehouse a saved order's lines take their stock from, whoever looks at it. */
+async function readOrderStockScope(orderId: OrderId, context: OrderAccess) {
+  const order = await getOrderAggregate(orderId, context, findOrderAggregate);
+  if (!order.success) return order;
+  const warehouse = await findOrderWarehouse(orderId);
+  return warehouse.success ? ok([warehouse.data] satisfies StockScope) : warehouse;
+}
+
 /** Stock of these variants with every quantity validated; one unreadable quantity fails the read instead of counting as zero. */
 async function readValidStock(warehouseIds: readonly WarehouseId[], variantIds: readonly VariantId[]): Promise<Result<ReadonlyMap<WarehouseId, VariantStock>, ListDispatchQueueError>> {
   const rows = await findVariantStock(warehouseIds, variantIds);
@@ -1254,6 +1262,7 @@ export const orders = {
   searchProducts: (scope: StockScope, search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
     readSaleCatalog(() => searchSaleCatalog(scope, search, variantIds, filter), orderDiscountDependencies),
   readSaleScope,
+  readOrderStockScope,
   describePlace,
   findSalePrices: (ids: readonly VariantId[]) => readSaleVariantPrices(ids, { ...orderDiscountDependencies, findVariantPricing, findProductIdsOfVariants }),
   /** Sale price and tiers of any variant of the company, active or not: the estimate of the lines an edit keeps. */
