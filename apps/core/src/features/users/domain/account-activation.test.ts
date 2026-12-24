@@ -42,6 +42,7 @@ test("names are trimmed and accept 1 to 120 characters", () => {
   expect(parseAccountName("a".repeat(120)).success).toBe(true);
   expect(parseAccountName("a".repeat(121)).success).toBe(false);
   expect(parseAccountName("   ").success).toBe(false);
+  expect(parseAccountName("Rosa\u0000").success).toBe(false);
 });
 
 test("a password is 8 to 128 characters and is not trimmed", () => {

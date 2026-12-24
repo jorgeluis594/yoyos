@@ -10,8 +10,8 @@ const signupIdSchema = z.uuid().brand<"SignupId">();
 const activationSecretSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/).brand<"ActivationSecret">();
 const secretHashSchema = z.string().regex(/^[0-9a-f]{64}$/).brand<"SecretHash">();
 const activationTokenSchema = z.string().brand<"ActivationToken">();
-/** A person's or a store's name: both have the same rule. */
-const accountNameSchema = z.string().trim().min(1).max(120).brand<"AccountName">();
+/** A person's or a store's name: both have the same rule. PostgreSQL text cannot hold a NUL character. */
+const accountNameSchema = z.string().trim().min(1).max(120).refine((value) => !value.includes("\0")).brand<"AccountName">();
 /** Not trimmed, and measured as Better Auth measures it. */
 const newPasswordSchema = z.string().min(8).max(128).brand<"NewPassword">();
 

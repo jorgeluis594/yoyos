@@ -12,6 +12,7 @@ export INVOICING_ENABLED=true
 # Test-only key of the account signup, and a high daily limit: the test database keeps the count of the day.
 export ACCOUNT_SIGNUP_KEY=test-only-account-signup-key-at-least-32-characters
 export ACCOUNT_SIGNUPS_PER_DAY=100000
+export ACCOUNT_ACTIVATION_DAYS=3
 
 # Test-only key of the sealed sender names of read payments; it protects no real data.
 export WALLET_PAYMENT_SENDER_KEY=${WALLET_PAYMENT_SENDER_KEY:-test-only-wallet-payment-sender-key}

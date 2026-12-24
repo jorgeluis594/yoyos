@@ -129,6 +129,7 @@ test("a signup names the invalid field and creates nothing", async () => {
   const invalid: readonly [Record<string, unknown>, string][] = [
     [{ email: "no-es-un-correo" }, "email"], [{}, "email"], [{ email, name: "" }, "name"], [{ email, name: null }, "name"],
     [{ email, storeName: "   " }, "storeName"], [{ email, storeName: "a".repeat(121) }, "storeName"], [{ email, store: "Kira" }, "store"],
+    [{ email, name: "Rosa\u0000" }, "name"], [{ email, storeName: "Kira\u0000Store" }, "storeName"],
   ];
   for (const [body, field] of invalid) expect(await post(body)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT", issues: [{ field }] } });
   expect(await post(undefined, { raw: "{" })).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
