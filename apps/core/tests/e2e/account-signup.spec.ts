@@ -29,8 +29,6 @@ test("a person signed up by the sales agent opens the email, chooses a password 
     await browserExpect(page.getByRole("heading", { name: "Elige tu contraseña" })).toBeVisible();
     await browserExpect(page.getByText(`Entrarás a Yoyos con ${email}.`)).toBeVisible();
     expect(await fits()).toBe(true);
-    // The server renders the form before React takes it over; the messages below prove it is ready.
-    await page.waitForLoadState("networkidle");
     await page.getByRole("button", { name: "Activar y entrar" }).click();
     await browserExpect(page.getByText("Escribe tu nombre.")).toBeVisible();
     await browserExpect(page.getByLabel("Tu nombre")).toBeFocused();

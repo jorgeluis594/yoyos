@@ -2,6 +2,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { fromNodeHeaders } from "better-auth/node";
 import { err, ok } from "@shared/functional";
 import type { Country } from "@shared/country";
+import type { UserId } from "@shared/identity";
 import { limaCalendarDay } from "@shared/orders-date";
 import { auth } from "@core/src/shared/infrastructure/auth";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -76,12 +77,20 @@ async function signIn(headers: IncomingHttpHeaders, body: Readonly<{ email: stri
   }
 }
 
-const activate = (input: ActivateAccountInput, headers: IncomingHttpHeaders) => activateAccount(input, {
-  findActivation, hashSecret, hashPassword: hashNewPassword, withLockedActivation,
-  countInvitations: async (userId) => {
+/** Never throws: the password is already saved, also when the connection drops with an error the team's read does not recognize. */
+async function countInvitations(userId: UserId) {
+  try {
     const invitations = await accountInvitations(userId);
     return invitations.success ? ok(invitations.data.length) : invitations;
-  },
+  } catch (cause) {
+    log.error({ event: "account_activation_invitations_failed", userId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "account_activation_invitations_failed");
+    return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Invitations unavailable" });
+  }
+}
+
+const activate = (input: ActivateAccountInput, headers: IncomingHttpHeaders) => activateAccount(input, {
+  findActivation, hashSecret, hashPassword: hashNewPassword, withLockedActivation,
+  countInvitations,
   createStore: registerCompany,
   signIn: (credentials) => signIn(headers, credentials),
   reportActivated: (activated) => log.info({ event: "account_activated", ...activated }, "account_activated"),

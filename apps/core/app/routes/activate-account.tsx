@@ -10,6 +10,7 @@ import { Input } from "@core/app/components/ui/input";
 import { PasswordInput } from "@core/app/components/ui/password-input";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { localizedPath } from "@core/app/locale";
+import { useClientReady } from "@core/app/use-client-ready";
 import { checkActivation } from "@core/src/composition/account-signups";
 import { parseAccountName, parseNewPassword } from "@core/src/features/users/domain/account-activation";
 
@@ -52,6 +53,8 @@ export default function ActivateAccount() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const revalidator = useRevalidator();
+  // Sent before hydration, the form would reload the page without the link's token.
+  const ready = useClientReady();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
@@ -124,7 +127,7 @@ export default function ActivateAccount() {
         {errors.password && <FieldError id="password-error">{t("auth.invalidPassword")}</FieldError>}
       </Field>
       {problem && <Alert variant="destructive" role="alert"><AlertDescription>{t(problem)}</AlertDescription></Alert>}
-      <Button type="submit" className="min-h-touch" disabled={pending}>{t(pending ? "activation.submitting" : "activation.submit")}</Button>
+      <Button type="submit" className="min-h-touch" disabled={!ready || pending}>{t(pending ? "activation.submitting" : "activation.submit")}</Button>
     </form>
   </AuthLayout>;
 }
