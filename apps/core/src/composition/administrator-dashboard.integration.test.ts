@@ -1,0 +1,238 @@
+import { randomUUID } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { RouterContextProvider } from "react-router";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { addDays, limaCalendarDay } from "@shared/orders-date";
+import type { CompanyId, UserId } from "@shared/identity";
+import { log } from "@core/src/shared/infrastructure/logger";
+import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { orders } from "@core/src/features/orders";
+import { orderListCriteria, parseOrderListQuery } from "@core/src/features/orders/presentation/order-list-filters";
+import { productStockLevels } from "@core/src/features/products/product-editing";
+import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { permissionsOf, type Role } from "@core/src/features/users";
+import { readDashboard } from "@core/src/features/dashboard/application/read-dashboard";
+import type { Dashboard } from "@core/src/features/dashboard/domain/dashboard";
+import { windowOf } from "@core/src/features/assistants/domain/sales-period";
+import { salesSummaryDependencies } from "@core/src/composition/assistant-sales-summary-capabilities";
+import { administratorDashboard, dashboardDependencies, dashboardPathStatements, dashboardReadBudget } from "@core/src/composition/administrator-dashboard";
+import { loader } from "@core/app/routes/dashboard";
+import { privateUserContext } from "@core/app/private-user-context";
+import { createSalesStore, lima, type SalesStore, type SeedSale } from "../../tests/support/sales-summary-seed";
+
+const today = "2026-12-24";
+const stores: SalesStore[] = [];
+let orderNumber = 1001;
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"], now: lima(`${today}T10:00`) }); });
+afterEach(async () => {
+  vi.useRealTimers(); vi.restoreAllMocks();
+  for (const store of stores.splice(0)) {
+    await store.dispose();
+  }
+});
+
+async function store(name: string) { const created = await createSalesStore(name); stores.push(created); return created; }
+const access = (shop: SalesStore) => ({ companyId: shop.companyId as CompanyId, userId: shop.sellerId as UserId });
+const inStore = <T>(shop: SalesStore, work: () => Promise<T>) => withTenantIsolation(shop.companyId, work);
+const sell = (shop: SalesStore, sale: Partial<SeedSale> & Readonly<{ items: number }>) => shop.sell({ number: orderNumber++, createdAt: lima(`${today}T09:00`), ...sale });
+const yape = (amount: number) => ({ status: "confirmed" as const, amount });
+const report = { status: "reported" as const };
+
+async function read(shop: SalesStore): Promise<Dashboard> {
+  const result = await inStore(shop, () => administratorDashboard.read(access(shop)));
+  if (!result.success) throw new Error(result.error.message);
+  return result.data;
+}
+async function summary(shop: SalesStore) {
+  const dashboard = await read(shop);
+  if (dashboard.kind !== "summary") throw new Error(`expected the summary, got ${dashboard.kind}`);
+  return dashboard;
+}
+
+const schedule = (shop: SalesStore, id: string, day: string, deliveryStatus = "pending") => inStore(shop, async () => {
+  await prisma.order.update({ where: { id }, data: { scheduledDispatchDate: new Date(`${day}T00:00:00.000Z`), deliveryStatus,
+    ...(deliveryStatus === "shipped" ? { stockDeducted: true, stockDeductedAt: new Date(), shippedAt: new Date() } : {}) } });
+});
+
+/** The data of the counters: three orders to review, three scheduled ones and stock at both levels. */
+async function pendingData(shop: SalesStore) {
+  await sell(shop, { items: 50, payments: [report, report] });
+  await sell(shop, { items: 50, payments: [yape(50), report] });
+  await sell(shop, { items: 50, payments: [report] });
+  await sell(shop, { items: 50, cancelled: true, payments: [report] });
+  await schedule(shop, await sell(shop, { items: 10 }), "2026-12-22");
+  await schedule(shop, await sell(shop, { items: 10 }), today);
+  await schedule(shop, await sell(shop, { items: 10 }), "2026-12-26");
+  await sell(shop, { items: 10 });
+  await schedule(shop, await sell(shop, { items: 10 }), "2026-12-22", "shipped");
+  await inStore(shop, () => seedProduct({ name: "Polo", variants: [
+    ...Object.entries({ S: 0, M: 2, L: 10 }).map(([size, stock]) => ({ attributes: { Size: size }, sku: null, stock })),
+    { attributes: { Size: "XL" }, sku: null, stock: 0, status: "inactive" as const },
+  ] }));
+}
+
+/** An in-store sale of an open shift, and the discount of a manual order, stored as the operations write them. */
+async function markInStoreAndDiscounted(shop: SalesStore, inStoreId: string, discountedId: string, discount: number) {
+  await inStore(shop, async () => {
+    const registerId = randomUUID(), shiftId = randomUUID();
+    await prisma.cashRegister.create({ data: { id: registerId, isMain: true, createdAt: new Date() } });
+    await prisma.registerShift.create({ data: { id: shiftId, registerId, currency: "PEN", openingAmount: new Prisma.Decimal(0), openedAt: new Date(), openedByUserId: shop.sellerId } });
+    await prisma.order.update({ where: { id: inStoreId }, data: { registerShiftId: shiftId, cashierId: shop.sellerId } });
+    const order = await prisma.order.findFirstOrThrow({ where: { id: discountedId } });
+    await prisma.order.update({ where: { id: discountedId }, data: {
+      total: order.total.minus(discount), discountAmount: new Prisma.Decimal(discount),
+      discount: { value: { kind: "amount", amount: discount }, reason: null, givenBy: { userId: shop.sellerId, name: "Seller" } },
+    } });
+  });
+}
+
+describe("the figures of the business", () => {
+  test("today's sold, received, orders and average equal the assistant's summary for the date with a discounted order, an in-store sale and a partial payment", async () => {
+    const shop = await store("Summary");
+    const discounted = await sell(shop, { items: 100, charge: 10, payments: [yape(30)] });
+    const atRegister = await sell(shop, { items: 45.5, payments: [yape(45.5)] });
+    await sell(shop, { items: 80.25, payments: [yape(20)] });
+    await sell(shop, { items: 60, cancelled: true, payments: [yape(60)] });
+    await markInStoreAndDiscounted(shop, atRegister, discounted, 15);
+
+    const window = (day: string) => windowOf({ from: day, through: day } as never);
+    const assistant = await inStore(shop, () => salesSummaryDependencies.summarize(
+      { periodDays: 1, current: window(today), previous: window(addDays(today, -1)) } as never, { ...access(shop), connectionId: "connection" } as never));
+    if (!assistant.success) throw new Error("The assistant's summary failed");
+    const [figures] = assistant.data.summary.current;
+
+    const { today: shown } = await summary(shop);
+    expect(shown.sold).toEqual([figures!.total]);
+    expect(shown.received).toEqual([figures!.received]);
+    expect(shown.orders).toBe(figures!.orders);
+    expect(shown).toMatchObject({ sold: [{ amount: 220.75 }], received: [{ amount: 95.5 }], orders: 3, averageTicket: [{ amount: 73.58, currency: "PEN" }] });
+  });
+
+  test("every counter equals the total of the list its link opens", async () => {
+    const shop = await store("Counters");
+    await pendingData(shop);
+    const context = new RouterContextProvider();
+    context.set(privateUserContext, { permissions: permissionsOf("admin"), features: [], company: { id: shop.companyId, name: "Tienda", country: "PE" }, user: { id: shop.sellerId, name: "Rosa" } } as never);
+    const answer = await inStore(shop, () => loader({ request: new Request("http://localhost/es-PE/dashboard"), context, params: {} } as never));
+    const { dashboard } = answer;
+    if (dashboard?.kind !== "summary") throw new Error("expected the summary");
+    expect(dashboard.pending).toEqual({ paymentsToReview: 3, toDispatch: 2, overdue: 1, soldOut: 1, lowStock: 1 });
+
+    const listTotal = async (link: string) => {
+      const url = new URL(link, "http://localhost");
+      if (url.pathname.endsWith("/products")) {
+        const list = await inStore(shop, () => productStockLevels.list({ level: url.searchParams.get("stock") as "sold_out" | "low" }));
+        if (!list.success) throw new Error(list.error.message);
+        return list.data.total;
+      }
+      const filters = parseOrderListQuery(url.searchParams);
+      if (!filters.success) throw new Error(filters.error.message);
+      const page = await inStore(shop, () => orders.listAggregates(orderListCriteria(filters.data, limaCalendarDay(new Date())), access(shop)));
+      if (!page.success) throw new Error(page.error.message);
+      return page.data.total;
+    };
+    const { links, pending, today: figures } = dashboard;
+    expect(await listTotal(links.paymentsToReview)).toBe(pending.paymentsToReview);
+    expect(await listTotal(links.toDispatch)).toBe(pending.toDispatch);
+    expect(await listTotal(links.soldOut)).toBe(pending.soldOut);
+    expect(await listTotal(links.lowStock)).toBe(pending.lowStock);
+    expect(await listTotal(links.receivable)).toBe(figures.receivable.orders);
+    expect(links.paymentsToReview).toBe("/es-PE/orders?payment=to_review");
+  });
+
+  test("an order created and cancelled today is in no figure", async () => {
+    const shop = await store("Cancelled");
+    await schedule(shop, await sell(shop, { items: 90, cancelled: true, payments: [report] }), "2026-12-22");
+    const dashboard = await summary(shop);
+    expect(dashboard.pending).toEqual({ paymentsToReview: 0, toDispatch: 0, overdue: 0, soldOut: 0, lowStock: 0 });
+    expect(dashboard.today).toMatchObject({ sold: [{ amount: 0 }], received: [{ amount: 0 }], orders: 0, averageTicket: [], receivable: { orders: 0, owed: [{ amount: 0 }] } });
+  });
+
+  test("an unpaid order from two months ago is in the receivable and not in today's figures", async () => {
+    const shop = await store("Old");
+    await sell(shop, { items: 70, createdAt: lima("2026-10-24T11:00") });
+    expect((await summary(shop)).today).toMatchObject({ sold: [{ amount: 0 }], orders: 0, receivable: { orders: 1, owed: [{ amount: 70, currency: "PEN" }] } });
+  });
+
+  test("an order of 23:30 in Lima counts that day and the next one in yesterday's amount", async () => {
+    const shop = await store("Late night");
+    await sell(shop, { items: 40, createdAt: lima(`${today}T23:30`) });
+    vi.setSystemTime(lima(`${today}T23:45`));
+    expect((await summary(shop)).today).toMatchObject({ sold: [{ amount: 40 }], soldYesterday: [{ amount: 0 }] });
+    vi.setSystemTime(lima("2026-12-25T00:15"));
+    expect((await summary(shop)).today).toMatchObject({ sold: [{ amount: 0 }], soldYesterday: [{ amount: 40 }] });
+  });
+
+  test("an unconfirmed catalog order neither counts nor ends first steps", async () => {
+    const shop = await store("Unconfirmed");
+    await sell(shop, { items: 175, unconfirmedCatalog: true });
+    expect(await read(shop)).toEqual({ kind: "first_steps", hasProducts: true, catalogPublished: false });
+    await sell(shop, { items: 20 });
+    expect((await summary(shop)).today).toMatchObject({ sold: [{ amount: 20 }], orders: 1 });
+  });
+
+  test("two businesses with data never see each other's figures", async () => {
+    const mine = await store("Mine"), other = await store("Other");
+    await sell(mine, { items: 30 });
+    await pendingData(other);
+    const dashboard = await summary(mine);
+    expect(dashboard.pending).toEqual({ paymentsToReview: 0, toDispatch: 0, overdue: 0, soldOut: 0, lowStock: 0 });
+    expect(dashboard.today).toMatchObject({ sold: [{ amount: 30 }], orders: 1, receivable: { orders: 1 } });
+  });
+});
+
+describe("who reads it and what happens when it cannot be read", () => {
+  test("a seller's Inicio answers without dashboard data and reads none, and an administrator's with it", async () => {
+    const shop = await store("Roles");
+    await sell(shop, { items: 30 });
+    const inicio = (role: Role) => {
+      const context = new RouterContextProvider();
+      context.set(privateUserContext, { permissions: permissionsOf(role), features: [], company: { id: shop.companyId, name: "Tienda", country: "PE" }, user: { id: shop.sellerId, name: "Rosa" } } as never);
+      return inStore(shop, () => loader({ request: new Request("http://localhost/es-PE/dashboard"), context, params: {} } as never));
+    };
+    const reads = vi.spyOn(administratorDashboard, "read");
+    expect(await inicio("seller")).toEqual({ name: "Rosa", dashboard: null });
+    expect(reads).not.toHaveBeenCalled();
+    expect(await inicio("admin")).toMatchObject({ dashboard: { kind: "summary" } });
+  });
+
+  test("a statement over its limit answers unavailable and logs dashboard_read_failed once without amounts", async () => {
+    const shop = await store("Slow");
+    await sell(shop, { items: 30 });
+    const logged = vi.spyOn(log, "error");
+    const low = { ...dashboardReadBudget, statementTimeoutMs: 100 };
+    const result = await inStore(shop, () => readDashboard({}, access(shop), {
+      ...dashboardDependencies(access(shop), low),
+      countOrders: async () => { await prisma.$queryRaw`SELECT pg_sleep(0.6)`; return { success: true, data: 0 }; },
+    }));
+    expect(result).toEqual({ success: false, error: { code: "DASHBOARD_UNAVAILABLE", message: "Unable to read the dashboard" } });
+    const events = logged.mock.calls.filter(([fields]) => (fields as { event?: string }).event === "dashboard_read_failed");
+    expect(events).toHaveLength(1);
+    expect(Object.keys(events[0]![0] as object).sort()).toEqual(["companyId", "durationMs", "err", "errorCode", "event"]);
+    expect(events[0]![0]).toMatchObject({ companyId: shop.companyId, errorCode: "STATEMENT_TIMEOUT" });
+  });
+
+  test("the budget holds for the statements of both paths", async () => {
+    const shop = await store("Statements");
+    const pg = await import("pg");
+    const original = pg.Client.prototype.query;
+    const statementsOf = async () => {
+      const issued: string[] = [];
+      const spy = vi.spyOn(pg.Client.prototype, "query").mockImplementation(function (this: unknown, ...args: unknown[]) {
+        const first = args[0];
+        issued.push(typeof first === "string" ? first : (first as { text?: string } | undefined)?.text ?? "");
+        return (original as (...rest: unknown[]) => unknown).apply(this, args);
+      } as never);
+      try { await read(shop); } finally { spy.mockRestore(); }
+      const start = issued.findIndex((text) => /REPEATABLE READ/i.test(text));
+      const end = issued.findIndex((text, index) => index > start && /^\s*COMMIT/i.test(text));
+      return issued.slice(start + 1, end).filter((text) => !/^\s*(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)/i.test(text));
+    };
+    expect(await statementsOf()).toHaveLength(dashboardPathStatements.first_steps);
+    await sell(shop, { items: 30 });
+    expect(await statementsOf()).toHaveLength(dashboardPathStatements.summary);
+    expect(Math.max(...Object.values(dashboardPathStatements))).toBeLessThanOrEqual(dashboardReadBudget.maxStatements);
+    expect(dashboardReadBudget.maxStatements * dashboardReadBudget.statementTimeoutMs + dashboardReadBudget.maxWait).toBeLessThanOrEqual(dashboardReadBudget.timeout);
+  });
+});
