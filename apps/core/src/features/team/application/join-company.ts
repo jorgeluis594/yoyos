@@ -3,17 +3,19 @@ import type { Result } from "@shared/result";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { Role } from "@core/src/features/users";
 import { parseInvitationEmail, type InvitationEmail } from "@core/src/features/team/domain/invitation";
-import type { ActorDependencies, TeamTransaction, Unavailable } from "@core/src/features/team/application/team-ports";
+import { placesOnJoin, type MemberPlaces } from "@core/src/features/team/domain/member-places";
+import type { ActorDependencies, PlaceDependencies, ReplaceAssignments, TeamTransaction, Unavailable } from "@core/src/features/team/application/team-ports";
 import type { Account } from "@core/src/features/team/application/list-my-invitations";
 
 export type JoinCompanyError = Readonly<{ code: "INVITATION_UNAVAILABLE" | "ALREADY_IN_COMPANY" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
-export type JoinCompanyDependencies = Readonly<{
+export type JoinCompanyDependencies = PlaceDependencies & Readonly<{
   transaction: TeamTransaction;
   lockCompany: ActorDependencies["lockCompany"];
   findAccount: (userId: UserId) => Promise<Result<Account | null, Unavailable>>;
-  /** Deletes the company's unexpired invitation of this address and returns its role; null when there is none. */
-  consumeInvitation: (companyId: CompanyId, email: InvitationEmail, now: Date) => Promise<Result<Role | null, Unavailable>>;
+  /** Deletes the company's unexpired invitation of this address and returns what it gives; null when there is none. */
+  consumeInvitation: (companyId: CompanyId, email: InvitationEmail, now: Date) => Promise<Result<(MemberPlaces & Readonly<{ role: Role }>) | null, Unavailable>>;
+  replaceAssignments: ReplaceAssignments;
   /** Links an account that has no company; false when it already has one. */
   linkAccount: (userId: UserId, companyId: CompanyId, role: Role) => Promise<Result<boolean, Unavailable>>;
   clock: () => Date;
@@ -37,12 +39,17 @@ export function joinCompany(input: Readonly<{ companyId: CompanyId }>, access: R
     if (account.data.companyId !== null) return alreadyInCompany();
     const email = parseInvitationEmail(account.data.email);
     if (!account.data.emailVerified || !email.success) return unavailableInvitation();
-    const role = await deps.consumeInvitation(input.companyId, email.data, deps.clock());
-    if (!role.success) return role;
-    if (!role.data) return unavailableInvitation();
-    const linked = await deps.linkAccount(access.userId, input.companyId, role.data);
+    const invitation = await deps.consumeInvitation(input.companyId, email.data, deps.clock());
+    if (!invitation.success) return invitation;
+    if (!invitation.data) return unavailableInvitation();
+    const { role } = invitation.data;
+    const linked = await deps.linkAccount(access.userId, input.companyId, role);
     if (!linked.success) return linked;
     // A company created or joined meanwhile: the failed result puts the invitation back.
-    return linked.data ? ok({ joined: true, role: role.data }) : alreadyInCompany();
+    if (!linked.data) return alreadyInCompany();
+    const stored = await deps.readPlaces(input.companyId);
+    if (!stored.success) return stored;
+    const assigned = await deps.replaceAssignments(input.companyId, access.userId, placesOnJoin(role, invitation.data, stored.data.catalog));
+    return assigned.success ? ok({ joined: true, role }) : assigned;
   });
 }

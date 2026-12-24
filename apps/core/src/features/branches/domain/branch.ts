@@ -1,10 +1,10 @@
+import { maxPlaceNameLength } from "@shared/place-limits";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 export type BranchId = string & { readonly __brand: "BranchId" };
 
 /** A name of a branch or warehouse: 1 to 60 characters, trimmed. Names are compared with `comparableText`. */
 export type PlaceName = string & { readonly __brand: "PlaceName" };
-export const maxPlaceNameLength = 60;
 
 export function parsePlaceName(input: string): PlaceName | null {
   const name = input.trim();

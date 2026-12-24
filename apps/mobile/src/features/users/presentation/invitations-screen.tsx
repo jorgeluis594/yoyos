@@ -68,9 +68,12 @@ export function InvitationsScreen({ onCreateCompany }: { onCreateCompany: () => 
 
   const busy = joining !== null;
   const listed = load.status === 'read' ? load.invitations : [];
-  const role = (invitation: Invitation) => invitation.role === 'admin'
-    ? { name: t('roleAdmin'), description: t('roleAdminDescription') }
-    : { name: t('roleSeller'), description: t('roleSellerDescription') };
+  const roles = {
+    admin: { name: 'roleAdmin', description: 'roleAdminDescription' },
+    seller: { name: 'roleSeller', description: 'roleSellerDescription' },
+    warehouse_keeper: { name: 'roleWarehouseKeeper', description: 'roleWarehouseKeeperDescription' },
+  } as const;
+  const role = (invitation: Invitation) => ({ name: t(roles[invitation.role].name), description: t(roles[invitation.role].description) });
 
   return <SafeAreaView style={[styles.page, { backgroundColor: theme.background }]}>
     <ScrollView contentContainerStyle={styles.content}>

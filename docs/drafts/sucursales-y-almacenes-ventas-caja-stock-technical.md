@@ -102,7 +102,7 @@ A branch or warehouse that does not exist, belongs to another company or is not 
 | Use case | Input | Errors | Flow |
 | --- | --- | --- | --- |
 | `createBranch` (`branches`) | `{ id, name, address, phone, warehouseId }` | `NAME_TAKEN`, `LIMIT_REACHED`, `WAREHOUSE_NOT_FOUND`, `INVALID_INPUT` | Lock company; an existing `id` answers the stored branch without changes; count; insert |
-| `updateBranch` (`branches`) | `{ branchId, name, address, phone, warehouseId }` | the same and `BRANCH_NOT_FOUND` | Lock company; update; log whether the warehouse changed |
+| `updateBranch` (`branches`) | `{ branchId, name, address, phone, warehouseId? }` | the same and `BRANCH_NOT_FOUND` | Lock company; without `warehouseId` (sent only when the person changed it) keep the current one; update; log whether the warehouse changed |
 | `createWarehouse`, `renameWarehouse` (`products`) | `{ id, name }` | `NAME_TAKEN`, `LIMIT_REACHED`, `WAREHOUSE_NOT_FOUND` | As above |
 | `listPlaces` (`branches`) | — | — | Branches; warehouses with the branches that use them, `hasMovements` and `hasStock` |
 | `changeMemberAccess` (`team`, replaces `changeMemberRole`) | `{ memberId, role, branchIds, warehouseIds }` | today's, `PLACES_REQUIRED`, `PLACE_NOT_FOUND` | In today's transaction: save the role and replace the assignments. Assistant connections end only when the role changes, as today |

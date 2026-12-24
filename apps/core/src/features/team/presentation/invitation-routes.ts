@@ -2,6 +2,7 @@ import express, { type Response } from "express";
 import { accountInvitationsResponseSchema, joinCompanyRequestSchema, joinCompanyResponseSchema } from "@shared/contracts/invitations";
 import type { CompanyId, UserId } from "@shared/identity";
 import { apiError, type AuthenticatedLocals } from "@core/src/shared/infrastructure/api-auth-middleware";
+import { readsBranches } from "@core/src/shared/presentation/reads-branches";
 import { myInvitations } from "@core/src/features/team/composition";
 
 /** Mounted after the access load and before the company requirement: the account that joins has none yet. */
@@ -18,10 +19,13 @@ invitationRoutes.use((_request, response: Locals, next) => {
 
 const unavailable = (response: Locals) => apiError(response, 503, "SERVICE_UNAVAILABLE", "Invitations unavailable");
 
-invitationRoutes.get("/", async (_request, response: Locals) => {
+invitationRoutes.get("/", async (request, response: Locals) => {
   const listed = await myInvitations.list(response.locals.auth.user.id as UserId);
   if (!listed.success) return unavailable(response);
-  const output = accountInvitationsResponseSchema.safeParse(listed.data);
+  // An installed app knows two roles and would fail to read every invitation with another one.
+  const knowsRoles = readsBranches(request);
+  const output = accountInvitationsResponseSchema.safeParse({ ...listed.data, invitations: listed.data.invitations.map((invitation) =>
+    ({ ...invitation, role: !knowsRoles && invitation.role === "warehouse_keeper" ? "seller" : invitation.role })) });
   return output.success ? response.json(output.data) : apiError(response, 500, "INTERNAL_ERROR", "Invalid invitations");
 });
 
