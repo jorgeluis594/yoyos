@@ -184,6 +184,20 @@ test("shows Este pago ya no está disponible when the picked payment was used an
   expect(disabled(buttonNamed("Aprobar"))).toBe(false);
 });
 
+test("offers Reintentar, not the payment that is gone, when the read after Este pago ya no está disponible fails", async () => {
+  let reads = 0;
+  stubFetch((url, init) => {
+    if (url === matchUrl && init?.method === "POST") return json({ code: "WALLET_PAYMENT_UNAVAILABLE", error: "used" }, 409);
+    reads += 1;
+    return reads === 1 ? json({ candidates: [candidate()] }) : new Response("down", { status: 503 });
+  });
+  await mount([order()]);
+  await click(buttonNamed("Es este pago"));
+  expect(container.textContent).toContain("No se pudieron cargar los pagos recibidos.");
+  expect(buttonNamed("Reintentar")).toBeDefined();
+  expect(buttonNamed("Es este pago")).toBeUndefined();
+});
+
 test("shows Este pago ya fue revisado. when the report was decided automatically", async () => {
   stubFetch((url, init) => url === matchUrl && init?.method === "POST" ? json({ code: "PAYMENT_CONFLICT", error: "decided" }, 409) : json({ candidates: [candidate()] }));
   await mount([order(), paidOrder("482")]);
@@ -218,10 +232,13 @@ test("shows No sabemos si se confirmó and keeps the report actions disabled unt
   expect(disabled(buttonNamed("Aprobar"))).toBe(false);
 });
 
-test("keeps every action of the report disabled while the reload after no answer is pending", async () => {
+test.each([
+  ["no answer", () => json({ code: "SERVICE_UNAVAILABLE", error: "down" }, 503)],
+  ["a 4xx that cannot be read", () => new Response("<html>Conflict</html>", { status: 409 })],
+])("keeps every action of the report disabled while the reload after %s is pending", async (_, answer) => {
   let loads = 0;
   let finish: (value: OrderAggregateResponse) => void = () => undefined;
-  stubFetch((url, init) => url === matchUrl && init?.method === "POST" ? json({ code: "SERVICE_UNAVAILABLE", error: "down" }, 503) : json({ candidates: [candidate()] }));
+  stubFetch((url, init) => url === matchUrl && init?.method === "POST" ? answer() : json({ candidates: [candidate()] }));
   const Panel = () => <OrderPaymentsPanel {...savedProps(useLoaderData() as OrderAggregateResponse)} />;
   const Stub = createRoutesStub([{ path: "*", Component: Panel, loader: () => ++loads === 1 ? order() : new Promise<OrderAggregateResponse>(resolve => { finish = resolve; }) }]);
   container = document.body.appendChild(document.createElement("div"));

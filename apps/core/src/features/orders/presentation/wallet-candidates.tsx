@@ -1,5 +1,5 @@
 import { useId, useRef } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import { walletProviderLabel } from "@shared/wallet-providers";
@@ -28,7 +28,8 @@ const walletPaymentsPath = (orderId: string, paymentId: string) => `/api/orders/
 
 function refusedPick(error: unknown): WalletPickOutcome {
   if (error instanceof TypeError || (error instanceof RequestError && error.status === 0)) return { kind: "not_sent" };
-  if (!(error instanceof RequestError) || error.status >= 500) return { kind: "no_answer" };
+  // A refusal whose body cannot be read says nothing about what happened.
+  if (!(error instanceof RequestError) || error.status >= 500 || error.body === null) return { kind: "no_answer" };
   const body = errorBodySchema.safeParse(error.body);
   const code = body.success ? body.data.code : "INVALID_INPUT";
   if (code === "WALLET_PAYMENT_UNAVAILABLE") return { kind: "unavailable" };
@@ -54,7 +55,9 @@ export function WalletCandidates({ orderId, paymentId, total, format, disabled, 
   const picked = useRef(false);
   const headingId = useId();
   const language = i18n.language;
-  const { data, isError, isFetching, refetch } = useQuery({ queryKey: ["orders", orderId, "wallet-candidates", paymentId],
+  const queryClient = useQueryClient();
+  const queryKey = ["orders", orderId, "wallet-candidates", paymentId];
+  const { data, isError, refetch } = useQuery({ queryKey,
     queryFn: ({ signal }) => requestJson(`${walletPaymentsPath(orderId, paymentId)}/wallet-candidates`, walletCandidatesResponseSchema, { signal }) });
   // Repeating the same pick never records a second payment: core answers PAYMENT_CONFLICT or the stored order.
   const { mutateAsync, isPending } = useMutation({ mutationFn: (walletPaymentId: string) =>
@@ -67,7 +70,8 @@ export function WalletCandidates({ orderId, paymentId, total, format, disabled, 
     const outcome = await mutateAsync(candidate.id).then(({ order }): WalletPickOutcome => ({ kind: "confirmed", order }), refusedPick);
     picked.current = false;
     onOutcome(outcome);
-    if (outcome.kind === "unavailable") void refetch();
+    // The list still has the payment that is gone: it is dropped before it is read again.
+    if (outcome.kind === "unavailable") void queryClient.resetQueries({ queryKey, exact: true });
   }
 
   if (!data && !isError) return <p role="status" className="text-sm text-muted-foreground">{t("orders.walletCandidatesLoading")}</p>;
@@ -84,7 +88,7 @@ export function WalletCandidates({ orderId, paymentId, total, format, disabled, 
       return <li key={candidate.id} data-testid="wallet-candidate" className="flex flex-wrap items-center justify-between gap-2">
         <span aria-hidden="true" className="min-w-0 break-words tabular-nums">{code ? t("orders.walletLineCode", { provider, sender: candidate.senderName, code, time }) : t("orders.walletLine", { provider, sender: candidate.senderName, time })}</span>
         <span className="sr-only">{code ? t("orders.walletLineCodeSr", { provider, sender: candidate.senderName, code, time }) : t("orders.walletLineSr", { provider, sender: candidate.senderName, time })}</span>
-        <Button type="button" variant="outline" size="sm" className="min-h-touch md:min-h-control" disabled={disabled || isPending || isFetching}
+        <Button type="button" variant="outline" size="sm" className="min-h-touch md:min-h-control" disabled={disabled || isPending}
           aria-label={t("orders.walletPickName", { provider, sender: candidate.senderName, time })} onClick={() => void pick(candidate)}>{t("orders.walletPick")}</Button>
       </li>;
     })}</ul>
