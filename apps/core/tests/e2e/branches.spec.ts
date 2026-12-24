@@ -1,3 +1,4 @@
+import type { CompanyId } from "@shared/identity";
 import { branchesFeature } from "@core/src/features/business-features/domain/feature";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { browserExpect, chooseOption, expect, prepareVerifiedCompany, test } from "./fixtures";
@@ -11,7 +12,7 @@ test("an administrator creates a warehouse and a branch and assigns a seller", a
   let companyId: string | undefined;
   try {
     companyId = await prepareVerifiedCompany(page, { email: adminEmail, name: "Rosa", companyName: "Kira Store", country: "PE" });
-    await switches().setFeature(companyId, branchesFeature, true);
+    await switches().setFeature(companyId as CompanyId, branchesFeature, true);
     const seller = await page.request.post("/api/auth/sign-up/email", { data: { name: "Luis Soto", email: sellerEmail, password: "test-password-123" }, headers: { cookie: "" } });
     expect(seller.ok()).toBe(true);
     await systemPrisma.user.update({ where: { email: sellerEmail }, data: { emailVerified: true, companyId, companyRole: "seller" } });
@@ -67,7 +68,7 @@ test("an administrator creates a warehouse and a branch and assigns a seller", a
       .toEqual([{ branch: { name: "Miraflores" } }]);
   } finally {
     if (companyId) {
-      await switches().setFeature(companyId, branchesFeature, false);
+      await switches().setFeature(companyId as CompanyId, branchesFeature, false);
       await withTenantIsolation(companyId, async () => { await prisma.branchAssignment.deleteMany(); });
     }
     await systemPrisma.user.deleteMany({ where: { email: { in: [adminEmail, sellerEmail] } } });

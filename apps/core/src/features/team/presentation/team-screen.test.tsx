@@ -189,3 +189,29 @@ test("a change after a failed re-read keeps the list while the new one is read",
   await act(async () => answer());
   expect(rowOf("Luis Soto")).toBeDefined();
 });
+
+const places: NonNullable<TeamResponse["places"]> = {
+  branches: [{ id: "00000000-0000-4000-8000-00000000000a", name: "Principal", isMain: true }, { id: "00000000-0000-4000-8000-00000000000b", name: "Surco", isMain: false }],
+  warehouses: [{ id: "00000000-0000-4000-8000-00000000000c", name: "Principal" }],
+};
+
+test("with branches, each person shows where they work and a seller cannot be saved without one", async () => {
+  const sent = await mount({}, { ...team, places, members: [team.members[0]!, person("ana", "Ana Pérez", { branchIds: [places.branches[1]!.id] })] });
+  expect(rowOf("Rosa Díaz").textContent).toContain("Todas las sucursales");
+  expect(rowOf("Ana Pérez").textContent).toContain("Surco");
+  await click(rowOf("Ana Pérez"), "Editar acceso");
+  await act(async () => { dialog().querySelector<HTMLElement>('[role="checkbox"][aria-checked="true"]')!.click(); });
+  await click(dialog(), "Guardar acceso");
+  expect(dialog().textContent).toContain("Elige al menos una sucursal.");
+  expect(sent("role")).toEqual([]);
+});
+
+test("choosing almacenero takes the only warehouse and warns about the chats", async () => {
+  const sent = await mount({ role: () => Response.json({ member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "warehouse_keeper", active: true } }) },
+    { ...team, places });
+  await click(rowOf("Ana Pérez"), "Editar acceso");
+  await act(async () => { dialog().querySelector<HTMLButtonElement>('button[role="radio"][value="warehouse_keeper"]')!.click(); });
+  expect(dialog().textContent).toContain("WhatsApp");
+  await click(dialog(), "Guardar acceso");
+  expect(sent("role")[0]!.body).toEqual({ role: "warehouse_keeper", branchIds: [], warehouseIds: [places.warehouses[0]!.id] });
+});
