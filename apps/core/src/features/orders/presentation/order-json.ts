@@ -90,7 +90,7 @@ export function toOrderAggregateJson(order: OrderAggregate, stockDue: StockDue |
   const payment = orderStateMachine.getPaymentSummary(order);
   if (!lifecycle.success || !payment.success) throw new Error("Invalid order aggregate response");
   // The contract exposes `source`, not the chat id, the catalog flag or the customer link: the installed apps parse it strictly.
-  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "discounts", "deliveryZoneId", "inStore"].includes(key)));
+  const fields = Object.fromEntries(Object.entries(order).filter(([key]) => !["chatId", "fromCatalog", "customerId", "discounts", "deliveryZoneId", "deliveryTransitDays", "inStore"].includes(key)));
   return orderAggregateSchema.parse({ ...fields, items: order.items.map((item) => ({ ...omitInternal(item), mentionedPrice: item.mentionedPrice ?? null })),
     ...client.discounts ? { discounts: discountsJson(order) } : { itemsTotal: productsCharged(order) }, source: legacyOrderSource(orderSource(order)), stockDue, taxSubmissionLock: order.taxSubmissionLock ? { status: order.taxSubmissionLock.status } : null, revisions: itemsRevisionJson(order), checkoutEnabledAt: order.checkoutEnabledAt?.toISOString() ?? null, checkoutConfirmedAt: order.checkoutConfirmedAt?.toISOString() ?? null, createdAt: order.createdAt.toISOString(), shippedAt: order.shippedAt?.toISOString() ?? null, deliveredAt: order.deliveredAt?.toISOString() ?? null,
     completedAt: order.completedAt?.toISOString() ?? null, cancelledAt: order.cancelledAt?.toISOString() ?? null, stockDeductedAt: order.stockDeductedAt?.toISOString() ?? null, status: lifecycle.data.status,

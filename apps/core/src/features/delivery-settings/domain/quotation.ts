@@ -3,6 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compareOptionalPrice, type Currency, type Money } from "@shared/money";
 import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geography";
+import { transitDaysSchema, type TransitDays } from "@shared/dispatch-days";
 import { deliveryCoverage, eligibleCoverageAgencies, type DeliveryCoverage } from "@shared/delivery-coverage";
 import type { Result } from "@shared/result";
 import { parseDeliverySettings, type Courier, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
@@ -20,6 +21,8 @@ export type DeliveryRate = Readonly<{
   id: DeliveryRateId; companyId: CompanyId; quotationId: QuotationId; price: Money | null; deliveryPayment: DeliveryPayment;
   extraFee: DeliveryExtraFee | null; settingsVersion: DeliverySettingsVersion; createdAt: Date; method: DeliveryMethodWithRate;
   optionId: DeliveryOptionId; districtCode: PeruDistrictCode;
+  /** The transit time of the option when it was quoted; null when it had no dispatch days. */
+  transitDays: TransitDays | null;
 }>;
 type NonEmpty<T> = readonly [T, ...T[]];
 export type DeliveryConfiguration = Readonly<{
@@ -63,7 +66,7 @@ export function parseDeliveryRate(value: unknown, currency: Currency): Result<De
   const parsed = z.strictObject({ id: z.uuid().transform(value => value as DeliveryRateId), companyId: companyIdSchema,
     quotationId: z.uuid().transform(value => value as QuotationId), method: z.enum(["home", "agency"]),
     optionId: z.uuid().transform(value => value as DeliveryOptionId), districtCode: districtCodeSchema, price: z.unknown(), deliveryPayment: z.enum(["prepaid", "at_destination"]),
-    extraFee: z.unknown(), settingsVersion: z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion), createdAt: z.date() }).safeParse(value);
+    extraFee: z.unknown(), transitDays: transitDaysSchema.nullable(), settingsVersion: z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion), createdAt: z.date() }).safeParse(value);
   if (!parsed.success) return err({ code: "INVALID_DELIVERY_RATE", message: "Invalid persisted delivery rate" });
   // A stored «no price» is only valid for a rate paid at destination; the CHECK prevents the rest and the parser does not trust it.
   const price = parsed.data.price === null && parsed.data.deliveryPayment === "at_destination"
@@ -168,6 +171,7 @@ export function buildQuotationWithRates(input: BuildQuotationInput): Result<Quot
       price: entry.option.price === null ? null : { ...entry.option.price }, deliveryPayment: entry.option.deliveryPayment,
       extraFee: entry.option.extraFee, settingsVersion: settings.data.version as DeliverySettingsVersion,
       createdAt: new Date(quotation.createdAt), optionId: entry.option.id, districtCode: destination.data.districtCode,
+      transitDays: entry.option.dispatch?.transitDays ?? null,
     };
     return "agencies" in entry ? { rate: { ...rate, method: "agency" }, name: entry.option.name, zoneName: entry.zone.name, zoneId: entry.zone.id, agencies: entry.agencies }
       : { rate: { ...rate, method: "home" }, name: entry.option.name, zoneName: entry.zone.name, zoneId: entry.zone.id };

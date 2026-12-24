@@ -3,10 +3,13 @@ import { moneySchema } from "@shared/contracts/money";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema } from "@shared/contracts/delivery-settings";
 import { peruDeliveryDistrictSchema } from "@shared/contracts/peru-location";
 import { freeDeliveryTermsSchema } from "@shared/contracts/order-discounts";
+import { agencyLevelSchema, offeredDispatchSchema } from "@shared/contracts/delivery-dispatch";
 
 export const createQuotationRequestSchema = z.strictObject({
   orderId: z.uuid().optional(),
   trigger: z.enum(["picked", "automatic"]).optional(),
+  /** The option of the order's saved delivery, to get its current days back. A seller's only. */
+  savedOptionId: z.uuid().optional(),
   destination: z.strictObject({
     country: z.string(), districtCode: z.string(),
     address: z.string().nullable().optional(), instructions: z.string().nullable().optional(),
@@ -22,27 +25,33 @@ const rateFields = {
   price: ratePriceSchema.nullable(),
   deliveryPayment: deliveryPaymentSchema,
   extraFee: deliveryExtraFeeSchema.nullable(),
+  /** Null when the option has no dispatch days. Sent only to a client that reads dispatch days (`x-delivery-dispatch`). */
+  dispatch: offeredDispatchSchema.nullable().optional(),
 };
 export const quotedAgencySchema = z.strictObject({
   id: z.uuid(), name: z.string().trim().min(1).max(120), address: z.string().trim().min(1).max(500),
   location: peruDeliveryDistrictSchema, courier: z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(120) }),
 });
+/** How near the district the agencies of the rate are. Sent only to a client that reads dispatch days. */
+const agencyRateFields = { method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1), level: agencyLevelSchema.optional() };
 /** `zoneId`, the zone of the option, is the seller's only, and sent only to a client that reads discounts. */
 const sellerRateFields = { ...rateFields, zoneId: z.uuid().optional() };
 export const deliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...sellerRateFields, method: z.literal("home") }),
-  z.strictObject({ ...sellerRateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
+  z.strictObject({ ...sellerRateFields, ...agencyRateFields }),
 ]);
 const buyerRateFields = { ...rateFields, orderTotal: ratePriceSchema, deliveryCharge: ratePriceSchema.optional() };
 /** A buyer's rate also carries the order total core computes for it, so the checkout never sums amounts in the browser. */
 export const buyerDeliveryRateSchema = z.discriminatedUnion("method", [
   z.strictObject({ ...buyerRateFields, method: z.literal("home") }),
-  z.strictObject({ ...buyerRateFields, method: z.literal("agency"), agencies: z.array(quotedAgencySchema).min(1) }),
+  z.strictObject({ ...buyerRateFields, ...agencyRateFields }),
 ]);
 export const quotationResponseSchema = z.strictObject({
   id: z.uuid(), destination: quotationDestinationSchema, createdAt: z.iso.datetime(), rates: z.array(deliveryRateSchema),
   /** The active free deliveries, sent only to a client that reads discounts. */
   freeDeliveries: z.array(freeDeliveryTermsSchema).optional(),
+  /** The current days of `savedOptionId`, sent only to a client that reads dispatch days; null without one of this store. */
+  savedOption: z.strictObject({ dispatch: offeredDispatchSchema.nullable() }).nullable().optional(),
 });
 export const buyerQuotationResponseSchema = z.strictObject({
   id: z.uuid(), destination: quotationDestinationSchema, createdAt: z.iso.datetime(), rates: z.array(buyerDeliveryRateSchema),

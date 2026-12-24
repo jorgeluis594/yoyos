@@ -3,8 +3,10 @@ import { err, ok } from "@shared/functional";
 import { getPeruDistrict, parsePeruAreaSelection, peruAreaIncludes, type PeruAreaSelection, type PeruDistrictCode } from "@shared/peru-geography";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
+import { parseDispatchPlan, type DispatchPlan } from "@shared/dispatch-days";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
 import type { DeliveryAgency, DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
+import type { CourierCatalogId } from "@core/src/features/delivery-settings/domain/delivery-settings";
 
 export type DeliveryZoneId = string & { readonly __brand: "DeliveryZoneId" };
 export type DeliveryOptionId = string & { readonly __brand: "DeliveryOptionId" };
@@ -12,9 +14,12 @@ export type DeliveryMethodWithRate = "home" | "agency";
 export type DeliveryPayment = "prepaid" | "at_destination";
 export type DeliveryExtraFee = Readonly<{ name: string; amount: Money; payment: DeliveryPayment }>;
 type DeliveryOptionBase = Readonly<{ id: DeliveryOptionId; zoneId: DeliveryZoneId; name: string; enabled: boolean; price: Money | null; deliveryPayment: DeliveryPayment;
-  extraFee: DeliveryExtraFee | null }>;
+  extraFee: DeliveryExtraFee | null;
+  /** The days it dispatches on and its transit time; null when the option has no dispatch days. */
+  dispatch: DispatchPlan | null }>;
 export type HomeDeliveryOption = DeliveryOptionBase & Readonly<{ method: "home" }>;
-export type AgencyDeliveryOption = DeliveryOptionBase & Readonly<{ method: "agency"; agencyIds: readonly DeliveryAgencyId[] }>;
+/** `courierId` is null only on an option left without courier, which parses but has nothing to ship with. */
+export type AgencyDeliveryOption = DeliveryOptionBase & Readonly<{ method: "agency"; courierId: CourierCatalogId | null; agencyIds: readonly DeliveryAgencyId[] }>;
 export type DeliveryOption = HomeDeliveryOption | AgencyDeliveryOption;
 export type DeliveryZone = Readonly<{
   id: DeliveryZoneId;
@@ -39,11 +44,12 @@ export type DeliveryZoneError = Readonly<{
 const zoneId = z.uuid().transform(value => value as DeliveryZoneId);
 const optionId = z.uuid().transform(value => value as DeliveryOptionId);
 const agencyId = z.uuid().transform(value => value as DeliveryAgencyId);
+const courierId = z.uuid().transform(value => value as CourierCatalogId).nullable().default(null);
 const deliveryPayment = z.enum(["prepaid", "at_destination"]);
-const optionFields = { name: z.string().trim().min(1).max(120), enabled: z.boolean(), price: z.unknown(), deliveryPayment, extraFee: z.unknown() };
+const optionFields = { name: z.string().trim().min(1).max(120), enabled: z.boolean(), price: z.unknown(), deliveryPayment, extraFee: z.unknown(), dispatch: z.unknown().optional() };
 const optionSchema = z.discriminatedUnion("method", [
   z.strictObject({ id: optionId, zoneId, method: z.literal("home"), ...optionFields }),
-  z.strictObject({ id: optionId, zoneId, method: z.literal("agency"), ...optionFields,
+  z.strictObject({ id: optionId, zoneId, method: z.literal("agency"), ...optionFields, courierId,
     agencyIds: z.array(agencyId).refine(values => new Set(values).size === values.length) }),
 ]);
 const zoneFields = {
@@ -96,7 +102,9 @@ export function parseDeliveryZone(value: unknown, currency: Currency): Result<De
     if (!price.success) return err({ code: "INVALID_DELIVERY_OPTION", field: "price", optionIndex, message: price.error.message });
     const extraFee = parseDeliveryExtraFee(option.data.extraFee, currency);
     if (!extraFee.success) return err({ ...extraFee.error, optionIndex });
-    options.push({ ...option.data, price: price.data, extraFee: extraFee.data });
+    const dispatch = option.data.dispatch == null ? ok(null) : parseDispatchPlan(option.data.dispatch);
+    if (!dispatch.success) return err({ code: "INVALID_DELIVERY_OPTION", optionIndex, message: dispatch.error.message });
+    options.push({ ...option.data, price: price.data, extraFee: extraFee.data, dispatch: dispatch.data });
   }
   return ok({ ...parsed.data, ...area.data, options });
 }
@@ -146,9 +154,15 @@ export function prepareDeliveryZones(input: readonly DeliveryZoneInput[], contex
   const zones: DeliveryZone[] = [];
   for (const [index, zone] of parsed.data.entries()) {
     const id = zone.kind === "existing" ? zone.id : context.generateZoneId();
-    const options = zone.options.map(option => ({ id: option.kind === "existing" ? option.id : context.generateOptionId(), zoneId: id,
-      method: option.method, name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment,
-      extraFee: option.extraFee, ...(option.method === "agency" ? { agencyIds: option.agencyIds } : {}) }));
+    const options = zone.options.map(option => {
+      const stored = option.kind === "existing" ? currentOptions.get(option.id) : undefined;
+      // This save never writes days, so they stay as stored. The database sets the courier from the agencies written; with none it stays.
+      const storedCourier = stored?.method === "agency" ? stored.courierId : null;
+      return { id: option.kind === "existing" ? option.id : context.generateOptionId(), zoneId: id,
+        method: option.method, name: option.name, enabled: option.enabled, price: option.price, deliveryPayment: option.deliveryPayment,
+        extraFee: option.extraFee, dispatch: stored?.dispatch ?? null,
+        ...(option.method === "agency" ? { agencyIds: option.agencyIds, courierId: agencies.get(option.agencyIds[0])?.courierId ?? storedCourier } : {}) };
+    });
     const result = parseDeliveryZone({ id, name: zone.name, enabled: zone.enabled, departmentCodes: zone.departmentCodes,
       provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes, options }, context.currency);
     if (!result.success) return err({ ...result.error, index });

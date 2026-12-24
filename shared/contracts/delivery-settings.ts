@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { moneySchema } from "@shared/contracts/money";
+import { dispatchPlanSchema } from "@shared/contracts/delivery-dispatch";
 import { peruDeliveryDistrictSchema, peruDepartmentCodeSchema, peruProvinceCodeSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
 
 export const pickupPointSchema = z.strictObject({
@@ -104,3 +105,54 @@ export const deliveryZonesApiErrorSchema = z.strictObject({
   index: z.number().int().nonnegative().safe().optional(),
   optionIndex: z.number().int().nonnegative().safe().optional(),
 });
+
+/** The contracts of current clients, which save one zone or one option. Agencies are never sent: an agency option names its courier. */
+export const courierChoiceSchema = z.strictObject({
+  id: z.uuid(), name: z.string().trim().min(1).max(120),
+  /** Active with at least one active agency. */
+  selectable: z.boolean(), departmentCodes: z.array(peruDepartmentCodeSchema),
+});
+const savedOptionFields = { id: z.uuid(), ...optionFields, dispatch: dispatchPlanSchema.nullable() };
+export const zoneOptionSchema = z.discriminatedUnion("method", [
+  z.strictObject({ method: z.literal("home"), ...savedOptionFields }),
+  /** `courierId` is null only for an option left without one, which is not offered. */
+  z.strictObject({ method: z.literal("agency"), ...savedOptionFields, courierId: z.uuid().nullable() }),
+]);
+export const zoneWithOptionsSchema = z.strictObject({
+  id: z.uuid(), name: z.string().min(1).max(120), enabled: z.boolean(),
+  departmentCodes: z.array(peruDepartmentCodeSchema), provinceCodes: z.array(peruProvinceCodeSchema),
+  districtCodes: z.array(peruDistrictCodeSchema), options: z.array(zoneOptionSchema),
+});
+export const deliveryOptionsSchema = z.object({ // not strict at the root: installed apps must ignore fields added later
+  version: z.number().int().min(0).max(2147483647), currency: z.enum(currencies),
+  home: z.strictObject({ enabled: z.boolean() }), agency: z.strictObject({ enabled: z.boolean() }),
+  zones: z.array(zoneWithOptionsSchema), couriers: z.array(courierChoiceSchema),
+});
+const expectedVersionSchema = z.number().int().min(0).max(2147483646);
+/** `POST /zones` and `PUT /zones/:zoneId`. */
+export const saveDeliveryZoneSchema = z.strictObject({
+  expectedVersion: expectedVersionSchema, name: z.string(), enabled: z.boolean(),
+  departmentCodes: z.array(peruDepartmentCodeSchema), provinceCodes: z.array(peruProvinceCodeSchema), districtCodes: z.array(peruDistrictCodeSchema),
+});
+/** `name` applies to a home option and `courierId` to an agency one, whose name core takes from the courier. */
+const savedOptionInputFields = { expectedVersion: expectedVersionSchema, name: z.string().optional(), courierId: z.uuid().optional(), enabled: z.boolean(),
+  price: moneySchema.nullable(), deliveryPayment: deliveryPaymentSchema, extraFee: deliveryExtraFeeSchema.nullable(), dispatch: dispatchPlanSchema.nullable() };
+/** `PUT /options/:optionId`: the method of a saved option never changes. */
+export const saveDeliveryOptionSchema = z.strictObject(savedOptionInputFields);
+/** `POST /zones/:zoneId/options`. */
+export const createDeliveryOptionSchema = z.strictObject({ method: z.enum(["home", "agency"]), ...savedOptionInputFields });
+export const deliveryOptionsApiErrorSchema = z.strictObject({
+  code: z.enum(["INVALID_INPUT", "UNSUPPORTED_MEDIA_TYPE", "PAYLOAD_TOO_LARGE", "ZONE_NOT_FOUND", "OPTION_NOT_FOUND", "INVALID_DELIVERY_ZONE",
+    "INVALID_DELIVERY_OPTION", "INVALID_DELIVERY_SETTINGS", "DELIVERY_SETTINGS_CONFLICT", "UNSUPPORTED_COUNTRY", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"]),
+  error: z.string(), currentVersion: z.number().int().min(0).max(2147483647).optional(),
+  field: z.enum(["name", "enabled", "departmentCodes", "provinceCodes", "districtCodes", "courierId", "price", "deliveryPayment", "extraFee", "dispatch"]).optional(),
+  reason: z.enum(["stale_version", "concurrent_creation", "required", "invalid", "name_taken", "courier_unavailable"]).optional(),
+});
+export type CourierChoiceContract = z.infer<typeof courierChoiceSchema>;
+export type ZoneOptionContract = z.infer<typeof zoneOptionSchema>;
+export type ZoneWithOptionsContract = z.infer<typeof zoneWithOptionsSchema>;
+export type DeliveryOptionsResponse = z.infer<typeof deliveryOptionsSchema>;
+export type SaveDeliveryZoneRequest = z.infer<typeof saveDeliveryZoneSchema>;
+export type SaveDeliveryOptionRequest = z.infer<typeof saveDeliveryOptionSchema>;
+export type CreateDeliveryOptionRequest = z.infer<typeof createDeliveryOptionSchema>;
+export type DeliveryOptionsApiError = z.infer<typeof deliveryOptionsApiErrorSchema>;

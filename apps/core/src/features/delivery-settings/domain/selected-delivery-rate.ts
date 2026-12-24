@@ -2,6 +2,8 @@ import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compare, type Money } from "@shared/money";
 import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { DispatchDate } from "@shared/dispatch-date";
+import { offeredDispatchDays, type OfferedDispatch } from "@shared/dispatch-days";
 import type { Result } from "@shared/result";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { DeliveryExtraFee, DeliveryOptionId, DeliveryPayment, DeliveryZoneId } from "@core/src/features/delivery-settings/domain/delivery-zone";
@@ -16,6 +18,8 @@ type ResolvedRateBase = Readonly<{
   settingsVersion: DeliverySettingsVersion;
   /** The zone of the option as configured now. */
   zoneId: DeliveryZoneId;
+  /** The option's days offered now with the transit time quoted; null when the option has no dispatch days. */
+  dispatch: OfferedDispatch | null;
 }>;
 export type ResolvedDeliveryRate =
   | ResolvedRateBase & Readonly<{ method: "home" }>
@@ -34,7 +38,7 @@ function sameFeeTerms(quoted: DeliveryExtraFee | null, current: DeliveryExtraFee
 }
 
 export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, value: RateWithQuotation | null,
-  configuration: DeliveryConfiguration): Result<ResolvedDeliveryRate, SelectedRateError> {
+  configuration: DeliveryConfiguration, today: DispatchDate): Result<ResolvedDeliveryRate, SelectedRateError> {
   const unavailable = () => err<SelectedRateError>({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });
   if (!value) return unavailable();
   const { quotation, rate } = value;
@@ -57,7 +61,10 @@ export function validateSelectedDeliveryRate(input: ResolveSelectedRateInput, va
     if (price.data !== 0)
       return err({ code: "TOTAL_CHANGED", message: "Delivery price changed", currentPrice: { ...applicable.option.price } });
   }
-  const base = { quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: rate.price === null ? null : { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion, zoneId: applicable.option.zoneId };
+  const plan = applicable.option.dispatch;
+  // A rate quoted before the option had days takes its current transit time.
+  const dispatch = plan && offeredDispatchDays({ ...plan, transitDays: rate.transitDays ?? plan.transitDays }, today);
+  const base = { dispatch, quotationId: quotation.id, rateId: rate.id, optionId: rate.optionId, price: rate.price === null ? null : { ...rate.price }, deliveryPayment: rate.deliveryPayment, extraFee: rate.extraFee, settingsVersion: rate.settingsVersion, zoneId: applicable.option.zoneId };
   if (!eligible) return ok({ ...base, method: "home" });
   const { agency, courier } = eligible;
   return ok({ ...base, method: "agency", courier: { id: courier.id, name: courier.name },

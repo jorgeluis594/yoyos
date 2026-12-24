@@ -39,7 +39,7 @@ function dependencies(current: OrderAggregate | null, amount = 3) {
       pricing: { rateId, quotationId: id(7), optionId: id(8), settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
       recordedBy: { kind: "seller", userId: access.userId } });
     if (!snapshot.success) throw new Error(snapshot.error.message);
-    return ok({ delivery: snapshot.data, cost: money(amount) });
+    return ok({ delivery: snapshot.data, cost: money(amount), dispatch: null });
   });
   const rememberOrderDetails = vi.fn<SetDeliveryDependencies["rememberOrderDetails"]>(async () => ok(null));
   const deps: SetDeliveryDependencies = { resolveRatedDelivery, transaction: async (_companyId, work) => work(),
@@ -123,7 +123,7 @@ test("rated assignments charge the validated price and publish the delivery chan
   const f = dependencies({ ...order(), payments: [payment(10)] });
   const resolveRatedDelivery = vi.fn<SetDeliveryDependencies['resolveRatedDelivery']>(async () => ok({
     delivery: { ...delivery, pickupPoint: point, settingsVersion: 2 as DeliverySettingsVersion,
-      recordedBy: { kind: 'seller', userId: context.userId } }, cost: money(0),
+      recordedBy: { kind: 'seller', userId: context.userId } }, cost: money(0), dispatch: null,
   }));
   const rated = { orderId: input.orderId, delivery, expectedPrice: money(0) };
   f.publishStockEvent.mockResolvedValue(ok({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") }));
@@ -206,7 +206,7 @@ test("a home delivery records the customer's last delivery and agency does not",
 
   const store = dependencies(tied);
   const resolveStore = vi.fn<SetDeliveryDependencies["resolveRatedDelivery"]>(async () => ok({
-    delivery: { ...delivery, pickupPoint: point, settingsVersion: 2 as DeliverySettingsVersion, recordedBy: { kind: "seller", userId: context.userId } }, cost: money(0) }));
+    delivery: { ...delivery, pickupPoint: point, settingsVersion: 2 as DeliverySettingsVersion, recordedBy: { kind: "seller", userId: context.userId } }, cost: money(0), dispatch: null }));
   expect(await setOrderDelivery({ orderId: input.orderId, delivery, expectedPrice: money(0) }, context, { ...store.deps, resolveRatedDelivery: resolveStore })).toMatchObject({ success: true });
   expect(store.rememberOrderDetails).not.toHaveBeenCalled();
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { transitDaysSchema } from "@shared/dispatch-days";
 import { checkoutState, parseOrderNumber, type OrderBuyer, type OrderNumber, type PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure, persistenceFailureResult } from "@core/src/shared/infrastructure/persistence-error";
@@ -145,13 +146,15 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   const buyerContact = mapBuyerContact(row);
   const orderDiscounts = orderDiscountsFromRow(row, row.currency);
   if (!orderDiscounts) throw new InvalidStoredOrderError("Invalid stored order discounts");
+  const transitDays = transitDaysSchema.nullable().safeParse(row.deliveryTransitDays);
+  if (!transitDays.success) throw new InvalidStoredOrderError("Invalid stored delivery transit time");
   const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
     ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
     ...(row.registerShiftId && row.cashierId ? { inStore: { shiftId: row.registerShiftId as RegisterShiftId, cashierId: row.cashierId as UserId } } : {}),
     checkoutEnabledAt: row.checkoutEnabledAt, checkoutConfirmedAt: row.checkoutConfirmedAt,
-    createdAt: row.createdAt, scheduledDispatchDate, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
+    createdAt: row.createdAt, scheduledDispatchDate, deliveryTransitDays: transitDays.data, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
     delivery: delivery === null ? null : delivery.data, deliveryStatus: row.deliveryStatus, stockDeducted: row.stockDeducted, stockDeductedAt: row.stockDeductedAt,
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
     deliveryCost: row.deliveryCost === null ? null : { amount: row.deliveryCost.toNumber(), currency: row.currency },
