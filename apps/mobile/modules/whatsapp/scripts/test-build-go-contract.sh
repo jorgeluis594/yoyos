@@ -174,7 +174,7 @@ check 'IT-BLD-03 nothing is published after a patch failure' sh -c "! test -e '$
 check 'IT-BLD-03 upstream is not substituted: gomobile was never invoked' sh -c "! grep -q 'gomobile bind' '$work/calls.log'"
 
 # --- each missing patch is reported as such (WA-14 review minor 10) -------------------------------------------------
-for patch in pre-decrypt-context wa05-socket-ownership wa08-history-batch; do
+for patch in pre-decrypt-context wa05-socket-ownership wa08-history-batch send-text; do
   new_module
   rm "$work/module/patches/$patch.patch"
   if run_build android; then echo "FAILED: a missing $patch patch must stop the build" >&2; failures=$((failures + 1)); fi

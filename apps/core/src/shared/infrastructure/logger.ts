@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
 import pino from "pino";
 
-type OperationContext = { operation?: "create_order" | "create_quotation" | "enable_checkout" | "get_checkout" | "confirm_checkout" | "lookup_checkout_customer" | "get_store_appearance" | "save_store_appearance" | "get_store_preview" | "get_catalog_preview_cards" | "set_catalog_publication" | "browse_catalog" | "show_store_home" | "get_catalog_product" | "get_catalog_settings" | "check_catalog_subdomain" | "save_catalog_subdomain" | "resolve_storefront" | "legacy_catalog_link" | "check_cart_order"; outcome?: "cancelled" | "unavailable" | "invalid_input" | "unauthenticated" | "technical_failure" | "pending" | "confirmed" | "already_confirmed" | "total_changed" | "rendered" | "loaded" | "saved" | "rate_limited" | "unknown_category"; categoryFilter?: boolean; storeHost?: "app" | "store" | "invalid"; orderNumber?: number; storeAppearance?: "default" | "custom" | "fallback"; storeTheme?: "classic" | "boutique" | "antojo" | "suave" | "noche" | "rosa"; storefrontContent?: "loaded" | "none" | "failed" | "unused"; homeView?: "sections" | "legacy_address" | "no_home" | "empty" };
+type OperationContext = { operation?: "create_order" | "create_quotation" | "enable_checkout" | "get_checkout" | "confirm_checkout" | "load_link_message" | "lookup_checkout_customer" | "get_store_appearance" | "save_store_appearance" | "get_store_preview" | "get_catalog_preview_cards" | "set_catalog_publication" | "browse_catalog" | "show_store_home" | "get_catalog_product" | "get_catalog_settings" | "check_catalog_subdomain" | "save_catalog_subdomain" | "resolve_storefront" | "legacy_catalog_link" | "check_cart_order"; outcome?: "cancelled" | "unavailable" | "invalid_input" | "unauthenticated" | "technical_failure" | "pending" | "confirmed" | "already_confirmed" | "total_changed" | "rendered" | "loaded" | "saved" | "rate_limited" | "unknown_category"; categoryFilter?: boolean; storeHost?: "app" | "store" | "invalid"; orderNumber?: number; storeAppearance?: "default" | "custom" | "fallback"; storeTheme?: "classic" | "boutique" | "antojo" | "suave" | "noche" | "rosa"; storefrontContent?: "loaded" | "none" | "failed" | "unused"; homeView?: "sections" | "legacy_address" | "no_home" | "empty" };
 type LogContext = { requestId: string; companyId?: string } & OperationContext;
 type LoggingState = { context: AsyncLocalStorage<LogContext>; log?: pino.Logger };
 // Express loads source modules; the React Router server build bundles them.
@@ -79,10 +79,11 @@ export function requestLogging(request: Request, response: Response, next: NextF
   const preview = /^(?:\/[a-z]{2}-[A-Z]{2})?\/settings\/store-appearance\/preview\/?(?:\.data)?$/.test(pathname);
   const catalogCards = /^(?:\/[a-z]{2}-[A-Z]{2})?\/settings\/store-appearance\/catalog-cards\/?(?:\.data)?$/.test(pathname);
   const enable = /^\/api\/orders\/[^/]+\/checkout-link\/?$/.test(pathname);
+  const linkMessage = /^\/api\/orders\/[^/]+\/link-message\/?$/.test(pathname);
   const appearanceEditor = /^(?:\/[a-z]{2}-[A-Z]{2})?\/settings\/store-appearance(?:\.data)?\/?$/.test(pathname);
   const legacyAppearanceEditor = /^(?:\/[a-z]{2}-[A-Z]{2})?\/settings\/checkout-appearance(?:\.data)?\/?$/.test(pathname);
   const catalogApiOperation = catalogApiOperations[`${request.method} ${pathname.replace(/\/$/, "")}`];
-  const operation = checkout ? request.method === "POST" ? "confirm_checkout" : "get_checkout" : enable ? "enable_checkout" : catalogApiOperation;
+  const operation = checkout ? request.method === "POST" ? "confirm_checkout" : "get_checkout" : enable ? "enable_checkout" : linkMessage ? "load_link_message" : catalogApiOperation;
   response.set("x-request-id", requestId);
   // prefinish retains the agent's request context; finish runs after it is gone.
   response.once("prefinish", () => {
@@ -93,7 +94,7 @@ export function requestLogging(request: Request, response: Response, next: NextF
     log.info({
       event: "http_request_completed",
       method: request.method,
-      route: checkout ? "/checkout/:orderId" : preview ? "/settings/store-appearance/preview" : catalogCards ? "/settings/store-appearance/catalog-cards" : enable ? "/api/orders/:orderId/checkout-link"
+      route: checkout ? "/checkout/:orderId" : preview ? "/settings/store-appearance/preview" : catalogCards ? "/settings/store-appearance/catalog-cards" : enable ? "/api/orders/:orderId/checkout-link" : linkMessage ? "/api/orders/:orderId/link-message"
         : appearanceEditor ? "/settings/store-appearance" : legacyAppearanceEditor ? "/settings/checkout-appearance"
         : request.route?.path ? `${request.baseUrl}${request.route.path}` : "unmatched",
       statusCode: response.statusCode,

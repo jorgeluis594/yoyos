@@ -39,6 +39,7 @@ function sendReset(to: unknown, url: unknown): void {
 export const accountEmails = { sendVerification, sendReset };
 
 export const findUserNames = userRepository.findUserNames;
+export const isCompanyUser = userRepository.isCompanyUser;
 /** The person of the current company who can be named as seller, or null; inside a transaction it uses its connection. */
 export const findActivePerson = findActivePersonOfCompany;
 export const listActivePeople = listActivePeopleOfCompany;

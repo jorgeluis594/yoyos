@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { internationalPhonePattern } from "@shared/phone";
@@ -9,6 +10,14 @@ import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-me
 import type { TransportError } from "@mobile/shared/application/transport-error";
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
+
+const unknownFieldBody = z.object({ issues: z.array(z.object({ reason: z.string() })) });
+
+function isUnknownField(error: TransportError): boolean {
+  if (error.http?.status !== 400) return false;
+  const body = unknownFieldBody.safeParse(error.http.body);
+  return body.success && body.data.issues.some((issue) => issue.reason === "UNKNOWN_FIELD");
+}
 
 /** Only what the contract accepts: an invalid field is left out, the message is still sent. */
 function contactOf(contact: ContactData | undefined): RegisterWhatsAppMessageRequest["message"]["contact"] {
@@ -23,8 +32,13 @@ function contactOf(contact: ContactData | undefined): RegisterWhatsAppMessageReq
  * Builds the exact contract body field by field. The image download reference, the delivery id and local URIs
  * are never part of it.
  */
-export function toRegisterRequest(message: InboundMessage & Readonly<{ coreImageId: string | null; contact?: ContactData }>): RegisterWhatsAppMessageRequest {
+export function toRegisterRequest(
+  message: InboundMessage & Readonly<{ coreImageId: string | null; contact?: ContactData; sentByUserId?: string | null }>,
+): RegisterWhatsAppMessageRequest {
   const content = message.content;
+  // Who sent it from Yoyos travels with the message: the person who registers it may be another one.
+  const sentFromApp = message.sentByUserId != null && message.direction === "outgoing" && content.type === "text"
+    ? { userId: message.sentByUserId } : undefined;
   return {
     version: 1,
     message: {
@@ -36,6 +50,7 @@ export function toRegisterRequest(message: InboundMessage & Readonly<{ coreImage
       // An unknown date is sent as no timestamp; the reception time is never substituted.
       ...(message.sentAt === null ? {} : { timestamp: message.sentAt.getTime() }),
       ...(contactOf(message.contact) === undefined ? {} : { contact: contactOf(message.contact) }),
+      ...(sentFromApp === undefined ? {} : { sentFromApp }),
       content: content.type === "text"
         ? { type: "text", text: content.text }
         : {
@@ -58,7 +73,13 @@ export function createMessageApi(request: Request): MessageApi {
         headers: { "content-type": "application/json" },
         body: JSON.stringify(validated.data),
       });
-      if (!response.success) return response;
+      if (!response.success) {
+        // A core older than the sender field, after a wrong deploy order or a rollback: the message waits for it instead of being rejected.
+        if (validated.data.message.sentFromApp !== undefined && isUnknownField(response.error)) {
+          return err({ code: "SERVICE_UNAVAILABLE", message: "Core does not know the sender field yet" });
+        }
+        return response;
+      }
       const parsed = registerWhatsAppMessageResponseSchema.safeParse(response.data);
       if (!parsed.success) return err({ code: "INVALID_RESPONSE", message: "Server returned an invalid message response" });
       const messageId = parseCoreMessageId(parsed.data.messageId);

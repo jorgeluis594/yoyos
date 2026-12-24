@@ -1,6 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ConnectionState, WhatsAppError, WhatsAppErrorCode } from "@mobile/modules/whatsapp/types";
+import { parseAccountId, type WhatsAppAccountId } from "@mobile/features/whatsapp/domain/ids";
 import type { Clock, GatewayConfigurationError, IdentityLookup, LinkStore, Session, StoreError, WhatsAppGateway } from "@mobile/features/whatsapp/application/ports";
 import type { DrainInboxError, DrainInboxOutcome } from "@mobile/features/whatsapp/application/drain-inbox";
 import type { ResolveIdentitiesError, ResolveIdentitiesOutcome } from "@mobile/features/whatsapp/application/resolve-pending-identities";
@@ -17,6 +18,8 @@ export const informationalErrorCodes: readonly WhatsAppErrorCode[] = [...library
 
 export type ReceptionStatus = Readonly<{
   connection: ConnectionState;
+  /** The connected number; null while not connected or when the library does not say it. */
+  accountId: WhatsAppAccountId | null;
   qr: Readonly<{ value: string; expiresAt: number }> | null;
   notice: WhatsAppErrorCode | null;
   lastError: Readonly<{ code: string; message: string }> | null;
@@ -40,7 +43,7 @@ export type ReceptionDeps = Readonly<{
 
 export function createReceptionLifecycle(deps: ReceptionDeps) {
   let subscriptions: readonly { remove(): void }[] = [];
-  let status: ReceptionStatus = { connection: "disconnected", qr: null, notice: null, lastError: null };
+  let status: ReceptionStatus = { connection: "disconnected", accountId: null, qr: null, notice: null, lastError: null };
   const listeners = new Set<(status: ReceptionStatus) => void>();
 
   const debug = deps.debug ?? (() => undefined);
@@ -98,6 +101,7 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
         } else {
           const { resolution, ...counts } = result.data;
           debug("inbox_batch_stored", { ...counts, durationMs: deps.now().getTime() - begun });
+          if (counts.settled > 0) debug("message_delivery_settled", { count: counts.settled });
           if (resolution) {
             debug("identities_resolved", { ...resolution, durationMs: deps.now().getTime() - begun });
             applyRemaining(resolution.remaining);
@@ -134,15 +138,17 @@ export function createReceptionLifecycle(deps: ReceptionDeps) {
     resolveAll = false;
     starting = null; // an attempt in flight is cancelled; a start() right after must begin its own
     removeSubscriptions();
-    publish({ connection: "disconnected", qr: null, notice: null, lastError: null });
+    publish({ connection: "disconnected", accountId: null, qr: null, notice: null, lastError: null });
   };
 
   const listen = () => [
     deps.whatsapp.addListener("inboxChanged", () => { requestDrain(); }),
     deps.whatsapp.addListener("qr", (qr) => { debug("qr", { expiresAt: qr.expiresAt }); publish({ qr }); }),
-    deps.whatsapp.addListener("connectionChanged", ({ state }) => {
+    deps.whatsapp.addListener("connectionChanged", ({ state, accountId }) => {
       debug("connection_changed", { state });
-      publish(state === "connected" ? { connection: state, qr: null, lastError: null } : { connection: state });
+      const parsed = state === "connected" && accountId !== undefined ? parseAccountId(accountId) : null;
+      const connected = parsed?.success ? parsed.data : null;
+      publish(state === "connected" ? { connection: state, accountId: connected, qr: null, lastError: null } : { connection: state, accountId: null });
     }),
     deps.whatsapp.addListener("error", (error) => {
       debug("library_error", { code: error.code });

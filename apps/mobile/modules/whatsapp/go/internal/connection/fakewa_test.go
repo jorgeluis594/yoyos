@@ -36,6 +36,8 @@ type fakeWA struct {
 	// holdHello, when set, is awaited before the n-th (1-based) server hello.
 	holdHello func(n int) <-chan struct{}
 	accepted  int
+	// respond, when set, may answer a node itself; false leaves it to the default answers.
+	respond   func(*fakeConn, *waBinary.Node) bool
 	mu        sync.Mutex
 	staticPub [32]byte
 	staticKey [32]byte
@@ -296,7 +298,9 @@ func (f *fakeWA) serve(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			continue
 		}
-		conn.answer(ctx, node)
+		if f.respond == nil || !f.respond(conn, node) {
+			conn.answer(ctx, node)
+		}
 		select {
 		case conn.nodes <- node:
 		default:

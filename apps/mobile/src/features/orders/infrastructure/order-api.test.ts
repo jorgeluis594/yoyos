@@ -581,3 +581,17 @@ test("cancelling without permission is not read as a lost session", async () => 
     expect(await api.cancel(id(1))).toEqual(err({ code, message: "Refused" }));
   }
 });
+
+test("reads the link message and keeps the HTTP answer of a taken link", async () => {
+  const orderId = "11111111-1111-4111-8111-111111111111";
+  const message = { kind: "cancelled", number: 1042 };
+  const request = jest.fn(async (_path: string, _init?: RequestInit) => ({ success: true as const, data: { version: 1, message } as unknown }));
+  expect(await createOrderApi(request).loadLinkMessage(orderId)).toEqual({ success: true, data: message });
+  expect(request).toHaveBeenLastCalledWith(`/api/orders/${orderId}/link-message`, { headers: { "x-order-discounts": "1" } });
+  const action = { id: "22222222-2222-4222-8222-222222222222", action: "send" as const };
+  expect(await createOrderApi(request).recordTakenLink(orderId, action)).toEqual({ success: true, data: undefined });
+  expect(request.mock.lastCall?.[0]).toBe(`/api/orders/${orderId}/link-actions`);
+  const refused = { success: false as const, error: { code: "API_ERROR" as const, message: "x", http: { status: 404, body: {} } } };
+  expect(await createOrderApi(async () => refused).recordTakenLink(orderId, action)).toEqual(refused);
+  expect(await createOrderApi(request).recordTakenLink("no-uuid", action)).toMatchObject({ error: { http: { status: 400 } } });
+});

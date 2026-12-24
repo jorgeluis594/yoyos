@@ -83,6 +83,12 @@ func fixtureFiles(t *testing.T) map[string]string {
 	}
 	files["contact-profiles.json"] = profiles[0]
 
+	deliveries, err := protocolstore.DeliveryPayloads(fixtureAccount, fixtureChat, []string{"3EB0AAAAAAAAAAAAAAAA01", "3EB0AAAAAAAAAAAAAAAA02"})
+	if err != nil || len(deliveries) != 1 {
+		t.Fatalf("deliveries: %v %d", err, len(deliveries))
+	}
+	files["message-delivery.json"] = deliveries[0]
+
 	var unresolved struct {
 		Message struct {
 			Draft string `json:"draft"`

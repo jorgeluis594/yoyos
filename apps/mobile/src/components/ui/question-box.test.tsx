@@ -65,3 +65,14 @@ test("speaks Portuguese", async () => {
   fireEvent.press(screen.getByRole("button", { name: /^Copiar pergunta/ }));
   expect(await screen.findByText("Pergunta copiada")).toBeTruthy();
 });
+
+test("with a box on the screen the button is Usar pregunta and hands the question over", async () => {
+  const onUse = jest.fn();
+  const screen = render(<QuestionBox point={point} onUse={onUse} />);
+  fireEvent.press(screen.getByRole("button", { name: "Usar pregunta sobre Polo básico" }));
+  expect(onUse).toHaveBeenCalledWith(point.text);
+  expect(Clipboard.setStringAsync).not.toHaveBeenCalled();
+  await i18n.changeLanguage("pt-BR");
+  screen.rerender(<QuestionBox point={point} onUse={onUse} />);
+  expect(screen.getByRole("button", { name: "Usar pergunta sobre Polo básico" })).toBeTruthy();
+});

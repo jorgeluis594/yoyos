@@ -2,7 +2,7 @@ import { ok } from "@shared/functional";
 import type { ReceptionStatus } from "@mobile/features/whatsapp/application/reception-lifecycle";
 import { shareLinkQrChanges } from "@mobile/features/whatsapp/application/share-link-qr";
 
-const base: ReceptionStatus = { connection: "connecting", qr: null, notice: null, lastError: null };
+const base: ReceptionStatus = { connection: "connecting", accountId: null, qr: null, notice: null, lastError: null };
 
 function setup() {
   let emit: (status: ReceptionStatus) => void = () => undefined;

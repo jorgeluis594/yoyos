@@ -119,8 +119,12 @@ func (r *Receiver) build(captured protocolstore.CapturedReceive, child protocols
 
 // Handle is the protocol handler: true allows the acknowledgement. A message whose decryption
 // transaction committed is already durable in the inbox (or in history_capture), so there is
-// nothing to wait for. A message whose commit failed never reaches the handler.
-func (r *Receiver) Handle(_ context.Context, event any) bool {
+// nothing to wait for. A message whose commit failed never reaches the handler. A delivery receipt
+// is stored here, so it is acknowledged only after its commit.
+func (r *Receiver) Handle(ctx context.Context, event any) bool {
+	if receipt, ok := event.(*events.Receipt); ok {
+		return r.delivered(ctx, receipt)
+	}
 	message, ok := event.(*events.Message)
 	if !ok {
 		return true

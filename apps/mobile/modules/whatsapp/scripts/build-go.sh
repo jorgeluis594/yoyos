@@ -28,6 +28,7 @@ test "$(cd "$module_dir/go" && go list -m -f '{{.Version}}' golang.org/x/mobile)
 test -f "$module_dir/patches/wa08-history-batch.patch" || fail 'required history batch patch missing'
 test -f "$module_dir/patches/pre-decrypt-context.patch" || fail 'required whatsmeow patch missing'
 test -f "$module_dir/patches/wa05-socket-ownership.patch" || fail 'required socket ownership patch missing'
+test -f "$module_dir/patches/send-text.patch" || fail 'required send text patch missing'
 
 if test "$target" = android || test "$target" = all; then
   command -v javac >/dev/null 2>&1 || fail 'JDK required for Android'
@@ -72,6 +73,8 @@ git apply --check "$module_dir/patches/wa05-socket-ownership.patch" || fail 'soc
 git apply "$module_dir/patches/wa05-socket-ownership.patch"
 git apply --check "$module_dir/patches/wa08-history-batch.patch" || fail 'history batch patch does not match pinned revision'
 git apply "$module_dir/patches/wa08-history-batch.patch"
+git apply --check "$module_dir/patches/send-text.patch" || fail 'send text patch does not match pinned revision'
+git apply "$module_dir/patches/send-text.patch"
 cd "$module_dir/go"
 cp -R . "$build_dir/go"
 cd "$build_dir/go"

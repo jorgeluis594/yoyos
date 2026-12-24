@@ -1,6 +1,7 @@
-import type { CoreMessageId, ImageDownloadReference, LinkId, CompanyId, NativeMessageId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
+import type { CoreMessageId, ImageDownloadReference, LinkId, CompanyId, UserId, NativeMessageId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
 import type { InboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { ContactData } from "@mobile/features/whatsapp/domain/identity";
+import type { SendState } from "@mobile/features/whatsapp/domain/outgoing-message";
 import type { RejectCode } from "@mobile/features/whatsapp/domain/sync-policy";
 
 export type SyncState =
@@ -19,6 +20,10 @@ export type StoredMessage = InboundMessage & Readonly<{
   arrivalSeq: number;
   storedAt: Date;
   sync: SyncState;
+  /** Received messages and those not sent from Yoyos read as sent. */
+  send: SendState;
+  /** Who sent it from Yoyos; null for every other message. */
+  sentByUserId: UserId | null;
   /**
    * The chat's current number (its latest mapping) and username. Only `nextPending` fills it; every other read leaves
    * both null, because only registration sends it.
@@ -34,7 +39,7 @@ export type ConversationSummary = Readonly<{
   contact: ContactData;
   /** The customer name cached on the phone; always null until the names cache exists. */
   customerName: string | null;
-  lastMessage: Readonly<{ preview: string | null; type: "text" | "image"; sentAt: Date | null; direction: "incoming" | "outgoing" }>;
+  lastMessage: Readonly<{ preview: string | null; type: "text" | "image"; sentAt: Date | null; direction: "incoming" | "outgoing"; send: SendState }>;
   messageCount: number;
   /** Messages not yet registered in core and still eligible (pending). */
   unsynced: number;

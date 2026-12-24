@@ -2,6 +2,7 @@ import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { orderReviewErrorSchema, orderReviewResponseSchema } from "@shared/contracts/order-review";
+import { orderLinkMessageResponseSchema } from "@shared/contracts/order-link-message";
 import { createOrderReviewRoutes, type OrderReviewRoutesDependencies } from "@core/src/features/orders/presentation/order-review-routes";
 import type { OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
@@ -13,12 +14,12 @@ const servers: import("node:http").Server[] = [];
 const projection = { status: { openForMessages: true, toReview: false, doubtfulCount: 0, pointCount: 0, entry: "link", hasPreviousReview: false }, doubtful: [], points: [], products: [], removedSinceLastReview: [],
   messageRows: [], moreRows: 0, loaded: { changesThrough: 0, changeIds: [], points: [], itemsRevision: "A".repeat(43) } } as unknown as OrderReviewProjection;
 const dependencies = (over: Partial<OrderReviewRoutesDependencies> = {}): OrderReviewRoutesDependencies => ({ load: async () => ok(projection), confirm: async () => { throw new Error("not called"); },
-  recordLinkAction: async () => ok(null), ...over });
+  recordLinkAction: async () => ok(null), loadLinkMessage: async () => { throw new Error("not called"); }, buyerLanguageOf: () => "es", ...over });
 
 async function call(method: "GET" | "POST", path: string, deps: OrderReviewRoutesDependencies, body?: unknown, headers: Record<string, string> = {}) {
   const app = express();
   app.use(express.json());
-  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: "00000000-0000-4000-8000-000000000002", country: "PE" }, user: { id: "seller" } }; next(); });
+  app.use((_request, response, next) => { response.locals.auth = { permissions: permissionsOf("admin"), company: { id: "00000000-0000-4000-8000-000000000002", name: "Kira Store", country: "PE" }, user: { id: "seller" } }; next(); });
   app.use("/api/orders", createOrderReviewRoutes(deps));
   const server = app.listen(0);
   servers.push(server);
@@ -72,6 +73,26 @@ test("records a link action and answers 204, or 404 for an unknown order", async
   expect(recordLinkAction).toHaveBeenCalledWith({ id: body.id, orderId, action: "share" }, expect.objectContaining({ userId: "seller" }));
   expect((await call("POST", `/${orderId}/link-actions`, dependencies({ recordLinkAction: async () => err({ code: "ORDER_NOT_FOUND" as const, message: "x" }) }), body)).status).toBe(404);
   expect((await call("POST", `/${orderId}/link-actions`, dependencies(), { ...body, action: "print" })).status).toBe(400);
+});
+
+const linkUrl = "https://kira.yoyos.lat/checkout/00000000-0000-4000-8000-000000000001";
+
+test("the link message does not need the buyer's number and uses the business's language", async () => {
+  const loadLinkMessage = async () => ok({ kind: "ready" as const, number: 1042, url: linkUrl, reviewDue: false });
+  const spanish = await call("GET", `/${orderId}/link-message`, dependencies({ loadLinkMessage }));
+  expect(spanish.status).toBe(200);
+  expect(orderLinkMessageResponseSchema.parse(spanish.body).message).toEqual({ kind: "ready", number: 1042, url: linkUrl, reviewDue: false,
+    text: `¡Hola! Aquí está tu pedido #1042 de Kira Store. Revísalo y confírmalo aquí: ${linkUrl}` });
+  const portuguese = await call("GET", `/${orderId}/link-message`, dependencies({ loadLinkMessage, buyerLanguageOf: () => "pt" }));
+  expect(portuguese.body.message.text).toBe(`Olá! Aqui está o seu pedido #1042 de Kira Store. Revise e confirme aqui: ${linkUrl}`);
+});
+
+test("the link message answers the kinds without text, and maps its errors", async () => {
+  for (const kind of ["cancelled", "store_link_required"] as const)
+    expect((await call("GET", `/${orderId}/link-message`, dependencies({ loadLinkMessage: async () => ok({ kind, number: 1042 }) }))).body).toEqual({ version: 1, message: { kind, number: 1042 } });
+  for (const [code, status] of [["ORDER_NOT_FOUND", 404], ["PERSISTENCE_UNAVAILABLE", 503], ["INVALID_STORED_DATA", 503]] as const)
+    expect((await call("GET", `/${orderId}/link-message`, dependencies({ loadLinkMessage: async () => err({ code, message: "x" }) }))).status).toBe(status);
+  expect((await call("GET", "/nope/link-message", dependencies())).status).toBe(400);
 });
 
 test("without the header the removed discounts are told as what happened to the line, in today's shape", async () => {

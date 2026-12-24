@@ -29,7 +29,7 @@ Customer 1 ── * Contact 1 ── 1 Chat 1 ── * ChatMessage 1 ── 0..1
 - **Por resolver / A resolver:** something the buyer asked that could not be added without their answer (a pending). Each point is titled with its notice («Falta la variante», «Producto no claro», «Variante no disponible»).
 - **Pending:** what a message identified and could not add (a product without its full variant, or a product doubtful between several), kept for the chat until a later message completes it or it ends. It is not an item: it changes no total, checkout or stock. It shows as a «Por resolver» point.
 - **Urgent notice:** a push notice for a message where the buyer waits for something only the seller can give.
-- **Suggested question:** text for the seller to copy and send to the buyer. Yoyos never writes to the buyer.
+- **Suggested question:** text for the seller to send to the buyer, after editing it if they want. Yoyos never writes to the buyer on its own.
 - **Outcome:** what a message did or why it could not be applied, kept per message in `ChatMessageOutcome`.
 - **Mentioned price:** the amount a buyer wrote for an item and how many units it covers. It never changes the unit price.
 - **Silent wrong change:** a wrong change applied without mark or notice. The measure the policy keeps at 0.
@@ -302,7 +302,7 @@ An answer of a stage that is still invalid after one in-stage retry is `failed`;
 
 One question in the store's voice, in the buyer's language (Portuguese when the buyer writes in Portuguese, else Spanish), naming catalog products and values only. It never claims stock («Polo básico: ¿en qué talla, S, M o L?», not «Tenemos S, M y L»). With more than 3 values for an attribute it names none. Templates use no articles or gendered pronouns: the catalog name goes first. Reason: code holds no gender rules. Questions are stored in the outcome as structured data and rendered by core.
 
-The mobile chat view shows a message's question under it in a box «Pregúntale al cliente:» with **Copiar pregunta**, one box per point (up to 3), every time the chat shows that message, while its point is open. A point with a pending is open while the pending is alive. A point without a pending is open until a later message of the chat is read with order intent, the seller edits, undoes or reviews the order, or the order stops being open for messages. A notice without a question («No pudimos revisar un mensaje», a cancel request) shows no box. The order detail and the review show the same questions to every seller of the company. The question is text for the buyer, so it follows the buyer's language, not the interface's.
+The mobile chat view shows a message's question under it in a box «Pregúntale al cliente:» with **Usar pregunta**, which puts it in the chat's text box ([WhatsApp](whatsapp.md#answering); **Copiar pregunta** on a phone that cannot send), one box per point (up to 3), every time the chat shows that message, while its point is open. A point with a pending is open while the pending is alive. A point without a pending is open until a later message of the chat is read with order intent, the seller edits, undoes or reviews the order, or the order stops being open for messages. A notice without a question («No pudimos revisar un mensaje», a cancel request) shows no box. The order detail and the review show the same questions to every seller of the company. The question is text for the buyer, so it follows the buyer's language, not the interface's.
 
 ## Notices
 

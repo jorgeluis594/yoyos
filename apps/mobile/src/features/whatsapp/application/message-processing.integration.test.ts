@@ -1,3 +1,4 @@
+import { fakeOrders } from "@mobile/features/whatsapp/testing/fake-orders";
 import { err, ok } from "@shared/functional";
 import { createWhatsAppRuntime } from "@mobile/features/whatsapp/composition";
 import { drainInbox } from "@mobile/features/whatsapp/application/drain-inbox";
@@ -22,7 +23,7 @@ async function setup(respond: MessageApi["register"] = async () => ok({ status: 
   await migrateWhatsAppDatabase(database);
   const sql = createLocalSql(database);
   const links = createSqliteLinkStore(sql, () => "link-1");
-  const store = createSqliteMessageStore(sql);
+  const store = createSqliteMessageStore(sql, () => "11111111-0000-4000-8000-000000000000");
   await links.start(company, "u1" as UserId, new Date(0));
   const sent: string[] = [];
   const api: MessageApi = { register: async (m) => { sent.push(m.id); return respond(m); } };
@@ -31,7 +32,7 @@ async function setup(respond: MessageApi["register"] = async () => ok({ status: 
   const deleted: number[] = [];
   let sequence = 0;
   const worker = createSyncWorker({
-    store, api, images: { downloadImage: async () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 }), deleteDownloadedImage: async () => ok(undefined) },
+    store, api, orderLinks: fakeOrders().orders, images: { downloadImage: async () => ok({ uri: "file:///x", mimeType: "image/png", size: 1 }), deleteDownloadedImage: async () => ok(undefined) },
     uploadImage: async () => ok({ id: "00000000-0000-4000-8000-0000000000aa" }), session: () => current, now: () => new Date(clock), random: () => 0.5, schedule: () => () => undefined,
   });
   // One inbox entry drained on its own, like an `inboxChanged` after a live message.
@@ -155,8 +156,10 @@ async function runtimeSetup(responses: (() => Awaited<ReturnType<MessageApi["reg
   });
   const create = () => {
     const runtime = createWhatsAppRuntime({
+    orders: fakeOrders().orders,
       database, gateway: fake.gateway, generation: () => 1, newId: () => `link-${++linkIds}`, now: () => new Date(clock), random: () => 0.5,
       schedule: (ms, run) => { timers.push({ ms, run }); return () => undefined; },
+      onForeground: () => undefined,
       request: request as never,
     });
     runtime.setIdentity({ companyId: "c1", userId: "u1" });

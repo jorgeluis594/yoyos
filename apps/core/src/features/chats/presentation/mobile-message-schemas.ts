@@ -18,6 +18,7 @@ export function toMobileMessageInput(request: RegisterWhatsAppMessageRequest): M
     direction: message.direction,
     sentAt: message.timestamp === undefined ? null : new Date(message.timestamp),
     contact: toContactReport(message.contact),
+    ...(message.sentFromApp === undefined ? {} : { sentFromAppByUserId: message.sentFromApp.userId }),
     content: message.content.type === "text" ? { type: "text", text: message.content.text } : {
       type: "image", imageId: message.content.imageId as ImageId, caption: message.content.caption ?? null,
     },

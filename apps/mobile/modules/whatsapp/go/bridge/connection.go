@@ -202,8 +202,9 @@ func connectionEvent(event connection.Event) any {
 		}{event.QR, event.ExpiresAt}}
 	}
 	return connectionEnvelope{1, "connectionChanged", struct {
-		State connection.State `json:"state"`
-	}{event.State}}
+		State     connection.State `json:"state"`
+		AccountID string           `json:"accountId,omitempty"`
+	}{event.State, event.AccountID}}
 }
 func publicCode(err error) string {
 	var typed *protocolstore.Error
@@ -273,6 +274,7 @@ func (s *ConnectionSession) Logout() string {
 		return "NOT_INITIALIZED"
 	}
 	result := s.controller.Logout(func() error { return nil })
+	connection.ForgetSentMessages()
 	switch {
 	case result.Err != nil:
 		return publicCode(result.Err)
@@ -307,6 +309,14 @@ func (s *ConnectionSession) State() string {
 		return string(connection.Disconnected)
 	}
 	return string(s.controller.State())
+}
+
+// ConnectedAccount is the LID of the connected account, or "" while not connected.
+func (s *ConnectionSession) ConnectedAccount() string {
+	if s == nil || s.controller == nil {
+		return ""
+	}
+	return s.controller.ConnectedAccount()
 }
 func (s *ConnectionSession) CanUpdateOptions() bool {
 	return s != nil && s.controller != nil && s.controller.CanUpdateOptions()
