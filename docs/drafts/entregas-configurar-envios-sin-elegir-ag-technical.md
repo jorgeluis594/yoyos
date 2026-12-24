@@ -1,6 +1,6 @@
 # Delivery options by courier, with dispatch days: technical design
 
-**Status:** draft without open questions, pending the review gate. Based on [the product definition](entregas-configurar-envios-sin-elegir-ag.md), which wins on behavior. Base: `origin/main` at `fd91cd8a9`; the coordinator merges the current `main` before wave 1 (§16).
+**Status:** design closed, pending implementation; the review gate approved it in round 2 and its suggestions are applied (the founder confirms in the pull request). 2026-12-24. Based on [the product definition](entregas-configurar-envios-sin-elegir-ag.md), which wins on behavior. Base: `e45bdfa46`, the integration branch with `main` at `e5b3df07e` (administrator dashboard) merged.
 
 ## 1. Technical goal
 
@@ -48,6 +48,8 @@ quotation ──► DeliveryRate (transitDays quoted) ──► resolve chosen r
 | Coverage | `shared/delivery-coverage.ts` | Shared by core, web and mobile; takes agencies chosen per option |
 | Order delivery | `apps/core/src/features/orders/application/{set-delivery,edit-order,checkout,create-complete-order}.ts` | `editOrder` (web) replaces or amends; `setOrderDelivery` (mobile) only replaces |
 | Order day | `Order.scheduledDispatchDate`, `application/update-order-shipping.ts` | Any date; changed only by the app and at creation |
+| Readers of the order day | `dispatchCriteria` and `pendingOrderFilters` in `orders/presentation/order-list-filters.ts`, `composition/administrator-dashboard.ts` | «Por despachar» of Inicio and the filter «Fecha de despacho» of Ventas count pending orders with a day of today or earlier, with any delivery or none. Both only read the column |
+| Cents | `apps/core/src/shared/domain/cents.ts` | `centsOf`, `roundHalfUp` and `averageCents`, shared since the dashboard |
 | Installed-app shapes | `shared/contracts/{delivery-settings,quotations,orders}.ts` | Strict nested objects: an unknown key makes the answer unreadable. The root of `deliveryZonesSchema` is not strict. An unknown error code reads as a lost answer |
 | Header pattern | `shared/contracts/order-discounts.ts`, `apps/core/src/shared/presentation/reads-discounts.ts` | `x-order-discounts: 1` |
 | Body limit | `apps/core/src/app.ts:93` | 100 KB for `/api` |
@@ -100,6 +102,7 @@ Pure functions in `orders/domain/delivery-dispatch.ts`, used by 5.5 to 5.8.
 - `DispatchRequest = { kind: "unstated" } | { kind: "stated"; day: DispatchDate | null }`.
 - `dispatchAfterReplacement(order, offered, request)` returns the day and transit time after a new delivery. The transit time is always that of `offered`, or `null`. With a stated day, the day is that one. Unstated keeps the saved day.
 - `dispatchAfterDayChange(order, offered, day)`: the day changes; the transit time stays, and when the order has none and `day` is one of `offered.days`, the offered one is copied. An order without delivery has no `offered`: its day changes and it has no transit time.
+- `DispatchScheduleChange` becomes `Pick<OrderAggregate, "scheduledDispatchDate" | "deliveryTransitDays">`, with both keys required, and `saveDispatchSchedule` writes both columns. A copied transit time is therefore saved with its day.
 - `buyerDispatch(order, offered, day)`: with `offered`, `day` must be one of its days, otherwise `DISPATCH_DAY_REQUIRED` (none sent) or `DISPATCH_DAY_UNAVAILABLE`. Without `offered`, a sent day is `DISPATCH_DAY_REMOVED`, and the saved day is cleared if it had an arrival date and kept if not.
 
 `clearsDispatchDay(order, offered)` lives in `shared/dispatch-days.ts`, so the notice of the web and of the app, and the checkout's rule, are the same. A seller's day is only validated as a date, because the seller may note any.
@@ -108,7 +111,7 @@ Pure functions in `orders/domain/delivery-dispatch.ts`, used by 5.5 to 5.8.
 
 - **Input:** `change` is one of `{ kind: "replace", selection, expectedPrice }`, `{ kind: "amend", amendment }` or `{ kind: "day" }`, plus `dispatch: DispatchRequest`. `day` requires a stated one.
 - **Flow:** lock the order; `canSetDelivery`; `replace` follows today's steps and then `dispatchAfterReplacement`; `amend` uses the existing `amendDelivery` and, for a home delivery with a customer, `rememberOrderDetails` as `replace` does; `day` leaves the delivery and its author. `amend` and `day` resolve no rate and settle no free delivery. `replace` and `amend` end in one `saveDelivery`, which also writes day and transit time.
-- **Day alone** ends in `saveDispatchSchedule`, never in `saveDelivery`, which refuses an order without delivery. It accepts an order whose delivery is still undefined: the day is set, moved or cleared, the transit time stays `null` and the delivery stays undefined. It has the same guard, so a shipped, delivered or cancelled order answers `DELIVERY_LOCKED` or `ORDER_CANCELLED`.
+- **Day alone** ends in `saveDispatchSchedule`, which writes the day and the transit time that `dispatchAfterDayChange` returned, never in `saveDelivery`, which refuses an order without delivery. It accepts an order whose delivery is still undefined: the day is set, moved or cleared, the transit time stays `null` and the delivery stays undefined. It has the same guard, so a shipped, delivered or cancelled order answers `DELIVERY_LOCKED` or `ORDER_CANCELLED`.
 - An amendment for another method than the saved one, or on an order without delivery, is `INVALID_ORDER`, as in `editOrder`.
 
 ### 5.6 `editOrder` (orders), changed: the web
@@ -126,7 +129,7 @@ Pure functions in `orders/domain/delivery-dispatch.ts`, used by 5.5 to 5.8.
 
 `createCompleteOrder` and `registerImmediateSale` drop the day of a sale that is delivered or shipped on saving, before creating the order. Otherwise the order is created with the day of the request and the delivery step runs with `unstated`, so the transit time of the rate is copied next to it. The request does not change, neither does the app's local queue.
 
-`updateOrderShipping` does not change: the arrival date follows the day because it is never stored.
+`updateOrderShipping` does not change its code or its rule: it passes to `saveDispatchSchedule` the locked order with the new day, so the stored transit time is written back as it was. The arrival date follows the day because it is never stored.
 
 ## 6. Domain and typing
 
@@ -134,14 +137,14 @@ Pure functions in `orders/domain/delivery-dispatch.ts`, used by 5.5 to 5.8.
 | --- | --- | --- |
 | `DispatchWeekday` (1 to 7), `TransitDays` (0 to 7, 10, 15), `DispatchPlan = { weekdays: NonEmpty<DispatchWeekday>; transitDays }` with `parseDispatchPlan` | `shared/dispatch-days.ts` | Days and transit time are present together or absent together; the union with `null` makes the mixed state impossible |
 | `OfferedDispatch = { days: NonEmpty<DispatchDate>; transitDays }` | `shared/dispatch-days.ts` | What a plan offers on a date: what quotations carry and orders receive |
-| `offeredDispatchDays(plan, today)`, `arrivalDate(day, transitDays)`, `clearsDispatchDay` | `shared/dispatch-days.ts` | Pure calendar arithmetic. `today` comes from `limaCalendarDay` in `shared/orders-date.ts` |
+| `offeredDispatchDays(plan, today)`, `arrivalDate(day, transitDays)`, `clearsDispatchDay` | `shared/dispatch-days.ts` | Pure calendar arithmetic over `addDays` of `shared/orders-date.ts`. `today` comes from `limaCalendarDay` in the same file |
 | `AgencyDeliveryOption.courierId: CourierCatalogId \| null` | `domain/delivery-zone.ts` | Replaces `agencyIds` |
 | `AgencyLevel = "district" \| "province" \| "department"`, `nearestAgencies(agencies, districtCode)` | `domain/nearest-agencies.ts` | The proximity rule. Returns the level and a non-empty list, or `null` |
 | `DeliveryConfiguration.agencies` | `domain/quotation.ts` | Now the active agencies of the couriers in use |
 | `ResolvedDelivery.dispatch: OfferedDispatch \| null` | `orders/domain/order-state-machine.ts` | How the option's days reach the order |
 | `OrderAggregate.deliveryTransitDays: TransitDays \| null` | same | The agreed transit time |
 
-`deliveryCoverage` takes `couriers: { id, departmentCodes }[]` and options with `courierId`; `eligibleCoverageAgencies` is removed. The checkout's `agencyChoices` stops computing proximity: it takes the nearest `level` among the agency rates, then keeps each agency once at the lowest price with today's tie-break.
+`shared/delivery-coverage.ts` gains `courierCoverage`, which takes `couriers: { id, departmentCodes }[]` and options with `courierId`, and returns the same `DeliveryCoverage`. That type keeps its name, its shape and its file, because `checkout.tsx` and the core import it from there. `deliveryCoverage`, `eligibleCoverageAgencies` and the types only they use (`CoverageZone`, `CoverageAgencyInput`, `CoverageAgency`) are removed by T7, once no caller is left. The checkout's `agencyChoices` stops computing proximity: it takes the nearest `level` among the agency rates, then keeps each agency once at the lowest price with today's tie-break.
 
 A stored agency option without courier is valid data: it parses, is not offered and does not fail the rest of the configuration.
 
@@ -258,6 +261,7 @@ No new event or job. `order_delivery_changed` and `order_edited` are published a
 | Consumer | Change |
 | --- | --- |
 | Assistants (`listCouriers`), courier files, labels, dispatch queue, filters | None: they read `CompanyCourier` or `scheduledDispatchDate` |
+| Dashboard of Inicio, filter «Fecha de despacho» of Ventas | None in their code: they read the same column. Days chosen by buyers and set on the web now count there, and an order whose day is cleared leaves the count |
 | `catalog/cart-composition.ts` (`getOfferedDelivery`) | None in its code; it receives the new coverage |
 | `discounts/composition.ts` (`getZones`) | Uses a new read of only id, name and state of zones |
 
@@ -288,7 +292,7 @@ No local SQLite migration: the queued sale already carries `scheduledDispatchDat
 - **`delivery-settings`:** `domain/nearest-agencies.ts`; `application/delivery-options.ts`; `infrastructure/delivery-options-repository.ts`; `presentation/{options-routes,installed-app-routes}.ts`; `delivery-options-composition.ts`, apart from `composition.ts` so that its two tasks do not meet. `infrastructure/agency-catalog-repository.ts` reads active agencies by courier. Exposes `readOptionDispatch` and `dispatch` in the resolved rate.
 - **`orders`:** `domain/delivery-dispatch.ts`. Edits in the files shared with «Sucursales» are limited to one field in the aggregate and its row mapping, one key in the JSON filter and the new lines of the composition.
 - **Web texts:** `deliveryZones` and `deliverySettings`, `checkoutDelivery`, and `orderDelivery` leave `app/locales.ts` for one file each, as other features already have. Later tasks edit only their file.
-- **Removed:** both `agency-picker` components, `syncCouriers`, `eligibleCoverageAgencies`, the full replacement of zones from current clients.
+- **Removed:** both `agency-picker` components, `syncCouriers`, `deliveryCoverage`, `eligibleCoverageAgencies`, the full replacement of zones from current clients.
 
 ## 13. Observability
 
@@ -326,6 +330,7 @@ Never logged: names, phones, addresses, prices, order link ids.
 - `test("adding one of the option's days copies its transit time only when the order has none")`
 - `test("a buyer's day is refused as required, unavailable or removed")`
 - `test("changing only the day keeps the author, the price and the agency")`
+- `test("moving the day through shipping keeps the stored transit time")`
 - `test("a sale delivered or shipped on saving keeps no day")`
 - `test("the delivery revision changes with the day and stays the same for an order without one")`
 - `test("the day of an order without delivery is set, moved and cleared and the delivery stays undefined")`
@@ -352,6 +357,7 @@ Never logged: names, phones, addresses, prices, order link ids.
 - `test("an installed app assigns a delivery without a day and the saved day stays")`
 - `test("the delivery and its day are saved together or not at all")`
 - `test("the web edit and the app route save the day of an order without delivery")`
+- `test("a day alone added to a delivery without transit time stores the copied one")`
 - `test("every route that answers an order carries the transit time only with the header")`
 - `test("a quotation returns the current days of a saved option that is turned off")`
 - `test("a confirmation with a removed day saves nothing")`
@@ -408,7 +414,7 @@ Never logged: names, phones, addresses, prices, order link ids.
 
 ### Order and parallelism
 
-**Before wave 1** the coordinator merges `origin/main` into the integration branch: `order-repository.ts`, `shared/contracts/orders.ts`, `shared/orders-date.ts` and `app/locales.ts` changed there.
+`main` is already merged. The dashboard changed no file list, wave or dependency: its edits to `order-repository.ts` and `shared/contracts/orders.ts` are in the filters of the list, and in `app/locales.ts` in texts that T3 does not move.
 
 ```text
 Wave 1   T1 foundation
@@ -432,11 +438,10 @@ The figures are estimates from the size of the files each task rewrites; deleted
 
 **9 tasks in 3 waves, at most 4 workers, and why not fewer.** The work is some 11,300 lines, so eight tasks of 1,500 would be the minimum with no regard for flows. Joining any two passes the limit. Three waves are the minimum: the screens need the rules, and the rules need the columns.
 
-- The old T1 is now T1 and T2. The old T3 is now T4, the seller's writes, and T6, the buyer's confirmation. The old T2 is now T3 and T7.
 - After T1 the code that still stores agencies keeps working, because the trigger of §7 gives it the courier. That is what lets T2, T3 and T4 start together, and every existing test run between waves also tests the previous version on the new database.
 - T5 is written in wave 2 against the contracts of T1. The routes it calls arrive with T3 in the same wave, so its check on the emulator is done when both are merged, before wave 3 ends.
 
-**What T3 may use from T2's files while both run.** T3 calls `readDeliveryConfiguration(companyId, lockMode)` and reads only `courierId` and `dispatch` of an option, never `agencyIds`; it uses `parseDeliveryPrice` and `parseDeliveryExtraFee`, and imports the types of `application/delivery-zones.ts`. T2 keeps those names and signatures; its reads by district are new functions.
+**What T3 may use from T2's files while both run.** T3 calls `readDeliveryConfiguration(companyId, lockMode)` and reads only `courierId` and `dispatch` of an option, never `agencyIds`; it uses `parseDeliveryPrice` and `parseDeliveryExtraFee`, and imports the types of `application/delivery-zones.ts`. T2 keeps those names and signatures; its reads by district are new functions. T3 keeps `deliverySettingsRoutes` as the exported router, which mounts the moved installed-app routes, so T2's two `api-routes` test files, which mount it, need no change from T3.
 
 **Files with one owner per wave**
 
@@ -444,13 +449,15 @@ The figures are estimates from the size of the files each task rewrites; deleted
 | --- | --- | --- | --- |
 | `schema.prisma`, the migration | T1 | — | — |
 | `shared/contracts/`, `shared/dispatch-days.ts`, `shared/agency-search.ts` | T1, complete | — | — |
-| `shared/delivery-coverage.ts` | T1 adds the new function | — | T7 removes the old one |
+| `shared/delivery-coverage.ts` | T1 adds `courierCoverage` | — | T7 removes `deliveryCoverage` and `eligibleCoverageAgencies`; `DeliveryCoverage` stays |
 | `apps/core/src/app.ts` | — | T3 | — |
 | `app/locales.ts` | — | T3 extracts the text files | — |
 | Web text files | — | T3 | T6 `checkout-delivery-texts.ts`; T7 `delivery-settings-texts.ts`; T8 `order-delivery-texts.ts`, `order-saved-texts.ts` |
 | App translations | — | T5 `delivery-settings` | T9 `orders` |
 | `delivery-settings/composition.ts`, `index.ts` | T1 | T2 | — |
 | `delivery-settings/presentation/api-routes.ts` | — | T3 | — |
+| `delivery-settings/presentation/api-routes{,.integration}.test.ts` | — | T2 | — |
+| `delivery-settings/presentation/options-routes{,.integration}.test.ts` (new) | — | T3 | — |
 | `orders/composition.ts` | — | T4 | T6 |
 | `orders/presentation/api-routes.integration.test.ts` | — | T2 | — |
 | `apps/core/tests/e2e/` | — | T2 | T6, T7 and T8, each the specs it lists |
@@ -459,11 +466,11 @@ A task that finds a contract missing asks the coordinator; it does not edit it i
 
 **Every task is `Review: own`.** Each one touches prices or totals, a data migration, or the contract between web, app and core.
 
-In the lists below, `ds/` is `apps/core/src/features/delivery-settings/`, `orders/` is `apps/core/src/features/orders/`, `app/` is `apps/core/app/`, `m-ds/` is `apps/mobile/src/features/delivery-settings/` and `m-orders/` is `apps/mobile/src/features/orders/`. A test file next to a listed file belongs to the same task.
+In the lists below, `ds/` is `apps/core/src/features/delivery-settings/`, `orders/` is `apps/core/src/features/orders/`, `app/` is `apps/core/app/`, `m-ds/` is `apps/mobile/src/features/delivery-settings/` and `m-orders/` is `apps/mobile/src/features/orders/`. A test file next to a listed file belongs to the same task, unless the table above names another owner.
 
 ### T1. Foundation: what is stored and what is shared
 
-**Scope:** the migration with its conversion and trigger; the production check script; courier and dispatch plan read into the option, next to the agencies it still has; `DeliveryRate.transitDays`; `dispatch` in the resolved rate and in `ResolvedDelivery`; `readOptionDispatch`; `deliveryTransitDays` read into the order and hidden from every answer; `shared/dispatch-days.ts`; every contract of §8 and the header; the new coverage function beside the old one and the read of couriers by department.
+**Scope:** the migration with its conversion and trigger; the production check script; courier and dispatch plan read into the option, next to the agencies it still has; `DeliveryRate.transitDays`; `dispatch` in the resolved rate and in `ResolvedDelivery`; `readOptionDispatch`; `deliveryTransitDays` read into the order and hidden from every answer; `shared/dispatch-days.ts`; every contract of §8 and the header; `courierCoverage` beside the old function and the read of couriers by department.
 **Out of scope:** changing which agencies are offered; writing a transit time in an order; routes; screens.
 **Acceptance criteria:**
 1. An option at S/ 12.00 with «Embalaje» S/ 5.00 at destination keeps both; one with two couriers becomes two at the same price in the same zone; one without agencies is off (13).
@@ -529,8 +536,8 @@ In the lists below, `ds/` is `apps/core/src/features/delivery-settings/`, `order
 
 **Tests:** those of names, courier and turning on; one option only, repeated save, another company's option, body limit; component tests of both shared pieces.
 **Files:**
-- Modifies: `apps/core/src/app.ts` (mounts `options-routes.ts` and `installed-app-routes.ts`, body limit), `ds/presentation/api-routes.ts`, `apps/core/src/features/discounts/composition.ts`, `app/locales.ts`.
-- Creates: `ds/domain/delivery-option-edit.ts`, `ds/application/delivery-options.ts`, `ds/infrastructure/delivery-options-repository.ts`, `ds/delivery-options-composition.ts`, `ds/presentation/{options-routes,installed-app-routes}.ts`, `ds/presentation/delivery-settings-texts.ts`, `app/checkout-delivery-texts.ts`, `orders/presentation/order-delivery-texts.ts`, `app/components/{dispatch-day-field,agency-list}.tsx`.
+- Modifies: `apps/core/src/app.ts` (mounts `options-routes.ts`, body limit), `ds/presentation/api-routes.ts` (mounts `installed-app-routes.ts`), `apps/core/src/features/discounts/composition.ts`, `app/locales.ts`.
+- Creates: `ds/presentation/options-routes{,.integration}.test.ts`, with every route test of this task, the body limit of installed apps included; `ds/domain/delivery-option-edit.ts`, `ds/application/delivery-options.ts`, `ds/infrastructure/delivery-options-repository.ts`, `ds/delivery-options-composition.ts`, `ds/presentation/{options-routes,installed-app-routes}.ts`, `ds/presentation/delivery-settings-texts.ts`, `app/checkout-delivery-texts.ts`, `orders/presentation/order-delivery-texts.ts`, `app/components/{dispatch-day-field,agency-list}.tsx`.
 - Pattern: today's `ds/application/delivery-zones.ts`, `discounts/reads-composition.ts`, `orders/presentation/order-saved-texts.ts`.
 
 **Review:** own — prices, version conflicts, permissions.
@@ -615,7 +622,7 @@ In the lists below, `ds/` is `apps/core/src/features/delivery-settings/`, `order
 
 ### T7. Set up zones and options on the web
 
-**Scope:** the page Configuración → Entregas with its zone and option editors, states and unsaved-changes notice; the pickup point with **Guardar**; the web's agency picker and the old coverage function removed.
+**Scope:** the page Configuración → Entregas with its zone and option editors, states and unsaved-changes notice; the pickup point with **Guardar**; the web's agency picker removed; `deliveryCoverage` and `eligibleCoverageAgencies` removed, keeping the type `DeliveryCoverage` that T6's `checkout.tsx` imports.
 **Out of scope:** core; the app; checkout and orders.
 **Acceptance criteria:**
 1. Changing Shalom from S/ 12.00 to S/ 14.00 changes only that row, without opening the zone (4). Olva is not in the list (5).
@@ -633,7 +640,7 @@ In the lists below, `ds/` is `apps/core/src/features/delivery-settings/`, `order
 - Pattern: `app/components/delivery-zones-section.tsx`.
 
 **Review:** own — prices and version conflicts.
-**Depends on:** T2, T3, and T5 for the removal of the old coverage function.
+**Depends on:** T2, T3, and T5, because with T2 they are the other callers of the coverage functions T7 removes.
 
 ### T8. Delivery of an order on the web
 
@@ -658,6 +665,8 @@ In the lists below, `ds/` is `apps/core/src/features/delivery-settings/`, `order
 
 **Implementation notes** (performance, from the design review):
 - **Quotations:** one request per district. Changing option, agency, day or recipient reuses it; opening a saved delivery makes one, with `savedOptionId`.
+
+New arithmetic with cents uses `centsOf` of `src/shared/domain/cents.ts` instead of another local copy.
 
 ### T9. Delivery of an order in the app
 
@@ -689,13 +698,31 @@ In the lists below, `ds/` is `apps/core/src/features/delivery-settings/`, `order
 - `scripts/ci.sh` on the integration branch and the 26 acceptance criteria of the product.
 - The manual checks of §14, the previous APK first.
 - The production check script, with its result in the pull request together with the S/ 8.00 and S/ 12.00 effect.
-- Permanent documents: `delivery.md`, `checkout.md`, `order-view.md`, `orders.md` and `dispatch-preparation.md`; both drafts are deleted.
+- Permanent documents: `delivery.md`, `checkout.md`, `order-view.md`, `orders.md`, `dispatch-preparation.md` and `dashboard.md`, whose limit «set only in the mobile app, […] the web neither shows nor changes the date» stops being true; both drafts are deleted.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-No open questions.
+The founder confirms them in the final pull request. The design raised no question for the founder; its one product question, two active options of the same courier, is answered in the [product definition](entregas-configurar-envios-sin-elegir-ag.md#questions-decided-by-the-review-gate). These points were raised and settled during the review.
 
-**Decided unless objected:**
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Can the day be set, moved or cleared in an order whose delivery is undefined? | Yes, on web and app. It is saved alone, without arrival date, and the delivery stays undefined | Raised by the reviewer as a blocker of round 1; proposed by the design and approved in round 2 | The state is reachable: the app can note a day in such an order, and the form offers **Sin día** | Sending it through `saveDelivery`, which fails without a delivery |
+| How is the work split? | 9 tasks in 3 waves, at most 4 workers | Reviewer required the split, round 1; approved in round 2 | Two tasks passed 1,500 lines and carried the migration, the money and the buyer's access | 6 tasks in 3 waves |
+| Which tasks have their own review? | All | Reviewer, blocker of round 1 | Each touches prices or totals, data, or the contract between applications | Leaving T4 and T5 of the first plan to the final review |
+| Does the revision of every order change at the deploy? | Only that of orders with a day already noted | Reviewer, suggestion of round 1 | Follows the precedent of items and billing | Digesting the empty day too, which would refuse every web edit open at that moment |
+| Is `CompanyCourier.enabled` still read? | No, only by the previous version | Reviewer, suggestion of round 1 | A save by the previous version could silently hide an option | Reading it until the later release |
+| Who owns the `api-routes` tests in wave 2? | T2. T3 writes its tests in new files | Raised by the reviewer in round 2; the owner, by the design | T2 changes the behavior they check; T3 only moves routes behind the same router | T3 as owner; both editing them |
+| Who writes the transit time when only the day changes? | `saveDispatchSchedule`, whose change type carries both values | Reviewer, suggestion of round 2 | Otherwise the copied transit time is lost and the order has no arrival date | A second write only for the transit time |
+| Who removes the old coverage functions? | T7, keeping the type `DeliveryCoverage` in its file | Raised by the reviewer in round 2; settled by the design | T7 is the last caller, and T6 imports that type in the same wave | Removing them in wave 2, or moving the type |
+
+## 18. Deferred items
+
+- **With real risk:** the later release that drops `DeliveryOptionAgency`, its trigger and `CompanyCourier.enabled` (§7, §15). It has no Todoist task; one is created only if the founder asks.
+- **Without it:** decoupling delivery zones and quotations from Peru; removing the installed-app module when `delivery_zones_saved_by_installed_app` stops appearing.
+
+## 19. Decided unless objected
+
+The review gate had no objections.
 
 - The day of an order whose delivery is still undefined can be set, moved and cleared from the delivery form, on web and app. It has no arrival date until a delivery with days is chosen.
 - An option of several couriers leaves its id, and so its quotations in flight, to the courier with most chosen agencies.
