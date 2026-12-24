@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, redirect, useLoaderData, useLocation, useNavigate, useRevalidator, type LoaderFunctionArgs } from "react-router";
 import type { UserId } from "@shared/identity";
+import { joinCompanyResponseSchema } from "@shared/contracts/invitations";
+import { apiErrorResponseSchema, type ApiErrorCode } from "@shared/contracts/registration";
 import { AuthForm } from "@core/app/components/auth-form";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { AuthLayout, AuthLayoutDescription, AuthLayoutHeader, AuthLayoutTitle } from "@core/app/components/ui/auth-layout";
@@ -11,7 +13,6 @@ import { cameFromApp, fromInvitation } from "@core/app/invitation-origin";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-user";
 import { myInvitations } from "@core/src/features/team/composition";
-import { joinCompany } from "@core/src/features/team/presentation/team-client";
 
 type Offer = Readonly<{ companyId: string; companyName: string; role: "admin" | "seller" }>;
 type Screen =
@@ -44,6 +45,18 @@ export async function loader({ request }: LoaderFunctionArgs): Promise<Screen> {
   return { state: "offered", invitations: invitations.map(({ companyId, companyName, role }) => ({ companyId, companyName, role })) };
 }
 
+/** A public page, with no panel session or query client yet. */
+async function joinCompany(companyId: string): Promise<"joined" | ApiErrorCode | "UNKNOWN"> {
+  try {
+    const response = await fetch("/api/invitations/join", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ companyId }), signal: AbortSignal.timeout(15_000) });
+    const body: unknown = await response.json();
+    if (response.ok) return joinCompanyResponseSchema.safeParse(body).success ? "joined" : "UNKNOWN";
+    const refused = apiErrorResponseSchema.safeParse(body);
+    return refused.success ? refused.data.code : "UNKNOWN";
+  } catch { return "UNKNOWN"; }
+}
+
 export default function Invitations() {
   const { t } = useTranslation();
   const screen = useLoaderData<typeof loader>();
@@ -59,9 +72,9 @@ export default function Invitations() {
     setJoining(companyId);
     setProblem(null);
     const result = await joinCompany(companyId);
-    if (result.success) { await navigate(localizedPath(pathname, "/dashboard")); return; }
+    if (result === "joined") { await navigate(localizedPath(pathname, "/dashboard")); return; }
     // With a business meanwhile, the reloaded page says which one.
-    if (result.error.code !== "ALREADY_IN_COMPANY") setProblem(result.error.code === "INVITATION_UNAVAILABLE" ? "invitations.unavailable" : "invitations.notSaved");
+    if (result !== "ALREADY_IN_COMPANY") setProblem(result === "INVITATION_UNAVAILABLE" ? "invitations.unavailable" : "invitations.notSaved");
     await revalidator.revalidate();
     setJoining(null);
   }

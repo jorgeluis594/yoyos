@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 import { useTranslation } from "react-i18next";
-import type { TeamInvitation, TeamMember, TeamResponse, TeamRole } from "@shared/contracts/team";
-import { teamClient, type ClientErrorCode, type ClientResult, type TeamClient } from "./team-client";
-import { InviteDialog } from "./invite-dialog";
+import { memberResponseSchema, resendInvitationResponseSchema, teamResponseSchema, type TeamInvitation, type TeamMember, type TeamRole } from "@shared/contracts/team";
+import { InviteDialog, teamErrorCode } from "./invite-dialog";
 import { DeactivateDialog, RoleDialog } from "./member-dialogs";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Badge } from "@core/app/components/ui/badge";
@@ -13,19 +14,19 @@ import { PageHeader } from "@core/app/components/ui/page-header";
 import { Skeleton } from "@core/app/components/ui/skeleton";
 import { SuccessToast } from "@core/app/components/ui/toast";
 import { formatLimaDate } from "@core/app/lib/assistant-display";
+import { jsonBody, requestJson } from "@core/app/lib/request";
 import { languageForLocale } from "@core/app/locale";
 
-type ListState = Readonly<{ status: "loading" } | { status: "error" } | { status: "loaded"; team: TeamResponse }>;
 type Toast = Readonly<{ id: number; text: string; tone: "success" | "error" }>;
 type Open = Readonly<{ kind: "invite" } | { kind: "role"; member: TeamMember } | { kind: "deactivate"; member: TeamMember } | { kind: "cancel"; invitation: TeamInvitation }>;
 
 /** What a failed change says; null when the reloaded list already tells what happened. */
-function failureKey(code: ClientErrorCode) {
+function failureKey(code: ReturnType<typeof teamErrorCode>) {
   switch (code) {
     case "LAST_ADMINISTRATOR": return "team.lastAdministrator";
     case "INVITATION_LIMIT_REACHED": return "team.limitReached";
     case "IN_DOUBT": return "team.inDoubt";
-    // The page is about to reload or leave: `privateFetch` says why.
+    // The page is about to reload or leave, and says why.
     case "PERMISSION_DENIED":
     case "ACCESS_DEACTIVATED":
     case "INVITATION_NOT_FOUND":
@@ -34,78 +35,87 @@ function failureKey(code: ClientErrorCode) {
   }
 }
 
+const base = "/api/team";
+const teamKey = ["team"];
+const memberUrl = (id: string, what: "role" | "access") => `${base}/members/${encodeURIComponent(id)}/${what}`;
+
 /** «Equipo»: the client side of `/api/team`. The loader only checks the permission. */
-export function TeamScreen({ store, client = teamClient }: { store: string; client?: TeamClient }) {
+export function TeamScreen({ store }: { store: string }) {
   const { t, i18n } = useTranslation();
   const language = languageForLocale(i18n.language === "pt" ? "pt-BR" : "es-PE");
-  const [list, setList] = useState<ListState>({ status: "loading" });
   const [open, setOpen] = useState<Open | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [outdated, setOutdated] = useState(false);
   const sending = useRef(new Set<string>());
+  const queryClient = useQueryClient();
+  const list = useQuery({ queryKey: teamKey, queryFn: ({ signal }) => requestJson(base, teamResponseSchema, { signal }) });
+  const resendInvitation = useMutation({ mutationFn: (id: string) => requestJson(`${base}/invitations/${id}/resend`, resendInvitationResponseSchema, jsonBody("POST", { language })) });
+  const cancelInvitation = useMutation({ mutationFn: (id: string) => requestJson(`${base}/invitations/${id}`, z.null(), { method: "DELETE" }) });
+  const saveRole = useMutation({ mutationFn: ({ id, role }: { id: string; role: TeamRole }) => requestJson(memberUrl(id, "role"), memberResponseSchema, jsonBody("PUT", { role })) });
+  const saveAccess = useMutation({ mutationFn: ({ id, active }: { id: string; active: boolean }) => requestJson(memberUrl(id, "access"), memberResponseSchema, jsonBody("PUT", { active })) });
 
   const notify = (text: string, tone: Toast["tone"] = "success") => setToast((previous) => ({ id: (previous?.id ?? 0) + 1, text, tone }));
-  const load = useCallback(async () => {
-    const loaded = await client.load();
-    if (loaded.success) setList({ status: "loaded", team: loaded.data });
-    return loaded.success;
-  }, [client]);
-  useEffect(() => {
-    let active = true;
-    void client.load().then((loaded) => { if (active) setList(loaded.success ? { status: "loaded", team: loaded.data } : { status: "error" }); });
-    return () => { active = false; };
-  }, [client]);
-  const reload = async () => { if (!await load()) setList({ status: "error" }); };
-  async function retry() { setList({ status: "loading" }); if (!await load()) setList({ status: "error" }); }
+  async function reload() {
+    const read = await list.refetch();
+    // A read replaced by a later one says nothing yet.
+    if (!read.isError && !read.isFetching) setOutdated(false);
+  }
+  /** After a change, a list that cannot be read is an error and not the old list. */
+  const reread = () => { setOutdated(true); void reload(); };
+  function retry() { setOutdated(false); void queryClient.resetQueries({ queryKey: teamKey }); }
 
   /** One change per row at a time. The list is read again before the row accepts another one. */
-  async function run<T>(row: string, send: () => Promise<ClientResult<T>>, done: (data: T) => void): Promise<ClientResult<T> | null> {
-    if (sending.current.has(row)) return null;
+  async function run<T>(row: string, send: () => Promise<T>, done: (data: T) => void) {
+    if (sending.current.has(row)) return;
     sending.current.add(row);
     setBusy(new Set(sending.current));
-    const result = await send();
-    if (result.success) done(result.data);
-    else {
-      const key = failureKey(result.error.code);
+    try {
+      done(await send());
+      // After a change that was made, or may have been, a list that cannot be read offers no action on an old state.
+      setOutdated(true);
+    } catch (error) {
+      const code = teamErrorCode(error);
+      const key = failureKey(code);
       if (key) notify(t(key), "error");
+      if (code === "IN_DOUBT") setOutdated(true);
     }
-    // After a change that was made, or may have been, a list that cannot be read offers no action on an old state.
-    if (!await load() && (result.success || result.error.code === "IN_DOUBT")) setList({ status: "error" });
+    await reload();
     sending.current.delete(row);
     setBusy(new Set(sending.current));
-    return result;
   }
 
-  const restore = (member: Pick<TeamMember, "id">) => run(member.id, () => client.setAccess(member.id, true),
-    (changed) => notify(t("team.accessRestored", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
+  const restore = (member: Pick<TeamMember, "id">) => run(member.id, () => saveAccess.mutateAsync({ id: member.id, active: true }),
+    ({ member: changed }) => notify(t("team.accessRestored", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
 
   async function changeRole(member: TeamMember, role: TeamRole) {
     if (role === member.role) { setOpen(null); return; }
-    await run(member.id, () => client.changeRole(member.id, role), (changed) => notify(t("team.roleChanged", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
+    await run(member.id, () => saveRole.mutateAsync({ id: member.id, role }), ({ member: changed }) => notify(t("team.roleChanged", { name: changed.name, role: t(`team.roles.${changed.role}`) })));
     setOpen(null);
   }
   async function deactivate(member: TeamMember) {
-    await run(member.id, () => client.setAccess(member.id, false), (changed) => notify(t("team.accessRemoved", { name: changed.name })));
+    await run(member.id, () => saveAccess.mutateAsync({ id: member.id, active: false }), ({ member: changed }) => notify(t("team.accessRemoved", { name: changed.name })));
     setOpen(null);
   }
-  const resend = (invitation: TeamInvitation) => run(invitation.id, () => client.resend(invitation.id, language),
+  const resend = (invitation: TeamInvitation) => run(invitation.id, () => resendInvitation.mutateAsync(invitation.id),
     (sent) => sent.emailSent ? notify(t("team.resent", { email: invitation.email })) : notify(t("team.savedNotSent"), "error"));
   async function cancel(invitation: TeamInvitation) {
-    await run(invitation.id, () => client.cancel(invitation.id), () => notify(t("team.cancelled", { email: invitation.email })));
+    await run(invitation.id, () => cancelInvitation.mutateAsync(invitation.id), () => notify(t("team.cancelled", { email: invitation.email })));
     setOpen(null);
   }
 
-  const team = list.status === "loaded" ? list.team : null;
+  const failed = list.isError && (!list.data || outdated);
+  const team = failed ? undefined : list.data;
   return <div className="flex flex-col gap-6">
     <PageHeader><PageHeader.Heading><PageHeader.Title>{t("team.title")}</PageHeader.Title>
       <PageHeader.Description>{t("team.description")}</PageHeader.Description></PageHeader.Heading>
       <PageHeader.Actions><Button type="button" className="min-h-touch" disabled={!team} onClick={() => setOpen({ kind: "invite" })}>{t("team.invite")}</Button></PageHeader.Actions></PageHeader>
 
-    {list.status === "loading" && <div role="status" aria-label={t("team.loading")} className="flex flex-col gap-3">
+    {list.isPending && <div role="status" aria-label={t("team.loading")} className="flex flex-col gap-3">
       {[0, 1, 2].map((key) => <Skeleton key={key} className="h-20 w-full" />)}</div>}
-    {list.status === "error" && <Alert variant="destructive" className="flex flex-col items-start gap-2">
+    {failed && <Alert variant="destructive" className="flex flex-col items-start gap-2">
       <AlertDescription>{t("team.loadError")}</AlertDescription>
-      <Button type="button" variant="outline" className="min-h-touch" onClick={() => void retry()}>{t("team.retry")}</Button></Alert>}
+      <Button type="button" variant="outline" className="min-h-touch" onClick={retry}>{t("team.retry")}</Button></Alert>}
 
     {team && <>
       {team.members.length === 1 && team.invitations.length === 0 && <p className="text-sm text-muted-foreground">{t("team.alone")}</p>}
@@ -149,10 +159,10 @@ export function TeamScreen({ store, client = teamClient }: { store: string; clie
       </Card>}
     </>}
 
-    {open?.kind === "invite" && <InviteDialog client={client} language={language} onClose={() => setOpen(null)} onReload={() => void reload()} onSent={(email, emailSent) => {
+    {open?.kind === "invite" && <InviteDialog language={language} onClose={() => setOpen(null)} onReload={reread} onSent={(email, emailSent) => {
       notify(emailSent ? t("team.invited", { email }) : t("team.savedNotSent"), emailSent ? "success" : "error");
       setOpen(null);
-      void reload();
+      reread();
     }} onReactivate={(member) => { setOpen(null); void restore(member); }} />}
     {open?.kind === "role" && <RoleDialog member={open.member} paymentReaderOffered={team?.paymentReaderOffered ?? false} busy={busy.has(open.member.id)}
       onClose={() => setOpen(null)} onSave={(role) => void changeRole(open.member, role)} />}

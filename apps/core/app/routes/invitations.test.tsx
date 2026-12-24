@@ -12,8 +12,7 @@ vi.mock("@core/src/shared/infrastructure/current-user", () => ({ resolveCurrentA
 vi.mock("@core/src/shared/infrastructure/auth-client", () => ({ authClient: { signOut: vi.fn() } }));
 const list = vi.fn();
 vi.mock("@core/src/features/team/composition", () => ({ myInvitations: { list } }));
-const joinCompany = vi.fn();
-vi.mock("@core/src/features/team/presentation/team-client", () => ({ joinCompany }));
+const joinCompany = vi.fn<typeof fetch>();
 const { default: Invitations, loader } = await import("./invitations");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -21,7 +20,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 let root: Root | undefined;
 let container: HTMLDivElement | undefined;
-beforeEach(() => { resolveCurrentAccess.mockReset(); list.mockReset(); joinCompany.mockReset(); });
+beforeEach(() => { resolveCurrentAccess.mockReset(); list.mockReset(); joinCompany.mockReset(); vi.stubGlobal("fetch", joinCompany); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); container = undefined; });
 
 const invited = { success: true, data: { status: "company_required", user: { id: "u" }, company: null } };
@@ -99,9 +98,9 @@ test("someone with a business reads why another one cannot be joined", async () 
 test("an invitation cancelled while on screen says it is no longer available", async () => {
   resolveCurrentAccess.mockResolvedValue(invited);
   list.mockResolvedValueOnce(listed([ana])).mockResolvedValue(listed([]));
-  joinCompany.mockResolvedValue({ success: false, error: { code: "INVITATION_UNAVAILABLE" } });
+  joinCompany.mockResolvedValue(Response.json({ code: "INVITATION_UNAVAILABLE", error: "gone" }, { status: 409 }));
   await mount();
   await click("Unirme");
-  expect(joinCompany).toHaveBeenCalledWith("c1");
+  expect(joinCompany).toHaveBeenCalledWith("/api/invitations/join", expect.objectContaining({ method: "POST", body: JSON.stringify({ companyId: "c1" }) }));
   await vi.waitFor(() => expect(container!.textContent).toContain("Esta invitación ya no está disponible. Pide que te la envíen de nuevo."));
 });

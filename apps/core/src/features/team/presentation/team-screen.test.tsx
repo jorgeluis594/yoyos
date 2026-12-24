@@ -7,7 +7,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { TeamMember, TeamResponse } from "@shared/contracts/team";
 import { TeamScreen } from "@core/src/features/team/presentation/team-screen";
-import type { TeamClient } from "@core/src/features/team/presentation/team-client";
+import { renderWithQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
@@ -15,26 +15,36 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
 let root: Root | undefined;
 let container: HTMLDivElement;
-afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = ""; });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
 const person = (id: string, name: string, extra: Partial<TeamMember> = {}): TeamMember =>
   ({ id, name, email: `${id}@example.test`, role: "seller", active: true, isSelf: false, hasAssistants: false, ...extra });
 const team: TeamResponse = {
   members: [person("rosa", "Rosa Díaz", { role: "admin", isSelf: true }), person("ana", "Ana Pérez"), person("luis", "Luis Soto", { role: "admin", hasAssistants: true })],
-  invitations: [{ id: "i1", email: "eva@gmail.com", role: "seller", expiresAt: "2026-12-29T15:00:00.000Z", expired: false },
-    { id: "i2", email: "leo@gmail.com", role: "admin", expiresAt: "2026-12-01T15:00:00.000Z", expired: true }],
+  invitations: [{ id: "00000000-0000-4000-8000-000000000001", email: "eva@gmail.com", role: "seller", expiresAt: "2026-12-29T15:00:00.000Z", expired: false },
+    { id: "00000000-0000-4000-8000-000000000002", email: "leo@gmail.com", role: "admin", expiresAt: "2026-12-01T15:00:00.000Z", expired: true }],
   paymentReaderOffered: true,
 };
 
-async function mount(overrides: Partial<TeamClient> = {}, loaded: TeamResponse = team) {
-  const client: TeamClient = {
-    load: vi.fn(async () => ({ success: true as const, data: loaded })),
-    invite: vi.fn(), resend: vi.fn(), cancel: vi.fn(), changeRole: vi.fn(), setAccess: vi.fn(), ...overrides,
-  };
+type Answer = () => Response | Promise<Response>;
+type Server = Partial<Record<"load" | "invite" | "resend" | "cancel" | "role" | "access", Answer>>;
+const operation = (method: string, url: string) => method === "DELETE" ? "cancel"
+  : method === "GET" ? "load" : url.endsWith("/invitations") ? "invite" : url.split("/").at(-1) as keyof Server;
+const refused = (code: string): Answer => () => Response.json({ code, error: code }, { status: 409 });
+const lost: Answer = () => Promise.reject(new TypeError("network"));
+
+async function mount(overrides: Server = {}, loaded: TeamResponse = team) {
+  const server: Server = { load: () => Response.json(loaded), ...overrides };
+  const sent: [keyof Server, string, unknown][] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    const name = operation(init.method ?? "GET", url);
+    sent.push([name, url, init.body ? JSON.parse(init.body as string) : undefined]);
+    return server[name]!();
+  }));
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><TeamScreen store="Kira Store" client={client} /></I18nextProvider>));
-  return client;
+  await renderWithQueries(root, <I18nextProvider i18n={i18n}><TeamScreen store="Kira Store" /></I18nextProvider>);
+  return (name: keyof Server) => sent.filter(([sentName]) => sentName === name).map(([, url, body]) => ({ url, body }));
 }
 const rowOf = (text: string) => [...container.querySelectorAll("li")].find((row) => row.textContent?.includes(text))!;
 const buttonsOf = (element: Element) => [...element.querySelectorAll("button")].map((button) => button.textContent);
@@ -68,7 +78,7 @@ test("alone in the team, says to invite", async () => {
 });
 
 test("a list that cannot be read offers to retry", async () => {
-  await mount({ load: vi.fn(async () => ({ success: false as const, error: { code: "IN_DOUBT" as const, message: "" } })) });
+  await mount({ load: lost });
   expect(container.textContent).toContain("No pudimos cargar tu equipo.");
   expect(buttonsOf(container)).toContain("Reintentar");
 });
@@ -109,23 +119,22 @@ test("an answer that never came reloads the list before another action", async (
   let answer: () => void = () => undefined;
   const after: TeamResponse = { ...team, members: [team.members[0]!, person("ana", "Ana Pérez", { active: false })] };
   let loads = 0;
-  const load = vi.fn(() => {
+  const load: Answer = () => {
     loads += 1;
-    return loads === 1 ? Promise.resolve({ success: true as const, data: team })
-      : new Promise<{ success: true; data: TeamResponse }>((resolve) => { answer = () => resolve({ success: true, data: after }); });
-  });
-  const client = await mount({ load, setAccess: vi.fn(async () => ({ success: false as const, error: { code: "IN_DOUBT" as const, message: "" } })) });
+    return loads === 1 ? Response.json(team) : new Promise<Response>((resolve) => { answer = () => resolve(Response.json(after)); });
+  };
+  const sent = await mount({ load, access: lost });
   await click(rowOf("Ana Pérez"), "Desactivar");
   await click(dialog(), "Desactivar a Ana Pérez");
   expect(document.body.textContent).toContain("No sabemos si se guardó.");
-  expect(client.load).toHaveBeenCalledTimes(2);
+  expect(sent("load")).toHaveLength(2);
   expect([...rowOf("Ana Pérez").querySelectorAll("button")].every((button) => button.disabled)).toBe(true);
   await act(async () => answer());
   expect(rowOf("Ana Pérez").textContent).toContain("Acceso desactivado");
 });
 
 test("the last administrator refusal is said and nothing changes", async () => {
-  await mount({ changeRole: vi.fn(async () => ({ success: false as const, error: { code: "LAST_ADMINISTRATOR" as const, message: "" } })) });
+  await mount({ role: refused("LAST_ADMINISTRATOR") });
   await click(rowOf("Luis Soto"), "Cambiar rol");
   await act(async () => { dialog().querySelector<HTMLElement>('[role="radio"][aria-checked="false"]')!.click(); });
   await click(dialog(), "Guardar rol");
@@ -133,21 +142,30 @@ test("the last administrator refusal is said and nothing changes", async () => {
 });
 
 test("saving the role the person already has changes nothing and says nothing", async () => {
-  const client = await mount();
+  const sent = await mount();
   await click(rowOf("Luis Soto"), "Cambiar rol");
   await click(dialog(), "Guardar rol");
-  expect(client.changeRole).not.toHaveBeenCalled();
+  expect(sent("role")).toEqual([]);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 test("inviting an address already in the team offers to reactivate it", async () => {
-  const setAccess = vi.fn(async () => ({ success: true as const, data: { id: "ana", name: "Ana Pérez", role: "seller" as const, active: true } }));
-  const client = await mount({ setAccess, invite: vi.fn(async () => ({ success: true as const, data: { status: "already_in_team" as const, member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "seller" as const, active: false } } })) });
+  const sent = await mount({ access: () => Response.json({ member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "seller", active: true } }),
+    invite: () => Response.json({ status: "already_in_team", member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "seller", active: false } }) });
   await click(container, "Invitar persona");
   await act(async () => { dialog().querySelector("form")!.requestSubmit(); });
-  expect(client.invite).toHaveBeenCalledWith({ email: "", role: "seller", language: "es" });
+  expect(sent("invite")[0]!.body).toEqual({ email: "", role: "seller", language: "es" });
   expect(dialog().textContent).toContain("El acceso de Ana Pérez está desactivado.");
   await click(dialog(), "Reactivar");
-  expect(setAccess).toHaveBeenCalledWith("ana", true);
+  expect(sent("access")).toEqual([{ url: "/api/team/members/ana/access", body: { active: true } }]);
   expect(document.body.textContent).toContain("Ana Pérez puede entrar de nuevo como Vendedor.");
+});
+
+test("a list that cannot be read after a change offers no action on the old one", async () => {
+  let loads = 0;
+  await mount({ load: () => (loads += 1) === 1 ? Response.json(team) : lost(), access: () => Response.json({ member: { id: "ana", name: "Ana Pérez", email: "ana@example.test", role: "seller", active: false } }) });
+  await click(rowOf("Ana Pérez"), "Desactivar");
+  await click(dialog(), "Desactivar a Ana Pérez");
+  expect(container.textContent).toContain("No pudimos cargar tu equipo.");
+  expect(container.querySelector("li[data-member], li[data-invitation]")).toBeNull();
 });
