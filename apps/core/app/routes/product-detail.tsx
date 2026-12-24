@@ -43,10 +43,11 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
   requirePagePermission(context, "products.view");
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const { company, permissions } = context.get(privateUserContext);
+  // A refusal of the warehouse is not a failed read: it is thrown before the block that answers 503.
+  const places = await requireStockPlaces(context);
+  const canManage = permissions.includes("products.manage");
+  const { scope, selected } = pageStock(context, places, new URL(request.url).searchParams.get("warehouseId"), canManage);
   try {
-    const places = await requireStockPlaces(context);
-    const canManage = permissions.includes("products.manage");
-    const { scope, selected } = pageStock(context, places, new URL(request.url).searchParams.get("warehouseId"), canManage);
     const result = await productEditing.get(params.productId as ProductId, scope);
     if (!result.success) throw new Response("La imagen no está disponible.", { status: 503 });
     if (!result.data) throw new Response("Not found", { status: 404 });

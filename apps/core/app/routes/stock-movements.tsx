@@ -28,9 +28,10 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const valid = query.success && (query.data.page === undefined || query.data.page >= 1);
   const filters = { warehouseId: valid ? query.data.warehouseId ?? null : null, variantId: valid ? query.data.variantId ?? null : null, kind: valid ? query.data.kind ?? null : null, page: valid ? query.data.page ?? 1 : 1 };
   if (!valid && url.searchParams.size > 0) throw redirect(base);
+  // A refusal of the warehouse is not a failed read: it is thrown before the block that answers 503.
+  const places = await requireStockPlaces(context);
+  const scope = requireStockScope(context, places, filters.warehouseId, "list_movements");
   try {
-    const places = await requireStockPlaces(context);
-    const scope = requireStockScope(context, places, filters.warehouseId, "list_movements");
     const result = await listConfiguredStockMovements({ variantId: filters.variantId as VariantId | null, kind: filters.kind as StockMovementKind | null, page: filters.page },
       { companyId: company.id as CompanyId, userId: user.id as UserId }, scope);
     if (!result.success) throw new Response("Unable to load stock movements", { status: 503 });
