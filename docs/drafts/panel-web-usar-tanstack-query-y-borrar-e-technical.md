@@ -422,6 +422,7 @@ A task that ends above its net says why in its report. The total is measured wit
 **Files:** modifies `app/routes/{order-detail,order-new}.tsx`, and in `src/features/orders/presentation/`: `use-payment-methods.ts`, `use-catalog-search.ts`, `use-kept-pricing.ts`, `wallet-candidates.tsx`, `order-payments-panel.tsx`, `cancellation-client.ts`, `saved-customer-card.tsx`, `order-review-client.ts`, `order-review-dialog.tsx`, `order-review-session.tsx`; deletes `variant-prices-client.ts`, `wallet-match-client.ts`, `order-customer-client.ts`, `order-existence.ts`. `app/routes/in-store-sale.tsx` changes only how it reads the payment methods. Pattern to follow: `use-customer-search.ts` after T2. E2E: `orders`, `order-view`, `order-review`, `order-cancellation`, `native-order-cancellation`, `seller-payment-methods`, `wallet-auto-confirmation`, `volume-prices`.
 **Review:** own — payments, stock shown and duplicates.
 **Depends on:** T2 (`customer-form.tsx` and the customer search).
+**Implementation notes:** a customer save that is answered causes one read of the customer, not the refetch of the query plus a second read for the same change.
 
 ### T4. Sale documents, ticket and cash register
 
@@ -459,6 +460,7 @@ A task that ends above its net says why in its report. The total is measured wit
 **Files:** modifies `app/routes/in-store-sale.tsx`, `src/features/in-store-sales/presentation/{in-store-sale-screen.tsx,variant-search.tsx,in-store-sale-client.ts,issue-voucher.ts}`, `eslint.config.*`, `docs/access.md` (the row «Client of a private page» and the `401` of a data request), `docs/frontend-development.md` (a section «Requests from the browser»: which owner, one read and one save as example, the rules of money of section 5.4), `docs/architecture.md` only if a rule changed, `.agents/skills/implementation/SKILL.md`; deletes `app/lib/private-fetch.ts` and its test. Pattern to follow: `cash-register-screen.tsx` after T4. E2E: `in-store-sale`, and then the whole suite in CI.
 **Review:** own — charges, and the rule that protects the rest.
 **Depends on:** T4.
+**Implementation notes:** `/cash-register/data` builds the whole summary of the shift, and the sale only needs its state. Read it from the sale only where the register is read today (after `REGISTER_CLOSED`, and after opening it or doubting the opening), never on focus, on an interval or on mount.
 
 ### Final verification
 
