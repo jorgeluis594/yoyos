@@ -66,7 +66,7 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
     SELECT v.id, ${c}::uuid, md5(${c} || 'p' || v.product)::uuid, lower(v.value_id::text), 'SKU-' || v.product || '-' || v.k, 10 + (v.idx % 40), md5(${c} || 'vq' || v.idx), 'active' FROM fixture_variants v`);
   await admin.query(`INSERT INTO "ProductVariantOptionValue" ("companyId", "productId", "variantId", "optionId", "valueId")
     SELECT ${c}::uuid, md5(${c} || 'p' || v.product)::uuid, v.id, md5(${c} || 'o' || v.product)::uuid, v.value_id FROM fixture_variants v`);
-  await admin.query(`INSERT INTO "Warehouse" (id, "companyId", name, "nameKey", "isMain") VALUES (md5(${c} || 'w')::uuid, ${c}::uuid, 'Principal', 'principal', true)`);
+  await admin.query(`INSERT INTO "Warehouse" (id, "companyId", name, "nameKey") VALUES (md5(${c} || 'w')::uuid, ${c}::uuid, 'Principal', 'principal')`);
   await admin.query(`INSERT INTO "Branch" (id, "companyId", name, "nameKey", "warehouseId", "isMain") VALUES (${c}::uuid, ${c}::uuid, 'Principal', 'principal', md5(${c} || 'w')::uuid, true)`);
   await admin.query(`INSERT INTO "WarehouseStock" ("warehouseId", "variantId", "companyId", quantity)
     SELECT md5(${c} || 'w')::uuid, v.id, ${c}::uuid, CASE WHEN v.product <= ${stale} THEN 1000 WHEN v.product = ${wideProduct} THEN 900 ELSE abs(hashint4(v.idx)::bigint) % 60 END FROM fixture_variants v`);

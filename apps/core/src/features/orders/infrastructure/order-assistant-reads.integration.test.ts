@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { mainStock } from "@core/tests/support/main-stock";
 import { Prisma } from "@prisma/client";
 import { expect, test } from "vitest";
 import type { DispatchDate } from "@shared/dispatch-date";
@@ -30,7 +31,7 @@ async function scenario<T>(work: (ctx: { companyId: CompanyId; access: { company
       const createdAt = order.createdAt ?? new Date("2026-10-20T15:00:00Z");
       await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(order.number), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
         createdAt, cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? new Date("2026-10-21T15:00:00Z") : null,
-        deliveryStatus: order.deliveryStatus ?? "pending", stockDeducted: order.deliveryStatus === "shipped", stockDeductedAt: order.deliveryStatus === "shipped" ? new Date("2026-10-21T15:00:00Z") : null,
+        deliveryStatus: order.deliveryStatus ?? "pending", stockDeducted: order.deliveryStatus === "shipped", stockWarehouseId: order.deliveryStatus === "shipped" ? (await mainStock()).warehouseId : null, stockDeductedAt: order.deliveryStatus === "shipped" ? new Date("2026-10-21T15:00:00Z") : null,
         shippedAt: order.deliveryStatus === "shipped" ? new Date("2026-10-21T15:00:00Z") : null, fromCatalog: order.fromCatalog ?? false, checkoutEnabledAt: order.fromCatalog ? new Date("2026-10-20T15:00:00Z") : null,
         checkoutConfirmedAt: order.fromCatalog && confirmed ? new Date("2026-10-20T15:00:00Z") : null,
         scheduledDispatchDate: order.date ? new Date(`${order.date}T00:00:00Z`) : null, delivery: (order.delivery ?? Prisma.JsonNull) as never,

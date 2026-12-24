@@ -72,3 +72,9 @@ test("only a failed increment or a transaction-ending error makes the restoratio
   expect(ending).toMatchObject({ success: false, error: { retryable: true } });
   expect(f.marked()).toBe(false);
 });
+test("restocks the warehouse the order was deducted from", async () => {
+  const f = fixture();
+  const used: string[] = [];
+  await restoreCancelledOrderStock(payload, { ...f.deps, restoreStock: async (warehouseId, lines, userId) => { used.push(warehouseId); return f.deps.restoreStock(warehouseId, lines, userId); } });
+  expect(used).toEqual(["w"]);
+});

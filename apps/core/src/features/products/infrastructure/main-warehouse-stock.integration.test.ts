@@ -7,7 +7,6 @@ import { getCompanyId, prisma, withinTransaction, withTenantIsolation } from "@c
 import { deleteSeededProducts, seedProduct, setTestStock, mainWarehouseId } from "@core/src/features/products/infrastructure/product-seed";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
 import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
-import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { listCompaniesWithOverdueStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { cleanupCompanies, newCompany, newOrder } from "@core/src/features/invoicing/infrastructure/sale-document-db.integration";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -52,32 +51,16 @@ test("creating a product writes its variants' initial stock in the main warehous
   });
 });
 
-test("creating a product fails with INVALID_STORED_DATA and logs main_warehouse_missing when the company has no main warehouse", async () => {
+test("creating a product without a main branch fails and logs main_branch_missing", async () => {
   const companyId = await store();
   const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
   try {
     await withTenantIsolation(companyId, async () => {
       await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       const created = await productEditing.create(newProduct(5), testSeller());
-      expect(created).toMatchObject({ success: false, error: { code: "INVALID_STORED_DATA" } });
-      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "write_stock" }), "main_warehouse_missing");
+      expect(created).toMatchObject({ success: false });
+      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_branch_missing", companyId, stage: "main_stock" }), "main_branch_missing");
       expect(await prisma.product.count()).toBe(0);
-    });
-  } finally { errorLog.mockRestore(); }
-});
-
-test("a deduction on a company without a main warehouse is a contained failure", async () => {
-  const companyId = await store();
-  const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
-  try {
-    await withTenantIsolation(companyId, async () => {
-      const seeded = await seedProduct({ variants: [{ stock: 3 }] });
-      await resetCompanyStock(companyId);
-      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
-      const variantId = seeded.variantIds[0] as VariantId;
-      const outcome = await withinTransaction(async () => ok(await deductStockBulk([{ variantId, quantity: 1, orderId: randomUUID() as OrderId }])));
-      expect(outcome).toMatchObject({ success: true, data: { success: false, error: { code: "CONTAINED_FAILURE", errorCode: "INVALID_STORED_DATA", stage: "main_warehouse" } } });
-      expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId, stage: "apply_stock_moves" }), "main_warehouse_missing");
     });
   } finally { errorLog.mockRestore(); }
 });

@@ -219,3 +219,21 @@ test("serving waiting orders also completes the pending part of a deducted order
   expect(f.statements).toEqual(["list", "lock_orders", "load", "lock_stock:skip_locked", "deduct", "save"]);
   expect([...f.quantities]).toEqual([[v(1), 0]]);
 });
+
+test("a restock leaves out an order that uses another warehouse when read again under lock", async () => {
+  const f = fixture([order(1, [[1, 1]], { warehouseId: id(801) as WarehouseId }), order(2, [[1, 1]])], { 1: 5 });
+  const result = await serve(f, [1]);
+  expect(result).toMatchObject({ success: true, data: { candidates: 2, deducted: 1 } });
+  expect([...f.deducted]).toEqual([id(2)]);
+});
+
+test("a due order is deducted from its warehouse, which the outcome names", async () => {
+  const f = fixture([order(1, [[1, 1]], { warehouseId: id(801) as WarehouseId })], { 1: 5 });
+  const used: string[] = [];
+  const deps: DeductDueStockDependencies = { ...f.deps,
+    deductStockBulk: async (warehouseId, lines) => { used.push(warehouseId); return f.deps.deductStockBulk(warehouseId, lines); },
+    saveStockDeductions: async (ids, companyId, at, warehouseId) => { used.push(warehouseId); return f.deps.saveStockDeductions(ids, companyId, at, warehouseId); } };
+  const result = await deductDueOrderStock("payment_confirmed", deps)({ companyId: company, orderId: id(1) as OrderId });
+  expect(result).toMatchObject({ success: true, data: { kind: "deducted", warehouseId: id(801) } });
+  expect(used).toEqual([id(801), id(801)]);
+});

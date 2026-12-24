@@ -4,13 +4,14 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import { products } from "@core/src/features/products/composition";
 import { seedProduct, type SeedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 import { listStockedForAssistant } from "@core/tests/support/main-stock";
 
 const variant = (talla: string, color: string, stock: number, sku: string | null, status: "active" | "inactive" = "active") => ({ attributes: { Talla: talla, Color: color }, stock, sku, status });
 
 async function store<T>(work: (seed: (product: SeedProduct) => ReturnType<typeof seedProduct>) => Promise<T>): Promise<T> {
   const companyId = randomUUID();
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: companyId, country: "PE" } }); await seedMainPlaces(); });
   return withTenantIsolation(companyId, () => work((product) => seedProduct(product)));
 }
 const unwrap = <T>(result: { success: true; data: T } | { success: false; error: { message: string } }): T => { if (!result.success) throw new Error(result.error.message); return result.data; };

@@ -27,7 +27,7 @@ async function scenario<T>(stocks: number[], work: (ctx: { companyId: CompanyId;
       const id = randomUUID();
       const createdAt = order.createdAt ?? new Date();
       await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(numbers++), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
-        createdAt, stockDeducted: order.stockDeducted ?? false, stockDeductedAt: order.stockDeducted ? createdAt : null,
+        createdAt, stockDeducted: order.stockDeducted ?? false, stockWarehouseId: order.stockDeducted ? (await mainStock()).warehouseId : null, stockDeductedAt: order.stockDeducted ? createdAt : null,
         cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? createdAt : null, deliveryStatus: order.deliveryStatus ?? "pending",
         fromCatalog: false, sellerId } });
       for (const [index, [variant, quantity]] of order.items.entries()) await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: variants[variant]!, productName: "Camisa", variantAttributes: {},

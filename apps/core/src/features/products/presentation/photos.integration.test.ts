@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { productApiErrorSchema, productDetailResponseSchema } from "@shared/contracts/products";
 import { createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
-import { findForCatalog, listForCatalog, mainStock } from "@core/tests/support/main-stock";
 
 // The images module reads R2_* at import time, so the URL base is set before the app is imported.
 process.env.R2_ENDPOINT ??= "http://127.0.0.1:9";
@@ -14,7 +13,7 @@ const { app } = await import("@core/src/app");
 const { prisma, systemPrisma, withTenantIsolation } = await import("@core/src/shared/infrastructure/persistance");
 const { deleteSeededProducts, seedProduct } = await import("@core/src/features/products/infrastructure/product-seed");
 const { productEditing } = await import("@core/src/features/products/product-editing");
-const { findSellableVariants } = await import("@core/tests/support/main-stock");
+const { findForCatalog, findSellableVariants, listForCatalog, mainStock } = await import("@core/tests/support/main-stock");
 const { catalogBrowse } = await import("@core/src/features/catalog/browse-composition");
 const { findVariantImages } = await import("@core/src/features/products/infrastructure/variant-photo-repository");
 

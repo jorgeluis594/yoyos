@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mainStock } from "@core/tests/support/main-stock";
 import { Prisma } from "@prisma/client";
 import { afterAll, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -147,7 +148,7 @@ async function seedStore(owner: Owner, orders: readonly SeedOrder[], stock = 10)
       const confirmed = order.confirmed ?? true;
       await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(order.number), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
         createdAt: new Date("2026-10-20T15:00:00Z"), cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? new Date("2026-10-21T15:00:00Z") : null,
-        deliveryStatus: order.shipped ? "shipped" : "pending", stockDeducted: order.shipped ?? false, stockDeductedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null,
+        deliveryStatus: order.shipped ? "shipped" : "pending", stockDeducted: order.shipped ?? false, stockWarehouseId: order.shipped ? (await mainStock()).warehouseId : null, stockDeductedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null,
         shippedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null, fromCatalog: catalog, checkoutEnabledAt: catalog ? new Date("2026-10-20T15:00:00Z") : null,
         checkoutConfirmedAt: catalog && confirmed ? new Date("2026-10-20T15:00:00Z") : null,
         scheduledDispatchDate: order.date ? new Date(`${order.date}T00:00:00Z`) : null, delivery: (order.delivery ?? Prisma.JsonNull) as never, ...(order.deliveryCost === null ? { deliveryCost: null } : {}), sellerId: catalog ? null : owner.userId } });

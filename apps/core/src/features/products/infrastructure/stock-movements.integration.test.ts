@@ -123,9 +123,10 @@ test("deleting a stock row with units is refused", async () => {
   const { companyId } = await store();
   await withTenantIsolation(companyId, async () => {
     const [full, empty] = (await seedProduct({ variants: [{ attributes: { Talla: "S" }, stock: 5 }, { attributes: { Talla: "M" }, stock: 0 }] })).variantIds as [VariantId, VariantId];
-    expect(await withinTransaction(async () => deleteEmptyStockRows([full]))).toEqual({ success: true, data: 0 });
+    expect(await withinTransaction(async () => deleteEmptyStockRows([full, empty]))).toEqual({ success: true, data: false });
     expect(await stockOf(full)).toBe(5);
-    expect(await withinTransaction(async () => deleteEmptyStockRows([full, empty]))).toEqual({ success: true, data: 1 });
+    expect(await prisma.warehouseStock.count({ where: { variantId: empty } })).toBe(1);
+    expect(await withinTransaction(async () => deleteEmptyStockRows([empty]))).toEqual({ success: true, data: true });
     expect(await prisma.warehouseStock.count({ where: { variantId: empty } })).toBe(0);
   });
 });

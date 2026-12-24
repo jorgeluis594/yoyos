@@ -1873,8 +1873,8 @@ test("findOpenChatOrderCandidate and findOrderQuestionFacts ignore manual orders
       cancelled: (order) => prisma.order.update({ where: { id: order.id }, data: { cancelled: true, cancelledAt: new Date() } }),
       completed: (order) => prisma.order.update({ where: { id: order.id }, data: { completedAt: new Date() } }),
       checkoutConfirmed: (order) => prisma.order.update({ where: { id: order.id }, data: { checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date() } }),
-      stockDeducted: (order) => prisma.order.update({ where: { id: order.id }, data: { stockDeducted: true, stockDeductedAt: new Date() } }),
-      shipped: (order) => prisma.order.update({ where: { id: order.id }, data: { stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } }),
+      stockDeducted: async (order) => prisma.order.update({ where: { id: order.id }, data: { stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date() } }),
+      shipped: async (order) => prisma.order.update({ where: { id: order.id }, data: { stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } }),
       confirmedPayment: (order) => prisma.payment.create({ data: { id: randomUUID(), orderId: order.id, status: "confirmed", amount: new Prisma.Decimal("1"), currency: "PEN",
         method: "digital_wallet", data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } } }),
       reportedPayment: (order) => prisma.payment.create({ data: { id: randomUUID(), orderId: order.id, status: "reported", currency: "PEN",
@@ -2041,7 +2041,7 @@ test("findChatOrderTargetForUpdate says why the chat has no open order", async (
       expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds))).toEqual(ok({ kind: "cancelled" }));
       const second = chatOrder(f, { createdAt: new Date("2026-10-02T00:00:00Z") });
       await withinTransaction(() => savePendingOrder(second, chat.source));
-      await prisma.order.update({ where: { id: second.id }, data: { stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
+      await prisma.order.update({ where: { id: second.id }, data: { stockWarehouseId: (await mainStock()).warehouseId, stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
       expect(await withinTransaction(() => findChatOrderTargetForUpdate(chat.chatId, findProductIds))).toEqual(ok({ kind: "closed", orderId: second.id, number: second.number }));
     });
   } finally { await chatCleanup(f); await f.cleanup(); }
@@ -2366,7 +2366,7 @@ test("a twenty-item order and an immediate sale resolve their variants with one 
     await withTenantIsolation(f.companyId, async () => {
       expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items }, context)).toMatchObject({ success: true, data: { items: expect.arrayContaining([expect.anything()]) } });
       expect(lookup).toHaveBeenCalledTimes(1);
-      expect(lookup).toHaveBeenLastCalledWith(variantIds);
+      expect(lookup).toHaveBeenLastCalledWith((await mainStock()).scope, variantIds);
       expect(await orders.registerImmediateSale({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items }, context)).toMatchObject({ success: true, data: { stockDeducted: true } });
       expect(lookup).toHaveBeenCalledTimes(2);
     });
