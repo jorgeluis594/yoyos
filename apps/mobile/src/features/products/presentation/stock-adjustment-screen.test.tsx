@@ -15,6 +15,10 @@ const mockUuid = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockGuard: { active: boolean; handler: (event: { data: { action: unknown } }) => void } = { active: false, handler: () => {} };
 
+// Branches off: every screen is the one of a business with one warehouse.
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
+  state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
+}) }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ dismissTo: mockDismissTo, back: () => { if (mockGuard.active) mockGuard.handler({ data: { action: { type: "GO_BACK" } } }); } }),
   useLocalSearchParams: () => mockParams,
@@ -192,7 +196,7 @@ test("Nuevo ajuste from a variant's history opens with that variant already adde
   mockSearch.mockResolvedValue(ok([polo]));
   await open();
   await act(async () => {});
-  expect(mockSearch).toHaveBeenCalledWith("Polo básico");
+  expect(mockSearch).toHaveBeenCalledWith("Polo básico", undefined, undefined);
   expect(quantity()).toBeTruthy();
 });
 

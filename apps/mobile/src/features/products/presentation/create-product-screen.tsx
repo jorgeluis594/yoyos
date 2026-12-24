@@ -23,6 +23,8 @@ import { useProductNavigationGuard } from "./use-product-navigation-guard";
 import { useProductDraft } from "./draft-guard";
 import { messageTarget } from "./use-photo-field";
 import { useCategorySource } from "./use-category-source";
+import { useStockPlaces } from "./use-stock-places";
+import { WarehouseField } from "./warehouse-field";
 import { photoFormError, photoSaveBlocker, rejectedPhotoIndexes } from "./photo-save-errors";
 
 const emptyDraft = () => createDraft(baseOf(emptyProductForm));
@@ -39,6 +41,9 @@ export default function CreateProductScreen() {
   const [uncertain, setUncertain] = useState(false);
   const productId = useRef<ProductId | null>(null);
   const editor = useProductEditor();
+  const places = useStockPlaces();
+  const [chosenWarehouse, setChosenWarehouse] = useState<string | null>(null);
+  const warehouseId = places.enabled ? chosenWarehouse ?? places.mainWarehouseId : null;
   const photos = editor.photos.general;
   const { setOnAction } = editor.photos;
   useEffect(() => { setOnAction(() => setErrors((current) => ({ ...current, form: undefined }))); return () => setOnAction(undefined); }, [setOnAction]);
@@ -136,11 +141,13 @@ export default function CreateProductScreen() {
       hidden: values.hidden,
       categories: chips,
       draft: next,
+      warehouseId: warehouseId ?? undefined,
     });
     setSaving(false);
     if (!result.success) {
       const mapped = editorErrorsOf(result.error, next, currency);
       editor.setErrors(mapped);
+      if (result.error.code === "WAREHOUSE_NOT_ALLOWED" || result.error.code === "WAREHOUSE_REQUIRED") { setChosenWarehouse(null); void places.refresh(); }
       const summary = errorSummary(mapped);
       setUncertain(uncertainCodes.includes(result.error.code));
       const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error));
@@ -177,6 +184,7 @@ export default function CreateProductScreen() {
       onOpenVariants={() => openEditor("variants")}
       volumeCount={draft.base.volumePrices.length}
       onOpenVolumePrices={openVolumePrices}
+      warehouseField={warehouseId !== null ? <WarehouseField warehouses={places.warehouses} value={warehouseId} onChange={setChosenWarehouse} disabled={saving || conflict} /> : undefined}
       saving={saving}
       conflict={conflict}
     />

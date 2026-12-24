@@ -23,6 +23,8 @@ import { variantChoices, signedQuantity, type VariantChoice } from "../domain/st
 import { InlineNotice } from "./inline-notice";
 import { ProductTopBar } from "./product-top-bar";
 import { StockVariantSearchSheet } from "./stock-variant-search-sheet";
+import { useStockPlaces } from "./use-stock-places";
+import { WarehouseField } from "./warehouse-field";
 import { useStockAdjustment, type AdjustmentRow } from "./use-stock-adjustment";
 import tokens from "../../../../../../docs/design-tokens.json";
 
@@ -37,10 +39,11 @@ export default function StockAdjustmentScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const showToast = useToast();
-  const params = useLocalSearchParams<{ variantId?: string; search?: string }>();
+  const params = useLocalSearchParams<{ variantId?: string; search?: string; warehouseId?: string }>();
+  const places = useStockPlaces();
   const finishedRef = useRef(false);
   const [finished, setFinished] = useState(false);
-  const form = useStockAdjustment({ onFinished: () => {
+  const form = useStockAdjustment({ places, initialWarehouseId: params.warehouseId, onFinished: () => {
     finishedRef.current = true;
     setFinished(true);
     router.dismissTo({ pathname: "/products/stock-movements", params: { fresh: String(Date.now()) } });
@@ -51,21 +54,24 @@ export default function StockAdjustmentScreen() {
   // While a save is out or in doubt it may already be saved, so leaving warns about that.
   const lockedRef = useRef(form.locked);
   useEffect(() => { lockedRef.current = form.locked; }, [form.locked]);
-  const { add } = form;
+  const { add, warehouseId } = form;
 
-  // «Nuevo ajuste» from a variant's history opens with that variant already added.
+  // «Nuevo ajuste» from a variant's history opens with that variant already added, once the places are known.
+  // A warehouse chosen while it is searched drops that answer and searches again: its stock is of the chosen one.
+  const prefilled = useRef(false);
   useEffect(() => {
     const { variantId, search } = params;
-    if (!variantId || !search) return;
+    if (!variantId || !search || places.status !== "ready" || form.reading !== "idle" || prefilled.current) return;
     let current = true;
-    void stock.searchStockVariants(search).then((result) => {
+    void stock.searchStockVariants(search, undefined, warehouseId ?? undefined).then((result) => {
       if (!current) return;
+      prefilled.current = true;
       const found = result.success ? variantChoices(result.data).find((choice) => choice.variantId === variantId) : undefined;
       if (found) add(found); else showToast({ tone: "error", message: t("stockAddVariantFailed") });
     });
     return () => { current = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- only once per opening
-  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- until one current answer arrives
+  }, [places.status, warehouseId, form.reading]);
 
   useEffect(() => { if (inDoubt) announceFocus(notice.current); }, [inDoubt]);
 
@@ -90,7 +96,7 @@ export default function StockAdjustmentScreen() {
     const name = withName ? row.optionValues.join(" / ") : row.productName;
     const result = form.resultOf(row);
     const reason = row.mark === "short" ? t("stockRowShort", { count: row.stock }) : row.mark === "gone" ? t("stockRowGone") : row.mark === "total" ? t("stockRowTotal")
-      : issue ? t(issueKey[issue], { stock: row.stock, quantity: Math.abs(Number(row.quantity.replace("−", "-"))) }) : null;
+      : issue ? t(issue === "BELOW_STOCK" && form.warehouseName ? "stockWarehouseBelow" : issueKey[issue], { warehouse: form.warehouseName, stock: row.stock, quantity: Math.abs(Number(row.quantity.replace("−", "-"))) }) : null;
     return <View key={row.variantId} style={[styles.row, { borderColor: reason ? theme.error : theme.border, backgroundColor: theme.backgroundElement }]}>
       <View style={styles.rowHeader}>
         <ThemedText style={styles.name}>{name}</ThemedText>
@@ -117,7 +123,19 @@ export default function StockAdjustmentScreen() {
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
         {inDoubt ? <View ref={notice} accessible><InlineNotice tone="warning">{t("stockInDoubtNotice")}</InlineNotice></View> : null}
-        <Button variant="secondary" disabled={form.locked || form.atLimit} onPress={() => setSearching(true)}>{t("stockAddVariant")}</Button>
+        {places.status === "failed" ? <View style={styles.note}>
+          <InlineNotice tone="warning">{t("stockWarehousesError")}</InlineNotice>
+          <Button variant="secondary" onPress={() => void places.refresh()}>{t("stockRetry")}</Button>
+        </View> : null}
+        {places.status === "loading" ? <ThemedText type="small" themeColor="textSecondary">{t("stockWarehousesLoading")}</ThemedText> : null}
+        {places.noWarehouse ? <InlineNotice tone="warning">{[t("stockWarehouseNone"), t("stockWarehouseAsk")]}</InlineNotice> : null}
+        {places.enabled && !places.noWarehouse ? <WarehouseField warehouses={form.warehouses} value={form.warehouseId} disabled={form.locked}
+          onChange={(next) => void form.chooseWarehouse(next)} help={form.unchosen ? t("stockWarehouseChooseFirst") : undefined} /> : null}
+        {form.reading === "failed" && warehouseId ? <View style={styles.note}>
+          <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("stockWarehouseReadError")}</ThemedText>
+          <Button variant="secondary" onPress={() => void form.chooseWarehouse(warehouseId)}>{t("stockRetry")}</Button>
+        </View> : null}
+        <Button variant="secondary" disabled={form.locked || form.atLimit || !form.canAdd} loading={form.reading === "busy"} onPress={() => setSearching(true)}>{t("stockAddVariant")}</Button>
         {form.atLimit ? <ThemedText type="small" themeColor="textSecondary">{t("stockLimitReached", { max: stockAdjustmentLimits.lines })}</ThemedText> : null}
         {groups.length === 0 ? <ThemedText type="small" themeColor="textSecondary">{t("stockAddRows")}</ThemedText> : null}
         {groups.map((group) => {
@@ -135,11 +153,11 @@ export default function StockAdjustmentScreen() {
         </View>
       </ScrollView>
       <View style={[styles.actions, { borderTopColor: theme.border }]}>
-        <Button disabled={form.rows.length === 0} loading={form.phase === "saving"} onPress={() => void form.submit()}>{inDoubt || form.notSent ? t("stockRetry") : t("stockSave")}</Button>
+        <Button disabled={form.rows.length === 0 || (!inDoubt && (form.reading !== "idle" || form.unchosen))} loading={form.phase === "saving"} onPress={() => void form.submit()}>{inDoubt || form.notSent ? t("stockRetry") : t("stockSave")}</Button>
         <Button variant="ghost" onPress={() => router.back()}>{t("stockCancel")}</Button>
       </View>
     </KeyboardAvoidingView>
-    {searching ? <StockVariantSearchSheet taken={form.rows.map((row) => row.variantId)} onChoose={choose} onClose={() => setSearching(false)} /> : null}
+    {searching ? <StockVariantSearchSheet warehouseId={warehouseId ?? undefined} taken={form.rows.map((row) => row.variantId)} onChoose={choose} onClose={() => setSearching(false)} /> : null}
   </SafeAreaView></ThemedView>;
 }
 

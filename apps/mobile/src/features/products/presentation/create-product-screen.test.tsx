@@ -35,6 +35,10 @@ const mockLoadCategories = jest.fn();
 const mockStartAttempt = jest.fn();
 const productId = "00000000-0000-4000-8000-000000000001";
 
+// Branches off: every screen is the one of a business with one warehouse.
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
+  state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
+}) }));
 jest.mock("expo-network", () => ({ getNetworkStateAsync: async () => ({ isConnected: mockOnline, isInternetReachable: mockOnline }) }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace, push: (target: string | { pathname: string; params?: Record<string, string> }) => {

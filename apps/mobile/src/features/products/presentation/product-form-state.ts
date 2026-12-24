@@ -58,6 +58,8 @@ export function productErrors(error: { code?: string; issues?: readonly IssueVie
   if (error.code === "DUPLICATE_COMBINATION" || error.code === "ID_CONFLICT" || error.code === "VARIANT_HAS_ORDERS") return { form: i18n.t('reviewProductData') };
   if (error.code === "PRODUCT_NOT_FOUND") return { form: i18n.t('productNotFound') };
   if (error.code === "IMAGE_NOT_FOUND") return { form: i18n.t('imageNotFound') };
+  if (error.code === "WAREHOUSE_NOT_ALLOWED") return { form: i18n.t('stockWarehouseLost') };
+  if (error.code === "WAREHOUSE_REQUIRED") return { form: i18n.t('stockWarehouseChoose') };
   if (error.code === "VALIDATION_ERROR" || error.code === "INVALID_INPUT") {
     const mapped: Partial<Record<ProductFormField, string>> = {};
     for (const issue of error.issues ?? []) {
