@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { deliveryOptionsSchema, deliveryZonesSchema, type DeliveryOptionsResponse } from "@shared/contracts/delivery-settings";
 import { app } from "@core/src/app";
-import { insertAgency, seededCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
+import { deleteCouriers, insertAgency, insertCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
 const server = app.listen(0, "127.0.0.1");
@@ -13,7 +13,11 @@ const base = `http://127.0.0.1:${address.port}`;
 const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 const fixtures: { cleanup: () => Promise<void> }[] = [];
 const temporaryCouriers: string[] = [];
-const shalomId = (await seededCourier("shalom")).id;
+// The seeded couriers have no agencies on a clean database, so the file offers its own.
+const courierName = "Courier de la prueba";
+const courierId: string = await insertCourier(courierName);
+temporaryCouriers.push(courierId);
+await insertAgency({ courierId, name: "Agencia de la prueba" });
 const path = "/api/delivery-settings";
 
 /** Throwaway catalog entries keep tests from mutating the seeded couriers other files rely on. */
@@ -61,10 +65,7 @@ async function fixture() {
 
 afterAll(async () => {
   for (const f of fixtures.reverse()) await f.cleanup();
-  await withCatalogAdmin(async query => {
-    await query('DELETE FROM "DeliveryAgency" WHERE "courierId" = ANY($1::uuid[])', [temporaryCouriers]);
-    await query('DELETE FROM "Courier" WHERE id = ANY($1::uuid[])', [temporaryCouriers]);
-  });
+  await deleteCouriers(temporaryCouriers);
   await new Promise<void>((resolve) => server.close(() => resolve()));
   await systemPrisma.$disconnect();
 });
@@ -77,16 +78,16 @@ async function saved(response: Response, status: number): Promise<DeliveryOption
   return deliveryOptionsSchema.parse(await response.json());
 }
 
-/** A store with one zone holding a home option and a Shalom option, at version 3. */
+/** A store with one zone holding a home option and an agency option, at version 3. */
 async function storeWithOptions() {
   const store = await fixture();
   const first = await saved(await request(`${path}/zones`, store.cookie, zoneInput(0)), 201);
   const zoneId = first.zones[0].id;
   await saved(await request(`${path}/zones/${zoneId}/options`, store.cookie, { ...optionInput(1), method: "home", name: "Motorizado" }), 201);
-  const state = await saved(await request(`${path}/zones/${zoneId}/options`, store.cookie, { ...optionInput(2), method: "agency", courierId: shalomId }), 201);
-  const shalom = state.zones[0].options.find(option => option.method === "agency");
-  if (!shalom) throw new Error("Missing agency option");
-  return { ...store, zoneId, state, shalom };
+  const state = await saved(await request(`${path}/zones/${zoneId}/options`, store.cookie, { ...optionInput(2), method: "agency", courierId }), 201);
+  const agencyOption = state.zones[0].options.find(option => option.method === "agency");
+  if (!agencyOption) throw new Error("Missing agency option");
+  return { ...store, zoneId, state, agencyOption };
 }
 
 // Async callbacks: a Prisma query only runs when awaited, so it must be awaited inside the company context.
@@ -97,19 +98,19 @@ const storedCouriers = (companyId: string) => withTenantIsolation(companyId, asy
 
 test("saving one option changes no other option or zone", async () => {
   const store = await storeWithOptions();
-  expect(store.shalom).toMatchObject({ name: "Shalom", courierId: shalomId });
+  expect(store.agencyOption).toMatchObject({ name: courierName, courierId });
   await saved(await request(`${path}/zones`, store.cookie, zoneInput(3, "Provincias")), 201);
   const before = await storedOptions(store.companyId);
   const couriersBefore = await storedCouriers(store.companyId);
-  expect(couriersBefore).toMatchObject([{ courierId: shalomId, enabled: true }]);
+  expect(couriersBefore).toMatchObject([{ courierId, enabled: true }]);
 
-  const state = await saved(await request(`${path}/options/${store.shalom.id}`, store.cookie, { ...optionInput(4), price: { amount: 14, currency: "PEN" },
+  const state = await saved(await request(`${path}/options/${store.agencyOption.id}`, store.cookie, { ...optionInput(4), price: { amount: 14, currency: "PEN" },
     dispatch: { weekdays: [4, 2, 2], transitDays: 2 } }, "PUT"), 200);
   expect(state.version).toBe(5);
   const after = await storedOptions(store.companyId);
-  expect(after.filter(option => option.id !== store.shalom.id)).toEqual(before.filter(option => option.id !== store.shalom.id));
+  expect(after.filter(option => option.id !== store.agencyOption.id)).toEqual(before.filter(option => option.id !== store.agencyOption.id));
   // Weekdays are written sorted and unique, so the configuration stays readable.
-  expect(after.find(option => option.id === store.shalom.id)).toMatchObject({ name: "Shalom", dispatchWeekdays: [2, 4], transitDays: 2, courierId: shalomId });
+  expect(after.find(option => option.id === store.agencyOption.id)).toMatchObject({ name: courierName, dispatchWeekdays: [2, 4], transitDays: 2, courierId });
   expect(await storedCouriers(store.companyId)).toEqual(couriersBefore);
 
   const renamed = await saved(await request(`${path}/zones/${store.zoneId}`, store.cookie, { ...zoneInput(5, "Lima sur"), districtCodes: ["150130"] }, "PUT"), 200);
@@ -122,7 +123,7 @@ test("repeating a save after a lost answer conflicts and creates nothing", async
   const store = await fixture();
   const zone = await saved(await request(`${path}/zones`, store.cookie, zoneInput(0)), 201);
   const zoneId = zone.zones[0].id;
-  const create = { ...optionInput(1), method: "agency", courierId: shalomId };
+  const create = { ...optionInput(1), method: "agency", courierId };
   await saved(await request(`${path}/zones/${zoneId}/options`, store.cookie, create), 201);
   for (const repeat of [await request(`${path}/zones/${zoneId}/options`, store.cookie, create), await request(`${path}/zones`, store.cookie, zoneInput(0))]) {
     expect(repeat.status).toBe(409);
@@ -136,17 +137,17 @@ test("a refused save writes nothing: a courier without agencies and a taken name
   const idle = await temporaryCourier("Courier sin agencias");
   const state = await saved(await request(`${path}/options`, store.cookie), 200);
   expect(state.couriers.find(courier => courier.id === idle)).toMatchObject({ selectable: false, departmentCodes: [] });
-  expect(state.couriers.find(courier => courier.id === shalomId)).toMatchObject({ selectable: true });
+  expect(state.couriers.find(courier => courier.id === courierId)).toMatchObject({ selectable: true });
   const before = await storedOptions(store.companyId);
   const route = `${path}/zones/${store.zoneId}/options`;
   const unavailable = await request(route, store.cookie, { ...optionInput(3), method: "agency", courierId: idle });
   expect(unavailable.status).toBe(422);
   expect(await unavailable.json()).toMatchObject({ code: "INVALID_DELIVERY_OPTION", field: "courierId", reason: "courier_unavailable" });
-  const taken = await request(route, store.cookie, { ...optionInput(3), method: "home", name: "SHALOM" });
+  const taken = await request(route, store.cookie, { ...optionInput(3), method: "home", name: courierName.toUpperCase() });
   expect(await taken.json()).toMatchObject({ field: "name", reason: "name_taken" });
   expect(await storedOptions(store.companyId)).toEqual(before);
   expect(await storedVersion(store.companyId)).toBe(3);
-  expect((await storedCouriers(store.companyId)).map(courier => courier.courierId)).toEqual([shalomId]);
+  expect((await storedCouriers(store.companyId)).map(courier => courier.courierId)).toEqual([courierId]);
 });
 
 test("another company's zone and option are not found", async () => {
@@ -156,7 +157,7 @@ test("another company's zone and option are not found", async () => {
   const attempts = [
     { response: await request(`${path}/zones/${owner.zoneId}`, outsider.cookie, zoneInput(1), "PUT"), code: "ZONE_NOT_FOUND" },
     { response: await request(`${path}/zones/${owner.zoneId}/options`, outsider.cookie, { ...optionInput(1), method: "home", name: "Taxi" }), code: "ZONE_NOT_FOUND" },
-    { response: await request(`${path}/options/${owner.shalom.id}`, outsider.cookie, optionInput(1), "PUT"), code: "OPTION_NOT_FOUND" },
+    { response: await request(`${path}/options/${owner.agencyOption.id}`, outsider.cookie, optionInput(1), "PUT"), code: "OPTION_NOT_FOUND" },
     { response: await request(`${path}/options/not-an-id`, outsider.cookie, optionInput(1), "PUT"), code: "OPTION_NOT_FOUND" },
   ];
   for (const { response, code } of attempts) {
@@ -169,10 +170,10 @@ test("another company's zone and option are not found", async () => {
 
 test("an installed app saves twenty agency options with every agency ticked", async () => {
   const store = await fixture();
-  const courierId = await temporaryCourier("Courier grande");
+  const bigCourierId = await temporaryCourier("Courier grande");
   // More than any courier of the catalog has today.
   const agencyIds: string[] = [];
-  for (let index = 0; index < 500; index += 1) agencyIds.push(await insertAgency({ courierId, name: `Agencia ${index}` }));
+  for (let index = 0; index < 500; index += 1) agencyIds.push(await insertAgency({ courierId: bigCourierId, name: `Agencia ${index}` }));
   const option = { kind: "new", method: "agency", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, agencyIds };
   const body = { expectedVersion: 0, zones: [{ kind: "new", name: "Provincias", enabled: true, districtCodes: ["150122"],
     options: Array.from({ length: 20 }, (_, index) => ({ ...option, name: `Envío ${index}` })) }] };
