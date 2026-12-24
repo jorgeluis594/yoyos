@@ -1,9 +1,11 @@
 import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { requestJson } from "@core/app/lib/request";
 import type { TFunction } from "i18next";
 import { companyPath } from "@core/app/locale";
 import { formatCurrency } from "@core/app/format-currency";
-import { useEffect, useState, type ReactNode } from "react";
-import { isRouteErrorResponse, Link, useFetcher, useLoaderData, useNavigate, type LoaderFunctionArgs } from "react-router";
+import { useState, type ReactNode } from "react";
+import { isRouteErrorResponse, Link, useLoaderData, useNavigate, type LoaderFunctionArgs } from "react-router";
 import { Check, SlidersHorizontal, TriangleAlert, X } from "lucide-react";
 import { orderBuyerLabel } from "@shared/order-buyer-label";
 import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
@@ -247,12 +249,14 @@ function OrderFilterSheet({ filters, base, categories, offersInStoreOrigin, onAp
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => draftOf(filters));
-  const counter = useFetcher<unknown>();
   const next: OrderListFilters = { ...filters, ...draft, page: 1 };
   const query = orderListQuery(next).toString();
-  const { load } = counter;
-  useEffect(() => { if (open) void load(`${base}/count${query ? `?${query}` : ""}`); }, [open, base, query, load]);
-  const count = counter.state === "idle" ? orderListCountSchema.safeParse(counter.data) : null;
+  const counter = useQuery({
+    queryKey: ["orders", "count", query],
+    enabled: open,
+    queryFn: ({ signal }) => requestJson(`${base}/count${query ? `?${query}` : ""}`, orderListCountSchema, { signal }),
+  });
+  const count = counter.isFetching ? undefined : counter.data;
   const applied = appliedGroups(filters).length;
   const set = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
   const group = (name: DrawerGroup, children: ReactNode) => <div role="group" aria-labelledby={`order-filter-${name}`} className="flex flex-col gap-2.5 border-b pb-5 last:border-b-0">
@@ -294,7 +298,7 @@ function OrderFilterSheet({ filters, base, categories, offersInStoreOrigin, onAp
         </div>
         <div className="flex gap-2 border-t p-5">
           <Button type="button" variant="outline" className="flex-1" onClick={() => setDraft({ ...emptyDrawerFilters })}>{t("orderList.clear")}</Button>
-          <Button type="submit" className="flex-1">{count?.success ? t("orderList.show", { count: count.data.total }) : t("orderList.showUnknown")}</Button>
+          <Button type="submit" className="flex-1">{count ? t("orderList.show", { count: count.total }) : t("orderList.showUnknown")}</Button>
         </div>
       </form>
     </SheetContent>

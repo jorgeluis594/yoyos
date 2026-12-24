@@ -7,6 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import OrderList from "@core/app/routes/order-list";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -40,7 +41,7 @@ async function mount(initial = "/es-PE/orders?page=1") {
     { path: "/es-PE/orders/count", loader: () => ({ total: 5 }) }], { initialEntries: [initial] });
   await router.initialize();
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   return router;
 }
 const checkbox = (name: string) => container.querySelector<HTMLElement>(`[role="checkbox"][aria-label="${name}"]`)!;

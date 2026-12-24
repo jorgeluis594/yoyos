@@ -1,19 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { z } from "zod";
+import { RequestError } from "@core/app/lib/request";
 import { Download } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldLabel } from "@core/app/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group";
-import { requestCourierUploadFile, type CourierUploadFile } from "@core/src/features/courier-upload-files/presentation/courier-upload-files-client";
+import { courierUploadFile, type CourierUploadFile } from "@core/src/features/courier-upload-files/presentation/courier-upload-files-client";
 
 /** Format names are catalog values of the country module, not translated. */
 export type CourierUploadFormatOption = Readonly<{ id: string; name: string }>;
 
 const knownErrors = ["FORMAT_NOT_AVAILABLE", "ORDERS_NOT_FOUND", "SERVICE_UNAVAILABLE"] as const;
 type KnownError = (typeof knownErrors)[number];
-const isKnownError = (code: string): code is KnownError => (knownErrors as readonly string[]).includes(code);
+const errorBodySchema = z.object({ code: z.enum(knownErrors) });
+/** The API answers the usual `{ error, code }`; anything else is a generic failure. */
+const knownError = (error: unknown): KnownError | undefined =>
+  error instanceof RequestError ? errorBodySchema.safeParse(error.body).data?.code : undefined;
 
 /** Downloads through an attached anchor; the object URL is revoked later so slow browsers can still read it. */
 function saveFile({ blob, fileName }: CourierUploadFile) {
@@ -49,21 +55,14 @@ export function CourierUploadDialog({ open, onOpenChange, orderIds, formats }: P
 function ExportBody({ orderIds, formats, onClose }: Readonly<{ orderIds: readonly string[]; formats: readonly CourierUploadFormatOption[]; onClose: () => void }>) {
   const { t } = useTranslation();
   const [format, setFormat] = useState(formats[0]?.id ?? "");
-  const [busy, setBusy] = useState(false);
-  const [errorCode, setErrorCode] = useState<string | null>(null);
-  const controller = useRef<AbortController | null>(null);
-  /** The effect owns the controller, so a StrictMode remount gets a live one; closing the dialog unmounts this body and cancels an export in flight. */
-  useEffect(() => { const current = new AbortController(); controller.current = current; return () => current.abort(); }, []);
+  // Closing the dialog unmounts this body, which cancels an export in flight.
+  const file = useQuery(courierUploadFile({ format, orderIds: [...orderIds] }));
+  const busy = file.isFetching;
 
   const download = async () => {
-    const signal = controller.current!.signal;
-    setBusy(true);
-    setErrorCode(null);
-    const result = await requestCourierUploadFile({ format, orderIds: [...orderIds] }, signal);
-    if (signal.aborted) return;
-    setBusy(false);
-    if (!result.success) return setErrorCode(result.error.code);
-    saveFile(result.data);
+    const read = await file.refetch();
+    if (!read.data || read.isError) return;
+    saveFile(read.data);
     onClose();
   };
 
@@ -76,7 +75,7 @@ function ExportBody({ orderIds, formats, onClose }: Readonly<{ orderIds: readonl
         </FieldLabel>)}
       </RadioGroup>
     </Field>
-    {errorCode && <Alert variant="destructive"><AlertDescription>{isKnownError(errorCode) ? t(`courierUploads.error.${errorCode}`) : t("courierUploads.error.generic")}</AlertDescription></Alert>}
+    {file.isError && !busy && <Alert variant="destructive"><AlertDescription>{knownError(file.error) ? t(`courierUploads.error.${knownError(file.error)!}`) : t("courierUploads.error.generic")}</AlertDescription></Alert>}
     <DialogFooter>
       <Button type="button" variant="outline" onClick={onClose}>{t("courierUploads.cancel")}</Button>
       <Button type="button" disabled={busy || format === ""} onClick={() => void download()}><Download data-icon="inline-start" aria-hidden="true" />{t("courierUploads.download")}</Button>

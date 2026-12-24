@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { DispatchLabelPrintDialog } from "@core/src/features/dispatch-labels/presentation/dispatch-label-print-dialog";
 import type { CreateDispatchLabelsResponse } from "@shared/contracts/dispatch-labels";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -50,8 +51,8 @@ const json = (body: CreateDispatchLabelsResponse, status = 200) => async () => R
 
 async function mount(props: { orderIds: readonly string[]; orderNumber?: number; canChangeSender?: boolean }) {
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/es-PE/orders"]}>
-    <DispatchLabelPrintDialog open onOpenChange={() => undefined} {...props} /></MemoryRouter></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/es-PE/orders"]}>
+    <DispatchLabelPrintDialog open onOpenChange={() => undefined} {...props} /></MemoryRouter></I18nextProvider>)));
 }
 const body = () => document.body;
 const button = (name: string) => [...body().querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === name);
