@@ -1151,7 +1151,8 @@ export async function findOrderNumbers(ids: readonly OrderId[]) {
 
 /**
  * The warehouse of each branch of the company, resolved once per statement: the view is the only SQL that knows the feature.
- * Prefixes a statement, which joins `place` to reach the warehouse of an order not yet deducted.
+ * Prefixes a statement, which left-joins `place` to reach the warehouse of an order not yet deducted: a plain join lets the planner drive from
+ * `branchId` over every order of the branch instead of from the partial index of the undeducted ones.
  */
 const branchWarehouses = (companyId: CompanyId) => Prisma.sql`WITH place AS MATERIALIZED (
   SELECT "branchId", "warehouseId" FROM "BranchStockWarehouse" WHERE "companyId" = ${companyId}::uuid)`;
@@ -1183,8 +1184,8 @@ const pendingDueAndFit = Prisma.sql`o."stockDeducted" AND NOT o.cancelled AND o.
  * `warehouseId` keeps only the orders that take their stock from it, before the limit.
  */
 const dueAndFitIds = (companyId: CompanyId, filter: Prisma.Sql, limit: number, warehouseId?: WarehouseId) => Prisma.sql`${branchWarehouses(companyId)} SELECT id FROM (
-  SELECT o.id, o."createdAt" FROM "Order" o JOIN place ON place."branchId" = o."branchId"
-    WHERE o."companyId" = ${companyId}::uuid AND ${filter} ${warehouseId ? Prisma.sql`AND place."warehouseId" = ${warehouseId}::uuid` : Prisma.empty} AND ${undeductedDueAndFit}
+  SELECT o.id, o."createdAt" FROM "Order" o LEFT JOIN place ON place."branchId" = o."branchId"
+    WHERE o."companyId" = ${companyId}::uuid AND ${filter} ${warehouseId ? Prisma.sql`AND coalesce(place."warehouseId" = ${warehouseId}::uuid, false)` : Prisma.empty} AND ${undeductedDueAndFit}
   UNION ALL
   SELECT o.id, o."createdAt" FROM "Order" o
     WHERE o."companyId" = ${companyId}::uuid AND ${filter} ${warehouseId ? Prisma.sql`AND o."stockWarehouseId" = ${warehouseId}::uuid` : Prisma.empty} AND ${pendingDueAndFit}
