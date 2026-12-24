@@ -191,6 +191,15 @@ describe("IssueSaleDocumentDialog", () => {
     expect(api.issue).toHaveBeenLastCalledWith(expect.objectContaining({ expectedDigest: "digest-99" }));
   });
 
+  test("while the detail of a changed order loads, the old one is gone and nothing can be sent", async () => {
+    const read = vi.fn().mockResolvedValueOnce(ok(preview())).mockImplementation(() => new Promise<never>(() => {}));
+    await mount(fakeApi({ preview: read, issue: vi.fn(async () => err({ code: "ORDER_CHANGED", message: "changed" })) }));
+    await click(issueButton());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(text()).not.toContain("S/ 89.00");
+    expect(issueButton().disabled).toBe(true);
+  });
+
   test("an order change that pushes a boleta over S/ 700.00 marks the buyer block and counts the marked fields", async () => {
     const api = fakeApi({ issue: vi.fn(async () => err({ code: "ORDER_CHANGED", message: "changed", preview: preview({}, 800) })) });
     await mount(api);

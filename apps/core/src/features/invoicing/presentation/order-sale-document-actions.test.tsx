@@ -580,6 +580,17 @@ describe("useOrderSaleDocumentActions with a nota de venta", () => {
     expect(dialog()?.textContent).toContain("S/ 99.00");
     expect((document.getElementById("sales-note-customer") as HTMLInputElement).value).toBe("Carla Ríos");
   });
+  test("while the detail of a changed order loads, the old one is gone and no sales note can be sent", async () => {
+    const preview = vi.fn().mockResolvedValueOnce(ok(salesNotePreview())).mockImplementation(() => new Promise<never>(() => {}));
+    await mount({ card: none(), salesNoteApi: { preview, issue: vi.fn(async () => err({ code: "ORDER_CHANGED", message: "x" })) } });
+    await issueNote();
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(dialog()?.textContent).not.toContain("S/ 89.00");
+    expect((button("Emitir nota de venta") as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test("reads the order again when the issue answer is lost and shows Imprimir nota de venta", async () => {
     let attemptId = "";
     const issue = vi.fn(async (request: { documentId: string }) => { attemptId = request.documentId; return err({ code: "no_answer", message: "No answer" }); });

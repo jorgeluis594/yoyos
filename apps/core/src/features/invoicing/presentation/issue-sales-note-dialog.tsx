@@ -43,7 +43,8 @@ export function IssueSalesNoteDialog({ path, cardPath, initialCustomerName, mone
   const [customerError, setCustomerError] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const read = useQuery(salesNotePreviewQuery(path));
-  const preview = read.data;
+  // A detail being read again, or that could not be, is not the order's any more: it is not shown nor sent.
+  const preview = read.isFetching || read.isError ? undefined : read.data;
   const send = useMutation(issueSalesNoteMutation);
   const [sending, setSending] = useState(false);
   /** An issue without an answer whose card could not be read: nothing is sent again until it is. */
@@ -145,7 +146,7 @@ export function IssueSalesNoteDialog({ path, cardPath, initialCustomerName, mone
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t p-4 sm:p-6">
         <Button type="button" variant="outline" className="min-h-touch" disabled={sending} onClick={onCancel}>{t("saleDocument.salesNoteDialog.cancel")}</Button>
-        <Button type="button" className="min-h-touch" disabled={!preview || read.isError} aria-busy={sending || undefined} aria-disabled={sending || undefined} onClick={() => void issue()}>
+        <Button type="button" className="min-h-touch" disabled={!preview} aria-busy={sending || undefined} aria-disabled={sending || undefined} onClick={() => void issue()}>
           {t(unverified ? "saleDocument.salesNoteDialog.verify" : sending ? "saleDocument.salesNoteDialog.issuing" : "saleDocument.salesNoteDialog.issue")}</Button>
       </div>
     </DialogContent>
