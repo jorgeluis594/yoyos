@@ -22,6 +22,7 @@ import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/or
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { replacementOf } from "@core/src/features/orders/application/set-delivery";
 
 /** Appends a measurement for the pull request report when STOCK_MEASURE_FILE is set. */
 function measure(entry: Record<string, unknown>) {
@@ -174,7 +175,7 @@ test("a delivery change that keeps the payments covering the total leaves the or
   expect(await s.pay(id, 20)).toMatchObject({ success: true, data: { stockDue: waiting(s, 0, 0) } });
   const store = parseRatedDeliverySelection({ method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } });
   if (!store.success) throw new Error("setup");
-  expect(await s.run(() => orders.setDelivery({ orderId: id, delivery: store.data, expectedPrice: { amount: 0, currency: "PEN" } }, s.context)))
+  expect(await s.run(() => orders.setDelivery(replacementOf({ orderId: id, delivery: store.data, expectedPrice: { amount: 0, currency: "PEN" } }), s.context)))
     .toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: waiting(s, 0, 0) } });
 });
 
@@ -192,7 +193,7 @@ test("a delivery change that raises the total above the payments takes the order
   const home = parseRatedDeliverySelection({ method: "home", rateId: quotation.data.rates[0]!.rate.id, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
     destination: { address: "Street 1", districtCode: "150122", instructions: null } });
   if (!home.success) throw new Error("setup");
-  const changed = await s.run(() => orders.setDelivery({ orderId: id, delivery: home.data, expectedPrice: { amount: 10, currency: "PEN" } }, s.context));
+  const changed = await s.run(() => orders.setDelivery(replacementOf({ orderId: id, delivery: home.data, expectedPrice: { amount: 10, currency: "PEN" } }), s.context));
   expect(changed).toMatchObject({ success: true, data: { order: { stockDeducted: false, total: { amount: 30, currency: "PEN" } }, stockDue: null } });
   expect(await s.stock()).toBe(0);
 });

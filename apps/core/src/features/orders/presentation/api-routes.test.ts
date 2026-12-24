@@ -97,7 +97,8 @@ test("delivery HTTP rejects client authority and maps disabled or locked deliver
   }
   expect(set).not.toHaveBeenCalled();
   expect(await request(`/${contactId}/delivery`, "PE", put(body))).toMatchObject({ status: 422, body: { code: "DELIVERY_METHOD_DISABLED" } });
-  expect(set).toHaveBeenCalledWith({ orderId: contactId, ...body }, { companyId, userId: "seller" });
+  expect(set).toHaveBeenCalledWith({ orderId: contactId, change: { kind: "replace", selection: body.delivery, expectedPrice: body.expectedPrice },
+    dispatch: { kind: "unstated" } }, { companyId, userId: "seller" });
   set.mockResolvedValueOnce({ success: false, error: { code: "DELIVERY_LOCKED", message: "Locked" } });
   expect(await request(`/${contactId}/delivery`, "PE", put(body))).toMatchObject({ status: 409, body: { code: "DELIVERY_LOCKED" } });
 });
