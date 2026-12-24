@@ -120,8 +120,8 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
 
   /** What is newer than any read in flight: a read that started before never puts an older state back. */
   const show = (next: SaleDocumentCardJson | null) => queryClient.cancelQueries({ queryKey, exact: true }).then(() => queryClient.setQueryData(queryKey, next));
-  // A new loader answer (the order view read the order again) replaces what is shown; one that could not read the card does not.
-  useEffect(() => { if (props.card) void show(props.card); }, [props.card]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new loader answer (the order view read the order again) replaces what is shown, also when it could not read the card.
+  useEffect(() => { void show(props.card); }, [props.card]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function take(next: SaleDocumentCardJson, silent = false) {
     adopted(next, silent);
@@ -157,9 +157,10 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   // The nota de venta joins the card as it is: the order view reads the order again through `onChange`, and its PDF prints at once.
   const salesNoteIssued = (note: SalesNoteRowJson) => {
     setDialog(null);
-    if (card && card.kind !== "unavailable") take({ ...card, salesNote: note }, true);
+    const joins = card !== null && card.kind !== "unavailable";
+    if (joins) take({ ...card, salesNote: note }, true);
     announce("polite", t("saleDocument.announce.salesNoteCreated", { number: documentNumberOf(note) }));
-    focusButton(card);
+    focusButton(joins ? card : undefined);
     downloadDocument(note, "pdf");
   };
   const hasSalesNote = () => { setDialog(null); announce("alert", t("saleDocument.announce.hasSalesNote")); refresh(true); focusButton(); };

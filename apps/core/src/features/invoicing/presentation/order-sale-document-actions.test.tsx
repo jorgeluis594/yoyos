@@ -424,9 +424,14 @@ describe("reads of the sale document", () => {
     expect(number()).toBe("Boleta B001-124");
   });
 
-  test("a loader that could not read the card keeps the one on screen", async () => {
-    const view = await mount({ card: attempt() });
+  test("a loader that could not read the card says so and Reintentar reads it again", async () => {
+    const view = await mount({ card: attempt(), api: fakeApi({ read: vi.fn(async () => ok<SaleDocumentCardJson>(attempt())) }) });
     await view.render({ card: null });
+    await settle();
+    expect(number()).toBe("");
+    await open("Emitir comprobante");
+    expect(text()).toContain("No pudimos cargar la boleta o factura.");
+    await click(item("Reintentar"));
     await settle();
     expect(number()).toBe("Boleta B001-124");
   });
