@@ -53,19 +53,28 @@ async function withImages(items: readonly ProductSummary[], deps: ListImageDepen
   return items.map((item) => toListItem(item, images));
 }
 
-export async function listProducts(input: ListInput, deps: ListDependencies): Promise<Result<ListOutput, ListError>> {
+/** The page, page size and search rules every product listing shares; `filterIssues` are the caller's own, reported after the search's. */
+export function parseListingInput(input: Readonly<{ search?: string; page?: number; pageSize?: number }>, filterIssues: readonly CriteriaIssue[]): Result<Readonly<{ search: string; page: number; pageSize: number }>, ListError> {
   const issues: CriteriaIssue[] = [];
   const page = input.page === undefined ? 1 : input.page;
   const pageSize = input.pageSize === undefined ? 20 : input.pageSize;
   if (input.search !== undefined && typeof input.search !== "string") issues.push({ field: "search", reason: "INVALID_TYPE", message: "Search must be text" });
-  if (input.stock !== undefined && input.stock !== "in_stock" && input.stock !== "sold_out") issues.push({ field: "stock", reason: "INVALID_TYPE", message: "Stock filter must be in_stock or sold_out" });
-  if (input.sort !== undefined && input.sort !== "recent" && input.sort !== "name") issues.push({ field: "sort", reason: "INVALID_TYPE", message: "Sort must be recent or name" });
-  if (input.categoryId !== undefined && typeof input.categoryId !== "string") issues.push({ field: "categoryId", reason: "INVALID_TYPE", message: "Category must be an id" });
+  issues.push(...filterIssues);
   if (!Number.isSafeInteger(page) || page < 1) issues.push({ field: "page", reason: "INVALID_RANGE", message: "Page must be a positive safe integer" });
   if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100) issues.push({ field: "pageSize", reason: "INVALID_RANGE", message: "Page size must be between 1 and 100" });
   if (!issues.length && !Number.isSafeInteger((page - 1) * pageSize + pageSize)) issues.push({ field: "page", reason: "UNSAFE_PAGINATION", message: "Pagination exceeds the safe integer range" });
   if (issues.length) return err({ code: "VALIDATION_ERROR", issues: issues as [CriteriaIssue, ...CriteriaIssue[]], message: "Invalid listing criteria" });
-  const search = typeof input.search === "string" ? input.search.trim() : "";
+  return ok({ search: typeof input.search === "string" ? input.search.trim() : "", page, pageSize });
+}
+
+export async function listProducts(input: ListInput, deps: ListDependencies): Promise<Result<ListOutput, ListError>> {
+  const issues: CriteriaIssue[] = [];
+  if (input.stock !== undefined && input.stock !== "in_stock" && input.stock !== "sold_out") issues.push({ field: "stock", reason: "INVALID_TYPE", message: "Stock filter must be in_stock or sold_out" });
+  if (input.sort !== undefined && input.sort !== "recent" && input.sort !== "name") issues.push({ field: "sort", reason: "INVALID_TYPE", message: "Sort must be recent or name" });
+  if (input.categoryId !== undefined && typeof input.categoryId !== "string") issues.push({ field: "categoryId", reason: "INVALID_TYPE", message: "Category must be an id" });
+  const parsed = parseListingInput(input, issues);
+  if (!parsed.success) return parsed;
+  const { search, page, pageSize } = parsed.data;
   const criteria: Criteria = { ...(search ? { search } : {}), ...(input.stock ? { stock: input.stock } : {}), ...(input.categoryId ? { categoryId: input.categoryId } : {}), sort: input.sort ?? "recent", page, pageSize };
   const listed = await deps.repository.list(criteria);
   if (!listed.success) return listed;
