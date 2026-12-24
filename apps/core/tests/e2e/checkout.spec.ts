@@ -424,10 +424,11 @@ test("buyer selects a district rate, preserves the form on price conflict and co
     });
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("alert")).toContainText("El total cambió");
-    await browserExpect(page.getByLabel("Dirección de entrega")).toHaveCount(0);
-    const requoted = await openOptions(page, "Tarifa de envío");
-    await browserExpect(requoted).toHaveCount(2);
-    await requoted.nth(0).click();
+    // The chosen option stays chosen. The new price only shows once the new quotation arrives, so these cannot pass during the reload.
+    await browserExpect(page.locator("dl").getByText("Entrega", { exact: true }).locator("..")).toContainText(/10[.,]00/);
+    await browserExpect(page.getByText("Total a pagar", { exact: true }).locator("..")).toContainText(/20[.,]00/);
+    await browserExpect(rateValue(page)).not.toHaveValue("");
+    await browserExpect(rateValue(page)).not.toHaveValue(firstRateId);
     await browserExpect(page.getByLabel("Dirección de entrega")).toHaveValue("Street 123");
     await browserExpect(page.getByLabel("Indicaciones de entrega")).toHaveValue("Door 3");
     await browserExpect(page.getByLabel("Nombre", { exact: true })).toHaveValue("Ana");
