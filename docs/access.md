@@ -4,6 +4,8 @@ Each person of a business enters with their own account and a role, and an admin
 
 Features and roles are separate and neither knows the other: a feature says what the business has, a role what the person can do. If an action needs both, both must allow it.
 
+Accounts that Yoyos's sales agent creates from an email, and their activation, are in [Account signup by email](account-signup.md).
+
 In other documents «seller» or «owner» may mean whoever uses Yoyos for the business. What each person may actually do is stated here.
 
 ## Vocabulary
