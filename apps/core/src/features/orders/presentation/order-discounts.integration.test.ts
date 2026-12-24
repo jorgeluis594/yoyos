@@ -33,7 +33,7 @@ beforeAll(async () => {
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => {
-    response.locals.auth = { permissions: permissionsOf("admin"), company: { id: companyId, country: "PE" }, user: { id: sellerId } };
+    response.locals.auth = { permissions: permissionsOf("admin"), features: [], company: { id: companyId, country: "PE" }, user: { id: sellerId } };
     void withTenantIsolation(companyId, async () => next());
   });
   app.use("/api/orders", orderRoutes);

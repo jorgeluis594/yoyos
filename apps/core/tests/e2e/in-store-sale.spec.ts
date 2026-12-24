@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
 import type { CompanyId } from "@shared/identity";
 import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
-import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
+import { branchesFeature, inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
 import { createFeatureSwitchStore } from "@core/src/features/business-features/infrastructure/feature-switch-store";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
 /** A scanner types the code and presses Enter, far faster than a person. */
 async function scan(page: Page, code: string) {
@@ -182,5 +182,39 @@ test("a store opens the register, scans, charges in cash, prints and closes", as
   await withTenantIsolation(companyId, async () => {
     expect(await prisma.order.findFirstOrThrow()).toMatchObject({ registerShiftId: expect.any(String) });
     expect((await prisma.registerShift.findFirstOrThrow()).closedAt).not.toBeNull();
+  });
+});
+
+test("a seller opens the register of the branch, charges and sees its stock go down", async ({ page }) => {
+  const companyId = await prepareStore(page, counterMethods);
+  await createFeatureSwitchStore(process.env.MIGRATION_TEST_DATABASE_URL ?? "").setFeature(companyId, branchesFeature, true);
+  const warehouseId = crypto.randomUUID();
+  await withTenantIsolation(companyId, async () => {
+    const variant = await prisma.productVariant.findFirstOrThrow();
+    await prisma.warehouse.create({ data: { id: warehouseId, name: "Miraflores", nameKey: "miraflores" } });
+    const branch = await prisma.branch.create({ data: { id: crypto.randomUUID(), name: "Miraflores", nameKey: "miraflores", warehouseId, isMain: false } });
+    await prisma.warehouseStock.create({ data: { warehouseId, variantId: variant.id, quantity: 3 } });
+    // Ana is a seller of Miraflores: there is nothing to choose.
+    const user = await prisma.user.findFirstOrThrow({ where: { companyId } });
+    await systemPrisma.user.update({ where: { id: user.id }, data: { companyRole: "seller" } });
+    await prisma.branchAssignment.deleteMany({ where: { userId: user.id } });
+    await prisma.branchAssignment.create({ data: { userId: user.id, branchId: branch.id } });
+  });
+
+  await openRegister(page);
+  await browserExpect(page.getByText("Sucursal: Miraflores")).toBeVisible();
+  const charge = await startCharge(page);
+  await browserExpect(charge.getByText("Cobrar en Miraflores")).toBeVisible();
+  await charge.getByLabel("Recibido").fill("59");
+  await charge.getByRole("button", { name: "Confirmar cobro" }).click();
+  await browserExpect(page.getByText("Venta #1001 cobrada.")).toBeVisible();
+
+  // The units of the sale are those of Miraflores: two are left, and «Principal» keeps its five.
+  const search = page.getByLabel("Escanea o busca por nombre o código");
+  await search.fill("polo");
+  await browserExpect(page.getByRole("option").filter({ hasText: "2" }).first()).toBeVisible();
+  await withTenantIsolation(companyId, async () => {
+    const stock = await prisma.warehouseStock.findMany();
+    expect(stock.map((row) => [row.warehouseId === warehouseId, Number(row.quantity)]).sort()).toEqual([[false, 5], [true, 2]]);
   });
 });
