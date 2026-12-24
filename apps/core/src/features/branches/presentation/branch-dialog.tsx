@@ -9,7 +9,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
+import { Select, SelectContent, SelectGroup, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { placeProblem, type PlaceProblem } from "./place-errors";
 import { warehouseChangeLines } from "./warehouse-change";
 
@@ -26,6 +26,8 @@ export function BranchDialog({ branch, warehouses, onClose, onSaved, onReload }:
   const [missing, setMissing] = useState({ name: false, warehouse: false });
   const [problem, setProblem] = useState<PlaceProblem | null>(null);
   const [confirming, setConfirming] = useState(false);
+  // The select opens inside the dialog, which traps focus and clicks.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
   const save = useMutation({ mutationFn: (values: { name: string; address: string; phone: string; warehouseId: string }) => branch
     ? requestJson(`/api/places/branches/${id}`, savedPlaceResponseSchema, jsonBody("PUT", values))
     : requestJson("/api/places/branches", savedPlaceResponseSchema, jsonBody("POST", { id, ...values })) });
@@ -71,7 +73,8 @@ export function BranchDialog({ branch, warehouses, onClose, onSaved, onReload }:
   </Dialog>;
 
   return <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
-    <DialogContent closeLabel={t("places.close")} aria-describedby={undefined} className="max-h-[90dvh] overflow-y-auto">
+    <DialogContent ref={setContent} closeLabel={t("places.close")} aria-describedby={undefined} className="max-h-[90dvh] overflow-y-auto">
+      <SelectPortalContainer.Provider value={content}>
       <DialogHeader><DialogTitle>{t(branch ? "places.editBranch" : "places.newBranch")}</DialogTitle></DialogHeader>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field invalid={nameError !== null}>
@@ -102,6 +105,7 @@ export function BranchDialog({ branch, warehouses, onClose, onSaved, onReload }:
         </AlertDescription></Alert>}
         <DialogFooter><Button type="submit" className="min-h-touch" disabled={busy}>{t(busy ? "places.saving" : "places.save")}</Button></DialogFooter>
       </form>
+      </SelectPortalContainer.Provider>
     </DialogContent>
   </Dialog>;
 }
