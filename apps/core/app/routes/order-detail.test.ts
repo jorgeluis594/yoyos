@@ -33,7 +33,7 @@ const testRevisions = { items: "A".repeat(43), customer: "B".repeat(43), deliver
 const companyId = "00000000-0000-4000-8000-000000000001";
 const orderId = "00000000-0000-4000-8000-000000000002";
 const args = (fields: Record<string, string> = {}) => ({ params: { orderId },
-  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin") }) },
+  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin"), features: [] }) },
   request: new Request(`http://localhost/es-PE/orders/${orderId}`, { method: "POST", body: new URLSearchParams(fields) }),
 }) as unknown as ActionFunctionArgs;
 afterEach(() => vi.restoreAllMocks());
@@ -59,7 +59,7 @@ beforeEach(() => {
   vi.mocked(resolvePublicImages).mockReset().mockResolvedValue(ok({ images: [], failures: [] }));
 });
 const loaderArgs = (company: Record<string, unknown> = { id: companyId, country: "PE" }) => ({ params: { orderId },
-  context: { get: () => ({ company, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin") }) },
+  context: { get: () => ({ company, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin"), features: [] }) },
   request: new Request(`http://localhost/es-PE/orders/${orderId}`),
 }) as unknown as LoaderFunctionArgs;
 const aggregate = (patch: Partial<OrderAggregate> = {}) => {
@@ -503,7 +503,7 @@ test("a payment never fails for stock and the dialog no longer has a stock rejec
 
 const revisionOf = (letter: string) => letter.repeat(43);
 const jsonArgs = (body: unknown) => ({ params: { orderId },
-  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin") }) },
+  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin"), features: [] }) },
   request: new Request(`http://localhost/es-PE/orders/${orderId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
 }) as unknown as ActionFunctionArgs;
 const customerBody = { operation: "save_changes", customer: { base: revisionOf("B"), value: { name: "Ana Pérez", phone: "+51977909427" } } };

@@ -39,7 +39,7 @@ export const chargeErrorSchema = z.strictObject({ error: z.discriminatedUnion("c
   z.object({ code: z.literal("INVALID_BUYER"), issues: z.array(z.strictObject({
     field: z.enum(["documentType", "documentNumber", "name", "taxId", "legalName", "address"]),
     rule: z.enum(["required", "format", "incomplete", "buyer_required"]) })) }),
-  z.object({ code: z.enum(["PROFILE_INCOMPLETE", "TOKEN_REFUSED", "INVOICING_UNAVAILABLE", "INVALID_SALE", "PAYMENTS_DO_NOT_MATCH", "REGISTER_CLOSED", "SELLER_NOT_ACTIVE", "ORDER_ALREADY_EXISTS",
+  z.object({ code: z.enum(["PROFILE_INCOMPLETE", "TOKEN_REFUSED", "INVOICING_UNAVAILABLE", "INVALID_SALE", "PAYMENTS_DO_NOT_MATCH", "REGISTER_CLOSED", "SELLER_NOT_ACTIVE", "BRANCH_NOT_ALLOWED", "SELLER_NOT_IN_BRANCH", "ORDER_ALREADY_EXISTS",
     "PERSISTENCE_UNAVAILABLE", "INVALID_STORED_DATA"]) }),
 ]) });
 export type ChargeErrorJson = z.infer<typeof chargeErrorSchema>["error"];
@@ -53,6 +53,8 @@ const variant = z.strictObject({
 export type SaleVariantJson = z.infer<typeof variant>;
 export const searchResponseSchema = z.strictObject({ variants: z.array(variant), hasMore: z.boolean() });
 export type SearchJson = z.infer<typeof searchResponseSchema>;
+/** The units today of these variants in the warehouse of a branch. */
+export const stockResponseSchema = z.strictObject({ lines: z.array(z.strictObject({ variantId: z.uuid(), available: z.number().int() })) });
 export const codeResponseSchema = z.strictObject({ match: z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("sellable"), variant }),
   z.strictObject({ status: z.literal("deactivated"), name: z.string() }),

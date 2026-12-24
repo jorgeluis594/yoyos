@@ -46,7 +46,7 @@ function listHtml(i18n: Awaited<ReturnType<typeof i18nFor>>, items: object[], qu
   if (!parsed.success) throw new Error("invalid query");
   const router = createMemoryRouter([{ id: "orders", path: "/", element: createElement(OrderList), loader: () => null }], {
     hydrationData: { loaderData: { orders: { list: { items, page: 1, pageSize: 20, total: items.length }, filters: parsed.data, base: "/es-PE/orders",
-      counts: { unpaid: 23, undelivered: 32 }, categories: [{ id: category, name: "Polos" }], today: "2026-12-11", courierUploadFormats: [] } } },
+      counts: { unpaid: 23, undelivered: 32 }, categories: [{ id: category, name: "Polos" }], branches: [], today: "2026-12-11", courierUploadFormats: [] } } },
   });
   try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
   finally { router.dispose(); }

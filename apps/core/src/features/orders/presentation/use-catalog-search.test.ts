@@ -24,6 +24,7 @@ describe("useCatalogSearch", () => {
     vi.useFakeTimers();
     pending = [];
     ignoreAbort = false;
+    scope = null;
     client = createQueryClient();
     vi.stubGlobal("fetch", vi.fn((input: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
       const signal = init.signal!;
@@ -35,7 +36,8 @@ describe("useCatalogSearch", () => {
   });
   afterEach(() => { act(() => root?.unmount()); root = undefined; vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-  function Probe({ epoch }: { epoch: number }) { latest = useCatalogSearch({ catalogEpoch: epoch }); return null; }
+  let scope: Parameters<typeof useCatalogSearch>[0]["scope"] = null;
+  function Probe({ epoch }: { epoch: number }) { latest = useCatalogSearch({ catalogEpoch: epoch, scope }); return null; }
   const render = (epoch: number) => act(async () => {
     root ??= createRoot(document.createElement("div"));
     root.render(createElement(QueryClientProvider, { client }, createElement(Probe, { epoch })));
@@ -53,6 +55,18 @@ describe("useCatalogSearch", () => {
     await settle(() => pending[0].resolve(["Corona"]));
     expect(latest.status).toBe("ready");
     expect(names()).toEqual(["Corona"]);
+  });
+
+  test("asks for the units of the branch or of the order, and keeps none of the other's", async () => {
+    scope = { orderId: "order-1" };
+    await render(0);
+    await settle(() => latest.open());
+    await settle(() => pending[0].resolve(["Corona"]));
+    expect(pending[0].url.searchParams.get("orderId")).toBe("order-1");
+    scope = { branchId: "branch-1" };
+    await render(0);
+    expect([pending[1].url.searchParams.get("branchId"), pending[1].url.searchParams.get("orderId")]).toEqual(["branch-1", null]);
+    expect(names()).toEqual([]);
   });
 
   test("waits 250 ms after typing before searching but loads the empty query at once", async () => {

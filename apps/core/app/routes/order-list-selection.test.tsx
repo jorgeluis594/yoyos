@@ -29,7 +29,7 @@ const filters = (url: URL) => ({ customer: "all", page: Number(url.searchParams.
 let courierUploadFormats: { id: string; name: string }[] = [];
 let offersInStoreOrigin = false;
 const loaded = (url: URL) => ({ list: { items: pages[url.searchParams.get("page") ?? "1"] ?? [], page: Number(url.searchParams.get("page") ?? 1), pageSize: 3, total: 5 },
-  filters: filters(url), base: "/es-PE/orders", counts: { unpaid: 5, undelivered: 5 }, categories: [], today: "2026-10-20", courierUploadFormats, offersInStoreOrigin });
+  filters: filters(url), base: "/es-PE/orders", counts: { unpaid: 5, undelivered: 5 }, categories: [], branches: [], today: "2026-10-20", courierUploadFormats, offersInStoreOrigin });
 
 let root: Root | undefined;
 let container: HTMLDivElement;

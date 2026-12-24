@@ -23,11 +23,11 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
   if (forbidden) return forbidden;
   const orderId = z.uuid().safeParse(params.orderId);
   if (!orderId.success) return refusal("ORDER_NOT_FOUND", 404);
-  const { company, user } = context.get(privateUserContext);
+  const { company, user, features } = context.get(privateUserContext);
   const language = languageForLocale(new URL(request.url).pathname.split("/")[1] ?? "");
   const currency = countryCurrencies[company.country as Country];
   const drawn = await inStoreSales.ticket(orderId.data as OrderId,
-    { companyId: company.id as CompanyId, userId: user.id as UserId, country: company.country, companyName: company.name },
+    { companyId: company.id as CompanyId, userId: user.id as UserId, country: company.country, companyName: company.name, features },
     { texts: (language === "pt" ? inStoreSaleTextsPt : inStoreSaleTextsEs).ticket, money: (amount) => formatCurrency(amount, currency, language) });
   if (!drawn.success) return refusal(drawn.error.code, statuses[drawn.error.code]);
   return new Response(new Uint8Array(drawn.data.bytes), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${drawn.data.fileName}"`, ...noStore } });

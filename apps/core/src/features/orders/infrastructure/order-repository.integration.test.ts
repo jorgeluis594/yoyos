@@ -35,6 +35,7 @@ import { removeStores, seedStore } from "@core/tests/support/sales-load-fixture"
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { withOrderTableGate } from "@core/tests/support/order-table-lock";
 import type { FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
+import { withMainStock } from "@core/src/features/branches/composition";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { catalogProductRepository, mainStock } from "@core/tests/support/main-stock";
@@ -2408,7 +2409,7 @@ test("searchSaleCatalog omits products without active variants and variants that
     await withTenantIsolation(f.companyId, async () => {
       await seedProduct({ name: "Retired cap", variants: [{ attributes: { Talla: "M" }, status: "inactive" }, { attributes: { Talla: "L" }, status: "inactive" }] });
       await seedProduct({ name: "Retired shirt", variants: [{ attributes: { Talla: "M" }, status: "inactive", salePrice: 5 }, { attributes: { Talla: "L" }, salePrice: 6 }] });
-      const found = await orders.searchProducts("retired");
+      const found = await withMainStock(({ scope }) => orders.searchProducts(scope, "retired"));
       expect(found.success && found.data.map(({ name, variants }) => [name, variants.map(({ attributes }) => attributes)])).toEqual([["Retired shirt", [{ Talla: "L" }]]]);
     });
   } finally { await f.cleanup(); }
@@ -2425,7 +2426,7 @@ test("searchSaleCatalog and the public catalog list variants in the saved option
         variants: [{ id: ids["azul-l"], attributes: { Color: "Azul", Talla: "L" } }, { id: ids["negro-m"], attributes: { Color: "Negro", Talla: "M" } },
           { id: ids["azul-m"], attributes: { Color: "Azul", Talla: "M" } }, { id: ids["negro-l"], attributes: { Color: "Negro", Talla: "L" } }] });
       const sold = async () => {
-        const found = await orders.searchProducts("ordered shirt");
+        const found = await withMainStock(({ scope }) => orders.searchProducts(scope, "ordered shirt"));
         return found.success ? found.data[0].variants.map(({ attributes }) => `${attributes.Color} ${attributes.Talla}`) : found;
       };
       const catalog = async () => {
@@ -2442,7 +2443,7 @@ test("searchSaleCatalog and the public catalog list variants in the saved option
       expect(await sold()).toEqual(reordered);
       expect(await catalog()).toEqual(reordered);
       // Checkout lookups by id keep the saved order too.
-      const byId = await orders.searchProducts("", Object.values(ids));
+      const byId = await withMainStock(({ scope }) => orders.searchProducts(scope, "", Object.values(ids)));
       expect(byId.success && byId.data[0].variants.map(({ id }) => id)).toEqual([ids["azul-l"], ids["azul-m"], ids["negro-l"], ids["negro-m"]]);
     });
   } finally { await f.cleanup(); }

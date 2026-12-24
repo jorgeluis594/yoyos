@@ -125,7 +125,7 @@ export function SavedHeader({ order, format, headerRef, unsaved, busy, saving, s
   const labels = savedOrderLabels(order, t, i18n.language);
   const customer = savedCustomerName(order, t);
   // Core sends an in-store sale as a manual one, for installed apps: the web knows it from its own loader.
-  const facts = [customer, format.date(order.createdAt), t(`orderSaved.header.from.${inStore ? "in_store" : order.source}`),
+  const facts = [customer, format.date(order.createdAt), ...(order.place ? [order.place.branch.name] : []), t(`orderSaved.header.from.${inStore ? "in_store" : order.source}`),
     ...(inStore?.sellerName ? [t("orderSaved.header.soldBy", { name: inStore.sellerName })] : []),
     ...(inStore?.cashierName ? [t("orderSaved.header.chargedBy", { name: inStore.cashierName })] : [])];
   const parts: ReactNode[] = [...facts,

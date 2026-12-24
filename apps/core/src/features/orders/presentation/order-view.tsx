@@ -29,7 +29,7 @@ import { SavedHeader, SavedNotices, StateLabel, type HeaderSaleDocument, type In
 import type { PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { useOrderReviewSession, type ReviewViewProps } from "@core/src/features/orders/presentation/order-review-session";
 import { useKeptPricing } from "@core/src/features/orders/presentation/use-kept-pricing";
-import { useCatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
+import { useCatalogSearch, type CatalogScope } from "@core/src/features/orders/presentation/use-catalog-search";
 import type { LeaveGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import {
   applyCustomerSave, changesSaleDocument, clearCustomer, customerRequired, estimate, invalidFields, isEmptyDraft, isPaidAtDestination, linePrice, losesFreeDelivery, removeManualDiscounts, screenLocks, setCustomer, unsavedParts,
@@ -103,6 +103,8 @@ export type OrderViewProps = Readonly<{
   links: OrderViewLinks;
   /** Drops the picker's cached empty search; the route bumps it after a save and after every loader revalidation. */
   catalogEpoch: number;
+  /** Whose units the product picker shows. */
+  catalogScope?: CatalogScope;
   guard: LeaveGuard;
   /** The creation request is in flight. */
   saving: boolean;
@@ -211,7 +213,7 @@ export function OrderView(props: OrderViewProps) {
   const [confirmingSave, setConfirmingSave] = useState(false);
   /** The save button that opened the confirmation: **Volver** returns focus to it; **Guardar de todos modos** leaves focus to the save's own landing on the heading. */
   const saveOpener = useRef<HTMLElement | null>(null);
-  const search = useCatalogSearch({ catalogEpoch: props.catalogEpoch });
+  const search = useCatalogSearch({ catalogEpoch: props.catalogEpoch, scope: props.catalogScope ?? null });
   const [headerRef, headerOutOfView] = useHeaderOutOfView();
   const narrow = useNarrowLayout();
   const noticeRef = useRef<HTMLDivElement>(null);

@@ -8,7 +8,7 @@ import { orderListDatePresets, orderListDeliveryOptions, orderListFiltersSchema,
 import type { AggregateCriteria } from "@core/src/features/orders/application/list-order-aggregates";
 
 /** The drawer's filters, in the order the drawer and the applied labels show them. */
-export const drawerGroups = ["date", "payment", "delivery", "method", "source", "category", "customer"] as const;
+export const drawerGroups = ["date", "branch", "payment", "delivery", "method", "source", "category", "customer"] as const;
 export type DrawerGroup = (typeof drawerGroups)[number];
 
 /** Values come back in the drawer's order, so the same selection always gives the same address and label. */
@@ -21,7 +21,7 @@ const querySchema = z.strictObject({
   date: z.enum(orderListDatePresets).optional(), from: z.iso.date().optional(), to: z.iso.date().optional(),
   payment: options(orderListPaymentOptions).optional(), delivery: options(orderListDeliveryOptions).optional(),
   method: options(orderListMethodOptions).optional(), source: options(orderListSourceOptions).optional(),
-  category: z.uuid().optional(), customer: z.enum(["all", "general_public"]).default("all"),
+  category: z.uuid().optional(), branch: z.string().transform((value) => value.split(",")).pipe(z.array(z.uuid()).min(1)).optional(), customer: z.enum(["all", "general_public"]).default("all"),
 }).refine((query) => query.date === "range" || (!query.from && !query.to), { message: "Dates belong to a range", path: ["from"] })
   .refine((query) => !query.from || !query.to || query.from <= query.to, { message: "Invalid date interval", path: ["to"] });
 
@@ -36,7 +36,7 @@ export function parseOrderListQuery(params: URLSearchParams): Result<OrderListFi
 }
 
 export const emptyDrawerFilters = { date: undefined, from: undefined, to: undefined, payment: undefined, delivery: undefined, method: undefined,
-  source: undefined, category: undefined, customer: "all" } as const satisfies Partial<OrderListFilters>;
+  source: undefined, category: undefined, branch: undefined, customer: "all" } as const satisfies Partial<OrderListFilters>;
 
 const drawerOptions = { payment: orderListPaymentOptions, delivery: orderListDeliveryOptions, method: orderListMethodOptions, source: orderListSourceOptions } as const;
 const inDrawerOrder = (key: keyof typeof drawerOptions, picked: readonly string[]) => (drawerOptions[key] as readonly string[]).filter((value) => picked.includes(value));
@@ -55,6 +55,7 @@ export function orderListQuery(filters: OrderListFilters): URLSearchParams {
     if (values?.length) query.set(key, inDrawerOrder(key, values).join(","));
   }
   if (filters.category) query.set("category", filters.category);
+  if (filters.branch?.length) query.set("branch", filters.branch.join(","));
   if (filters.customer !== "all") query.set("customer", filters.customer);
   if (filters.page > 1) query.set("page", String(filters.page));
   return query;
@@ -105,5 +106,6 @@ export function orderListCriteria(filters: OrderListFilters, today: DispatchDate
     ...(from ? { createdFrom: new Date(limaMidnightUtc(from)) } : {}), ...(before ? { createdBefore: new Date(limaMidnightUtc(before)) } : {}),
     ...(filters.payment ? { payments: filters.payment } : {}), ...(filters.delivery ? { deliveries: filters.delivery } : {}),
     ...(filters.method ? { methods: filters.method } : {}), ...(filters.source ? { sources: filters.source } : {}),
-    ...(filters.category ? { categoryId: filters.category } : {}) };
+    ...(filters.category ? { categoryId: filters.category } : {}),
+    ...(filters.branch ? { branchIds: filters.branch } : {}) };
 }

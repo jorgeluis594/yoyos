@@ -12,7 +12,7 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { ErrorState } from "@core/app/components/ui/error-state";
-import { Field, FieldLabel } from "@core/app/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PageContainer } from "@core/app/components/ui/page-container";
 import { PageHeader } from "@core/app/components/ui/page-header";
@@ -20,9 +20,10 @@ import { TextLink } from "@core/app/components/ui/text-link";
 import { formatCurrency } from "@core/app/format-currency";
 import { accessRefusalKeys, refusalOf, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { RequestError } from "@core/app/lib/request";
+import { SaleBranch, type SaleBranchChoice, type SaleBranchOption } from "@core/src/features/branches/client-composition";
 import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-sales/presentation/charge-dialog";
 import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type Attempt, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
-import { chargeFailure, chargeMutation, codeQuery, saleVerificationQuery, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
+import { chargeFailure, chargeMutation, codeQuery, lineStockQuery, saleVerificationQuery, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { issueVoucher } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { VoucherFields } from "@core/src/features/in-store-sales/presentation/voucher-fields";
@@ -36,6 +37,8 @@ import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-p
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 
 export type RegisterState = Readonly<{ kind: "open"; shiftId: string }> | Readonly<{ kind: "closed" }>
+  /** The register of the branch just chosen is being read: nothing is said about it and nothing can be charged yet. */
+  | Readonly<{ kind: "loading" }>
   /** `reason` says why when access refused the read; a refused role also loads the page again. */
   | Readonly<{ kind: "unavailable"; reason?: AccessRefusal }>;
 export type InStoreSaleScreenProps = Readonly<{
@@ -59,16 +62,21 @@ export type InStoreSaleScreenProps = Readonly<{
   /** Loading and unreadable are states of their own; a list that was read stays through a failed re-read. */
   methods: SaleMethodsState;
   reloadMethods: () => void;
+  /** Where the sale is made; absent while the business has no branches. */
+  saleBranch?: Readonly<{ choice: SaleBranchChoice; branch: SaleBranchOption | null; choose: (branchId: string) => void }>;
 }>;
 
 /** Who opened the register first, when and with how much. */
 export type OpenedByOther = Readonly<{ openedByName: string; openedAt: string; openingAmount: Readonly<{ amount: number; currency: string }> }>;
 export type OpeningHandlers = Readonly<{ onOpened: () => void; onAlreadyOpen: (details: OpenedByOther) => void;
   /** Reads the register again; `true` says it was read, so a form that is still there opened nothing. */
-  onInDoubt: () => Promise<boolean> }>;
+  onInDoubt: () => Promise<boolean>;
+  /** The opening was refused for the branch. */
+  onBranchRefused: () => void }>;
 const clock = () => Date.now();
+const noBranches: NonNullable<InStoreSaleScreenProps["saleBranch"]> = { choice: { kind: "off" }, branch: null, choose: () => {} };
 
-export function InStoreSaleScreen({ register, person, people, voucherOptions, reloadOptions, currency, canConfigure, links, openRegisterForm, reloadRegister, methods, reloadMethods }: InStoreSaleScreenProps) {
+export function InStoreSaleScreen({ register, person, people, voucherOptions, reloadOptions, currency, canConfigure, links, openRegisterForm, reloadRegister, methods, reloadMethods, saleBranch = noBranches }: InStoreSaleScreenProps) {
   const { t, i18n } = useTranslation();
   const [lines, setLines] = useState<readonly SaleLine[]>([]);
   /** The lines as they are now: what a scan resolves against can be older than the last change. */
@@ -91,6 +99,13 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const [customerOpen, setCustomerOpen] = useState(false);
   /** The chosen seller, with the name they had when chosen; `null` is the person charging. */
   const [chosenSeller, setChosenSeller] = useState<Readonly<{ id: string; name: string }> | null>(null);
+  /** The seller a charge refused for not selling in the branch: the field says so until another is chosen. */
+  const [refusedSellerId, setRefusedSellerId] = useState<string | null>(null);
+  /** The branch a charge refused the person: said until they choose another. */
+  const [lostBranch, setLostBranch] = useState<string | null>(null);
+  const branchId = saleBranch.branch?.id ?? null;
+  /** Without a branch there is nothing to sell from; the lines already typed stay for when there is one. */
+  const placed = saleBranch.choice.kind === "off" || branchId !== null;
   const [voucher, setVoucher] = useState(untouchedVoucher);
   const [issues, setIssues] = useState<readonly BuyerIssue[]>([]);
   const charging = useMutation(chargeMutation);
@@ -121,7 +136,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   // While the voucher is issued the sale is already recorded: there is nothing to discard.
   const guard = useUnsavedChangesGuard({ dirty: lines.length > 0 && charge.step !== "issuing", inDoubt });
   const settled = charge.step === "charged" || charge.step === "issuing";
-  const formOverSale = closed && lines.length > 0;
+  // A branch the person lost takes the form away, so the choice of another one is within reach.
+  const formOverSale = closed && lines.length > 0 && !lostBranch;
   const rows = chargeRequested && pending === 0 && lines.length > 0 ? editedRows ?? firstRows(methods, total) : null;
   // A sale recorded while the leave question waited is shown: there is nothing left to discard.
   const leaving = guard.blocked && !settled;
@@ -160,7 +176,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     focusSearch();
   };
   /** One code of the queue, which never rejects: a lookup that failed says why. */
-  const lookUp = (code: string) => queryClient.fetchQuery(codeQuery(code)).then(({ match }) => ({ match }), (error: unknown) => ({ reason: refusalOf(error) }));
+  const lookUp = (code: string) => queryClient.fetchQuery(codeQuery(code, branchId)).then(({ match }) => ({ match }), (error: unknown) => ({ reason: refusalOf(error) }));
   const found = (code: string, lookup: Readonly<{ match: CodeMatchJson } | { reason: AccessRefusal | null }>) => {
     if ("reason" in lookup) return addedNothing(lookup.reason ? t(accessRefusalKeys[lookup.reason]) : t("inStoreSale.scan.failed", { code }));
     if (!lookup.match) return addedNothing(t("inStoreSale.scan.unknownCode", { code }));
@@ -173,6 +189,24 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     if (limit === "quantity") return addedNothing(t("inStoreSale.scan.maxQuantity", { name: variant.productName, max: maxOrderLineQuantity }));
     addVariant(variant);
   };
+  // Another branch has other units: the lines stay and the ones it is short of are marked.
+  const readFor = useRef(branchId);
+  useEffect(() => {
+    if (branchId === null || readFor.current === branchId) return;
+    const first = readFor.current === null && current.current.length === 0;
+    readFor.current = branchId;
+    // The queue of scans looks codes up in the branch it was created for.
+    queue.current = null;
+    setChosenSeller(null);
+    setRefusedSellerId(null);
+    setLostBranch(null);
+    setNotice(null);
+    if (first || current.current.length === 0) return;
+    void queryClient.fetchQuery(lineStockQuery(current.current.map((line) => line.variant.variantId), branchId))
+      .then(({ lines: stock }) => { if (readFor.current === branchId) dispatchSale({ type: "short", lines: stock }); })
+      // The charge reads the stock again, so an unread figure never lets a short sale through.
+      .catch(() => {});
+  }, [branchId, queryClient, dispatchSale]);
   // Created by the first scan. `found` only reaches setters and refs, so that render's one stays good for the queue's whole life.
   const queue = useRef<((code: string) => void) | null>(null);
   // A new scan or pick clears what was said, unless an earlier one is still being looked up.
@@ -189,6 +223,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   useScanner((code) => {
     // With a window over the sale a scan adds nothing; the screen says which one to close.
     if (dialogOpen || closed) { setBlockedScan(true); return; }
+    if (!placed) return;
     if (hasSale) enqueue(code);
   }, () => {
     // A closed select changes by typing, and a quantity field takes the first digits of a numeric code: put both back.
@@ -273,6 +308,15 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
         reloadMethods();
         setRows(rows?.map((row) => row.paymentMethodId === error.paymentMethodId ? { ...row, paymentMethodId: null } : row) ?? null);
         return setNotice(t("inStoreSale.refused.method"));
+      case "BRANCH_NOT_ALLOWED":
+        setLostBranch(saleBranch.branch?.name ?? null);
+        // The options read again bring the branches the person has now.
+        reloadOptions();
+        return close(null);
+      case "SELLER_NOT_IN_BRANCH":
+        setRefusedSellerId(seller.id);
+        reloadOptions();
+        return close(null);
       case "SELLER_NOT_ACTIVE":
         setChosenSeller(null);
         reloadOptions();
@@ -360,7 +404,15 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     void reloadRegister();
   };
   const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
-    onInDoubt: reloadRegister });
+    onInDoubt: reloadRegister, onBranchRefused: () => {
+      setLostBranch(saleBranch.branch?.name ?? null);
+      // The options read again bring the branches the person has now.
+      reloadOptions();
+    } });
+  const branchLine = <>
+    {lostBranch && <Alert variant="destructive"><AlertDescription>{t("saleBranch.noLonger", { branch: lostBranch })}</AlertDescription></Alert>}
+    <SaleBranch choice={saleBranch.choice} branch={saleBranch.branch} onChoose={saleBranch.choose} disabled={inDoubt || charge.step === "issuing"} />
+  </>;
   const scanBlockedNotice = blockedScan ? t(rows !== null ? "inStoreSale.scan.closeCharge" : "inStoreSale.scan.closeWindow") : null;
 
   const noMethods = methods.kind === "ready" && methods.methods.length === 0;
@@ -374,17 +426,18 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const registerSaid = t(register.kind === "unavailable" && register.reason ? accessRefusalKeys[register.reason] : "inStoreSale.register.unavailable");
   const retryRegister = <Button type="button" variant="outline" onClick={() => void reloadRegister()}>{t("inStoreSale.register.retry")}</Button>;
   let content;
-  if (!hasSale) content = <ErrorState title={registerSaid} action={retryRegister} />;
+  if (!placed) content = null;
+  else if (!hasSale) content = <ErrorState title={registerSaid} action={retryRegister} />;
   else if (!hasSearch) content = <div className="mx-auto w-full max-w-sm">
     {blockedScan && <Alert className="mb-4"><AlertDescription>{t("inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
-    {openForm}
+    {!lostBranch && openForm}
   </div>;
   else content = <div className="flex flex-col gap-4">
     {registerUnread && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3"><span>{registerSaid}</span>{retryRegister}</AlertDescription></Alert>}
     {methodsNotice}
     <div className="grid gap-6 lg:grid-cols-2">
       <div className="min-w-0">
-        <VariantSearch inputRef={searchRef} onPick={pick} onCode={enqueue} />
+        <VariantSearch inputRef={searchRef} onPick={pick} onCode={enqueue} branchId={branchId} />
         {scanSaid.length > 0 && <Alert className="mt-2"><AlertDescription>{scanSaid.map((said, index) => <p key={index}>{said}</p>)}</AlertDescription></Alert>}
       </div>
       <div className="flex min-w-0 flex-col gap-3">
@@ -403,12 +456,13 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
           <Button type="button" variant="link" size="inline" onClick={() => { setBlockedScan(false); setCustomerOpen(true); }}>
             {t(customer.kind === "none" ? "inStoreSale.customer.add" : "inStoreSale.customer.change")}</Button>
         </div>
-        <Field>
+        <Field invalid={refusedSellerId === seller.id}>
           <FieldLabel>{t("inStoreSale.seller.label")}</FieldLabel>
           <Select items={sellers.map((item) => ({ value: item.id, label: item.name }))} value={seller.id} onValueChange={(value) => { setChosenSeller(sellers.find((item) => item.id === value) ?? null); }}>
             <SelectTrigger className="w-full" aria-label={t("inStoreSale.seller.label")}><SelectValue /></SelectTrigger>
             <SelectContent>{sellers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
           </Select>
+          {refusedSellerId === seller.id && <FieldError>{t("saleBranch.sellerRefused", { name: seller.name })}</FieldError>}
         </Field>
         <SaleLines lines={lines} dispatch={editSale} />
         {lines.length > 0 && <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-3">
@@ -423,8 +477,9 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
 
   return <PageContainer>
     <PageHeader title={t("inStoreSale.title")} />
+    {saleBranch.choice.kind !== "off" && <div className="mb-4 flex flex-col gap-3">{branchLine}</div>}
     {content}
-    {rows !== null && !leaving && <ChargeDialog total={total} rows={rows} onRows={setRows} methods={methods} step={charge.step}
+    {rows !== null && !leaving && <ChargeDialog branchName={saleBranch.branch?.name ?? null} total={total} rows={rows} onRows={setRows} methods={methods} step={charge.step}
       notice={notice} scanNotice={scanBlockedNotice} blocked={voucherOptions === null}
       voucher={<VoucherFields options={voucherOptions} kind={voucherKind} consumer={voucher.consumer ?? voucherFields.consumer} business={voucher.business ?? voucherFields.business}
         issues={issues} disabled={charge.step !== "selling"} canConfigure={canConfigure} invoicingHref={links.invoicingSettings}
@@ -437,7 +492,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       onChange={(next) => { setCustomer(next); setVoucher({ ...voucher, consumer: null, business: null }); }}
       onRemove={() => { setCustomer(noCustomer); setVoucher({ ...voucher, consumer: null, business: null }); }}
       onClose={() => { setCustomerOpen(false); setBlockedScan(false); }} />}
-    {formOverSale && !leaving && <Dialog open>
+    {formOverSale && placed && !leaving && <Dialog open>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader><DialogTitle>{t("inStoreSale.register.closed")}</DialogTitle></DialogHeader>
         {scanBlockedNotice && <Alert><AlertDescription>{scanBlockedNotice}</AlertDescription></Alert>}

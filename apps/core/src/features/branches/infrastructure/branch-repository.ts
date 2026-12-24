@@ -53,6 +53,12 @@ export async function findMainBranch(): Promise<Result<Branch | null, Persistenc
   }
 }
 
+/** What a ticket prints of the branch of an order. */
+export const findTicketBranch = (orderId: string) => inBranches("ticket_branch_read_failed", async () => {
+  const row = await prisma.order.findFirst({ where: { id: orderId, companyId: getCompanyId() }, select: { branch: { select: { name: true, address: true, phone: true } } } });
+  return row?.branch ?? null;
+});
+
 async function inBranches<T>(event: string, work: () => Promise<T>): Promise<Result<T, PersistenceError>> {
   try { return ok(await work()); }
   catch (cause) { return failed(event, cause); }

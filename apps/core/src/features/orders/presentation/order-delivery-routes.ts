@@ -4,6 +4,7 @@ import { updateOrderDeliveryRequestSchema } from "@shared/contracts/orders";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { orders } from "@core/src/features/orders/composition";
+import { requestOrderPlace } from "@core/src/features/orders/presentation/order-place-json";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
 import { operationError, unexpected } from "@core/src/features/orders/presentation/order-api-errors";
@@ -24,7 +25,7 @@ orderDeliveryRoutes.put("/:id/delivery", requireApiPermission("orders.sell"), as
     if (!selection.success) return operationError(response, selection.error);
     const result = await orders.setDelivery({ orderId: parsedId.data as OrderId, delivery: selection.data, expectedPrice: parsed.data.expectedPrice,
       ...parsed.data.freeDeliveryLoss ? { freeDeliveryLoss: parsed.data.freeDeliveryLoss } : {} }, context);
-    return result.success ? response.json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) }))
+    return result.success ? response.json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request), place: await requestOrderPlace(result.data.order.id, response) }))
       : result.error.code === "FREE_DELIVERY_LOST" ? sendOrderDiscountError(response, result.error, readsDiscounts(request))
       : operationError(response, result.error);
   } catch (cause) { return unexpected(response, cause, { operation: "set_order_delivery", orderId: parsedId.data, userId: context.userId }); }

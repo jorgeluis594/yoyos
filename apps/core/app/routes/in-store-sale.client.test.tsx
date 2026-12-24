@@ -41,21 +41,22 @@ const lost = (): never => { throw new TypeError("Failed to fetch"); };
  * The page finds the register open; each later read of it takes the next of `rereads`. The first charge is refused because the
  * register was closed, and no opening gets its answer back.
  */
-async function mount(rereads: (() => Response)[], optionReads: (() => VoucherOptions | null)[] = [], loaderRegisters: RegisterState[] = []) {
+async function mount(rereads: (() => Response)[], optionReads: (() => VoucherOptions | null)[] = [], loaderRegisters: RegisterState[] = [],
+  { branches = () => ({ kind: "off" }), refusal = "REGISTER_CLOSED" }: Readonly<{ branches?: () => object; refusal?: string }> = {}) {
   let charges = 0;
   let voucherOptions: VoucherOptions | null = "unavailable";
   const serverLoader = async () => {
     // The page's first load and each read of the options take the next of `optionReads`.
     voucherOptions = optionReads.length > 0 ? optionReads.shift()!() : voucherOptions;
-    return { register: loaderRegisters.shift() ?? { kind: "open", shiftId: uuid(20) } satisfies RegisterState, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions,
+    return { saleBranch: branches(), register: loaderRegisters.shift() ?? { kind: "open", shiftId: uuid(20) } satisfies RegisterState, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions,
       currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" } };
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url === "/es-PE/cash-register/data" && !init?.method) return (rereads.shift() ?? lost)();
+    if (url.startsWith("/es-PE/cash-register/data") && !init?.method) return (rereads.shift() ?? lost)();
     if (url.startsWith("/api/company/payment-methods")) return json({ methods: [{ id: uuid(10), kind: "cash", name: "Efectivo", version: 1 }], limit: 20 });
     if (url.startsWith("/es-PE/in-store-sale/variants")) return json({ match: { status: "sellable", variant: polo } });
-    if (url === "/es-PE/in-store-sale/charge") return charges++ === 0 ? json({ error: { code: "REGISTER_CLOSED" } }, 409)
+    if (url === "/es-PE/in-store-sale/charge") return charges++ === 0 ? json({ error: { code: refusal } }, 409)
       : json({ sale: { orderId: uuid(30), number: 1042, total: money(59) } }, 201);
     return lost();
   }));
@@ -174,6 +175,49 @@ test("a charge unblocked by a re-read stays unblocked when the next one fails", 
   await vi.waitFor(() => expect(button("Confirmar cobro")!.disabled).toBe(false));
   await refocus(read);
   expect(button("Confirmar cobro")!.disabled).toBe(false);
+});
+
+const miraflores = { id: uuid(40), name: "Miraflores" };
+const surco = { id: uuid(41), name: "Surco" };
+const sellingIn = (chosen: typeof miraflores, ...options: (typeof miraflores)[]) => ({ kind: "branches", userId: "ana", options, chosenId: chosen.id });
+
+test("a re-read on focus with another tab's branch changes nothing", async () => {
+  const branches = vi.fn().mockReturnValueOnce(sellingIn(miraflores, miraflores, surco)).mockReturnValue(sellingIn(surco, miraflores, surco));
+  await mount([], [], [], { branches });
+  await openChargeOfAPolo();
+  await refocus(branches);
+  expect(text()).toContain("Sucursal: Miraflores");
+  expect(text()).toContain("Cobrar en Miraflores");
+  expect(lines()).toHaveLength(1);
+});
+
+test("a charge refused for the branch keeps the notice until another one is chosen, also with only one left", async () => {
+  const branches = vi.fn().mockReturnValueOnce(sellingIn(miraflores, miraflores, surco)).mockReturnValue(sellingIn(surco, surco));
+  await mount([() => openAnswer(uuid(22))], [], [], { branches, refusal: "BRANCH_NOT_ALLOWED" });
+  await chargeOnClosedRegister();
+  await vi.waitFor(() => expect(text()).toContain("Ya no vendes en Miraflores. Elige otra sucursal."));
+  await vi.waitFor(() => expect(button("Cambiar")).toBeDefined());
+  expect(text()).toContain("Sucursal: Miraflores");
+  await click("Cambiar");
+  await click("Surco");
+  await vi.waitFor(() => expect(text()).toContain("Sucursal: Surco"));
+  expect(text()).not.toContain("Ya no vendes en Miraflores");
+  expect(lines()).toHaveLength(1);
+});
+
+test("an opening refused for the branch over a sale leaves the branch choice within reach", async () => {
+  const branches = vi.fn().mockReturnValueOnce(sellingIn(miraflores, miraflores, surco)).mockReturnValue(sellingIn(surco, surco));
+  await mount([closed], [], [], { branches });
+  const served = globalThis.fetch;
+  vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+    String(input) === "/es-PE/cash-register/data" && init?.method === "POST" ? json({ error: { code: "BRANCH_NOT_ALLOWED" } }, 409) : served(input, init)));
+  await chargeOnClosedRegister();
+  await loseTheOpening();
+  await vi.waitFor(() => expect(text()).toContain("Ya no vendes en Miraflores. Elige otra sucursal."));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(button("Cambiar")).toBeDefined();
+  expect(branches.mock.calls.length).toBeGreaterThan(1);
+  expect(lines()).toHaveLength(1);
 });
 
 test("only a lost or refused re-read of the options is answered without them", async () => {
