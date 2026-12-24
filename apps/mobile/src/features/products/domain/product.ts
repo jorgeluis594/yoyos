@@ -76,3 +76,8 @@ export type ProductPage = Readonly<{
 export type StockFilter = "in_stock" | "sold_out";
 export type ProductSort = "recent" | "name";
 export type ProductListCriteria = Readonly<{ search?: string; stock?: StockFilter; sort?: ProductSort; page: number; pageSize: 20 }>;
+
+/** Why a variant with units cannot be deleted: where they are, or only that a warehouse the business does not show holds them. */
+export type VariantStockWhere =
+  | Readonly<{ kind: "named"; warehouses: readonly Readonly<{ name: string; quantity: number }>[] }>
+  | Readonly<{ kind: "hidden" }>;

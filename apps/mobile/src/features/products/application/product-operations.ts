@@ -18,6 +18,8 @@ export type CreateProductCommand = Readonly<{
   /** In order; a name without id is created (or reused) by core when the product is saved. */
   categories: readonly CategoryChip[];
   draft: EditorDraft;
+  /** Where the initial stock enters; absent without branches. */
+  warehouseId?: string | undefined;
 }>;
 export type SaveProductCommand = Readonly<{
   current: Product;
@@ -29,6 +31,8 @@ export type SaveProductCommand = Readonly<{
   /** The chips as the form shows them; sent only when they differ from the loaded product's categories. */
   categories: readonly CategoryChip[];
   draft: EditorDraft;
+  /** Whose units a sent count replaces; absent without branches. */
+  warehouseId?: string | undefined;
 }>;
 
 export function createProductOperations(api: ProductApi) {
@@ -40,7 +44,7 @@ export function createProductOperations(api: ProductApi) {
     createProduct: (command: CreateProductCommand) => api.create({
       ...buildCreateProductBody(command.draft, {
         id: command.id, name: command.name, description: command.description ?? null, photos: command.photos,
-        currency: countryCurrencies[command.country], hidden: command.hidden,
+        currency: countryCurrencies[command.country], hidden: command.hidden, warehouseId: command.warehouseId,
       }),
       ...command.categories.length > 0 ? { categories: command.categories.map((chip) => chip.id === null ? { name: chip.name } : { id: chip.id }) } : {},
     }),
@@ -49,7 +53,7 @@ export function createProductOperations(api: ProductApi) {
       return api.save(command.current.id, {
         ...buildSaveProductBody(command.draft, {
           structureVersion: command.current.structureVersion, name: command.name, description: command.description,
-          photos: command.photos, savedPhotoIds: command.current.photos.map((photo) => photo.id), visibility: visibilityToSave(command.current.hidden, command.hidden),
+          photos: command.photos, warehouseId: command.warehouseId, savedPhotoIds: command.current.photos.map((photo) => photo.id), visibility: visibilityToSave(command.current.hidden, command.hidden),
         }),
         ...categories === undefined ? {} : { categories: [...categories] },
       });

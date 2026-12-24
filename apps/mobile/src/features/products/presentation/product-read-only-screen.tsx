@@ -20,6 +20,10 @@ import { formEdges } from "./form-edges";
 import { ProductPrintSheet } from "./product-print-sheet";
 import { productPrintWork } from "./product-print-work";
 import { ProductTopBar } from "./product-top-bar";
+import { InlineNotice } from "./inline-notice";
+import { StockByWarehouse } from "./stock-by-warehouse";
+import { useStockPlaces } from "./use-stock-places";
+import { useWarehouseStock } from "./use-warehouse-stock";
 import { StockMovementsLink } from "./stock-movements-link";
 import { moneyText } from "./volume-price-texts";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -36,6 +40,7 @@ export default function ProductReadOnlyScreen() {
   const [load, setLoad] = useState<Load | null>(null);
   const [printing, setPrinting] = useState(false);
   const request = useRef(0);
+  const places = useStockPlaces();
 
   /** Reading again keeps what is shown when it fails: the screen only loses its data for another product. */
   const read = useCallback(async () => {
@@ -54,6 +59,7 @@ export default function ProductReadOnlyScreen() {
   const close = () => router.canGoBack() ? router.back() : router.replace("/products");
   const current = load?.id === productId ? load : null;
   const product = current?.product ?? null;
+  const byWarehouse = useWarehouseStock(places.enabled && !places.noWarehouse && product ? product.id : null, product);
   const card = [styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }];
   const printVariant = (variantId: VariantId, copies: CopyCount) => {
     if (product) startAttempt(productPrintWork({ kind: "saved-product", product, variantId }, copies));
@@ -86,6 +92,7 @@ export default function ProductReadOnlyScreen() {
           <ThemedText type="small" accessibilityRole="header" style={styles.heading}>{t("productCategoriesLabel")}</ThemedText>
           <ThemedText>{product.categories.map((category) => category.name).join(", ")}</ThemedText>
         </View> : null}
+        {places.noWarehouse ? <InlineNotice tone="warning">{[t("stockWarehouseNone"), t("stockWarehouseAsk")]}</InlineNotice> : null}
         {product.variants.map((variant, index) => <View key={variant.id} style={card}>
           {product.variants.length > 1 ? <ThemedText accessibilityRole="header" style={styles.heading}>
             {combinationLabel(product.options, variant.combination) || t("numberedVariant", { count: index + 1 })}
@@ -97,7 +104,8 @@ export default function ProductReadOnlyScreen() {
           {variant.volumePrices.map((tier) => <ThemedText key={tier.minQuantity} type="small">
             {t("variantVolumeTier", { min: tier.minQuantity, price: moneyText(tier.unitPrice.amount, product.currency, i18n.language) })}
           </ThemedText>)}
-          <ThemedText type="small">{t("variantStockLabel", { count: variant.stock })}</ThemedText>
+          {places.noWarehouse ? null : <ThemedText type="small">{t("variantStockLabel", { count: variant.stock })}</ThemedText>}
+          {places.enabled && !places.noWarehouse ? <StockByWarehouse stock={byWarehouse} variantId={variant.id} /> : null}
           <ThemedText type="small" themeColor="textSecondary">{variant.sku ? `SKU ${variant.sku}` : t("noSku")}</ThemedText>
           {variant.status === "inactive" ? <ThemedText type="small" themeColor="textSecondary">{t("rowInactive")}</ThemedText> : null}
           <StockMovementsLink variantId={variant.id} />

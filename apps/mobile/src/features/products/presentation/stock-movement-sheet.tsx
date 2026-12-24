@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { ThemedText } from "@mobile/components/themed-text";
 import { Button } from "@mobile/components/ui/button";
+import { useCan } from "@mobile/features/users/ui-composition";
 import { kindLabelKey, movementDate, originLabelKey, signedQuantity, variantLabel, type StockMovement } from "../domain/stock-movement";
 import { StockSheetFrame } from "./stock-sheet-frame";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -28,9 +29,11 @@ export function StockMovementSheet({ movement, onViewOrder, onClose }: { movemen
   const kindText = useKindText();
   const actorText = useActorText();
   const order = movement.order;
+  const viewsOrders = useCan("orders.view");
   const rows: readonly (readonly [string, string])[] = [
     [t("stockDetailDate"), movementDate(movement.createdAt)],
     [t("stockDetailType"), kindText(movement)],
+    ...(movement.warehouse ? [[t("stockWarehouse"), movement.warehouse.name] as const] : []),
     [t("stockDetailQuantity"), signedQuantity(movement.quantity)],
     [t("stockDetailStock"), String(movement.resultingStock)],
     [t("stockDetailNote"), movement.note ?? "—"],
@@ -42,7 +45,9 @@ export function StockMovementSheet({ movement, onViewOrder, onClose }: { movemen
         <ThemedText type="small" themeColor="textSecondary">{label}</ThemedText>
         <ThemedText>{value}</ThemedText>
       </View>)}
-      {order ? <Button variant="secondary" onPress={() => onViewOrder(order.id)}>{t("stockViewOrder", { number: order.number })}</Button> : null}
+      {/* Whoever does not see orders reads its number only. */}
+      {order ? viewsOrders ? <Button variant="secondary" onPress={() => onViewOrder(order.id)}>{t("stockViewOrder", { number: order.number })}</Button>
+        : <ThemedText>{t("stockOrderNumber", { number: order.number })}</ThemedText> : null}
     </ScrollView>
   </StockSheetFrame>;
 }
