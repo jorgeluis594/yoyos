@@ -155,6 +155,8 @@ test("an option whose courier has no agencies says so and one without courier ca
   getOptions.mockResolvedValue(ok({ ...options, couriers: [{ ...shalom }, olva], zones: [{ ...zone, options: [lost, orphan] }] }));
   const screen = await open();
   expect(screen.getByText(/Sin agencias disponibles/)).toBeTruthy();
+  // A note that is a sentence does not leave «..» in what a screen reader says.
+  expect(screen.queryByLabelText(/\.\./)).toBeNull();
   fireEvent.press(row(screen, "Sin courier"));
   fireEvent(screen.getByLabelText("Activo"), "valueChange", true);
   expect(screen.getByText("Elige un courier.")).toBeTruthy();

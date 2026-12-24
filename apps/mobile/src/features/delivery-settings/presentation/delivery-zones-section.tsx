@@ -30,7 +30,9 @@ export function optionSummary(option: ZoneOptionContract, couriers: DeliveryOpti
   return {
     price, under,
     description: lines(days.length > 0 ? days.map(day => t(`dayShort_${day}`)).join(" ") : t("noDispatchDays")).join("\n"),
-    label: [option.name, ...lines(days.length > 0 ? days.map(day => t(`dayName_${day}`)).join(", ") : t("noDispatchDays")), price, ...under].join(". "),
+    // Some notes are whole sentences; their period must not double up with the separator.
+    label: [option.name, ...lines(days.length > 0 ? days.map(day => t(`dayName_${day}`)).join(", ") : t("noDispatchDays")), price, ...under]
+      .map(part => part.replace(/\.$/, "")).join(". "),
   };
 }
 
