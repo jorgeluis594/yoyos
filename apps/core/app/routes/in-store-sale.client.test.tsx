@@ -41,13 +41,13 @@ const lost = (): never => { throw new TypeError("Failed to fetch"); };
  * The page finds the register open; each later read of it takes the next of `rereads`. The first charge is refused because the
  * register was closed, and no opening gets its answer back.
  */
-async function mount(rereads: (() => Response)[], optionReads: (() => VoucherOptions | null)[] = []) {
+async function mount(rereads: (() => Response)[], optionReads: (() => VoucherOptions | null)[] = [], loaderRegisters: RegisterState[] = []) {
   let charges = 0;
   let voucherOptions: VoucherOptions | null = "unavailable";
   const serverLoader = async () => {
     // The page's first load and each read of the options take the next of `optionReads`.
     voucherOptions = optionReads.length > 0 ? optionReads.shift()!() : voucherOptions;
-    return { register: { kind: "open", shiftId: uuid(20) } satisfies RegisterState, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions,
+    return { register: loaderRegisters.shift() ?? { kind: "open", shiftId: uuid(20) } satisfies RegisterState, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions,
       currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" } };
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -66,6 +66,7 @@ async function mount(rereads: (() => Response)[], optionReads: (() => VoucherOpt
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
+  return router;
 }
 
 const text = () => document.body.textContent!.replace(/\s/g, " ");
@@ -199,3 +200,14 @@ test.each([
   expect(text()).not.toContain("ROOT_BOUNDARY");
   expect(lines()).toHaveLength(1);
 });
+
+test.each([
+  ["closed", { kind: "closed" }, "Abrir caja"],
+  ["unreadable", { kind: "unavailable" }, "No pudimos revisar la caja."],
+] as const)("a register the loader found %s follows the next loader run while the sale has not read it", async (_name, first, said) => {
+  const router = await mount([], [], [first]);
+  await vi.waitFor(() => expect(text()).toContain(said));
+  await act(async () => router.navigate("/es-PE/in-store-sale"));
+  await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
+});
+

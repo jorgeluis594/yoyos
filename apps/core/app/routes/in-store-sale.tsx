@@ -57,8 +57,9 @@ export async function clientLoader({ request, serverLoader }: ClientLoaderFuncti
 type LoaderData = Awaited<ReturnType<typeof loader>>;
 
 /**
- * The register as the loader found it, read again from «Caja»'s own route only where the sale asks: that route builds the whole summary of the
- * shift. A failed read is «unavailable» with its reason until another one answers. `reload` answers `true` when the register could be read.
+ * The register follows the loader until the sale's own first read of it ends, and then only its own reads. It is read from «Caja»'s route only
+ * where the sale asks: that route builds the whole summary of the shift. A failed read is «unavailable» with its reason until another one
+ * answers. `reload` answers `true` when the register could be read.
  */
 function useRegister(loaded: RegisterState) {
   const register = useQuery({ queryKey: ["in-store-sale", "register"], initialData: loaded, enabled: false,
@@ -67,7 +68,7 @@ function useRegister(loaded: RegisterState) {
       return read.status === "open" ? { kind: "open", shiftId: read.shift.id } : { kind: "closed" };
     } });
   const reason = register.isError ? refusalOf(register.error) : null;
-  const state: RegisterState = register.isError ? { kind: "unavailable", ...(reason ? { reason } : {}) } : register.data;
+  const state: RegisterState = register.isError ? { kind: "unavailable", ...(reason ? { reason } : {}) } : register.isFetched ? register.data : loaded;
   return [state, () => register.refetch().then((read) => !read.isError)] as const;
 }
 

@@ -125,5 +125,5 @@ useEffect(() => {
 }, [loaded]);
 ```
 
-Cancel first, so a read that started before never arrives over the new value, and keep `exact: true`, so longer keys keep reading. A screen that must not follow the loader while it is open starts from it and then only reads by itself.
+Cancel first, so a read that started before never arrives over the new value, and keep `exact: true`, so longer keys keep reading. A screen that must not follow the loader while it is open starts from it and then only reads by itself. The register of the in-store sale is between the two: it shows the newest loader value until its own first read ends (`isFetched`), and then only its own reads.
 

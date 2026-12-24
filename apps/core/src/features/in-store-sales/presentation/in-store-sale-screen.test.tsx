@@ -592,3 +592,16 @@ test("two codes scanned one after the other enter in that order", async () => {
   await vi.waitFor(() => expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(2));
   expect([...document.body.querySelectorAll<HTMLElement>("li[data-variant]")].map((line) => line.dataset.variant)).toEqual([uuid(1), uuid(2)]);
 });
+
+test("Reintentar reads payment methods that never loaded", async () => {
+  let down = true;
+  await mount({ methodsDown: () => down });
+  await addPolo();
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(text()).toContain("No pudimos cargar"));
+  expect(button("Confirmar cobro")!.disabled).toBe(true);
+  down = false;
+  await click(button("Reintentar"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")!.disabled).toBe(false));
+});
+
