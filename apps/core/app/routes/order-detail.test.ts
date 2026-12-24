@@ -16,6 +16,7 @@ import { deliverySettings } from "@core/src/features/delivery-settings";
 import { resolvePublicImages } from "@core/src/shared/images";
 import { ok, err } from "@shared/functional";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { withQueries } from "@core/tests/render-with-queries";
 import { paymentErrorKey } from "@core/src/features/orders/presentation/payment-decision-form";
 import { paymentRecordedKey } from "@core/src/features/orders/presentation/stock-due";
 import type { OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
@@ -214,20 +215,13 @@ test("cancellation validates ID and uses only authenticated scope without paymen
   expect(confirm).not.toHaveBeenCalled(); expect(voidPayment).not.toHaveBeenCalled();
 });
 
-test("lost cancellation response reads once, preserves uncertainty and manual check never writes", async () => {
-  const fetch = vi.fn(async () => { throw new Error("Offline"); });
-  vi.stubGlobal("fetch", fetch);
+test("a lost cancellation response is handed to the view, which reads the order: nothing is written again or reloaded", async () => {
   const serverAction = vi.fn(async () => { throw new Error("Lost response"); });
-  try {
-    const request = new Request(`http://localhost/es-PE/orders/${orderId}`, { method: "POST", body: new URLSearchParams({ operation: "cancel" }) });
-    const result = await clientAction({ ...args(), request, params: { orderId }, serverAction });
-    expect(result).toMatchObject({ operation: "cancellation", outcome: { kind: "uncertain" } });
-    expect(serverAction).toHaveBeenCalledOnce(); expect(fetch).toHaveBeenCalledOnce();
-    expect(shouldRevalidate({ actionResult: result, defaultShouldRevalidate: true })).toBe(false);
-    const check = new Request(request.url, { method: "POST", body: new URLSearchParams({ operation: "check-cancellation" }) });
-    expect(await clientAction({ ...args(), request: check, params: { orderId }, serverAction })).toMatchObject({ outcome: { kind: "uncertain" } });
-    expect(serverAction).toHaveBeenCalledOnce(); expect(fetch).toHaveBeenCalledTimes(2);
-  } finally { vi.unstubAllGlobals(); }
+  const request = new Request(`http://localhost/es-PE/orders/${orderId}`, { method: "POST", body: new URLSearchParams({ operation: "cancel" }) });
+  const result = await clientAction({ ...args(), request, params: { orderId }, serverAction });
+  expect(result).toEqual({ operation: "cancel", lost: true });
+  expect(serverAction).toHaveBeenCalledOnce();
+  expect(shouldRevalidate({ actionResult: result, defaultShouldRevalidate: true })).toBe(false);
 });
 
 test("order detail names the origin in the line under the title and never prints the seller id", async () => {
@@ -246,7 +240,7 @@ test("order detail names the origin in the line under the title and never prints
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
       hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
         settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/7bf00000-0000-4000-8000-000000000002" } } } } });
-    try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
+    try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
     finally { router.dispose(); }
   };
   const fromCatalog = render({ ...catalog.data, checkoutConfirmedAt: new Date("2026-10-17T12:05:00Z") });
@@ -270,7 +264,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
       hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
         settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
-    try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
+    try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
     finally { router.dispose(); }
   };
   expect(render(built.data)).toMatch(/Imprimir rótulo<\/span>.*<\/button>/);
@@ -313,7 +307,7 @@ test("order detail labels a rejected payment as Pago rechazado and never as conf
     hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5),
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
-    const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
+    const html = renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))));
     expect(html).toContain("Pago rechazado");
     expect(html).not.toContain("Pago confirmado");
   } finally { router.dispose(); }
@@ -365,7 +359,7 @@ test("a reported payment offers Ver captura instead of a thumbnail", async () =>
     hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(withReport, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5),
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
-    const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })));
+    const html = renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))));
     expect(html).not.toContain("<img");
     expect(html).toContain("Ver captura");
     expect(html).toContain("Pago por revisar");
@@ -405,7 +399,7 @@ async function renderStockDetail(patch: { stockDue: StockDueJson; stockDeducted?
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
     hydrationData: { loaderData: { detail: { order, base: "/es-PE/orders", manualPaymentId: stockId(5), receiptUrls: {}, settings: null,
       settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
-  try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
+  try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
   finally { router.dispose(); }
 }
 const waiting = (...items: Array<[string, number]>) => ({ kind: "waiting" as const, shortItems: items.map(([variantId, available]) => ({ variantId, available })) });

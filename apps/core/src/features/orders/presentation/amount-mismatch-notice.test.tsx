@@ -6,6 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createRoutesStub } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { withQueries } from "@core/tests/render-with-queries";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { OrderPaymentsPanel, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
 import { PaymentDialog } from "@core/src/features/orders/presentation/receipt-dialog";
@@ -47,7 +48,7 @@ async function render(lng: "es" | "pt", node: React.ReactNode) {
   const Stub = createRoutesStub([{ path: "*", Component: () => node }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>)));
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 }
 const panel = (current: OrderAggregateResponse, lng: "es" | "pt" = "es") => render(lng, <OrderPaymentsPanel {...props(current)} />);

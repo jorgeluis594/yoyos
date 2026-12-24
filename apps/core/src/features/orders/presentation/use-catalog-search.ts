@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { z } from "zod";
 import { orderCatalogSchema } from "@shared/contracts/orders";
 import { catalogResultLimit } from "@shared/catalog-search";
 import type { VariantPricing } from "@shared/volume-prices";
-import { privateFetch } from "@core/app/lib/private-fetch";
+import { requestJson } from "@core/app/lib/request";
 import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 
 export type CatalogProduct = z.infer<typeof orderCatalogSchema>[number];
@@ -26,96 +27,48 @@ export type CatalogSearch = Readonly<{
 export const catalogSearchDebounceMs = 250;
 export { catalogResultLimit };
 
-async function readCatalog(text: string, inStock: boolean, signal: AbortSignal): Promise<readonly CatalogProduct[] | null> {
-  const query = new URLSearchParams({ search: text, ...(inStock ? { inStock: "true" } : {}) });
-  const response = await privateFetch(`/api/orders/catalog?${query}`, { signal, headers: discountHeaders });
-  if (!response.ok) return null;
-  const parsed = orderCatalogSchema.safeParse(await response.json());
-  return parsed.success ? parsed.data : null;
-}
+const catalogKey = ["orders", "catalog"];
 
 /**
- * Debounced, abortable catalog search for the product picker: the latest request wins, the previous results stay while a new
- * one loads, and only the empty text is cached (per `inStock`). A catalog epoch change drops the cache; nothing is requested
- * until the picker opens again.
+ * Debounced catalog search for the product picker: the answer of the latest search is shown, the previous results stay while a new
+ * one loads, and only the empty text is kept (per `inStock`) until the catalog epoch changes. Nothing is requested while closed.
  */
 export function useCatalogSearch({ catalogEpoch, debounceMs = catalogSearchDebounceMs }: Readonly<{ catalogEpoch: number; debounceMs?: number }>): CatalogSearch {
   const [text, setTextState] = useState("");
+  const [asked, setAsked] = useState("");
   const [inStock, setInStockState] = useState(false);
-  const [status, setStatus] = useState<CatalogStatus>("idle");
-  const [products, setProducts] = useState<readonly CatalogProduct[]>([]);
-  const cache = useRef(new Map<boolean, readonly CatalogProduct[]>());
-  const controller = useRef<AbortController | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef(0);
-  // Bumped by an epoch change: a reply that started before it must not reach the cache.
-  const generation = useRef(0);
-  const isOpen = useRef(false);
-  // The latest text and filter for the callbacks; written only in the handlers that change them.
-  const current = useRef({ text: "", inStock: false });
-
-  const cancel = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    controller.current?.abort();
-    controller.current = null;
-    latest.current += 1;
-  }, []);
-
-  const load = useCallback(async (nextText: string, nextInStock: boolean) => {
-    cancel();
-    const query = nextText.trim();
-    const cached = query === "" ? cache.current.get(nextInStock) : undefined;
-    if (cached) { setProducts(cached); setStatus("ready"); return; }
-    const request = new AbortController();
-    controller.current = request;
-    const ticket = latest.current;
-    const startedIn = generation.current;
-    setStatus("loading");
-    const result = await readCatalog(query, nextInStock, request.signal).catch(() => null);
-    if (request.signal.aborted || ticket !== latest.current) return;
-    controller.current = null;
-    if (!result) { setStatus("error"); return; }
-    if (query === "" && startedIn === generation.current) cache.current.set(nextInStock, result);
-    setProducts(result);
-    setStatus("ready");
-  }, [cancel]);
-
-  const open = useCallback(() => {
-    isOpen.current = true;
-    current.current = { ...current.current, text: "" };
-    setTextState("");
-    void load("", current.current.inStock);
-  }, [load]);
-  const close = useCallback(() => { isOpen.current = false; cancel(); }, [cancel]);
-  const setText = useCallback((next: string) => {
-    current.current = { ...current.current, text: next };
-    setTextState(next);
-    if (!isOpen.current) return;
-    if (next.trim() === "") { void load("", current.current.inStock); return; }
-    cancel();
-    // From now on the products on screen answer an older text: «ready» must not claim otherwise while the search waits out its debounce.
-    setStatus("loading");
-    timer.current = setTimeout(() => { timer.current = null; void load(next, current.current.inStock); }, debounceMs);
-  }, [cancel, load, debounceMs]);
-  const setInStock = useCallback((next: boolean) => {
-    current.current = { ...current.current, inStock: next };
-    setInStockState(next);
-    if (isOpen.current) void load(current.current.text, next);
-  }, [load]);
-  const retry = useCallback(() => { void load(current.current.text, current.current.inStock); }, [load]);
-
-  // A closed picker sends no request: the epoch only drops what was cached and shown.
-  const epoch = useRef(catalogEpoch);
+  const [isOpen, setOpen] = useState(false);
+  const queryClient = useQueryClient();
+  const query = text.trim();
   useEffect(() => {
-    if (epoch.current === catalogEpoch) return;
-    epoch.current = catalogEpoch;
-    generation.current += 1;
-    cache.current.clear();
-    if (!isOpen.current) { setProducts([]); setStatus("idle"); }
-  }, [catalogEpoch]);
-  useEffect(() => cancel, [cancel]);
+    if (!isOpen || asked === query) return;
+    const timer = setTimeout(() => setAsked(query), debounceMs);
+    return () => clearTimeout(timer);
+  }, [isOpen, asked, query, debounceMs]);
+  const { data, isFetching, isError, refetch } = useQuery({
+    queryKey: [...catalogKey, catalogEpoch, asked, inStock],
+    queryFn: ({ signal }) => requestJson(`/api/orders/catalog?${new URLSearchParams({ search: asked, ...(inStock ? { inStock: "true" } : {}) })}`, orderCatalogSchema, { signal, headers: discountHeaders }),
+    enabled: isOpen,
+    ...(asked === "" ? { staleTime: Infinity, gcTime: Infinity } : {}),
+    // The results of another epoch show old stock.
+    placeholderData: (previous, last) => last?.queryKey[2] === catalogEpoch ? previous : undefined,
+  });
+  // The next page must not start from this one's stock.
+  useEffect(() => () => queryClient.removeQueries({ queryKey: catalogKey }), [queryClient]);
 
+  const open = useCallback(() => { setTextState(""); setAsked(""); setOpen(true); }, []);
+  const close = useCallback(() => { setOpen(false); void queryClient.cancelQueries({ queryKey: catalogKey }); }, [queryClient]);
+  const setText = useCallback((next: string) => {
+    setTextState(next);
+    // The empty search is asked at once; a failed one is asked again by a text that ends the same.
+    if (next.trim() === "") setAsked("");
+    else if (isError && next.trim() === asked) void refetch();
+  }, [isError, asked, refetch]);
+  const setInStock = useCallback((next: boolean) => { setInStockState(next); setAsked(query); }, [query]);
+  const retry = useCallback(() => void refetch(), [refetch]);
+
+  const status: CatalogStatus = !isOpen && !data ? "idle" : asked !== query || isFetching ? "loading" : isError ? "error" : data ? "ready" : "idle";
+  const products = useMemo(() => data ?? [], [data]);
   return useMemo(() => ({ text, inStock, status, products, open, close, setText, setInStock, retry }),
     [text, inStock, status, products, open, close, setText, setInStock, retry]);
 }

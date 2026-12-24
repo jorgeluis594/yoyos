@@ -6,6 +6,7 @@ import { I18nextProvider, initReactI18next, useTranslation } from "react-i18next
 import { createRoutesStub, useLoaderData } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { withQueries } from "@core/tests/render-with-queries";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { OrderPaymentsPanel, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
 import { emptyPaymentMethods } from "@core/src/features/orders/presentation/payment-methods-state";
@@ -63,7 +64,7 @@ async function mount(answers: ReadonlyArray<OrderAggregateResponse | "fails">, e
   } }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>)));
   await flush();
 }
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); await Promise.resolve(); });
@@ -102,7 +103,7 @@ test("shows the code and the time, not the automatic label, on a payment the sel
 test("shows Pagos recibidos por S/ 25.00 with one line per candidate under a pending report", async () => {
   const fetchMock = stubFetch(url => url === candidatesUrl ? json({ candidates: [candidate(), candidate({ id: otherWalletId, senderName: "Rosa Díaz", code: null, occurredAt: "2026-12-07T15:50:00.000Z" })] }) : json({}, 404));
   await mount([order()]);
-  expect(fetchMock).toHaveBeenCalledWith(candidatesUrl, expect.objectContaining({ credentials: "same-origin" }));
+  expect(fetchMock).toHaveBeenCalledWith(candidatesUrl, expect.objectContaining({ cache: "no-store" }));
   const heading = [...container.querySelectorAll("h3")].find(item => item.textContent === "Pagos recibidos por S/ 25.00");
   expect(heading).toBeDefined();
   const lines = [...container.querySelectorAll("[data-testid=wallet-candidate]")];
@@ -225,7 +226,7 @@ test("keeps every action of the report disabled while the reload after no answer
   const Stub = createRoutesStub([{ path: "*", Component: Panel, loader: () => ++loads === 1 ? order() : new Promise<OrderAggregateResponse>(resolve => { finish = resolve; }) }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>)));
   await flush();
   await click(buttonNamed("Es este pago"));
   expect(container.textContent).toContain("No sabemos si se confirmó. Actualizando el pedido…");

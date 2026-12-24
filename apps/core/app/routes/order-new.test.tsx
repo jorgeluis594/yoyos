@@ -7,6 +7,7 @@ import { createMemoryRouter, data, redirect, RouterProvider } from "react-router
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import OrderNew from "@core/app/routes/order-new";
+import { order1042 } from "@core/src/features/orders/presentation/order-1042.fixture";
 import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -70,7 +71,7 @@ test("replaces the history entry after Guardar venta so back opens Ventas", asyn
 });
 
 test("resolves an in-doubt Guardar venta by reading the order with the same id", async () => {
-  const fetchOrder = vi.fn(async () => new Response(JSON.stringify({ id: orderId }), { status: 200 }));
+  const fetchOrder = vi.fn(async () => new Response(JSON.stringify(order1042()), { status: 200 }));
   const { router, fetchStub } = await mount(() => data({ lost: "in-doubt" }, { status: 503 }), fetchOrder);
   await addCrown();
   await click(button("Guardar venta"));

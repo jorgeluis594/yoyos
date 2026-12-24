@@ -6,6 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createRoutesStub } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
+import { withQueries } from "@core/tests/render-with-queries";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { PaymentRow } from "@core/src/features/orders/presentation/order-view-state";
 import { OrderPaymentsPanel, type PaymentsPanelProps } from "@core/src/features/orders/presentation/order-payments-panel";
@@ -39,7 +40,7 @@ async function mount(element: React.ReactElement) {
   const Stub = createRoutesStub([{ path: "*", Component: () => element }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>)));
 }
 const buttons = () => [...container.querySelectorAll<HTMLButtonElement>("button:not([data-testid])")];
 const buttonNamed = (text: string) => buttons().find(button => button.textContent === text || button.getAttribute("aria-label")?.startsWith(text));
@@ -341,7 +342,7 @@ async function mountWithAction(element: React.ReactElement, action: () => unknow
   const Stub = createRoutesStub([{ path: "*", Component: () => element, action }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>)));
 }
 
 const buyer = { contactId: null, name: "Ana Pérez", phone: null };

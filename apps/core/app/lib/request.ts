@@ -33,5 +33,5 @@ export async function requestFile(url: string, options: RequestOptions = {}): Pr
 }
 
 /** Method, JSON header and body of a save. */
-export const jsonBody = (method: "POST" | "PUT", body: unknown): RequestInit =>
-  ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+export const jsonBody = (method: "POST" | "PUT", body: unknown, headers?: Readonly<Record<string, string>>): RequestInit =>
+  ({ method, headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) });

@@ -7,6 +7,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import resources from "@core/app/locales";
+import { withQueries } from "@core/tests/render-with-queries";
 import { OrderView, type OrderViewProps } from "@core/src/features/orders/presentation/order-view";
 import { emptyPaymentMethods } from "@core/src/features/orders/presentation/payment-methods-state";
 import type { OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
@@ -29,6 +30,8 @@ let writeText: ReturnType<typeof vi.fn>;
 beforeEach(() => { writeText = vi.fn(async () => undefined); Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true }); });
 afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remove(); vi.unstubAllGlobals(); });
 
+/** The route answers a new review, as a reload of the page does. */
+let reload: (review: OrderReviewResponse) => Promise<void>;
 type Over = Readonly<{ review: OrderReviewResponse; api: ReturnType<typeof fakeApi>; order: ReturnType<typeof order1042>; state: OrderViewState; onChanged: () => void; afterChange: OrderReviewResponse; retryDelaysMs: readonly number[]; sendUrl: string }>;
 async function mount(over: Partial<Over> = {}) {
   const review = over.review ?? reviewJson();
@@ -46,13 +49,14 @@ async function mount(over: Partial<Over> = {}) {
     const [state, setState] = useState(start);
     // The route reads the review again after a confirmation: its answer replaces the one the view was given.
     const [current, setCurrent] = useState(review);
+    reload = (next) => act(async () => { setCurrent(next); });
     const changed = () => { onChanged(); if (over.afterChange) setCurrent(over.afterChange); };
     return <OrderView state={state} onStateChange={setState} {...propsFor(current, changed)} />;
   }
   const router = createMemoryRouter([{ path: "/", element: <Harness /> }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   return { api, onChanged };
 }
 const unmount = () => { act(() => root?.unmount()); root = undefined; container.remove(); };
@@ -563,5 +567,51 @@ describe("the review dialog", () => {
     expect(dialog()!.textContent).toContain("No pudimos cargar el pedido. Revisa tu conexión.");
     expect(button("Reintentar")).toBeDefined();
     expect(linkGated()).toBe(true);
+  });
+
+  const rows = (count: number) => reviewJson({ moreRows: count, messageRows: [{ messageId: messageOne, at: "2026-10-30T20:42:00.000Z", changes: [doubtfulChange()], undo: { kind: "available" }, pendings: noPendings }] });
+
+  test("opening an order does not read its review, and opening the dialog reads it once", async () => {
+    const { api } = await mount();
+    expect(api.load).not.toHaveBeenCalled();
+    await click(button("Copiar enlace"));
+    await settle();
+    expect(api.load).toHaveBeenCalledTimes(1);
+  });
+
+  test("the review marks follow the page when it reloads after a confirmation or an undo", async () => {
+    await mount({ review: reviewJson({ messageRows: [] }) });
+    const block = () => container.querySelector('[aria-labelledby="message-changes-title"]');
+    expect(block()).toBeNull();
+    await reload(rows(0));
+    await settle();
+    expect(block()).not.toBeNull();
+    await reload(reviewJson({ doubtful: [], messageRows: [] }));
+    await settle();
+    expect(block()).toBeNull();
+  });
+
+  test("the review dialog keeps the corrections when the page reloads under it", async () => {
+    const { api } = await mount();
+    await click(button("Copiar enlace"));
+    await settle();
+    await type(input(quantityLabel), "2");
+    await reload(reviewJson({ doubtful: [] }));
+    await settle();
+    expect(input(quantityLabel)?.value).toBe("2");
+    expect(api.load).toHaveBeenCalledTimes(1);
+  });
+
+  test("the review dialog finishes the read it has in flight when the page reloads under it", async () => {
+    let answer: () => void = () => {};
+    const api = fakeApi({ load: vi.fn(() => new Promise<Awaited<ReturnType<ReturnType<typeof fakeApi>["load"]>>>((resolve) => { answer = () => resolve(ok({ review: reviewJson({ points: [point()] }), order: whatsappOrder() })); })) });
+    await mount({ api });
+    await click(button("Copiar enlace"));
+    await reload(reviewJson({ doubtful: [] }));
+    await settle();
+    expect(dialog()!.textContent).not.toContain("Por resolver");
+    await act(async () => answer());
+    await settle();
+    expect(dialog()!.textContent).toContain("Por resolver");
   });
 });

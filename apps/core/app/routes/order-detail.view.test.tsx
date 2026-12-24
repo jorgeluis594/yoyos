@@ -43,7 +43,11 @@ async function mount() {
     { path: "/es-PE/orders", element: <p>Ventas</p> },
     { id: "detail", path: "/es-PE/orders/:orderId", Component: OrderDetail, shouldRevalidate: shouldRevalidate as never,
       loader: () => { loads += 1; return structuredClone(current); },
-      action: async ({ request }) => { const body = await request.json(); bodies.push(body); return answer(body); } },
+      action: async ({ request }) => {
+        // A form post is the cancellation: its answer is lost, which the route's client action hands to the view like this.
+        if (!request.headers.get("content-type")?.includes("application/json")) return { operation: "cancel", lost: true };
+        const body = await request.json(); bodies.push(body); return answer(body);
+      } },
   ], { initialEntries: [`/es-PE/orders/${orderId}`] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
@@ -393,6 +397,22 @@ describe("saved order route", () => {
     await mount();
     await act(async () => { await router.navigate("/es-PE/orders"); });
     expect(router.state.location.pathname).toBe("/es-PE/orders");
+  });
+});
+
+describe("a cancellation", () => {
+  test("a cancellation without an answer is verified by reading the order", async () => {
+    const reads = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", reads);
+    await mount();
+    await openCancel();
+    await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((item) => item.textContent === "Cancelar pedido"));
+    await vi.waitFor(() => expect(button("Consultar estado")).toBeDefined());
+    const calls = reads.mock.calls.length;
+    reads.mockImplementation(async () => Response.json(order1042({ status: "cancelled", cancelled: true, cancelledAt: "2026-10-30T12:00:00.000Z" })));
+    await click(button("Consultar estado"));
+    await vi.waitFor(() => expect(container.textContent).toContain("Pedido cancelado."));
+    expect(reads.mock.calls.length).toBe(calls + 1);
   });
 });
 

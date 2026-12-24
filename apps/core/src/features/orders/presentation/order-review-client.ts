@@ -3,10 +3,11 @@ import type { AppError, Result } from "@shared/result";
 import { orderAggregateSchema, type OrderAggregateResponse } from "@shared/contracts/orders";
 import { confirmOrderReviewResponseSchema, orderReviewErrorSchema, orderReviewResponseSchema, undoRefusalSchema, type ConfirmOrderReviewRequest, type ConfirmOrderReviewResponse, type OrderReviewError, type OrderReviewResponse } from "@shared/contracts/order-review";
 import { undoMessageResponseSchema, undoMessageErrorSchema } from "@shared/contracts/order-message-undo";
-import type { z } from "zod";
+import { z } from "zod";
 import type { VariantPricing } from "@shared/volume-prices";
-import { readVariantPrices } from "@core/src/features/orders/presentation/variant-prices-client";
-import { privateFetch } from "@core/app/lib/private-fetch";
+import { leaveWhenRefused } from "@core/app/lib/access-refusal";
+import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
+import { variantPricesQuery } from "@core/src/features/orders/presentation/use-kept-pricing";
 import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 
 /** `no_answer` is a request that may or may not have been applied (network, timeout, unreadable answer): the caller repeats it with the same id. */
@@ -28,65 +29,53 @@ export type OrderReviewApi = Readonly<{
   variantPrices: (variantIds: readonly string[]) => Promise<Readonly<Record<string, VariantPricing>> | null>;
 }>;
 
-const timeoutMs = 15000;
 const path = (orderId: string, suffix: string) => `/api/orders/${encodeURIComponent(orderId)}${suffix}`;
 
-async function send(url: string, init: RequestInit = {}): Promise<Response | null> {
+/** A refusal of access leaves the screen; status 0, and an answer that is missing or unreadable, may be asked again. */
+function failure(error: unknown): ReviewApiError {
+  leaveWhenRefused(error);
+  if (!(error instanceof RequestError) || error.status === 0) return { code: "no_answer", message: "No answer" };
+  return error.status === 404 ? { code: "not_found", message: "Not found" } : { code: "unavailable", message: "Unavailable" };
+}
+
+// Each request is the function of the query or mutation that runs it; they answer a `Result`, which `untilAnswered` reads.
+const { queryFn: load } = { queryFn: async (orderId: string): Promise<Result<LoadedReview, ReviewApiError>> => {
   try {
-    return await privateFetch(url, { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
-      ...init, headers: init.body ? { ...discountHeaders, "content-type": "application/json" } : discountHeaders });
-  } catch { return null; }
-}
+    const [review, order] = await Promise.all([requestJson(path(orderId, "/review?rows=all"), orderReviewResponseSchema, { headers: discountHeaders }),
+      requestJson(path(orderId, "/aggregate"), orderAggregateSchema, { headers: discountHeaders })]);
+    return ok({ review, order });
+  } catch (error) { return err(failure(error)); }
+} };
 
-async function json(response: Response): Promise<unknown> {
-  try { return await response.json(); } catch { return undefined; }
-}
-
-const failure = (response: Response | null): ReviewApiError => response === null ? { code: "no_answer", message: "No answer" } : response.status === 404 ? { code: "not_found", message: "Not found" } : { code: "unavailable", message: "Unavailable" };
-
-async function load(orderId: string): Promise<Result<LoadedReview, ReviewApiError>> {
-  const [review, order] = await Promise.all([send(path(orderId, "/review?rows=all")), send(path(orderId, "/aggregate"))]);
-  if (!review?.ok || !order?.ok) return err(failure(!review?.ok ? review : order));
-  const [reviewBody, orderBody] = [orderReviewResponseSchema.safeParse(await json(review)), orderAggregateSchema.safeParse(await json(order))];
-  return reviewBody.success && orderBody.success ? ok({ review: reviewBody.data, order: orderBody.data }) : err({ code: "unavailable", message: "Unreadable answer" });
-}
-
-async function confirm(orderId: string, request: ConfirmOrderReviewRequest): Promise<Result<ConfirmOrderReviewResponse, ConfirmApiError>> {
-  const response = await send(path(orderId, "/reviews"), { method: "POST", body: JSON.stringify(request) });
-  if (!response) return err({ code: "no_answer", message: "No answer" });
-  const body = await json(response);
-  if (response.ok) {
-    const parsed = confirmOrderReviewResponseSchema.safeParse(body);
-    return parsed.success ? ok(parsed.data) : err({ code: "no_answer", message: "No answer" });
+const { mutationFn: confirm } = { mutationFn: async (orderId: string, request: ConfirmOrderReviewRequest): Promise<Result<ConfirmOrderReviewResponse, ConfirmApiError>> => {
+  try { return ok(await requestJson(path(orderId, "/reviews"), confirmOrderReviewResponseSchema, jsonBody("POST", request, discountHeaders))); }
+  catch (error) {
+    const refused = error instanceof RequestError && [400, 409, 422].includes(error.status) ? orderReviewErrorSchema.safeParse(error.body) : null;
+    return err(refused?.success ? { code: "refused", message: refused.data.error, error: refused.data } : failure(error));
   }
-  if (response.status === 400 || response.status === 409 || response.status === 422) {
-    const refused = orderReviewErrorSchema.safeParse(body);
-    if (refused.success) return err({ code: "refused", message: refused.data.error, error: refused.data });
-  }
-  return err(failure(response));
-}
+} };
 
-async function undo(orderId: string, messageId: string) {
-  const response = await send(path(orderId, `/messages/${encodeURIComponent(messageId)}/undo`), { method: "POST" });
-  if (!response) return err<UndoApiError>({ code: "no_answer", message: "No answer" });
-  const body = await json(response);
-  if (response.ok) {
-    const parsed = undoMessageResponseSchema.safeParse(body);
-    return parsed.success ? ok(parsed.data) : err<UndoApiError>({ code: "no_answer", message: "No answer" });
+const { mutationFn: undo } = { mutationFn: async (orderId: string, messageId: string): Promise<Result<Readonly<{ order: OrderAggregateResponse; review: OrderReviewResponse }>, UndoApiError>> => {
+  try { return ok(await requestJson(path(orderId, `/messages/${encodeURIComponent(messageId)}/undo`), undoMessageResponseSchema, { method: "POST", headers: discountHeaders })); }
+  catch (error) {
+    const refused = error instanceof RequestError && error.status === 409 ? undoMessageErrorSchema.safeParse(error.body) : null;
+    return err(refused?.success ? { code: "refused", message: refused.data.error, reason: refused.data.reason, variantId: refused.data.variantId ?? null } : failure(error));
   }
-  const refused = response.status === 409 ? undoMessageErrorSchema.safeParse(body) : null;
-  if (refused?.success) return err<UndoApiError>({ code: "refused", message: refused.data.error, reason: refused.data.reason, variantId: refused.data.variantId ?? null });
-  return err<UndoApiError>(failure(response));
-}
+} };
 
-async function recordLinkAction(orderId: string, input: Readonly<{ id: string; action: "copy" | "open" | "send" }>): Promise<void> {
+const { mutationFn: recordLinkAction } = { mutationFn: async (orderId: string, input: Readonly<{ id: string; action: "copy" | "open" | "send" }>): Promise<void> => {
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const response = await send(path(orderId, "/link-actions"), { method: "POST", body: JSON.stringify({ version: 1, ...input }) });
-    if (response && (response.ok || response.status < 500)) return;
+    try { await requestJson(path(orderId, "/link-actions"), z.null(), jsonBody("POST", { version: 1, ...input }, discountHeaders)); return; }
+    catch (error) {
+      leaveWhenRefused(error);
+      if (error instanceof RequestError && error.status !== 0 && error.status < 500) return;
+    }
   }
-}
+} };
 
-export const webOrderReviewApi: OrderReviewApi = { load, confirm, undo, recordLinkAction, variantPrices: (variantIds) => readVariantPrices(variantIds) };
+const variantPrices: OrderReviewApi["variantPrices"] = (variantIds) => variantPricesQuery(variantIds).queryFn({}).catch((error: unknown) => { leaveWhenRefused(error); return null; });
+
+export const webOrderReviewApi: OrderReviewApi = { load, confirm, undo, recordLinkAction, variantPrices };
 
 export const defaultRetryDelaysMs: readonly number[] = [1500, 3000];
 

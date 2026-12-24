@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import type { ConfirmOrderReviewResponse, OrderReviewResponse } from "@shared/contracts/order-review";
+import type { ConfirmOrderReviewRequest, ConfirmOrderReviewResponse, OrderReviewResponse } from "@shared/contracts/order-review";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { Money } from "@shared/money";
 import { Button } from "@core/app/components/ui/button";
@@ -62,8 +63,16 @@ type Props = Readonly<{
 /** «Revisa el pedido #N»: the doubtful changes with their controls, the points to resolve, the products and the total. Confirming saves the corrections and records the review. */
 export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, money, time, retryDelaysMs, onClose, onOrderChanged }: Props) {
   const { t } = useTranslation();
-  const [data, setData] = useState<LoadedReview>(initial);
-  const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
+  // The dialog's own read: it starts from what the page had and ignores what the page reads while it is open.
+  const queryClient = useQueryClient();
+  const dialogKey = ["orders", orderId, "review", "dialog"];
+  const read = useQuery({ queryKey: dialogKey, initialData: initial, enabled: false, queryFn: async () => {
+    const loaded = await api.load(orderId);
+    if (!loaded.success) throw loaded.error;
+    return loaded.data;
+  } });
+  const data = read.data;
+  const load = read.isFetching ? "loading" : read.isError ? "failed" : read.isFetchedAfterMount ? "ready" : "loading";
   const [corrections, setCorrections] = useState<Corrections>({});
   const [affected, setAffected] = useState<readonly string[]>([]);
   const [alert, setAlert] = useState<Alert | null>(null);
@@ -96,13 +105,9 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
 
   // The review reads again as it opens, so what it shows is what core holds now. The corrections stay on the items nothing touched.
   async function refresh(touched: readonly string[] = []) {
-    setLoad("loading");
-    const loaded = await api.load(orderId);
-    if (!loaded.success) { setLoad("failed"); return; }
     const previous = dataRef.current.order.items;
-    setCorrections(reconcile(correctionsRef.current, previous, loaded.data.order.items, touched));
-    setData(loaded.data);
-    setLoad("ready");
+    const { data: fresh, isError } = await read.refetch();
+    if (!isError && fresh) setCorrections(reconcile(correctionsRef.current, previous, fresh.order.items, touched));
   }
   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -120,6 +125,9 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
 
   const closeRequest = () => { if (corrected) setLeaving(true); else onClose({ kind: "closed" }); };
 
+  const confirmation = useMutation({ mutationFn: (request: ConfirmOrderReviewRequest) => untilAnswered(() => api.confirm(orderId, request), retryDelaysMs, () => setPhase("in_doubt")) });
+  const undoMessage = useMutation({ mutationFn: (row: MessageRow) => untilAnswered(() => api.undo(orderId, row.messageId), retryDelaysMs, () => setUndoing({ row, progress: "in_doubt" })) });
+
   async function confirm(freeDeliveryLoss: "refuse" | "accept" = "refuse") {
     setLoss(null);
     const request = toRequest(corrections);
@@ -127,7 +135,7 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     setAlert(null);
     setPhase("saving");
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setAlert({ text: t("orderReview.saveFailed"), focus: false }); setPhase("idle"); return; }
-    const result = await untilAnswered(() => api.confirm(orderId, { version: 1, id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections: [...request], ...request.length > 0 || removing ? { freeDeliveryLoss } : {}, ...removing ? { removeDiscounts: true as const } : {} }), retryDelaysMs, () => setPhase("in_doubt"));
+    const result = await confirmation.mutateAsync({ version: 1, id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections: [...request], ...request.length > 0 || removing ? { freeDeliveryLoss } : {}, ...removing ? { removeDiscounts: true as const } : {} });
     setPhase("idle");
     if (result.success) { onClose({ kind: "confirmed", changedMeanwhile: result.data.changedMeanwhile, total: result.data.total, shownTotal }); return; }
     const error = result.error;
@@ -151,9 +159,10 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
   async function undo(row: MessageRow) {
     setUndoing({ row, progress: "working" });
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setUndoing({ row, progress: "failed" }); return; }
-    const result = await untilAnswered(() => api.undo(orderId, row.messageId), retryDelaysMs, () => setUndoing({ row, progress: "in_doubt" }));
+    const result = await undoMessage.mutateAsync(row);
     if (result.success) {
-      setData(result.data); setUndoing(null); setUndoDone(true); setAlert(null); setAffected([]);
+      await queryClient.cancelQueries({ queryKey: dialogKey, exact: true });
+      queryClient.setQueryData(dialogKey, result.data); setUndoing(null); setUndoDone(true); setAlert(null); setAffected([]);
       reviewId.current = crypto.randomUUID();
       onOrderChanged();
       return;

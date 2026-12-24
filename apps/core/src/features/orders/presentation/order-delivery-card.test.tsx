@@ -8,22 +8,25 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
-import { ok } from "@shared/functional";
 import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-delivery-card";
 import {
   buildCreateRequest, clearCustomer, initialDraft, invalidFields, refreshFromLoader, setCustomer, type DeliveryDraft, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 import { applyRateRecovery } from "@core/src/features/orders/presentation/new-sale-outcome";
 
-vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () => ({ requestDeliveryQuotation: vi.fn() }));
 vi.mock("@core/app/components/peru-district-select", () => ({
   PeruDistrictSelect: ({ value, onChange, disabled, invalid }: { value: string | null; onChange: (code: string) => void; disabled?: boolean; invalid?: boolean }) =>
     <button type="button" data-testid="district" data-value={value ?? ""} data-invalid={String(invalid === true)} disabled={disabled} onClick={() => onChange("150122")}>Distrito</button>,
 }));
-import { requestDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
+import { quotationBody } from "@core/src/features/orders/presentation/quotation.fixture";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
+/** What core quotes; the calls count the quotations stored. */
+const quote = vi.fn<() => unknown>();
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+const otherRateId = "00000000-0000-4000-8000-0000000000e3";
 const orderId = "00000000-0000-4000-8000-000000001042";
 const rateId = "00000000-0000-4000-8000-0000000000e1";
 const newRateId = "00000000-0000-4000-8000-0000000000e2";
@@ -59,9 +62,10 @@ describe("OrderDeliveryCard", () => {
   let latest: OrderViewState;
   let setState: (update: (state: OrderViewState) => OrderViewState) => void;
   beforeEach(() => {
-    vi.mocked(requestDeliveryQuotation).mockResolvedValue(ok({ rates: [{ id: newRateId, method: "home", price: pen(12), optionId: "o", zoneId: "z", zoneName: "Lima" }] } as never));
+    quote.mockReturnValue(quotationBody([newRateId, 12]));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(quote(), { status: 201 })));
   });
-  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.clearAllMocks(); });
+  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
   function Harness({ initial, settings: provided }: { initial: OrderViewState; settings: DeliverySettingsResponse | null }) {
     const [state, set] = useState(initial);
@@ -74,7 +78,7 @@ describe("OrderDeliveryCard", () => {
   }
   async function mount(initial: OrderViewState, provided: DeliverySettingsResponse | null = settings) {
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => root!.render(<Harness initial={initial} settings={provided} />));
+    await act(async () => root!.render(withQueries(<Harness initial={initial} settings={provided} />)));
   }
   const tab = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[role=tab]")].find(node => node.textContent === name)!;
   const choose = (name: string) => act(async () => { tab(name).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })); });
@@ -138,13 +142,11 @@ describe("OrderDeliveryCard", () => {
 
   test("sets the quoted price of the chosen rate so a replaced delivery can be saved", async () => {
     // With a single rate nothing is left to choose (it is selected for the seller); two rates keep the choice.
-    vi.mocked(requestDeliveryQuotation).mockResolvedValue(ok({ rates: [
-      { id: newRateId, method: "home", price: pen(12), optionId: "o", zoneId: "z", zoneName: "Lima" },
-      { id: "00000000-0000-4000-8000-0000000000e3", method: "home", price: pen(9), optionId: "o2", zoneId: "z", zoneName: "Lima" }] } as never));
+    quote.mockReturnValue(quotationBody([newRateId, 12], [otherRateId, 9]));
     await mount(savedState());
     await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
+    await settle();
     expect(latest.draft.delivery.fields.rateId).toBe("");
-    await act(async () => { await Promise.resolve(); });
     const trigger = document.getElementById("order-delivery-rateId")!;
     expect(trigger).not.toBeNull();
     await act(async () => { trigger.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0, ctrlKey: false })); trigger.click(); });
@@ -218,44 +220,44 @@ describe("OrderDeliveryCard", () => {
     expect(saved.textContent).not.toContain("Miraflores");
     expect(saved.textContent).not.toContain("Tarifa de entrega");
     expect(document.getElementById("order-delivery-rateId")).toBeNull();
-    expect(requestDeliveryQuotation).not.toHaveBeenCalled();
+    expect(quote).not.toHaveBeenCalled();
   });
 
   test("opening a saved home order does not quote; changing the district does", async () => {
     await mount(savedState());
-    expect(requestDeliveryQuotation).not.toHaveBeenCalled();
+    expect(quote).not.toHaveBeenCalled();
     await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
-    expect(requestDeliveryQuotation).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(quote).toHaveBeenCalledTimes(1);
     expect(document.querySelector("[data-testid=saved-delivery]")).toBeNull();
   });
 
   test("quotes again after a refused save without choosing the district again, and a revalidation keeps the rate picked afterwards", async () => {
     let quotations = 0;
-    vi.mocked(requestDeliveryQuotation).mockImplementation(async () => {
-      quotations += 1;
-      return ok({ rates: [{ id: `00000000-0000-4000-8000-00000000010${quotations}`, method: "home", price: pen(12), optionId: "o", zoneId: "z", zoneName: "Lima" }] } as never);
-    });
+    quote.mockImplementation(() => quotationBody([`00000000-0000-4000-8000-00000000010${++quotations}`, 12]));
     await mount(savedState());
     await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
-    expect(requestDeliveryQuotation).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(quote).toHaveBeenCalledTimes(1);
     for (const refusal of [{ price: pen(12) }, "clear" as const]) {
-      const before = vi.mocked(requestDeliveryQuotation).mock.calls.length;
+      const before = quote.mock.calls.length;
       await act(async () => setState((state) => applyRateRecovery(state, refusal)));
-      expect(requestDeliveryQuotation).toHaveBeenCalledTimes(before + 1);
+      await settle();
+      expect(quote).toHaveBeenCalledTimes(before + 1);
       expect(latest.draft.delivery.fields.districtCode).toBe("150122");
     }
     const picked = `00000000-0000-4000-8000-00000000010${quotations}`;
     await act(async () => setState((state) => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, fields: { ...state.draft.delivery.fields, rateId: picked, ratePrice: pen(12) } } } })));
-    const calls = vi.mocked(requestDeliveryQuotation).mock.calls.length;
+    const calls = quote.mock.calls.length;
     await act(async () => setState((state) => refreshFromLoader(state, { order: order(), revisions, lineCatalog: null })));
-    expect(requestDeliveryQuotation).toHaveBeenCalledTimes(calls);
+    expect(quote).toHaveBeenCalledTimes(calls);
     expect(latest.draft.delivery.fields.rateId).toBe(picked);
   });
 
   test("shows the saved rate of a locked home order as the internal cost", async () => {
     await mount(savedState({ deliveryStatus: "delivered" }));
     expect(document.body.textContent).toContain("Costo de entrega (interno): S/");
-    expect(requestDeliveryQuotation).not.toHaveBeenCalled();
+    expect(quote).not.toHaveBeenCalled();
   });
 
   test("disables everything on a cancelled order and keeps showing its delivery", async () => {
@@ -316,10 +318,11 @@ describe("OrderDeliveryCard", () => {
   });
 
   test("marks the rate with a focus target when the district is chosen but no rate is", async () => {
-    vi.mocked(requestDeliveryQuotation).mockResolvedValue(ok({ rates: [] } as never));
+    quote.mockReturnValue(quotationBody());
     await mount(newState());
     await choose("Domicilio");
     await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
+    await settle();
     const target = document.getElementById("order-delivery-rateId")!;
     expect(target.parentElement!.getAttribute("data-invalid")).toBe("true");
     expect(invalidFields(latest).map(mark => mark.field)).toContain("rateId");
@@ -346,6 +349,7 @@ describe("OrderDeliveryCard", () => {
     await choose("Domicilio");
     expect(document.querySelector("[data-testid=district]")!.getAttribute("data-invalid")).toBe("true");
     await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
+    await settle();
     expect(document.querySelector("[data-testid=district]")!.getAttribute("data-invalid")).toBe("false");
   });
 
@@ -353,18 +357,18 @@ describe("OrderDeliveryCard", () => {
     await mount(newState());
     await choose("Domicilio");
     await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
+    await settle();
     expect(latest.draft.delivery.fields).toMatchObject({ rateId: newRateId, ratePrice: pen(12) });
     expect(invalidFields(latest).map(mark => mark.field)).not.toContain("rateId");
     expect(document.body.textContent).not.toContain("Selecciona una tarifa");
   });
 
   test("keeps the choice when the district offers several rates", async () => {
-    vi.mocked(requestDeliveryQuotation).mockResolvedValue(ok({ rates: [
-      { id: newRateId, method: "home", price: pen(12), optionId: "o", zoneId: "z", zoneName: "Lima" },
-      { id: "00000000-0000-4000-8000-0000000000e3", method: "home", price: pen(9), optionId: "o2", zoneId: "z", zoneName: "Lima" }] } as never));
+    quote.mockReturnValue(quotationBody([newRateId, 12], [otherRateId, 9]));
     await mount(newState());
     await choose("Domicilio");
     await act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
+    await settle();
     expect(latest.draft.delivery.fields.rateId).toBe("");
   });
 
@@ -386,5 +390,76 @@ describe("OrderDeliveryCard", () => {
     expect(document.body.textContent).not.toContain("PE +51");
     await type("phone", "ext 12");
     expect(latest.draft.delivery.fields.phone).toBe("ext 12");
+  });
+
+  const district = () => act(async () => { document.querySelector<HTMLButtonElement>("[data-testid=district]")!.click(); });
+  const editFields = (patch: object) => act(async () => setState(state => ({ ...state, draft: { ...state.draft, delivery: { ...state.draft.delivery, fields: { ...state.draft.delivery.fields, ...patch } } } })));
+
+  test("a district is quoted once, and locking and unlocking the form does not quote it again", async () => {
+    await mount(savedState());
+    await district();
+    await settle();
+    await act(async () => setState(state => ({ ...state, loaded: { ...state.loaded!, order: order({ cancelled: true }) } })));
+    await act(async () => setState(state => ({ ...state, loaded: { ...state.loaded!, order: order() } })));
+    await settle();
+    expect(quote).toHaveBeenCalledTimes(1);
+  });
+
+  test("changing the district quickly offers only the rates of the last one", async () => {
+    const answers: (() => void)[] = [];
+    const at = (districtCode: string, id: string) => ({ ...quotationBody([id, 12]), destination: { country: "PE", districtCode, address: null, instructions: null } });
+    vi.stubGlobal("fetch", vi.fn((_url: string, init: RequestInit) => new Promise<Response>(resolve => {
+      const code = (JSON.parse(String(init.body)) as { destination: { districtCode: string } }).destination.districtCode;
+      answers.push(() => resolve(Response.json(at(code, code === "150122" ? newRateId : otherRateId), { status: 201 })));
+    })));
+    await mount(newState());
+    await choose("Domicilio");
+    await district();
+    await editFields({ districtCode: "150101", rateId: "" });
+    await act(async () => answers[1]!());
+    await settle();
+    await act(async () => answers[0]!());
+    await settle();
+    expect(latest.draft.delivery.fields.rateId).toBe(otherRateId);
+  });
+
+  test("a failed quotation is asked again only with Reintentar", async () => {
+    const fetcher = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetcher);
+    await mount(savedState());
+    await district();
+    await settle();
+    await act(async () => setState(state => ({ ...state, loaded: { ...state.loaded!, order: order({ cancelled: true }) } })));
+    await act(async () => setState(state => ({ ...state, loaded: { ...state.loaded!, order: order() } })));
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await act(async () => { [...document.querySelectorAll("button")].find(item => item.textContent === "Reintentar tarifas")!.click(); });
+    await settle();
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  test("a save refused for a stale rate quotes again and clears the rate that is gone", async () => {
+    await mount(savedState());
+    await district();
+    await settle();
+    expect(latest.draft.delivery.fields.rateId).toBe(newRateId);
+    quote.mockReturnValue(quotationBody([otherRateId, 9], [rateId, 12]));
+    await act(async () => setState(state => applyRateRecovery(state, "clear")));
+    await settle();
+    expect(quote).toHaveBeenCalledTimes(2);
+    expect(latest.draft.delivery.fields.rateId).toBe("");
+  });
+
+  test("returning to the saved place after quoting keeps its rate, picks no other and leaves the order without changes", async () => {
+    await mount(savedState());
+    const saved = latest.draft.delivery.fields;
+    await choose("Recojo en tienda");
+    await choose("Domicilio");
+    await editFields({ districtCode: "150101", rateId: "" });
+    await settle();
+    await choose("Recojo en tienda");
+    await choose("Domicilio");
+    await settle();
+    expect(latest.draft.delivery.fields).toEqual(saved);
   });
 });

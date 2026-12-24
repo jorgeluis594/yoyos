@@ -22,8 +22,7 @@ import { PaymentMethodsUnavailable } from "@core/src/features/orders/presentatio
 import { choiceKey, choiceOptions, type PaymentChoiceFields, type PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 import { paymentDate, paymentRowId, visibleAmountMismatch, walletReading, walletWhen, type PaymentFormat } from "@core/src/features/orders/presentation/payment-row";
 import { AmountMismatchNotice } from "@core/src/features/orders/presentation/amount-mismatch-notice";
-import { ConfirmedByWallet, WalletCandidates } from "@core/src/features/orders/presentation/wallet-candidates";
-import type { WalletPickOutcome } from "@core/src/features/orders/presentation/wallet-match-client";
+import { ConfirmedByWallet, WalletCandidates, type WalletPickOutcome } from "@core/src/features/orders/presentation/wallet-candidates";
 import { PaymentDialog, type PaymentDialogKind } from "@core/src/features/orders/presentation/receipt-dialog";
 import { draftPaymentChecks, type DraftPaymentCheck, type Estimate, type OrderExtraFee, type PaymentRow } from "@core/src/features/orders/presentation/order-view-state";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";

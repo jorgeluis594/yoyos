@@ -1,8 +1,9 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { cancelOrderResponseSchema, orderAggregateSchema, type OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CancelOrderError } from "@core/src/features/orders/application/cancel-order";
-import { privateFetch } from "@core/app/lib/private-fetch";
+import { RequestError, requestJson } from "@core/app/lib/request";
 import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 
 export type CancelOrderActionError = CancelOrderError | Readonly<{ code: "INVALID_INPUT" | "INTERNAL_ERROR"; message: string }>;
@@ -17,25 +18,18 @@ export type CancellationUiState =
   | Readonly<{ kind: "failed"; error: CancelOrderActionError }>
   | Readonly<{ kind: "uncertain"; orderId: string; cause: CancelOrderActionError }>;
 
-export async function readCancellationOrder(id: string): Promise<Result<OrderAggregateResponse, CancelOrderActionError>> {
-  try {
-    const response = await privateFetch(`/api/orders/${encodeURIComponent(id)}/aggregate`, { credentials: "same-origin", cache: "no-store", headers: discountHeaders, signal: AbortSignal.timeout(15000) });
-    if (response.status === 401 || response.status === 403) throw response;
-    if (response.status === 404) return err({ code: "ORDER_NOT_FOUND", message: "Order unavailable" });
-    if (!response.ok) return err({ code: "INTERNAL_ERROR", message: "Unable to read order" });
-    const parsed = orderAggregateSchema.safeParse(await response.json());
-    if (!parsed.success || parsed.data.id !== id || ((parsed.data.cancelled || parsed.data.status === "cancelled") && !cancelOrderResponseSchema.safeParse(parsed.data).success))
-      return err({ code: "INTERNAL_ERROR", message: "Invalid order response" });
-    return ok(parsed.data);
-  } catch (cause) {
-    if (cause instanceof Response) throw cause;
-    return err({ code: "INTERNAL_ERROR", message: "Unable to read order" });
-  }
-}
+const orderOf = (id: string) => orderAggregateSchema.refine((order) => order.id === id
+  && ((!order.cancelled && order.status !== "cancelled") || cancelOrderResponseSchema.safeParse(order).success));
 
-export async function verifyCancellation(id: string, cause: CancelOrderActionError,
-  read: typeof readCancellationOrder = readCancellationOrder): Promise<CancellationClientResult> {
-  const found = await read(id);
+/** One read of the order to verify a save that just ended. Each `check` has its own key: it never joins a read that started before. */
+export const readOrderCheck = (queryClient: QueryClient, id: string, check: string): Promise<Result<OrderAggregateResponse, CancelOrderActionError>> =>
+  queryClient.fetchQuery({ queryKey: ["orders", id, "aggregate", check],
+    queryFn: ({ signal }) => requestJson(`/api/orders/${encodeURIComponent(id)}/aggregate`, orderOf(id), { signal, headers: discountHeaders }) })
+    .then(ok, (error: unknown) => err(error instanceof RequestError && error.status === 404
+      ? { code: "ORDER_NOT_FOUND" as const, message: "Order unavailable" } : { code: "INTERNAL_ERROR" as const, message: "Unable to read order" }));
+
+/** What the order read after a cancellation says about it. */
+export function verifyCancellation(id: string, cause: CancelOrderActionError, found: Result<OrderAggregateResponse, CancelOrderActionError>): CancellationClientResult {
   if (!found.success) return { operation: "cancellation", orderId: id, outcome: found.error.code === "ORDER_NOT_FOUND"
     ? { kind: "failed", error: found.error } : cause.code === "INVALID_TRANSITION"
       ? { kind: "failed", error: cause, refreshFailed: true } : { kind: "uncertain", cause: found.error } };
