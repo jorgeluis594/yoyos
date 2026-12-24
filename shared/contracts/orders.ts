@@ -7,12 +7,13 @@ import { moneySchema } from "@shared/contracts/money";
 import { peruDeliveryDistrictSchema, peruDistrictCodeSchema } from "@shared/contracts/peru-location";
 import { deliveryExtraFeeSchema, deliveryPaymentSchema, pickupPointSchema } from "@shared/contracts/delivery-settings";
 import { orderRevisionSchema } from "@shared/contracts/order-revisions";
-import { parseDispatchDate } from "@shared/dispatch-date";
+import { dispatchDateSchema } from "@shared/contracts/delivery-dispatch";
+import { transitDaysSchema } from "@shared/dispatch-days";
 import { maxOrderLines } from "@shared/orders-edit";
 import { internationalPhonePattern } from "@shared/phone";
 import { walletProviderFitsMethod, walletProviderSchema } from "@shared/wallet-providers";
 
-export const dispatchDateSchema = z.string().refine((value) => parseDispatchDate(value).success, { message: "Invalid dispatch date" });
+export { dispatchDateSchema };
 
 export const orderSelectionSchema = z.strictObject({
   id: z.uuid(),
@@ -58,6 +59,21 @@ export type RatedDeliverySelectionRequest = z.infer<typeof ratedDeliverySelectio
 export type SetRatedOrderDeliveryRequest = z.infer<typeof setRatedOrderDeliverySchema>;
 /** `PUT /api/orders/:id/delivery`. */
 export const updateOrderDeliveryRequestSchema = setRatedOrderDeliverySchema.extend({ freeDeliveryLoss: freeDeliveryLossSchema.optional() });
+
+const amendedReference = z.string().trim().max(1000).nullable().transform((value) => value || null);
+/** A correction of who receives, and of a home address: it keeps the agreed price and agency. */
+export const deliveryAmendmentSchema = z.discriminatedUnion("method", [
+  z.strictObject({ method: z.literal("home"), recipient: recipientSchema, address: z.string().trim().min(1).max(500), instructions: amendedReference }),
+  z.strictObject({ method: z.literal("agency"), recipient: agencyRecipientSchema }),
+  z.strictObject({ method: z.literal("store"), recipient: recipientSchema }),
+]);
+/** The three bodies of the delivery route: a new delivery, a correction of it, or only the dispatch day. An absent day leaves the saved one. */
+export const changeOrderDeliveryRequestSchema = z.union([
+  updateOrderDeliveryRequestSchema.extend({ scheduledDispatchDate: dispatchDateSchema.nullable().optional() }),
+  z.strictObject({ amendment: deliveryAmendmentSchema, scheduledDispatchDate: dispatchDateSchema.nullable().optional() }),
+  z.strictObject({ scheduledDispatchDate: dispatchDateSchema.nullable() }),
+]);
+export type ChangeOrderDeliveryRequest = z.input<typeof changeOrderDeliveryRequestSchema>;
 
 /** The customer a seller types by hand when creating an order; saved as the order buyer. */
 export const newOrderCustomerSchema = z.strictObject({ name: z.string().trim().min(1).max(120), phone: z.string().regex(internationalPhonePattern) });
@@ -173,6 +189,8 @@ export const orderAggregateSchema = z.strictObject({ checkoutEnabledAt: z.iso.da
   billing: orderBillingSchema.nullable().optional(),
   /** The items revision, the base a mobile edit sends back. */
   revisions: z.strictObject({ items: orderRevisionSchema }),
+  /** The agreed transit time, sent only to a client that reads dispatch days (`x-delivery-dispatch`). */
+  deliveryTransitDays: transitDaysSchema.nullable().optional(),
   /** Sent only to a client that reads discounts. */
   discounts: orderDiscountsSchema.optional(),
   /** Only sent by GET /api/orders/:id/aggregate. Missing means unknown, never "no link": the client falls back to POST /checkout-link. */

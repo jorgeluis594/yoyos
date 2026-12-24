@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { deliveryCoverage, eligibleCoverageAgencies } from "@shared/delivery-coverage";
+import { courierCoverage, deliveryCoverage, eligibleCoverageAgencies } from "@shared/delivery-coverage";
 import { canonicalPeruArea, getPeruProvinces, getPeruDistricts, keepCoveredPeruPlace, offeredPeruDepartments, offeredPeruDistricts,
   offeredPeruProvinces, peruDepartments, settlePeruLocation } from "@shared/peru-geography";
 
@@ -119,4 +119,16 @@ test("canonical coverage output never needs a cast: it is already canonical", ()
   const { home: coverage } = deliveryCoverage({ zones: [zone({ departmentCodes: ["04"], provinceCodes: ["0401"], districtCodes: ["040103"] }, [home()])], agencies: [] });
   expect(coverage).toEqual(canonicalPeruArea(coverage));
   expect(coverage).toEqual(area(["04"]));
+});
+
+test("agency coverage is the zone within the departments of the option's courier", () => {
+  const option = (courierId, enabled = true) => ({ enabled, method: "agency", courierId });
+  const couriers = [{ id: "shalom", departmentCodes: ["04", "15"] }, { id: "olva", departmentCodes: ["08"] }];
+  const covered = (options) => courierCoverage({ zones: [zone({ departmentCodes: ["04", "08", "21"] }, options)], couriers }).agency;
+  expect(covered([option("shalom")])).toEqual(area(["04"]));
+  expect(covered([option("shalom"), option("olva")])).toEqual(area(["04", "08"]));
+  // A courier without active agencies, no courier and a turned-off option cover nothing.
+  expect(covered([option("retired"), option(null), option("shalom", false)])).toBeNull();
+  expect(courierCoverage({ zones: [zone({ districtCodes: ["150122"] }, [home(), option("olva")])], couriers }))
+    .toEqual({ home: area([], [], ["150122"]), agency: null });
 });
