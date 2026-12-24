@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, Switch, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
-import { getPeruDepartment, getPeruDistrict, getPeruDistricts, getPeruProvince, getPeruProvinces, peruAreaEntries, peruDepartments, selectPeruArea,
-  type PeruArea } from "@shared/peru-geography";
+import { getPeruDepartment, getPeruDistrict, getPeruProvince, peruAreaEntries, selectPeruArea, type PeruArea } from "@shared/peru-geography";
+import { searchPeruPlaces } from "@shared/peru-place-search";
 import { zoneDraft, zoneInput, type ZoneErrors, type ZoneInput } from "@mobile/features/delivery-settings/application/delivery-settings";
 import type { SaveStatus } from "@mobile/features/delivery-settings/presentation/use-instant-delivery-settings";
 import { overlapMessage, provinceLabel, titleCase, zoneOverlaps } from "@mobile/components/zone-entries";
@@ -16,19 +16,6 @@ import { ListRow } from "@mobile/components/ui/list-row";
 import { useTheme } from "@mobile/hooks/use-theme";
 
 const maxResults = 6;
-const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es").trim();
-type Place = PeruArea & Readonly<{ name: string; term: string }>;
-
-/** Departments, provinces and districts, in that order. */
-const allPlaces = (): readonly Place[] => {
-  const provinces = peruDepartments.flatMap(department => getPeruProvinces(department.code));
-  return [
-    ...peruDepartments.map(({ code, name }) => ({ kind: "department" as const, code, name })),
-    ...provinces.map(({ code, name }) => ({ kind: "province" as const, code, name: provinceLabel(code, name) })),
-    ...provinces.flatMap(province => getPeruDistricts(province.code)).map(({ code, name }) => ({ kind: "district" as const, code, name })),
-  ].map(place => ({ ...place, term: normalize(place.name) }));
-};
-
 /** What a search result and a chip say: «Miraflores · distrito, Lima». */
 export function placeLabel(area: PeruArea, t: TFunction) {
   if (area.kind === "department") return t("placeDepartment", { name: titleCase(getPeruDepartment(area.code)?.name ?? area.code) });
@@ -66,9 +53,7 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
-  const places = useMemo(() => allPlaces(), []);
-  const term = normalize(query);
-  const results = term.length < 2 ? [] : places.filter(place => place.term.includes(term)).slice(0, maxResults);
+  const results = searchPeruPlaces(query, maxResults);
   const refused = status.kind === "refused" && status.target === "editor" && status.error.code === "INVALID_DELIVERY_ZONE" ? status.error.field : undefined;
   const errors: ZoneErrors = { ...invalid, ...(refused === "name" ? { name: "nameRequired" } : refused ? { places: "placesRequired" } : {}) };
   const overlaps = zoneOverlaps(draft.places, zones, zone?.id ?? null);
@@ -95,7 +80,7 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
     </Field>
     {results.map(place => <ListRow key={`${place.kind}-${place.code}`} title={placeLabel(place, t)} trailing={<View />}
       onPress={() => { if (!locked) { setDraft({ ...draft, places: selectPeruArea(draft.places, place, true) }); setQuery(""); } }} />)}
-    {term.length >= 2 && results.length === 0 ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t("placeNoResults")}</ThemedText> : null}
+    {query.trim().length >= 2 && results.length === 0 ? <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t("placeNoResults")}</ThemedText> : null}
     {overlaps.length > 0 ? <ThemedText type="small" accessibilityRole="alert">{overlapMessage(overlaps, t)}</ThemedText> : null}
     <View style={styles.toggle}><ThemedText style={styles.label}>{t("zonesActiveSwitch")}</ThemedText>
       <Switch accessibilityLabel={t("zonesActiveSwitch")} value={draft.enabled} disabled={locked} trackColor={{ true: theme.primary }} onValueChange={enabled => setDraft({ ...draft, enabled })} /></View>
