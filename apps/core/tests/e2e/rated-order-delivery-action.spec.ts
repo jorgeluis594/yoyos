@@ -174,6 +174,8 @@ test("a seller moves an order from home delivery to an agency without choosing t
     const moved = await aggregate();
     expect(moved).toMatchObject({ delivery: { method: "agency", destination: { districtCode: "040110" }, agency: { name: "Shalom Cercado" } }, deliveryCharge: { amount: 12 }, total: { amount: 22 }, deliveryTransitDays: 2 });
     expect(moved.scheduledDispatchDate).toEqual(expect.any(String));
+    // «Listo» leaves the summary, with the dispatch day and the arrival date.
+    await page.getByRole("button", { name: "Listo", exact: true }).click();
     await browserExpect(page.locator("#order-delivery")).toContainText("llega aprox.");
     await editDelivery(page);
     for (const [width, height, label] of [[1280, 900, "desktop"], [360, 780, "mobile"]] as const) {

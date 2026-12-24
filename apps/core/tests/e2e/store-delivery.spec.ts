@@ -98,9 +98,10 @@ test("rated pickup freezes its point, a recipient correction records the editor 
       zones: [{ kind: "new", name: "Free home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] } })).ok()).toBe(true);
     await page.reload();
     await editDelivery(page);
-    // The only option of the district is chosen by itself, and its address is asked.
+    // The saved pickup stays chosen until the seller picks the home option of the district, whose address is then asked.
     await chooseDistrict(page, "040110");
     await browserExpect(deliveryOptions(page).filter({ hasText: "Home" })).toContainText("Entrega gratis");
+    await chooseDeliveryOption(page, "Home");
     // Saving is not disabled by the missing address: it refuses, marks the field and sends nothing.
     await page.getByRole("button", { name: "Guardar cambios" }).first().click();
     await browserExpect(page.getByText("No se guardó: revisa", { exact: false })).toBeVisible();
