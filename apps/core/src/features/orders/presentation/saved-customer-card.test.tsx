@@ -12,13 +12,12 @@ import type { SaveChangesResult } from "@core/src/features/orders/presentation/o
 import type { CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { order1042, revisions, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const read = vi.hoisted(() => vi.fn());
 const readCustomer = vi.hoisted(() => vi.fn());
-vi.mock("@core/src/features/orders/presentation/cancellation-client", () => ({ readCancellationOrder: read }));
-vi.mock("@core/src/features/orders/presentation/order-customer-client", () => ({ fetchOrderCustomer: readCustomer }));
+vi.mock("@core/src/features/orders/presentation/cancellation-client", () => ({ readOrderCheck: (_client: unknown, id: string) => read(id) }));
 const fetchSearch = vi.hoisted(() => vi.fn());
-vi.mock("@core/src/features/customers/presentation/customer-client", () => ({ fetchCustomerSearch: fetchSearch, fetchCustomerConflicts: vi.fn(async () => ({ byPhone: null, byDocument: null })) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -39,8 +38,19 @@ describe("SavedCustomerCard", () => {
   const onSaved = vi.fn();
   const sent: unknown[] = [];
   let answer: () => SaveChangesResult = () => ({ operation: "save_changes", code: "INTERNAL_ERROR" });
-  beforeEach(() => { readCustomer.mockResolvedValue({ success: true, data: null }); });
-  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; methods = companyMethods; vi.clearAllMocks(); });
+  beforeEach(() => {
+    readCustomer.mockResolvedValue({ success: true, data: null });
+    // The customer routes: the search answers what `fetchSearch` says for its text and nobody owns a typed phone or document.
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      // `GET /api/orders/:id/customer`, as `readCustomer` says it: the customer, or a read that fails.
+      if (url.startsWith("/api/orders/")) {
+        const found = await readCustomer(url.split("/")[3]);
+        return found.success ? Response.json({ customer: found.data }) : new Response("{}", { status: 503 });
+      }
+      return Response.json(url.includes("conflicts") ? { byPhone: null, byDocument: null } : await fetchSearch(JSON.parse(String(init.body)).q));
+    }));
+  });
+  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; sent.length = 0; methods = companyMethods; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
   let reload: (patch: Partial<OrderAggregateResponse>, current: CurrentCustomerJson | null) => void = () => {};
   let methods: PaymentMethodsState = companyMethods;
@@ -54,7 +64,7 @@ describe("SavedCustomerCard", () => {
     const router = createMemoryRouter([{ path: "/", element: <Probe initial={{ patch, current }} />, loader: () => null,
       action: async ({ request }) => { sent.push(await request.json()); return answer(); } }]);
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+    await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   }
   const card = () => document.getElementById("order-customer")!;
   const toast = () => document.querySelector("[data-slot=toast-message]")?.textContent;
@@ -491,5 +501,45 @@ describe("SavedCustomerCard", () => {
     await settle();
     expect(dialog()).toBeNull();
     expect(document.activeElement).toBe(opener);
+  });
+
+  const rosaNow: CurrentCustomerJson = { id: rosaId, name: "Rosa Díaz", phone: "+51988111222", document: null };
+  const link = () => card().querySelector("a[href^='/es-PE/customers/']")?.textContent && card().querySelector("a[href^='/es-PE/customers/']")?.getAttribute("aria-label");
+  const saveName = async (name: string) => {
+    answer = () => saved();
+    await openEdit();
+    await type("edit-customer-name", name);
+    await save();
+    await settle();
+    await settle();
+  };
+
+  test("saving the customer reads it once and shows who the order has now", async () => {
+    readCustomer.mockResolvedValue({ success: true, data: rosaNow });
+    await editOf();
+    expect(readCustomer).not.toHaveBeenCalled();
+    await saveName("Rosa Díaz");
+    expect(readCustomer).toHaveBeenCalledTimes(1);
+    expect(link()).toBe("Ver cliente Rosa Díaz");
+  });
+
+  test("a new customer from the page replaces the one that was read after a save", async () => {
+    readCustomer.mockResolvedValue({ success: true, data: rosaNow });
+    await editOf();
+    await saveName("Rosa Díaz");
+    await act(async () => { reload({ buyer: carlaBuyer }, { ...carla }); });
+    await settle();
+    expect(link()).toBe("Ver cliente Carla Ríos");
+  });
+
+  test("a customer read that started before the page reloaded does not replace the new one", async () => {
+    let finish: () => void = () => {};
+    readCustomer.mockImplementation(() => new Promise(resolve => { finish = () => resolve({ success: true, data: rosaNow }); }));
+    await editOf();
+    await saveName("Rosa Díaz");
+    await act(async () => { reload({ buyer: carlaBuyer }, { ...carla, name: "Carla R." }); });
+    await act(async () => finish());
+    await settle();
+    expect(link()).toBe("Ver cliente Carla R.");
   });
 });

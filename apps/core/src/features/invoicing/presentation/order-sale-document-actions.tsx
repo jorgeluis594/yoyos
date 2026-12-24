@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, FileText, Printer } from "lucide-react";
 import type { OrderBilling } from "@shared/orders-billing";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -10,7 +11,7 @@ import { IssueSaleDocumentDialog } from "@core/src/features/invoicing/presentati
 import { IssueSalesNoteDialog } from "@core/src/features/invoicing/presentation/issue-sales-note-dialog";
 import { documentNumberOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
 import type { TaxBuyerJson, SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
-import type { SaleDocumentApi, SaleDocumentFile, SalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
+import { checkSaleDocumentMutation, saleDocumentCardRead, saleDocumentFileMutation, saleDocumentRefusal, type SaleDocumentFile } from "@core/src/features/invoicing/presentation/sale-document-client";
 import type { SalesNoteRowJson } from "@core/src/features/invoicing/presentation/schemas";
 
 type Attempt = Extract<SaleDocumentCardJson, { kind: "tax_document" }>["taxDocument"];
@@ -38,8 +39,10 @@ export function billingBuyerOf(billing: OrderBilling | null | undefined, type: T
 export type OrderSaleDocumentActionsProps = Readonly<{
   /** What the order-detail loader read; `null` when only the tax document could not be read. */
   card: SaleDocumentCardJson | null;
-  api: SaleDocumentApi;
-  salesNoteApi: SalesNoteApi;
+  orderId: string;
+  /** The order's sale documents and nota de venta routes. */
+  saleDocumentsPath: string;
+  salesNotePath: string;
   /** The order customer's name: «Cliente» of the nota de venta dialog starts with it. */
   customerName: string;
   orderCancelled: boolean;
@@ -72,38 +75,17 @@ export type OrderSaleDocumentActions = Readonly<{
 
 /** The sale documents of «Pedido #N» in the header: the button, the items in **Más acciones**, the info line, the notices and the dialogs that issue them. */
 export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps): OrderSaleDocumentActions {
-  const { api, salesNoteApi, customerName, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs } = props;
+  const { orderId, saleDocumentsPath, salesNotePath, customerName, orderCancelled, settingsHref, money, payments, deliveryUndefined, billing, onChange, refreshMs = defaultRefreshMs } = props;
   const { t } = useTranslation();
-  const [card, setCard] = useState<SaleDocumentCardJson | null>(props.card);
-  const [seen, setSeen] = useState(props.card);
   const [dialog, setDialog] = useState<Issuing | null>(null);
   const [confirming, setConfirming] = useState<Issuing | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [checkFailed, setCheckFailed] = useState(false);
-  const [downloadFailed, setDownloadFailed] = useState<SaleDocumentFile | null>(null);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
-  const latest = useRef(card);
+  const [downloadFailed, setDownloadFailed] = useState<SaleDocumentFile | null>(null);
   const announced = useRef(0);
-  // Answers are ordered by the moment their request started: one that started before an adopted one is dropped (a late poll never puts an older state back).
-  const started = useRef(0);
-  const adopted = useRef(0);
-
-  // A new loader answer (the order view read the order again) replaces what is shown.
-  if (props.card !== seen) { setSeen(props.card); setCard(props.card); }
-  useEffect(() => { latest.current = card; });
-  useEffect(() => { adopted.current = started.current; }, [props.card]);
+  /** The next read says nothing about what changed: an alert already says why it was asked. */
+  const quiet = useRef(false);
 
   function announce(kind: Announcement["kind"], text: string) { announced.current += 1; setAnnouncement({ id: announced.current, kind, text }); }
-
-  /** Takes a tax document read later than the one shown, announces what changed in it and tells the order view. */
-  function adopt(next: SaleDocumentCardJson, order: number, silent = false) {
-    if (order < adopted.current) return;
-    adopted.current = order;
-    const before = latest.current;
-    setCard(next);
-    if (!silent) announceChange(before, next);
-    if (JSON.stringify(before) !== JSON.stringify(next)) onChange?.(next);
-  }
 
   function announceChange(before: SaleDocumentCardJson | null, next: SaleDocumentCardJson) {
     if (next.kind !== "tax_document") return;
@@ -114,67 +96,83 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     else if (taxDocument.status === "issued" && taxDocument.taxAuthority?.kind === "accepted" && was?.taxAuthority?.kind !== "accepted" && was !== null) announce("polite", t("saleDocument.announce.accepted", params));
   }
 
-  async function refresh(silent = false) {
-    const order = ++started.current;
-    const read = await api.read();
-    if (read.success) adopt(read.data, order, silent);
+  const queryClient = useQueryClient();
+  const queryKey = ["orders", orderId, "sale-documents"];
+  const check = useMutation(checkSaleDocumentMutation(saleDocumentsPath));
+  const { queryFn } = saleDocumentCardRead(saleDocumentsPath);
+  // Opening the order asks nothing. A tax document that waits for an answer is read while the tab is visible, and when it is shown again.
+  const polled = (read: Readonly<{ state: Readonly<{ data?: SaleDocumentCardJson | null }> }>) => !check.isPending && isUnresolved(read.state.data ?? null);
+  const { data: card = null, refetch } = useQuery({ queryKey, initialData: props.card, refetchOnMount: false,
+    refetchInterval: (read) => polled(read) && refreshMs, refetchOnWindowFocus: polled,
+    queryFn: async (context): Promise<SaleDocumentCardJson | null> => {
+      const silent = quiet.current;
+      quiet.current = false;
+      const next = await queryFn(context);
+      adopted(next, silent);
+      return next;
+    } });
+
+  /** Announces what changed in a card that was asked for and tells the order view. */
+  function adopted(next: SaleDocumentCardJson, silent = false) {
+    const before = queryClient.getQueryData<SaleDocumentCardJson | null>(queryKey) ?? null;
+    if (!silent) announceChange(before, next);
+    if (JSON.stringify(before) !== JSON.stringify(next)) onChange?.(next);
   }
 
-  // The refresh runs while the tab is visible and once more when it is shown again; hidden tabs never poll.
-  const unresolved = isUnresolved(card);
-  useEffect(() => {
-    if (!unresolved) return;
-    const tick = () => { if (document.visibilityState !== "hidden") void refresh(); };
-    const timer = setInterval(tick, refreshMs);
-    const shown = () => { if (document.visibilityState === "visible") void refresh(); };
-    document.addEventListener("visibilitychange", shown);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", shown); };
-  }, [unresolved, refreshMs]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** What is newer than any read in flight: a read that started before never puts an older state back. */
+  const show = (next: SaleDocumentCardJson | null) => queryClient.cancelQueries({ queryKey, exact: true }).then(() => queryClient.setQueryData(queryKey, next));
+  // A new loader answer (the order view read the order again) replaces what is shown, also when it could not read the card.
+  useEffect(() => { void show(props.card); }, [props.card]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function check(taxDocument: Attempt) {
-    setChecking(true); setCheckFailed(false);
-    const order = ++started.current;
-    const answer = await api.check(taxDocument.id);
-    setChecking(false);
-    if (answer.success) { adopt(answer.data, order); return; }
-    if (answer.error.code === "NOTHING_TO_CHECK") { void refresh(); return; }
-    setCheckFailed(true);
+  function take(next: SaleDocumentCardJson, silent = false) {
+    adopted(next, silent);
+    void show(next);
   }
+  const refresh = (silent = false) => { quiet.current = silent; void refetch(); };
 
-  async function downloadDocument(document: Readonly<{ id: string; series: string; number: number }>, file: SaleDocumentFile) {
+  const checkDocument = (taxDocument: Attempt) => check.mutate(taxDocument.id, { onSuccess: (next) => take(next),
+    onError: (error) => { if (saleDocumentRefusal(error).code === "NOTHING_TO_CHECK") refresh(); } });
+  const checkFailed = check.isError && saleDocumentRefusal(check.error).code !== "NOTHING_TO_CHECK";
+
+  // Said from the hook's options, which hear every download: the callbacks of `mutate` hear only the last one.
+  const file = useMutation({ ...saleDocumentFileMutation(saleDocumentsPath), onError: (_error, asked) => setDownloadFailed(asked.file) });
+  const downloadDocument = (document: Readonly<{ id: string; series: string; number: number }>, kind: SaleDocumentFile) => {
     setDownloadFailed(null);
-    const answer = await api.download(document.id, file, `${documentNumberOf(document)}.${file}`);
-    if (!answer.success) setDownloadFailed(file);
-  }
-  const download = (taxDocument: Attempt, file: SaleDocumentFile) => downloadDocument(taxDocument, file);
+    file.mutate({ id: document.id, file: kind, filename: `${documentNumberOf(document)}.${kind}` });
+  };
+  const download = (taxDocument: Attempt, kind: SaleDocumentFile) => downloadDocument(taxDocument, kind);
 
   // Focus goes to the button after the render that replaces it (issuing swaps «Emitir comprobante» for «Imprimir comprobante»), not before.
-  const refocus = useRef(false);
-  useEffect(() => { if (refocus.current && !dialog && !confirming) { refocus.current = false; document.getElementById(saleDocumentButtonId)?.focus(); } });
-  const focusButton = () => { refocus.current = true; };
+  // A new card reaches the screen a tick after the dialog closes: `replaced` is the one to wait out.
+  const refocus = useRef<Readonly<{ replaced?: SaleDocumentCardJson | null }> | null>(null);
+  useEffect(() => { if (refocus.current && !dialog && !confirming && refocus.current.replaced !== card) { refocus.current = null; document.getElementById(saleDocumentButtonId)?.focus(); } });
+  const focusButton = (replaced?: SaleDocumentCardJson | null) => { refocus.current = { replaced }; };
   const closeConfirm = () => { setConfirming(null); focusButton(); };
   const closeDialog = () => { setDialog(null); focusButton(); };
   // Issuing prints Yoyos's own PDF at once, whatever the provider does; the button prints it again later.
   const issued = (next: SaleDocumentCardJson) => {
-    setDialog(null); adopt(next, ++started.current, true); focusButton();
+    // A card the page already brought replaces nothing on screen, so there is no render to wait out.
+    const before = queryClient.getQueryData<SaleDocumentCardJson | null>(queryKey);
+    setDialog(null); take(next); focusButton(JSON.stringify(before) === JSON.stringify(next) ? undefined : before);
     if (next.kind !== "tax_document") return;
     const { taxDocument } = next;
     if (taxDocument.status === "queued" || taxDocument.status === "unconfirmed") announce("polite", t("saleDocument.announce.created", { type: t(`saleDocument.typeTitle.${taxDocument.kind}`), number: documentNumberOf(taxDocument) }));
-    else announceChange(null, next);
-    void download(taxDocument, "pdf");
+    download(taxDocument, "pdf");
   };
   // The nota de venta joins the card as it is: the order view reads the order again through `onChange`, and its PDF prints at once.
   const salesNoteIssued = (note: SalesNoteRowJson) => {
     setDialog(null);
-    const current = latest.current;
-    if (current && current.kind !== "unavailable") adopt({ ...current, salesNote: note }, ++started.current, true);
+    // The card as it is now: the page may have brought a newer one while the note was being issued.
+    const current = queryClient.getQueryData<SaleDocumentCardJson | null>(queryKey) ?? null;
+    const joins = current !== null && current.kind !== "unavailable";
+    if (joins) take({ ...current, salesNote: note }, true);
     announce("polite", t("saleDocument.announce.salesNoteCreated", { number: documentNumberOf(note) }));
-    focusButton();
-    void downloadDocument(note, "pdf");
+    focusButton(joins && current.salesNote?.id !== note.id ? current : undefined);
+    downloadDocument(note, "pdf");
   };
-  const hasSalesNote = () => { setDialog(null); announce("alert", t("saleDocument.announce.hasSalesNote")); void refresh(true); focusButton(); };
-  const orderCancelledNow = () => { setDialog(null); announce("alert", t("saleDocument.orderCancelled")); void refresh(true); focusButton(); };
-  const hasTaxDocument = () => { setDialog(null); announce("alert", t("saleDocument.announce.live")); void refresh(true); focusButton(); };
+  const hasSalesNote = () => { setDialog(null); announce("alert", t("saleDocument.announce.hasSalesNote")); refresh(true); focusButton(); };
+  const orderCancelledNow = () => { setDialog(null); announce("alert", t("saleDocument.orderCancelled")); refresh(true); focusButton(); };
+  const hasTaxDocument = () => { setDialog(null); announce("alert", t("saleDocument.announce.live")); refresh(true); focusButton(); };
 
   const reasonsFor = (issuing: Issuing | null) => [
     ...(payments.confirmed < payments.total ? [t(issuing?.type === "sales_note" ? "saleDocument.confirm.unpaidSalesNote" : "saleDocument.confirm.unpaid", { paid: money(payments.confirmed), total: money(payments.total) })] : []),
@@ -196,9 +194,9 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
         </DialogFooter>
       </DialogContent>
     </Dialog>}
-    {dialog && dialog.type !== "sales_note" && <IssueSaleDocumentDialog api={api} type={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
+    {dialog && dialog.type !== "sales_note" && <IssueSaleDocumentDialog path={saleDocumentsPath} type={dialog.type} initialBuyer={dialog.buyer} settingsHref={settingsHref} money={money}
       onCancel={closeDialog} onIssued={issued} onHasTaxDocument={hasTaxDocument} onOrderCancelled={orderCancelledNow} />}
-    {dialog?.type === "sales_note" && <IssueSalesNoteDialog api={salesNoteApi} readCard={api.read} initialCustomerName={customerName} money={money}
+    {dialog?.type === "sales_note" && <IssueSalesNoteDialog path={salesNotePath} cardPath={saleDocumentsPath} initialCustomerName={customerName} money={money}
       onCancel={closeDialog} onIssued={salesNoteIssued} onHasSalesNote={hasSalesNote} onHasTaxDocument={hasTaxDocument} onOrderCancelled={orderCancelledNow} />}
   </>;
 
@@ -221,12 +219,12 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   if (card === null) return { number: null, menuItems: [], notices: failures, overlays,
     button: menuButton(issueLabel, <>
       <DropdownMenuLabel>{t("saleDocument.loadError")}</DropdownMenuLabel>
-      <DropdownMenuItem onSelect={() => void refresh()}>{t("saleDocument.retry")}</DropdownMenuItem>
+      <DropdownMenuItem onSelect={() => refresh()}>{t("saleDocument.retry")}</DropdownMenuItem>
     </>) };
 
   const salesNote = card.salesNote;
   const salesNoteNumber = salesNote ? t("saleDocument.header.salesNote", { number: documentNumberOf(salesNote) }) : null;
-  const printSalesNote = salesNote ? () => void downloadDocument(salesNote, "pdf") : null;
+  const printSalesNote = salesNote ? () => downloadDocument(salesNote, "pdf") : null;
   // The info line: the tax document first, the nota de venta after it. A non-breaking space keeps the separator from starting a wrapped line.
   const joined = (taxNumber: string | null) => [taxNumber, salesNoteNumber].filter((part): part is string => part !== null).join("\u00a0· ") || null;
 
@@ -253,10 +251,10 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   const { taxDocument } = card;
   const typeTitle = t(`saleDocument.typeTitle.${taxDocument.kind}`);
   const number = t("saleDocument.heading", { type: typeTitle, number: documentNumberOf(taxDocument) });
-  const checkItem = (key: CheckKey) => <DropdownMenuItem key={key} disabled={checking} onSelect={() => void check(taxDocument)}>{t(checking ? "saleDocument.checking" : key)}</DropdownMenuItem>;
+  const checkItem = (key: CheckKey) => <DropdownMenuItem key={key} disabled={check.isPending} onSelect={() => checkDocument(taxDocument)}>{t(check.isPending ? "saleDocument.checking" : key)}</DropdownMenuItem>;
   const noteItems = printSalesNote ? [<DropdownMenuItem key="print-sales-note" onSelect={printSalesNote}>{t("saleDocument.header.printSalesNote")}</DropdownMenuItem>] : [];
 
-  const printButton = <Button id={saleDocumentButtonId} type="button" variant="outline" onClick={() => void download(taxDocument, "pdf")}>
+  const printButton = <Button id={saleDocumentButtonId} type="button" variant="outline" onClick={() => download(taxDocument, "pdf")}>
     <Printer data-icon="inline-start" aria-hidden="true" />{label("saleDocument.header.print", "saleDocument.header.short")}</Button>;
 
   // An order has one tax document: after a rejection nothing is issued again from here, and the document still prints as the record. No notice: the failure is in the logs.
@@ -273,7 +271,7 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
     number: joined(tax === "voided" ? t("saleDocument.header.voidedNumber", { number }) : number),
     notices: failures, overlays,
     menuItems: [
-      <DropdownMenuItem key="xml" onSelect={() => void download(taxDocument, "xml")}>{t("saleDocument.downloadXml")}</DropdownMenuItem>,
+      <DropdownMenuItem key="xml" onSelect={() => download(taxDocument, "xml")}>{t("saleDocument.downloadXml")}</DropdownMenuItem>,
       ...(tax === "pending" || tax === "stopped" ? [checkItem("saleDocument.header.checkSunat")] : []),
       ...noteItems,
     ],

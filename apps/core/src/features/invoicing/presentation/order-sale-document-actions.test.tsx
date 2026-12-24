@@ -8,9 +8,12 @@ import { err, ok } from "@shared/functional";
 import resources from "@core/app/locales";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@core/app/components/ui/dropdown-menu";
 import { billingBuyerOf, useOrderSaleDocumentActions, type OrderSaleDocumentActionsProps } from "@core/src/features/invoicing/presentation/order-sale-document-actions";
-import type { SaleDocumentApi, SalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
 import type { SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import type { SalesNotePreviewJson } from "@core/src/features/invoicing/presentation/schemas";
+import { saleDocumentsPath, salesNotePath, serveSaleDocuments, type SaleDocumentServer, type SalesNoteServer } from "@core/tests/sale-document-server";
+import "@core/tests/render-with-queries";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createQueryClient } from "@core/app/lib/query-client";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -29,7 +32,7 @@ const noteRow = { id: "00000000-0000-4000-8000-000000000a15", series: "NV01", nu
 const salesNotePreview = (over: Partial<SalesNotePreviewJson> = {}): SalesNotePreviewJson => ({ series: "NV01", issueDate: "2026-12-18", total: 89, digest: "digest-89",
   lines: [{ description: "Traje", quantity: 1, unitPrice: 89, total: 89 }], ...over });
 
-function fakeApi(over: Partial<SaleDocumentApi> = {}): SaleDocumentApi {
+function fakeApi(over: Partial<SaleDocumentServer> = {}): SaleDocumentServer {
   return {
     read: vi.fn(async () => ok<SaleDocumentCardJson>(none())),
     preview: vi.fn(async (kind) => ok({ kind, series: kind === "consumer" ? "B001" : "F001", issueDate: "2026-11-30", buyerRequiredAbove: 700, digest: "d",
@@ -54,16 +57,20 @@ function Harness(props: OrderSaleDocumentActionsProps) {
 }
 
 let root: Root | undefined;
-afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-const fakeSalesNoteApi = (): SalesNoteApi => ({ preview: vi.fn(async () => ok(salesNotePreview())), issue: vi.fn(async () => ok(noteRow)) });
-const base = { salesNoteApi: fakeSalesNoteApi(), customerName: "Carla Ríos", orderCancelled: false, settingsHref: "/es-PE/settings/invoicing", money: (amount: number) => `S/ ${amount.toFixed(2)}`,
+const fakeSalesNoteApi = (): SalesNoteServer => ({ preview: vi.fn(async () => ok(salesNotePreview())), issue: vi.fn(async () => ok(noteRow)) });
+const base = { orderId: "o", saleDocumentsPath, salesNotePath, customerName: "Carla Ríos", orderCancelled: false, settingsHref: "/es-PE/settings/invoicing", money: (amount: number) => `S/ ${amount.toFixed(2)}`,
   payments: { confirmed: 89, total: 89 }, deliveryUndefined: false, billing: null };
-async function mount(props: Partial<OrderSaleDocumentActionsProps> & { card: SaleDocumentCardJson | null }) {
-  const full = { ...base, api: fakeApi(), onChange: vi.fn(), ...props };
+async function mount({ api = fakeApi(), salesNoteApi = fakeSalesNoteApi(), ...props }: Partial<OrderSaleDocumentActionsProps> & { card: SaleDocumentCardJson | null; api?: SaleDocumentServer; salesNoteApi?: SalesNoteServer }) {
+  const full = { ...base, onChange: vi.fn(), ...props };
+  const fetchStub = serveSaleDocuments(api, salesNoteApi);
   root = createRoot(document.body.appendChild(document.createElement("div")));
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Harness {...full} /></I18nextProvider>));
-  return full;
+  const client = createQueryClient();
+  const render = (next: Partial<OrderSaleDocumentActionsProps> = {}) => act(async () => root!.render(
+    <QueryClientProvider client={client}><I18nextProvider i18n={i18n}><Harness {...full} {...next} /></I18nextProvider></QueryClientProvider>));
+  await render();
+  return { ...full, api, salesNoteApi, fetchStub, render };
 }
 const text = () => (document.body.textContent ?? "").replaceAll(" ", " ");
 const number = () => document.querySelector('[data-testid=number]')?.textContent ?? "";
@@ -75,7 +82,7 @@ const button = (name: string) => buttons().find((element) => nameOf(element) ===
 const click = (element: Element | undefined) => { expect(element).toBeDefined(); return act(async () => { (element as HTMLElement).click(); }); };
 const open = (name: string) => { const trigger = button(name); expect(trigger).toBeDefined(); return act(async () => { trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); };
 const item = (name: string) => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((element) => element.textContent?.trim() === name);
-const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
+const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 const polite = () => document.body.querySelector('[aria-live=polite]')?.textContent;
 const alerts = () => [...document.body.querySelectorAll('[role=alert], [aria-live=assertive]')].map((node) => node.textContent).join("|");
 const dialog = () => document.querySelector('[role=dialog]');
@@ -197,14 +204,34 @@ describe("useOrderSaleDocumentActions", () => {
     const download = vi.fn(async () => ok(null));
     await mount({ card: attempt(), api: fakeApi({ download }) });
     expect(number()).toBe("Boleta B001-124");
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.download); });
     await click(button("Imprimir comprobante"));
-    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    await settle();
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf");
+    expect(saved).toEqual(["B001-124.pdf"]);
     await open("Más acciones");
     expect(item("Comprobar en SUNAT")).toBeUndefined();
     download.mockResolvedValueOnce(err({ code: "FILE_UNAVAILABLE", message: "x" }) as never);
     await click(item("Descargar XML"));
-    expect(download).toHaveBeenLastCalledWith("00000000-0000-4000-8000-000000000124", "xml", "B001-124.xml");
+    expect(download).toHaveBeenLastCalledWith("00000000-0000-4000-8000-000000000124", "xml");
     expect(alerts()).toContain("No se pudo descargar el XML. Inténtalo de nuevo.");
+  });
+
+  test("a download that fails is said although another one was asked meanwhile", async () => {
+    let fail!: () => void;
+    const download = vi.fn(async () => ok(null)).mockImplementationOnce(() => new Promise<never>((resolve) => { fail = () => resolve(err({ code: "FILE_UNAVAILABLE", message: "x" }) as never); }));
+    await mount({ card: attempt(), api: fakeApi({ download }) });
+    await click(button("Imprimir comprobante"));
+    await open("Más acciones");
+    await click(item("Descargar XML"));
+    await settle();
+    await act(async () => fail());
+    await settle();
+    expect(alerts()).toContain("No se pudo descargar el PDF. Inténtalo de nuevo.");
+    await click(button("Imprimir comprobante"));
+    await settle();
+    expect(alerts()).not.toContain("No se pudo descargar");
   });
 
   test("SUNAT not confirmed yet adds Comprobar en SUNAT; a tax document voided at SUNAT says so next to its number", async () => {
@@ -225,7 +252,7 @@ describe("useOrderSaleDocumentActions", () => {
     expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
     expect(item("Boleta")).toBeUndefined();
     await click(button("Imprimir comprobante"));
-    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf");
     expect(alerts()).not.toContain("No se pudo descargar");
   });
 
@@ -257,7 +284,7 @@ describe("useOrderSaleDocumentActions", () => {
     expect(number()).toBe("Boleta B001-124 · sin confirmar");
     expect(item("Boleta")).toBeUndefined();
     await click(button("Imprimir comprobante"));
-    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf");
   });
 
   test("an unconfirmed tax document offers Comprobar ahora in Más acciones, and says so when the check fails; a queued one offers nothing", async () => {
@@ -306,7 +333,7 @@ describe("useOrderSaleDocumentActions", () => {
     expect(document.activeElement?.id).toBe("order-sale-document-button");
     expect(onChange).toHaveBeenCalledWith(issued);
     // Issuing prints it at once.
-    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf");
   });
 
   test("closes the dialog, downloads the PDF and announces the boleta after issuing", async () => {
@@ -320,7 +347,7 @@ describe("useOrderSaleDocumentActions", () => {
     await click(button("Emitir boleta"));
     await settle();
     expect(dialog()).toBeNull();
-    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf", "B001-124.pdf");
+    expect(download).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000124", "pdf");
     expect(polite()).toBe("Boleta B001-124 lista. La estamos enviando a SUNAT.");
     expect(document.activeElement?.id).toBe("order-sale-document-button");
     expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
@@ -363,7 +390,7 @@ describe("useOrderSaleDocumentActions", () => {
       await act(async () => { vi.advanceTimersByTime(60000); });
       expect(api.read).toHaveBeenCalledTimes(1);
       visibility.mockReturnValue("visible");
-      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange", { bubbles: true })); });
       expect(api.read).toHaveBeenCalledTimes(2);
     });
 
@@ -390,6 +417,64 @@ describe("useOrderSaleDocumentActions", () => {
   });
 });
 
+describe("reads of the sale document", () => {
+  test("opening an order does not read its sale document again", async () => {
+    const { api } = await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }) });
+    await settle();
+    expect(api.read).not.toHaveBeenCalled();
+  });
+
+  test("a sale document read that started before issuing never replaces the issued one", async () => {
+    let release!: () => void;
+    const read = vi.fn(() => new Promise<ReturnType<typeof ok<SaleDocumentCardJson>>>((resolve) => { release = () => resolve(ok(none())); }));
+    const issued = attempt({ status: "queued", issuedAt: null, taxAuthority: null });
+    await mount({ card: none(), api: fakeApi({ read, issue: vi.fn(async () => ok<SaleDocumentCardJson>(issued)) }),
+      salesNoteApi: { ...fakeSalesNoteApi(), issue: vi.fn(async () => err({ code: "ORDER_HAS_SALES_NOTE", message: "x" })) } });
+    await open("Emitir comprobante");
+    await click(item("Nota de venta"));
+    await settle();
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(1);
+    await open("Emitir comprobante");
+    await click(item("Boleta"));
+    await settle();
+    await click(button("Emitir boleta"));
+    await settle();
+    await act(async () => release());
+    await settle();
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
+  });
+
+  test("a sale document read that started before a check never replaces its answer", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const unconfirmed = attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null });
+    let release!: () => void;
+    const read = vi.fn(() => new Promise<ReturnType<typeof ok<SaleDocumentCardJson>>>((resolve) => { release = () => resolve(ok(unconfirmed)); }));
+    await mount({ card: unconfirmed, api: fakeApi({ read }) });
+    await act(async () => { vi.advanceTimersByTime(10000); });
+    expect(read).toHaveBeenCalledTimes(1);
+    await open("Más acciones");
+    await click(item("Comprobar ahora"));
+    await settle();
+    await act(async () => release());
+    await settle();
+    expect(number()).toBe("Boleta B001-124");
+  });
+
+  test("a loader that could not read the card says so and Reintentar reads it again", async () => {
+    const view = await mount({ card: attempt(), api: fakeApi({ read: vi.fn(async () => ok<SaleDocumentCardJson>(attempt())) }) });
+    await view.render({ card: null });
+    await settle();
+    expect(number()).toBe("");
+    await open("Emitir comprobante");
+    expect(text()).toContain("No pudimos cargar la boleta o factura.");
+    await click(item("Reintentar"));
+    await settle();
+    expect(number()).toBe("Boleta B001-124");
+  });
+});
+
 describe("useOrderSaleDocumentActions with a nota de venta", () => {
   const withNote = (over: Partial<Extract<SaleDocumentCardJson, { kind: "open" }>> = {}): SaleDocumentCardJson => ({ kind: "open", profileComplete: true, salesNote: noteRow, blocking: null, ...over });
   const issueNote = async () => { await open("Emitir comprobante"); await click(item("Nota de venta")); await settle(); };
@@ -411,7 +496,7 @@ describe("useOrderSaleDocumentActions with a nota de venta", () => {
     await mount({ card: withNote({ blocking: "cancelled" }), orderCancelled: true, api: fakeApi({ download }) });
     expect(number()).toBe("Nota de venta NV01-15");
     await click(button("Imprimir nota de venta"));
-    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf", "NV01-15.pdf");
+    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf");
   });
   test("offers Nota de venta and the billing setup line when the fiscal profile is missing", async () => {
     await mount({ card: { kind: "open", profileComplete: false, salesNote: null, blocking: null } });
@@ -436,7 +521,7 @@ describe("useOrderSaleDocumentActions with a nota de venta", () => {
     expect(button("Imprimir comprobante")).toBeDefined();
     await open("Más acciones");
     await click(item("Imprimir nota de venta"));
-    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf", "NV01-15.pdf");
+    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf");
   });
   test("shows the tax document first and the sales note after it in the info line", async () => {
     await mount({ card: attempt({ status: "queued", issuedAt: null, taxAuthority: null }, { salesNote: noteRow }) });
@@ -465,11 +550,24 @@ describe("useOrderSaleDocumentActions with a nota de venta", () => {
     await settle();
     expect(salesNoteApi.issue).toHaveBeenCalledWith({ documentId: expect.any(String), customerName: "Carla Ríos", expectedDigest: "digest-89" });
     expect(dialog()).toBeNull();
-    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf", "NV01-15.pdf");
+    expect(download).toHaveBeenCalledWith(noteRow.id, "pdf");
     expect(polite()).toBe("Nota de venta NV01-15 lista.");
     expect(number()).toBe("Nota de venta NV01-15");
     expect(onChange).toHaveBeenCalled();
   });
+  test("adds the sales note to the card the page brought while it was being issued", async () => {
+    let release!: () => void;
+    const issue = vi.fn(() => new Promise<ReturnType<typeof ok<typeof noteRow>>>((resolve) => { release = () => resolve(ok(noteRow)); }));
+    const view = await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
+    await issueNote();
+    await click(button("Emitir nota de venta"));
+    await view.render({ card: attempt() });
+    await settle();
+    await act(async () => release());
+    await settle();
+    expect(number().replaceAll("\u00a0", " ")).toBe("Boleta B001-124 · Nota de venta NV01-15");
+  });
+
   test("keeps the dialog open with the customer and a refreshed detail when the order changed", async () => {
     const issue = vi.fn(async () => err({ code: "ORDER_CHANGED", message: "x", salesNotePreview: salesNotePreview({ total: 99, digest: "digest-99", lines: [{ description: "Traje", quantity: 1, unitPrice: 99, total: 99 }] }) }));
     await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
@@ -482,6 +580,17 @@ describe("useOrderSaleDocumentActions with a nota de venta", () => {
     expect(dialog()?.textContent).toContain("S/ 99.00");
     expect((document.getElementById("sales-note-customer") as HTMLInputElement).value).toBe("Carla Ríos");
   });
+  test("while the detail of a changed order loads, the old one is gone and no sales note can be sent", async () => {
+    const preview = vi.fn().mockResolvedValueOnce(ok(salesNotePreview())).mockImplementation(() => new Promise<never>(() => {}));
+    await mount({ card: none(), salesNoteApi: { preview, issue: vi.fn(async () => err({ code: "ORDER_CHANGED", message: "x" })) } });
+    await issueNote();
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(preview).toHaveBeenCalledTimes(2);
+    expect(dialog()?.textContent).not.toContain("S/ 89.00");
+    expect((button("Emitir nota de venta") as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test("reads the order again when the issue answer is lost and shows Imprimir nota de venta", async () => {
     let attemptId = "";
     const issue = vi.fn(async (request: { documentId: string }) => { attemptId = request.documentId; return err({ code: "no_answer", message: "No answer" }); });

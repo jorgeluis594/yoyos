@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { CourierUploadButton } from "@core/src/features/courier-upload-files/presentation/courier-upload-button";
 import { createCourierUploadFileRequestSchema, courierUploadMaxOrders } from "@core/src/features/courier-upload-files/presentation/schemas";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -38,7 +39,7 @@ afterEach(() => { vi.useRealTimers(); act(() => root?.unmount()); root = undefin
 async function mount(orderIds: readonly string[] = ids, strict = false) {
   root = createRoot(container);
   const tree = <I18nextProvider i18n={i18n}><CourierUploadButton orderIds={orderIds} formats={formats} /></I18nextProvider>;
-  await act(async () => root!.render(strict ? <StrictMode>{tree}</StrictMode> : tree));
+  await act(async () => root!.render(withQueries(strict ? <StrictMode>{tree}</StrictMode> : tree)));
 }
 const button = (name: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent?.trim() === name);
 const open = async () => { await act(async () => button("Exportar Excel")!.click()); };

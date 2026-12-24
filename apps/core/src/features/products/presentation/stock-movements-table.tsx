@@ -13,7 +13,7 @@ import { TextLink } from "@core/app/components/ui/text-link";
 import { variantTitle } from "@core/src/features/products/presentation/stock-adjustment-model";
 import type { StockToastState } from "@core/src/features/products/presentation/stock-adjustment-form";
 import { kindFilterOptions, movementDate, movementKindText, signedQuantity } from "@core/src/features/products/presentation/stock-texts";
-import { StockVariantCombobox, type VariantSearchModel } from "@core/src/features/products/presentation/stock-variant-combobox";
+import { StockVariantCombobox } from "@core/src/features/products/presentation/stock-variant-combobox";
 
 type Item = StockMovementListResponse["items"][number];
 
@@ -39,14 +39,12 @@ type Props = Readonly<{
   list: StockMovementListResponse;
   base: string;
   filters: HistoryFilters;
-  /** For tests: a prepared variant search instead of the network one. */
-  search?: VariantSearchModel;
   /** False for a person who cannot adjust the stock: no «Nuevo ajuste». */
   canAdjust?: boolean;
 }>;
 
 /** «Movimientos de stock»: filters in the address, one row per movement and variant, numbered pages. */
-export function StockMovementsTable({ list, base, filters, search, canAdjust = true }: Props) {
+export function StockMovementsTable({ list, base, filters, canAdjust = true }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -101,7 +99,7 @@ export function StockMovementsTable({ list, base, filters, search, canAdjust = t
     </PageHeader>
     <div className="mt-6 flex flex-wrap items-end gap-4">
       <div className="w-full sm:w-80">
-        <StockVariantCombobox id="stock-variant-filter" label={t("stock.variantFilter")} mode="filter" model={search}
+        <StockVariantCombobox id="stock-variant-filter" label={t("stock.variantFilter")} mode="filter"
           onPick={(entry) => go({ ...filters, variantId: entry.variant.id, page: 1 })} />
       </div>
       <Field className="sm:w-56">

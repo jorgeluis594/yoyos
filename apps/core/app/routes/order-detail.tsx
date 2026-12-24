@@ -1,7 +1,7 @@
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { isOrderId } from "@core/src/features/orders/domain/order";
-import { readCancellationOrder, verifyCancellation, cancellationMessage, type CancelOrderActionError, type CancellationClientResult, type CancellationUiState } from "@core/src/features/orders/presentation/cancellation-client";
+import { readOrderCheck, verifyCancellation, cancellationMessage, type CancelOrderActionError, type CancellationClientResult, type CancellationUiState } from "@core/src/features/orders/presentation/cancellation-client";
 import { cancelOrderResponseSchema, type CancelOrderResponse } from "@shared/contracts/orders";
 import type { PaymentDecisionResult } from "@core/src/features/orders/presentation/payment-decision-form";
 import { StockDueNotice } from "@core/src/features/orders/presentation/stock-due-notice";
@@ -11,6 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { type OrderLink } from "@core/src/features/orders/presentation/order-link";
 import { catalogPublicationAnchor } from "@core/app/components/store-appearance-editor-actions";
 import { z } from "zod";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { useTranslation } from "react-i18next";
 import { randomUUID } from "node:crypto";
@@ -25,7 +26,6 @@ import { orders } from "@core/src/features/orders/composition";
 import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { toSaleDocumentCardJson, type SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
 import { useOrderSaleDocumentActions } from "@core/src/features/invoicing/presentation/order-sale-document-actions";
-import { webSaleDocumentApi, webSalesNoteApi } from "@core/src/features/invoicing/presentation/sale-document-client";
 import { saveConfirmLabelOf } from "@core/src/features/invoicing/presentation/tax-submission-lock-label";
 import { taxSubmissionCancelParts } from "@core/src/features/orders/presentation/sale-document-text";
 import { sellerOf } from "@core/app/routes/invoicing-seller";
@@ -62,7 +62,7 @@ import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-
 import type { Permission } from "@core/src/features/users";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { findUserNames } from "@core/src/features/users/composition";
-import { openTicket, printTicket } from "@core/src/features/in-store-sales/presentation/print-ticket";
+import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 import { discountLimitOf } from "@core/app/lib/discount-limit";
@@ -284,7 +284,7 @@ export const headers = () => ({ "Cache-Control": "no-store", "Referrer-Policy": 
 
 export type CancelOrderActionResult = Readonly<{ operation: "cancel"; result: Result<CancelOrderResponse, CancelOrderActionError> }>;
 
-export async function clientAction({ request, params, serverAction }: ClientActionFunctionArgs) {
+export async function clientAction({ request, serverAction }: ClientActionFunctionArgs) {
   if (request.headers.get("content-type")?.includes("application/json")) {
     // A lost answer is resolved by the view, which compares the order it re-reads with what it sent; 503 keeps the router from revalidating loaders that would fail too.
     try { return await serverAction<typeof action>(); }
@@ -303,25 +303,17 @@ export async function clientAction({ request, params, serverAction }: ClientActi
       return { url: null, success: false, error: "NO_RESPONSE" } as const;
     }
   }
-  if (operation !== "cancel" && operation !== "check-cancellation") return serverAction<typeof action>();
-  const id = params.orderId ?? "";
-  if (operation === "check-cancellation") return verifyCancellation(id, { code: "INTERNAL_ERROR", message: "Check current state before retrying" });
-  let response: Awaited<ReturnType<typeof serverAction<typeof action>>>;
-  try { response = await serverAction<typeof action>(); }
+  if (operation !== "cancel") return serverAction<typeof action>();
+  // The view reads the order to confirm or verify what came of it.
+  try { return await serverAction<typeof action>(); }
   catch (cause) {
     if (cause instanceof Response || isRouteErrorResponse(cause)) throw cause;
-    return verifyCancellation(id, { code: "INTERNAL_ERROR", message: "Cancellation response was lost" });
+    return { operation: "cancel", lost: true } as const;
   }
-  if (!("operation" in response) || response.operation !== "cancel") return response;
-  const result = response.result;
-  if (result.success) {
-    const refreshed = await readCancellationOrder(id);
-    return { operation: "cancellation", orderId: id, outcome: { kind: "confirmed", order: refreshed.success && refreshed.data.cancelled ? refreshed.data : result.data,
-      refreshFailed: !refreshed.success || !refreshed.data.cancelled } } satisfies CancellationClientResult;
-  }
-  if (["INVALID_TRANSITION", "PERSISTENCE_UNAVAILABLE", "INTERNAL_ERROR"].includes(result.error.code)) return verifyCancellation(id, result.error);
-  return { operation: "cancellation", orderId: id, outcome: { kind: "failed", error: result.error } } satisfies CancellationClientResult;
 }
+
+/** The failures of a cancellation after which the order itself says what happened. */
+const verifiedByReading = ["INVALID_TRANSITION", "PERSISTENCE_UNAVAILABLE", "INTERNAL_ERROR"];
 
 const revalidatedRefusals = ["DELIVERY_LOCKED", "ORDER_CANCELLED", "CUSTOMER_REQUIRED"];
 
@@ -332,8 +324,8 @@ export function shouldRevalidate({ actionResult, defaultShouldRevalidate }: { ac
   // A tap that meets short stock means the screen was stale: the order reloads to show the notice and the disabled buttons.
   if (actionResult && typeof actionResult === "object" && "operation" in actionResult && (actionResult.operation === "ship" || actionResult.operation === "deliver")
     && "error" in actionResult && actionResult.error === "INSUFFICIENT_STOCK") return true;
-  // Cancellation already reads the detail once; retain confirmed/uncertain evidence if that read fails.
-  return actionResult && typeof actionResult === "object" && "operation" in actionResult && actionResult.operation === "cancellation"
+  // The view reads the order itself after a cancellation; a loader that fails would replace the page.
+  return actionResult && typeof actionResult === "object" && "operation" in actionResult && actionResult.operation === "cancel"
     ? false : defaultShouldRevalidate;
 }
 
@@ -430,11 +422,10 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const { base, manualPaymentId, receiptUrls, settings, settingsPath, paymentNames, paymentSettingsPath, link, saleDocumentsPath, salesNotePath, invoicingSettingsPath, canCancel, canVoidPayments, canCreateProducts, canChangeSender } = loaded;
   const paymentMethods = usePaymentMethods();
   const saleDocumentCard = loaded.saleDocumentCard as SaleDocumentCardJson | null;
-  const saleDocumentApi = useMemo(() => webSaleDocumentApi(saleDocumentsPath), [saleDocumentsPath]);
-  const salesNoteApi = useMemo(() => webSalesNoteApi(salesNotePath), [salesNotePath]);
   const rawAction = useActionData<typeof clientAction>();
   const submit = useSubmit();
   const revalidator = useRevalidator();
+  const queryClient = useQueryClient();
   const navigation = useNavigation();
   const fetchers = useFetchers();
   const [state, setState] = useState<OrderViewState>(() => initialDraft({ kind: "saved", ...loadedOf(loaded) }));
@@ -452,7 +443,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   const [seenAction, setSeenAction] = useState(rawAction);
   const [printOpen, setPrintOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
-  const [ticketFailed, setTicketFailed] = useState(false);
+  const ticket = useMutation(printTicketMutation);
   const money = (amount: { amount: number; currency: string }) => formatCurrency(amount.amount, amount.currency, i18n.language);
   const order = state.loaded?.order ?? loaded.order;
   const saveContext = { t, formatMoney: money };
@@ -498,7 +489,7 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   useEffect(() => {
     if (doubt !== "checking") return;
     let current = true;
-    void readCancellationOrder(orderId).then((found) => {
+    void readOrderCheck(queryClient, orderId, "edit").then((found) => {
       if (!current) return;
       const pinned = sent.current ?? latest.current;
       if (!found.success || pinned.base === null) { setDoubt("failed"); return; }
@@ -511,21 +502,49 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
       } else setNotice(outcome === "changed" ? { kind: "conflict" } : null);
     });
     return () => { current = false; };
-  }, [doubt, orderId, revalidator, t, i18n.language]);
+  }, [doubt, orderId, queryClient, revalidator, t, i18n.language]);
 
   const unsaved = unsavedParts(state).length > 0;
   const guard = useUnsavedChangesGuard({ dirty: unsaved, inDoubt: doubt !== null });
   const saving = navigation.state !== "idle" && navigation.formData === undefined && navigation.json !== undefined;
-  const cancellation = rawAction && "operation" in rawAction && rawAction.operation === "cancellation" && rawAction.orderId === order.id ? rawAction : undefined;
-  const actionData = rawAction && "operation" in rawAction && (rawAction.operation === "cancel" || rawAction.operation === "cancellation" || rawAction.operation === "save_changes") ? undefined : rawAction;
+  // What came of the last cancellation: the answer of the action, completed by a read of the order.
+  const cancelAnswer = rawAction && "operation" in rawAction && rawAction.operation === "cancel" ? rawAction : undefined;
+  const [settled, setSettled] = useState<Readonly<{ answer: unknown; result: CancellationClientResult }>>();
+  const [checking, setChecking] = useState(false);
+  const unverified = { code: "INTERNAL_ERROR", message: "Check current state before retrying" } as const;
+  async function cancellationOf(answer: NonNullable<typeof cancelAnswer>): Promise<CancellationClientResult> {
+    const result = "lost" in answer ? undefined : answer.result;
+    if (result && !result.success && !verifiedByReading.includes(result.error.code)) return { operation: "cancellation", orderId, outcome: { kind: "failed", error: result.error } };
+    const found = await readOrderCheck(queryClient, orderId, "cancellation");
+    if (!result?.success) return verifyCancellation(orderId, result?.error ?? unverified, found);
+    const read = found.success && found.data.cancelled;
+    return { operation: "cancellation", orderId, outcome: { kind: "confirmed", order: read ? found.data : result.data, refreshFailed: !read } };
+  }
+  useEffect(() => {
+    if (!cancelAnswer) return;
+    let current = true;
+    void cancellationOf(cancelAnswer).then((result) => { if (current) setSettled({ answer: cancelAnswer, result }); });
+    return () => { current = false; };
+  }, [cancelAnswer]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** **Comprobar** only reads. */
+  async function checkCancellation() {
+    setChecking(true);
+    const result = verifyCancellation(orderId, unverified, await readOrderCheck(queryClient, orderId, "cancellation"));
+    setSettled({ answer: cancelAnswer, result });
+    setChecking(false);
+  }
+  const settling = cancelAnswer !== undefined && settled?.answer !== cancelAnswer;
+  const cancellation = cancelAnswer && !settling ? settled?.result : undefined;
+  const actionData = rawAction && "operation" in rawAction && (rawAction.operation === "cancel" || rawAction.operation === "save_changes") ? undefined : rawAction;
   const fulfillment = actionData && "operation" in actionData && (actionData.operation === "ship" || actionData.operation === "deliver") ? actionData : undefined;
   const voidResult = useMemo<PaymentDecisionResult | undefined>(() => actionData && !("operation" in actionData) ? { success: actionData.success, error: actionData.error === false ? false : String(actionData.error), ...("balanceDue" in actionData ? { balanceDue: actionData.balanceDue } : {}) } : undefined, [actionData]);
   const cancellationState: CancellationUiState = navigation.state !== "idle" && navigation.formData?.get("operation") === "cancel"
+      || (settling && "result" in cancelAnswer && cancelAnswer.result.success)
     ? { kind: "submitting", orderId: order.id }
-    : navigation.state !== "idle" && navigation.formData?.get("operation") === "check-cancellation" ? { kind: "verifying", orderId: order.id }
+    : settling || checking ? { kind: "verifying", orderId: order.id }
     : cancellation?.outcome.kind === "uncertain" ? { kind: "uncertain", orderId: order.id, cause: cancellation.outcome.cause }
     : cancellation?.outcome.kind === "failed" ? { kind: "failed", error: cancellation.outcome.error } : { kind: "idle" };
-  const busy = navigation.state !== "idle" || fetchers.some(fetcher => fetcher.state !== "idle");
+  const busy = settling || checking || navigation.state !== "idle" || fetchers.some(fetcher => fetcher.state !== "idle");
   const needsCheck = cancellationState.kind === "uncertain" || (cancellation?.outcome.kind === "failed" && cancellation.outcome.refreshFailed);
   const blocked = busy || !!needsCheck || doubt !== null;
   const date = (value: string) => new Intl.DateTimeFormat(i18n.language === "pt" ? "pt-BR" : "es-PE", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Lima" }).format(new Date(value));
@@ -575,13 +594,13 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
 
   // The cancel note and the save confirmation name the live document; an order whose card could not be read has the generic text.
   const taxSubmissionLock = saveConfirmLabelOf(order.taxSubmissionLock, saleDocumentCard);
-  const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, api: saleDocumentApi, salesNoteApi, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
+  const saleDocument = useOrderSaleDocumentActions({ card: saleDocumentCard, orderId: order.id, saleDocumentsPath, salesNotePath, customerName: order.buyer?.name?.trim() ?? "", orderCancelled: order.cancelled, settingsHref: invoicingSettingsPath,
     money: (amount) => formatCurrency(amount, "PEN", i18n.language), onChange: () => void revalidator.revalidate(),
     payments: { confirmed: order.paidAmount.amount, total: order.total.amount }, deliveryUndefined: order.delivery === null && !loaded.inStore, billing: order.billing ?? null });
 
   const underHeader = <div className="flex flex-col gap-4 empty:hidden">
     {!order.cancelled && <StockDueNotice order={order} />}
-    {ticketFailed && <Alert variant="destructive"><AlertDescription>{t("orderSaved.header.ticketFailed")}</AlertDescription></Alert>}
+    {ticket.isError && <Alert variant="destructive"><AlertDescription>{t("orderSaved.header.ticketFailed")}</AlertDescription></Alert>}
     <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
       <DialogContent>
         <DialogHeader><DialogTitle>{t("orderCancellation.confirm")}</DialogTitle><DialogDescription>{t(order.stockDeducted ? "orderCancellation.effectsWithStock" : "orderCancellation.effects")}</DialogDescription>
@@ -597,16 +616,16 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
     <DispatchLabelPrintDialog open={printOpen} onOpenChange={setPrintOpen} orderIds={[order.id]} orderNumber={order.number} canChangeSender={canChangeSender} />
     {!order.cancelled && (cancellationState.kind === "submitting" || cancellationState.kind === "verifying") && <Alert><AlertDescription>{t(`orderCancellation.${cancellationState.kind}`)}</AlertDescription></Alert>}
     {!order.cancelled && cancellationState.kind === "failed" && <Alert variant="destructive"><AlertDescription>{t(`orderCancellation.${cancellationMessage[cancellationState.error.code]}`)}</AlertDescription></Alert>}
-    {!order.cancelled && needsCheck && <div className="flex flex-col gap-3"><Alert variant="destructive"><AlertDescription>{t(cancellationState.kind === "uncertain" ? "orderCancellation.uncertain" : "orderCancellation.stateRefreshFailed")}</AlertDescription></Alert><Form method="post"><input type="hidden" name="operation" value="check-cancellation" /><Button type="submit" disabled={busy}>{t("orderCancellation.check")}</Button></Form></div>}
+    {!order.cancelled && needsCheck && <div className="flex flex-col gap-3"><Alert variant="destructive"><AlertDescription>{t(cancellationState.kind === "uncertain" ? "orderCancellation.uncertain" : "orderCancellation.stateRefreshFailed")}</AlertDescription></Alert><Button type="button" className="self-start" disabled={busy} onClick={() => void checkCancellation()}>{t("orderCancellation.check")}</Button></div>}
     {cancellation?.outcome.kind === "confirmed" && cancellation.outcome.refreshFailed && <Alert variant="destructive"><AlertDescription>{t("orderCancellation.refreshFailed")}</AlertDescription></Alert>}
     {order.cancelled && <Alert><AlertDescription>{t("orderCancellation.saved")}</AlertDescription></Alert>}
   </div>;
 
   // Where a hidden frame cannot print, the ticket opens in a tab from this same tap.
   const printOrderTicket = () => {
-    setTicketFailed(false);
-    if (!canPreviewPdfInline()) { openTicket(order.id); return; }
-    void printTicket(order.id).then((printed) => setTicketFailed(!printed));
+    ticket.reset();
+    if (!canPreviewPdfInline()) openTicket(order.id);
+    else ticket.mutate(order.id);
   };
 
   const fulfillmentFeedback = <>

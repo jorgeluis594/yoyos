@@ -1,7 +1,5 @@
 import { vi } from "vitest";
-import { ok } from "@shared/functional";
 import type { OrderReviewResponse, ConfirmOrderReviewResponse } from "@shared/contracts/order-review";
-import type { OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";
 import { deadpoolM, order1042, orderId, pen, trajeL, trajeM } from "@core/src/features/orders/presentation/order-1042.fixture";
 
 /** The three lines of order #1042 are the items 1 to 3; the review fixtures speak about them. */
@@ -49,9 +47,41 @@ export const whatsappOrder = (patch: Parameters<typeof order1042>[0] = {}) => or
 export const confirmed = (patch: Partial<ConfirmOrderReviewResponse> = {}): ConfirmOrderReviewResponse => ({ version: 1,
   review: { id: "00000000-0000-4000-8000-0000000000f1", origin: "link", correctedItems: 0, confirmedAt: at }, order: order1042({ source: "whatsapp" }), changedMeanwhile: [], total: pen(298), stockDue: null, ...patch });
 
-/** A fake of the review API: every call answers what the test gave it. */
-export function fakeApi(over: Partial<OrderReviewApi> = {}): { [K in keyof OrderReviewApi]: ReturnType<typeof vi.fn> & OrderReviewApi[K] } {
-  return { load: vi.fn(async () => ok({ review: reviewJson(), order: whatsappOrder() })), confirm: vi.fn(async () => ok(confirmed())),
-    undo: vi.fn(async () => ok({ order: whatsappOrder(), review: reviewJson({ doubtful: [], messageRows: [] }) })), recordLinkAction: vi.fn(async () => undefined), variantPrices: vi.fn(async () => ({})), ...over } as never;
+export const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+export const noAnswer = (): never => { throw new TypeError("Failed to fetch"); };
+
+type Answer = Response | Promise<Response>;
+type Body = Record<string, unknown>;
+/** What core answers to each request of the review; a test replaces the ones it cares about. */
+function answers() {
+  return {
+    review: vi.fn<(orderId: string) => Answer>(() => json(reviewJson())),
+    order: vi.fn<(orderId: string) => Answer>(() => json(whatsappOrder())),
+    confirm: vi.fn<(orderId: string, body: Body) => Answer>(() => json(confirmed())),
+    undo: vi.fn<(orderId: string, messageId: string) => Answer>(() => json({ order: whatsappOrder(), review: reviewJson({ doubtful: [], messageRows: [] }) })),
+    linkAction: vi.fn<(orderId: string, body: Body) => Answer>(() => new Response(null, { status: 204 })),
+    prices: vi.fn<(variantIds: string[]) => Answer>(() => json([])),
+  };
+}
+export type ReviewServer = ReturnType<typeof answers>;
+
+/** Stubs `fetch` with the routes of the review and answers the spy of each one. */
+export function reviewServer(over: Partial<ReviewServer> = {}): ReviewServer {
+  const server = { ...answers(), ...over };
+  vi.stubGlobal("fetch", vi.fn(async (input: string, init?: RequestInit) => {
+    const url = new URL(input, "http://localhost");
+    if (url.pathname === "/api/orders/variant-prices") return server.prices(url.searchParams.get("variantIds")!.split(","));
+    const [, , , id = "", resource, messageId = ""] = url.pathname.split("/");
+    const body = () => JSON.parse(String(init!.body)) as Body;
+    switch (resource) {
+      case "review": return server.review(id);
+      case "aggregate": return server.order(id);
+      case "reviews": return server.confirm(id, body());
+      case "messages": return server.undo(id, messageId);
+      case "link-actions": return server.linkAction(id, body());
+      default: return json({}, 404);
+    }
+  }));
+  return server;
 }
 export { orderId, trajeM };

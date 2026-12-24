@@ -4,15 +4,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { createMemoryRouter, RouterProvider } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
-import { readPaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
+import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import type { VoucherOptions } from "@core/src/features/invoicing/application/voucher-check";
 import { InStoreSaleScreen } from "@core/src/features/in-store-sales/presentation/in-store-sale-screen";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const customers = vi.hoisted(() => vi.fn());
-vi.mock("@core/src/features/customers/presentation/customer-client", () => ({ fetchCustomerSearch: customers, fetchCustomerConflicts: vi.fn(async () => ({ byPhone: null, byDocument: null })) }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -32,12 +33,11 @@ const cashMethod = { id: uuid(10), kind: "cash", name: "Efectivo", version: 1 };
 const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
 
 type Stubs = Readonly<{
-  lookup?: (code: string) => Promise<Response> | undefined; methods?: unknown[]; charge?: () => Promise<Response>; sale?: () => Response;
+  lookup?: (code: string) => Promise<Response> | undefined; methods?: unknown[]; methodsDown?: () => boolean; search?: (text: string) => Promise<Response>; charge?: () => Promise<Response>; sale?: () => Response;
   voucherOptions?: VoucherOptions; reloadOptions?: () => void; people?: typeof people; laterPeople?: typeof people; note?: (body: Record<string, string>) => Response;
 }>;
 const people = [{ id: "ana", name: "Ana" }, { id: "luis", name: "Luis" }];
 const preview = { series: "NV01", issueDate: "2026-12-23", lines: [], total: 59, digest: "d".repeat(64) };
-const readMethods = () => readPaymentMethods();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 async function mount(stubs: Stubs = {}, canConfigure = true) {
@@ -47,13 +47,19 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
     // Only the page's own locale is answered: without the prefix the access guard would redirect.
     if (url.startsWith("/es-PE/orders/") && url.endsWith("/sales-note")) return stubs.note!(JSON.parse(String(init!.body)));
     if (url.startsWith("/es-PE/orders/") && url.endsWith("/ticket")) return new Response("%PDF-", { headers: { "Content-Type": "application/pdf" } });
-    if (url.startsWith("/api/company/payment-methods")) return json({ methods: stubs.methods ?? [cashMethod, walletless], limit: 20 });
+    if (url.startsWith("/api/company/payment-methods")) return stubs.methodsDown?.() ? new Response("{}", { status: 503 }) : json({ methods: stubs.methods ?? [cashMethod, walletless], limit: 20 });
     if (url.startsWith("/es-PE/in-store-sale/variants")) {
-      const code = new URL(url, "http://test").searchParams.get("code");
+      const asked = new URL(url, "http://test").searchParams;
+      if (asked.has("text")) return stubs.search!(asked.get("text")!);
+      const code = asked.get("code");
       const answer = stubs.lookup?.(code!);
       if (answer) return answer;
       const found = catalog.find((item) => item.sku === code);
       return json({ match: found ? { status: "sellable", variant: found } : null });
+    }
+    if (url === "/api/customers/search?include=favorite") {
+      const answer = await customers();
+      return answer ? json(answer) : new Response("{}", { status: 500 });
     }
     if (url === "/es-PE/in-store-sale/charge") return stubs.charge!();
     if (url.startsWith("/es-PE/in-store-sale/sales/")) return stubs.sale!();
@@ -64,11 +70,15 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   /** `laterPeople` is what the next read of the options finds. */
   function Page() {
     const [team, setTeam] = useState(stubs.people ?? people);
+    // What the route connects.
+    const methods = usePaymentMethods();
+    const queryClient = useQueryClient();
+    const reloadMethods = useCallback(() => void queryClient.refetchQueries({ queryKey: ["payment-methods"] }), [queryClient]);
     const reload = useCallback(() => { if (stubs.laterPeople) setTeam(stubs.laterPeople); stubs.reloadOptions?.(); }, []);
     return <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
       canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" }}
       people={team} voucherOptions={stubs.voucherOptions ?? "unavailable"} reloadOptions={reload}
-      openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} readPaymentMethods={readMethods} />;
+      openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} methods={methods} reloadMethods={reloadMethods} />;
   }
   const router = createMemoryRouter([
     { path: "/es-PE/in-store-sale", element: <Page /> },
@@ -76,7 +86,7 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
   ], { initialEntries: ["/es-PE/in-store-sale"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   return { router, fetchStub };
 }
 
@@ -466,11 +476,132 @@ test("the options are read again when the window regains focus", async () => {
   expect(reloadOptions).toHaveBeenCalled();
 });
 
-test("a charge refused by an expired session keeps the sale and says to sign in", async () => {
-  await mount({ charge: async () => Object.defineProperties(new Response("<html>"), { redirected: { value: true }, url: { value: "http://localhost/es-PE/login" } }) });
+test("a charge refused by the session keeps the sale and says why", async () => {
+  await mount({ charge: async () => json({ code: "UNAUTHENTICATED", error: "x" }, 401) });
   await openCharge();
   await click(button("Confirmar cobro"));
-  expect(text()).toContain("Tu sesión venció.");
+  await vi.waitFor(() => expect(text()).toContain("Tu sesión venció."));
   expect(button("Confirmar cobro")?.disabled).toBe(false);
   expect(quantity()).toBe("1");
 });
+
+const chargedSale = (number: number) => json({ sale: { orderId: uuid(30), number, total: money(59) } }, 201);
+const missing = () => json({ error: { code: "ORDER_NOT_FOUND" } }, 404);
+const requestsTo = (fetchStub: Awaited<ReturnType<typeof mount>>["fetchStub"], path: string) => fetchStub.mock.calls.filter(([url]) => String(url).includes(path));
+const sentCharges = (fetchStub: Awaited<ReturnType<typeof mount>>["fetchStub"]) => requestsTo(fetchStub, "/in-store-sale/charge").map(([, init]) => JSON.parse(String(init!.body)) as { orderId: string });
+
+test("a charge without an answer is sent once and verified with its id", async () => {
+  let reads = 0;
+  const { fetchStub } = await mount({ charge: async () => { throw new TypeError("lost"); }, sale: () => reads++ === 0 ? missing() : chargedSale(1042) });
+  await openCharge();
+  vi.useFakeTimers();
+  await click(button("Confirmar cobro"));
+  expect(text()).toContain("Verificando…");
+  await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
+  expect(text()).toContain("Venta #1042 cobrada.");
+  const [sent] = sentCharges(fetchStub);
+  expect(sentCharges(fetchStub)).toHaveLength(1);
+  expect(requestsTo(fetchStub, `/in-store-sale/sales/${sent!.orderId}`)).toHaveLength(2);
+});
+
+test("a charge that is missing until the time ends is not recorded and can be charged with the same ids", async () => {
+  let charges = 0;
+  const { fetchStub } = await mount({ charge: async () => { if (charges++ === 0) throw new TypeError("lost"); return chargedSale(1042); }, sale: missing });
+  await openCharge();
+  vi.useFakeTimers();
+  await click(button("Confirmar cobro"));
+  await act(async () => { await vi.advanceTimersByTimeAsync(8_000); });
+  expect(text()).toContain("Verificando…");
+  await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+  expect(text()).toContain("La venta no se registró. Cobra de nuevo.");
+  expect(requestsTo(fetchStub, "/in-store-sale/sales/")).toHaveLength(6);
+  vi.useRealTimers();
+  await click(button("Cobrar S/"));
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  const [first, second] = sentCharges(fetchStub);
+  expect(second).toEqual(first);
+});
+
+test("a verification refused by the session stops at once and says why", async () => {
+  const { fetchStub } = await mount({ charge: async () => { throw new TypeError("lost"); }, sale: () => json({ code: "UNAUTHENTICATED", error: "x" }, 401) });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Tu sesión venció."));
+  expect(requestsTo(fetchStub, "/in-store-sale/sales/")).toHaveLength(1);
+  expect(quantity()).toBe("1");
+});
+
+test("pressing Cobrar twice sends one charge", async () => {
+  const { fetchStub } = await mount({ charge: () => new Promise<Response>(() => {}) });
+  await openCharge();
+  const confirm = button("Confirmar cobro")!;
+  await click(confirm);
+  await click(confirm);
+  expect(sentCharges(fetchStub)).toHaveLength(1);
+});
+
+const focus = () => act(async () => { window.dispatchEvent(new Event("focus")); });
+
+test("the payment methods of the sale are read again when the window regains focus", async () => {
+  const methods: unknown[] = [cashMethod];
+  const { fetchStub } = await mount({ methods });
+  await openCharge();
+  methods.splice(0, 1, walletless);
+  await focus();
+  await vi.waitFor(() => expect(text()).toContain("Para cobrar en efectivo, agrega Efectivo"));
+  expect(requestsTo(fetchStub, "payment-methods")).toHaveLength(2);
+});
+
+test("a failed re-read on focus keeps the payment methods that were there", async () => {
+  let down = false;
+  const { fetchStub } = await mount({ methodsDown: () => down });
+  await openCharge();
+  down = true;
+  await focus();
+  await vi.waitFor(() => expect(requestsTo(fetchStub, "payment-methods")).toHaveLength(2));
+  expect(button("Confirmar cobro")!.disabled).toBe(false);
+  expect(text()).not.toContain("No pudimos cargar");
+});
+
+test("typing fast leaves the results of the last text in the in-store search", async () => {
+  const answers = new Map<string, (name: string) => void>();
+  await mount({ search: (query) => new Promise<Response>((resolve) => answers.set(query, (name) => resolve(json({ variants: [variant(4, name, 10)], hasMore: false })))) });
+  await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
+  const search = document.body.querySelector<HTMLInputElement>("#in-store-search")!;
+  const write = (value: string) => act(async () => { search.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, value); search.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" })); });
+  await write("pol");
+  await vi.waitFor(() => expect(answers.has("pol")).toBe(true));
+  await write("polo");
+  await vi.waitFor(() => expect(answers.has("polo")).toBe(true));
+  await act(async () => answers.get("polo")!("Polo nuevo"));
+  await act(async () => answers.get("pol")!("Polo viejo"));
+  await vi.waitFor(() => expect(text()).toContain("Polo nuevo"));
+  expect(text()).not.toContain("Polo viejo");
+});
+
+test("two codes scanned one after the other enter in that order", async () => {
+  let release: () => void = () => {};
+  await mount({ lookup: (code) => code === "POLO" ? new Promise<Response>((resolve) => { release = () => resolve(json({ match: { status: "sellable", variant: catalog[0] } })); }) : undefined });
+  await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
+  await scan("POLO");
+  await scan("GORRA");
+  expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(0);
+  await act(async () => release());
+  await vi.waitFor(() => expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(2));
+  expect([...document.body.querySelectorAll<HTMLElement>("li[data-variant]")].map((line) => line.dataset.variant)).toEqual([uuid(1), uuid(2)]);
+});
+
+test("Reintentar reads payment methods that never loaded", async () => {
+  let down = true;
+  await mount({ methodsDown: () => down });
+  await addPolo();
+  await click(button("Cobrar S/"));
+  await vi.waitFor(() => expect(text()).toContain("No pudimos cargar"));
+  expect(button("Confirmar cobro")!.disabled).toBe(true);
+  down = false;
+  await click(button("Reintentar"));
+  await vi.waitFor(() => expect(button("Confirmar cobro")!.disabled).toBe(false));
+});
+

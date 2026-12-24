@@ -77,7 +77,7 @@ Every private route declares a permission, also the ones both roles use, so anot
 | --- | --- |
 | API route | `requireApiPermission("…")` on the route or its router, mounted after `requireApiCompany`; `anyActivePerson` when any active person may use it. Then add the route to the table of `apps/core/src/composition/route-permissions.integration.test.ts` |
 | Page | `requirePagePermission(context, "…")` in the loader and `requireActionPermission(context, request, "…")` in the action (`apps/core/app/page-access.ts`), with the route inside `private-section.tsx` in `routes.ts`. A restricted page needs a loader even with nothing to load, because a client navigation to a page without one never reaches the server. Then add it to `apps/core/src/composition/page-permissions.integration.test.ts` |
-| Client of a private page | `privateFetch` (`app/lib/private-fetch.ts`) instead of `fetch`, so a deactivation or role change under an open screen leaves it |
+| Client of a private page | `requestJson` or `requestFile` inside a TanStack Query query or mutation ([Requests from the browser](frontend-development.md#requests-from-the-browser)), so a deactivation or role change under an open screen leaves it |
 | Something a feature adds | `requireApiFeature`, `requirePageFeature` or, for a page without a person, `requirePublicFeature` |
 
 Both coverage tests fail for a route or page that declares nothing. Permissions are enforced where a request enters core (API route, web loader, web action), not inside each use case: cancelling and voiding have only those entries, and assistants are closed as a whole by `assistants.manage`. A guard in the app only hides; core decides.
@@ -85,6 +85,7 @@ Both coverage tests fail for a route or page that declares nothing. Permissions 
 | Refusal | Answer |
 | --- | --- |
 | API route without the permission | `403 PERMISSION_DENIED` |
+| Data request of a panel screen (`Accept: application/json`) without a session, or of a deactivated person | `401 UNAUTHENTICATED` or `403 ACCESS_DEACTIVATED` in JSON; a page or a form redirects to sign in or to the deactivated screen. A followed redirect would reach the screen as a successful HTML page |
 | Page without the permission | «No tienes acceso a esta sección», «Pídeselo a quien administra la tienda.» and **Ir a Inicio**, with the menu on screen. It never shows part of the section |
 | Action sent from an old screen | Nothing is saved, «Tu rol ya no permite esta acción.» and the screen takes the new access |
 | Feature off, API or page | `403 FEATURE_OFF`; the page says «Esta función no está activada en tu negocio.» with **Ir a Inicio** |
@@ -176,6 +177,7 @@ On their phone the app stops receiving WhatsApp messages and reading payments as
 | --- | --- |
 | Role, deactivation, feature | From the next request, in sessions already open and in connected assistants; nobody signs in again |
 | A screen already open | Keeps what it loaded until the person acts, reloads or returns to the app. What was shown cannot be withdrawn |
+| A refused request of an open panel screen | A deactivation goes to the deactivated screen and a refused role loads the page again with «Tu rol ya no permite esta acción.». An expired session or a feature that is off keeps the screen and what was typed, and says why where the screen reports it: leaving would lose the person's work |
 | An action already accepted | Finishes |
 | App | Asks for its access again on returning to it and on a refusal by role, deactivation or feature, without unmounting the screen; a network or server failure keeps the current one |
 | Open WhatsApp linking QR | Rechecked on each heartbeat, so it closes within 30 seconds; a database failure keeps it open and asks again |
@@ -228,6 +230,7 @@ The team repositories use the tenant client, so reads and writes of `user` (a ta
 ## Limits
 
 - The daily invitation limit lives in the web process memory: it starts again on each deploy and multiplies with more instances. It only guards against abuse. Rejected: counting it in the database, a table and a write per email.
+- The sale document routes and the store appearance's catalog cards refuse with the page guards, not with the data routes' `403 PERMISSION_DENIED`. Both roles issue documents today and the cards fall back to samples; a role without the permission would read a generic failure instead of the notice.
 - An account with a business, or deactivated in one, joins another business only with a different email.
 - Deleting a company with linked people fails a database check: the foreign key clears `companyId` but not the role.
 - Not offered: a history of access changes, team management in the app, moving an account between businesses.

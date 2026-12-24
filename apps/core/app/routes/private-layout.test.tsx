@@ -3,14 +3,17 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
-import { createRoutesStub, RouterContextProvider } from "react-router";
+import { createRoutesStub, Link, RouterContextProvider } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
 import resources from "@core/app/locales";
 import { permissionsOf, type Role } from "@core/src/features/users/domain/role-permissions";
 
+vi.mock("@core/src/shared/infrastructure/auth-client", () => ({ authClient: { signOut: async () => ({ error: null }) } }));
 vi.mock("@core/app/private-access", () => ({ middleware: [] }));
 vi.mock("@core/src/features/whatsapp-link/link-qr-dialog", () => ({ LinkQrDialog: () => null }));
 const { default: PrivateLayout, loader: layoutLoader } = await import("./private-layout");
+const { TeamScreen } = await import("@core/src/features/team/presentation/team-screen");
 const { privateUserContext } = await import("@core/app/private-user-context");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -20,7 +23,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 let root: Root | undefined;
 let container: HTMLDivElement;
-afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); vi.unstubAllGlobals(); });
 
 async function mount(path: string, lng = "es", role: Role = "admin", features: string[] = []) {
   const context = new RouterContextProvider();
@@ -110,4 +113,58 @@ test("the menu shows Venta en tienda and Caja only with the feature on", async (
   await mount("/es-PE/cash-register", "es", "seller", ["in_store_sales"]);
   expect(offered()).toEqual(["/es-PE/in-store-sale", "/es-PE/cash-register"]);
   expect(links().find((link) => link.getAttribute("aria-current") === "page")?.textContent).toContain("Caja");
+});
+
+test("signing out empties the cache and another account starts with an empty one", async () => {
+  await i18n.changeLanguage("es");
+  const teamOf = (name: string) => Response.json({ members: [{ id: name, name, email: `${name}@example.test`, role: "admin", active: true, isSelf: true, hasAssistants: false }], invitations: [], paymentReaderOffered: false });
+  let answer: (response: Response) => void = () => undefined;
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(teamOf("Rosa")).mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; })));
+  let account = "kira:rosa";
+  const Stub = createRoutesStub([
+    { path: "/", Component: PrivateLayout, loader: () => ({ account, company: "Tienda", home: "/es-PE/dashboard", name: "Rosa", permissions: permissionsOf("admin"), sellsInStore: false }),
+      children: [{ path: "es-PE/team", Component: () => <TeamScreen store="Tienda" /> }] },
+    { path: "/es-PE/login", Component: () => <Link to="/es-PE/team">Entrar</Link> },
+  ]);
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/es-PE/team"]} /></I18nextProvider>));
+  await vi.waitFor(() => expect(container.textContent).toContain("Rosa@example.test"));
+  await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Cerrar sesión")!.click());
+  account = "moda:ana";
+  await act(async () => container.querySelector("a")!.click());
+  await vi.waitFor(() => expect(container.querySelector('[aria-label="Cargando equipo"]') ?? container.querySelector('[role="status"][aria-label]')).not.toBeNull());
+  expect(container.textContent).not.toContain("Rosa@example.test");
+  await act(async () => answer(teamOf("Ana")));
+  await vi.waitFor(() => expect(container.textContent).toContain("Ana@example.test"));
+  expect(container.textContent).not.toContain("Rosa@example.test");
+});
+
+test("signing out keeps the list on screen, without asking again, until sign in appears", async () => {
+  await i18n.changeLanguage("es");
+  const fetched = vi.fn(async () => new Response("{}", { status: 401 })).mockImplementationOnce(async () => Response.json({ members: [{ id: "r", name: "Rosa", email: "rosa@example.test", role: "admin", active: true, isSelf: true, hasAssistants: false }], invitations: [], paymentReaderOffered: false }));
+  vi.stubGlobal("fetch", fetched);
+  const cleared = vi.spyOn(QueryClient.prototype, "clear");
+  let openLogin: (value: null) => void = () => undefined;
+  const Stub = createRoutesStub([
+    { path: "/", Component: PrivateLayout, loader: () => ({ account: "kira:rosa", company: "Tienda", home: "/es-PE/dashboard", name: "Rosa", permissions: permissionsOf("admin"), sellsInStore: false }),
+      children: [{ path: "es-PE/team", Component: () => <TeamScreen store="Tienda" /> }] },
+    { path: "/es-PE/login", Component: () => <p>Ingresa</p>, loader: () => new Promise((resolve) => { openLogin = resolve; }) },
+  ]);
+  container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/es-PE/team"]} /></I18nextProvider>));
+  await vi.waitFor(() => expect(container.textContent).toContain("rosa@example.test"));
+  await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === "Cerrar sesión")!.click());
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(container.textContent).toContain("rosa@example.test");
+  expect(container.querySelector('[role="status"][aria-label]')).toBeNull();
+  expect(container.textContent).not.toContain("No pudimos cargar tu equipo.");
+  expect(cleared).not.toHaveBeenCalled();
+  await act(async () => openLogin(null));
+  await vi.waitFor(() => expect(container.textContent).toContain("Ingresa"));
+  expect(fetched).toHaveBeenCalledTimes(1);
+  expect(cleared).toHaveBeenCalled();
+  cleared.mockRestore();
 });

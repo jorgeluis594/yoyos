@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CustomerSummaryJson } from "@shared/contracts/customers";
@@ -7,7 +8,7 @@ import { FieldDescription, FieldError } from "@core/app/components/ui/field";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
 import { CustomerSummaryCard } from "@core/src/features/orders/presentation/customer-summary-card";
-import { CustomerForm, CustomerSearch, closesOwnPopup, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
+import { CustomerForm, CustomerSearch, closesOwnPopup, documentText, customerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
 import { customerFields, type CustomerDraft, type InvalidField } from "@core/src/features/orders/presentation/order-view-state";
 
 type OrderSource = OrderAggregateResponse["source"];
@@ -55,6 +56,7 @@ export function EditCustomerDialog({ removable, markText, onChange, onRemove, on
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   // The search text and the half-typed Nuevo cliente live here, so they survive Volver a buscar; each opening starts over.
   const searchModel = useCustomerSearch();
+  const queryClient = useQueryClient();
   const [formDraft, setFormDraft] = useState<CustomerFormDraft | null>(null);
   const [step, setStep] = useState<Step>({ kind: "search" });
   const [initialFocus, setInitialFocus] = useState<"field" | "create" | "none">("field");
@@ -70,7 +72,7 @@ export function EditCustomerDialog({ removable, markText, onChange, onRemove, on
   async function useExisting(found: { id: string; name: string }, field: "phone" | "document", form: CustomerFormValue) {
     const query = field === "phone" ? form.phone : form.document?.number;
     if (!query) return false;
-    const answer = await fetchCustomerSearch(query, new AbortController().signal);
+    const answer = await queryClient.fetchQuery(customerSearch(query)).catch(() => null);
     const summary = answer?.customers.find((candidate) => candidate.id === found.id);
     if (!summary) return false;
     pick(summary);

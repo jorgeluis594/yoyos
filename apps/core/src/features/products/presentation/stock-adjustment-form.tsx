@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useMutation } from "@tanstack/react-query";
 import { Link, useBlocker, useNavigate } from "react-router";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import { stockAdjustmentLimits, type StockAdjustmentRequest } from "@shared/contracts/stock";
+import { stockAdjustmentLimits, stockAdjustmentResponseSchema, stockApiErrorSchema, type StockAdjustmentRequest } from "@shared/contracts/stock";
+import { refusalOf } from "@core/app/lib/access-refusal";
+import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
@@ -12,35 +15,27 @@ import { SuccessToast } from "@core/app/components/ui/toast";
 import { Textarea } from "@core/app/components/ui/textarea";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
-import { sendAdjustment, type SendAdjustment, type SendOutcome } from "@core/src/features/products/presentation/stock-client";
 import {
   addRow, applyRejection, atLineLimit, buildRequest, firstBlockedRow, groupRows, removeRow, rowFromSearch, rowName, rowView, setQuantity, stepQuantity, touchRows,
   type AdjustmentRow, type Phase, type RowMarks,
 } from "@core/src/features/products/presentation/stock-adjustment-model";
 import { issueText, markText, rejectionText } from "@core/src/features/products/presentation/stock-texts";
-import { StockVariantCombobox, type VariantSearchModel } from "@core/src/features/products/presentation/stock-variant-combobox";
+import { StockVariantCombobox } from "@core/src/features/products/presentation/stock-variant-combobox";
 
 /** What the history shows as a toast when the form closes on save (it travels in the navigation state). */
 export type StockToastState = Readonly<{ stockToast: Readonly<{ kind: "saved"; count: number } | { kind: "already_recorded" }> }>;
-
-/** How long a send waits for its answer before the form treats it as in doubt (initial value, adjustable). */
-export const defaultDoubtAfterMs = 15_000;
 
 type Props = Readonly<{
   /** The history's address (localized), where the form returns on save and on cancel. */
   base: string;
   /** Rows the form opens with: the variant «Nuevo ajuste» was opened from. */
   initialRows?: readonly AdjustmentRow[];
-  /** For tests: a prepared transport and search instead of the network ones. */
-  send?: SendAdjustment;
-  search?: VariantSearchModel;
-  doubtAfterMs?: number;
 }>;
 
 type Notice = Readonly<{ text: string; id: number }>;
 
 /** «Nuevo ajuste»: variants, signed quantities and a note, saved all or nothing. The adjustment's id is made when the form opens and travels on every retry. */
-export function StockAdjustmentForm({ base, initialRows = [], send = sendAdjustment, search, doubtAfterMs = defaultDoubtAfterMs }: Props) {
+export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [adjustmentId] = useState(() => crypto.randomUUID());
@@ -51,11 +46,10 @@ export function StockAdjustmentForm({ base, initialRows = [], send = sendAdjustm
   const [notice, setNotice] = useState<Notice | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const alert = useRef<HTMLDivElement>(null);
-  const attempt = useRef(0);
-  const controller = useRef<AbortController | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const leaving = useRef(false);
   const noticeCount = useRef(0);
+  // Leaving the form lets a save finish: the callbacks of `mutate` do not run then, so a late answer touches no other screen.
+  const adjust = useMutation({ mutationFn: (request: StockAdjustmentRequest) => requestJson("/api/stock/adjustments", stockAdjustmentResponseSchema, jsonBody("POST", request)) });
 
   const locked = phase.kind !== "editing";
   const inDoubt = phase.kind === "in_doubt";
@@ -67,8 +61,6 @@ export function StockAdjustmentForm({ base, initialRows = [], send = sendAdjustm
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
-  // Leaving the page drops whatever is still on its way: nothing it answers may touch another screen.
-  useEffect(() => () => { attempt.current += 1; clearTimeout(timer.current); controller.current?.abort(); }, []);
   useEffect(() => { if (inDoubt) alert.current?.focus(); }, [inDoubt]);
 
   const tell = (text: string) => { noticeCount.current += 1; setNotice({ text, id: noticeCount.current }); setNoticeOpen(true); };
@@ -78,49 +70,35 @@ export function StockAdjustmentForm({ base, initialRows = [], send = sendAdjustm
     void navigate(base, { state });
   }
 
-  /** Applies the answer of the visible attempt. `fromDoubt`: the first attempt's fate is still unknown, so only a verdict about it ends the doubt. */
-  function settle(outcome: SendOutcome, request: StockAdjustmentRequest, fromDoubt: boolean) {
-    switch (outcome.kind) {
-      case "saved": return close({ stockToast: { kind: "saved", count: outcome.response.movements.length } });
-      case "already_recorded": return close({ stockToast: { kind: "already_recorded" } });
-      case "rejected": {
-        const rejection = applyRejection(rows, outcome.error);
-        setRows(rejection.rows);
-        setMarks(rejection.marks);
-        setPhase({ kind: "editing" });
-        tell(rejection.summary ? rejectionText(t, rejection.summary) : t("stock.notSaved"));
-        return;
-      }
-      case "not_sent": case "not_saved":
-        setPhase(fromDoubt ? { kind: "in_doubt", request } : { kind: "editing" });
-        tell(outcome.kind === "not_sent" ? t("stock.notSent") : t("stock.notSaved"));
-        return;
-      case "in_doubt":
-        setPhase({ kind: "in_doubt", request });
-        tell(t("stock.inDoubtToast"));
-        return;
+  /** `fromDoubt`: the first send's fate is still unknown, so only a verdict about it ends the doubt. */
+  function failed(error: Error, request: StockAdjustmentRequest, fromDoubt: boolean) {
+    // A gateway answer (no stock error body) says nothing about the server's transaction.
+    const refused = error instanceof RequestError ? stockApiErrorSchema.safeParse(error.body).data : undefined;
+    const status = error instanceof RequestError ? error.status : undefined;
+    if (status === 409 && refused?.code === "ADJUSTMENT_ALREADY_RECORDED") return close({ stockToast: { kind: "already_recorded" } });
+    if (status === 422 && refused) {
+      const rejection = applyRejection(rows, refused);
+      setRows(rejection.rows);
+      setMarks(rejection.marks);
+      setPhase({ kind: "editing" });
+      return tell(rejection.summary ? rejectionText(t, rejection.summary) : t("stock.notSaved"));
     }
+    // Only a `fetch` that failed while offline never left: a time limit or an unreadable answer may have saved it.
+    const notSent = status === 0 || (error instanceof TypeError && navigator.onLine === false);
+    // The server said it did not save it, and a refusal of access comes before anything is stored.
+    if (notSent || refused || refusalOf(error)) {
+      setPhase(fromDoubt ? { kind: "in_doubt", request } : { kind: "editing" });
+      return tell(t(notSent ? "stock.notSent" : "stock.notSaved"));
+    }
+    setPhase({ kind: "in_doubt", request });
+    tell(t("stock.inDoubtToast"));
   }
 
   function submit(request: StockAdjustmentRequest, fromDoubt: boolean) {
-    attempt.current += 1;
-    const mine = attempt.current;
-    controller.current?.abort();
-    clearTimeout(timer.current);
-    const own = new AbortController();
-    controller.current = own;
-    setPhase({ kind: "sending", attempt: mine, request });
-    // No answer in time: the form locks and this attempt no longer counts, so a late answer cannot change the screen.
-    timer.current = setTimeout(() => {
-      if (attempt.current !== mine) return;
-      attempt.current += 1;
-      own.abort();
-      settle({ kind: "in_doubt" }, request, fromDoubt);
-    }, doubtAfterMs);
-    void send(request, own.signal).then((outcome) => {
-      if (attempt.current !== mine) return;
-      clearTimeout(timer.current);
-      settle(outcome, request, fromDoubt);
+    setPhase({ kind: "sending", request });
+    adjust.mutate(request, {
+      onSuccess: (saved) => close({ stockToast: { kind: "saved", count: saved.movements.length } }),
+      onError: (error) => failed(error, request, fromDoubt),
     });
   }
 
@@ -163,7 +141,7 @@ export function StockAdjustmentForm({ base, initialRows = [], send = sendAdjustm
     </PageHeader>
     {inDoubt && <Alert ref={alert} tabIndex={-1} variant="warning" className="mt-4 outline-none"><AlertDescription>{t("stock.inDoubtAlert")}</AlertDescription></Alert>}
     <div className="mt-6 grid max-w-3xl gap-6">
-      <StockVariantCombobox id="stock-add-variant" label={t("stock.addVariant")} mode="adjust" pickedIds={pickedIds} disabled={locked || limit} model={search}
+      <StockVariantCombobox id="stock-add-variant" label={t("stock.addVariant")} mode="adjust" pickedIds={pickedIds} disabled={locked || limit}
         hint={limit ? t("stock.limitReached", { max: stockAdjustmentLimits.lines }) : undefined}
         onPick={(entry) => { setRows((current) => addRow(current, rowFromSearch(entry.product, entry.variant))); }} />
       {rows.length === 0

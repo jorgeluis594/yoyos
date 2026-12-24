@@ -1,10 +1,13 @@
 import { Fragment, useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useFetcher, useRevalidator } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { CustomerDocumentJson, CustomerSummaryJson } from "@shared/contracts/customers";
 import { savedCustomerCardName } from "@core/src/features/orders/presentation/saved-customer-name";
 import { billingDocumentTypes, type BillingDocumentType } from "@shared/orders-billing";
+import { orderCustomerResponseSchema } from "@shared/contracts/customers";
+import { requestJson } from "@core/app/lib/request";
 import { Alert, AlertAction, AlertDescription, AlertTitle } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Card } from "@core/app/components/ui/card";
@@ -15,11 +18,10 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PhoneField } from "@core/app/components/phone-field";
-import { CustomerForm as NewCustomerForm, CustomerSearch, closesOwnPopup, documentText, fetchCustomerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
-import { readCancellationOrder } from "@core/src/features/orders/presentation/cancellation-client";
+import { CustomerForm as NewCustomerForm, CustomerSearch, closesOwnPopup, documentText, customerSearch, useCustomerSearch, type CustomerFormDraft, type CustomerFormValue } from "@core/src/features/customers/picker-composition";
+import { readOrderCheck } from "@core/src/features/orders/presentation/cancellation-client";
 import { currentCustomerData, hasCustomer, type CurrentCustomerJson } from "@core/src/features/orders/presentation/current-customer";
 import { checkCustomerForm, customerFormAfterPick, customerFormOf, editTargetOf, favoriteChoiceOf, favoriteToSend, holdsCustomer, holdsTarget, type CheckedCustomer, type FavoriteChoice, type CustomerForm, type CustomerFormField, type CustomerFormIssue, type CustomerFormIssues, type CustomerLink } from "@core/src/features/orders/presentation/edit-customer-form";
-import { fetchOrderCustomer } from "@core/src/features/orders/presentation/order-customer-client";
 import type { EditOrderResult } from "@core/src/features/orders/presentation/order-edit-schemas";
 import { customerRequired, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import type { SaveChangesResult } from "@core/src/features/orders/presentation/order-edit-schemas";
@@ -27,6 +29,10 @@ import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import type { PaymentMethodsState } from "@core/src/features/orders/presentation/payment-methods-state";
 
 type Order = OrderAggregateResponse;
+/** `GET /api/orders/:id/customer`: the customer the order is tied to now (`null` when it has none), with its «Pago favorito». */
+const customerQueryFn = (orderId: string) => ({ queryFn: async ({ signal }: Readonly<{ signal: AbortSignal }>) =>
+  (await requestJson(`/api/orders/${encodeURIComponent(orderId)}/customer?include=favorite`, orderCustomerResponseSchema, { signal })).customer });
+
 /** What the dialog says about its last **Guardar**. */
 type Said = "notSent" | "doubt" | "changed" | "failed" | "favoriteGone" | null;
 /** What a saved edit tells the seller in the toast: the same customer saved, or the order moved to another. */
@@ -95,6 +101,7 @@ function EditCustomerDialog({ order, revision, required, current, paymentMethods
   const [formDraft, setFormDraft] = useState<CustomerFormDraft | null>(null);
   const [searchFocus, setSearchFocus] = useState<"field" | "create" | "none">("none");
   const searchModel = useCustomerSearch();
+  const queryClient = useQueryClient();
   const changeButton = useRef<HTMLButtonElement>(null);
   const [changeFocus, setChangeFocus] = useState(0);
   useEffect(() => { if (changeFocus > 0) changeButton.current?.focus(); }, [changeFocus, view.kind]);
@@ -138,9 +145,9 @@ function EditCustomerDialog({ order, revision, required, current, paymentMethods
     let live = true;
     const pending = sent.current;
     const readsCustomer = pending !== null && (pending.link.kind !== "current" || pending.favorite !== undefined);
-    void Promise.all([readCancellationOrder(order.id), readsCustomer ? fetchOrderCustomer(order.id) : Promise.resolve(null)]).then(([found, customer]) => {
+    const customer = readsCustomer ? queryClient.fetchQuery({ queryKey: ["orders", order.id, "customer", "check"], ...customerQueryFn(order.id) }).catch(() => undefined) : Promise.resolve(undefined);
+    void Promise.all([readOrderCheck(queryClient, order.id, "customer"), customer]).then(([found, now]) => {
       if (!live) return;
-      const now = customer !== null && customer.success ? customer.data : undefined;
       const holds = found.success && pending !== null && holdsCustomer(found.data, pending.checked)
         && (pending.link.kind === "current" || (now !== undefined && holdsTarget(pending.link, pending.before, now?.id ?? null)))
         && (pending.favorite === undefined || (now !== undefined && (now?.favoritePaymentMethodId ?? null) === pending.favorite));
@@ -149,7 +156,7 @@ function EditCustomerDialog({ order, revision, required, current, paymentMethods
       setSaid("notSent");
     });
     return () => { live = false; };
-  }, [said, order.id]);
+  }, [said, order.id, queryClient]);
 
   function save(override?: CustomerLink) {
     const checked = checkCustomerForm(form, required);
@@ -189,7 +196,7 @@ function EditCustomerDialog({ order, revision, required, current, paymentMethods
   async function useExisting(found: Readonly<{ id: string; name: string }>, field: "phone" | "document", typed: CustomerFormValue) {
     const query = field === "phone" ? typed.phone : typed.document?.number;
     if (!query) return false;
-    const answer = await fetchCustomerSearch(query, new AbortController().signal);
+    const answer = await queryClient.fetchQuery(customerSearch(query)).catch(() => null);
     const summary = answer?.customers.find(candidate => candidate.id === found.id);
     if (!summary) return false;
     pick(summary);
@@ -312,11 +319,12 @@ export function SavedCustomerCard({ state, current: loaded = null, customersPath
   const [said, setSaid] = useState<"cancelled" | null>(null);
   const [toast, setToast] = useState<Readonly<{ text: string; key: number }> | null>(null);
   const opener = useRef<HTMLButtonElement | null>(null);
-  // A save may change which customer the order has: it is read again, and what the loader gave stays until the loader gives something new.
-  const [reread, setReread] = useState<Readonly<{ over: CurrentCustomerJson | null; value: CurrentCustomerJson | null }> | null>(null);
-  const current = reread && reread.over === loaded ? reread.value : loaded;
+  // A save may change which customer the order has: it is read again, and that read rules until the loader gives something new.
   const orderId = state.loaded?.order.id;
-  const readAgain = () => { if (orderId) void fetchOrderCustomer(orderId).then(found => { if (found.success) setReread({ over: loaded, value: found.data }); }); };
+  const queryClient = useQueryClient();
+  const customerKey = ["orders", orderId, "customer"];
+  const { data: current = null, refetch: readAgain } = useQuery({ queryKey: customerKey, ...customerQueryFn(orderId ?? ""), initialData: loaded, enabled: false });
+  useEffect(() => { void queryClient.cancelQueries({ queryKey: customerKey, exact: true }).then(() => queryClient.setQueryData(customerKey, loaded)); }, [loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   // The dialog keeps focus trapped until it is gone, and gives none back (it has no trigger): focus returns to what opened it once it has unmounted.
   const [returned, setReturned] = useState(0);
   useEffect(() => { if (returned > 0) opener.current?.focus(); }, [returned]);
@@ -340,9 +348,9 @@ export function SavedCustomerCard({ state, current: loaded = null, customersPath
     details={data && <p className="text-muted-foreground break-words" data-testid="current-customer">
       {t("orderSaved.customer.current", { data: [data.name, data.phone ? spacedPhone(data.phone) : t("customers.noPhone")].filter(Boolean).join(" · ") })}</p>}>
     {editing && <EditCustomerDialog order={order} revision={state.base.customer.revision} required={customerRequired(state)} current={current} paymentMethods={paymentMethods} onClose={() => close()}
-      onSaved={(result, outcome) => { onSaved(result); close(outcome); readAgain(); }}
+      onSaved={(result, outcome) => { onSaved(result); close(outcome); void readAgain(); }}
       onCancelledMeanwhile={() => { close("cancelled"); void revalidator.revalidate(); }}
-      onSavedElsewhere={outcome => { close(outcome); readAgain(); void revalidator.revalidate(); }} />}
+      onSavedElsewhere={outcome => { close(outcome); void readAgain(); void revalidator.revalidate(); }} />}
     {toast && <SuccessToast key={toast.key} open onOpenChange={open => { if (!open) setToast(null); }}>{toast.text}</SuccessToast>}
   </CustomerSummaryCard>;
 }

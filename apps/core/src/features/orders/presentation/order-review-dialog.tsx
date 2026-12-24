@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Minus, Plus, Trash2 } from "lucide-react";
-import type { ConfirmOrderReviewResponse, OrderReviewResponse } from "@shared/contracts/order-review";
-import type { OrderAggregateResponse } from "@shared/contracts/orders";
+import { confirmOrderReviewResponseSchema, orderReviewResponseSchema, type ConfirmOrderReviewRequest, type ConfirmOrderReviewResponse, type OrderReviewError, type OrderReviewResponse } from "@shared/contracts/order-review";
+import { orderAggregateSchema, type OrderAggregateResponse } from "@shared/contracts/orders";
 import type { Money } from "@shared/money";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
+import { jsonBody, requestJson } from "@core/app/lib/request";
 import { cn } from "@core/app/lib/utils";
+import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 import { DoubtMark } from "@core/src/features/orders/presentation/doubt-mark";
 import { UndoConfirmDialog, refusalText, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
-import { untilAnswered, type LoadedReview, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";
+import { confirmRefusal, reviewPath, undoMessageMutation, undoRefused, untilAnswered, type LoadedReview } from "@core/src/features/orders/presentation/order-review-client";
 import {
   correctedLine, estimatedTotal, hasCorrections, invalidItems, isRemoved, itemsLeft, keepItem, parseQuantity, quantityTextOf, reconcile, removeItem, toRequest, typeQuantity,
   type Corrections, type PricingByVariant,
@@ -20,6 +23,7 @@ import { FreeDeliveryLossDialog, type FreeDeliveryLoss } from "@core/src/feature
 import { DiscountRefusalDialog, type DiscountRefusal } from "@core/src/features/orders/presentation/discount-refusal-dialog";
 import { saleDocumentSaveConfirmText } from "@core/src/features/orders/presentation/sale-document-text";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
+import { variantPricesQuery } from "@core/src/features/orders/presentation/use-kept-pricing";
 
 export type ReviewOrigin = "link" | "detail";
 /** What the dialog tells the page when it closes: the confirmation with what arrived meanwhile, or nothing was recorded. */
@@ -53,17 +57,25 @@ type Props = Readonly<{
   origin: ReviewOrigin; orderId: string; orderNumber: number;
   /** The review and the order as the page loaded them: shown at once while the dialog reads them again. */
   initial: LoadedReview;
-  api: OrderReviewApi; money: ReviewMoney; /** The clock time of a message, as the rows show it. */ time: (at: string) => string; retryDelaysMs: readonly number[];
+  money: ReviewMoney; /** The clock time of a message, as the rows show it. */ time: (at: string) => string; retryDelaysMs: readonly number[];
   onClose: (result: ReviewDialogResult) => void;
   /** An undo changed the saved order: the page reads it again. */
   onOrderChanged: () => void;
 }>;
 
 /** «Revisa el pedido #N»: the doubtful changes with their controls, the points to resolve, the products and the total. Confirming saves the corrections and records the review. */
-export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, money, time, retryDelaysMs, onClose, onOrderChanged }: Props) {
+export function OrderReviewDialog({ origin, orderId, orderNumber, initial, money, time, retryDelaysMs, onClose, onOrderChanged }: Props) {
   const { t } = useTranslation();
-  const [data, setData] = useState<LoadedReview>(initial);
-  const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
+  // The dialog's own read: it starts from what the page had and ignores what the page reads while it is open.
+  const queryClient = useQueryClient();
+  const dialogKey = ["orders", orderId, "review", "dialog"];
+  const read = useQuery({ queryKey: dialogKey, initialData: initial, enabled: false, queryFn: async ({ signal }): Promise<LoadedReview> => {
+    const [review, order] = await Promise.all([requestJson(reviewPath(orderId, "/review?rows=all"), orderReviewResponseSchema, { signal, headers: discountHeaders }),
+      requestJson(reviewPath(orderId, "/aggregate"), orderAggregateSchema, { signal, headers: discountHeaders })]);
+    return { review, order };
+  } });
+  const data = read.data;
+  const load = read.isFetching ? "loading" : read.isError ? "failed" : read.isFetchedAfterMount ? "ready" : "loading";
   const [corrections, setCorrections] = useState<Corrections>({});
   const [affected, setAffected] = useState<readonly string[]>([]);
   const [alert, setAlert] = useState<Alert | null>(null);
@@ -96,13 +108,9 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
 
   // The review reads again as it opens, so what it shows is what core holds now. The corrections stay on the items nothing touched.
   async function refresh(touched: readonly string[] = []) {
-    setLoad("loading");
-    const loaded = await api.load(orderId);
-    if (!loaded.success) { setLoad("failed"); return; }
     const previous = dataRef.current.order.items;
-    setCorrections(reconcile(correctionsRef.current, previous, loaded.data.order.items, touched));
-    setData(loaded.data);
-    setLoad("ready");
+    const { data: fresh, isError } = await read.refetch();
+    if (!isError && fresh) setCorrections(reconcile(correctionsRef.current, previous, fresh.order.items, touched));
   }
   useEffect(() => { void refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -115,10 +123,15 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     const wanted = order.items.filter((item) => corrections[item.id]?.kind === "quantity" && !priced.current.has(item.variantId)).map((item) => item.variantId);
     if (wanted.length === 0) return;
     wanted.forEach((id) => priced.current.add(id));
-    void api.variantPrices([...new Set(wanted)]).then((read) => { if (read) setPricing((current) => ({ ...current, ...read })); else wanted.forEach((id) => priced.current.delete(id)); });
-  }, [corrections, order.items, api]);
+    void queryClient.fetchQuery(variantPricesQuery([...new Set(wanted)])).then((prices) => setPricing((current) => ({ ...current, ...prices })),
+      () => wanted.forEach((id) => priced.current.delete(id)));
+  }, [corrections, order.items, queryClient]);
 
   const closeRequest = () => { if (corrected) setLeaving(true); else onClose({ kind: "closed" }); };
+
+  const confirmation = useMutation({ mutationFn: (request: ConfirmOrderReviewRequest) => untilAnswered(() => requestJson(reviewPath(orderId, "/reviews"), confirmOrderReviewResponseSchema,
+    jsonBody("POST", request, discountHeaders)), retryDelaysMs, () => setPhase("in_doubt")) });
+  const undoMessage = useMutation(undoMessageMutation(orderId, retryDelaysMs, (row) => setUndoing({ row, progress: "in_doubt" })));
 
   async function confirm(freeDeliveryLoss: "refuse" | "accept" = "refuse") {
     setLoss(null);
@@ -127,14 +140,18 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
     setAlert(null);
     setPhase("saving");
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setAlert({ text: t("orderReview.saveFailed"), focus: false }); setPhase("idle"); return; }
-    const result = await untilAnswered(() => api.confirm(orderId, { version: 1, id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections: [...request], ...request.length > 0 || removing ? { freeDeliveryLoss } : {}, ...removing ? { removeDiscounts: true as const } : {} }), retryDelaysMs, () => setPhase("in_doubt"));
+    let saved: ConfirmOrderReviewResponse;
+    try {
+      saved = await confirmation.mutateAsync({ version: 1, id: reviewId.current, origin, linkAction: null, loaded: review.loaded, corrections: [...request], ...request.length > 0 || removing ? { freeDeliveryLoss } : {}, ...removing ? { removeDiscounts: true as const } : {} });
+    } catch (error) { setPhase("idle"); refuse(confirmRefusal(error)); return; }
     setPhase("idle");
-    if (result.success) { onClose({ kind: "confirmed", changedMeanwhile: result.data.changedMeanwhile, total: result.data.total, shownTotal }); return; }
-    const error = result.error;
-    if (error.code !== "refused") { setAlert({ text: t("orderReview.saveFailed"), focus: false }); return; }
+    onClose({ kind: "confirmed", changedMeanwhile: saved.changedMeanwhile, total: saved.total, shownTotal });
+  }
+
+  function refuse(refusal: OrderReviewError | null) {
+    if (!refusal) { setAlert({ text: t("orderReview.saveFailed"), focus: false }); return; }
     // A definite refusal ends this attempt: the next one is a new review.
     reviewId.current = crypto.randomUUID();
-    const refusal = error.error;
     switch (refusal.code) {
       case "FREE_DELIVERY_LOST": setLoss(refusal); return;
       case "DISCOUNTS_COVER_PRODUCTS": case "SELLER_DISCOUNT_LIMIT": setRefused(refusal); return;
@@ -151,15 +168,16 @@ export function OrderReviewDialog({ origin, orderId, orderNumber, initial, api, 
   async function undo(row: MessageRow) {
     setUndoing({ row, progress: "working" });
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setUndoing({ row, progress: "failed" }); return; }
-    const result = await untilAnswered(() => api.undo(orderId, row.messageId), retryDelaysMs, () => setUndoing({ row, progress: "in_doubt" }));
-    if (result.success) {
-      setData(result.data); setUndoing(null); setUndoDone(true); setAlert(null); setAffected([]);
-      reviewId.current = crypto.randomUUID();
-      onOrderChanged();
-      return;
-    }
-    if (result.error.code === "refused") { setUndoing(null); void refresh(); return; }
-    setUndoing({ row, progress: "failed" });
+    const undone = await undoMessage.mutateAsync(row).catch((error: unknown) => {
+      if (!undoRefused(error)) setUndoing({ row, progress: "failed" });
+      else { setUndoing(null); void refresh(); }
+      return null;
+    });
+    if (!undone) return;
+    await queryClient.cancelQueries({ queryKey: dialogKey, exact: true });
+    queryClient.setQueryData(dialogKey, undone); setUndoing(null); setUndoDone(true); setAlert(null); setAffected([]);
+    reviewId.current = crypto.randomUUID();
+    onOrderChanged();
   }
 
   const shownTotal = estimatedTotal(order.total, order.items, corrections, pricing, order.discounts,

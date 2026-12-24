@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { RotateCcw, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { data, isRouteErrorResponse, useBlocker, useFetcher, useLoaderData, useRevalidator, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, type ShouldRevalidateFunctionArgs, useRouteError } from "react-router";
 import { privateUserContext } from "@core/app/private-user-context";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -20,11 +21,13 @@ import { parseCompanyId, parseUserId } from "@core/src/features/store-appearance
 import type { StoreAppearance } from "@core/src/features/store-appearance/domain/store-appearance";
 import type { StoreThemeId } from "@shared/store-themes";
 import { StorePreviewFrame } from "@core/app/components/store-preview/store-preview-frame";
-import { fetchCatalogPreviewCards } from "@core/app/components/store-preview/catalog-cards-client";
-import type { CatalogPreviewCards } from "@core/app/components/store-preview/store-preview-schemas";
+import { catalogPreviewCardsSchema } from "@core/app/components/store-preview/store-preview-schemas";
 import { ThemePicker } from "@core/src/features/store-appearance/presentation/theme-picker";
 import { baselineOf, resetDraft, resetDraftOf, sameAppearance, type EditorDraft } from "@core/src/features/store-appearance/presentation/editor-draft";
-import { logoTypes, uploadLogo, type LogoUploadFailure } from "@core/src/features/store-appearance/presentation/logo-upload";
+import { imageUpload } from "@core/src/shared/images/presentation/client";
+import { imageUploadLimits } from "@shared/contracts/images";
+import { RequestError, requestJson } from "@core/app/lib/request";
+import { localizedPath } from "@core/app/locale";
 import { CatalogPublicationCard } from "@core/app/components/catalog-publication-card";
 import { editorActionSchema, type AppearancePart, type EditorActionResult, type EditorIntent, type PublicationPart } from "@core/app/components/store-appearance-editor-actions";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
@@ -137,8 +140,11 @@ export function ErrorBoundary() {
 }
 
 type EditorTab = "edit" | "preview";
-/** One object for the whole loading phase, so the frame does not repost the draft on every render. */
+/** One object for each, so the frame does not repost the draft on every render. */
 const loadingCards = { kind: "loading" } as const;
+const sampleCards = { kind: "samples" } as const;
+const logoTypes = ["image/png", "image/jpeg", "image/webp"];
+type LogoUploadFailure = "type" | "size" | "dimensions" | "failed";
 const wideLayout = "(min-width: 64rem)"; // Tailwind `lg`
 
 /** The server and the hydration pass render the phone layout; its `lg:` classes already look like the wide one. */
@@ -174,17 +180,18 @@ export default function StoreAppearanceSettings() {
     setLastRead({ kind: "readable", published: saved.appearance, logoUrl: draft.appearance.logoImageId === saved.appearance.logoImageId ? draft.logoUrl : null, privateTheme });
   }
   const [tab, setTab] = useState<EditorTab>("edit");
-  // Read once per visit by a plain fetch: saves, publication changes and Reintentar never refetch it, and `null` is the only loading state.
-  const [cards, setCards] = useState<CatalogPreviewCards | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    void fetchCatalogPreviewCards(controller.signal).then((result) => { if (!controller.signal.aborted) setCards(result); });
-    return () => controller.abort();
-  }, []);
+  // Read once per visit: saves, publication changes and Reintentar never refetch it, and any failure shows samples.
+  const cards = useQuery({
+    queryKey: ["catalog-cards"],
+    staleTime: Infinity,
+    // Without a locale prefix the private-access middleware redirects to the company's one, so the read keeps the editor's own prefix.
+    queryFn: ({ signal }) => requestJson(localizedPath(window.location.pathname, "/settings/store-appearance/catalog-cards"), catalogPreviewCardsSchema, { signal }),
+  });
   const wide = useWideLayout();
   // The last submission result the seller has already moved past (draft changed or retry started).
   const [dismissed, setDismissed] = useState<EditorActionResult | undefined>(undefined);
-  const [uploading, setUploading] = useState(false);
+  const logo = useMutation(imageUpload);
+  const uploading = logo.isPending;
   const [uploadFailure, setUploadFailure] = useState<{ reason: LogoUploadFailure; file: File } | null>(null);
 
   const saving = fetcher.state !== "idle";
@@ -219,13 +226,15 @@ export default function StoreAppearanceSettings() {
     changeDraft((current) => ({ ...current, appearance: { ...current.appearance, ...next } }));
   }
 
-  async function upload(file: File) {
-    setUploading(true);
+  /** The byte limit is checked first, with the limit the server uses, so a 413 can only mean the dimensions. */
+  function upload(file: File) {
     setUploadFailure(null);
-    const result = await uploadLogo(file);
-    setUploading(false);
-    if (typeof result === "string") { setUploadFailure({ reason: result, file }); return; }
-    changeDraft((current) => ({ appearance: { ...current.appearance, logoImageId: result.id as StoreAppearance["logoImageId"] }, logoUrl: result.url }));
+    const invalid = !logoTypes.includes(file.type) ? "type" : file.size > imageUploadLimits.maxBytes ? "size" : null;
+    if (invalid) return setUploadFailure({ reason: invalid, file });
+    logo.mutate({ file }, {
+      onSuccess: (image) => changeDraft((current) => ({ appearance: { ...current.appearance, logoImageId: image.id as StoreAppearance["logoImageId"] }, logoUrl: image.url })),
+      onError: (error) => setUploadFailure({ reason: error instanceof RequestError && error.status === 413 ? "dimensions" : "failed", file }),
+    });
   }
 
   function save() {
@@ -250,7 +259,7 @@ export default function StoreAppearanceSettings() {
   if (publication.kind === "loaded" && publication !== lastPublication) setLastPublication(publication);
   const shownPublication = publication.kind === "failed" && lastPublication ? lastPublication : publication;
   const publicationCard = <CatalogPublicationCard publication={shownPublication} onLinkUnsavedChange={setLinkUnsaved} />;
-  const previewPanel = draft && <StorePreviewFrame appearance={{ logoUrl: draft.logoUrl, theme: privateTheme ?? draft.appearance.theme }} catalog={cards ?? loadingCards} />;
+  const previewPanel = draft && <StorePreviewFrame appearance={{ logoUrl: draft.logoUrl, theme: privateTheme ?? draft.appearance.theme }} catalog={cards.data ?? (cards.isError ? sampleCards : loadingCards)} />;
   const draftCard = draft && <Card className="gap-0 divide-y py-0">
         <CardContent className="flex flex-col gap-3 p-5">
           <CardTitle>{t("storeAppearance.logoTitle")}</CardTitle>
@@ -263,7 +272,7 @@ export default function StoreAppearanceSettings() {
               <p className="text-xs text-muted-foreground">{t("storeAppearance.logoHint")}</p>
             </div>
           </div>
-          <FileUpload accept={logoTypes.join(",")} disabled={uploading} onFileSelect={(file) => void upload(file)} data-testid="logo-upload">
+          <FileUpload accept={logoTypes.join(",")} disabled={uploading} onFileSelect={upload} data-testid="logo-upload">
             <FileUploadActions>
               <FileUploadTrigger>
                 <Upload data-icon="inline-start" aria-hidden="true" />{draft.logoUrl ? t("storeAppearance.logoChange") : t("storeAppearance.logoUpload")}
@@ -273,7 +282,7 @@ export default function StoreAppearanceSettings() {
             </FileUploadActions>
             {uploading && <Alert><AlertDescription>{t("storeAppearance.logoUploading")}</AlertDescription></Alert>}
             {uploadMessage && uploadFailure && <Alert variant="destructive" className="flex flex-wrap items-center gap-3">{uploadMessage}
-              <Button size="sm" variant="outline" onClick={() => void upload(uploadFailure.file)}>{t("storeAppearance.retry")}</Button></Alert>}
+              <Button size="sm" variant="outline" onClick={() => upload(uploadFailure.file)}>{t("storeAppearance.retry")}</Button></Alert>}
           </FileUpload>
         </CardContent>
 

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "@core/app/components/ui/button";
 import { Input } from "@core/app/components/ui/input";
 import { Field, FieldDescription, FieldLabel } from "@core/app/components/ui/field";
@@ -6,15 +7,20 @@ import { Checkbox } from "@core/app/components/ui/checkbox";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { useTranslation } from "react-i18next";
-import type { CatalogAgencyContract } from "@shared/contracts/delivery-settings";
+import { agencyCatalogSchema, type CatalogAgencyContract } from "@shared/contracts/delivery-settings";
+import { getPeruDistrict } from "@shared/peru-geography";
 import { filterAgencies } from "@shared/agency-search";
-import { readAgencyCatalog, type AgencyCatalogClientError } from "@core/src/features/delivery-settings/infrastructure/agency-catalog-api";
+import { requestJson } from "@core/app/lib/request";
 
 const maxShown = 50;
 
 export const describeAgency = (agency: CatalogAgencyContract) => `${agency.name} · ${agency.location.district} · ${agency.address}`;
 
 type Courier = Readonly<{ courierId: string; name: string }>;
+
+/** Only the enabled agencies of the asked courier, each in a district that exists. */
+const catalogOf = (courierId: string) => agencyCatalogSchema.refine(({ agencies }) =>
+  agencies.every(agency => agency.courierId === courierId && agency.enabled && getPeruDistrict(agency.location.districtCode)));
 
 /** Chooses the catalog agencies of an agency option: the courier first, its catalog with a search box, and the chosen agencies below. */
 export function AgencyPicker({ id, couriers, knownCouriers = [], known, value, onChange, onCourierChange, errorId }: Readonly<{
@@ -31,19 +37,13 @@ export function AgencyPicker({ id, couriers, knownCouriers = [], known, value, o
   const choices = retired ? [retired, ...couriers] : couriers;
   const browsable = retired === null;
   const [query, setQuery] = useState("");
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ key: string; agencies: readonly CatalogAgencyContract[] | null; error: AgencyCatalogClientError | null }>();
   const [picked, setPicked] = useState<ReadonlyMap<string, CatalogAgencyContract>>(new Map());
-  const key = `${courierId}/${attempt}`;
-  const current = loaded?.key === key ? loaded : null;
-  useEffect(() => {
-    if (!courierId || !browsable) return;
-    let active = true;
-    void readAgencyCatalog(courierId).then(result => {
-      if (active) setLoaded({ key, agencies: result.success ? result.data.agencies : null, error: result.success ? null : result.error });
-    });
-    return () => { active = false; };
-  }, [courierId, key, browsable]);
+  const catalog = useQuery({
+    queryKey: ["agency-catalog", courierId],
+    enabled: courierId !== "" && browsable,
+    queryFn: ({ signal }) => requestJson(`/api/delivery-settings/agency-catalog?courierId=${encodeURIComponent(courierId)}`, catalogOf(courierId), { signal }),
+  });
+  const agencies = catalog.data?.agencies;
   const details = new Map([...known, ...picked.values()].map(agency => [agency.id, agency] as const));
   // Options saved before the one-courier rule may mix couriers; their agencies stay as saved until a courier is chosen.
   const mixed = new Set(value.flatMap(agencyId => details.get(agencyId)?.courierId ?? [])).size > 1;
@@ -52,7 +52,7 @@ export function AgencyPicker({ id, couriers, knownCouriers = [], known, value, o
     setPicked(previous => new Map(previous).set(agency.id, agency));
     onChange([...value, agency.id]);
   };
-  const matches = current?.agencies ? filterAgencies(current.agencies, query) : [];
+  const matches = agencies ? filterAgencies(agencies, query) : [];
   const chosen = value.length === 0 ? <FieldDescription id={`${id}-chosen`}>{t("deliveryZones.noAgencies")}</FieldDescription>
     : <ul id={`${id}-chosen`} className="flex flex-col divide-y divide-border rounded-[var(--radius-control)] border border-border">{value.map(agencyId => {
       const agency = details.get(agencyId);
@@ -83,10 +83,10 @@ export function AgencyPicker({ id, couriers, knownCouriers = [], known, value, o
     </div>
     {browsable && <Field><FieldLabel htmlFor={`${id}-search`}>{t("deliveryZones.searchAgencies")}</FieldLabel>
       <Input id={`${id}-search`} type="search" value={query} onChange={event => setQuery(event.target.value)} aria-invalid={errorId !== undefined} aria-describedby={errorId} /></Field>}
-    {!current && browsable && <FieldDescription role="status">{t("deliveryZones.loadingAgencies")}</FieldDescription>}
-    {current?.error && <div className="flex flex-col items-start gap-2"><Alert variant="destructive"><AlertDescription>{t("deliveryZones.agenciesError")}</AlertDescription></Alert>
-      <Button type="button" variant="outline" onClick={() => setAttempt(value => value + 1)}>{t("deliveryZones.retryAgencies")}</Button></div>}
-    {current?.agencies && matches.length === 0 && <FieldDescription>{t("deliveryZones.noAgencyMatches")}</FieldDescription>}
+    {catalog.isFetching && !agencies && <FieldDescription role="status">{t("deliveryZones.loadingAgencies")}</FieldDescription>}
+    {catalog.isError && !catalog.isFetching && !agencies && <div className="flex flex-col items-start gap-2"><Alert variant="destructive"><AlertDescription>{t("deliveryZones.agenciesError")}</AlertDescription></Alert>
+      <Button type="button" variant="outline" onClick={() => void catalog.refetch()}>{t("deliveryZones.retryAgencies")}</Button></div>}
+    {agencies && matches.length === 0 && <FieldDescription>{t("deliveryZones.noAgencyMatches")}</FieldDescription>}
     {matches.length > 0 && <ul className="flex max-h-72 flex-col overflow-y-auto rounded-[var(--radius-control)] border border-border px-3 py-1" aria-label={t("deliveryZones.agencyResults")}>{matches.slice(0, maxShown).map(agency =>
       <li key={agency.id}><Field orientation="horizontal" className="py-1.5">
         <Checkbox id={`${id}-agency-${agency.id}`} checked={value.includes(agency.id)} onCheckedChange={() => toggle(agency)} /><FieldLabel htmlFor={`${id}-agency-${agency.id}`} className="break-words font-normal">{describeAgency(agency)}</FieldLabel>

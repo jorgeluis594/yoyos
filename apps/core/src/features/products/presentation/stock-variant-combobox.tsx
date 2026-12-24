@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@core/app/components/ui/button";
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from "@core/app/components/ui/combobox";
 import { Label } from "@core/app/components/ui/label";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
-import { stockVariantSearchLimits } from "@shared/contracts/stock";
-import { searchVariants, type SearchVariants } from "@core/src/features/products/presentation/stock-client";
+import { stockVariantSearchLimits, stockVariantSearchResponseSchema } from "@shared/contracts/stock";
+import { requestJson } from "@core/app/lib/request";
 import { rowName, type SearchProduct, type SearchVariant } from "@core/src/features/products/presentation/stock-adjustment-model";
 
 export type VariantEntry = Readonly<{ product: SearchProduct; variant: SearchVariant }>;
@@ -21,41 +22,38 @@ export type VariantSearchView =
 const flatten = (products: readonly SearchProduct[]): readonly VariantEntry[] => products.flatMap((product) => product.variants.map((variant) => ({ product, variant })));
 
 /**
- * The text typed and the results for it. Each change waits `delayMs` before asking (it starts at 1 character) and only the answer to the latest text is shown:
- * an answer that arrives after the text changed, or after the field unmounted, is dropped.
+ * The text typed and the results for it. Each change waits `delayMs` before asking (it starts at 1 character) and only the
+ * answer to the latest text is shown: a new text is a new key, so an older answer cannot reach the screen.
  */
-export function useVariantSearch(search: SearchVariants = searchVariants, delayMs = 300) {
+export function useVariantSearch(delayMs = 300) {
   const [text, setTextState] = useState("");
-  const [view, setView] = useState<VariantSearchView>({ kind: "idle" });
-  const [attempt, setAttempt] = useState(0);
-  const lastEntries = useRef<readonly VariantEntry[]>([]);
+  const [asked, setAsked] = useState("");
+  const typed = text.trim().slice(0, stockVariantSearchLimits.searchLength);
   useEffect(() => {
-    const typed = text.trim().slice(0, stockVariantSearchLimits.searchLength);
-    if (typed === "") return;
-    const controller = new AbortController();
-    const timer = setTimeout(async () => {
-      const result = await search(typed, controller.signal);
-      if (controller.signal.aborted) return;
-      if (!result.success) { setView({ kind: "error" }); return; }
-      const entries = flatten(result.data);
-      lastEntries.current = entries;
-      setView(entries.length === 0 ? { kind: "empty" } : { kind: "results", entries });
-    }, delayMs);
-    return () => { clearTimeout(timer); controller.abort(); };
-  }, [text, attempt, search, delayMs]);
-  const searching = () => setView({ kind: "searching", previous: lastEntries.current });
-  return {
-    text, view,
-    setText: (next: string) => {
-      setTextState(next);
-      if (next.trim() === "") { lastEntries.current = []; setView({ kind: "idle" }); } else searching();
-    },
-    retry: () => { searching(); setAttempt((count) => count + 1); },
-    clear: () => { lastEntries.current = []; setTextState(""); setView({ kind: "idle" }); },
+    if (typed === "" || asked === typed) return;
+    const timer = setTimeout(() => setAsked(typed), delayMs);
+    return () => clearTimeout(timer);
+  }, [typed, asked, delayMs]);
+  const search = useQuery({
+    queryKey: ["stock", "variants", asked],
+    enabled: asked !== "",
+    // The last results stay listed while the next ones are asked; an emptied field, which asks nothing, forgets them.
+    placeholderData: keepPreviousData,
+    initialData: asked === "" ? { products: [] } : undefined,
+    queryFn: ({ signal }) => requestJson(`/api/stock/variants?${new URLSearchParams({ search: asked })}`, stockVariantSearchResponseSchema, { signal }),
+  });
+  const entries = useMemo(() => flatten(search.data?.products ?? []), [search.data]);
+  const view: VariantSearchView = typed === "" ? { kind: "idle" }
+    : typed !== asked || search.isFetching ? { kind: "searching", previous: entries }
+    : !search.data ? { kind: "error" }
+    : entries.length === 0 ? { kind: "empty" } : { kind: "results", entries };
+  const setText = (next: string) => {
+    setTextState(next);
+    // After a failure the next text is asked again, even one that ends as the failed one.
+    if (next.trim() === "" || search.isError) setAsked("");
   };
+  return { text, view, setText, retry: () => void search.refetch(), clear: () => setText("") };
 }
-export type VariantSearchModel = ReturnType<typeof useVariantSearch>;
-
 const entryId = (entry: VariantEntry) => entry.variant.id;
 const entryLabel = (entry: VariantEntry) => `${entry.product.name} ${rowName({ ...entry.product, productName: entry.product.name, ...entry.variant })}`;
 const noEntries: readonly VariantEntry[] = [];
@@ -69,17 +67,14 @@ type Props = Readonly<{
   /** Variants already in the adjustment: listed but not pickable. */
   pickedIds?: ReadonlySet<string>;
   disabled?: boolean;
-  /** For tests: a prepared search instead of the network one. */
-  model?: VariantSearchModel;
   /** Why the field cannot be used (the limit of variants), shown under it. */
   hint?: string;
 }>;
 
 /** «Agregar variante» / «Variante»: a combobox over the company's products and variants, hidden and inactive ones included. */
-export function StockVariantCombobox({ id, label, mode, onPick, pickedIds, disabled, model, hint }: Props) {
+export function StockVariantCombobox({ id, label, mode, onPick, pickedIds, disabled, hint }: Props) {
   const { t } = useTranslation();
-  const own = useVariantSearch();
-  const { text, view, setText, retry, clear } = model ?? own;
+  const { text, view, setText, retry, clear } = useVariantSearch();
   const [open, setOpen] = useState(false);
   const entries = view.kind === "results" ? view.entries : view.kind === "searching" ? view.previous : noEntries;
   const message = view.kind === "searching" ? t("stock.searching") : view.kind === "empty" ? t("stock.noResults", { search: text.trim() })

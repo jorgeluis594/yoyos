@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import type { OrderReviewResponse } from "@shared/contracts/order-review";
+import { z } from "zod";
+import { orderReviewResponseSchema, type OrderReviewResponse } from "@shared/contracts/order-review";
 import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import { Button } from "@core/app/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
+import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
+import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 import type { OrderLinkReview } from "@core/src/features/orders/presentation/order-link";
 import { MessageChangesBlock, UndoConfirmDialog, type MessageRow, type UndoProgress } from "@core/src/features/orders/presentation/message-changes-block";
 import { OrderReviewDialog, type ReviewDialogResult, type ReviewOrigin } from "@core/src/features/orders/presentation/order-review-dialog";
-import { defaultRetryDelaysMs, untilAnswered, webOrderReviewApi, type OrderReviewApi } from "@core/src/features/orders/presentation/order-review-client";
+import { defaultRetryDelaysMs, reviewPath, undoMessageMutation, undoRefused } from "@core/src/features/orders/presentation/order-review-client";
 import { countsText, meanwhileText, reasonText, rowTime, type ReviewMoney } from "@core/src/features/orders/presentation/order-review-texts";
 import { ReviewPoints } from "@core/src/features/orders/presentation/review-points";
 
@@ -16,7 +20,6 @@ export type ReviewViewProps = Readonly<{
   review: OrderReviewResponse;
   /** The page reads the order again: after a review was confirmed or a message undone. */
   onChanged: () => void;
-  api?: OrderReviewApi;
   retryDelaysMs?: readonly number[];
   now?: () => Date;
 }>;
@@ -48,22 +51,34 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
   const props = savedOrder ? given : undefined;
   const order = savedOrder;
   const currency = savedOrder?.total.currency ?? "PEN";
-  const [shown, setShown] = useState<OrderReviewResponse | undefined>(props?.review);
-  const [seen, setSeen] = useState(props?.review);
   const [opened, setOpened] = useState<Opened | null>(null);
   // Set by a confirmation: the link stays visible until the seller takes it or opens another review, even if the route reload brings changes that arrived meanwhile.
   const [revealed, setRevealed] = useState(false);
   const [statusLine, setStatusLine] = useState<string | null>(null);
   const [focus, setFocus] = useState<Focus | null>(null);
-  const [more, setMore] = useState<"idle" | "loading" | "failed">("idle");
   const [undoing, setUndoing] = useState<Readonly<{ row: MessageRow; progress: UndoProgress }> | null>(null);
   const [undoDone, setUndoDone] = useState(false);
   const nonce = useRef(0);
   const delays = props?.retryDelaysMs ?? defaultRetryDelaysMs;
-  const api = props?.api ?? webOrderReviewApi;
 
-  // The route reads the order again after a confirmation or an undo: its review replaces the one shown.
-  if (props?.review !== seen) { setSeen(props?.review); setShown(props?.review); }
+  // The loader's review, replaced by **Ver más** and by an undo until the loader brings another one: opening the order asks nothing.
+  const queryClient = useQueryClient();
+  const reviewKey = ["orders", order?.id, "review"];
+  const more = useQuery({ queryKey: reviewKey, initialData: props?.review, enabled: false,
+    queryFn: ({ signal }) => requestJson(reviewPath(order!.id, "/review?rows=all"), orderReviewResponseSchema, { signal, headers: discountHeaders }) });
+  // A read that started before must not arrive over what is newer.
+  const show = (next: OrderReviewResponse | undefined) => void queryClient.cancelQueries({ queryKey: reviewKey, exact: true }).then(() => queryClient.setQueryData(reviewKey, next));
+  useEffect(() => { show(props?.review); }, [props?.review]); // eslint-disable-line react-hooks/exhaustive-deps
+  const undoMessage = useMutation(undoMessageMutation(order?.id ?? "", delays, (row) => setUndoing({ row, progress: "in_doubt" })));
+  // Best effort: repeated once with the same id when core may not have it, and nothing is said when it fails.
+  const linkAction = useMutation({ mutationFn: async (input: Readonly<{ id: string; action: "copy" | "open" | "send" }>) => {
+    const record = () => requestJson(reviewPath(order!.id, "/link-actions"), z.null(), jsonBody("POST", { version: 1, ...input }, discountHeaders));
+    try { await record(); }
+    catch (error) {
+      if (error instanceof RequestError && error.status !== 0 && error.status < 500) throw error;
+      await record();
+    }
+  } });
   useEffect(() => {
     if (!focus) return;
     const timer = setTimeout(() => document.getElementById(focus.id)?.focus(), 0);
@@ -71,7 +86,7 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
   }, [focus]);
   const focusOn = (id: string) => { nonce.current += 1; setFocus({ id, nonce: nonce.current }); };
 
-  const review = shown;
+  const review = more.data;
   const entry = review?.status.entry ?? "none";
   const active = review !== undefined && entry !== "none";
   const gated = review !== undefined && entry === "link" && review.status.toReview && !revealed;
@@ -109,23 +124,19 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
     if (!order) return;
     setUndoing({ row, progress: "working" });
     if (typeof navigator !== "undefined" && navigator.onLine === false) { setUndoing({ row, progress: "failed" }); return; }
-    const result = await untilAnswered(() => api.undo(order.id, row.messageId), delays, () => setUndoing({ row, progress: "in_doubt" }));
-    if (result.success) { setShown(result.data.review); setUndoing(null); setUndoDone(true); props?.onChanged(); return; }
-    if (result.error.code === "refused") { setUndoing(null); props?.onChanged(); return; }
-    setUndoing({ row, progress: "failed" });
-  }
-
-  async function loadMore() {
-    if (!order) return;
-    setMore("loading");
-    const loaded = await api.load(order.id);
-    if (loaded.success) { setShown(loaded.data.review); setMore("idle"); } else setMore("failed");
+    const undone = await undoMessage.mutateAsync(row).catch((error: unknown) => {
+      if (!undoRefused(error)) setUndoing({ row, progress: "failed" });
+      else { setUndoing(null); props?.onChanged(); }
+      return null;
+    });
+    if (!undone) return;
+    show(undone.review); setUndoing(null); setUndoDone(true); props?.onChanged();
   }
 
   const linkReview: OrderLinkReview | null = review === undefined || !order ? null : {
     gated, counts, blocked: gated && blocks.unsavedItems, statusLine,
     onRequest: (action) => open({ origin: "link", opener: linkIconId[action] }),
-    onTaken: (action) => { setRevealed(false); if (order.source === "whatsapp") void api.recordLinkAction(order.id, { id: crypto.randomUUID(), action }); },
+    onTaken: (action) => { setRevealed(false); if (order.source === "whatsapp") linkAction.mutate({ id: crypto.randomUUID(), action }); },
   };
 
   const showReviewButton = active && entry === "detail" && review.status.toReview;
@@ -143,13 +154,13 @@ export function useOrderReviewSession(given: ReviewViewProps | undefined, savedO
   </> : null;
 
   const changes = review && (review.messageRows.length > 0 || undoDone) ? <>
-    <MessageChangesBlock rows={review.messageRows} moreRows={review.moreRows} moreLoading={more === "loading"} moreFailed={more === "failed"} blocked={blocks.unsavedAny}
-      time={time} onUndo={(row) => { setUndoDone(false); setUndoing({ row, progress: "idle" }); }} onMore={() => void loadMore()} />
+    <MessageChangesBlock rows={review.messageRows} moreRows={review.moreRows} moreLoading={more.isFetching} moreFailed={more.isError} blocked={blocks.unsavedAny}
+      time={time} onUndo={(row) => { setUndoDone(false); setUndoing({ row, progress: "idle" }); }} onMore={() => void more.refetch()} />
     <p role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{undoDone ? t("orderReview.changes.done") : ""}</p>
   </> : null;
 
   const dialogs = <>
-    {opened && review && order && <OrderReviewDialog key={opened.opener} origin={opened.origin} orderId={order.id} orderNumber={order.number} initial={{ review, order }} api={api} money={money} time={time}
+    {opened && review && order && <OrderReviewDialog key={opened.opener} origin={opened.origin} orderId={order.id} orderNumber={order.number} initial={{ review, order }} money={money} time={time}
       retryDelaysMs={delays} onClose={closed} onOrderChanged={() => props?.onChanged()} />}
     {undoing && <UndoConfirmDialog changes={undoing.row.changes} pendings={undoing.row.pendings} progress={undoing.progress} onApply={() => void undo(undoing.row)} onKeep={() => setUndoing(null)} />}
   </>;

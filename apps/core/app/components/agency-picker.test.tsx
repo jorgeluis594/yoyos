@@ -7,10 +7,11 @@ import { filterAgencies } from "@shared/agency-search";
 import { AgencyPicker, describeAgency } from "@core/app/components/agency-picker";
 import { hasEligibleAgency } from "@core/app/components/delivery-zones-section";
 import type { CatalogAgencyContract, DeliveryZonesResponse } from "@shared/contracts/delivery-settings";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
-const render = (element: React.ReactElement) => renderToStaticMarkup(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>);
+const render = (element: React.ReactElement) => renderToStaticMarkup(withQueries(<I18nextProvider i18n={i18n}>{element}</I18nextProvider>));
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const location = (district: string) => ({ country: "PE" as const, districtCode: "150122", district, province: "Lima", department: "Lima" });
 const agency = (n: number, name: string, district: string, enabled = true): CatalogAgencyContract =>

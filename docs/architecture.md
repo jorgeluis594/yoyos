@@ -122,7 +122,7 @@ features/orders/presentation/
 └── schemas.ts                       # Form and boundary validation
 ```
 
-Screens, hooks, and handlers must invoke application operations for business behavior. They must not query databases, call business endpoints directly, or implement domain rules. UI-only behavior, such as expanding a panel, stays in presentation and does not need a use case.
+Screens, hooks, and handlers must invoke application operations for business behavior. They must not query databases or implement domain rules. A mobile screen does not call business endpoints directly; a web screen asks core's JSON routes inside a query or a mutation and keeps page data in loaders and actions ([Requests from the browser](frontend-development.md#requests-from-the-browser)), while business rules stay in core. UI-only behavior, such as expanding a panel, stays in presentation and does not need a use case.
 
 ### Country Modules
 

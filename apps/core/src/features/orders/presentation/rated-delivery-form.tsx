@@ -1,13 +1,15 @@
 import type { OrderExtraFee } from "@core/src/features/orders/presentation/order-view-state";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
-import type { QuotationResponse } from "@shared/contracts/quotations";
+import { quotationResponseSchema } from "@shared/contracts/quotations";
+import { orderDiscountsHeader } from "@shared/contracts/order-discounts";
+import { jsonBody, requestJson } from "@core/app/lib/request";
 import { freeDeliveryFor, type FreeDeliveryTerms } from "@shared/discounts";
 import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import type { Money } from "@shared/money";
 import { getPeruDistrict } from "@shared/peru-geography";
-import { requestDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { PeruDistrictSelect } from "@core/app/components/peru-district-select";
 import { agencyLabel, rateLabel } from "@core/app/rate-label";
 import { useClientReady } from "@core/app/use-client-ready";
@@ -18,6 +20,10 @@ import { Input } from "@core/app/components/ui/input";
 import { Field, FieldLabel, FieldSet } from "@core/app/components/ui/field";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
+
+/** `POST /api/quotations` for the seller: the rates with their price and zone, and the active free deliveries, of the district asked and no other. */
+const sellerQuotationSchema = (districtCode: string | null) => quotationResponseSchema.refine(({ destination, rates }) => destination.districtCode === districtCode
+  && rates.every(rate => rate.price === null || rate.price.currency === "PEN") && new Set(rates.map(rate => rate.id)).size === rates.length);
 
 export type QuotedPlace = Readonly<{ districtCode: string | null; rateId: string; agencyId: string; ratePrice?: Money | null; rateAtDestination?: boolean; rateExtraFee?: OrderExtraFee | null;
   rateZoneId?: string; freeDeliveries?: readonly FreeDeliveryTerms[]; address: string; instructions: string }>;
@@ -38,32 +44,31 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
 }>) {
   const { t, i18n } = useTranslation();
   const ready = useClientReady();
-  const [retry, setRetry] = useState(0);
-  const [received, setReceived] = useState<{ key: string; quotation: QuotationResponse | null } | null>(null);
-  const key = JSON.stringify([method, place.districtCode, retry, requote, settings.version]);
-  const current = quoting && received?.key === key ? received : null;
-  const rates = current?.quotation?.rates.filter(rate => rate.method === method) ?? [];
-  const agencies = rates.find(rate => rate.id === place.rateId)?.method === "agency" ? (rates.find(rate => rate.id === place.rateId) as Extract<typeof rates[number], { method: "agency" }>).agencies : [];
   const quotes = quoting && method !== "store" && place.districtCode !== null && !disabled;
+  // A query although it posts: the last district wins. It is asked once per place, never again by itself, and a failed one waits for **Reintentar**.
+  const { data, isError, refetch } = useQuery({
+    queryKey: ["orders", "quotation", method, place.districtCode, requote, settings.version],
+    queryFn: ({ signal }) => requestJson("/api/quotations", sellerQuotationSchema(place.districtCode),
+      { ...jsonBody("POST", { destination: { country: "PE", districtCode: place.districtCode } }, { [orderDiscountsHeader]: "1" }), signal }),
+    enabled: query => quotes && query.state.status !== "error",
+    staleTime: Infinity,
+  });
+  // A saved place is not quoted: what was asked for another one does not apply to it.
+  const quotation = quoting ? data : undefined;
+  const failed = quoting && isError;
+  const rates = quotation?.rates.filter(rate => rate.method === method) ?? [];
+  const agencies = rates.find(rate => rate.id === place.rateId)?.method === "agency" ? (rates.find(rate => rate.id === place.rateId) as Extract<typeof rates[number], { method: "agency" }>).agencies : [];
   // A new quotation carries new rate ids: a rate chosen from an older one is no longer valid, so it is cleared instead of sent stale.
-  const staleRate = current?.quotation != null && place.rateId !== "" && !rates.some(item => item.id === place.rateId);
+  const staleRate = quotation !== undefined && place.rateId !== "" && !rates.some(item => item.id === place.rateId);
   useEffect(() => { if (staleRate) onChange({ ...place, rateId: "", agencyId: "", ratePrice: undefined }); }, [staleRate, place, onChange]);
   // The only rate offered for the method is the one to take: the seller is not asked to click a choice of one.
   const onlyRate = rates.length === 1 ? rates[0] : null;
-  const offers = current?.quotation?.freeDeliveries;
+  const offers = quotation?.freeDeliveries;
   useEffect(() => {
     if (!onlyRate || place.rateId !== "") return;
     onChange({ ...place, rateId: onlyRate.id, ratePrice: onlyRate.price, rateAtDestination: onlyRate.deliveryPayment === "at_destination", rateExtraFee: onlyRate.extraFee, rateZoneId: onlyRate.zoneId, freeDeliveries: offers,
       agencyId: onlyRate.method === "agency" && onlyRate.agencies.length === 1 ? onlyRate.agencies[0].id : "" });
   }, [onlyRate, place, onChange, offers]);
-  useEffect(() => {
-    if (current || !quotes || !place.districtCode) return;
-    const controller = new AbortController();
-    void requestDeliveryQuotation({ districtCode: place.districtCode }, controller.signal).then(result => {
-      if (!controller.signal.aborted) setReceived({ key, quotation: result.success ? result.data : null });
-    });
-    return () => controller.abort();
-  }, [current, quotes, place.districtCode, key]);
   const text = (name: "address" | "instructions", label: string, required: boolean) => <Field data-invalid={invalid.has(name)}>
     <FieldLabel htmlFor={`${idPrefix}-${name}`}>{label}</FieldLabel>
     <Input id={`${idPrefix}-${name}`} value={place[name]} required={required} aria-invalid={invalid.has(name)} onChange={event => onChange({ ...place, [name]: event.target.value })} /></Field>;
@@ -81,10 +86,10 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
     <Field data-invalid={invalid.has("districtCode")}><div id={`${idPrefix}-districtCode`} tabIndex={-1} className="min-w-0 outline-none">
       <PeruDistrictSelect value={place.districtCode ? getPeruDistrict(place.districtCode)?.code ?? null : null} disabled={disabled} invalid={invalid.has("districtCode")}
         onChange={code => onChange({ ...place, districtCode: code, rateId: "", agencyId: "", ratePrice: undefined })} /></div></Field>
-    {quotes && !current && <Alert><AlertDescription>{t("orderDelivery.quoting")}</AlertDescription></Alert>}
-    {current && !current.quotation && <Alert variant="destructive"><AlertDescription>{t("orderDelivery.quoteError")}</AlertDescription>
-      <Button type="button" variant="outline" onClick={() => setRetry(value => value + 1)}>{t("orderDelivery.retryRates")}</Button></Alert>}
-    {current?.quotation && rates.length === 0 && <Alert><AlertDescription>{t("orderDelivery.noRates")}</AlertDescription></Alert>}
+    {quotes && !quotation && !failed && <Alert><AlertDescription>{t("orderDelivery.quoting")}</AlertDescription></Alert>}
+    {failed && <Alert variant="destructive"><AlertDescription>{t("orderDelivery.quoteError")}</AlertDescription>
+      <Button type="button" variant="outline" onClick={() => void refetch()}>{t("orderDelivery.retryRates")}</Button></Alert>}
+    {quotation && rates.length === 0 && <Alert><AlertDescription>{t("orderDelivery.noRates")}</AlertDescription></Alert>}
     {rates.length > 0 && <Field data-invalid={invalid.has("rateId")}><FieldLabel htmlFor={`${idPrefix}-rateId`}>{t("orderDelivery.rate")}</FieldLabel>
       <Select items={rateItems} value={rates.some(item => item.id === place.rateId) ? place.rateId : null} onValueChange={value => {
         const chosen = rates.find(item => item.id === value);

@@ -6,16 +6,23 @@ import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-us
 import { requireCompany } from "@core/src/features/users";
 import { companyPath, isLocale } from "@core/app/locale";
 
+/** The refusal of a data request, which asks for JSON and could not read the page a redirect leads to. */
+const refusal = (status: number, code: "UNAUTHENTICATED" | "ACCESS_DEACTIVATED", error: string) =>
+  Response.json({ code, error }, { status, headers: { "Cache-Control": "no-store" } });
+
 export const middleware: MiddlewareFunction<Response>[] = [async ({ request, context }, next) => {
   const path = new URL(request.url).pathname;
   const segment = path.split("/")[1];
   const locale = isLocale(segment) ? `/${segment}` : "";
+  const wantsJson = request.headers.get("accept")?.includes("application/json");
   const result = await resolveCurrentAccess(request.headers);
   if (!result.success) {
-    if (result.error.code === "UNAUTHENTICATED") throw redirect(`${locale}/login`);
+    if (result.error.code === "UNAUTHENTICATED") throw wantsJson ? refusal(401, "UNAUTHENTICATED", "Authentication required") : redirect(`${locale}/login`);
     throw new Response("Service unavailable", { status: result.error.code === "PERSISTENCE_UNAVAILABLE" || result.error.code === "AUTH_SERVICE_UNAVAILABLE" ? 503 : 500 });
   }
-  if (result.data.status === "deactivated") throw redirect(companyPath(path, result.data.company.country, "/access-deactivated"));
+  if (result.data.status === "deactivated") {
+    throw wantsJson ? refusal(403, "ACCESS_DEACTIVATED", "Access deactivated") : redirect(companyPath(path, result.data.company.country, "/access-deactivated"));
+  }
   const ready = requireCompany(result.data);
   if (!ready.success) throw redirect(`${locale}${ready.error.code === "EMAIL_VERIFICATION_REQUIRED" ? "/check-email" : "/register"}`);
   const access = ready.data;

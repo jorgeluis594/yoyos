@@ -1,6 +1,7 @@
 import type { RatedSetDeliveryInput } from "@core/src/features/orders/application/set-delivery";
 import { deliverySettings, toDeliverySettingsResponse } from "@core/src/features/delivery-settings";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { companyPath } from "@core/app/locale";
 import { formatCurrency } from "@core/app/format-currency";
@@ -17,7 +18,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
-import { checkOrderExists } from "@core/src/features/orders/presentation/order-existence";
+import { readOrderCheck } from "@core/src/features/orders/presentation/cancellation-client";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import { applyRateRecovery, clearSaleSaved, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { buildCreateRequest, estimate, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
@@ -126,14 +127,15 @@ export default function OrderNew() {
   const orderId = state.draft.orderId;
   // A refused save stored nothing: its mark would blame current prices for the total of a later save.
   useEffect(() => { if (result && "code" in result) clearSaleSaved(orderId); }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
-  const readOrder = useCallback(() => void checkOrderExists(orderId).then((found) => {
+  const queryClient = useQueryClient();
+  const readOrder = useCallback(() => void readOrderCheck(queryClient, orderId, "existence").then((found) => {
     // `save()` already marked the sale, with the total the seller saw.
-    if (found === "exists") { navigate(orderPath, { replace: true }); return; }
-    if (found === "unknown") { setDoubt("failed"); return; }
+    if (found.success) { navigate(orderPath, { replace: true }); return; }
+    if (found.error.code !== "ORDER_NOT_FOUND") { setDoubt("failed"); return; }
     // Missing: the form is intact and saving again can never make a second order.
     setDoubt(null);
     setOutcome(saleOutcome({ lost: "offline" }, { t, formatMoney: () => "", orderPath }));
-  }), [navigate, orderPath, orderId, t]);
+  }), [queryClient, navigate, orderPath, orderId, t]);
   useEffect(() => { if (doubt === "checking") readOrder(); }, [doubt, readOrder]);
 
   // Each answer of the action is read once, when it arrives: the outcome belongs to the answer that produced it.

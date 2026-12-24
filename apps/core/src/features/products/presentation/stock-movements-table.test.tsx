@@ -9,6 +9,7 @@ import resources from "@core/app/locales";
 import type { StockMovementListResponse } from "@shared/contracts/stock";
 import { historyUrl, StockMovementsTable, type HistoryFilters } from "@core/src/features/products/presentation/stock-movements-table";
 import { movementDate, signedQuantity } from "@core/src/features/products/presentation/stock-texts";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -32,7 +33,7 @@ async function open(data: StockMovementListResponse, filters: HistoryFilters, en
   const i18n = createInstance();
   await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { escapeValue: false } });
   const router = createMemoryRouter([{ path: base, element: <StockMovementsTable list={data} base={base} filters={filters} /> }, { path: `${base}/new`, element: <p>form</p> }], { initialEntries: [entry] });
-  await act(async () => { root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>); });
+  await act(async () => { root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)); });
   return router;
 }
 const text = () => document.body.textContent ?? "";

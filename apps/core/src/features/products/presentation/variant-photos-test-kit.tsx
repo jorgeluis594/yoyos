@@ -8,6 +8,7 @@ import resources from "@core/app/locales";
 import { draftFromProduct } from "@shared/product-variants";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import { ProductForm, type ProductFormProps } from "@core/src/features/products/presentation/product-form";
+import { withQueries } from "@core/tests/render-with-queries";
 
 /** Shared fixtures and mounting for the tests of the variants table's chosen photo (thumbnails, chooser, form). */
 export const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -51,7 +52,7 @@ export function mountForm(props: Partial<ProductFormProps>, product: ProductDeta
     { path: "/products/new", element: <><ProductForm currency="PEN" cancelTo="/products" pending={false} onSave={() => undefined} draft={draftFromProduct(product)} photos={product.photos} variantActions={{ product, action: (variantId) => `/products/${product.id}/variants/${variantId}` }} {...props} /><Link to="/products">Salir</Link></> },
     { path: "/products", element: <p>Lista</p> },
   ], { initialEntries: ["/products/new"] });
-  act(() => root.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  act(() => root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   return { container, root, router };
 }
 

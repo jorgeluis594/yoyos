@@ -1,11 +1,15 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { paymentMethodNameMaxLength, type WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
+import { useMutation } from "@tanstack/react-query";
+import { imageResponseSchema } from "@shared/contracts/images";
+import { paymentMethodNameMaxLength, paymentQrCheckResponseSchema, webPaymentMethodApiErrorSchema, webPaymentMethodResponseSchema,
+  type CreatePaymentMethodRequest, type UpdatePaymentMethodRequest, type WebPaymentMethodResponse } from "@shared/contracts/payment-methods";
+import { apiErrorResponseSchema } from "@shared/contracts/registration";
 import { isBuyerFacingKind } from "@shared/payment-methods";
 import { isAcceptableQrFile, WalletQrField, walletQrImageId, walletQrRetry, walletQrWasNotAQr, type WalletQrState } from "./wallet-qr-field";
 import { changeKind, emptyForm, firstErrorField, formOfMethod, isFormDirty, qrIsBusy, toCreateRequest, toUpdateRequest, typeInField, validateForm,
   type FormErrorField, type FormErrors, type PaymentMethodForm, type PaymentMethodKind, type TextField } from "./payment-method-form";
-import type { ClientErrorCode, PaymentMethodsClient } from "./payment-methods-client";
+import { inDoubt, jsonBody, requestJson, RequestError } from "@core/app/lib/request";
 import { Alert } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
@@ -15,6 +19,19 @@ import { Input } from "@core/app/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group";
 import { Switch } from "@core/app/components/ui/switch";
 
+export const paymentMethodsUrl = "/api/company/payment-methods";
+
+/** Why a request did not do what was asked, and the method it found already stored. */
+export function paymentMethodRefusal(error: unknown) {
+  if (inDoubt(error)) return { code: "IN_DOUBT" as const };
+  const { status, body } = error as RequestError;
+  if (status === 0) return { code: "NOT_SENT" as const };
+  const access = apiErrorResponseSchema.safeParse(body);
+  if (access.success && access.data.code === "FEATURE_OFF") return { code: "FEATURE_OFF" as const };
+  const refused = webPaymentMethodApiErrorSchema.safeParse(body);
+  return refused.success ? { code: refused.data.code, method: refused.data.method } : { code: "UNKNOWN" as const };
+}
+
 export type DialogMode = Readonly<{ kind: "add" }> | Readonly<{ kind: "edit"; method: WebPaymentMethodResponse }>;
 type SubmitProblem = "notSent" | "inDoubt" | "changed" | "saveFailed" | "limit" | "featureOff";
 const without = (errors: FormErrors, field: FormErrorField): FormErrors => Object.fromEntries(Object.entries(errors).filter(([key]) => key !== field));
@@ -22,7 +39,6 @@ const kinds: readonly PaymentMethodKind[] = ["digital_wallet", "bank_transfer", 
 
 type Props = Readonly<{
   mode: DialogMode;
-  client: PaymentMethodsClient;
   limit: number;
   /** «Tarjeta» is offered to add only to a business that sells in store. */
   cardsEnabled: boolean;
@@ -39,7 +55,7 @@ function initialQr(mode: DialogMode): WalletQrState {
   return { status: "empty" };
 }
 
-export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose, onSaved, onReload, onCloseAutoFocus }: Props) {
+export function PaymentMethodDialog({ mode, limit, cardsEnabled, onClose, onSaved, onReload, onCloseAutoFocus }: Props) {
   const { t } = useTranslation();
   const adding = mode.kind === "add";
   const defaultName = (kind: PaymentMethodKind) => t(kind === "card" ? "paymentMethods.dialog.cardName" : "paymentMethods.dialog.cashName");
@@ -53,7 +69,15 @@ export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose
   const [bankUploadError, setBankUploadError] = useState(false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [problem, setProblem] = useState<SubmitProblem | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const save = useMutation({ mutationFn: (request: CreatePaymentMethodRequest | UpdatePaymentMethodRequest) => mode.kind === "edit"
+    ? requestJson(`${paymentMethodsUrl}/${mode.method.id}`, webPaymentMethodResponseSchema, jsonBody("PUT", request))
+    : requestJson(paymentMethodsUrl, webPaymentMethodResponseSchema, jsonBody("POST", request)) });
+  const qrCheck = useMutation({ mutationFn: (imageId: string) => requestJson(`${paymentMethodsUrl}/qr-checks`, paymentQrCheckResponseSchema, jsonBody("POST", { imageId })) });
+  const upload = useMutation({ mutationFn: (file: File) => {
+    const body = new FormData(); body.append("file", file);
+    return requestJson("/api/images", imageResponseSchema, { method: "POST", body });
+  } });
+  const submitting = save.isPending;
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   // One id per opening: sending the same create twice is recognized by the server.
   const newId = useRef(crypto.randomUUID());
@@ -89,10 +113,11 @@ export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose
 
   async function checkQr(imageId: string, chosen?: File) {
     setQr({ status: "checking", imageId });
-    const checked = await client.checkQr(imageId);
     const file = chosen ? { fileName: chosen.name, size: chosen.size } : {};
-    if (!checked.success) setQr({ status: "check_unavailable", imageId });
-    else setQr(checked.data === "verified" ? { status: "valid", imageId, origin: "chosen", ...file } : { status: "not_a_qr", imageId, ...file });
+    try {
+      const { status } = await qrCheck.mutateAsync(imageId);
+      setQr(status === "verified" ? { status: "valid", imageId, origin: "chosen", ...file } : { status: "not_a_qr", imageId, ...file });
+    } catch { setQr({ status: "check_unavailable", imageId }); }
   }
 
   async function chooseWalletImage(file: File) {
@@ -102,18 +127,18 @@ export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose
     setErrors((current) => without(current, "qr"));
     if (!isAcceptableQrFile(file)) { setQr({ status: "wrong_file", imageId: previous, previousNotAQr }); return; }
     setQr({ status: "uploading" });
-    const image = await client.uploadImage(file);
-    if (!image.success) { setQr({ status: "upload_failed", imageId: previous, previousNotAQr }); return; }
-    setWalletImageUrl(image.data.url);
-    await checkQr(image.data.id, file);
+    const image = await upload.mutateAsync(file).catch(() => null);
+    if (!image) { setQr({ status: "upload_failed", imageId: previous, previousNotAQr }); return; }
+    setWalletImageUrl(image.url);
+    await checkQr(image.id, file);
   }
 
   async function chooseBankImage(file: File) {
     setUploadingBank(true); setBankUploadError(false);
-    const image = await client.uploadImage(file);
+    const image = await upload.mutateAsync(file).catch(() => null);
     setUploadingBank(false);
-    if (!image.success) { setBankUploadError(true); return; }
-    setForm((current) => ({ ...current, bankImageId: image.data.id })); setBankImageUrl(image.data.url);
+    if (!image) { setBankUploadError(true); return; }
+    setForm((current) => ({ ...current, bankImageId: image.id })); setBankImageUrl(image.url);
   }
 
   function retryQr() {
@@ -122,7 +147,8 @@ export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose
     else if (retry === "check") void checkQr(walletQrImageId(qr));
   }
 
-  function refused(code: ClientErrorCode, method?: WebPaymentMethodResponse) {
+  function refused(error: unknown) {
+    const { code, method } = paymentMethodRefusal(error);
     switch (code) {
       case "NOT_SENT": setProblem("notSent"); return;
       case "IN_DOUBT": setProblem("inDoubt"); onReload(); return;
@@ -137,7 +163,7 @@ export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose
     }
   }
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
     if (submitting || qrIsBusy(qr) || uploadingBank) return;
     const found = validateForm(form, qr);
@@ -146,12 +172,7 @@ export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose
     if (first) { focusField(first); return; }
     const built = mode.kind === "edit" ? toUpdateRequest(form, qr, mode.method.version) : toCreateRequest(form, qr, newId.current);
     if (!built.ok) { setProblem("saveFailed"); return; }
-    setSubmitting(true);
-    const saved = mode.kind === "edit"
-      ? await client.update(mode.method.id, built.request as Parameters<PaymentMethodsClient["update"]>[1])
-      : await client.create(built.request as Parameters<PaymentMethodsClient["create"]>[0]);
-    setSubmitting(false);
-    if (saved.success) onSaved(saved.data, "saved"); else refused(saved.error.code, saved.error.method);
+    save.mutate(built.request, { onSuccess: ({ method }) => onSaved(method, "saved"), onError: refused });
   }
 
   const problemText = problem === null ? "" : problem === "limit" ? t("paymentMethods.limitReached", { limit })
@@ -176,7 +197,7 @@ export function PaymentMethodDialog({ mode, client, limit, cardsEnabled, onClose
       <DialogContent closeLabel={t("paymentMethods.dialog.close")} onCloseAutoFocus={onCloseAutoFocus} className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>{t(adding ? "paymentMethods.dialog.addTitle" : "paymentMethods.dialog.editTitle")}</DialogTitle>
           <DialogDescription className="sr-only">{t("paymentMethods.description")}</DialogDescription></DialogHeader>
-        <form ref={formRef} noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-4" id="payment-method-form">
+        <form ref={formRef} noValidate onSubmit={submit} className="flex flex-col gap-4" id="payment-method-form">
           {adding
             ? <Field><FieldLabel id="pm-kind-label">{t("paymentMethods.dialog.type")}</FieldLabel>
                 <RadioGroup aria-labelledby="pm-kind-label" value={form.kind} onValueChange={(value) => chooseKind(value as PaymentMethodKind)}>

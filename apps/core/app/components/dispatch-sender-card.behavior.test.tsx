@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { DispatchSenderCard } from "@core/app/components/dispatch-sender-card";
 import { PICKUP_SAVE_DELAY_MS } from "@core/app/components/use-instant-delivery-settings";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -26,7 +27,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => { bodies.push(JSON.parse(String(init.body))); return answers.shift()!(); }));
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  act(() => root.render(<I18nextProvider i18n={i18n}><DispatchSenderCard sender={empty} companyName="Mi Negocio" /></I18nextProvider>));
+  act(() => root.render(withQueries(<I18nextProvider i18n={i18n}><DispatchSenderCard sender={empty} companyName="Mi Negocio" /></I18nextProvider>)));
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
@@ -57,4 +58,27 @@ test("leaving the page sends text typed since the last save", async () => {
   await act(async () => { root.unmount(); });
   expect(bodies).toEqual([{ name: "Pendiente", phone: null }]);
   root = createRoot(container);
+});
+
+test("the sender's last text ends saved when it is typed during a save", async () => {
+  let release!: (response: Response) => void;
+  const held = new Promise<Response>((resolve) => { release = resolve; });
+  answers = [() => held as unknown as Response, () => answer("Segundo")];
+  type("sender-name", "Primero");
+  await flush();
+  type("sender-name", "Segundo");
+  await flush();
+  // One save at a time: the second waits for the first.
+  expect(bodies).toHaveLength(1);
+  await act(async () => { release(answer("Primero")); await vi.advanceTimersByTimeAsync(10); });
+  expect(bodies).toEqual([{ name: "Primero", phone: null }, { name: "Segundo", phone: null }]);
+  expect(container.textContent).toContain("Guardado");
+});
+
+test("the sender is saved trimmed, and an empty field as none", async () => {
+  answers = [() => answer("Fantastidog")];
+  type("sender-name", " Fantastidog ");
+  type("sender-phone", "  ");
+  await flush();
+  expect(bodies).toEqual([{ name: "Fantastidog", phone: null }]);
 });

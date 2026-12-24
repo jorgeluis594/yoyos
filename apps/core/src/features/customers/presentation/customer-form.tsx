@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { customerDocumentSchema, customerDocumentTypes, normalizeDocumentNumber, placeSearchText, type CustomerDocumentJson, type CustomerDocumentTypeJson } from "@shared/contracts/customers";
+import { isCancelledError, useQueryClient } from "@tanstack/react-query";
+import { customerConflictsResponseSchema, customerDocumentSchema, customerDocumentTypes, normalizeDocumentNumber, placeSearchText, type CustomerDocumentJson, type CustomerDocumentTypeJson } from "@shared/contracts/customers";
 import { newOrderCustomerSchema } from "@shared/contracts/orders";
 import { defaultPhoneCountry, joinPhone } from "@shared/phone";
 import { Button } from "@core/app/components/ui/button";
@@ -9,7 +10,7 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet 
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { PhoneField } from "@core/app/components/phone-field";
-import { fetchCustomerConflicts } from "@core/src/features/customers/presentation/customer-client";
+import { jsonBody, requestJson } from "@core/app/lib/request";
 
 export type CustomerFormValue = Readonly<{ name: string; phone: string; document: CustomerDocumentJson | null }>;
 type Existing = Readonly<{ id: string; name: string }>;
@@ -33,9 +34,9 @@ export type CustomerFormProps = Readonly<{
   onBack: (draft: CustomerFormDraft) => void;
   /** **Usar Carla Ríos**: resolves true when the customer was picked; false keeps the form open. */
   onUseExisting?: (customer: Existing, field: "phone" | "document", form: CustomerFormValue) => Promise<boolean>;
-  /** For tests: the conflict lookup. */
-  checkConflicts?: typeof fetchCustomerConflicts;
 }>;
+
+const conflictsKey = ["customers", "conflicts"];
 
 const ids = (base: string) => ({ name: `${base}-name`, phone: `${base}-phone`, type: `${base}-document-type`, number: `${base}-number` });
 
@@ -48,7 +49,7 @@ function documentOf(type: CustomerDocumentTypeJson, text: string): Readonly<{ do
 }
 
 /** «Nuevo cliente» and «Completar cliente»: name, phone and an optional personal document, with the online duplicate check on **Usar cliente**. */
-export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, onBack, onUseExisting, checkConflicts = fetchCustomerConflicts }: CustomerFormProps) {
+export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, onBack, onUseExisting }: CustomerFormProps) {
   const { t } = useTranslation();
   const base = useId();
   const fieldIds = ids(base);
@@ -61,12 +62,13 @@ export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, on
   const [existing, setExisting] = useState<Readonly<{ customer: Existing; field: "phone" | "document" }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const request = useRef<AbortController | null>(null);
+  const queryClient = useQueryClient();
   const useButton = useRef<HTMLButtonElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { title.current?.focus(); return () => request.current?.abort(); }, []);
+  const cancelCheck = () => void queryClient.cancelQueries({ queryKey: conflictsKey });
+  useEffect(() => { title.current?.focus(); return cancelCheck; }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (existing) useButton.current?.focus(); }, [existing]);
-  const edit = <T,>(set: (value: T) => void) => (value: T) => { request.current?.abort(); setBusy(false); setExisting(null); setFailed(false); set(value); };
+  const edit = <T,>(set: (value: T) => void) => (value: T) => { cancelCheck(); setBusy(false); setExisting(null); setFailed(false); set(value); };
 
   const idOf = (field: FormField) => field === "number" ? fieldIds.number : fieldIds[field];
   const message = (issue: Issue) => t(`customers.form.${issue}`);
@@ -86,11 +88,14 @@ export function CustomerForm({ mode, seedText = "", initial, draft, onSubmit, on
     if (firstInvalid) { document.getElementById(idOf(firstInvalid))?.focus(); return; }
     const value: CustomerFormValue = { name: trimmed, phone, document: typed.document };
     if (mode === "complete" || !onUseExisting) { onSubmit(value); return; }
-    const controller = new AbortController();
-    request.current = controller;
     setBusy(true);
-    const answer = await checkConflicts(phone, typed.document, controller.signal);
-    if (controller.signal.aborted) return;
+    let answer = null;
+    try {
+      answer = await queryClient.fetchQuery({
+        queryKey: [...conflictsKey, phone, typed.document],
+        queryFn: ({ signal }) => requestJson("/api/customers/conflicts", customerConflictsResponseSchema, { ...jsonBody("POST", { phone, document: typed.document }), signal }),
+      });
+    } catch (error) { if (isCancelledError(error)) return; }
     setBusy(false);
     // A check that did not answer lets the sale go on: the customer is resolved when the sale is saved.
     const owner = answer?.byDocument ? { customer: answer.byDocument, field: "document" as const } : answer?.byPhone ? { customer: answer.byPhone, field: "phone" as const } : null;

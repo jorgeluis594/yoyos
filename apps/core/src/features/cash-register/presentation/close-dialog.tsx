@@ -1,13 +1,15 @@
 import { useId, useState, type FormEvent, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { DescriptionDetails, DescriptionItem, DescriptionList, DescriptionTerm } from "@core/app/components/ui/description-list";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
-import type { CashRegisterClient } from "@core/src/features/cash-register/presentation/cash-register-client";
+import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/access-refusal";
+import { RequestError } from "@core/app/lib/request";
+import { closedShiftQuery, closeRegisterMutation, registerRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import { amountOf, differenceText, money } from "@core/src/features/cash-register/presentation/register-format";
 import type { ClosedShiftJson, MoneyJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
 
@@ -15,8 +17,8 @@ type Said = Readonly<{ kind: "not_sent" | "in_doubt" | "unverified" }> | Readonl
   | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;
 
 /** **Cerrar caja**. The counted amount stays when closing is refused; after a lost answer the shift is read before anything else is offered. */
-export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed, onClosedByOther, onClose }: Readonly<{
-  shiftId: string; expected: MoneyJson; client: Pick<CashRegisterClient, "close" | "readShift">;
+export function CloseDialog({ shiftId, expected: shown, verify, onClosed, onClosedByOther, onClose }: Readonly<{
+  shiftId: string; expected: MoneyJson;
   /** Reads the register again, which also refreshes the screen; `null` when it could not be read. */
   verify: () => Promise<RegisterStateJson | null>;
   onClosed: (shift: ClosedShiftJson) => void;
@@ -32,14 +34,21 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
   const [busy, setBusy] = useState(false);
   const counted = amountOf(typed);
   const countedId = useId();
+  const queryClient = useQueryClient();
+  const close = useMutation(closeRegisterMutation);
 
   /** Whether the unanswered closing did close. */
   async function check() {
     setBusy(true);
     setSaid({ kind: "in_doubt" });
-    const found = await client.readShift(shiftId);
-    if (found.kind === "ok") { onClosed(found.body.shift); return; }
-    const state = found.kind === "not_found" ? await verify() : null;
+    let state: RegisterStateJson | null = null;
+    try {
+      onClosed((await queryClient.fetchQuery(closedShiftQuery(shiftId))).shift);
+      return;
+    } catch (error) {
+      // Only «not found» says the register is worth reading: the shift is still open, or unknown.
+      if (error instanceof RequestError && error.status === 404) state = await verify();
+    }
     setBusy(false);
     if (!state) setSaid({ kind: "unverified" });
     else if (state.status === "open" && state.shift.id === shiftId) setSaid({ kind: "not_sent" });
@@ -56,23 +65,27 @@ export function CloseDialog({ shiftId, expected: shown, client, verify, onClosed
     setSaid(null);
     setBusy(true);
     const submission = ++sent.current;
-    const outcome = await client.close({ shiftId, countedAmount: counted, expectedCash: expected.amount });
-    if (outcome.kind === "ok") { onClosed(outcome.body.shift); return; }
-    if (outcome.kind === "in_doubt") { await check(); return; }
-    setBusy(false);
-    if (outcome.kind === "not_sent") { setSaid({ kind: "not_sent" }); return; }
-    if (outcome.kind === "refused_access") { setSaid({ kind: "refused_access", reason: outcome.reason }); return; }
-    const { error } = outcome;
-    if (error.code === "EXPECTED_CASH_CHANGED") {
-      setExpected(error.expectedCash);
-      setSaid({ kind: "changed", expected: error.expectedCash });
-      // The register read again may find that someone else closed it meanwhile.
-      void verify().then((state) => { if (submission === sent.current && state && (state.status !== "open" || state.shift.id !== shiftId)) onClosedByOther(null); });
+    try {
+      onClosed((await close.mutateAsync({ intent: "close", shiftId, countedAmount: counted, expectedCash: expected.amount })).shift);
+      return;
+    } catch (failure) {
+      const refusal = registerRefusal(failure);
+      if (refusal.kind === "in_doubt") { await check(); return; }
+      setBusy(false);
+      if (refusal.kind === "not_sent") { setSaid({ kind: "not_sent" }); return; }
+      if (refusal.kind === "refused_access") { setSaid({ kind: "refused_access", reason: refusal.reason }); return; }
+      const { error } = refusal;
+      if (error.code === "EXPECTED_CASH_CHANGED") {
+        setExpected(error.expectedCash);
+        setSaid({ kind: "changed", expected: error.expectedCash });
+        // The register read again may find that someone else closed it meanwhile.
+        void verify().then((state) => { if (submission === sent.current && state && (state.status !== "open" || state.shift.id !== shiftId)) onClosedByOther(null); });
+      }
+      else if (error.code === "SHIFT_ALREADY_CLOSED") onClosedByOther(error.closedByName ?? null);
+      else if (error.code === "SHIFT_NOT_FOUND") onClosedByOther(null);
+      else if (error.code === "INVALID_AMOUNT") setInvalid(true);
+      else setSaid({ kind: "not_sent" });
     }
-    else if (error.code === "SHIFT_ALREADY_CLOSED") onClosedByOther(error.closedByName ?? null);
-    else if (error.code === "SHIFT_NOT_FOUND") onClosedByOther(null);
-    else if (error.code === "INVALID_AMOUNT") setInvalid(true);
-    else setSaid({ kind: "not_sent" });
   }
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>

@@ -21,6 +21,7 @@ description: Guide implementation through contextual analysis, case-specific pro
 - Always create commits during implementation unless the user explicitly requests uncommitted changes. Never accumulate multiple logical units into one final commit or wait until the entire feature is finished to split it into commits. A shared feature goal does not make all its changes one commit; a single commit is appropriate only when the task contains one logical unit.
 - Use `Result` by default for expected failures. Do not throw inside a `try` only to catch and rethrow the same exception in that function; use `Result` or an early return. Use `try/catch` only when an exception must be handled and cannot be controlled with `Result`.
 - Define every port operation's return as `Result<T, E>` or `Promise<Result<T, E>>` in its domain- or application-owned dependency signature, whether the contract is named or declared inline in a use case. Infrastructure adapters must implement that signature: represent valid absence as `ok(null)` and declared failures as `err(...)`, rather than returning bare values or throwing expected errors.
+- In the web panel, ask JSON and file routes only with `requestJson` or `requestFile` inside a `queryFn` or a `mutationFn`, and keep page data in its loader and action; follow [Requests from the browser](../../../docs/frontend-development.md#requests-from-the-browser).
 
 ## Documentation by case
 

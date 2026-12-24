@@ -11,8 +11,8 @@ import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settin
 import { SavedDeliveryCard, primaryOperation } from "@core/src/features/orders/presentation/saved-delivery-card";
 import { invalidFields, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { homeDelivery, order1042, pen, savedState } from "@core/src/features/orders/presentation/order-1042.fixture";
+import { withQueries } from "@core/tests/render-with-queries";
 
-vi.mock("@core/src/features/delivery-settings/infrastructure/quotation-api", () => ({ requestDeliveryQuotation: vi.fn(() => new Promise(() => {})) }));
 vi.mock("@core/app/components/peru-district-select", () => ({
   PeruDistrictSelect: ({ value }: { value: string | null }) => <button type="button" data-testid="district" data-value={value ?? ""}>Distrito</button>,
 }));
@@ -39,7 +39,7 @@ describe("SavedDeliveryCard", () => {
   let root: Root | undefined;
   let latest: OrderViewState;
   const onFulfill = vi.fn();
-  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.clearAllMocks(); });
+  afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
   function Harness({ initial, unsaved, busy }: { initial: OrderViewState; unsaved: boolean; busy: boolean }) {
     const [state, setState] = useState(initial);
@@ -50,8 +50,9 @@ describe("SavedDeliveryCard", () => {
     </MemoryRouter></I18nextProvider>;
   }
   async function mount(initial: OrderViewState, { unsaved = false, busy = false } = {}) {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
     root = createRoot(document.body.appendChild(document.createElement("div")));
-    await act(async () => root!.render(<Harness initial={initial} unsaved={unsaved} busy={busy} />));
+    await act(async () => root!.render(withQueries(<Harness initial={initial} unsaved={unsaved} busy={busy} />)));
   }
   const text = () => (document.body.textContent ?? "").replaceAll(" ", " ");
   const plain = (value: string | null | undefined) => (value ?? "").replaceAll("\u00a0", " ");

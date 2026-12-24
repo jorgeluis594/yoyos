@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { XIcon } from "lucide-react";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
@@ -8,12 +9,12 @@ import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { TextLink } from "@core/app/components/ui/text-link";
+import { accessRefusalKeys } from "@core/app/lib/access-refusal";
 import { OrderDiscountRow, SaleDocumentDetailLines } from "@core/src/features/invoicing/presentation/sale-document-detail-lines";
 import type { BuyerDocumentType, TaxDocumentKind } from "@core/src/features/invoicing/domain/sale-document";
 import type { BuyerIssue } from "@core/src/features/invoicing/domain/invoicing-country-rules";
 import type { TaxBuyerJson, SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
-import type { SaleDocumentApi, SaleDocumentApiError } from "@core/src/features/invoicing/presentation/sale-document-client";
-import type { SaleDocumentPreviewJson } from "@core/src/features/invoicing/presentation/schemas";
+import { issueSaleDocumentMutation, saleDocumentCardRead, saleDocumentPreviewQuery, saleDocumentRefusal, type SaleDocumentRefusal } from "@core/src/features/invoicing/presentation/sale-document-client";
 
 type Fields = Readonly<{
   consumer: Readonly<{ documentType: BuyerDocumentType; documentNumber: string; name: string }>;
@@ -42,7 +43,8 @@ const fieldIds: Readonly<Record<FieldName, string>> = { documentType: "sale-docu
 const fieldOrder: readonly FieldName[] = ["documentType", "documentNumber", "name", "taxId", "legalName", "address"];
 
 export type IssueSaleDocumentDialogProps = Readonly<{
-  api: SaleDocumentApi;
+  /** The order's sale documents route. */
+  path: string;
   /** The type the seller picked in the menu, and the buyer the fields start with: the order's billing data, or none. */
   type: TaxDocumentKind; initialBuyer?: TaxBuyerJson | null;
   /** «Configurar facturación»; it opens in a new tab so the dialog and its data stay. */
@@ -75,12 +77,17 @@ function presenceIssues(kind: TaxDocumentKind, buyer: Fields[TaxDocumentKind], t
 const dateText = (iso: string) => iso.split("-").reverse().join("/");
 
 /** «Emitir boleta» or «Emitir factura», the type the seller picked in the menu: the buyer fields prefilled with the order's billing data, the detail the seller will issue and the send. One attempt per mount: its `saleDocumentId` makes a repeat safe. */
-export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settingsHref, money, onCancel, onIssued, onHasTaxDocument, onOrderCancelled }: IssueSaleDocumentDialogProps) {
+export function IssueSaleDocumentDialog({ path, type, initialBuyer = null, settingsHref, money, onCancel, onIssued, onHasTaxDocument, onOrderCancelled }: IssueSaleDocumentDialogProps) {
   const { t } = useTranslation();
   const [fields, setFields] = useState<Fields>(() => fieldsOf(initialBuyer));
-  const [preview, setPreview] = useState<SaleDocumentPreviewJson | undefined>(undefined);
-  const [loading, setLoading] = useState<"loading" | "failed" | "ready">("loading");
+  const queryClient = useQueryClient();
+  const read = useQuery(saleDocumentPreviewQuery(path, type));
+  // A detail being read again, or that could not be, is not the order's any more: it is not shown nor sent.
+  const preview = read.isFetching || read.isError ? undefined : read.data;
+  const send = useMutation(issueSaleDocumentMutation);
   const [sending, setSending] = useState(false);
+  /** An issue without an answer whose card could not be read: nothing is sent again until it is. */
+  const [unverified, setUnverified] = useState(false);
   // The modal traps outside clicks: the document type list opens inside it.
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const [marks, setMarks] = useState<Marks>({});
@@ -89,21 +96,14 @@ export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settin
   const saleDocumentId = useRef(crypto.randomUUID());
   const alertRef = useRef<HTMLDivElement>(null);
 
-  type PreviewAnswer = Awaited<ReturnType<SaleDocumentApi["preview"]>>;
-  function received(result: PreviewAnswer) {
-    if (result.success) {
-      setPreview(result.data);
-      setLoading("ready");
-    } else if (result.error.code === "ORDER_CANCELLED") onOrderCancelled();
-    else if (result.error.code === "ORDER_HAS_TAX_DOCUMENT") onHasTaxDocument();
-    else setLoading("failed");
-  }
-  async function loadPreview() {
-    setLoading("loading");
-    received(await api.preview(type));
-  }
-  // The dialog opens already «loading»: the first answer only fills it in.
-  useEffect(() => { void api.preview(type).then(received); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The order may have changed under the dialog.
+  useEffect(() => {
+    if (!read.error) return;
+    const { code } = saleDocumentRefusal(read.error);
+    if (code === "ORDER_CANCELLED") onOrderCancelled();
+    else if (code === "ORDER_HAS_TAX_DOCUMENT") onHasTaxDocument();
+  }, [read.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  const loadFailure = read.isError ? saleDocumentRefusal(read.error).access : undefined;
 
   const fieldText = (issue: BuyerIssue): string => {
     const prefix = "saleDocument.dialog.errors.";
@@ -134,31 +134,41 @@ export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settin
 
   const alertFocus = (next: Alerting) => { setAlert(next); setTimeout(() => alertRef.current?.focus(), 0); };
 
+  /** The answer may have been lost after core stored the document: the card says what became of it. */
+  async function verify() {
+    alertFocus({ text: t("saleDocument.dialog.inDoubt", { type: t(`saleDocument.type.${type}`) }) });
+    try {
+      const card = await queryClient.fetchQuery(saleDocumentCardRead(path));
+      setUnverified(false);
+      if (card.kind === "tax_document" && card.taxDocument.id === saleDocumentId.current) onIssued(card);
+      else alertFocus({ text: t("saleDocument.dialog.sendFailed") });
+    } catch (error) {
+      const { access } = saleDocumentRefusal(error);
+      setUnverified(true);
+      alertFocus({ text: access ? t(accessRefusalKeys[access]) : t("saleDocument.dialog.unverified", { type: t(`saleDocument.type.${type}`) }) });
+    }
+  }
+
   async function issue() {
     if (sending || !preview) return;
+    if (unverified) { setSending(true); await verify(); setSending(false); return; }
     const { valid, next } = revalidate(type, preview.totals.total, preview.buyerRequiredAbove);
     if (!valid) { setAlert(null); setMarkCount(Object.keys(next).length); focusFirst(next); return; }
     setMarkCount(0); setAlert(null); setSending(true);
-    const answer = await api.issue({ saleDocumentId: saleDocumentId.current, kind: type, buyer: type === "consumer" ? fields.consumer : fields.business, expectedDigest: preview.digest });
-    if (answer.success) { setSending(false); onIssued(answer.data); return; }
-    await refused(answer.error);
+    try {
+      onIssued(await send.mutateAsync({ path, saleDocumentId: saleDocumentId.current, kind: type, buyer: type === "consumer" ? fields.consumer : fields.business, expectedDigest: preview.digest }));
+    } catch (error) { await refused(saleDocumentRefusal(error)); }
     setSending(false);
   }
 
-  async function refused(error: SaleDocumentApiError) {
+  async function refused(error: SaleDocumentRefusal) {
+    if (error.access) { alertFocus({ text: t(accessRefusalKeys[error.access]) }); return; }
     switch (error.code) {
-      case "no_answer": {
-        // The answer may have been lost after core stored the document: the card says what became of it.
-        alertFocus({ text: t("saleDocument.dialog.inDoubt", { type: t(`saleDocument.type.${type}`) }) });
-        const read = await api.read();
-        if (read.success && read.data.kind === "tax_document" && read.data.taxDocument.id === saleDocumentId.current) { onIssued(read.data); return; }
-        alertFocus({ text: t("saleDocument.dialog.sendFailed") });
-        return;
-      }
+      case "IN_DOUBT": await verify(); return;
       case "ORDER_CHANGED": {
         const fresh = error.preview;
-        setPreview(fresh);
-        if (!fresh) void loadPreview();
+        if (fresh) queryClient.setQueryData(saleDocumentPreviewQuery(path, type).queryKey, fresh);
+        else void read.refetch();
         alertFocus({ text: t("saleDocument.dialog.orderChanged") });
         // A boleta whose new total crosses the limit marks its buyer block as required.
         if (fresh) {
@@ -245,9 +255,9 @@ export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settin
         </>}
         <section aria-labelledby="sale-document-detail-title" className="grid gap-2">
           <h3 id="sale-document-detail-title" className="text-base font-semibold">{t("saleDocument.dialog.detail")}</h3>
-          <div role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{loading === "loading" ? t("saleDocument.dialog.loading") : ""}</div>
-          {loading === "failed" && !preview && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-destructive">{t("saleDocument.dialog.loadFailed")}</p>
-            <Button type="button" variant="outline" onClick={() => void loadPreview()}>{t("saleDocument.retry")}</Button></div>}
+          <div role="status" aria-live="polite" className="text-sm text-muted-foreground empty:hidden">{read.isFetching ? t("saleDocument.dialog.loading") : ""}</div>
+          {read.isError && !read.isFetching && <div className="flex flex-wrap items-center gap-3"><p role="alert" className="text-sm text-destructive">{loadFailure ? t(accessRefusalKeys[loadFailure]) : t("saleDocument.dialog.loadFailed")}</p>
+            <Button type="button" variant="outline" onClick={() => void read.refetch()}>{t("saleDocument.retry")}</Button></div>}
           {preview && <>
             <SaleDocumentDetailLines lines={preview.lines} quantityKey="saleDocument.dialog.lineQuantity" money={money} />
             <dl className="grid gap-1 text-sm">
@@ -265,7 +275,7 @@ export function IssueSaleDocumentDialog({ api, type, initialBuyer = null, settin
       <div className="flex flex-wrap items-center justify-end gap-2 border-t p-4 sm:p-6">
         <Button type="button" variant="outline" className="min-h-touch" disabled={sending} onClick={onCancel}>{t("saleDocument.dialog.cancel")}</Button>
         <Button type="button" className="min-h-touch" disabled={!preview} aria-busy={sending || undefined} aria-disabled={sending || undefined} onClick={() => void issue()}>
-          {t(sending ? "saleDocument.dialog.issuing" : type === "consumer" ? "saleDocument.dialog.issueConsumer" : "saleDocument.dialog.issueBusiness")}</Button>
+          {t(unverified ? "saleDocument.dialog.verify" : sending ? "saleDocument.dialog.issuing" : type === "consumer" ? "saleDocument.dialog.issueConsumer" : "saleDocument.dialog.issueBusiness")}</Button>
       </div>
     </DialogContent>
   </Dialog>;

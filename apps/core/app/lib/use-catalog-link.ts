@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react";
-import { subdomainErrorReason, type CatalogSettingsResponse, type SubdomainAvailabilityResponse } from "@shared/contracts/catalog";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  catalogSettingsErrorSchema, catalogSettingsSchema, subdomainAvailabilitySchema, subdomainErrorReason,
+  type CatalogSettingsResponse, type SubdomainAvailabilityResponse,
+} from "@shared/contracts/catalog";
 import { isReservedCatalogSubdomain, parseCatalogSubdomain, type SubdomainFormatReason } from "@shared/catalog-subdomain";
-import { checkSubdomainAvailability, readCatalogSettings, saveCatalogSubdomain, type LinkAnswer } from "@core/app/lib/catalog-link-client";
+import { refusalOf } from "@core/app/lib/access-refusal";
+import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
 
 /** The pause after the last keystroke before a value is judged (initial value, adjustable). */
 export const checkPauseMs = 400;
@@ -62,39 +67,38 @@ export type CatalogLink = Readonly<{
 }>;
 
 export function useCatalogLink(initial: CatalogSettingsResponse): CatalogLink {
+  const queryClient = useQueryClient();
   const [settings, setSettings] = useState(initial);
   // The suggestion only seeds the field once: later reads never put it back.
   const [seed] = useState(initial.subdomain ?? initial.suggestion ?? "");
   const [value, setValue] = useState(seed);
   const [paused, setPaused] = useState(seed);
-  const [verdict, setVerdict] = useState<Verdict | null>(initial.subdomain === null && initial.suggestion ? { value: initial.suggestion, kind: "available" } : null);
+  // A verdict no check gave: the suggestion that came with the page, or what a save was refused for.
+  const [known, setKnown] = useState<Verdict | null>(initial.subdomain === null && initial.suggestion ? { value: initial.suggestion, kind: "available" } : null);
   const [justSaved, setJustSaved] = useState(false);
   const [notSaved, setNotSaved] = useState(false);
   const [phase, setPhase] = useState<LinkPhase>("idle");
   const [asking, setAsking] = useState(false);
   const [focusTarget, setFocusTarget] = useState<"field" | "button" | null>(null);
+  const saveLink = useMutation({ mutationFn: (subdomain: string) => requestJson("/api/catalog/subdomain", catalogSettingsSchema, jsonBody("PUT", { subdomain })) });
 
-  const status = deriveStatus({ value, paused, savedSubdomain: settings.subdomain, justSaved, verdict });
+  const rules = { value, paused, savedSubdomain: settings.subdomain, justSaved };
+  // Latest value only: a new key cancels the check of an older one, which still counts against the per-user limit if it was sent.
+  const check = useQuery({
+    queryKey: ["catalog-link", "availability", paused],
+    enabled: deriveStatus({ ...rules, verdict: known }).kind === "checking",
+    staleTime: Infinity,
+    queryFn: ({ signal }) => requestJson(`/api/catalog/subdomain-availability?${new URLSearchParams({ value: paused })}`, subdomainAvailabilitySchema, { signal }),
+  });
+  const status = deriveStatus({ ...rules, verdict: known?.value === value ? known : check.isFetching ? null : answerVerdict(paused, check.data, check.isError) });
   const busy = phase === "saving" || phase === "in_doubt" || phase === "reread_failed";
   const canSave = !busy && (status.kind === "available" || status.kind === "check_failed");
 
   useEffect(() => {
     if (value === paused) return;
-    const timer = setTimeout(() => setPaused(value), checkPauseMs);
+    const timer = setTimeout(() => { setPaused(value); setKnown((current) => current?.value === value ? current : null); }, checkPauseMs);
     return () => clearTimeout(timer);
   }, [value, paused]);
-
-  // Latest value only: leaving the effect aborts the wait for an older value.
-  const checking = status.kind === "checking";
-  useEffect(() => {
-    if (!checking) return;
-    const controller = new AbortController();
-    void checkSubdomainAvailability(paused, controller.signal).then((answer) => {
-      if (controller.signal.aborted) return;
-      setVerdict(answerVerdict(paused, answer));
-    });
-    return () => controller.abort();
-  }, [checking, paused]);
 
   function edit(raw: string) {
     setValue(raw.toLowerCase());
@@ -103,31 +107,37 @@ export function useCatalogLink(initial: CatalogSettingsResponse): CatalogLink {
     if (phase !== "idle") setPhase("idle");
   }
 
-  async function submit(target: string) {
-    const raced = verdict?.value === target && verdict.kind === "available";
+  function submit(target: string) {
+    const raced = status.kind === "available";
     setPhase("saving");
     setAsking(false);
-    const answer = await saveCatalogSubdomain(target);
-    if (answer.kind === "answered" && answer.ok) {
-      setSettings(answer.body);
-      setVerdict(null);
-      setJustSaved(true);
-      setPhase("idle");
-      setFocusTarget("field");
-      return;
-    }
-    if (answer.kind === "answered") {
-      const reason = subdomainErrorReason(answer.error);
-      const refused: Verdict | null = answer.error.code === "SUBDOMAIN_TAKEN" ? { value: target, kind: "in_use", raced }
-        : answer.error.code === "SUBDOMAIN_RESERVED" ? { value: target, kind: "reserved" }
-        : reason ? { value: target, kind: "invalid", reason } : null;
-      setVerdict(refused);
-      setPhase(refused ? "idle" : "rejected");
+    saveLink.mutate(target, {
+      onSuccess: (saved) => {
+        setSettings(saved);
+        setKnown(null);
+        setJustSaved(true);
+        setPhase("idle");
+        setFocusTarget("field");
+      },
+      onError: (error) => void failed(target, raced, error),
+    });
+  }
+
+  async function failed(target: string, raced: boolean, error: Error) {
+    if (error instanceof RequestError && error.status === 0) {
+      setPhase("save_failed");
       setFocusTarget("button");
       return;
     }
-    if (answer.kind === "not_sent") {
-      setPhase("save_failed");
+    const typed = error instanceof RequestError && error.status < 500 ? catalogSettingsErrorSchema.safeParse(error.body).data : undefined;
+    // A refusal of access comes before anything is stored: it is never in doubt.
+    if (typed || refusalOf(error)) {
+      const reason = typed && subdomainErrorReason(typed);
+      const refused: Verdict | null = typed?.code === "SUBDOMAIN_TAKEN" ? { value: target, kind: "in_use", raced }
+        : typed?.code === "SUBDOMAIN_RESERVED" ? { value: target, kind: "reserved" }
+        : reason ? { value: target, kind: "invalid", reason } : null;
+      setKnown(refused);
+      setPhase(refused ? "idle" : "rejected");
       setFocusTarget("button");
       return;
     }
@@ -137,45 +147,47 @@ export function useCatalogLink(initial: CatalogSettingsResponse): CatalogLink {
   /** The save may have committed: reading is the safe way to find out, because saving the same value again is idempotent. */
   async function reread(target: string) {
     setPhase("in_doubt");
-    const answer = await readCatalogSettings();
-    if (answer.kind !== "answered" || !answer.ok) { setPhase("reread_failed"); return; }
-    setSettings(answer.body);
+    let read: CatalogSettingsResponse;
+    try {
+      read = await queryClient.fetchQuery({ queryKey: ["catalog-link", "settings"], queryFn: ({ signal }) => requestJson("/api/catalog/settings", catalogSettingsSchema, { signal }) });
+    } catch { setPhase("reread_failed"); return; }
+    setSettings(read);
     setPhase("idle");
-    if (answer.body.subdomain === target) {
-      setVerdict(null);
+    if (read.subdomain === target) {
+      setKnown(null);
       setJustSaved(true);
       setFocusTarget("field");
       return;
     }
     // Not saved: the typed value stays and is judged again, and the message stays until the next edit.
     setNotSaved(true);
-    setVerdict(null);
+    setKnown(null);
     setPaused(target);
+    void queryClient.invalidateQueries({ queryKey: ["catalog-link", "availability", target] });
     setFocusTarget("button");
   }
 
   function save() {
     if (!canSave) return;
     if (settings.subdomain !== null && value !== settings.subdomain) setAsking(true);
-    else void submit(value);
+    else submit(value);
   }
 
   return {
     settings, value, status, phase, notSaved, busy, canSave, asking, focusTarget,
     unsaved: value !== (settings.subdomain ?? seed),
     edit, save,
-    confirmChange: () => void submit(value),
+    confirmChange: () => submit(value),
     cancelChange: () => setAsking(false),
-    retryCheck: () => setVerdict(null),
-    retrySave: () => void submit(value),
+    retryCheck: () => void check.refetch(),
+    retrySave: () => submit(value),
     clearFocus: () => setFocusTarget(null),
   };
 }
 
 /** A check that was not sent, got no answer or was refused (429 included) is «No pudimos revisar»: the save checks again. */
-function answerVerdict(value: string, answer: LinkAnswer<SubdomainAvailabilityResponse>): Verdict {
-  if (answer.kind !== "answered" || !answer.ok) return { value, kind: "check_failed" };
-  const verdict = answer.body;
+function answerVerdict(value: string, verdict: SubdomainAvailabilityResponse | undefined, failed: boolean): Verdict | null {
+  if (!verdict) return failed ? { value, kind: "check_failed" } : null;
   return verdict.status === "invalid" ? { value, kind: "invalid", reason: verdict.reason }
     : verdict.status === "in_use" ? { value, kind: "in_use", raced: false }
     : { value, kind: verdict.status };

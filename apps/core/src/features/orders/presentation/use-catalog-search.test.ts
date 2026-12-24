@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useCatalogSearch, type CatalogSearch } from "@core/src/features/orders/presentation/use-catalog-search";
+import { createQueryClient } from "@core/app/lib/query-client";
+import "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -15,11 +18,13 @@ describe("useCatalogSearch", () => {
   let pending: Pending[];
   let latest: CatalogSearch;
   let ignoreAbort = false;
+  let client: QueryClient;
 
   beforeEach(() => {
     vi.useFakeTimers();
     pending = [];
     ignoreAbort = false;
+    client = createQueryClient();
     vi.stubGlobal("fetch", vi.fn((input: string, init: RequestInit) => new Promise<Response>((resolve, reject) => {
       const signal = init.signal!;
       signal.addEventListener("abort", () => { if (!ignoreAbort) reject(new DOMException("aborted", "AbortError")); });
@@ -33,7 +38,7 @@ describe("useCatalogSearch", () => {
   function Probe({ epoch }: { epoch: number }) { latest = useCatalogSearch({ catalogEpoch: epoch }); return null; }
   const render = (epoch: number) => act(async () => {
     root ??= createRoot(document.createElement("div"));
-    root.render(createElement(Probe, { epoch }));
+    root.render(createElement(QueryClientProvider, { client }, createElement(Probe, { epoch })));
   });
   const settle = (work: () => void) => act(async () => { work(); await vi.advanceTimersByTimeAsync(0); });
   const names = () => latest.products.map((entry) => entry.name);
@@ -90,7 +95,7 @@ describe("useCatalogSearch", () => {
     expect(pending[2].signal.aborted).toBe(false);
   });
 
-  test("ignores a catalog response for an older search text", async () => {
+  test("typing fast in the product picker leaves the results of the last text", async () => {
     ignoreAbort = true;
     await render(0);
     await settle(() => latest.open());
@@ -170,8 +175,9 @@ describe("useCatalogSearch", () => {
     await settle(() => pending[0].resolve(["Corona vieja"]));
     await settle(() => latest.close());
     await settle(() => latest.open());
-    expect(pending).toHaveLength(2);
-    await settle(() => pending[1].resolve(["Corona nueva"]));
+    // The open picker asked for the new epoch and closing dropped it: the old reply is not what opening shows.
+    expect(pending).toHaveLength(3);
+    await settle(() => pending[2].resolve(["Corona nueva"]));
     expect(names()).toEqual(["Corona nueva"]);
   });
 
@@ -188,6 +194,19 @@ describe("useCatalogSearch", () => {
     expect(latest.text).toBe("pr");
   });
 
+  test.each(["p", " "])("asks a failed first search again after %j is typed and deleted", async (typed) => {
+    await render(0);
+    await settle(() => latest.open());
+    await settle(() => pending[0].fail());
+    await settle(() => latest.setText(typed));
+    await settle(() => latest.setText(""));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(queries()).toEqual(["|null", "|null"]);
+    await settle(() => pending[1].resolve(["Corona"]));
+    expect(latest.status).toBe("ready");
+    expect(names()).toEqual(["Corona"]);
+  });
+
   test("sends no request after the picker closes", async () => {
     await render(0);
     await settle(() => latest.open());
@@ -196,5 +215,28 @@ describe("useCatalogSearch", () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(500); });
     expect(pending).toHaveLength(1);
     expect(pending[0].signal.aborted).toBe(true);
+  });
+
+  test("opening the picker again after a save asks for the stock again", async () => {
+    await render(0);
+    await settle(() => latest.open());
+    await settle(() => pending[0].resolve(["Corona"]));
+    await settle(() => latest.close());
+    await render(1);
+    await settle(() => latest.open());
+    expect(pending).toHaveLength(2);
+    expect(names()).toEqual([]);
+  });
+
+  test("opening another order never shows the stock the previous one loaded", async () => {
+    await render(0);
+    await settle(() => latest.open());
+    await settle(() => pending[0].resolve(["Corona"]));
+    act(() => root!.unmount());
+    root = undefined;
+    await render(0);
+    await settle(() => latest.open());
+    expect(names()).toEqual([]);
+    expect(pending).toHaveLength(2);
   });
 });

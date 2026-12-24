@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router";
 import type { TFunction } from "i18next";
 import { Download, Printer } from "lucide-react";
@@ -9,9 +10,9 @@ import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { Field, FieldLabel } from "@core/app/components/ui/field";
 import { Select, SelectContent, SelectItem, SelectPortalContainer, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
-import { dispatchLabelSizes, type CreateDispatchLabelsResponse, type DispatchLabelSize } from "@shared/contracts/dispatch-labels";
+import { createDispatchLabelsResponseSchema, dispatchLabelSizes, type DispatchLabelSize } from "@shared/contracts/dispatch-labels";
 import type { DispatchLabelExclusion } from "@shared/dispatch-label/types";
-import { pdfBlobFromBase64, requestDispatchLabels } from "@core/src/features/dispatch-labels/presentation/dispatch-labels-client";
+import { jsonBody, requestJson } from "@core/app/lib/request";
 import { salesTimeZone } from "@shared/orders-date";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 
@@ -24,7 +25,9 @@ export function exclusionText(t: TFunction, exclusion: DispatchLabelExclusion): 
     : t(`dispatchLabels.excluded.${exclusion.code}`);
 }
 
-type Loaded = Readonly<{ key: string; outcome: "failed" | Readonly<{ data: CreateDispatchLabelsResponse; url: string | null }> }>;
+function pdfBlobFromBase64(base64: string): Blob {
+  return new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: "application/pdf" });
+}
 
 type Props = Readonly<{
   open: boolean;
@@ -56,27 +59,31 @@ function PrintBody({ orderIds, orderNumber, canChangeSender }: Readonly<{ orderI
   const { t } = useTranslation();
   const { pathname } = useLocation();
   const [size, setSize] = useState<DispatchLabelSize>(defaultSize);
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [inline] = useState(canPreviewPdfInline);
   const ids = orderIds.join(",");
-  const key = `${ids}|${size}|${attempt}`;
-  const current = loaded?.key === key ? loaded.outcome : null;
-
+  // It only reads, so it is safe to ask again; changing the size cancels the request of the earlier one.
+  const labels = useQuery({
+    queryKey: ["dispatch-labels", ids, size],
+    queryFn: ({ signal }) => requestJson("/api/dispatch-labels", createDispatchLabelsResponseSchema,
+      { ...jsonBody("POST", { orderIds: ids.split(","), size }), signal, timeoutMs: 30_000 }),
+  });
+  const { data } = labels;
+  const [file, setFile] = useState<Readonly<{ of: typeof data; url: string }> | null>(null);
   useEffect(() => {
-    const controller = new AbortController();
-    let url: string | null = null;
-    void requestDispatchLabels({ orderIds: ids.split(","), size }, controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
-      if (!result.success) return setLoaded({ key, outcome: "failed" });
-      url = result.data.pdf ? URL.createObjectURL(pdfBlobFromBase64(result.data.pdf)) : null;
-      setLoaded({ key, outcome: { data: result.data, url } });
-    });
-    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
-  }, [key, ids, size]);
+    const pdf = data?.pdf;
+    if (!pdf) return;
+    const url = URL.createObjectURL(pdfBlobFromBase64(pdf));
+    // The object URL is made and revoked by the same effect, so it cannot outlive the preview that shows it.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFile({ of: data, url });
+    return () => URL.revokeObjectURL(url);
+  }, [data]);
 
-  const ready = current && current !== "failed" ? current : null;
+  // Matched by answer, not by content: an equal PDF read again must not take the URL already revoked.
+  const url = data?.pdf && file?.of === data ? file.url : null;
+  const ready = data && (!data.pdf || url) ? { data, url } : null;
+  const failed = labels.isError && !labels.isFetching && !data;
   const download = () => {
     if (!ready?.url) return;
     const link = document.createElement("a");
@@ -99,9 +106,9 @@ function PrintBody({ orderIds, orderNumber, canChangeSender }: Readonly<{ orderI
 
   return <>
     <div className="flex min-w-0 flex-col gap-3">
-      {current === null && <p role="status" className="flex h-64 items-center justify-center rounded-[var(--radius-card)] border bg-muted/30 text-sm text-muted-foreground">{t("dispatchLabels.loading")}</p>}
-      {current === "failed" && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-        {t("dispatchLabels.error")}<Button type="button" variant="outline" onClick={() => setAttempt(attempt + 1)}>{t("dispatchLabels.retry")}</Button></AlertDescription></Alert>}
+      {!ready && !failed && <p role="status" className="flex h-64 items-center justify-center rounded-[var(--radius-card)] border bg-muted/30 text-sm text-muted-foreground">{t("dispatchLabels.loading")}</p>}
+      {failed && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+        {t("dispatchLabels.error")}<Button type="button" variant="outline" onClick={() => void labels.refetch()}>{t("dispatchLabels.retry")}</Button></AlertDescription></Alert>}
       {ready?.url && !inline && <div className="flex flex-col items-start gap-3 rounded-[var(--radius-card)] border bg-muted/30 p-4 text-sm">
         <p>{t("dispatchLabels.noInlinePreview")}</p>
         <Button asChild variant="outline"><a href={ready.url} target="_blank" rel="noreferrer">{t("dispatchLabels.openPdf")}</a></Button>

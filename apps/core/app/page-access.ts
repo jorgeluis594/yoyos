@@ -1,6 +1,6 @@
 import { data, redirect, type LoaderFunctionArgs } from "react-router";
 import type { CompanyId } from "@shared/identity";
-import { deniedParam } from "@core/app/lib/private-fetch";
+import { deniedParam } from "@core/app/lib/access-refusal";
 import { privateUserContext } from "@core/app/private-user-context";
 import type { Permission } from "@core/src/features/users";
 import { isFeatureOn } from "@core/src/features/business-features/composition";

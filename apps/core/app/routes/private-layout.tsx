@@ -11,7 +11,9 @@ import { PageContainer } from "@core/app/components/ui/page-container";
 import { Sheet, SheetContent, SheetTrigger } from "@core/app/components/ui/sheet";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { SuccessToast } from "@core/app/components/ui/toast";
-import { deniedParam } from "@core/app/lib/private-fetch";
+import { deniedParam } from "@core/app/lib/access-refusal";
+import { createQueryClient } from "@core/app/lib/query-client";
+import { QueryClientProvider } from "@tanstack/react-query";
 import type { Permission } from "@core/src/features/users";
 import { privateUserContext } from "@core/app/private-user-context";
 import { authClient } from "@core/src/shared/infrastructure/auth-client";
@@ -26,7 +28,7 @@ export { middleware } from "@core/app/private-access";
 
 export function loader({ context, request }: LoaderFunctionArgs) {
   const { company, user, permissions, features } = context.get(privateUserContext);
-  return { permissions, sellsInStore: features.includes(inStoreSalesFeature) && permissions.includes("orders.sell"), company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
+  return { account: `${company.id}:${user.id}`, permissions, sellsInStore: features.includes(inStoreSalesFeature) && permissions.includes("orders.sell"), company: company.name, home: companyPath(new URL(request.url).pathname, company.country, "/dashboard"), name: user.name, invoicing: invoicingCountryOf(company.country) !== null };
 }
 
 function Navigation({ permissions, sellsInStore, inStorePath, registerPath, name, home, productPath, orderPath, discountsPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, appearancePath, catalogPath, teamPath, assistantsPath, invoicing, active, dark, pending, error, onTheme, onSignOut, onNavigate }: {
@@ -107,7 +109,16 @@ function Navigation({ permissions, sellsInStore, inStorePath, registerPath, name
 }
 
 export default function PrivateLayout() {
+  const { account } = useLoaderData<typeof loader>();
+  // Keyed by account: another one never reads what the previous one loaded.
+  return <AccountLayout key={account} />;
+}
+
+function AccountLayout() {
   const { t } = useTranslation();
+  const [queryClient] = useState(createQueryClient);
+  // Emptied once the screens are gone: clearing while one is shown makes it ask again without a session.
+  useEffect(() => () => queryClient.clear(), [queryClient]);
   const { company, home, name, invoicing, permissions, sellsInStore } = useLoaderData<typeof loader>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -183,7 +194,7 @@ export default function PrivateLayout() {
   const navigation = { permissions, sellsInStore, inStorePath, registerPath, name, home, productPath, orderPath, discountsPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, teamPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
 
   return (
-    <div className="flex min-h-dvh flex-col md:flex-row">
+    <QueryClientProvider client={queryClient}><div className="flex min-h-dvh flex-col md:flex-row">
       <PageTitle>{crumb ?? section}</PageTitle>
       <TextLink href="#main-content" className="sr-only no-underline focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-sm focus:bg-primary focus:px-4 focus:py-3 focus:text-primary-foreground">{t("nav.skipContent")}</TextLink>
       <aside className="hidden md:sticky md:top-0 md:block md:h-dvh md:w-sidebar md:shrink-0 md:overflow-y-auto">
@@ -216,7 +227,7 @@ export default function PrivateLayout() {
         <LinkQrDialog />
         <SuccessToast tone="error" open={notice.open} onOpenChange={(open) => setNotice({ denied, open })}>{t("nav.roleRefused")}</SuccessToast>
       </div>
-    </div>
+    </div></QueryClientProvider>
   );
 }
 

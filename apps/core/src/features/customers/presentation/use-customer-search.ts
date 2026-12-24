@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { customerSearchQuerySchema, type CustomerSummaryJson } from "@shared/contracts/customers";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { customerSearchQuerySchema, customerSearchResponseSchema, type CustomerSummaryJson } from "@shared/contracts/customers";
 import { stripSpaces } from "@shared/customer-identity";
-import { fetchCustomerSearch, type CustomerSearchAnswer } from "@core/src/features/customers/presentation/customer-client";
+import { jsonBody, requestJson } from "@core/app/lib/request";
 
 export const customerSearchDebounceMs = 250;
 export const customerSearchMinLength = 3;
@@ -18,65 +19,53 @@ export type CustomerSearchView =
 
 export type CustomerSearch = Readonly<{ text: string; view: CustomerSearchView; setText: (text: string) => void; retry: () => void }>;
 
-const resultsOf = (view: CustomerSearchView): readonly CustomerSummaryJson[] => view.kind === "results" ? view.customers : view.kind === "searching" ? view.previous : [];
+/** `POST /api/customers/search`, which only reads: the customers whose document or phone starts with `q`, with their «Pago favorito». */
+export const customerSearch = (q: string) => ({
+  queryKey: ["customers", "search", q],
+  queryFn: ({ signal }: Readonly<{ signal: AbortSignal }>) =>
+    requestJson("/api/customers/search?include=favorite", customerSearchResponseSchema, { ...jsonBody("POST", { q }), signal }),
+});
+
+// A text the route would refuse (a dot, an accent) finds nobody: no request leaves.
+const searchable = (query: string) => query.length >= customerSearchMinLength && customerSearchQuerySchema.safeParse(query).success;
 
 /**
- * Debounced, abortable customer search: it starts at 3 characters, 250 ms after the last keystroke, a new search aborts the
- * previous request and only the latest answer is shown. Spaces do not count.
+ * Debounced customer search: it starts at 3 characters, 250 ms after the last keystroke, and only the answer to the latest text
+ * is shown. Spaces do not count.
  */
-export function useCustomerSearch({ debounceMs = customerSearchDebounceMs, search = fetchCustomerSearch }: Readonly<{
-  debounceMs?: number; search?: (q: string, signal: AbortSignal) => Promise<CustomerSearchAnswer | null>;
-}> = {}): CustomerSearch {
+export function useCustomerSearch(): CustomerSearch {
   const [text, setTextState] = useState("");
-  const [view, setView] = useState<CustomerSearchView>({ kind: "idle" });
-  const controller = useRef<AbortController | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef(0);
-  const current = useRef("");
-  const shown = useRef<readonly CustomerSummaryJson[]>([]);
+  const [asked, setAsked] = useState("");
+  const query = stripSpaces(text);
+  const wanted = searchable(query);
+  useEffect(() => {
+    if (!wanted || asked === query) return;
+    const timer = setTimeout(() => setAsked(query), customerSearchDebounceMs);
+    return () => clearTimeout(timer);
+  }, [query, wanted, asked]);
+  // The last results stay listed while the next ones are asked; a text that asks nothing forgets them.
+  const { data, isFetching, isError, refetch } = useQuery({
+    ...customerSearch(asked),
+    enabled: asked !== "",
+    placeholderData: keepPreviousData,
+    initialData: asked === "" ? { customers: [], truncated: false, hasCustomers: false } : undefined,
+  });
 
-  const cancel = useCallback(() => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    controller.current?.abort();
-    controller.current = null;
-    latest.current += 1;
-  }, []);
-
-  const show = useCallback((next: CustomerSearchView) => { shown.current = resultsOf(next); setView(next); }, []);
-
-  const run = useCallback(async (query: string) => {
-    cancel();
-    const request = new AbortController();
-    controller.current = request;
-    const ticket = latest.current;
-    setView({ kind: "searching", previous: shown.current });
-    const answer = await search(query, request.signal);
-    if (request.signal.aborted || ticket !== latest.current) return;
-    controller.current = null;
-    if (!answer) { show({ kind: "error" }); return; }
-    if (answer.customers.length > 0) show({ kind: "results", customers: answer.customers, truncated: answer.truncated });
-    else show(answer.hasCustomers ? { kind: "empty", query } : { kind: "none", query });
-  }, [cancel, search, show]);
+  const view = useMemo((): CustomerSearchView => {
+    if (query === "") return { kind: "idle" };
+    if (query.length < customerSearchMinLength) return { kind: "short" };
+    if (!wanted) return { kind: "empty", query };
+    if (asked !== query || isFetching) return { kind: "searching", previous: data?.customers ?? [] };
+    if (!data) return { kind: "error" };
+    if (data.customers.length > 0) return { kind: "results", customers: data.customers, truncated: data.truncated };
+    return data.hasCustomers ? { kind: "empty", query } : { kind: "none", query };
+  }, [query, wanted, asked, isFetching, data]);
 
   const setText = useCallback((next: string) => {
-    current.current = next;
     setTextState(next);
-    cancel();
-    const query = stripSpaces(next);
-    if (query === "") { show({ kind: "idle" }); return; }
-    if (query.length < customerSearchMinLength) { show({ kind: "short" }); return; }
-    // A text the route would refuse (a dot, an accent) finds nobody: no request leaves.
-    if (!customerSearchQuerySchema.safeParse(query).success) { show({ kind: "empty", query }); return; }
-    setView({ kind: "searching", previous: shown.current });
-    timer.current = setTimeout(() => { timer.current = null; void run(query); }, debounceMs);
-  }, [cancel, debounceMs, run, show]);
-
-  const retry = useCallback(() => {
-    const query = stripSpaces(current.current);
-    if (query.length >= customerSearchMinLength && customerSearchQuerySchema.safeParse(query).success) void run(query);
-  }, [run]);
-
-  useEffect(() => cancel, [cancel]);
+    // After a failure the next text is asked again, even one that ends as the failed one.
+    if (!searchable(stripSpaces(next)) || isError) setAsked("");
+  }, [isError]);
+  const retry = useCallback(() => { if (wanted) void refetch(); }, [wanted, refetch]);
   return useMemo(() => ({ text, view, setText, retry }), [text, view, setText, retry]);
 }

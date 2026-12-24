@@ -9,6 +9,7 @@ import resources from "@core/app/locales";
 import { CatalogPublicationCard } from "@core/app/components/catalog-publication-card";
 import type { PublicationPart } from "@core/app/components/store-appearance-editor-actions";
 import { checkPauseMs } from "@core/app/lib/use-catalog-link";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -48,7 +49,7 @@ async function mount(publication: PublicationPart, answer: unknown = data({ inte
   const Stub = createRoutesStub([{ path: "/", Component: () => <CatalogPublicationCard publication={publication} onLinkUnsavedChange={onLinkUnsavedChange} />, action }]);
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><Stub initialEntries={["/"]} /></I18nextProvider>)));
   return { action };
 }
 const field = () => container.querySelector<HTMLInputElement>("#catalog-subdomain")!;

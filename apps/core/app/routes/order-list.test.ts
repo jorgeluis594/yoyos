@@ -17,6 +17,7 @@ import { orders } from "@core/src/features/orders/composition";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { parseOrderListQuery } from "@core/src/features/orders/presentation/order-list-filters";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
+import { withQueries } from "@core/tests/render-with-queries";
 
 const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" }, permissions: permissionsOf("admin"), features: [] }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
@@ -46,7 +47,7 @@ function listHtml(i18n: Awaited<ReturnType<typeof i18nFor>>, items: object[], qu
     hydrationData: { loaderData: { orders: { list: { items, page: 1, pageSize: 20, total: items.length }, filters: parsed.data, base: "/es-PE/orders",
       counts: { unpaid: 23, undelivered: 32 }, categories: [{ id: category, name: "Polos" }], today: "2026-12-11", courierUploadFormats: [] } } },
   });
-  try { return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))); }
+  try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
   finally { router.dispose(); }
 }
 const cell = (html: string, column: string) => html.match(new RegExp(`<td[^>]*data-column="${column}"[^>]*>(.*?)</td>`))?.[1].replace(/<[^>]*>/g, "").replace(/\u00a0/g, " ");

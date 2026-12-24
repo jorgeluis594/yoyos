@@ -1,5 +1,5 @@
 import { localizedPath } from "@core/app/locale";
-import { privateFetch } from "@core/app/lib/private-fetch";
+import { requestFile } from "@core/app/lib/request";
 
 /** Under the page's own locale: without the prefix the access guard redirects. */
 export const ticketUrl = (orderId: string) => localizedPath(window.location.pathname, `/orders/${encodeURIComponent(orderId)}/ticket`);
@@ -12,14 +12,14 @@ export function openTicket(orderId: string): void {
   window.open(ticketUrl(orderId), "_blank", "noopener");
 }
 
-/** Opens the browser's print dialog with the ticket, from a hidden frame. `false` when the ticket could not be read. */
-export async function printTicket(orderId: string): Promise<boolean> {
-  let pdf: Blob;
-  try {
-    const response = await privateFetch(ticketUrl(orderId), { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout(15_000) });
-    if (!response.ok || !response.headers.get("Content-Type")?.startsWith("application/pdf")) return false;
-    pdf = await response.blob();
-  } catch { return false; }
+/** Opens the browser's print dialog with the ticket, from a hidden frame; fails when the ticket could not be read. */
+export const printTicketMutation = { mutationFn: async (orderId: string) => {
+  const { blob, headers } = await requestFile(ticketUrl(orderId), { headers: { Accept: "application/pdf" } });
+  if (!headers.get("Content-Type")?.startsWith("application/pdf")) throw new Error("The answer is not a ticket");
+  print(blob);
+} };
+
+function print(pdf: Blob) {
   frame?.remove();
   if (shown) URL.revokeObjectURL(shown);
   const url = shown = URL.createObjectURL(pdf);
@@ -35,5 +35,4 @@ export async function printTicket(orderId: string): Promise<boolean> {
   });
   next.src = url;
   document.body.appendChild(next);
-  return true;
 }

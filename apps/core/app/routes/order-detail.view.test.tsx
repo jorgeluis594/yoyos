@@ -10,6 +10,7 @@ import OrderDetail, { shouldRevalidate } from "@core/app/routes/order-detail";
 import { homeDelivery, order1042, orderId, pen, revisions, yape } from "@core/src/features/orders/presentation/order-1042.fixture";
 import { deadpoolM, lineCatalog } from "@core/src/features/orders/presentation/order-1042.fixture";
 import type { SaleDocumentCardJson } from "@core/src/features/invoicing/presentation/sale-document-card-json";
+import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -42,11 +43,15 @@ async function mount() {
     { path: "/es-PE/orders", element: <p>Ventas</p> },
     { id: "detail", path: "/es-PE/orders/:orderId", Component: OrderDetail, shouldRevalidate: shouldRevalidate as never,
       loader: () => { loads += 1; return structuredClone(current); },
-      action: async ({ request }) => { const body = await request.json(); bodies.push(body); return answer(body); } },
+      action: async ({ request }) => {
+        // A form post is the cancellation: its answer is lost, which the route's client action hands to the view like this.
+        if (!request.headers.get("content-type")?.includes("application/json")) return { operation: "cancel", lost: true };
+        const body = await request.json(); bodies.push(body); return answer(body);
+      } },
   ], { initialEntries: [`/es-PE/orders/${orderId}`] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>));
+  await act(async () => root!.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   await vi.waitFor(() => expect(container.querySelector("h1")?.textContent).toBe("Pedido #1042"));
 }
 
@@ -392,6 +397,22 @@ describe("saved order route", () => {
     await mount();
     await act(async () => { await router.navigate("/es-PE/orders"); });
     expect(router.state.location.pathname).toBe("/es-PE/orders");
+  });
+});
+
+describe("a cancellation", () => {
+  test("a cancellation without an answer is verified by reading the order", async () => {
+    const reads = vi.fn(async () => new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", reads);
+    await mount();
+    await openCancel();
+    await click([...document.body.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((item) => item.textContent === "Cancelar pedido"));
+    await vi.waitFor(() => expect(button("Consultar estado")).toBeDefined());
+    const calls = reads.mock.calls.length;
+    reads.mockImplementation(async () => Response.json(order1042({ status: "cancelled", cancelled: true, cancelledAt: "2026-10-30T12:00:00.000Z" })));
+    await click(button("Consultar estado"));
+    await vi.waitFor(() => expect(container.textContent).toContain("Pedido cancelado."));
+    expect(reads.mock.calls.length).toBe(calls + 1);
   });
 });
 

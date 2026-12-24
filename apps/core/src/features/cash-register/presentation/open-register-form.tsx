@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/private-fetch";
+import { useMutation } from "@tanstack/react-query";
+import { accessRefusalKeys, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
-import { openRegisterRequest, type OpenRegisterOutcome } from "@core/src/features/cash-register/presentation/cash-register-client";
+import { openRegisterMutation, registerRefusal, type RegisterRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import { amountOf, money, timeOf } from "@core/src/features/cash-register/presentation/register-format";
 import type { OpenShiftJson, ShiftAlreadyOpenJson } from "@core/src/features/cash-register/presentation/schemas";
 
@@ -16,18 +17,18 @@ type Said = Readonly<{ kind: "invalid_amount" | "not_sent" | "in_doubt" | "unver
  * «La caja está cerrada» with **Abrir caja**. One shift id lives as long as the form, so repeating a lost opening never creates a second shift.
  * The caller decides what replaces the form: it hears of the opened shift, of someone else's and of an answer it has to verify.
  */
-export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt, open = openRegisterRequest }: Readonly<{
+export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt }: Readonly<{
   onOpened: (shift: OpenShiftJson) => void;
   onAlreadyOpen?: (details: ShiftAlreadyOpenJson) => void;
   /** Read the register again. Answering `true`, it was read and the form is still needed: nothing was saved. */
   onInDoubt: () => void | Promise<boolean | void>;
-  open?: (input: Readonly<{ shiftId: string; openingAmount: number }>) => Promise<OpenRegisterOutcome>;
 }>) {
   const { t, i18n } = useTranslation();
   const [typed, setTyped] = useState("");
   const [said, setSaid] = useState<Said>(null);
   const [saving, setSaving] = useState(false);
   const shiftId = useRef<string | null>(null);
+  const open = useMutation(openRegisterMutation);
   const amountId = useId();
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -36,14 +37,27 @@ export function OpenRegisterForm({ onOpened, onAlreadyOpen, onInDoubt, open = op
     if (openingAmount === null) { setSaid({ kind: "invalid_amount" }); return; }
     setSaid(null);
     setSaving(true);
-    const outcome = await open({ shiftId: shiftId.current ??= crypto.randomUUID(), openingAmount });
-    setSaving(false);
-    if (outcome.kind === "opened") { onOpened(outcome.shift); return; }
-    setSaid(outcome);
-    if (outcome.kind === "already_open") onAlreadyOpen?.(outcome.details);
-    // A shift that was already closed never opens again: the next attempt is a new shift.
-    if (outcome.kind === "shift_closed") shiftId.current = null;
-    if (outcome.kind !== "in_doubt") return;
+    try {
+      const { shift } = await open.mutateAsync({ intent: "open", shiftId: shiftId.current ??= crypto.randomUUID(), openingAmount });
+      setSaving(false);
+      onOpened(shift);
+    } catch (error) {
+      setSaving(false);
+      await refused(registerRefusal(error));
+    }
+  }
+
+  async function refused(refusal: RegisterRefusal) {
+    if (refusal.kind === "refused") {
+      const { error } = refusal;
+      if (error.code === "SHIFT_ALREADY_OPEN") { setSaid({ kind: "already_open", details: error }); onAlreadyOpen?.(error); return; }
+      // A shift that was already closed never opens again: the next attempt is a new shift.
+      if (error.code === "SHIFT_ALREADY_CLOSED") { shiftId.current = null; setSaid({ kind: "shift_closed" }); return; }
+      setSaid({ kind: error.code === "INVALID_AMOUNT" ? "invalid_amount" : "not_sent" });
+      return;
+    }
+    setSaid(refusal);
+    if (refusal.kind !== "in_doubt") return;
     setSaving(true);
     const verified = await onInDoubt();
     setSaving(false);
