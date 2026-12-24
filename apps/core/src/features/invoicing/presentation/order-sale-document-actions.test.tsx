@@ -424,6 +424,28 @@ describe("reads of the sale document", () => {
     expect(api.read).not.toHaveBeenCalled();
   });
 
+  test("a sale document read that started before issuing never replaces the issued one", async () => {
+    let release!: () => void;
+    const read = vi.fn(() => new Promise<ReturnType<typeof ok<SaleDocumentCardJson>>>((resolve) => { release = () => resolve(ok(none())); }));
+    const issued = attempt({ status: "queued", issuedAt: null, taxAuthority: null });
+    await mount({ card: none(), api: fakeApi({ read, issue: vi.fn(async () => ok<SaleDocumentCardJson>(issued)) }),
+      salesNoteApi: { ...fakeSalesNoteApi(), issue: vi.fn(async () => err({ code: "ORDER_HAS_SALES_NOTE", message: "x" })) } });
+    await open("Emitir comprobante");
+    await click(item("Nota de venta"));
+    await settle();
+    await click(button("Emitir nota de venta"));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(1);
+    await open("Emitir comprobante");
+    await click(item("Boleta"));
+    await settle();
+    await click(button("Emitir boleta"));
+    await settle();
+    await act(async () => release());
+    await settle();
+    expect(number()).toBe("Boleta B001-124 · enviando a SUNAT");
+  });
+
   test("a sale document read that started before a check never replaces its answer", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const unconfirmed = attempt({ status: "unconfirmed", issuedAt: null, taxAuthority: null });
