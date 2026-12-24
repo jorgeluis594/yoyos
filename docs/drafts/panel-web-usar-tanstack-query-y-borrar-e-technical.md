@@ -1,12 +1,12 @@
 # Panel web requests with TanStack Query: technical design
 
-**Status:** draft with open questions (section 17). Based on [the product definition](panel-web-usar-tanstack-query-y-borrar-e.md). Base: `panel-web-usar-tanstack-query-y-borrar-e` at `2aa17cee6`, with the in-store sale and discounts already in `main`.
+**Status:** draft with its questions answered (section 17), pending the design gate. Based on [the product definition](panel-web-usar-tanstack-query-y-borrar-e.md). Base: `panel-web-usar-tanstack-query-y-borrar-e` at `2aa17cee6`, with the in-store sale and discounts already in `main`.
 
 Paths are relative to `apps/core` unless they start with `docs/`, `shared/` or `.agents/`.
 
 ## 1. Technical goal
 
-Every request a panel screen makes with `fetch` runs inside a TanStack Query query or mutation. The library owns loading, error, cancellation, late answers and cache; the screen owns what it says and which id it sends. The access refusals are read in one place. `app/lib/private-fetch.ts` is deleted, a lint rule keeps new code in the same form, and the seller notices nothing.
+Every request a panel screen makes with `fetch` runs inside a TanStack Query query or mutation. The library owns loading, error, cancellation, late answers and cache; the screen owns what it says and which id it sends. The access refusals are read in one place. `app/lib/private-fetch.ts` is deleted, a lint rule keeps new code in the same form, and the seller notices nothing but the two changes that section 15 lists.
 
 ```text
 page opens ──▶ React Router loader ──▶ first data (unchanged)
@@ -20,23 +20,25 @@ later      ──▶ useQuery / useMutation ──▶ requestJson ──▶ /api
 | Topic | Decision |
 | --- | --- |
 | Library | `@tanstack/react-query` `5.108.9` (latest on 2026-12-23, accepts React 19). No devtools, persister or ESLint plugin: nothing here needs them |
-| Scope | The pages inside `private-layout.tsx`. The public store, the buyer checkout and payment page, and the account pages outside the layout (`login`, `invitations`, `access-deactivated`) keep what they have |
-| What stays in React Router | Loaders, actions, `<Form>`, `useSubmit`, `useRevalidator` and `useFetcher` against the loader or action of a page. They are not `fetch` calls: the router owns their state and their answer is not JSON a client can read (question 2) |
+| Scope | The pages inside `private-layout.tsx`. The public store, the buyer checkout and payment page, and the account pages outside the layout (`login`, `register`, `invitations`, `access-deactivated`) keep what they have |
+| What stays in React Router | Loaders, actions, `<Form>`, `useSubmit`, `useRevalidator` and `useFetcher` against the loader or action of a page. They are not `fetch` calls: the router owns their state and their answer is not JSON a client can read. The definition contradicts itself here (section 2.1) |
 | Shared code | One file with `requestJson`, `requestFile` and `RequestError`. No hook of ours around `useQuery` or `useMutation`, no key factory, no generic client per feature |
 | Retries | `retry: false` for queries and mutations. Today no read or save is retried by a library. The exceptions are written where they happen (section 5.4) |
 | Without connection | `networkMode: "always"` for queries and mutations. The default (`online`) keeps a mutation paused and sends it by itself on reconnecting, which would send a charge the seller already gave up on |
 | Freshness | `staleTime: 0` and `gcTime: 0` in the browser: leaving a screen drops its data, so an old price, stock or cash amount is never shown while a new read runs. On the server `gcTime` is `Infinity`, as the library asks, so no timer keeps a request alive |
-| Background reads | `refetchOnWindowFocus: false`; `networkMode: "always"` already leaves `refetchOnReconnect` off. Only the payment methods of the in-store sale and an unresolved sale document opt in, as today |
+| Background reads | `refetchOnWindowFocus: false`; `networkMode: "always"` already leaves `refetchOnReconnect` off. An unresolved sale document opts in, because it listens to `visibilitychange` today, the event the library uses. The payment methods of the in-store sale are read again on the window's `focus`, as today: the library does not listen to it, so the screen keeps its listener and calls the query |
 | Isolation | The client is created in React state inside the private layout, one per server render and one per account in the browser. No module-level client exists |
 | Session expired on a data request | `401` in JSON from `private-access.ts`, chosen by the `Accept: application/json` header that `requestJson` sends. Pages, forms and router requests do not send it and keep redirecting |
-| Deactivated account on a data request | `403 ACCESS_DEACTIVATED` in JSON, from the same place (question 1) |
-| Refusal texts | Same texts in the same places as today (question 4) |
+| Deactivated account on a data request | `403 ACCESS_DEACTIVATED` in JSON, from the same place |
+| Refusal texts | Same texts in the same places as today: classified once, said next to what the person typed |
 | Time limit | 15 s by default in `requestJson` and `requestFile`; the requests with another limit today keep it |
 | Delivery | One branch, one PR, five tasks in sequence (section 16) |
 
-### Who owns each request
+### 2.1 Who owns each request
 
 After the change there are two owners and one rule to choose between them: **data of a page (its loader and its action) is React Router; a JSON or file route is TanStack Query.** No `fetch` remains in the panel outside `requestJson` and `requestFile`.
+
+The definition conflicts with itself here. It asks for TanStack Query in every request of the browser, with no second way, and it also leaves the loaders and the server routes out of scope. The five reads of section 3.2 that ask a page's own loader cannot meet both: moving them needs new JSON routes. The second rule is the one followed, so those reads and the saves through page actions stay in React Router. The boundary is written in `docs/frontend-development.md` and `docs/architecture.md` in T5, so that it is a rule and not a second way of doing the same thing, and the pull request names it for the founder.
 
 ## 3. Verified current state
 
@@ -53,6 +55,8 @@ After the change there are two owners and one rule to choose between them: **dat
 | Query library | — | Not installed in any app |
 
 ### 3.2 Inventory of panel requests
+
+The list of direct calls comes from running the rule of section 12.1 over all of `app` and `src`, not from a search by folder; the injected ones, from the 31 importers of `private-fetch.ts`.
 
 «Fresh» means `cache: "no-store"` and no stored copy. No read is retried by itself unless the row says so. «Unknown» is what happens when a save has no usable answer. All the keys below start with the feature name.
 
@@ -89,7 +93,8 @@ After the change there are two owners and one rule to choose between them: **dat
 
 | Request | Today | Becomes |
 | --- | --- | --- |
-| Payment methods of a sale (`use-payment-methods.ts`) | Fresh, 15 s, read when the screen mounts, **Reintentar** | `usePaymentMethods` keeps its name and result and is a `useQuery(["payment-methods"])` of a few lines |
+| Payment methods of a sale (`use-payment-methods.ts`) | Fresh, 15 s, read when the screen mounts, **Reintentar** | `usePaymentMethods` keeps its name and result and is a `useQuery(["payment-methods"])` of a few lines: `data` first, then `isError`, then loading, so a failed re-read keeps the list |
+| Delivery quotation of the seller, `POST /api/quotations` (`rated-delivery-form.tsx`, `delivery-settings/infrastructure/quotation-api.ts`) | Fresh, no limit. Stores a quotation and its rates, and the id of the chosen rate is saved with the order. Asked once per method, district, settings version, `requote` and **Reintentar**; changing any of them cancels it. A new answer clears a chosen rate it does not contain and takes the only one offered | `useQuery` with the rule of section 5.6 |
 | Product picker, `GET /api/orders/catalog` (`use-catalog-search.ts`) | No limit; 250 ms; the last text wins; previous results stay; only the empty text is kept, per stock filter, until the catalog epoch changes; nothing is asked while closed | `useQuery(["orders", "catalog", epoch, text, inStock], enabled: open)` with `keepPreviousData`. The empty text has `staleTime` and `gcTime` `Infinity`; the hook removes `["orders", "catalog"]` when the page unmounts, so the next page never starts from old stock |
 | Prices of kept lines (`variant-prices-client.ts`, `use-kept-pricing.ts`, `order-review-dialog.tsx`) | Fresh; each variant once per editing session; a failure keeps the stored prices | `fetchQuery(["orders", "variant-prices", ids])` from the same effects. The set of variants already asked stays: it is the rule «once per session», not a cache |
 | Read payments that may match (`wallet-match-client.ts`, `wallet-candidates.tsx`) | Fresh, 15 s, **Reintentar** | `useQuery(["orders", id, "wallet-candidates", paymentId])` |
@@ -97,9 +102,11 @@ After the change there are two owners and one rule to choose between them: **dat
 | Sale without an answer (`order-existence.ts`, `order-new.tsx`) | One read by the sale's id: exists, missing, or cannot tell | `fetchQuery` in the same effect: `404` is missing, any other error cannot tell |
 | Edit without an answer (`order-detail.tsx`), customer edit without an answer (`saved-customer-card.tsx`) | One read of the order (and its customer) compared with what was sent | `fetchQuery` in the same effects |
 | Cancellation (`cancellation-client.ts`, `order-detail.tsx`) | The client action sends it and, in the same function, reads the order to confirm or to verify | The client action only sends and returns the answer or the lost cause; the component reads with `fetchQuery` and passes the result to `verifyCancellation`, which becomes a pure function. **Comprobar** repeats only that read |
-| Customer of the order (`order-customer-client.ts`) | After saving; the loader's value stays until the read arrives | `useQuery(["orders", id, "customer"])` with the loader's value as `initialData` and `refetchOnMount: false`; `refetch()` after saving |
-| Review of a WhatsApp order: read, confirm, undo (`order-review-client.ts`, `order-review-dialog.tsx`, `order-review-session.tsx`) | 15 s. Review and order read in parallel. Confirm and undo with no answer repeat at 1.5 s and 3 s with the same id, then say it failed | Read as `useQuery(["orders", id, "review"])` with the loader's data as `initialData` and a read on mount, which is today's behavior; confirm and undo as `useMutation` with `untilAnswered` inside `mutationFn` (question 3) |
-| Trace of the link action | Best effort, repeated once with the same id | `useMutation`, repeated once with the same id (question 3) |
+| Customer of the order (`order-customer-client.ts`) | Read again after a save, which does not run the loader. A new loader value always replaces what was read | `useQuery(["orders", id, "customer"])` with the loader's value as `initialData` and `enabled: false`; `refetch()` after a save. Which source rules: section 5.7 |
+| Review of a WhatsApp order on the page (`order-review-session.tsx`) | The loader's review; an undo and **Ver más** replace it; a new loader value replaces them | `useQuery(["orders", id, "review"])` with the loader's review as `initialData` and `enabled: false`: opening the order asks nothing. **Ver más** is `refetch()`; an undo is `setQueryData`. Section 5.7 |
+| The same review in its dialog (`order-review-client.ts`, `order-review-dialog.tsx`) | 15 s. The dialog shows what the page had and reads review and order in parallel as it opens, after an undo that was refused and when a confirmation says the order changed. It ignores a new loader value while open | Its own query, `["orders", id, "review", "dialog"]`, with `enabled: false`: only the dialog's `refresh()` triggers it, at the same three moments |
+| Confirm and undo of a review | 15 s. Without an answer they repeat at 1.5 s and 3 s with the same id, then say it failed | `useMutation` with `untilAnswered` inside `mutationFn` |
+| Trace of the link action | Best effort, repeated once with the same id | `useMutation`, repeated once with the same id inside `mutationFn` |
 
 **Sale documents, cash register and in-store sale**
 
@@ -117,16 +124,17 @@ After the change there are two owners and one rule to choose between them: **dat
 | Charge, `POST /in-store-sale/charge` (`in-store-sale-client.ts`, `in-store-sale-screen.tsx`) | 15 s; ids of sale, payments and document per attempt; never repeated; `5xx`, network or an unreadable body is «we do not know» | `useMutation`. `chargeReducer`, the ids and the texts do not change |
 | Verification of a charge | Reads at once and every 2 s until 10 s after sending; `404` until the end is «not recorded», a refusal stops it | `fetchQuery(["in-store-sale", "sale", orderId])` with `retryDelay: 2_000` and `retry` true while the time lasts and the error is not a refusal. The last error decides. It replaces the loop of `verifySale` |
 | Search and code lookup | Fresh, 15 s. Search: 250 ms, the last text wins. Codes: one at a time, in the order scanned | Search as `useQuery` with the typed text; the code as `fetchQuery` inside the same scan queue |
-| Payment methods of the sale | Read on mount and on returning; a failed re-read keeps the list | `usePaymentMethods({ refetchOnWindowFocus: true })`, supplied by the route |
-| Register state of the sale | `useFetcher` against the page loader, with a promise bridge and a client loader that turns failures into data | `useQuery` of the register with `enabled: false`; `refetch()` where it is read today. It uses `/cash-register/data`, which has the same permission and feature. The loader's state stays the first data |
-| Voucher after the charge (`issue-voucher.ts`) | Preview and issue, each repeated once without an answer, with the document id created before charging | The two mutations of sale documents supplied to `issueVoucher` (question 3) |
+| Payment methods of the sale | Read on mount and whenever the window regains `focus`, also from another window beside it; a failed re-read keeps the list | `usePaymentMethods()`, supplied by the route with a function that refetches `["payment-methods"]`. The `focus` listener the screen already has for the people and voucher options calls both; `useSaleMethods` disappears |
+| Register state of the sale | `useFetcher` against the page loader, with a promise bridge and a client loader that turns failures into data. A failed read is «unavailable» with its reason, never open or closed, and stays so until another read answers | `useQuery(["in-store-sale", "register"])` with the loader's state as `initialData` and `enabled: false`; `refetch()` where it is read today. It uses `/cash-register/data`, which has the same permission and feature. A failed `refetch()` keeps the earlier `data`, so the screen looks at `isError` first: `{ kind: "unavailable", reason: refusalOf(error) }`; only without an error does `data` say open or closed |
+| Voucher after the charge (`issue-voucher.ts`) | Preview and issue, each repeated once without an answer, with the document id created before charging | The two mutations of sale documents supplied to `issueVoucher`, which keeps its repeat |
 
 **Requests that do not change**
 
 | Request | Why |
 | --- | --- |
 | Saves sent to a page action: order edit, payments (record, approve, reject, void), cancel, ship and deliver, products, categories, discounts, invoicing settings, delivery settings, store appearance, assistants, publications, customers | React Router actions. Their lost answers keep `lostResponse` |
-| Reads of a page loader through `useFetcher`: product search and pending check of discounts, category list of the product form, invoicing profile after a doubtful save, people and voucher options of the in-store sale | Question 2 |
+| Reads of a page loader through `useFetcher`: product search and pending check of discounts, category list of the product form, invoicing profile after a doubtful save, people and voucher options of the in-store sale | The page's loader owns them (section 2.1) |
+| Reading the assistants again on the window's `focus` (`assistant-settings.tsx`) | It revalidates the loader |
 | Session operations of `authClient`, and the socket that links WhatsApp | Not requests of a screen for data: the first is the authentication client, the second a socket |
 
 ### 3.3 Requests that stay out
@@ -135,9 +143,10 @@ After the change there are two owners and one rule to choose between them: **dat
 | --- | --- | --- |
 | Public store | `app/components/catalog-cart.tsx`; `app/storefront/use-catalog-search.ts` only navigates | Outside the private layout: no provider, no import of the library, so its bundle does not grow |
 | Buyer checkout and payment | `src/features/orders/presentation/buyer-payment-content.tsx`, `app/routes/checkout.tsx` | Same |
-| Account pages | `joinCompany` for `app/routes/invitations.tsx`, `/api/me` in `app/routes/access-deactivated.tsx` | Same. They have no company or panel session yet. `joinCompany` moves out of `team-client.ts` to the invitations route and keeps its behavior |
+| Quotation of the checkout | `requestBuyerDeliveryQuotation` in `quotation-api.ts`, used by `app/components/checkout-delivery-fields.tsx` | Same. The file keeps only the buyer's half; the seller's leaves it in T3, so no panel screen imports it |
+| Account pages | `createCompanyForCurrentUser` in `app/register.ts`, `joinCompany` for `app/routes/invitations.tsx`, `/api/me` in `app/routes/access-deactivated.tsx` | Same. They have no company or panel session yet. `joinCompany` moves out of `team-client.ts` to the invitations route and keeps its behavior |
 
-The four files that call `fetch` are named in the exception list of the lint rule.
+The files of this table that call `fetch` are named in the exception list of the lint rule (section 12.1).
 
 ## 4. Gaps this design closes
 
@@ -216,6 +225,8 @@ A component must never report a refusal of access as «we do not know if it was 
 - Verifying is always a read, and it must start after the save ended. `refetch()` cancels a read in flight when the query has data; a one-off verification uses `fetchQuery` with a key no other query has. `fetchQuery` joins a read already in flight with the same key, which could have started before the save.
 - The repeat of the verification waits while the tab is hidden and continues on returning. The dialog stays in «verifying», and the read that follows is more recent, so its verdict is at least as good.
 
+- What a save does to the screen when it ends (navigating, a notice, closing a dialog) goes in the callbacks passed to `mutate`, which the library does not call once the component is gone. The callbacks of `useMutation` and the code after `await mutateAsync` do run, so neither of them navigates or announces. This is what today's abort gives the stock adjustment: leaving the form lets the save finish, and its late answer neither opens the history nor shows its toast over another screen.
+
 ### 5.5 Guard of data requests, `app/private-access.ts`
 
 ```text
@@ -224,6 +235,40 @@ deactivated  → Accept has application/json ? 403 { code: "ACCESS_DEACTIVATED",
 ```
 
 Both bodies are the `apiErrorResponseSchema` that `/api` already uses, with `Cache-Control: no-store`. The other redirects do not change. A browser navigation, a form and the router's own data requests do not send that `Accept`, so the ticket opened in a tab still goes to sign in. The header, instead of a second middleware per route, covers `orders/count`, which lives inside the layout, and any data route added later.
+
+### 5.6 Quotation of the seller
+
+The request stores rows and its ids end up in the order, so when it is repeated is a rule, not a default.
+
+| Topic | Rule |
+| --- | --- |
+| Query or mutation | A query, although it is a `POST`: nobody presses a button, the last district must win and the previous request must be cancelled. An answer nobody uses leaves an unused quotation, as today |
+| Key | `["orders", "quotation", method, districtCode, requote, settings.version]` |
+| When it asks | Once per key, while the delivery is being edited and there is a district. `staleTime: Infinity`: never again by itself, on focus, on reconnecting or on unlocking the form after a save |
+| When it asks again | A change of method, of district or of settings; a save refused for a stale rate (`requote`); **Reintentar**, which is `refetch()`; opening the form again, because `gcTime: 0` drops the earlier quotation. Going back to an earlier district asks again, as today |
+| Failure | Shows today's error with **Reintentar**. `enabled` is false while the query is in error, so locking and unlocking the form does not ask by itself |
+| Between two keys | No `placeholderData`: the rates of another district are never offered |
+| Time limit | 15 s, like the other reads; today it has none |
+| Answer | `requestJson` with `quotationResponseSchema`, refined with the checks of today: same district, prices in the expected currency, no repeated ids. It sends the discounts header |
+
+The two effects that clear a stale rate and take the only one offered stay and read `data`. One thing improves: locking the form during a quotation no longer cancels it and stores a second one.
+
+The seller's request is declared in `rated-delivery-form.tsx`, its only user. The buyer's stays where it is, without the library.
+
+### 5.7 Loader value and later reads
+
+`initialData` only counts when the query is created, so a value that arrives later with `revalidate()` would be ignored. Three queries start from the loader: the customer of the order, the review on the page and the sale document card. They share one rule, today's: **the newest loader value rules, and a later read or answer rules over it until the loader brings another.**
+
+```ts
+useEffect(() => {
+  void queryClient.cancelQueries({ queryKey }).then(() => queryClient.setQueryData(queryKey, loaded));
+}, [loaded]);
+```
+
+- Cancelling first keeps a read that started before from arriving over the new value. The screen looks at the query and not at the result of a cancelled `refetch()`, which resolves with the earlier data.
+- `loaded` changes only when the loader runs. A save of the customer does not run it, so the read after the save is the one that rules.
+- Nothing is asked when the order opens: the three have the loader's value and no read on mount.
+- The review dialog and the register state of the in-store sale do not follow the loader while they are open, as today: each starts from it and then reads by itself.
 
 ## 6. Domain and typing
 
@@ -250,7 +295,7 @@ No event changes. Screens share data only through what the route supplies:
 | Preview and issue of the voucher | `invoicing/client-composition.ts`, as today |
 | Customer search in an order | `customers/picker-composition.ts`, as today |
 
-`app/lib` is importable from a feature's presentation, as `private-fetch.ts` is now, so no dependency rule changes. The agency request leaves `delivery-settings/infrastructure`, which removes one entry of `.dependency-cruiser-known-violations.json`.
+`app/lib` is importable from a feature's presentation, as `private-fetch.ts` is now, so no dependency rule changes. The agency request leaves `delivery-settings/infrastructure`, which removes its entry from `.dependency-cruiser-known-violations.json`; the seller's quotation removes another. The buyer's keeps its own.
 
 What depends on a save is refreshed as today. Data the loader owns (order, lists, product) through `revalidate()`; data a query owns through `refetch`, `invalidateQueries` or `setQueryData`. A screen with unsaved work never calls `revalidate()` after a lost answer: a loader that fails replaces the screen with the error page.
 
@@ -272,21 +317,29 @@ Core does not change. In the browser:
 | `app/private-access.ts`, `app/page-access.ts`, `app/routes/private-layout.tsx` | JSON refusals; import of `deniedParam`; provider keyed by account |
 | `tests/render-with-queries.tsx` | Created: renders with a new client, for component tests |
 | `eslint.config.*` | The rule of section 12.1 |
-| `docs/access.md`, `docs/frontend-development.md`, `.agents/skills/implementation/SKILL.md` | The new form (T5) |
+| `docs/access.md`, `docs/architecture.md`, `docs/frontend-development.md`, `.agents/skills/implementation/SKILL.md` | The new form (T5) |
 | Clients and screens | Listed in each task |
 
 Deleted in whole because nothing is left of them: `catalog-link-client.ts`, `dispatch-sender-client.ts`, `catalog-cards-client.ts`, `logo-upload.ts` (its limits stay with the screen), `agency-catalog-api.ts`, `payment-methods-client.ts`, `team-client.ts`, `customer-client.ts`, `dispatch-labels-client.ts`, `order-customer-client.ts`, `order-existence.ts`, `variant-prices-client.ts`, `wallet-match-client.ts` and `cash-register-client.ts`. When two components use one request, its options object stays in a small file of the feature.
 
 ### 12.1 The automatic rule
 
-ESLint, for `app/**`, `src/features/**/presentation/**` and `src/shared/**/presentation/**`, tests aside:
+ESLint, for all of `app/**` and `src/**`, tests and stories aside. It covers every folder and not only the ones of the screens, because a request can hide in `infrastructure/` or in a `*-composition.ts` file, as the quotation and the agencies do today.
 
 | Rule | Effect |
 | --- | --- |
-| `no-restricted-globals` and `no-restricted-properties` | Refuse `fetch`, `window.fetch`, `globalThis.fetch`, `XMLHttpRequest`, `EventSource` and `navigator.sendBeacon` |
+| `no-restricted-globals` and `no-restricted-properties` | Refuse `fetch`, `window.fetch`, `globalThis.fetch`, `XMLHttpRequest`, `EventSource` and `navigator.sendBeacon`, called or passed as a value |
 | `no-restricted-syntax`: `CallExpression[callee.name=/^request(Json\|File)$/]:not(Property[key.name=/^(queryFn\|mutationFn)$/] *)` | Refuses `requestJson` or `requestFile` outside a `queryFn` or a `mutationFn` |
 
-Exceptions by file name, each with its reason in a comment: `app/lib/request.ts`, the two public store and buyer files and the two account pages of section 3.3. The selector was tried on ESLint 9 with one good and one bad case of each kind. It lands in T5, when the last caller has moved.
+Exceptions, by file name and in three groups, each with its reason in a comment:
+
+| Group | Files |
+| --- | --- |
+| The shared function | `app/lib/request.ts` |
+| Pages outside the panel | `app/components/catalog-cart.tsx`, `src/features/orders/presentation/buyer-payment-content.tsx`, `src/features/delivery-settings/infrastructure/quotation-api.ts`, `app/register.ts`, `app/routes/invitations.tsx`, `app/routes/access-deactivated.tsx` |
+| Server adapters | `factpro-gateway.ts`, `factpro-files.ts`, `tiktok-social-network.ts` |
+
+A new server adapter that calls `fetch` adds itself to the third group, and the message of the rule says so. The first rule was run over the current code: besides `private-fetch.ts` and `team-client.ts`, which stop calling it, it reports exactly the files of the last two groups that exist today (`invitations.tsx` receives its call in T1). It does not report `typeof fetch`. The selector was tried on ESLint 9 with one good and one bad case. Both land in T5, when the last caller has moved.
 
 ## 13. Observability
 
@@ -323,6 +376,20 @@ Component tests keep their titles and what they observe; they answer through a s
 - `test("a closing without an answer reads the shift before anything else is offered")`
 - `test("opening with the id of a closed shift drops the id")`
 - `test("coming back to Caja never shows the cash of the previous visit")`
+- `test("a district is quoted once, and locking and unlocking the form does not quote it again")`
+- `test("changing the district quickly offers only the rates of the last one")`
+- `test("a save refused for a stale rate quotes again and clears the rate that is gone")`
+- `test("a failed quotation is asked again only with Reintentar")`
+- `test("a new customer from the page replaces the one that was read after a save")`
+- `test("a customer read that started before the page reloaded does not replace the new one")`
+- `test("saving the customer reads it once and shows who the order has now")`
+- `test("the review marks follow the page when it reloads after a confirmation or an undo")`
+- `test("opening an order does not read its review, and opening the dialog reads it once")`
+- `test("the review dialog keeps the corrections when the page reloads under it")`
+- `test("the payment methods of the sale are read again when the window regains focus")`
+- `test("a failed re-read on focus keeps the payment methods that were there")`
+- `test("a register that cannot be read again is unavailable with its reason, never open or closed")`
+- `test("leaving the stock adjustment while it saves does not open the history or show its notice")`
 - `test("a sale document read that started before issuing never replaces the issued one")`
 - `test("an unresolved sale document is read again only while the tab is visible")`
 - `test("opening an order does not read its sale document again")`
@@ -343,13 +410,14 @@ Component tests keep their titles and what they observe; they answer through a s
 ## 15. Limits and checks during implementation
 
 - **Not changed:** the four sale document routes and the preview cards guard permissions with the page guards (`requirePagePermission`, `requireActionPermission`), not with `resourceRefusal`. Both roles may issue documents and the cards fall back to samples, so nobody sees a difference today. A future role without that permission would get a generic failure instead of the notice. It is a route change, outside this scope.
-- **Return to the tab:** the library listens to `visibilitychange`, not to `focus`. The payment methods of the in-store sale are read again on returning to the tab, not on returning from another window placed beside it.
-- **Unmounting a screen:** a save in flight finishes instead of being aborted, which today only the stock adjustment did.
-- **New time limit:** the searches, the label sender, the customer conflicts and the kept prices waited without limit; they now stop at 15 s and show their existing failure. The logo stops at 120 s.
+- **Lack of permission while reading the register from the in-store sale:** a visible change. Today that read stays on the screen and says it there; now it loads the page again with the notice and the sale is lost. The search and the charge of that same screen already do it, and that person can no longer charge the sale. A deactivated person goes to their screen, as the definition asks.
+- **Unmounting a screen:** a save in flight finishes instead of being aborted, which today only the stock adjustment did. Section 5.4 says what keeps its late answer off other screens.
+- **New time limit:** a visible change. The searches, the label sender, the customer conflicts, the kept prices and the seller's quotation waited without limit; they now stop at 15 s and show their existing failure. The logo stops at 120 s.
+- **For the pull request:** it names the two visible changes above and the conflict of section 2.1.
 - **Check when installing:** `pnpm install` with the pinned version, and `knip` in T1, since the package must already be used.
 - **Check on each task:** `refetch()` resolves with an error result and does not throw; `data` and `isError` can be true together, so a screen that keeps its list looks at `data` first.
 - **Check in T5:** the client chunks of the public store and the checkout do not contain the library.
-- **Verified against `5.108.9`** with a script: the last key wins and the previous data stays; a failed `refetch` keeps `data`; `refetch` replaces a read in flight; `networkMode: "always"` fails at once offline while the default sends on reconnecting; `gcTime: 0` empties the cache on unmounting; `initialData` with `refetchOnMount: false` asks nothing; `enabled: false` still allows `refetch()`.
+- **Verified against `5.108.9`** with a script: the last key wins and the previous data stays; a failed `refetch` keeps `data`; `refetch` replaces a read in flight; `networkMode: "always"` fails at once offline while the default sends on reconnecting; `gcTime: 0` empties the cache on unmounting; `initialData` with `refetchOnMount: false` asks nothing; `enabled: false` still allows `refetch()`; the quotation options of section 5.6 ask once per key through locks and failures; `cancelQueries` and `setQueryData` leave the new loader value over a read in flight; a failed query with data stays in error until a read answers; the callbacks of `mutate` do not run after unmounting and those of `useMutation` do.
 
 ## 16. Implementation plan
 
@@ -365,10 +433,10 @@ Every task runs `lint`, `typecheck`, `test:unit`, `deps:check` and `knip` of `ap
 | --- | --- | --- | --- |
 | T1 | 270 | 310 | −40 |
 | T2 | 300 | 520 | −220 |
-| T3 | 390 | 560 | −170 |
+| T3 | 430 | 600 | −170 |
 | T4 | 380 | 520 | −140 |
 | T5 | 260 | 440 | −180 |
-| **Total** | **1,600** | **2,350** | **−750** |
+| **Total** | **1,640** | **2,390** | **−750** |
 
 A task that ends above its net says why in its report. The total is measured with `git diff --numstat main...HEAD -- apps/core ':!*.test.*' ':!apps/core/tests' ':!*lock*'`.
 
@@ -395,7 +463,7 @@ A task that ends above its net says why in its report. The total is measured wit
 **Out of scope:** the customer card of an order (T3); saves through page actions; the photo queue rules in `shared/product-photos`.
 **Acceptance criteria:**
 1. Typing «pol», «polo» and «polo r» quickly in the stock search ends with the results of «polo r», also when «pol» answers last.
-2. An adjustment whose answer is lost locks the form; **Reintentar** sends the same id, and if it was already recorded it ends as saved.
+2. An adjustment whose answer is lost locks the form; **Reintentar** sends the same id, and if it was already recorded it ends as saved. Leaving the form while it saves neither opens the history nor shows its notice later.
 3. Writing a store name and changing it before the answer never shows the verdict of the first one; a save without an answer reads the settings before saying anything.
 4. **Cancelar subida** stops that photo and the next one in the queue starts.
 5. Editing the phone while conflicts are being checked cancels the check, and a check without an answer lets the sale go on.
@@ -408,19 +476,22 @@ A task that ends above its net says why in its report. The total is measured wit
 
 ### T3. Orders and their payments
 
-**Scope:** payment methods of a sale, product picker, kept prices, wallet candidates and match, lost answers of a new sale, an edit, a customer edit and a cancellation, customer of the order, WhatsApp review.
-**Out of scope:** sale documents and ticket (T4); payments sent through the page action; totals and discount rules.
+**Scope:** payment methods of a sale, delivery quotation of the seller, product picker, kept prices, wallet candidates and match, lost answers of a new sale, an edit, a customer edit and a cancellation, customer of the order, WhatsApp review.
+**Out of scope:** sale documents and ticket (T4); payments sent through the page action; totals and discount rules; the quotation of the checkout.
 **Acceptance criteria:**
 1. Searching quickly in the product picker leaves the results of the last text; after saving the order, opening it again asks for the stock again.
 2. **Es este pago** pressed twice sends one request; without an answer the row stays blocked, the order reloads and no second payment exists.
 3. A new sale whose answer is lost opens the order when it exists; when it does not, the form is intact and saving uses the same id.
 4. A cancellation whose answer is lost says it is verifying, reads the order and shows it as cancelled or offers **Comprobar**, which only reads.
 5. Confirming a review without an answer repeats with the same review id and, if it was recorded, ends as confirmed once.
-6. Opening an order makes no request for data its loader already gave, except the read of the review when its dialog opens.
+6. Opening an order makes no request for data its loader already gave. The review is read when its dialog opens, and only then.
+7. Choosing Miraflores stores one quotation; saving with a refused rate stores one more and asks to choose again; returning to the tab stores none.
+8. After assigning Carla to the order, the card says Carla; when the page reloads because someone else assigned Rosa, it says Rosa.
+9. After confirming a review, the marks of the page are the ones the reloaded order has.
 
-**Tests:** the ones on the picker and the cancellation, and the existing ones of `order-detail`, `order-new`, `saved-customer-card`, wallet, picker and review.
-**Files:** modifies `app/routes/{order-detail,order-new}.tsx`, and in `src/features/orders/presentation/`: `use-payment-methods.ts`, `use-catalog-search.ts`, `use-kept-pricing.ts`, `wallet-candidates.tsx`, `order-payments-panel.tsx`, `cancellation-client.ts`, `saved-customer-card.tsx`, `order-review-client.ts`, `order-review-dialog.tsx`, `order-review-session.tsx`; deletes `variant-prices-client.ts`, `wallet-match-client.ts`, `order-customer-client.ts`, `order-existence.ts`. `app/routes/in-store-sale.tsx` changes only how it reads the payment methods. Pattern to follow: `use-customer-search.ts` after T2. E2E: `orders`, `order-view`, `order-review`, `order-cancellation`, `native-order-cancellation`, `seller-payment-methods`, `wallet-auto-confirmation`, `volume-prices`.
-**Review:** own — payments, stock shown and duplicates.
+**Tests:** the ones on the picker, the quotation, the customer, the review and the cancellation, and the existing ones of `order-detail`, `order-new`, `saved-customer-card`, wallet, picker and review.
+**Files:** modifies `app/routes/{order-detail,order-new}.tsx`, and in `src/features/orders/presentation/`: `rated-delivery-form.tsx`, `use-payment-methods.ts`, `use-catalog-search.ts`, `use-kept-pricing.ts`, `wallet-candidates.tsx`, `order-payments-panel.tsx`, `cancellation-client.ts`, `saved-customer-card.tsx`, `order-review-client.ts`, `order-review-dialog.tsx`, `order-review-session.tsx`; deletes `variant-prices-client.ts`, `wallet-match-client.ts`, `order-customer-client.ts`, `order-existence.ts`. `src/features/delivery-settings/infrastructure/quotation-api.ts` loses its seller's half, and `.dependency-cruiser-known-violations.json` one entry. `readPaymentMethods` stays exported for the in-store sale until T5. Pattern to follow: `use-customer-search.ts` after T2. E2E: `orders`, `order-view`, `order-review`, `order-cancellation`, `native-order-cancellation`, `seller-payment-methods`, `wallet-auto-confirmation`, `volume-prices`, `store-delivery`, `agency-delivery`, `delivery-without-tariffs`.
+**Review:** own — payments, delivery cost, stock shown and duplicates.
 **Depends on:** T2 (`customer-form.tsx` and the customer search).
 **Implementation notes:** a customer save that is answered causes one read of the customer, not the refetch of the query plus a second read for the same change.
 
@@ -452,12 +523,13 @@ A task that ends above its net says why in its report. The total is measured wit
 3. With the session expired, the sale and the dialog stay and say so; after entering in another tab the same sale is charged.
 4. If someone else closed the register, the charge is refused, the state is read again and the opening form shows over the sale, which stays.
 5. Two codes scanned one after the other enter in that order.
-6. A `fetch` in a panel component, or a `requestJson` outside `queryFn` and `mutationFn`, fails `lint` with a message that names `docs/frontend-development.md`. The four exceptions pass.
-7. `grep -r "privateFetch\|private-fetch" apps docs .agents` finds nothing outside this draft and the product one.
-8. The diff of the branch, tests and documents aside, deletes more than it adds.
+6. With two windows side by side, a method added in **Medios de cobro** appears in the sale on clicking back into its window; if that read fails, the earlier list stays.
+7. A `fetch` in a component, in an `infrastructure/` file or in a `*-composition.ts` file, or a `requestJson` outside `queryFn` and `mutationFn`, fails `lint` with a message that names `docs/frontend-development.md`. The exceptions of section 12.1 pass.
+8. `grep -r "privateFetch\|private-fetch" apps docs .agents` finds nothing outside this draft and the product one.
+9. The diff of the branch, tests and documents aside, deletes more than it adds.
 
-**Tests:** the ones on charging and scanning, and the existing ones of the in-store sale.
-**Files:** modifies `app/routes/in-store-sale.tsx`, `src/features/in-store-sales/presentation/{in-store-sale-screen.tsx,variant-search.tsx,in-store-sale-client.ts,issue-voucher.ts}`, `eslint.config.*`, `docs/access.md` (the row «Client of a private page» and the `401` of a data request), `docs/frontend-development.md` (a section «Requests from the browser»: which owner, one read and one save as example, the rules of money of section 5.4), `docs/architecture.md` only if a rule changed, `.agents/skills/implementation/SKILL.md`; deletes `app/lib/private-fetch.ts` and its test. Pattern to follow: `cash-register-screen.tsx` after T4. E2E: `in-store-sale`, and then the whole suite in CI.
+**Tests:** the ones on charging, scanning, the register state and the return of the focus, and the existing ones of the in-store sale.
+**Files:** modifies `app/routes/in-store-sale.tsx`, `src/features/in-store-sales/presentation/{in-store-sale-screen.tsx,variant-search.tsx,in-store-sale-client.ts,issue-voucher.ts}`, `eslint.config.*`, `docs/access.md` (the row «Client of a private page» and the `401` of a data request), `docs/frontend-development.md` (a section «Requests from the browser»: which owner, one read and one save as example, the rules of sections 5.4 and 5.7, and the boundary of section 2.1), `docs/architecture.md` (its rule that screens must not call business endpoints directly: a web screen asks core's JSON routes inside a query or a mutation, page data stays in loaders and actions, and business rules stay in core), `.agents/skills/implementation/SKILL.md`; deletes `app/lib/private-fetch.ts` and its test. Pattern to follow: `cash-register-screen.tsx` after T4. E2E: `in-store-sale`, and then the whole suite in CI.
 **Review:** own — charges, and the rule that protects the rest.
 **Depends on:** T4.
 **Implementation notes:** `/cash-register/data` builds the whole summary of the shift, and the sale only needs its state. Read it from the sale only where the register is read today (after `REGISTER_CLOSED`, and after opening it or doubting the opening), never on focus, on an interval or on mount.
@@ -472,17 +544,15 @@ Their results go in the pull request description.
 4. Print a ticket from a computer and open it from a phone, also with an expired session.
 5. On merging, promote what stays valid to `docs/access.md` and `docs/frontend-development.md`, and delete both drafts.
 
-## 17. Open items and questions
+## 17. Questions decided by the review gate
 
-1. **An account deactivated while a screen is open: may its data requests answer `403` in JSON?** The definition changes only the `401`, but the same guard redirects a deactivated person to an HTML page.
-   1. Yes, `403 ACCESS_DEACTIVATED`, what `/api` already answers. Recommended: without it the browser still has to guess from a followed redirect, which the definition wants to remove. Three lines in the same file.
-   2. No. The shared function must recognize a redirect to `/access-deactivated`, so it stops being unaware of navigation.
-2. **Do the reads that ask a page's own loader stay with `useFetcher`?** They are five: discount product search, discount pending check, categories of the product form, invoicing profile after a doubtful save, and people and voucher options of the in-store sale.
-   1. Yes. Recommended: the router owns the page's data and its answer is not JSON. No server route changes, as the definition asks.
-   2. No. Each needs a new JSON route with its permission and its test: some 150 lines more and a sixth task, against «do not change server routes».
-3. **Do the repeats that exist today with the same id stay?** Confirming and undoing a review, issuing the voucher after a charge, and the trace of the link action repeat by themselves when there is no answer. The definition says nothing that saves is retried by itself, and also that the ids and the verification are kept.
-   1. They stay as they are, written in the operation and never as a library retry. Recommended: the same id makes the repeat the way to verify, and the user notices no change.
-   2. They are removed. The seller sees «we do not know» more often, and the voucher of a sale already charged can stay without issuing.
-4. **Where is an expired session or a switched-off feature said?** Deactivation and lack of permission are handled whole in the global configuration.
-   1. The configuration classifies the refusal and the register and the in-store sale say it inside their dialog, as today. Recommended: it is the same notice in the same place, next to what the person typed.
-   2. One notice in the layout for every screen. Some 30 lines less, but the text leaves the dialog, disappears after a few seconds and appears in screens that today show another failure.
+Answered on 2026-12-23 by the coordinator, following the design reviewer. The founder confirms them in the final pull request.
+
+| Question | Answer | Reason | Discarded |
+| --- | --- | --- | --- |
+| 1. May the data requests of an account deactivated with a screen open answer `403` in JSON? | Yes, `403 ACCESS_DEACTIVATED` | It is what `/api` answers, and it avoids guessing from a followed redirect | The shared function recognizes the redirect to `/access-deactivated` |
+| 2. Do the five reads that ask a page's own loader stay with `useFetcher`? | Yes, and the conflict in the definition is said openly (section 2.1) | Moving them needs new server routes, which the definition leaves out | A JSON route for each one and a sixth task |
+| 3. Do today's repeats with the same id stay (confirm and undo of a review, voucher after a charge, trace of the link action)? | Yes, inside the operation and never as a library retry | The repeat with the same id is how the result is verified, and removing it would be visible | Removing them |
+| 4. Where is an expired session or a switched-off feature said? | Classified once, said in the dialog as today | Same notice, same place, next to what was typed | One notice in the layout |
+
+No question is open.
