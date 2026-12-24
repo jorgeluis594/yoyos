@@ -33,7 +33,7 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
     "GET /api/seller-notices/:messageId", "PUT /api/whatsapp-link/qr",
   ],
   "products.view": [
-    "GET /api/products", "GET /api/products/search-readiness", "GET /api/products/categories", "GET /api/products/:productId",
+    "GET /api/products", "GET /api/products/search-readiness", "GET /api/products/categories", "GET /api/products/:productId", "GET /api/products/:productId/stock",
     "GET /api/stock/movements", "GET /api/stock/variants",
   ],
   "products.manage": [

@@ -34,3 +34,14 @@ test("the seller's product page is read-only and has no cost label", async () =>
   act(() => root.unmount());
   container.remove();
 });
+
+test("a person with no warehouse sees the product without any stock", async () => {
+  const Stub = createRoutesStub([{ path: "/es-PE/products/:productId", Component: () => <ProductReadView product={product} categories={[]} catalog="/es-PE/products" noStock /> }]);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><Stub initialEntries={["/es-PE/products/1"]} /></I18nextProvider>));
+  expect(container.textContent).toContain("POLO-1");
+  expect(container.textContent).not.toContain("Stock");
+  act(() => root.unmount());
+  container.remove();
+});

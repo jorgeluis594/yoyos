@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { changeVariantStatusRequestSchema, updateVariantRequestSchema, type ProductDetailResponse } from "@shared/contracts/products";
+import { changeVariantStatusRequestSchema, updateVariantRequestSchema, type ProductDetailResponse, type VariantStockWhere } from "@shared/contracts/products";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { combinationLabel } from "@shared/product-variants";
@@ -7,6 +7,7 @@ import type { ValidationIssue } from "@core/src/features/products/domain/errors"
 import { formatCurrency } from "@core/app/format-currency";
 import { productText, type Language } from "@core/src/features/products/presentation/messages";
 import { parseRequestValue, type InputError } from "@core/src/features/products/presentation/request-input";
+import { heldText } from "@core/src/features/products/presentation/warehouse-held";
 
 type Product = ProductDetailResponse["product"];
 type Variant = Product["variants"][number];
@@ -65,7 +66,7 @@ export type VariantOutcome =
   | Readonly<{ intent: VariantIntent; saved: string; product?: Product }>
   | Readonly<{ intent: "delete"; deleted: true }>
   | Readonly<{ intent: VariantIntent; failed: true; errors: VariantErrors }>;
-type Context = Readonly<{ product: Product | null; variantId: string; status?: "active" | "inactive" }>;
+type Context = Readonly<{ product: Product | null; variantId: string; status?: "active" | "inactive"; where?: VariantStockWhere }>;
 type Failure = Readonly<{ code: string; message: string; issues?: readonly ValidationIssue[] }>;
 
 const text = productText;
@@ -101,6 +102,7 @@ function rejection(intent: VariantIntent, error: Failure, language: Language, co
     case "VALIDATION_ERROR": return validation(error.issues ?? [], language, context);
     case "VARIANT_HAS_ORDERS": return { form: t("variantDetail.blockedOrdersDeactivate") };
     case "VARIANT_HAS_STOCK": {
+      if (context.where) return { form: heldText(t, language, context.where, true) };
       const stock = context.product?.variants.find((variant) => variant.id === context.variantId)?.stock;
       return { form: stock === undefined ? t("variantDetail.blockedStockUnknown") : t("variantDetail.blockedStockDeactivate", { count: stock }) };
     }

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { addOption, createDraft, removeRow, removeValue, type EditorDraft } from "@shared/product-variants";
-import { categoriesChanged, categoriesToSend, checkTierRows, searchCategories, feedbackTargets, newRowsInRequestOrder, rowViews, salePriceOf, stockTotal, tierConflict, tierRowsOf } from "@core/src/features/products/presentation/product-editor-model";
+import { categoriesChanged, categoriesToSend, checkTierRows, searchCategories, feedbackTargets, newRowsInRequestOrder, rowViews, salePriceOf, stockTotal, tierConflict, tierRowsOf, withWarehouseStock } from "@core/src/features/products/presentation/product-editor-model";
 import type { FeedbackIssue } from "@core/src/features/products/presentation/messages";
 
 let counter = 0;
@@ -113,4 +113,11 @@ test("the web card search behaves as before after moving its rules to shared", (
   expect(searchCategories("pol", [], [polos])).toEqual({ kind: "options", limit: false, options: [{ kind: "existing", id: "c1", name: "Polos" }, { kind: "create", name: "pol" }] });
   expect(categoriesToSend([{ id: "c1" }], [{ id: "c1", name: "Polos" }])).toBeUndefined();
   expect(categoriesChanged([], [{ id: null, name: "Nueva" }])).toBe(true);
+});
+
+test("showing another warehouse changes the saved counts and keeps what was typed for new rows", () => {
+  const row = (id: string | null, stock: number) => ({ id, stock, original: id === null ? null : { stock } });
+  const draft = { rows: [row("m", 5), row(null, 2), row("l", 1)] } as unknown as EditorDraft;
+  const shown = withWarehouseStock(draft, (variantId) => variantId === "m" ? 30 : 0);
+  expect(shown.rows.map((entry) => [entry.stock, entry.original?.stock])).toEqual([[30, 30], [2, undefined], [0, 0]]);
 });

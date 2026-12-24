@@ -21,7 +21,7 @@ import { z } from "zod";
 import { identifyProductsInImage, type IdentifyInput, type VisualSearch } from "@core/src/features/products/application/identify-products-in-image";
 import type { MatchConfidence, VariantQrCode } from "@core/src/features/products/domain/image-identification";
 import type { StockScope } from "@core/src/features/products/domain/warehouse";
-import { readStockByWarehouse } from "@core/src/features/products/infrastructure/stock-by-warehouse-read";
+import { readStockByWarehouse, readVariantHoldings } from "@core/src/features/products/infrastructure/stock-by-warehouse-read";
 import { findOfferedVariants, findSellableVariantsByQrCodes, findVariantByCode, findVariantPricing, searchSaleVariants } from "@core/src/features/products/infrastructure/order-stock";
 import { findFirstPhotos, findNearestProductImages, hasIndexedProducts } from "@core/src/features/products/infrastructure/image-embeddings";
 import { readQrCodes } from "@core/src/shared/images/infrastructure/qr-code-reader";
@@ -298,6 +298,7 @@ export const products = {
   /** The variant of a scanned code; `null` when no variant has it. */
   findVariantByCode,
   readStockByWarehouse,
+  readVariantHoldings,
   listForCatalog: (criteria: Parameters<typeof listCatalogProducts>[0], scope: StockScope) =>
     listCatalogProducts(criteria, { repository: catalogProductRepositoryIn(scope), images: listImages }),
   /** The public URL of each image in one lookup; unresolved ids and a failed lookup are reported once and left out of the map. */

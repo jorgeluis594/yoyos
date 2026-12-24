@@ -60,7 +60,8 @@ export type Edit = Result<EditorDraft, EditFailure>;
 export type RowRemoval = "self" | "value" | "option";
 export type RowPatch = Partial<Readonly<{ sku: string | null; salePrice: number; purchasePrice: number | null; stock: number; volumePrices: readonly EditorTier[]; photoId: string | null }>>;
 export type Uncreated = Readonly<{ items: readonly Readonly<{ combination: Readonly<Record<string, string>>; label: string }>[]; hasMore: boolean }>;
-export type ProductMeta = Readonly<{ name: string; description: string | null; photos: PhotosToSave }>;
+/** `warehouseId`: whose counts the request replaces and where initial stock enters; omitted = the person's only warehouse. */
+export type ProductMeta = Readonly<{ name: string; description: string | null; photos: PhotosToSave; warehouseId?: string }>;
 /** `savedPhotoIds` are the product's loaded photos: what the save keeps when its photo field is untouched. */
 export type SaveProductMeta = ProductMeta & Readonly<{ structureVersion: number; visibility: VisibilityToSave; savedPhotoIds: readonly string[] }>;
 
@@ -453,6 +454,7 @@ export function buildCreateProductBody(draft: EditorDraft, meta: ProductMeta & R
       ? [{ values: [], sku: skuOf(base.sku), salePrice: base.salePrice, purchasePrice: base.purchasePrice, initialStock: base.stock,
         ...base.volumePrices.length > 0 ? { volumePrices: tiersBody(base.volumePrices) } : {} }]
       : newVariantsBody(draft, kept),
+    ...meta.warehouseId === undefined ? {} : { warehouseId: meta.warehouseId },
   };
 }
 
@@ -476,5 +478,6 @@ export function buildSaveProductBody(draft: EditorDraft, meta: SaveProductMeta):
       ...row.original && sameTiers(row.volumePrices, row.original.volumePrices) ? {} : { volumePrices: tiersBody(row.volumePrices) } })),
     newVariants: newVariantsBody(draft, kept),
     deletedVariantIds: draft.rows.filter((row) => row.id !== null && removalOf(draft, row) !== null).map((row) => row.id as string),
+    ...meta.warehouseId === undefined ? {} : { warehouseId: meta.warehouseId },
   };
 }

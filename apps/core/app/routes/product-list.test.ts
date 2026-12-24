@@ -5,11 +5,15 @@ import { loader } from "@core/app/routes/product-list";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
-// Stock is the main branch's: the lookup is not what these tests are about.
-vi.mock("@core/src/features/branches/composition", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/features/branches/composition")>(),
-  withMainStock: (work: (stock: unknown) => unknown) => work({ warehouseId: "w", scope: ["w"] }) }));
+// The person's places are not what these tests are about: the feature is off, so stock is the main warehouse's.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@core/src/features/branches/composition")>();
+  const main = { id: "b", warehouse: { id: "w", name: "Principal" } };
+  const loadWorkplaces = async () => ({ success: true, data: { enabled: false, everyBranch: true, main, branches: [main], sellsIn: [main], warehouses: [main.warehouse] } });
+  return { ...actual, branches: { ...actual.branches, loadWorkplaces } };
+});
 
-const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
+const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
 
 afterEach(() => vi.restoreAllMocks());

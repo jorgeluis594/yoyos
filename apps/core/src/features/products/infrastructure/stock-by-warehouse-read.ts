@@ -42,3 +42,23 @@ export async function readStockByWarehouse(productId: ProductId, scope: StockSco
     return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read stock" });
   }
 }
+
+const holdingSchema = z.strictObject({ warehouseId: z.uuid(), name: z.string(), quantity: z.bigint().positive().transform(Number) });
+export type VariantHolding = Readonly<{ warehouseId: WarehouseId; name: string; quantity: number }>;
+
+/** The units these variants have in every warehouse of the company that holds any, added up per warehouse, oldest warehouse first. */
+export async function readVariantHoldings(variantIds: readonly VariantId[]): Promise<Result<readonly VariantHolding[], StockByWarehouseError>> {
+  try {
+    const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`SELECT w.id AS "warehouseId", w.name, sum(s.quantity)::bigint AS quantity
+      FROM "WarehouseStock" s JOIN "Warehouse" w ON w."companyId" = s."companyId" AND w.id = s."warehouseId"
+      WHERE s."companyId" = ${getCompanyId()}::uuid AND s."variantId" = ANY(${[...variantIds]}::uuid[]) AND s.quantity > 0
+      GROUP BY w.id, w.name, w."createdAt" ORDER BY w."createdAt", w.id`);
+    const parsed = z.array(holdingSchema).safeParse(rows);
+    if (!parsed.success) return err({ code: "INVALID_STORED_DATA", message: "Unable to read stock" });
+    return ok(parsed.data.map((row) => ({ ...row, warehouseId: row.warehouseId as WarehouseId })));
+  } catch (cause) {
+    if (!isPersistenceFailure(cause)) throw cause;
+    log.error({ event: "unable_to_read_variant_holdings", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_variant_holdings");
+    return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read stock" });
+  }
+}

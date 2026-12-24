@@ -47,7 +47,7 @@ afterEach(() => { act(() => root.unmount()); container.remove(); vi.unstubAllGlo
 type Run = Readonly<{ router: ReturnType<typeof createMemoryRouter>; loads: () => number; posts: () => readonly Record<string, unknown>[] }>;
 
 /** The product page with the real form, wiring and revalidation rule, and a variant action that answers what each test needs. */
-async function mount(initial: ProductDetailResponse["product"], answer: (body: Record<string, unknown>, state: { product: ProductDetailResponse["product"] }) => unknown, mutate?: (product: ProductDetailResponse["product"]) => ProductDetailResponse["product"]): Promise<Run> {
+async function mount(initial: ProductDetailResponse["product"], answer: (body: Record<string, unknown>, state: { product: ProductDetailResponse["product"] }) => unknown, mutate?: (product: ProductDetailResponse["product"]) => ProductDetailResponse["product"], places: object = {}): Promise<Run> {
   const state = { product: initial };
   let loads = 0;
   const posts: Record<string, unknown>[] = [];
@@ -56,7 +56,7 @@ async function mount(initial: ProductDetailResponse["product"], answer: (body: R
     children: [
       {
         path: ":productId", element: <ProductDetail />, shouldRevalidate,
-        loader: () => { loads += 1; return { canManage: true, product: state.product, categories: [], catalog: "/es-PE/products", saved: false, created: false, catalogEmptied: false }; },
+        loader: () => { loads += 1; return { canManage: true, product: state.product, categories: [], catalog: "/es-PE/products", saved: false, created: false, catalogEmptied: false, ...places }; },
         action: () => null,
       },
       {
@@ -215,4 +215,74 @@ expect(container.querySelector<HTMLButtonElement>('button[role="checkbox"][aria-
   expect(container.textContent).toContain("Variante desactivada.");
   expect(rowButton("Rojo / S")?.getAttribute("aria-label")).toContain("desactivada");
   expect(button("Activar variante", container)).toBeDefined();
+});
+
+const warehouses = [{ id: id(1001), name: "Principal" }, { id: id(1002), name: "Surco" }];
+/** The page with two warehouses, «Principal» chosen. `surco` is what Surco holds when it is read; each read is counted. */
+async function mountWarehouses(answer: Parameters<typeof mount>[1] = () => null, mutate?: Parameters<typeof mount>[2], surco = 5) {
+  const held = { surco, reads: 0 };
+  vi.stubGlobal("fetch", vi.fn(async () => {
+    held.reads += 1;
+    return Response.json({ warehouses, variants: variantIds.map((variantId) => ({ variantId, units: [{ warehouseId: id(1001), quantity: 0 }, { warehouseId: id(1002), quantity: held.surco }] })) });
+  }));
+  const run = await mount(sample(), answer, mutate, { warehouses, selected: id(1001), noWarehouse: false });
+  await flush();
+  return { ...run, held };
+}
+async function save() {
+  typeInto(field("#name"), "Blusa nueva");
+  await act(async () => { container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  await flush();
+}
+async function chooseSurco() {
+  await act(async () => field("#product-warehouse").click());
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent === "Surco")!.click());
+}
+
+test("a save that leaves the loaded counts equal reads the stock per warehouse again", async () => {
+  const { held, loads } = await mountWarehouses();
+  expect(held.reads).toBe(1);
+  await save();
+  expect(loads()).toBe(2);
+  expect(held.reads).toBe(2);
+});
+
+test("choosing the warehouse again after a save starts from its new count", async () => {
+  const { held } = await mountWarehouses();
+  click(rowButton("Rojo / S"));
+  held.surco = 3;
+  await save();
+  await chooseSurco();
+  click(rowButton("Rojo / S"));
+  expect(field("#panel-stock").value).toBe("3");
+});
+
+test("reloading the product reads the stock per warehouse again", async () => {
+  const { held } = await mountWarehouses(() => ({ intent: "status", failed: true, errors: { inDoubt: "No se pudo confirmar el cambio." } }));
+  click(rowButton("Rojo / S"));
+  deactivate();
+  await flush();
+  click([...container.querySelectorAll("[role=alert] button, [data-slot=alert] button")].find((candidate) => candidate.textContent === "Recargar producto"));
+  await flush();
+  expect(held.reads).toBe(2);
+});
+
+test("deleting a variant reads the stock per warehouse again", async () => {
+  // No units anywhere, so the variant can be deleted.
+  const { held } = await mountWarehouses(() => ({ intent: "delete", deleted: true }), (product) => product, 0);
+  click(rowButton("Rojo / S"));
+  click(button("Eliminar variante", container));
+  click(button("Eliminar variante", dialog()!));
+  await flush();
+  expect(held.reads).toBe(2);
+});
+
+test("a status change does not read the stock per warehouse again and keeps a typed price", async () => {
+  const { held } = await mountWarehouses((_, state) => ({ intent: "status", saved: "Variante desactivada.", product: answered(state.product, variantIds[0]!, { status: "inactive" }) }));
+  click(rowButton("Rojo / S"));
+  typeInto(field("#panel-salePrice"), "60");
+  deactivate();
+  await flush();
+  expect(held.reads).toBe(1);
+  expect(field("#panel-salePrice").value).toBe("60");
 });

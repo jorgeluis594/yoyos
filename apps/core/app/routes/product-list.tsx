@@ -19,7 +19,8 @@ import type { CategoryId } from "@core/src/features/products/domain/category";
 import { productCategories } from "@core/src/features/products/product-categories";
 import { privateUserContext } from "@core/app/private-user-context";
 import { productEditing } from "@core/src/features/products/product-editing";
-import { withMainStock } from "@core/src/features/branches/composition";
+import { offeredWarehouses, requireStockPlaces, requireStockScope } from "@core/app/stock-places";
+import { NoWarehouseNotice } from "@core/src/features/products/presentation/no-warehouse-notice";
 import { requirePagePermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 
@@ -43,9 +44,11 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       query.delete("category");
       throw redirect(query.size ? `${base}?${query}` : base);
     }
-    const result = await withMainStock((stock) => productEditing.list(input, stock.scope));
+    const places = await requireStockPlaces(context);
+    const result = await productEditing.list(input, requireStockScope(context, places, null, "list_products"));
     if (!result.success) throw new Response("Criterios de búsqueda no válidos.", { status: 400 });
-    return { canManage: permissions.includes("products.manage"), list: result.data, search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })) };
+    return { canManage: permissions.includes("products.manage"), list: result.data, search: input.search?.trim() ?? "", base, categoryId: categoryParam ?? "", categories: options.data.map(({ id, name }) => ({ id, name })),
+      stock: places.warehouses.length === 0 ? "none" as const : offeredWarehouses(places) ? "total" as const : "plain" as const };
   } catch (cause) {
     if (cause instanceof Response) throw cause;
     log.error({ event: "unable_to_list_products", err: cause }, "unable_to_list_products");
@@ -55,7 +58,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 
 export default function ProductList() {
   const { t, i18n } = useTranslation();
-  const { canManage, list, search, base, categories, categoryId } = useLoaderData<typeof loader>();
+  const { canManage, list, search, base, categories, categoryId, stock } = useLoaderData<typeof loader>();
   const submit = useSubmit();
   const trigger = useRef<HTMLButtonElement>(null);
   const categoryItems = [{ value: "all", label: t("productCategories.filterAll") }, ...categories.map((category) => ({ value: category.id, label: category.name }))];
@@ -102,13 +105,13 @@ export default function ProductList() {
       cell: (item) => item.activeVariantCount === 0 ? t("productEditor.noActiveList")
         : item.minSalePrice ? `${item.hasDifferentPrices ? t("products.from") : ""}${formatCurrency(item.minSalePrice.amount, item.minSalePrice.currency, i18n.language)}` : t("products.noPrice"),
     },
-    {
+    ...(stock === "none" ? [] : [{
       id: "stock",
-      header: t("products.stock"),
+      header: t(stock === "total" ? "products.stockTotal" : "products.stock"),
       mobile: "description",
       align: "right",
-      cell: (item) => item.totalStock,
-    },
+      cell: (item: Item) => item.totalStock,
+    } as const]),
   ];
 
   return <section aria-busy={navigation.state === "loading"}>
@@ -127,6 +130,7 @@ export default function ProductList() {
         </>}
       </PageHeader.Actions>
     </PageHeader>
+    {stock === "none" && <NoWarehouseNotice />}
     <FilterBar searchName="search" searchValue={search} searchLabel={t("products.searchLabel")} submitLabel={t("products.search")}
       hiddenFields={categoryId ? [{ name: "category", value: categoryId }] : []}
       filters={<Field className="sm:w-56">
