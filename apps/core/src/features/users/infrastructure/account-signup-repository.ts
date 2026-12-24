@@ -9,9 +9,16 @@ import { systemPrisma } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { EmailAddress } from "@core/src/features/users/application/account-links";
 import type { SignUpAccountDependencies, SignupAccount, SignupWrites, Unavailable } from "@core/src/features/users/application/sign-up-account";
-import { parseSignupId } from "@core/src/features/users/domain/account-activation";
+import type { ActivationWrites } from "@core/src/features/users/application/activate-account";
+import { parseAccountName, parseSecretHash, parseSignupId, type ActivationRecord, type SignupId } from "@core/src/features/users/domain/account-activation";
 
 const accountSchema = z.object({ id: z.string().min(1), emailVerified: z.boolean() });
+const activationSchema = z.object({
+  storeName: z.string().nullable(),
+  secretHash: z.string(),
+  expiresAt: z.date(),
+  user: z.object({ id: z.string().min(1), email: z.string().min(1), name: z.string(), emailVerified: z.boolean(), accounts: z.array(z.unknown()) }),
+});
 
 function failure(event: string, cause: unknown): Result<never, Unavailable> {
   if (!(cause instanceof z.ZodError) && !isPersistenceFailure(cause)) throw cause;
@@ -63,5 +70,53 @@ export async function withSignupAccount<T>(email: EmailAddress, work: (account: 
     });
   } catch (cause) {
     return cause instanceof Rollback ? cause.failed : failure("unable_to_sign_up_account", cause);
+  }
+}
+
+/** The signup with its account and whether that account has a password. */
+async function readActivation(client: Prisma.TransactionClient, id: SignupId): Promise<ActivationRecord | null> {
+  const row = await client.accountSignup.findUnique({ where: { id }, select: { storeName: true, secretHash: true, expiresAt: true,
+    user: { select: { id: true, email: true, name: true, emailVerified: true,
+      accounts: { where: { providerId: "credential", password: { not: null } }, select: { id: true }, take: 1 } } } } });
+  if (row === null) return null;
+  const { user, storeName, secretHash, expiresAt } = activationSchema.parse(row);
+  const store = storeName === null ? null : parseAccountName(storeName);
+  if (store && !store.success) throw new z.ZodError([{ code: "custom", path: ["storeName"], message: store.error.message }]);
+  return { userId: user.id as UserId, email: user.email, name: user.name, emailVerified: user.emailVerified,
+    hasPassword: user.accounts.length > 0, storeName: store?.data ?? null, secretHash: parseSecretHash(secretHash), expiresAt };
+}
+
+export async function findActivation(id: SignupId): Promise<Result<ActivationRecord | null, Unavailable>> {
+  try {
+    return ok(await readActivation(systemPrisma, id));
+  } catch (cause) { return failure("unable_to_read_activation", cause); }
+}
+
+function activationWrites(tx: Prisma.TransactionClient, userId: UserId): ActivationWrites {
+  return {
+    // Through the Prisma client: "updatedAt" of the credential is read as the date of the last password change.
+    activate: async ({ passwordHash, name }) => {
+      await tx.user.update({ where: { id: userId }, data: { emailVerified: true, ...name === undefined ? {} : { name } } });
+      const updated = await tx.account.updateMany({ where: { userId, providerId: "credential" }, data: { password: passwordHash } });
+      if (updated.count === 0) await tx.account.create({ data: { id: randomUUID(), userId, accountId: userId, providerId: "credential", password: passwordHash } });
+      await tx.accountSignup.update({ where: { userId }, data: { storeName: null } });
+      return ok(null);
+    },
+  };
+}
+
+/** Locks the account's row, the same one a signup locks first, and reads the record under that lock. */
+export async function withLockedActivation<T>(id: SignupId, work: (record: ActivationRecord | null, writes: ActivationWrites) => Promise<Result<T, Unavailable>>): Promise<Result<T, Unavailable>> {
+  try {
+    return await systemPrisma.$transaction(async (tx) => {
+      const owner = await tx.accountSignup.findUnique({ where: { id }, select: { userId: true } });
+      if (owner) await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "user" WHERE "id" = ${owner.userId} FOR UPDATE`);
+      const record = owner ? await readActivation(tx, id) : null;
+      const result = await work(record, activationWrites(tx, (owner?.userId ?? "") as UserId));
+      if (!result.success) throw new Rollback(result);
+      return result;
+    });
+  } catch (cause) {
+    return cause instanceof Rollback ? cause.failed : failure("unable_to_activate_account", cause);
   }
 }

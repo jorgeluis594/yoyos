@@ -40,6 +40,13 @@ const es = {
     limitReached: "Llegaste al límite de invitaciones de hoy. Inténtalo mañana.", lastAdministrator: "La tienda necesita al menos un administrador activo.",
     notSaved: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.", inDoubt: "No sabemos si se guardó.",
   },
+  activation: {
+    title: "Elige tu contraseña", description: "Entrarás a Yoyos con {{email}}.", name: "Tu nombre", nameRequired: "Escribe tu nombre.", password: "Contraseña",
+    submit: "Activar y entrar", submitting: "Activando…", checking: "Revisando tu enlace…", checkFailed: "No pudimos revisar tu enlace.", retry: "Reintentar",
+    activeTitle: "Tu cuenta ya está activa", activeHint: "Inicia sesión con tu correo y tu contraseña.",
+    unusableTitle: "Este enlace ya no sirve", unusableHint: "Venció o te enviamos uno más reciente. Busca el último correo de Yoyos o pídenos otro en el chat donde nos diste tu correo.", alreadyActivated: "¿Ya activaste tu cuenta?",
+    notActivated: "No pudimos activar tu cuenta. Inténtalo de nuevo.", unconfirmed: "No pudimos confirmar si tu cuenta se activó. Inténtalo de nuevo.",
+  },
   invitations: {
     offeredTitle: "{{store}} te invitó como {{role}}", severalTitle: "Tienes invitaciones", join: "Unirme", joining: "Uniéndote…", createOwn: "Crear mi propia empresa",
     none: "No hay invitaciones para {{email}}. Si esperabas una, pide que te la envíen de nuevo.", otherEmail: "Si te invitaron con otro correo, cierra sesión y entra con ese.",
@@ -896,6 +903,13 @@ const pt = {
     roleChanged: "{{name}} agora é {{role}}.", accessRemoved: "Você desativou o acesso de {{name}}.", accessRestored: "{{name}} pode entrar de novo como {{role}}.",
     limitReached: "Você chegou ao limite de convites de hoje. Tente amanhã.", lastAdministrator: "A loja precisa de pelo menos um administrador ativo.",
     notSaved: "Não foi possível salvar. Verifique sua conexão e tente novamente.", inDoubt: "Não sabemos se foi salvo.",
+  },
+  activation: {
+    title: "Escolha sua senha", description: "Você entrará no Yoyos com {{email}}.", name: "Seu nome", nameRequired: "Escreva seu nome.", password: "Senha",
+    submit: "Ativar e entrar", submitting: "Ativando…", checking: "Verificando seu link…", checkFailed: "Não conseguimos verificar seu link.", retry: "Tentar novamente",
+    activeTitle: "Sua conta já está ativa", activeHint: "Entre com seu e-mail e sua senha.",
+    unusableTitle: "Este link não funciona mais", unusableHint: "Ele venceu ou enviamos um mais recente. Procure o último e-mail do Yoyos ou peça outro no chat onde você nos passou seu e-mail.", alreadyActivated: "Já ativou sua conta?",
+    notActivated: "Não conseguimos ativar sua conta. Tente novamente.", unconfirmed: "Não conseguimos confirmar se sua conta foi ativada. Tente novamente.",
   },
   invitations: {
     offeredTitle: "{{store}} convidou você como {{role}}", severalTitle: "Você tem convites", join: "Entrar na equipe", joining: "Entrando…", createOwn: "Criar minha própria empresa",
