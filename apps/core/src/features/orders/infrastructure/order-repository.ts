@@ -616,6 +616,7 @@ function aggregatePredicates(criteria: AggregateCriteria, companyId: CompanyId) 
   if (criteria.deliveries) predicates.push(Prisma.sql`o.cancelled = false AND o."deliveryStatus" IN (${Prisma.join(criteria.deliveries)})`);
   if (criteria.methods) predicates.push(Prisma.sql`o.delivery ->> 'method' IN (${Prisma.join(criteria.methods)})`);
   if (criteria.sources) predicates.push(Prisma.sql`(${Prisma.join(criteria.sources.map((source) => sourcePredicates[source]), " OR ")})`);
+  if (criteria.branchIds) predicates.push(Prisma.sql`o."branchId" IN (${Prisma.join(criteria.branchIds.map((id) => Prisma.sql`${id}::uuid`))})`);
   if (criteria.categoryId) predicates.push(Prisma.sql`EXISTS (SELECT 1 FROM "OrderItem" i
     JOIN "ProductVariant" v ON v."companyId" = i."companyId" AND v.id = i."variantId"
     JOIN "ProductCategoryAssignment" a ON a."companyId" = v."companyId" AND a."productId" = v."productId"

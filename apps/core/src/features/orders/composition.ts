@@ -6,7 +6,11 @@ import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmChe
 import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
-import { branches, saleBranch, withMainStock } from "@core/src/features/branches/composition";
+import type { WorkplaceAccess } from "@core/src/features/branches/composition";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
+import { branches, saleBranch, saleStockScope, withMainStock } from "@core/src/features/branches/composition";
+import type { OrderPlace } from "@shared/contracts/branches";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { findOrderPlaces } from "@core/src/features/orders/infrastructure/order-place-repository";
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
@@ -302,6 +306,23 @@ async function describeStockDue(found: readonly OrderAggregate[]): Promise<Resul
     log.error({ event: "unable_to_describe_stock_due", errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_describe_stock_due");
     return err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unable to read stock" });
   }
+}
+
+/** The branch and warehouse of an order, or `undefined` when they cannot be read: an order already written is answered without them. */
+async function describePlace(orderId: OrderId): Promise<OrderPlace | undefined> {
+  const places = await findOrderPlaces([orderId]);
+  const found = places.success ? places.data[0] : undefined;
+  if (!found) {
+    log.warn({ event: "order_place_unavailable", orderId, errorCode: places.success ? "INVALID_STORED_DATA" : places.error.code }, "order_place_unavailable");
+    return undefined;
+  }
+  return { branch: found.branch, warehouse: found.warehouse };
+}
+
+/** The warehouses whose units a sale of this person reads: the one of the branch named, or all of theirs while none is chosen. */
+async function readSaleScope(branchId: BranchId | null, access: WorkplaceAccess) {
+  const workplaces = await branches.loadWorkplaces(access);
+  return workplaces.success ? saleStockScope(branchId, workplaces.data) : workplaces;
 }
 
 /** Stock of these variants with every quantity validated; one unreadable quantity fails the read instead of counting as zero. */
@@ -998,7 +1019,9 @@ async function lineCatalog(order: Pick<OrderAggregate, "id" | "items" | "cancell
   Promise<Readonly<Record<string, Readonly<{ stock: number }>>> | null> {
   if (productsLocked(order)) return null;
   const variantIds = order.items.map((item) => item.variantId);
-  const stock = await withMainStock(({ scope }) => findSellableVariantStock(scope, variantIds));
+  // The stock of the order's own warehouse, whoever looks at it.
+  const warehouse = await findOrderWarehouse(order.id);
+  const stock = warehouse.success ? await findSellableVariantStock([warehouse.data], variantIds) : warehouse;
   if (!stock.success) {
     log.warn({ event: "order_line_catalog_unavailable", orderId: order.id, entryPoint, errorCode: stock.error.code, variantCount: variantIds.length }, "order_line_catalog_unavailable");
     return null;
@@ -1228,8 +1251,10 @@ export const orders = {
       newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
   /** The sale catalog with regular prices and the active promotions of each product. */
-  searchProducts: (search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
-    readSaleCatalog(() => withMainStock(({ scope }) => searchSaleCatalog(scope, search, variantIds, filter)), orderDiscountDependencies),
+  searchProducts: (scope: StockScope, search: string, variantIds?: readonly string[], filter?: Readonly<{ inStock: boolean }>) =>
+    readSaleCatalog(() => searchSaleCatalog(scope, search, variantIds, filter), orderDiscountDependencies),
+  readSaleScope,
+  describePlace,
   findSalePrices: (ids: readonly VariantId[]) => readSaleVariantPrices(ids, { ...orderDiscountDependencies, findVariantPricing, findProductIdsOfVariants }),
   /** Sale price and tiers of any variant of the company, active or not: the estimate of the lines an edit keeps. */
   findVariantPricing,

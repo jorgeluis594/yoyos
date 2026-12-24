@@ -13,7 +13,7 @@ import { listPlaces } from "@core/src/features/branches/application/list-places"
 import { createBranch, updateBranch, type BranchEdit, type BranchInput, type SaveBranchDependencies } from "@core/src/features/branches/application/save-branch";
 import type { Branch } from "@core/src/features/branches/domain/branch";
 import * as repository from "@core/src/features/branches/infrastructure/branch-repository";
-import { readTeamPlaces, replaceAssignments, type AssignedPlaces } from "@core/src/features/branches/infrastructure/assignment-repository";
+import { listBranchSellerIds, readTeamPlaces, replaceAssignments, type AssignedPlaces } from "@core/src/features/branches/infrastructure/assignment-repository";
 import { productsWarehouses } from "@core/src/features/products/warehouses-composition";
 import { findMainBranch, findMainBranchWarehouseId, insertMainBranch, newBranchId } from "@core/src/features/branches/infrastructure/branch-repository";
 import { readPlaces } from "@core/src/features/branches/infrastructure/workplaces-repository";
@@ -22,7 +22,7 @@ import { createProductsMainWarehouse } from "@core/src/features/products/main-wa
 import { branchesFeature } from "@core/src/features/business-features/composition";
 
 export type { WorkplaceAccess, AssignedPlaces };
-export { saleBranch } from "@core/src/features/branches/domain/workplaces";
+export { saleBranch, saleStockScope } from "@core/src/features/branches/domain/workplaces";
 
 const reportMainBranchMissing = (companyId: CompanyId, stage: string) =>
   log.error({ event: "main_branch_missing", companyId, stage }, "main_branch_missing");
@@ -124,6 +124,10 @@ export const branches = {
     loadWorkplaces(access, { readPlaces, reportMainBranchMissing: (companyId) => reportMainBranchMissing(companyId, "load_workplaces"),
       includesBranches: (features) => features.includes(branchesFeature) })),
   mainBranch,
+  /** The ids of the sellers assigned to a branch; who has every branch is not listed. Joins the active transaction. */
+  listBranchSellerIds,
+  /** Name, address and phone of the branch of an order, for its ticket; `null` when the order has none. */
+  findTicketBranch: (companyId: CompanyId, orderId: string) => withTenantIsolation(companyId, () => repository.findTicketBranch(orderId)),
   /** «Sucursales»: both lists and their changes; the route has asked for `branches.manage`. */
   listPlaces: (companyId: CompanyId) => withTenantIsolation(companyId, () =>
     listPlaces({ listBranches: repository.listBranches, listWarehouses: () => productsWarehouses.list(companyId) })),

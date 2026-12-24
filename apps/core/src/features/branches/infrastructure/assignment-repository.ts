@@ -39,6 +39,10 @@ export const readTeamPlaces = (companyId: CompanyId) => assignments("team_places
   return { catalog: { branches, warehouses } satisfies PlaceCatalog, assignments: byUser as ReadonlyMap<UserId, AssignedPlaces> };
 });
 
+/** The people assigned to one branch. */
+export const listBranchSellerIds = (companyId: CompanyId, branchId: string) => assignments("branch_sellers_read_failed", companyId, async () =>
+  new Set((await prisma.branchAssignment.findMany({ where: { companyId, branchId }, select: { userId: true } })).map((row) => row.userId)));
+
 /** Leaves the person with exactly these places. Run it inside the transaction of the change. */
 export const replaceAssignments = (companyId: CompanyId, userId: UserId, places: AssignedPlaces) =>
   assignments("assignments_replace_failed", companyId, async () => {
