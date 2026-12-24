@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useRevalidator } from "react-router";
-import { Alert, AlertDescription } from "@core/app/components/ui/alert";
+import { Alert, AlertAction, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import type { DashboardData } from "./dashboard-data";
 import { FirstSteps } from "./first-steps";
@@ -12,9 +12,11 @@ function Unavailable() {
   const { t } = useTranslation();
   const revalidator = useRevalidator();
   return (
-    <Alert variant="destructive" className="flex flex-col items-start gap-3 p-4">
-      <AlertDescription>{t("dashboard.unavailable")}</AlertDescription>
-      <Button type="button" variant="outline" className="max-md:min-h-touch" disabled={revalidator.state === "loading"} onClick={() => void revalidator.revalidate()}>{t("dashboard.retry")}</Button>
+    <Alert variant="destructive" className="p-4">
+      <AlertDescription className="text-pretty">{t("dashboard.unavailable")}</AlertDescription>
+      <AlertAction placement="below">
+        <Button type="button" variant="outline" className="text-foreground max-md:min-h-touch" disabled={revalidator.state === "loading"} onClick={() => void revalidator.revalidate()}>{t("dashboard.retry")}</Button>
+      </AlertAction>
     </Alert>
   );
 }
