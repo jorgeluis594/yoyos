@@ -1,3 +1,4 @@
+import type { DispatchDate } from "@shared/dispatch-date";
 import { expect, test } from "vitest";
 import { err, ok } from "@shared/functional";
 import { registerImmediateSale, type RegisterImmediateSaleDependencies } from "@core/src/features/orders/application/register-immediate-sale";
@@ -54,4 +55,10 @@ test("answers a contended deduction as PERSISTENCE_UNAVAILABLE so the seller ret
   }
   const locked = fixture({ kind: "skipped_locked" });
   expect(await registerImmediateSale(input, context, locked.deps)).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
+});
+
+test("a sale delivered on saving keeps no day", async () => {
+  const f = fixture({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") });
+  expect(await registerImmediateSale({ ...input, scheduledDispatchDate: "2026-12-31" as DispatchDate }, context, f.deps))
+    .toMatchObject({ success: true, data: { scheduledDispatchDate: null } });
 });

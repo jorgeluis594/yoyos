@@ -6,6 +6,7 @@ import { orderLinkMessageResponseSchema } from "@shared/contracts/order-link-mes
 import type { Result } from "@shared/result";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
+import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features/orders/domain/order";
 import type { ChangeSeq, OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
@@ -66,7 +67,7 @@ export function createOrderReviewRoutes(deps: OrderReviewRoutesDependencies) {
     const confirmed = await deps.confirm(input, access);
     if (!confirmed.success) return confirmFailure(response, input, confirmed.error);
     const { review, order, changedMeanwhile, total, stockDue } = confirmed.data;
-    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request) });
+    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request) });
     return response.set("Cache-Control", "no-store").json(confirmOrderReviewResponseSchema.parse({ version: 1,
       review: { id: review.id, origin: review.origin, correctedItems: review.correctedItems, confirmedAt: review.confirmedAt.toISOString() },
       order: json, changedMeanwhile: changedMeanwhile.map((change) => changeJson(change, { discounts: readsDiscounts(request) })), total, stockDue: json.stockDue ?? null }));

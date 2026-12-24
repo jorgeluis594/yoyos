@@ -14,7 +14,7 @@ import type { RegisterPaymentInput, RecordPaymentInput, RegisterPaymentDependenc
 import { listedMethodIds, resolvePaymentChoices } from "@core/src/features/orders/application/resolve-payment-choices";
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
-import type { InitialOrderDeliveryInput, SetDeliveryInput, SetDeliveryError } from "@core/src/features/orders/application/set-delivery";
+import { replacementOf, type InitialOrderDeliveryInput, type SetDeliveryInput, type SetDeliveryError } from "@core/src/features/orders/application/set-delivery";
 import type { FulfillOrderError } from "@core/src/features/orders/application/fulfill-order";
 
 export type CreateCompleteOrderInput = CreateOrderInput & Readonly<{
@@ -50,6 +50,8 @@ function selectionOf(input: CreateCompleteOrderInput): CreateOrderInput {
   delete selection.deliverImmediately;
   delete selection.shipImmediately;
   delete selection.deferStockDeduction;
+  // A sale that leaves the store as it is saved has no day to dispatch.
+  if (input.deliverImmediately || input.shipImmediately) delete selection.scheduledDispatchDate;
   return selection as CreateOrderInput;
 }
 
@@ -92,7 +94,8 @@ export async function createCompleteOrder(input: CreateCompleteOrderInput, conte
     let current: OrderWithStockDue = { order: result.data, stockDue: null };
     let lastOutcome: DeductionOutcome | null = null;
     if (input.delivery) {
-      const delivered = await deps.setDelivery({ ...input.delivery, orderId: input.id, freeDeliveries: offers.data }, context);
+      // The day of the request is already on the new order: stating none here keeps it and copies the transit time of the rate next to it.
+      const delivered = await deps.setDelivery(replacementOf({ ...input.delivery, orderId: input.id, freeDeliveries: offers.data }), context);
       if (!delivered.success) return delivered;
       current = { order: delivered.data.order, stockDue: null };
     }

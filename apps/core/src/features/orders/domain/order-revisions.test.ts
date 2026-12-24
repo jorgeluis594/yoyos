@@ -1,3 +1,4 @@
+import type { DispatchDate } from "@shared/dispatch-date";
 import { describe, expect, test } from "vitest";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, ContactId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -104,4 +105,15 @@ describe("order revisions", () => {
     expect(orderRevisions(deducted)).toEqual(before);
     expect(orderRevisions(shipped)).toEqual(before);
   });
+});
+
+test("the delivery revision changes with the day and stays the same for an order without one", () => {
+  const without = orderRevisions(order());
+  const { scheduledDispatchDate, deliveryTransitDays, ...before } = order();
+  expect([scheduledDispatchDate, deliveryTransitDays]).toEqual([null, null]);
+  expect(orderRevisions(before as OrderAggregate).delivery).toBe(without.delivery);
+  const day = orderRevisions({ ...order(), scheduledDispatchDate: "2026-12-31" as DispatchDate });
+  const transit = orderRevisions({ ...order(), scheduledDispatchDate: "2026-12-31" as DispatchDate, deliveryTransitDays: 2 });
+  expect(new Set([without.delivery, day.delivery, transit.delivery]).size).toBe(3);
+  expect([day.items, day.customer]).toEqual([without.items, without.customer]);
 });

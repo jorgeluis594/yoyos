@@ -7,7 +7,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { editCustomerDependencies, orders, publishStockEvent } from "@core/src/features/orders/composition";
 import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
-import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveItemChanges, saveOrderBilling, saveOrderCustomer } from "@core/src/features/orders/infrastructure/order-repository";
+import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveDispatchSchedule, saveItemChanges, saveOrderBilling, saveOrderCustomer } from "@core/src/features/orders/infrastructure/order-repository";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import { orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } from "@core/src/features/orders/domain/order-edit";
@@ -461,7 +461,7 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
       },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
+      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch: async () => ok(null), publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
       publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds }),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId,
       ...orderDiscountDependencies, findProductIdsOfVariants };
@@ -561,7 +561,7 @@ test("rolls back items and customer when the transaction ends during stock deduc
       findSellableVariants: async (ids) => { const found = await findSellableVariants(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
-      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery,
+      saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch: async () => ok(null),
       publishStockEvent: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "closed", transactionEnding: true as const }),
       publishStockIncreased: async () => ok(null),
       findVariantStock, newItemId: () => randomUUID() as OrderItemId,

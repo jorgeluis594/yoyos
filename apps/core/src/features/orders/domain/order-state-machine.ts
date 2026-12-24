@@ -129,7 +129,7 @@ export type CancellationDomainError = AggregateValidationError | Readonly<{ code
 export type CancellationPlan = Readonly<{ nextOrder: CancelledOrder; emitOrderCancelled: boolean }>;
 export type BuildPendingOrderInput = Omit<BuildOrderInput, "sellerId"> & Readonly<{ sellerId: UserId; number: OrderNumber; scheduledDispatchDate?: DispatchDate }>;
 export type BuildPendingCatalogOrderInput = Omit<BuildPendingOrderInput, "sellerId">;
-export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate">;
+export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate" | "deliveryTransitDays">;
 export type FulfillmentChange = Pick<OrderAggregate, "deliveryStatus" | "shippedAt" | "deliveredAt" | "completedAt">;
 
 /** Derived, never stored: an order with a register shift comes from the store. A stored row says it with `registerShiftId`. */
