@@ -1,6 +1,6 @@
 # Panel web requests with TanStack Query: technical design
 
-**Status:** draft with its questions answered (section 17), pending the design gate. Based on [the product definition](panel-web-usar-tanstack-query-y-borrar-e.md). Base: `panel-web-usar-tanstack-query-y-borrar-e` at `2aa17cee6`, with the in-store sale and discounts already in `main`.
+**Status:** design closed, pending implementation. The design gate approved it in round 2; section 17 keeps its answers for the founder. Based on [the product definition](panel-web-usar-tanstack-query-y-borrar-e.md). Base: `panel-web-usar-tanstack-query-y-borrar-e` at `2aa17cee6`, with the in-store sale and discounts already in `main`.
 
 Paths are relative to `apps/core` unless they start with `docs/`, `shared/` or `.agents/`.
 
@@ -104,7 +104,7 @@ The list of direct calls comes from running the rule of section 12.1 over all of
 | Cancellation (`cancellation-client.ts`, `order-detail.tsx`) | The client action sends it and, in the same function, reads the order to confirm or to verify | The client action only sends and returns the answer or the lost cause; the component reads with `fetchQuery` and passes the result to `verifyCancellation`, which becomes a pure function. **Comprobar** repeats only that read |
 | Customer of the order (`order-customer-client.ts`) | Read again after a save, which does not run the loader. A new loader value always replaces what was read | `useQuery(["orders", id, "customer"])` with the loader's value as `initialData` and `enabled: false`; `refetch()` after a save. Which source rules: section 5.7 |
 | Review of a WhatsApp order on the page (`order-review-session.tsx`) | The loader's review; an undo and **Ver más** replace it; a new loader value replaces them | `useQuery(["orders", id, "review"])` with the loader's review as `initialData` and `enabled: false`: opening the order asks nothing. **Ver más** is `refetch()`; an undo is `setQueryData`. Section 5.7 |
-| The same review in its dialog (`order-review-client.ts`, `order-review-dialog.tsx`) | 15 s. The dialog shows what the page had and reads review and order in parallel as it opens, after an undo that was refused and when a confirmation says the order changed. It ignores a new loader value while open | Its own query, `["orders", id, "review", "dialog"]`, with `enabled: false`: only the dialog's `refresh()` triggers it, at the same three moments |
+| The same review in its dialog (`order-review-client.ts`, `order-review-dialog.tsx`) | 15 s. The dialog shows what the page had and reads review and order in parallel as it opens, after an undo that was refused and when a confirmation says the order changed. It ignores a new loader value while open | Its own query, `["orders", id, "review", "dialog"]`, with `enabled: false`: only the dialog's `refresh()` triggers it, at the same three moments. The page's key is a prefix of this one, so the page cancels with `exact: true` (section 5.7) |
 | Confirm and undo of a review | 15 s. Without an answer they repeat at 1.5 s and 3 s with the same id, then say it failed | `useMutation` with `untilAnswered` inside `mutationFn` |
 | Trace of the link action | Best effort, repeated once with the same id | `useMutation`, repeated once with the same id inside `mutationFn` |
 
@@ -251,7 +251,7 @@ The request stores rows and its ids end up in the order, so when it is repeated 
 | Time limit | 15 s, like the other reads; today it has none |
 | Answer | `requestJson` with `quotationResponseSchema`, refined with the checks of today: same district, prices in the expected currency, no repeated ids. It sends the discounts header |
 
-The two effects that clear a stale rate and take the only one offered stay and read `data`. One thing improves: locking the form during a quotation no longer cancels it and stores a second one.
+The answer counts only while the seller is changing the place. With `quoting` false, the place is the saved one and the quotation is ignored, as today: `const quotation = quoting ? data : undefined`. A disabled query keeps its `data`, so without this the saved rate would be cleared or replaced. The two effects that clear a stale rate and take the only one offered stay and read `quotation`, never `data`, and so do the lists of rates and agencies. One thing improves: locking the form during a quotation no longer cancels it and stores a second one.
 
 The seller's request is declared in `rated-delivery-form.tsx`, its only user. The buyer's stays where it is, without the library.
 
@@ -261,11 +261,12 @@ The seller's request is declared in `rated-delivery-form.tsx`, its only user. Th
 
 ```ts
 useEffect(() => {
-  void queryClient.cancelQueries({ queryKey }).then(() => queryClient.setQueryData(queryKey, loaded));
+  void queryClient.cancelQueries({ queryKey, exact: true }).then(() => queryClient.setQueryData(queryKey, loaded));
 }, [loaded]);
 ```
 
 - Cancelling first keeps a read that started before from arriving over the new value. The screen looks at the query and not at the result of a cancelled `refetch()`, which resolves with the earlier data.
+- `exact: true` is required: without it the library cancels every key that starts with this one, and a new loader value would stop the read of the review dialog. Its `refetch()` would then end without an error and with the earlier data, as if it had read.
 - `loaded` changes only when the loader runs. A save of the customer does not run it, so the read after the save is the one that rules.
 - Nothing is asked when the order opens: the three have the loader's value and no read on mount.
 - The review dialog and the register state of the in-store sale do not follow the loader while they are open, as today: each starts from it and then reads by itself.
@@ -380,12 +381,14 @@ Component tests keep their titles and what they observe; they answer through a s
 - `test("changing the district quickly offers only the rates of the last one")`
 - `test("a save refused for a stale rate quotes again and clears the rate that is gone")`
 - `test("a failed quotation is asked again only with Reintentar")`
+- `test("returning to the saved place after quoting keeps its rate, picks no other and leaves the order without changes")`
 - `test("a new customer from the page replaces the one that was read after a save")`
 - `test("a customer read that started before the page reloaded does not replace the new one")`
 - `test("saving the customer reads it once and shows who the order has now")`
 - `test("the review marks follow the page when it reloads after a confirmation or an undo")`
 - `test("opening an order does not read its review, and opening the dialog reads it once")`
 - `test("the review dialog keeps the corrections when the page reloads under it")`
+- `test("the review dialog finishes the read it has in flight when the page reloads under it")`
 - `test("the payment methods of the sale are read again when the window regains focus")`
 - `test("a failed re-read on focus keeps the payment methods that were there")`
 - `test("a register that cannot be read again is unavailable with its reason, never open or closed")`
@@ -417,7 +420,7 @@ Component tests keep their titles and what they observe; they answer through a s
 - **Check when installing:** `pnpm install` with the pinned version, and `knip` in T1, since the package must already be used.
 - **Check on each task:** `refetch()` resolves with an error result and does not throw; `data` and `isError` can be true together, so a screen that keeps its list looks at `data` first.
 - **Check in T5:** the client chunks of the public store and the checkout do not contain the library.
-- **Verified against `5.108.9`** with a script: the last key wins and the previous data stays; a failed `refetch` keeps `data`; `refetch` replaces a read in flight; `networkMode: "always"` fails at once offline while the default sends on reconnecting; `gcTime: 0` empties the cache on unmounting; `initialData` with `refetchOnMount: false` asks nothing; `enabled: false` still allows `refetch()`; the quotation options of section 5.6 ask once per key through locks and failures; `cancelQueries` and `setQueryData` leave the new loader value over a read in flight; a failed query with data stays in error until a read answers; the callbacks of `mutate` do not run after unmounting and those of `useMutation` do.
+- **Verified against `5.108.9`** with a script: the last key wins and the previous data stays; a failed `refetch` keeps `data`; `refetch` replaces a read in flight; `networkMode: "always"` fails at once offline while the default sends on reconnecting; `gcTime: 0` empties the cache on unmounting; `initialData` with `refetchOnMount: false` asks nothing; `enabled: false` still allows `refetch()`; the quotation options of section 5.6 ask once per key through locks and failures; `cancelQueries` and `setQueryData` leave the new loader value over a read in flight, and only `exact: true` spares the longer keys; a failed query with data stays in error until a read answers; the callbacks of `mutate` do not run after unmounting and those of `useMutation` do.
 
 ## 16. Implementation plan
 
@@ -487,7 +490,8 @@ A task that ends above its net says why in its report. The total is measured wit
 6. Opening an order makes no request for data its loader already gave. The review is read when its dialog opens, and only then.
 7. Choosing Miraflores stores one quotation; saving with a refused rate stores one more and asks to choose again; returning to the tab stores none.
 8. After assigning Carla to the order, the card says Carla; when the page reloads because someone else assigned Rosa, it says Rosa.
-9. After confirming a review, the marks of the page are the ones the reloaded order has.
+9. After confirming a review, the marks of the page are the ones the reloaded order has. A page that reloads while the dialog is reading does not stop that read.
+10. Quoting another district and returning to the saved place leaves the saved rate and its price, with nothing to save.
 
 **Tests:** the ones on the picker, the quotation, the customer, the review and the cancellation, and the existing ones of `order-detail`, `order-new`, `saved-customer-card`, wallet, picker and review.
 **Files:** modifies `app/routes/{order-detail,order-new}.tsx`, and in `src/features/orders/presentation/`: `rated-delivery-form.tsx`, `use-payment-methods.ts`, `use-catalog-search.ts`, `use-kept-pricing.ts`, `wallet-candidates.tsx`, `order-payments-panel.tsx`, `cancellation-client.ts`, `saved-customer-card.tsx`, `order-review-client.ts`, `order-review-dialog.tsx`, `order-review-session.tsx`; deletes `variant-prices-client.ts`, `wallet-match-client.ts`, `order-customer-client.ts`, `order-existence.ts`. `src/features/delivery-settings/infrastructure/quotation-api.ts` loses its seller's half, and `.dependency-cruiser-known-violations.json` one entry. `readPaymentMethods` stays exported for the in-store sale until T5. Pattern to follow: `use-customer-search.ts` after T2. E2E: `orders`, `order-view`, `order-review`, `order-cancellation`, `native-order-cancellation`, `seller-payment-methods`, `wallet-auto-confirmation`, `volume-prices`, `store-delivery`, `agency-delivery`, `delivery-without-tariffs`.
@@ -546,13 +550,15 @@ Their results go in the pull request description.
 
 ## 17. Questions decided by the review gate
 
-Answered on 2026-12-23 by the coordinator, following the design reviewer. The founder confirms them in the final pull request.
+Decided on 2026-12-23 by the design reviewer, in rounds 1 and 2 of the gate, and passed on by the coordinator. The founder confirms them in the final pull request.
 
-| Question | Answer | Reason | Discarded |
-| --- | --- | --- | --- |
-| 1. May the data requests of an account deactivated with a screen open answer `403` in JSON? | Yes, `403 ACCESS_DEACTIVATED` | It is what `/api` answers, and it avoids guessing from a followed redirect | The shared function recognizes the redirect to `/access-deactivated` |
-| 2. Do the five reads that ask a page's own loader stay with `useFetcher`? | Yes, and the conflict in the definition is said openly (section 2.1) | Moving them needs new server routes, which the definition leaves out | A JSON route for each one and a sixth task |
-| 3. Do today's repeats with the same id stay (confirm and undo of a review, voucher after a charge, trace of the link action)? | Yes, inside the operation and never as a library retry | The repeat with the same id is how the result is verified, and removing it would be visible | Removing them |
-| 4. Where is an expired session or a switched-off feature said? | Classified once, said in the dialog as today | Same notice, same place, next to what was typed | One notice in the layout |
+| Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| 1. May the data requests of an account deactivated with a screen open answer `403` in JSON? | Yes, `403 ACCESS_DEACTIVATED` | Design reviewer | It is what `/api` answers, and it avoids guessing from a followed redirect | The shared function recognizes the redirect to `/access-deactivated` |
+| 2. Do the five reads that ask a page's own loader stay with `useFetcher`? | Yes, and the conflict in the definition is said openly (section 2.1) | Design reviewer | Moving them needs new server routes, which the definition leaves out | A JSON route for each one and a sixth task |
+| 3. Do today's repeats with the same id stay (confirm and undo of a review, voucher after a charge, trace of the link action)? | Yes, inside the operation and never as a library retry | Design reviewer | The repeat with the same id is how the result is verified, and removing it would be visible | Removing them |
+| 4. Where is an expired session or a switched-off feature said? | Classified once, said in the dialog as today | Design reviewer | Same notice, same place, next to what was typed | One notice in the layout |
 
 No question is open.
+
+**Deferred, with real risk:** the sale document routes and the preview cards refuse with the page guards and not with `resourceRefusal` (section 15). Nobody notices with today's roles; a role that cannot issue documents would read a generic failure instead of the notice. It needs its own task before such a role exists.
