@@ -35,6 +35,7 @@ export function ConversationRow({ conversation, now, onPress }: Readonly<{ conve
       </View>
       <View style={styles.line}>
         <View style={styles.preview}>
+          {preview.failed ? <View testID="preview-failed"><ScaledSymbol name={{ ios: "exclamationmark.circle", android: "error" }} size={tokens.sizing.iconInline} tintColor={theme.error} /></View> : null}
           {preview.image ? <ScaledSymbol name={{ ios: "photo", android: "image" }} size={tokens.sizing.iconInline} tintColor={theme.textSecondary} /> : null}
           <ThemedText numberOfLines={1} themeColor="textSecondary" style={styles.previewText}>{preview.text}</ThemedText>
         </View>

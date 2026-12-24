@@ -19,6 +19,9 @@ const MaxMappingsPerEntry = 500
 // MaxProfilesPerEntry bounds one contactProfiles inbox entry.
 const MaxProfilesPerEntry = 500
 
+// MaxDeliveryIDsPerEntry bounds one messageDelivery inbox entry.
+const MaxDeliveryIDsPerEntry = 500
+
 // InboxContractVersion versions the JSON payloads Go writes into the inbox.
 const InboxContractVersion = 2
 
@@ -52,6 +55,29 @@ type profilesEnvelope struct {
 	Kind            string           `json:"kind"`
 	AccountID       string           `json:"accountId"`
 	Profiles        []ContactProfile `json:"profiles"`
+}
+
+type deliveryEnvelope struct {
+	ContractVersion    int      `json:"contractVersion"`
+	Kind               string   `json:"kind"`
+	AccountID          string   `json:"accountId"`
+	ChatID             string   `json:"chatId"`
+	WhatsAppMessageIDs []string `json:"whatsappMessageIds"`
+}
+
+// DeliveryPayloads encodes the messages the other party received as messageDelivery entries of at
+// most 500 ids each.
+func DeliveryPayloads(accountID, chatID string, ids []string) ([]string, error) {
+	var out []string
+	for start := 0; start < len(ids); start += MaxDeliveryIDsPerEntry {
+		end := min(start+MaxDeliveryIDsPerEntry, len(ids))
+		raw, err := json.Marshal(deliveryEnvelope{InboxContractVersion, "messageDelivery", accountID, chatID, ids[start:end]})
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, string(raw))
+	}
+	return out, nil
 }
 
 // MessagePayload wraps the JSON the identity classifier produced: a public message when the chat

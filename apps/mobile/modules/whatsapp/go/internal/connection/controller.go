@@ -35,6 +35,7 @@ const (
 
 type Event struct {
 	State     State
+	AccountID string // the connected account, only on the connected state
 	QR        string
 	ExpiresAt int64
 	Error     Code
@@ -351,8 +352,25 @@ func (c *Controller) setState(state State) {
 	}
 	if c.state != state {
 		c.state = state
-		c.publish(Event{State: state})
+		c.publish(Event{State: state, AccountID: c.connectedAccountLocked()})
 	}
+}
+
+// ConnectedAccount is the LID of the connected account, or "" while not connected.
+func (c *Controller) ConnectedAccount() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connectedAccountLocked()
+}
+func (c *Controller) connectedAccountLocked() string {
+	if c.state != Connected {
+		return ""
+	}
+	transport, ok := c.transport.(TextTransport)
+	if !ok {
+		return ""
+	}
+	return transport.Account()
 }
 func (c *Controller) startLocked(transport Transport, state State) {
 	c.generation++

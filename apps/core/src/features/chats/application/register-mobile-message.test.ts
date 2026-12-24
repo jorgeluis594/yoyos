@@ -19,6 +19,8 @@ const failure = { code: "PERSISTENCE_UNAVAILABLE" as const, message: "Unavailabl
 function dependencies(created = true, saved = message) {
   return {
     findImage: vi.fn<RegisterMobileMessageDependencies["findImage"]>(async () => ok(true)),
+    isCompanyUser: vi.fn<RegisterMobileMessageDependencies["isCompanyUser"]>(async () => ok(true)),
+    reportUnknownSender: vi.fn<RegisterMobileMessageDependencies["reportUnknownSender"]>(),
     storeOnce: vi.fn<RegisterMobileMessageDependencies["storeOnce"]>(async () => ok({ created, message: saved })),
     dispatchMessageRecorded: vi.fn<RegisterMobileMessageDependencies["dispatchMessageRecorded"]>(async () => ok(undefined)),
     markEventDispatched: vi.fn<RegisterMobileMessageDependencies["markEventDispatched"]>(async () => ok(undefined)),
@@ -106,4 +108,36 @@ test("rejects a stored row from another tenant and propagates unexpected excepti
   expect(deps.dispatchMessageRecorded).not.toHaveBeenCalled();
   deps.storeOnce.mockRejectedValue(new Error("unexpected"));
   await expect(registerMobileMessage(input, context, deps)).rejects.toThrow("unexpected");
+});
+
+const outgoing = { ...input, direction: "outgoing" as const };
+
+test("a message sent from the app stores who sent it", async () => {
+  const deps = dependencies();
+  await registerMobileMessage({ ...outgoing, sentFromAppByUserId: "colleague" }, context, deps);
+  expect(deps.isCompanyUser).toHaveBeenCalledWith("colleague", companyId);
+  expect(deps.storeOnce).toHaveBeenCalledWith(expect.objectContaining({ sentFromAppByUserId: "colleague" }));
+  expect(deps.reportUnknownSender).not.toHaveBeenCalled();
+});
+
+test("the registering person as sender needs no lookup", async () => {
+  const deps = dependencies();
+  await registerMobileMessage({ ...outgoing, sentFromAppByUserId: context.uploadedByUserId }, context, deps);
+  expect(deps.isCompanyUser).not.toHaveBeenCalled();
+  expect(deps.storeOnce).toHaveBeenCalledWith(expect.objectContaining({ sentFromAppByUserId: context.uploadedByUserId }));
+});
+
+test("a sender outside the company is stored without the mark", async () => {
+  const deps = dependencies();
+  deps.isCompanyUser.mockResolvedValue(ok(false));
+  expect(await registerMobileMessage({ ...outgoing, sentFromAppByUserId: "stranger" }, context, deps)).toMatchObject({ success: true });
+  expect(deps.storeOnce).toHaveBeenCalledWith(expect.objectContaining({ sentFromAppByUserId: null }));
+  expect(deps.reportUnknownSender).toHaveBeenCalledWith(companyId, messageId);
+});
+
+test("a failed sender lookup stores nothing, so the app retries", async () => {
+  const deps = dependencies();
+  deps.isCompanyUser.mockResolvedValue(err(failure));
+  expect(await registerMobileMessage({ ...outgoing, sentFromAppByUserId: "colleague" }, context, deps)).toEqual(err(failure));
+  expect(deps.storeOnce).not.toHaveBeenCalled();
 });

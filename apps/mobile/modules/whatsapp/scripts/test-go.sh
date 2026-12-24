@@ -16,6 +16,8 @@ git -C "$work/whatsmeow" apply --check "$module_dir/patches/wa05-socket-ownershi
 git -C "$work/whatsmeow" apply "$module_dir/patches/wa05-socket-ownership.patch"
 git -C "$work/whatsmeow" apply --check "$module_dir/patches/wa08-history-batch.patch"
 git -C "$work/whatsmeow" apply "$module_dir/patches/wa08-history-batch.patch"
+git -C "$work/whatsmeow" apply --check "$module_dir/patches/send-text.patch"
+git -C "$work/whatsmeow" apply "$module_dir/patches/send-text.patch"
 cp -R "$module_dir/go" "$work/go"
 export WA_CONTRACT_FIXTURES="$module_dir/contract-fixtures/inbox-v2"
 cd "$work/go"

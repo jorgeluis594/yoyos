@@ -64,6 +64,6 @@ export const faqEntries: readonly FaqEntry[] = [
     question: "¿Me pueden bloquear el número de WhatsApp?",
     visibility: "published",
     answer:
-      "Yoyos se conecta a tu WhatsApp como un dispositivo vinculado, igual que WhatsApp Web, y solo lee los mensajes que te llegan: no envía mensajes, no hace envíos masivos ni escribe en grupos. Yoyos no es un servicio de WhatsApp ni de Meta, así que no podemos garantizar que WhatsApp nunca aplique restricciones, pero Yoyos no hace las acciones que suelen motivarlas, como el spam o los mensajes masivos. Puedes desvincular Yoyos cuando quieras desde la app o desde WhatsApp > Dispositivos vinculados.",
+      "Yoyos se conecta a tu WhatsApp como un dispositivo vinculado, igual que WhatsApp Web. Lee los mensajes que te llegan y envía solo los que tú escribes o confirmas con un toque: no hace envíos masivos ni escribe en grupos. Yoyos no es un servicio de WhatsApp ni de Meta, así que no podemos garantizar que WhatsApp nunca aplique restricciones, pero Yoyos no hace las acciones que suelen motivarlas, como el spam o los mensajes masivos. Puedes desvincular Yoyos cuando quieras desde la app o desde WhatsApp > Dispositivos vinculados.",
   },
 ];

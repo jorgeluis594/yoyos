@@ -41,7 +41,7 @@ export function useChatOrders(
   messages: readonly StoredMessage[],
   accountId: WhatsAppAccountId | null,
   focused: boolean,
-): Readonly<{ marks: ReadonlyMap<string, OrderMark>; orderInProgress: ChatOrders["orderInProgress"] }> {
+): Readonly<{ marks: ReadonlyMap<string, OrderMark>; orderInProgress: ChatOrders["orderInProgress"]; reload: () => Promise<void> }> {
   const [shown, setShown] = useState<Readonly<{ companyId: CompanyId | null; orders: ChatOrders }>>({ companyId: null, orders: noOrders });
   const ids = useMemo(() => chatCoreIdsOf(messages, accountId), [messages, accountId]);
   const key = [...ids.keys()].join(",");
@@ -104,5 +104,5 @@ export function useChatOrders(
     }
     return marks;
   }, [current.marks, ids]);
-  return { marks: byLocal, orderInProgress: current.orderInProgress };
+  return { marks: byLocal, orderInProgress: current.orderInProgress, reload: refresh };
 }

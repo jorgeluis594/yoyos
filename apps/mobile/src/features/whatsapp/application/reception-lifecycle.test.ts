@@ -27,7 +27,7 @@ function setup(options: { active?: WhatsAppLink | null; session?: Session | null
   const activeLink = "active" in options ? options.active ?? null : link("c1");
   const links = { active: async () => { await options.activeGate; return ok(activeLink); } } as unknown as LinkStore;
   const sync = { wake: jest.fn(() => { calls.push("wake"); }), stop: jest.fn(() => { calls.push("stop-sync"); }) };
-  const empty: DrainInboxOutcome = { read: 0, stored: 0, duplicates: 0, unresolved: 0, skipped: 0, more: false, resolution: null };
+  const empty: DrainInboxOutcome = { read: 0, stored: 0, duplicates: 0, unresolved: 0, skipped: 0, settled: 0, more: false, resolution: null };
   const drain = jest.fn(async (): Promise<Awaited<ReturnType<Parameters<typeof createReceptionLifecycle>[0]["drain"]>>> => { calls.push("drain"); return ok(empty); });
   const resolveIdentities = jest.fn(async (_lookups: unknown) => { calls.push("resolve"); return ok({ resolved: 0, dropped: 0, remaining: 0 }); });
   const timers: (() => void)[] = [];
@@ -87,7 +87,7 @@ test("publishes connectionChanged and error events as status", async () => {
   await lifecycle.start();
   emit("connectionChanged", { state: "connected" });
   emit("error", { code: "CONNECTION_FAILED", message: "boom" });
-  expect(lifecycle.status()).toEqual({ connection: "connected", qr: null, notice: null, lastError: { code: "CONNECTION_FAILED", message: "boom" } });
+  expect(lifecycle.status()).toEqual({ connection: "connected", accountId: null, qr: null, notice: null, lastError: { code: "CONNECTION_FAILED", message: "boom" } });
   expect(seen).toHaveLength(2);
 });
 
@@ -206,7 +206,7 @@ test("a start right after stop runs its own attempt while the cancelled one give
   for (const name of ["inboxChanged", "qr", "connectionChanged", "error"]) expect(listenerCount(name)).toBe(1);
 });
 
-const sevenEntries = (overrides: Partial<DrainInboxOutcome> = {}): DrainInboxOutcome => ({ read: 7, stored: 7, duplicates: 0, unresolved: 0, skipped: 0, more: false, resolution: null, ...overrides });
+const sevenEntries = (overrides: Partial<DrainInboxOutcome> = {}): DrainInboxOutcome => ({ read: 7, stored: 7, duplicates: 0, unresolved: 0, skipped: 0, settled: 0, more: false, resolution: null, ...overrides });
 
 test("the lifecycle drains on start and on inboxChanged, one drain at a time", async () => {
   const { lifecycle, calls, emit, drain, settle } = setup();

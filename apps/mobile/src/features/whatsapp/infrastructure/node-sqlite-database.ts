@@ -14,3 +14,10 @@ export function openTestDatabase(): SqlDatabase & Readonly<{ close(): void }> {
     close: () => database.close(),
   };
 }
+
+/** Test-only: takes a migrated database back to the shape of schema 8, so an older version can be faked from it. */
+export const undoSchemaV9 = `
+  DROP TABLE whatsapp_link_messages; DROP INDEX whatsapp_messages_sending;
+  ALTER TABLE whatsapp_messages DROP COLUMN send_state; ALTER TABLE whatsapp_messages DROP COLUMN send_may_have_arrived;
+  ALTER TABLE whatsapp_messages DROP COLUMN send_delivered; ALTER TABLE whatsapp_messages DROP COLUMN sent_by_user_id;
+`;

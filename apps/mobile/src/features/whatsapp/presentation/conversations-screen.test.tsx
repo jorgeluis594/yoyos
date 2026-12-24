@@ -18,7 +18,7 @@ beforeEach(async () => { jest.clearAllMocks(); mockContext.messagesVersion = 0; 
 afterEach(cleanup);
 
 const summary = (chatId: string, overrides = {}) => ({
-  chatId, accountId: "1@lid", contact: { phone: null, username: null }, customerName: null, lastMessage: { preview: "hola", type: "text", sentAt: new Date(1_700_000_000_000), direction: "incoming" }, messageCount: 2, unsynced: 0, ...overrides,
+  chatId, accountId: "1@lid", contact: { phone: null, username: null }, customerName: null, lastMessage: { preview: "hola", type: "text", sentAt: new Date(1_700_000_000_000), direction: "incoming", send: { kind: "sent" } }, messageCount: 2, unsynced: 0, ...overrides,
 });
 
 test("lists conversations with their unsynced indicator and the abbreviated LID as name", async () => {
@@ -31,7 +31,7 @@ test("lists conversations with their unsynced indicator and the abbreviated LID 
 });
 
 test("shows 'Fecha desconocida' for a conversation whose last message has no date", async () => {
-  mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastMessage: { preview: null, type: "image", sentAt: null, direction: "incoming" } })]));
+  mockListConversations.mockResolvedValue(ok([summary("123456@lid", { lastMessage: { preview: null, type: "image", sentAt: null, direction: "incoming", send: { kind: "sent" } } })]));
   const screen = render(<ConversationsScreen />);
   expect(await screen.findByText("Fecha desconocida")).toBeTruthy();
 });
@@ -87,7 +87,7 @@ const day = (daysAgo: number, hour = 12, minute = 52) => { const date = new Date
 test("the row is read as one element: name, number, time, preview, unsynced", async () => {
   mockListConversations.mockResolvedValue(ok([summary("123456@lid", {
     customerName: "Lucía Paredes", contact: { phone: "+51987000114", username: null }, unsynced: 1,
-    lastMessage: { preview: "Me separas la talla M porfa", type: "text", sentAt: day(0), direction: "incoming" },
+    lastMessage: { preview: "Me separas la talla M porfa", type: "text", sentAt: day(0), direction: "incoming", send: { kind: "sent" } },
   })]));
   const screen = render(<ConversationsScreen />);
   expect(await screen.findByRole("button", { name: "Lucía Paredes, +51 987 000 114, 12:52, Me separas la talla M porfa, sin sincronizar" })).toBeTruthy();
@@ -97,9 +97,9 @@ test("the row is read as one element: name, number, time, preview, unsynced", as
 
 test("the row reads an outgoing preview with «Tú:» and an image with its caption or «Imagen»", async () => {
   mockListConversations.mockResolvedValue(ok([
-    summary("1111@lid", { contact: { phone: null, username: "carla.rios" }, lastMessage: { preview: "Listo, te lo mando el jueves", type: "text", sentAt: day(1), direction: "outgoing" } }),
-    summary("2222@lid", { lastMessage: { preview: "¿La tienes en negro?", type: "image", sentAt: day(0, 11, 40), direction: "incoming" } }),
-    summary("3333@lid", { lastMessage: { preview: null, type: "image", sentAt: day(20), direction: "incoming" } }),
+    summary("1111@lid", { contact: { phone: null, username: "carla.rios" }, lastMessage: { preview: "Listo, te lo mando el jueves", type: "text", sentAt: day(1), direction: "outgoing", send: { kind: "sent" } } }),
+    summary("2222@lid", { lastMessage: { preview: "¿La tienes en negro?", type: "image", sentAt: day(0, 11, 40), direction: "incoming", send: { kind: "sent" } } }),
+    summary("3333@lid", { lastMessage: { preview: null, type: "image", sentAt: day(20), direction: "incoming", send: { kind: "sent" } } }),
   ]));
   const screen = render(<ConversationsScreen />);
   expect(await screen.findByRole("button", { name: "@carla.rios, Ayer, Tú: Listo, te lo mando el jueves" })).toBeTruthy();
@@ -129,4 +129,20 @@ test("asks for the names again when the list regains focus", async () => {
   mockFocused = true;
   await act(async () => { screen.rerender(<ConversationsScreen />); });
   expect(mockRefreshNames).toHaveBeenCalledTimes(1);
+});
+
+test("the list says No se envió or Sin confirmar for a failed latest message", async () => {
+  const failed = (preview: string, failure: string) => ({ preview, type: "text", sentAt: new Date(1_700_000_000_000), direction: "outgoing", send: { kind: "failed", failure } });
+  mockListConversations.mockResolvedValue(ok([
+    summary("1111@lid", { lastMessage: failed("Sí, tenemos en M", "not_connected") }),
+    summary("2222@lid", { lastMessage: failed("Hola", "refused") }),
+    summary("3333@lid", { lastMessage: failed("Te lo separo", "in_doubt") }),
+  ]));
+  const screen = render(<ConversationsScreen />);
+  expect(await screen.findByText("No se envió: Sí, tenemos en M")).toBeTruthy();
+  expect(screen.getByText("No se envió: Hola")).toBeTruthy();
+  expect(screen.getByText("Sin confirmar: Te lo separo")).toBeTruthy();
+  expect(screen.getAllByTestId("preview-failed")).toHaveLength(3);
+  expect(screen.getByRole("button", { name: /Sin confirmar: Te lo separo/ })).toBeTruthy();
+  expect(screen.queryByText("Sin sincronizar")).toBeNull();
 });

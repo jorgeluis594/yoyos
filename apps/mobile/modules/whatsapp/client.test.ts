@@ -227,9 +227,9 @@ const unresolvedPayload = JSON.stringify({ contractVersion: 2, kind: "unresolved
 const mappingsPayload = JSON.stringify({ contractVersion: 2, kind: "identityMappings", accountId: "1@lid", mappings: [{ phoneId: "51999@s.whatsapp.net", lid: "2@lid" }, { phoneId: "51888@s.whatsapp.net", lid: "3@lid" }] });
 const flush = async () => { for (let i = 0; i < 4; i += 1) await Promise.resolve(); };
 
-test("the client exposes exactly the agreed methods: no send, no list, no upload", () => {
+test("the client exposes exactly the agreed methods: no list, no upload", () => {
   const client = createWhatsAppClient(() => fakeNative());
-  expect(Object.keys(client).sort()).toEqual(["addListener", "completeMessages", "connect", "deleteDownloadedImage", "deleteInboxEntries", "disconnect", "downloadImage", "initialize", "logout", "readInbox"]);
+  expect(Object.keys(client).sort()).toEqual(["addListener", "completeMessages", "connect", "deleteDownloadedImage", "deleteInboxEntries", "disconnect", "downloadImage", "initialize", "logout", "newOutgoingMessage", "readInbox", "sendText", "supportsSending"]);
 });
 
 test("readInbox maps each payload to its entry kind and an invalid payload to unreadable", async () => {

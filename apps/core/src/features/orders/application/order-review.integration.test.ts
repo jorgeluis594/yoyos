@@ -297,7 +297,7 @@ test("link actions with a repeated id are stored once", async () => {
   } finally { await f.cleanup(); }
 });
 
-test("a send link action is stored and arms the order changed notice", async () => {
+test("a recorded send of the link arms the change notice, and without it the change is silent", async () => {
   const f = await fixture();
   try {
     const order = await orderWithDoubtfulItem(f);
@@ -306,6 +306,19 @@ test("a send link action is stored and arms the order changed notice", async () 
     expect(await inTenant(f, () => orders.recordLinkAction(input, access(f)))).toMatchObject({ success: true });
     expect(await inTenant(f, () => prisma.orderLinkAction.findMany({ select: { action: true } }))).toEqual([{ action: "send" }]);
     expect(await inTenant(f, () => findLinkNoticeArming(order.id as OrderId))).toMatchObject({ success: true, data: true });
+  } finally { await f.cleanup(); }
+});
+
+test("a message sent from the app leaves the chat's order as it was", async () => {
+  const f = await fixture();
+  try {
+    const order = await orderWithDoubtfulItem(f);
+    const before = await chatOrders(f);
+    const sent = await message(f, { text: "¡Hola! Aquí está tu pedido" });
+    await inTenant(f, () => prisma.chatMessage.update({ where: { id: sent }, data: { direction: "outgoing", source: "seller", sentFromAppByUserId: f.sellerId } }));
+    expect(await apply(f, sent)).toMatchObject({ success: true, data: { kind: "skipped", reason: "outgoing_message" } });
+    expect(await chatOrders(f)).toEqual(before);
+    expect(before.map(({ id }) => id)).toEqual([order.id]);
   } finally { await f.cleanup(); }
 });
 

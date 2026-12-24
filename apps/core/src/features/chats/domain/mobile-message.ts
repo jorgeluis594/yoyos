@@ -24,6 +24,8 @@ export type MobileMessageInput = Readonly<{
   /** What the phone reported about the chat's other party; empty when it reported nothing. */
   contact: ContactReport;
   content: MobileMessageContent;
+  /** Who sent it from the app; absent or null when it was not sent from the app. */
+  sentFromAppByUserId?: string | null;
 }>;
 
 export type RegistrationContext = Readonly<{ companyId: CompanyId; uploadedByUserId: string; registeredBySessionId: string }>;

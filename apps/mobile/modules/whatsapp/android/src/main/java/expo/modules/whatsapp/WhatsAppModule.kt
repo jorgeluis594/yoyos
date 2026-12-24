@@ -34,6 +34,8 @@ import kotlinx.coroutines.withContext
 internal object WhatsAppDispatchers {
   val control: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "whatsapp-control").apply { isDaemon = true } }.asCoroutineDispatcher()
   val inbox: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "whatsapp-inbox").apply { isDaemon = true } }.asCoroutineDispatcher()
+  /** A send can last its whole time limit: nothing else waits behind it, and sends leave in call order. */
+  val send: CoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "whatsapp-send").apply { isDaemon = true } }.asCoroutineDispatcher()
 }
 
 /** The storage callbacks Go uses, over the native writer. */
@@ -392,6 +394,7 @@ class WhatsAppModule : Module() {
           ConnectionRuntime.openConnection(context, snapshot)?.let { return@run failure(it) }
           val session = ConnectionRuntime.session ?: return@run failure("NATIVE_CALL_FAILED")
           val state = mutableMapOf<String, Any?>("state" to session.state())
+          session.connectedAccount().takeIf { it.isNotEmpty() }?.let { state["accountId"] = it }
           session.currentQR().takeIf { it.isNotEmpty() }?.let { qr ->
             val value = JSONObject(qr)
             state["qr"] = mapOf("value" to value.getString("value"), "expiresAt" to value.getLong("expiresAt"))
@@ -509,6 +512,22 @@ class WhatsAppModule : Module() {
     AsyncFunction("completeMessages") Coroutine { request: String -> withContext(WhatsAppDispatchers.inbox) {
       try {
         val response = Bridge.completeMessages(request)
+        if (response.isEmpty()) failure("INVALID_INPUT") else success(response)
+      } catch (_: Exception) { failure("NATIVE_CALL_FAILED") }
+    } }
+
+    AsyncFunction("newOutgoingMessage") Coroutine { request: String -> withContext(WhatsAppDispatchers.inbox) {
+      try {
+        val response = Bridge.createOutgoingMessage(request)
+        if (response.isEmpty()) failure("INVALID_INPUT") else success(response)
+      } catch (_: Exception) { failure("NATIVE_CALL_FAILED") }
+    } }
+
+    // No runtime lock: disconnect, logout and the inbox do not wait for a send, and retiring the connection cancels it.
+    AsyncFunction("sendText") Coroutine { request: String -> withContext(WhatsAppDispatchers.send) {
+      val session = ConnectionRuntime.session
+      if (session == null) failure("NOT_INITIALIZED") else try {
+        val response = session.sendText(request)
         if (response.isEmpty()) failure("INVALID_INPUT") else success(response)
       } catch (_: Exception) { failure("NATIVE_CALL_FAILED") }
     } }

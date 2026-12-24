@@ -755,3 +755,46 @@ func TestProfilePayloadsSplitAt500(t *testing.T) {
 		t.Fatalf("entry sizes %v", counts)
 	}
 }
+
+// A send holds the session lock while it reads, advances and stores; a decryption must wait for it,
+// and the other way around, or one of the two updates is lost.
+func TestAMessageDecryptedWhileAnotherIsEncryptedForTheSameBuyerKeepsBothSessionUpdates(t *testing.T) {
+	n := &controlledStorage{}
+	s := openTest(t, n)
+	ctx := context.Background()
+	const address = "555_1:0"
+	appendTo := func(ctx context.Context, mark byte) error {
+		current, err := s.GetSession(ctx, address)
+		if err != nil {
+			return err
+		}
+		return s.PutSession(ctx, address, append(current, mark))
+	}
+	if err := s.PutSession(ctx, address, []byte{'0'}); err != nil {
+		t.Fatal(err)
+	}
+	unlock := s.LockSessions() // the send: it has read the session and not yet stored it
+	current, err := s.GetSession(ctx, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decrypted := make(chan error, 1)
+	go func() {
+		decrypted <- s.DoDecryptionTxn(ctx, func(ctx context.Context) error { return appendTo(ctx, 'd') })
+	}()
+	select {
+	case err := <-decrypted:
+		t.Fatalf("decryption ran while a send held the sessions: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := s.PutSession(ctx, address, append(current, 's')); err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if err := <-decrypted; err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetSession(ctx, address); string(got) != "0sd" {
+		t.Fatalf("session updates lost: %q", got)
+	}
+}

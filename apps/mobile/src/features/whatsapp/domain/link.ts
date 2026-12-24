@@ -4,7 +4,7 @@ export type WhatsAppLink = Readonly<{
   id: LinkId;
   companyId: CompanyId;
   linkedByUserId: UserId;
-  /** Fixed by the first message; the library does not expose it on connect. */
+  /** Fixed by the first message of the account, not by the connection. */
   accountId: WhatsAppAccountId | null;
   startedAt: Date;
   /** null = active. At most one active link per installation. */

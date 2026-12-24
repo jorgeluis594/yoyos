@@ -1,5 +1,7 @@
 import { StyleSheet, View } from "react-native";
 import { ThemedText } from "@mobile/components/themed-text";
+import { SendIcon } from "@mobile/features/whatsapp/presentation/message-status";
+import type { SendState } from "@mobile/features/whatsapp/domain/outgoing-message";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../docs/design-tokens.json";
 import type { ReactNode } from "react";
@@ -14,13 +16,15 @@ export type MessageBubbleProps = Readonly<{
   notice: Readonly<{ label: string; spoken: string }> | null;
   /** True when the previous message was written by the other side, so the bubbles get more air. */
   turn: boolean;
+  /** The state shown beside the time of an outgoing message; incoming ones have none. */
+  send?: SendState | null;
   /** An image of the message, rendered above the text. */
   media?: ReactNode;
   testID?: string | undefined;
 }>;
 
 /** Incoming bubbles on the left, outgoing on the right, with the time at the bottom right. */
-export function MessageBubble({ incoming, text, time, spokenTime, notice, turn, media, testID }: MessageBubbleProps) {
+export function MessageBubble({ incoming, text, time, spokenTime, notice, turn, send = null, media, testID }: MessageBubbleProps) {
   const theme = useTheme();
   // A text notice is one screen-reader element so the label is read with the message; an image keeps its button reachable.
   const oneElement = notice !== null && media === undefined;
@@ -34,7 +38,10 @@ export function MessageBubble({ incoming, text, time, spokenTime, notice, turn, 
       {notice !== null ? <ThemedText type="small" accessibilityLabel={notice.spoken} style={{ color: theme.warning }}>{notice.label}</ThemedText> : null}
       {media}
       {text ? <ThemedText>{text}</ThemedText> : null}
-      <ThemedText themeColor="textSecondary" accessibilityLabel={spokenTime} style={styles.time}>{time}</ThemedText>
+      <View style={styles.meta}>
+        <ThemedText themeColor="textSecondary" accessibilityLabel={spokenTime} style={styles.time}>{time}</ThemedText>
+        {send !== null ? <SendIcon send={send} /> : null}
+      </View>
     </View>
   );
 }
@@ -45,5 +52,6 @@ const styles = StyleSheet.create({
   incoming: { alignSelf: "flex-start" },
   outgoing: { alignSelf: "flex-end" },
   turn: { marginTop: tokens.spacing["3"] },
-  time: { alignSelf: "flex-end", fontSize: caption.size, lineHeight: caption.lineHeight, fontVariant: ["tabular-nums"] },
+  meta: { alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: tokens.spacing["1"] },
+  time: { fontSize: caption.size, lineHeight: caption.lineHeight, fontVariant: ["tabular-nums"] },
 });
