@@ -4,8 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { DeliveryOptionsResponse, ZoneOptionContract, ZoneWithOptionsContract } from "@shared/contracts/delivery-settings";
 import { transitDayChoices, type DispatchWeekday, type TransitDays } from "@shared/dispatch-days";
 import { lacksAgencies, newOptionDraft, optionDraft, optionInput, weekdays, type OptionDraft, type OptionErrors,
-  type OptionInput } from "@mobile/features/delivery-settings/application/delivery-settings";
-import type { DeliverySettingsError } from "@mobile/features/delivery-settings/application/delivery-settings";
+  type DeliverySettingsError, type OptionInput } from "@mobile/features/delivery-settings/application/delivery-settings";
 import type { SaveStatus } from "@mobile/features/delivery-settings/presentation/use-instant-delivery-settings";
 import { EditorStatus } from "@mobile/features/delivery-settings/presentation/delivery-zone-editor";
 import { ThemedText } from "@mobile/components/themed-text";

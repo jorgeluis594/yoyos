@@ -66,7 +66,7 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
 
-  const places = useMemo(allPlaces, []);
+  const places = useMemo(() => allPlaces(), []);
   const term = normalize(query);
   const results = term.length < 2 ? [] : places.filter(place => place.term.includes(term)).slice(0, maxResults);
   const refused = status.kind === "refused" && status.target === "editor" && status.error.code === "INVALID_DELIVERY_ZONE" ? status.error.field : undefined;

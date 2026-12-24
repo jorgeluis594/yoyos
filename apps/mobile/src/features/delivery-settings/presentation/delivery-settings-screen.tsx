@@ -94,10 +94,12 @@ function useEditor(data: DeliverySettingsState) {
   const navigation = useNavigation();
   const [editor, setEditor] = useState<Editor | null>(null);
   const [dirty, setDirty] = useState(false);
+  // Each opening mounts a fresh editor. The ref tells a late answer whether its editor is still the open one.
+  const [key, setKey] = useState(0);
   const opened = useRef(0);
   const confirmDiscard = useCallback((discard: () => void) => showConfirmation({ title: t("settingsLeaveTitle"), confirmLabel: t("settingsLeaveConfirm"),
     cancelLabel: t("settingsLeaveStay"), destructive: true, onConfirm: discard }), [t]);
-  const show = (next: Editor | null) => { opened.current += 1; setDirty(false); setEditor(next); data.dismiss(); };
+  const show = (next: Editor | null) => { opened.current += 1; setKey(opened.current); setDirty(false); setEditor(next); data.dismiss(); };
   const guarded = (next: Editor | null) => {
     if (data.status.kind === "saving") return;
     if (dirty) confirmDiscard(() => show(next));
@@ -106,7 +108,7 @@ function useEditor(data: DeliverySettingsState) {
   usePreventRemove(dirty, ({ data: event }) => confirmDiscard(() => navigation.dispatch(event.action)));
   /** Closes without asking, unless another editor was opened while the save that asks for it was answered. */
   const closer = () => { const number = opened.current; return () => { if (opened.current === number) { setDirty(false); setEditor(null); } }; };
-  return { editor, key: opened.current, setDirty, open: guarded, close: () => guarded(null), cancel: () => show(null), closer };
+  return { editor, key, setDirty, open: guarded, close: () => guarded(null), cancel: () => show(null), closer };
 }
 
 export default function DeliverySettingsScreen() {
@@ -119,6 +121,7 @@ export default function DeliverySettingsScreen() {
   const editing = useEditor(data);
   const scroll = useRef<ScrollView>(null);
   const zonesTop = useRef(0);
+  const goToZones = () => scroll.current?.scrollTo({ y: zonesTop.current, animated: true });
   if (!company) return null;
   if (!settings) return data.loading ? <ScreenState status="loading" title={t("loadingDeliverySettings")} />
     : <ScreenState status="error" title={t("deliverySettingsLoadError")} onRetry={data.reload} />;
@@ -152,7 +155,7 @@ export default function DeliverySettingsScreen() {
     </View>;
   const coverage = (method: "home" | "agency") => warnings?.[method] ? <View style={styles.heading}>
     <ThemedText type="small" themeColor="textSecondary">{t(method === "home" ? "zonesMissingHome" : "zonesMissingAgency")}</ThemedText>
-    <Button variant="ghost" onPress={() => scroll.current?.scrollTo({ y: zonesTop.current, animated: true })}>{t("goToZones")}</Button></View> : null;
+    <Button variant="ghost" onPress={goToZones}>{t("goToZones")}</Button></View> : null;
 
   const zone = editor && editor.kind !== "pickup" ? options?.zones.find(value => value.id === editor.zoneId) ?? null : null;
   const option = editor?.kind === "option" ? zone?.options.find(value => value.id === editor.optionId) ?? null : null;
