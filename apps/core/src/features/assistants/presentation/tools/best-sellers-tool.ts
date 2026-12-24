@@ -12,7 +12,7 @@ import {
   clipText, otherCurrencySales, rankOneProduct, rankSoldProducts,
   type ProjectableDescribedVariant, type ProjectableSold, type RankedProduct,
 } from "@core/src/features/assistants/domain/product-sales-projection";
-import { day, page, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
+import { day, page, placeName, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
 import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
 import { todayLine } from "@core/src/features/assistants/presentation/tools/orders-texts";
 import { noProductMessage, pageOutOfRangeMessage } from "@core/src/features/assistants/presentation/tools/products-texts";
@@ -27,11 +27,11 @@ type Read<T> = Promise<Result<T, Failure>>;
 
 /** What the tool asks of the sales reads: the period as whole Lima days, and either the ranking (narrowed by `text`) or one product. */
 export type BestSellersRequest =
-  | Readonly<{ kind: "ranking"; period: SalesPeriod; text?: string }>
-  | Readonly<{ kind: "product"; period: SalesPeriod; productId: string }>;
+  | Readonly<{ kind: "ranking"; period: SalesPeriod; text?: string; branch?: string }>
+  | Readonly<{ kind: "product"; period: SalesPeriod; productId: string; branch?: string }>;
 /** The sold variants of the period with the products they belong to; a `product` request that finds no product of the store answers `product_not_found` and reads no order. */
 export type BestSellersAnswer =
-  | Readonly<{ kind: "sold"; storeCurrency: Currency; sold: ProjectableSold; described: readonly ProjectableDescribedVariant[] }>
+  | Readonly<{ kind: "sold"; storeCurrency: Currency; sold: ProjectableSold; described: readonly ProjectableDescribedVariant[]; branch?: string }>
   | Readonly<{ kind: "product_not_found" }>;
 
 /** What the tool needs of orders and products; `src/composition/assistant-product-sales-capabilities.ts` wires the composed operations. */
@@ -48,6 +48,7 @@ const inputSchema = z.strictObject({
   texto: z.string({ error: "texto debe ser un texto." }).trim().max(120, "texto admite como máximo 120 caracteres.").optional(),
   producto: z.string({ error: "producto debe ser un texto." }).trim().min(1, "producto no puede estar vacío.").max(100, "producto admite como máximo 100 caracteres.").optional(),
   pagina: optionalPage,
+  sucursal: placeName("sucursal").optional(),
 }, unknownField);
 
 const text = z.string();
@@ -57,7 +58,7 @@ const productSchema = z.strictObject({
   variantes: z.array(variantSchema).readonly().optional(), mas_variantes: text.optional(),
 });
 const outputSchema = z.strictObject({
-  hoy: text, resumen: text.optional(), mensaje: text.optional(), nota: text.optional(), pagina: z.number(), total: z.number(), hay_mas: text.optional(),
+  hoy: text, sucursal: text.optional(), resumen: text.optional(), mensaje: text.optional(), nota: text.optional(), pagina: z.number(), total: z.number(), hay_mas: text.optional(),
   productos: z.array(productSchema).readonly(), otras_monedas: z.array(text).readonly().optional(),
 });
 export type BestSellersOutput = z.output<typeof outputSchema>;
@@ -86,15 +87,18 @@ export function createBestSellersTool(deps: BestSellersDependencies, options: Be
       if (!resolved.success) return err(invalid(periodRefusalMessage(resolved.error)));
       const period = resolved.data;
       const phrase = periodPhrase(period, display);
-      const frame = { hoy: todayLine(display.day(today)) };
+      const dated = { hoy: todayLine(display.day(today)) };
+      const branchRequest = input.sucursal === undefined ? {} : { branch: input.sucursal };
+      const framed = (branch: string | undefined) => ({ ...dated, ...branch === undefined ? {} : { sucursal: branch } });
 
       if (input.producto !== undefined) {
         // A product identifier that is not a UUID cannot exist: it answers like an unknown product, without a read.
         if (!uuid.test(input.producto)) return err({ code: "NOT_FOUND", message: noProductMessage });
-        const answer = await deps.read({ kind: "product", period, productId: input.producto.toLowerCase() }, access);
+        const answer = await deps.read({ kind: "product", period, productId: input.producto.toLowerCase(), ...branchRequest }, access);
         if (!answer.success) return answer;
         if (answer.data.kind === "product_not_found") return err({ code: "NOT_FOUND", message: noProductMessage });
         const { storeCurrency, sold, described } = answer.data;
+        const frame = framed(answer.data.branch);
         const name = clipText(described[0]?.productName ?? "", maxProductName);
         const ignored = input.texto !== undefined && input.texto !== "" || input.orden !== undefined || input.pagina !== undefined;
         const note = ignored ? { nota: ignoredWithProductNote } : {};
@@ -109,10 +113,11 @@ export function createBestSellersTool(deps: BestSellersDependencies, options: Be
         return ok({ output: { ...frame, resumen, ...note, pagina: 1, total: 1, productos: [productItem(one)], ...otherFields }, empty: false });
       }
 
-      const answer = await deps.read({ kind: "ranking", period, ...input.texto ? { text: input.texto } : {} }, access);
+      const answer = await deps.read({ kind: "ranking", period, ...input.texto ? { text: input.texto } : {}, ...branchRequest }, access);
       if (!answer.success) return answer;
       if (answer.data.kind === "product_not_found") return err({ code: "NOT_FOUND", message: noProductMessage });
       const { storeCurrency, sold, described } = answer.data;
+      const frame = framed(answer.data.branch);
       const searched = input.texto === undefined || input.texto === "" ? undefined : input.texto;
       const current = input.pagina ?? 1;
       const ranking = rankSoldProducts(sold, described, { order: input.orden === "monto" ? "amount" : "units", page: current, storeCurrency, ...searched ? { text: searched } : {} });
@@ -151,7 +156,7 @@ const sampleProduct = (variants: number, more: number): BestSellersOutput["produ
 });
 function sampleRanking(): BestSellersOutput {
   return {
-    hoy: "Hoy es 31/10/2026", resumen: bestSellersTextHeader("del 01/10/2026 al 31/10/2026 (hasta hoy)", long(120, "polo "), 999_999, 20_000, "S/ 99,999,999.00", "S/ 99,999,999.00"),
+    hoy: "Hoy es 31/10/2026", sucursal: long(60, "S"), resumen: bestSellersTextHeader("del 01/10/2026 al 31/10/2026 (hasta hoy)", long(120, "polo "), 999_999, 20_000, "S/ 99,999,999.00", "S/ 99,999,999.00"),
     pagina: 1, total: 21, hay_mas: "hay más: pide la página 2", productos: Array.from({ length: 20 }, () => sampleProduct(3, 97)),
     otras_monedas: ["USD", "EUR"].map((currency) => `Además vendiste en ${currency}, entre los productos que coinciden con "${long(120, "polo ")}": ${unitsText(99_999)}, US$ 99,999,999.00, fuera de estas cifras.`),
   };

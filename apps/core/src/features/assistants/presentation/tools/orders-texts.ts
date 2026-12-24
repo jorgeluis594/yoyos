@@ -17,7 +17,11 @@ export function readinessText(readiness: ProjectableReadiness, shortItems: reado
   switch (reason.code) {
     case "SHIP_PAYMENT_REQUIRED": return `${t("orderFulfillment.SHIP_PAYMENT_REQUIRED")}${reason.pendingReport ? ` ${pendingReportSentence}` : ""}`;
     case "PAYMENT_REQUIRED": return [t("orderFulfillment.PAYMENT_REQUIRED"), owed ? `Por cobrar: ${owed}.` : "", reason.pendingReport ? pendingReportSentence : ""].filter(Boolean).join(" ");
-    case "STOCK_WAITING": return t(`orderFulfillment.STOCK_WAITING_${operation}`, { items: shortItems.join(", ") });
+    case "STOCK_WAITING": {
+      const items = shortItems.join(", ");
+      if (reason.warehouse === undefined) return t(`orderFulfillment.STOCK_WAITING_${operation}`, { items });
+      return `Para ${operation === "ship" ? "enviar" : "entregar"} falta stock de ${items} en el almacén ${reason.warehouse}.`;
+    }
   }
 }
 

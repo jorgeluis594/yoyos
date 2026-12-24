@@ -12,7 +12,8 @@ export type VariantReference =
   | Readonly<{ kind: "sku"; sku: string }>;
 /** What the agent asked to change: prices as sent (text or number, parsed by the products feature), `null` clears the purchase price or the SKU, `stock` is the new total. */
 export type VariantChangeRequest = Readonly<{ price?: string | number; purchasePrice?: string | number | null; newSku?: string | null; stock?: number; active?: boolean }>;
-export type EditVariantRequest = Readonly<{ ref: VariantReference; changes: VariantChangeRequest }>;
+/** `warehouse`: the name of the warehouse the new stock count is of, as the agent sent it. */
+export type EditVariantRequest = Readonly<{ ref: VariantReference; changes: VariantChangeRequest; warehouse?: string }>;
 
 export type EditedProduct = Readonly<{
   id: string; name: string; currency: string; hidden: boolean; hasOptions: boolean;

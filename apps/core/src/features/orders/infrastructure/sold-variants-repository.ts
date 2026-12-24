@@ -10,7 +10,7 @@ import type { CompanyId } from "@core/src/features/orders/domain/order";
 import type { SalesReadFailure } from "@core/src/features/orders/application/sales-types";
 import type { CurrencySoldTotals, SoldVariant, SoldVariantsSummary, SummarizeSoldVariantsInput } from "@core/src/features/orders/application/summarize-sold-variants";
 import type { FindVariantSaleDatesInput, VariantSaleDates } from "@core/src/features/orders/application/find-variant-sale-dates";
-import { visibleOrder } from "@core/src/features/orders/infrastructure/order-visibility";
+import { ofBranch, visibleOrder } from "@core/src/features/orders/infrastructure/order-visibility";
 import { centsText, moneyOfCents } from "@core/src/features/orders/infrastructure/sales-cents";
 
 const count = z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().refine(Number.isSafeInteger));
@@ -53,7 +53,7 @@ export function soldVariantsSql(companyId: string, input: SummarizeSoldVariantsI
   const narrowed = input.variantIds === undefined ? Prisma.empty : Prisma.sql`HAVING GROUPING(i."variantId") = 1 OR i."variantId" = ANY(${[...input.variantIds]}::uuid[])`;
   return Prisma.sql`WITH w AS (
       SELECT o.id, o.currency FROM "Order" o
-      WHERE o."companyId" = ${companyId}::uuid AND o."createdAt" >= ${input.window.from} AND o."createdAt" < ${input.window.before} AND NOT o.cancelled AND ${visibleOrder}
+      WHERE o."companyId" = ${companyId}::uuid AND o."createdAt" >= ${input.window.from} AND o."createdAt" < ${input.window.before} AND NOT o.cancelled AND ${visibleOrder} ${ofBranch(input.branchId)}
     ), sold AS (
       SELECT w.currency, i."variantId", GROUPING(i."variantId") AS whole, sum(i.quantity) AS units, sum(i.subtotal - i."orderDiscountShare") AS amount
       FROM w JOIN "OrderItem" i ON i."companyId" = ${companyId}::uuid AND i."orderId" = w.id AND i."orderId" = ANY(ARRAY(SELECT id FROM w))
@@ -96,7 +96,7 @@ export async function readSoldVariants(input: SummarizeSoldVariantsInput, compan
 export function saleDatesSql(companyId: string, input: FindVariantSaleDatesInput): Prisma.Sql {
   const probe = (condition: Prisma.Sql, direction: Prisma.Sql) => Prisma.sql`SELECT oi."orderCreatedAt" FROM "OrderItem" oi
       JOIN "Order" o ON o."companyId" = oi."companyId" AND o.id = oi."orderId"
-      WHERE oi."companyId" = ${companyId}::uuid AND oi."variantId" = ids.variant_id AND ${condition} AND NOT o.cancelled AND ${visibleOrder}
+      WHERE oi."companyId" = ${companyId}::uuid AND oi."variantId" = ids.variant_id AND ${condition} AND NOT o.cancelled AND ${visibleOrder} ${ofBranch(input.branchId)}
       ORDER BY oi."orderCreatedAt" ${direction} LIMIT 1`;
   const inWindow = Prisma.sql`oi."orderCreatedAt" >= ${input.window.from} AND oi."orderCreatedAt" < ${input.window.before}`;
   const before = Prisma.sql`oi."orderCreatedAt" < ${input.window.from}`;

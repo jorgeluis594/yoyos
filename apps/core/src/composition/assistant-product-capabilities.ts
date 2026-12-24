@@ -3,7 +3,6 @@ import type { Result } from "@shared/result";
 import type { Money } from "@shared/money";
 import type { CatalogSubdomain } from "@shared/catalog-subdomain";
 import { products, type AssistantReadOperation } from "@core/src/features/products/composition";
-import { mainStockScope } from "@core/src/features/branches/composition";
 import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { catalogStorefront, storeUrl, type StorefrontState } from "@core/src/features/catalog";
 import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
@@ -16,6 +15,8 @@ import { publicImageUrl } from "@core/src/shared/images";
 import { authIssuer } from "@core/src/shared/infrastructure/auth";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { createReadSlots } from "@core/src/composition/assistant-read-slots";
+import { readStorePlaces, storeStockScope, type ReadStorePlaces } from "@core/src/composition/assistant-places";
+import type { StorePlaces } from "@core/src/features/assistants/domain/places";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import type {
@@ -33,8 +34,10 @@ type Snapshot = <T, E extends ReadError>(work: () => Promise<Result<T, E>>, oper
 export type ProductCapabilityPorts = Readonly<{
   snapshot: Snapshot;
   describe: (companyId: AssistantAccess["companyId"]) => Promise<Result<StorefrontState, ReadError>>;
-  /** The warehouses whose stock the call adds up; read before the snapshot, so its statements are not the snapshot's. */
-  stockScope: () => Promise<Result<StockScope, ReadError>>;
+  /** The store's warehouses, whose stock the call adds up; read before the snapshot, so its statements are not the snapshot's. */
+  readPlaces: ReadStorePlaces;
+  /** A product's units in each warehouse of the scope, for Ver producto in a store with warehouses. */
+  stockByWarehouse: (productId: ProductId, scope: StockScope) => ReturnType<typeof products.readStockByWarehouse>;
   search: (request: ProductSearchRequest, scope: StockScope) => Promise<Result<AssistantSearchOutcome, SearchForAssistantError>>;
   find: (reference: ProductReferenceRequest, scope: StockScope) => Promise<Result<FoundProduct | null, AssistantReadError>>;
   listCategories: (currency: StorefrontState["currency"]) => Promise<Result<readonly AssistantCategory[], AssistantReadError>>;
@@ -120,12 +123,28 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
     };
   }
 
-  /** The stock scope, or the logged reading-failure answer. */
-  async function scopeFor(tool: string, access: AssistantAccess): Promise<Result<StockScope, ToolRunError>> {
-    const scope = await ports.stockScope();
-    if (scope.success) return scope;
-    log.error({ event: "assistant_tool_failed", companyId: access.companyId, connectionId: access.connectionId, tool, errorCode: scope.error.code }, "assistant_tool_failed");
+  /** The store's places, or the logged reading-failure answer. */
+  async function placesFor(tool: string, access: AssistantAccess): Promise<Result<StorePlaces, ToolRunError>> {
+    const places = await ports.readPlaces(access.companyId);
+    if (places.success) return places;
+    log.error({ event: "assistant_tool_failed", companyId: access.companyId, connectionId: access.connectionId, tool, errorCode: places.error.code }, "assistant_tool_failed");
     return err(failure());
+  }
+
+  /** The product with the units of each warehouse, read in its own snapshot so the detail read keeps its statement budget. */
+  async function withWarehouses(product: ProjectableProduct, found: Product, places: StorePlaces, access: AssistantAccess): Promise<Result<ProjectableProduct, ToolRunError>> {
+    if (!places.enabled) return ok(product);
+    const units = await guarded("ver_producto", "detail", access, () => ports.stockByWarehouse(found.id, storeStockScope(places)));
+    if (!units.success) return units;
+    const names = new Map(places.warehouses.map((warehouse) => [warehouse.id, warehouse.name]));
+    const byVariant = new Map(units.data.map((variant) => [variant.variantId, variant.units]));
+    return ok({
+      ...product, warehouses: places.warehouses.map((warehouse) => warehouse.name),
+      // `productOf` keeps the order of the product's variants.
+      variants: product.variants.map((variant, index) => ({
+        ...variant, byWarehouse: (byVariant.get(found.variants[index]!.id) ?? []).map((unit) => ({ warehouse: names.get(unit.warehouseId) ?? "", stock: unit.quantity })),
+      })),
+    });
   }
 
   /** Takes a slot, runs one budgeted snapshot, and turns any read failure into the logged reading-failure answer. */
@@ -159,14 +178,14 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
       });
     },
     async search(request, access) {
-      const scope = await scopeFor("buscar_productos", access);
-      if (!scope.success) return scope;
+      const places = await placesFor("buscar_productos", access);
+      if (!places.success) return places;
       return guarded<ProductSearchAnswer>("buscar_productos", "search", access, async () => {
         const described = await ports.describe(access.companyId);
         if (!described.success) return described;
         const state = described.data;
         const storefront = projectStorefront(state, ports.storeUrl);
-        const found = await ports.search(request, scope.data);
+        const found = await ports.search(request, storeStockScope(places.data));
         if (found.success) {
           if ("kind" in found.data) return ok({ storefront, kind: "unknown_category", categories: found.data.categories });
           const { items, page, total, storeHasProducts } = found.data;
@@ -180,17 +199,23 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
       });
     },
     async find(reference, access) {
-      const scope = await scopeFor("ver_producto", access);
-      if (!scope.success) return scope;
-      return guarded("ver_producto", "detail", access, async () => {
+      const places = await placesFor("ver_producto", access);
+      if (!places.success) return places;
+      let read: Product | null = null;
+      const answer = await guarded("ver_producto", "detail", access, async () => {
         const described = await ports.describe(access.companyId);
         if (!described.success) return described;
         const state = described.data;
-        const found = await ports.find(reference, scope.data);
+        const found = await ports.find(reference, storeStockScope(places.data));
         if (!found.success) return found;
+        read = found.data?.product ?? null;
         const storefront = projectStorefront(state, ports.storeUrl);
         return ok({ storefront, product: found.data === null ? null : productOf(found.data.product, found.data.searchedVariantId, found.data.categories, state, await photosOf(found.data)) });
       });
+      const product = read as Product | null;
+      if (!answer.success || !answer.data.product || !product) return answer;
+      const withUnits = await withWarehouses(answer.data.product, product, places.data, access);
+      return withUnits.success ? ok({ ...answer.data, product: withUnits.data }) : withUnits;
     },
   };
 }
@@ -198,7 +223,8 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
 export const productToolsDependencies: ProductToolsDependencies = createProductToolsDependencies({
   snapshot: (work, operation) => products.readForAssistant(work, operation),
   describe: (companyId) => catalogStorefront.describe(companyId),
-  stockScope: mainStockScope,
+  readPlaces: readStorePlaces,
+  stockByWarehouse: (productId, scope) => products.readStockByWarehouse(productId, scope),
   search: (request, scope) => products.searchForAssistant(request, scope),
   listCategories: (currency) => products.listCategoriesForAssistant({ currency }),
   find: (reference, scope) => products.findForAssistant(reference.by === "id" ? { by: "id", id: reference.id as ProductId } : reference, scope),

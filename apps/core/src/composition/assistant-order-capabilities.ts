@@ -2,6 +2,9 @@ import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { orders } from "@core/src/features/orders";
 import { deliverySettings } from "@core/src/features/delivery-settings";
+import { branchesFeature, isFeatureOn } from "@core/src/features/business-features/composition";
+import { findOrderPlaces } from "@core/src/features/orders/composition-order-places";
+import type { OrderId } from "@core/src/features/orders/domain/order";
 import { parseOrderNumber } from "@core/src/features/orders/domain/checkout";
 import { parseScheduledDispatchFilter, type AggregateCriteria } from "@core/src/features/orders/application/list-order-aggregates";
 import type { DispatchDate } from "@shared/dispatch-date";
@@ -41,6 +44,31 @@ function criteriaOf(query: SearchOrdersQuery): Result<AggregateCriteria, Failure
   });
 }
 
+type Readiness = ReturnType<typeof orders.describeDispatchReadiness>;
+const waitsForStock = (readiness: Readiness) => readiness?.kind === "blocked" && readiness.reason.code === "STOCK_WAITING";
+
+/**
+ * In a store with warehouses, a readiness that waits for stock names the order's warehouse. The places of all of them are read in one statement, and
+ * nothing is read when none waits.
+ */
+async function warehouseNames(
+  entries: readonly Readonly<{ id: OrderId; readiness: Readiness }>[], access: AssistantAccess,
+): Promise<Result<ReadonlyMap<OrderId, string>, Source>> {
+  const waiting = entries.filter((entry) => waitsForStock(entry.readiness)).map((entry) => entry.id);
+  if (waiting.length === 0) return ok(new Map());
+  const enabled = await isFeatureOn(access.companyId, branchesFeature);
+  if (!enabled.success) return enabled;
+  if (!enabled.data) return ok(new Map());
+  const places = await findOrderPlaces(waiting);
+  if (!places.success) return places;
+  return ok(new Map(places.data.flatMap((place) => place.warehouse ? [[place.orderId, place.warehouse.name] as const] : [])));
+}
+
+function namedReadiness<R extends Readiness>(readiness: R, warehouse: string | undefined) {
+  if (warehouse === undefined || readiness?.kind !== "blocked" || readiness.reason.code !== "STOCK_WAITING") return readiness;
+  return { ...readiness, reason: { ...readiness.reason, warehouse } };
+}
+
 /** The order operations of the orders feature as the order tools consume them. Runs inside the connection's tenant context. */
 export const orderToolsDependencies: OrderToolsDependencies = {
   clock: () => new Date(),
@@ -67,7 +95,10 @@ export const orderToolsDependencies: OrderToolsDependencies = {
     const described = await orders.describeDispatchStock([order]);
     if (!described.success) return err(failed("ver_pedido", access, described.error));
     const stock = described.data.get(order.id) ?? { stockDue: null, shortAtCurrentStock: [] };
-    return ok({ order, stock: { stockDue: stock.stockDue }, readiness: orders.describeDispatchReadiness(order, stock) });
+    const readiness = orders.describeDispatchReadiness(order, stock);
+    const names = await warehouseNames([{ id: order.id, readiness }], access);
+    if (!names.success) return err(failed("ver_pedido", access, names.error));
+    return ok({ order, stock: { stockDue: stock.stockDue }, readiness: namedReadiness(readiness, names.data.get(order.id)) });
   },
   async summarizeUnpaid(query, access) {
     const criteria = criteriaOf(query);
@@ -77,6 +108,10 @@ export const orderToolsDependencies: OrderToolsDependencies = {
   async listDispatchQueue(query, today, access) {
     const criteria = criteriaOf(query);
     if (!criteria.success) return criteria;
-    return lift("buscar_pedidos", access, await orders.listDispatchQueue({ today: today as DispatchDate, criteria: criteria.data }, orderAccess(access)), (queue) => queue);
+    const queue = await orders.listDispatchQueue({ today: today as DispatchDate, criteria: criteria.data }, orderAccess(access));
+    if (!queue.success) return err(failed("buscar_pedidos", access, queue.error));
+    const names = await warehouseNames(queue.data.entries.map((entry) => ({ id: entry.order.id, readiness: entry.readiness })), access);
+    if (!names.success) return err(failed("buscar_pedidos", access, names.error));
+    return ok({ ...queue.data, entries: queue.data.entries.map((entry) => ({ ...entry, readiness: namedReadiness(entry.readiness, names.data.get(entry.order.id))! })) });
   },
 };

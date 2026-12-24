@@ -31,9 +31,11 @@ export type CreateProductInput = Readonly<{
   photoLinks: readonly string[];
   options: readonly Readonly<{ name: string; values: readonly string[] }>[];
   variants: readonly Readonly<{ values: readonly string[]; price: Price; stock: number; sku?: string; purchasePrice?: Price }>[];
+  /** The name of the warehouse of the initial stock, as the agent sent it; without it, the main branch's. */
+  warehouse?: string;
 }>;
-/** What the products feature validates without writing: the input without the key and the photos. */
-export type CreateRequest = Omit<CreateProductInput, "key" | "photoLinks">;
+/** What the products feature validates without writing: the input without the key, the photos and the warehouse. */
+export type CreateRequest = Omit<CreateProductInput, "key" | "photoLinks" | "warehouse">;
 
 /** A photo link that cannot be used, by its position in the list sent (from 1). */
 export type PhotoProblem = Readonly<{ position: number; link: string; reason: LinkRefusal | "repeated" }>;

@@ -132,7 +132,7 @@ describe("crear_producto with a real database", () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const { deps } = toolWith({
-      create: async (input) => { const created = await createProductCapabilityPorts.create(input, userId); reached(); await gate; return created; },
+      create: async (input, _userId, stock) => { const created = await createProductCapabilityPorts.create(input, userId, stock); reached(); await gate; return created; },
     });
     const input = { key: `key-${randomUUID()}`, name: "Blusa retenida", description: null, hidden: false, categoryNames: [], photoLinks: [], options: [], variants: [{ values: [], price: "10", stock: 1 }] } satisfies CreateProductInput;
     const creating = deps.create(input, access);

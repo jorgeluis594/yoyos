@@ -6,15 +6,17 @@ import type { AssistantAccess } from "@core/src/features/assistants/application/
 import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import { periodDays, previousPeriod, resolveSalesPeriod, windowOf } from "@core/src/features/assistants/domain/sales-period";
 import { toSalesSummaryOutput, type ProjectableFigures, type ProjectableSalesSummary } from "@core/src/features/assistants/domain/sales-projection";
-import { day, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
+import { day, placeName, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
 import { display } from "@core/src/features/assistants/presentation/display";
 import { todayLine } from "@core/src/features/assistants/presentation/tools/orders-texts";
+import { branchParameter } from "@core/src/features/assistants/presentation/tools/place-texts";
 import { periodRefusalMessage } from "@core/src/features/assistants/presentation/tools/sales-texts";
 
 type Window = Readonly<{ from: Date; before: Date }>;
 /** The read the tool needs: both windows as Lima midnights, and the days of the period read (the guard decides the too-many-orders text from them). */
-export type SalesSummaryRequest = Readonly<{ current: Window; previous: Window; periodDays: number }>;
-export type SalesSummaryRead = Readonly<{ summary: ProjectableSalesSummary; storeCurrency: string }>;
+/** `branch`: the name the agent wrote; the read answers it as the store writes it. */
+export type SalesSummaryRequest = Readonly<{ current: Window; previous: Window; periodDays: number; branch?: string }>;
+export type SalesSummaryRead = Readonly<{ summary: ProjectableSalesSummary; storeCurrency: string; branch?: string }>;
 
 /** What the tool needs; `src/composition/assistant-sales-summary-capabilities.ts` binds the sales guard and the orders operations. Failures come back as tool errors with the text to show. */
 export type SalesSummaryToolDependencies = Readonly<{
@@ -23,7 +25,7 @@ export type SalesSummaryToolDependencies = Readonly<{
 }>;
 
 const input = z.strictObject({
-  desde: day.optional(), hasta: day.optional(),
+  desde: day.optional(), hasta: day.optional(), sucursal: placeName("sucursal").optional(),
 }, unknownField);
 
 const text = z.string();
@@ -36,7 +38,7 @@ const block = z.strictObject({
   comparacion: z.strictObject({ encabezado: text, lineas: z.array(text).readonly() }).optional(),
 });
 const output = z.strictObject({
-  hoy: text, periodo: text.optional(), significado: text.optional(), mensaje: text.optional(),
+  hoy: text, sucursal: text.optional(), periodo: text.optional(), significado: text.optional(), mensaje: text.optional(),
   bloques: z.array(block).readonly(),
   pagos_por_revisar: text.optional(), cancelados: z.array(text).readonly().optional(), periodo_anterior: z.array(text).readonly().optional(),
 });
@@ -51,6 +53,7 @@ export const salesSummaryDescription = [
   "Los pedidos cancelados no cuentan; si guardan pagos confirmados el resumen lo avisa, y para devolver ese dinero hay que anular esos pagos en Yoyos desde la web, no desde el agente. «Pagos por revisar» cuenta reportes de compradores que el dueño aprueba o rechaza en Yoyos.",
   "Siguientes pasos: para ver los pedidos detrás de «Por cobrar» usa buscar_pedidos con pago «por cobrar» y creado_desde y creado_hasta del periodo leído; para todo lo que te deben, de cualquier fecha, buscar_pedidos solo con pago «por cobrar»; para los pedidos con un pago por revisar, buscar_pedidos con las mismas fechas y sin pago. Para lo más vendido usa lo_mas_vendido con las mismas fechas; para lo que no se vende usa productos_sin_ventas con el periodo que nombró el dueño o, si no nombró ninguno, los últimos 30 días.",
   "Cada moneda trae su propio bloque completo; nunca sumes monedas distintas.",
+  `${branchParameter} buscar_pedidos no filtra por sucursal.`,
 ].join(" ");
 
 /** The 24 KB worst case: three currency blocks at maximum amounts and counts, each with a comparison, plus the reports and the cancelled lines of a fourth currency. */
@@ -70,7 +73,7 @@ function sampleOutput(): SalesSummaryAnswer {
     { current: [...codes.map(big), brlCancelled], previous: codes.map(big), pendingReports: { reports: 99_999, orders: 99_999 }, storeHasOrders: true },
     { display, period, previous: previousPeriod(period), today: "2026-10-30", storeCurrency: "PEN" },
   );
-  return { hoy: todayLine("30/10/2026"), ...projected };
+  return { hoy: todayLine("30/10/2026"), sucursal: "S".repeat(60), ...projected };
 }
 
 export function createSalesSummaryTool(deps: SalesSummaryToolDependencies): RegisteredTool<z.output<typeof input>, SalesSummaryAnswer> {
@@ -81,10 +84,11 @@ export function createSalesSummaryTool(deps: SalesSummaryToolDependencies): Regi
       const period = resolveSalesPeriod(raw, today);
       if (!period.success) return err({ code: "INVALID_INPUT", message: periodRefusalMessage(period.error) });
       const previous = previousPeriod(period.data);
-      const read = await deps.summarize({ current: windowOf(period.data), previous: windowOf(previous), periodDays: periodDays(period.data) }, access);
+      const read = await deps.summarize({ current: windowOf(period.data), previous: windowOf(previous), periodDays: periodDays(period.data), ...raw.sucursal === undefined ? {} : { branch: raw.sucursal } }, access);
       if (!read.success) return read;
       const { output: projected, empty } = toSalesSummaryOutput(read.data.summary, { display, period: period.data, previous, today, storeCurrency: read.data.storeCurrency });
-      return ok({ output: { hoy: todayLine(display.day(today)), ...projected }, empty });
+      const branch = read.data.branch === undefined ? {} : { sucursal: read.data.branch };
+      return ok({ output: { hoy: todayLine(display.day(today)), ...branch, ...projected }, empty });
     },
   };
 }

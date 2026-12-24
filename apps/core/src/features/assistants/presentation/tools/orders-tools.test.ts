@@ -150,6 +150,14 @@ describe("ver_pedido", () => {
   });
 });
 
+describe("an order waiting for stock", () => {
+  test("names its warehouse in the readiness", async () => {
+    const readiness = { kind: "blocked" as const, operation: "ship" as const, reason: { code: "STOCK_WAITING" as const, variantIds: ["v"], warehouse: "Miraflores" } };
+    const { call } = setup({ findOrder: vi.fn(async () => ok({ order: order(1001), stock: { stockDue: { kind: "waiting" as const } }, readiness })) });
+    expect((await call("ver_pedido", { numero: "1001" })).run).toMatchObject({ success: true, data: { output: { preparacion: { listo: false, texto: "Para enviar falta stock de Camisa en el almacén Miraflores." } } } });
+  });
+});
+
 describe("buscar_pedidos with pago «por cobrar»", () => {
   const owing = () => vi.fn(async () => ok({ count: 2, withPendingReport: 1, owed: [pen(150)] }));
 
