@@ -160,10 +160,12 @@ export function useOrderSaleDocumentActions(props: OrderSaleDocumentActionsProps
   // The nota de venta joins the card as it is: the order view reads the order again through `onChange`, and its PDF prints at once.
   const salesNoteIssued = (note: SalesNoteRowJson) => {
     setDialog(null);
-    const joins = card !== null && card.kind !== "unavailable";
-    if (joins) take({ ...card, salesNote: note }, true);
+    // The card as it is now: the page may have brought a newer one while the note was being issued.
+    const current = queryClient.getQueryData<SaleDocumentCardJson | null>(queryKey) ?? null;
+    const joins = current !== null && current.kind !== "unavailable";
+    if (joins) take({ ...current, salesNote: note }, true);
     announce("polite", t("saleDocument.announce.salesNoteCreated", { number: documentNumberOf(note) }));
-    focusButton(joins ? card : undefined);
+    focusButton(joins ? current : undefined);
     downloadDocument(note, "pdf");
   };
   const hasSalesNote = () => { setDialog(null); announce("alert", t("saleDocument.announce.hasSalesNote")); refresh(true); focusButton(); };

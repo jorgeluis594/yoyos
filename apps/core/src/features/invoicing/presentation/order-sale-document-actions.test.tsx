@@ -555,6 +555,19 @@ describe("useOrderSaleDocumentActions with a nota de venta", () => {
     expect(number()).toBe("Nota de venta NV01-15");
     expect(onChange).toHaveBeenCalled();
   });
+  test("adds the sales note to the card the page brought while it was being issued", async () => {
+    let release!: () => void;
+    const issue = vi.fn(() => new Promise<ReturnType<typeof ok<typeof noteRow>>>((resolve) => { release = () => resolve(ok(noteRow)); }));
+    const view = await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
+    await issueNote();
+    await click(button("Emitir nota de venta"));
+    await view.render({ card: attempt() });
+    await settle();
+    await act(async () => release());
+    await settle();
+    expect(number().replaceAll("\u00a0", " ")).toBe("Boleta B001-124 · Nota de venta NV01-15");
+  });
+
   test("keeps the dialog open with the customer and a refreshed detail when the order changed", async () => {
     const issue = vi.fn(async () => err({ code: "ORDER_CHANGED", message: "x", salesNotePreview: salesNotePreview({ total: 99, digest: "digest-99", lines: [{ description: "Traje", quantity: 1, unitPrice: 99, total: 99 }] }) }));
     await mount({ card: none(), salesNoteApi: { ...fakeSalesNoteApi(), issue } });
