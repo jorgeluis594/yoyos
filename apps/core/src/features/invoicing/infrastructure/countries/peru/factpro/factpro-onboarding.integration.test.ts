@@ -16,7 +16,7 @@ const adapter = (overrides: Partial<{ accountToken: string | null; baseUrl: stri
   open: (value) => { const text = new TextDecoder().decode(value); return text.startsWith("sealed:") ? ok(text.slice(7) as ProviderToken) : err({ code: "TOKEN_UNREADABLE", message: "x" }); },
   log: { info: (f) => logs.push(f), warn: (f) => logs.push(f), error: (f) => logs.push(f) },
 });
-const series = (kind: "consumer" | "business" = "consumer") => ({ kind, series: (kind === "consumer" ? "B001" : "F001") as never, nextNumber: 124 as never });
+const series = (kind: "consumer" | "business" = "consumer") => ({ kind, series: (kind === "consumer" ? "B001" : "F001") as never });
 
 beforeAll(async () => { fake = await startFakeFactpro(0, "v2"); });
 afterAll(async () => { await fake.close(); });
@@ -62,7 +62,7 @@ describe("Factpro onboarding against the fake server", () => {
       departamento: "LIMA", provincia: "LIMA METROPOLITANA", distrito: "MIRAFLORES", direccion: "Av. Larco 123" });
     expect(await adapter().createSeries(token.data, issuer, series())).toEqual({ success: true, data: null });
     expect(await adapter().createSeries(token.data, issuer, series("business"))).toEqual({ success: true, data: null });
-    expect(fake.companies.get("20601234567")?.series.map((entry) => entry.body)).toEqual([{ tipo_documento: "BOLETA ELECTRÓNICA", numero: "124" }, { tipo_documento: "FACTURA ELECTRÓNICA", numero: "124" }]);
+    expect(fake.companies.get("20601234567")?.series.map((entry) => entry.body)).toEqual([{ tipo_documento: "BOLETA DE VENTA ELECTRÓNICA", numero: "B001" }, { tipo_documento: "FACTURA ELECTRÓNICA", numero: "F001" }]);
   });
 
   test("a series or establishment the provider says already exists counts as done", async () => {
