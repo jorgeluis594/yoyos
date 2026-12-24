@@ -185,7 +185,7 @@ export async function seedSalesLoadFixture(admin: pg.Client, options: Readonly<{
   const catalog = stat(3000 * scale) + 21;
   const store = await seedStore(admin, {
     companyId: randomUUID(), start: "2023-12-01", end: "2028-01-01", ordersPerDay, products: catalog,
-    staleProducts: 20, wideProductVariants: 60, staleItemsPerVariant: stat(3000 * scale), staleStart: "2023-12-01",
+    staleProducts: 20, wideProductVariants: 60, staleItemsPerVariant: stat(3000 * scale), staleStart: "2023-12-01", branches: true,
   });
   const oneYearStore = await seedStore(admin, { companyId: randomUUID(), start: "2027-01-01", end: "2028-01-01", ordersPerDay, products: catalog });
   const otherStores: SeededStore[] = [];
