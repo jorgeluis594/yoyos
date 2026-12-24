@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import type { PaymentMethodResponse } from "@shared/contracts/payment-methods";
 import { PaymentMethodsScreen } from "./payment-methods-screen";
-import type { ClientErrorCode, PaymentMethodsClient } from "./payment-methods-client";
+import { renderWithQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 // jsdom has no layout: Radix reads these.
@@ -20,7 +20,7 @@ await i18n.use(initReactI18next).init({ lng: "es", resources, interpolation: { e
 let root: Root | undefined;
 let container: HTMLDivElement;
 beforeEach(() => { container = document.body.appendChild(document.createElement("div")); });
-afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = ""; });
+afterEach(() => { act(() => root?.unmount()); root = undefined; container.remove(); document.body.innerHTML = ""; vi.unstubAllGlobals(); });
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const wallet = (n: number, name: string, extra: Partial<PaymentMethodResponse> = {}) => ({ id: uuid(n), version: 1, kind: "digital_wallet", name, visibleToBuyers: true,
@@ -30,23 +30,48 @@ const transfer = (n: number, name: string) => ({ id: uuid(n), version: 1, kind: 
 const cash = (n: number, name = "Efectivo") => ({ id: uuid(n), version: 1, kind: "cash", name }) as PaymentMethodResponse;
 
 const ok = <T,>(data: T) => ({ success: true as const, data });
-const failed = (code: ClientErrorCode, method?: PaymentMethodResponse) => ({ success: false as const, error: { message: code, code, ...(method ? { method } : {}) } });
-type Overrides = Partial<{ [K in keyof PaymentMethodsClient]: ReturnType<typeof vi.fn> }>;
-function fakeClient(lists: readonly (readonly PaymentMethodResponse[] | "error")[], overrides: Overrides = {}) {
+const failed = (code: string, method?: PaymentMethodResponse) => ({ success: false as const, error: { code, ...(method ? { method } : {}) } });
+type Result = ReturnType<typeof ok<unknown>> | ReturnType<typeof failed>;
+type Operation = "list" | "create" | "update" | "setVisibility" | "reorder" | "remove" | "checkQr" | "uploadImage";
+type FakeServer = Record<Operation, ReturnType<typeof vi.fn<(...args: unknown[]) => unknown>>>;
+function fakeClient(lists: readonly (readonly PaymentMethodResponse[] | "error")[], overrides: Partial<FakeServer> = {}): FakeServer {
   let call = 0;
   const list = vi.fn(async () => {
     const next = lists[Math.min(call++, lists.length - 1)]!;
     return next === "error" ? failed("IN_DOUBT") : ok({ methods: next, limit: 20 });
   });
-  const client = { list, create: vi.fn(async () => failed("UNKNOWN")), update: vi.fn(async () => failed("UNKNOWN")), setVisibility: vi.fn(async () => failed("UNKNOWN")),
-    reorder: vi.fn(async () => failed("UNKNOWN")), remove: vi.fn(async () => failed("UNKNOWN")), checkQr: vi.fn(async () => ok("verified" as const)),
-    uploadImage: vi.fn(async () => ok({ id: uuid(900), url: "https://images.test/new.png" })), ...overrides } as unknown as PaymentMethodsClient & Record<string, ReturnType<typeof vi.fn>>;
-  return client;
+  return { list, create: vi.fn(async () => failed("UNKNOWN")), update: vi.fn(async () => failed("UNKNOWN")), setVisibility: vi.fn(async () => failed("UNKNOWN")),
+    reorder: vi.fn(async () => failed("UNKNOWN")), remove: vi.fn(async () => failed("UNKNOWN")), checkQr: vi.fn(async () => ok("verified")),
+    uploadImage: vi.fn(async () => ok({ id: uuid(900), url: "https://images.test/new.png" })), ...overrides };
 }
 
-async function mount(client: PaymentMethodsClient, cardsEnabled = false) {
+/** The HTTP answer of a result: «IN_DOUBT» is a request that never got one. */
+function answer(given: unknown, body: (data: never) => unknown = (data) => data) {
+  const result = given as Result;
+  if (result.success) return result.data === null ? new Response(null, { status: 204 }) : Response.json(body(result.data as never));
+  const { code, ...rest } = result.error;
+  if (code === "IN_DOUBT") throw new TypeError("network");
+  return Response.json({ ...rest, code, error: code }, { status: 409 });
+}
+
+const wrapped = (method: unknown) => ({ method });
+async function serve(server: FakeServer, url: string, init: RequestInit) {
+  const path = url.replace("/api/company/payment-methods", "").replace("?include=card", "");
+  const sent = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+  const [, id, action] = path.split("/");
+  if (url === "/api/images") return answer(await server.uploadImage((init.body as FormData).get("file")));
+  if (path === "/order") return answer(await server.reorder(sent.ids));
+  if (path === "/qr-checks") return answer(await server.checkQr(sent.imageId), (status) => ({ status }));
+  if (action === "visibility") return answer(await server.setVisibility(id, sent.visibleToBuyers), wrapped);
+  if (init.method === "DELETE") return answer(await server.remove(id));
+  if (init.method === "PUT") return answer(await server.update(id, sent), wrapped);
+  return init.method === "POST" ? answer(await server.create(sent), wrapped) : answer(await server.list());
+}
+
+async function mount(server: FakeServer, cardsEnabled = false) {
+  vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => serve(server, url, init)));
   root = createRoot(container);
-  await act(async () => root!.render(<I18nextProvider i18n={i18n}><PaymentMethodsScreen client={client} cardsEnabled={cardsEnabled} /></I18nextProvider>));
+  await renderWithQueries(root, <I18nextProvider i18n={i18n}><PaymentMethodsScreen cardsEnabled={cardsEnabled} /></I18nextProvider>);
 }
 const controls = () => [...document.body.querySelectorAll<HTMLElement>("button, [role=menuitem], [role=radio], [role=switch]")];
 const named = (name: string) => controls().find((el) => el.getAttribute("aria-label") === name || el.textContent?.trim() === name);
@@ -212,7 +237,7 @@ test("asks before discarding a dialog with changes", async () => {
   expect(document.activeElement).toBe(add);
 });
 
-async function fillCashAndSave(client: PaymentMethodsClient) {
+async function fillCashAndSave(client: FakeServer) {
   await mount(client);
   await press("Agregar medio de cobro");
   await chooseKind("cash");
@@ -230,8 +255,13 @@ test("adds a method, closes the dialog and shows Medio de cobro guardado.", asyn
 });
 
 test("shows No se pudo guardar. Revisa tu conexión when the save is not sent and keeps the dialog", async () => {
-  const client = fakeClient([[]], { create: vi.fn(async () => failed("NOT_SENT")) });
-  await fillCashAndSave(client);
+  const client = fakeClient([[]]);
+  await mount(client);
+  await press("Agregar medio de cobro");
+  await chooseKind("cash");
+  vi.stubGlobal("navigator", { onLine: false });
+  await press("Guardar");
+  expect(client.create).not.toHaveBeenCalled();
   expect(text()).toContain("No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.");
   expect(field("pm-name").value).toBe("Efectivo");
   expect(client.list).toHaveBeenCalledTimes(1);
@@ -244,6 +274,15 @@ test("shows the in-doubt message and reloads the list behind the dialog when a s
   expect(field("pm-name").value).toBe("Efectivo");
   expect(client.list).toHaveBeenCalledTimes(2);
   expect(rowNames()).toEqual(["Efectivo"]);
+});
+
+test("says a save is in doubt when the gateway gave up waiting", async () => {
+  await mount(fakeClient([[]]));
+  await press("Agregar medio de cobro");
+  await chooseKind("cash");
+  vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 504 })));
+  await press("Guardar");
+  expect(text()).toContain("No sabemos si se guardó.");
 });
 
 test("closes with Este medio de cobro ya estaba guardado. when the repeated create answers already exists", async () => {
