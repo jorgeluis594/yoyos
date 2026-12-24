@@ -10,7 +10,7 @@ import { orders } from "@core/src/features/orders";
 import { saleDatesSql, soldVariantsSql } from "@core/src/features/orders/infrastructure/sold-variants-repository";
 import { describeVariantsSql, stockedSql } from "@core/src/features/products/infrastructure/product-sales-repository";
 import { salesReadBudget } from "@core/src/features/orders/infrastructure/sales-read";
-import { removeStores, salesLoadEnabled, seedSalesLoadFixture, type SalesLoadFixture } from "@core/tests/support/sales-load-fixture";
+import { loadBranches, removeStores, salesLoadEnabled, seedSalesLoadFixture, type SalesLoadFixture } from "@core/tests/support/sales-load-fixture";
 import { listStockedForAssistant, mainStock } from "@core/tests/support/main-stock";
 
 // Opt-in: `SALES_LOAD=1 sh scripts/run-tests.sh integration src/composition/sales-products-load.integration.test.ts` seeds four years of history (minutes).
@@ -157,6 +157,27 @@ describe.skipIf(!salesLoadEnabled)("the product sales reads on the history fixtu
         for (const statement of datesStatements) expect(statement.repeated.time).toBeLessThanOrEqual(halfBudgetMs);
       }
     });
+  });
+
+  // Productos sin ventas by branch reads the branch's orders and the variants' items: the asked branch holds half of the orders, one in a hundred, none, or the rest (the old sales).
+  test("reads the item dates of one branch within half the statement budget, whichever share of the history it holds", async () => {
+    const { store } = fixture;
+    const window = windowOf({ from: "2027-06-01", through: "2027-07-01" });
+    await settleVisibility();
+    const stocked = await stockedFor(store.companyId, window.before);
+    const checked = stocked.success ? stocked.data.checked : [];
+    const all = checked.flatMap((product) => product.variantIds);
+    // The stale and wide products: thousands of old sales in the main branch and none in the others.
+    const old = new Set([...store.staleProductIds, store.wideProductId]);
+    const stale = checked.filter((product) => old.has(product.id)).flatMap((product) => product.variantIds);
+    for (const [branch, branchId] of Object.entries({ ...loadBranches(store.companyId), main: store.companyId })) {
+      for (const [shape, variantIds] of [["stale", stale], ["all", all]] as const) {
+        for (const needFirstAfter of [false, true]) {
+          const statement = await record(`item_dates_branch_${branch}_${shape}_first_after_${needFirstAfter}`, store.companyId, saleDatesSql(store.companyId, { window, variantIds, needFirstAfter, branchId }));
+          if (!dryRun) expect(statement.repeated.time).toBeLessThanOrEqual(halfBudgetMs);
+        }
+      }
+    }
   });
 
   test("the item-dates statement for 12,000 checked variants costs the same at one year and at four (within 1.5 times plus 50 ms) and its probes are index-only scans of the item date index", async () => {

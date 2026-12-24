@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
 
 /**
@@ -23,13 +23,20 @@ export type StoreSeed = Readonly<{
   /** Old orders that each hold one unit of every variant of the stale and wide products: `staleItemsPerVariant` items per variant. */
   staleItemsPerVariant?: number;
   staleStart?: string;
+  /** Adds the branches of `loadBranches`: half of the orders move to the busy one and one in a hundred to the small one; the empty one sells nothing and the old orders stay in the main one. */
+  branches?: boolean;
 }>;
+
+export const loadBranches = (companyId: string) => ({
+  busy: md5Uuid(`${companyId}busy`), small: md5Uuid(`${companyId}small`), empty: md5Uuid(`${companyId}empty`),
+});
 
 export type SeededStore = Readonly<{
   companyId: string; sellerId: string; orders: number; items: number; payments: number; variants: number;
   staleProductIds: readonly string[]; wideProductId: string | null;
 }>;
 
+const md5Uuid = (text: string) => createHash("md5").update(text).digest("hex").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-");
 const ordinaryVariants = 4;
 const stat = (value: number) => Math.max(0, Math.round(value));
 
@@ -68,6 +75,11 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
     SELECT ${c}::uuid, md5(${c} || 'p' || v.product)::uuid, v.id, md5(${c} || 'o' || v.product)::uuid, v.value_id FROM fixture_variants v`);
   await admin.query(`INSERT INTO "Warehouse" (id, "companyId", name, "nameKey") VALUES (md5(${c} || 'w')::uuid, ${c}::uuid, 'Principal', 'principal')`);
   await admin.query(`INSERT INTO "Branch" (id, "companyId", name, "nameKey", "warehouseId", "isMain") VALUES (${c}::uuid, ${c}::uuid, 'Principal', 'principal', md5(${c} || 'w')::uuid, true)`);
+  if (seed.branches) {
+    for (const [name, id] of Object.entries(loadBranches(companyId))) {
+      await admin.query(`INSERT INTO "Branch" (id, "companyId", name, "nameKey", "warehouseId", "isMain") VALUES ('${id}', ${c}::uuid, '${name}', '${name}', md5(${c} || 'w')::uuid, false)`);
+    }
+  }
   await admin.query(`INSERT INTO "WarehouseStock" ("warehouseId", "variantId", "companyId", quantity)
     SELECT md5(${c} || 'w')::uuid, v.id, ${c}::uuid, CASE WHEN v.product <= ${stale} THEN 1000 WHEN v.product = ${wideProduct} THEN 900 ELSE abs(hashint4(v.idx)::bigint) % 60 END FROM fixture_variants v`);
 
@@ -92,6 +104,11 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
         CASE WHEN o.source <> 'manual' THEN o.created_at END, CASE WHEN o.source = 'confirmed' THEN o.created_at END, 'PEN',
         o.q1 * o.price1 + o.q2 * o.price2 + o.charge, o.q1 * o.price1 + o.q2 * o.price2, o.charge, o.charge, 'pending', o.cancelled, CASE WHEN o.cancelled THEN o.created_at END, o.created_at
       FROM fixture_orders o`);
+    if (seed.branches) {
+      const { busy, small } = loadBranches(companyId);
+      await admin.query(`UPDATE "Order" o SET "branchId" = CASE WHEN f.i % 100 = 1 THEN '${small}'::uuid ELSE '${busy}'::uuid END
+        FROM fixture_orders f WHERE o.id = f.id AND (f.i % 100 = 1 OR f.i % 2 = 0)`);
+    }
     await admin.query(`INSERT INTO "OrderItem" (id, "companyId", "orderId", "orderCreatedAt", "variantId", "productName", "variantAttributes", quantity, "unitPrice", subtotal)
       SELECT md5(${c} || 'i1' || o.i)::uuid, ${c}::uuid, o.id, o.created_at, o.variant1, 'Producto', '{}'::json, o.q1, o.price1, o.q1 * o.price1 FROM fixture_orders o
       UNION ALL SELECT md5(${c} || 'i2' || o.i)::uuid, ${c}::uuid, o.id, o.created_at, o.variant2, 'Producto', '{}'::json, o.q2, o.price2, o.q2 * o.price2 FROM fixture_orders o`);
@@ -168,7 +185,7 @@ export async function seedSalesLoadFixture(admin: pg.Client, options: Readonly<{
   const catalog = stat(3000 * scale) + 21;
   const store = await seedStore(admin, {
     companyId: randomUUID(), start: "2023-12-01", end: "2028-01-01", ordersPerDay, products: catalog,
-    staleProducts: 20, wideProductVariants: 60, staleItemsPerVariant: stat(3000 * scale), staleStart: "2023-12-01",
+    staleProducts: 20, wideProductVariants: 60, staleItemsPerVariant: stat(3000 * scale), staleStart: "2023-12-01", branches: true,
   });
   const oneYearStore = await seedStore(admin, { companyId: randomUUID(), start: "2027-01-01", end: "2028-01-01", ordersPerDay, products: catalog });
   const otherStores: SeededStore[] = [];

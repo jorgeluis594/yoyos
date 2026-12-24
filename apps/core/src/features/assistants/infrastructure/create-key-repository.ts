@@ -70,6 +70,8 @@ export function createInputFingerprint(input: CreateProductInput): string {
     input.name.trim(), input.description === null ? null : input.description.trim(), input.hidden, input.categoryNames.map((name) => name.trim()), input.photoLinks.map((link) => link.trim()),
     input.options.map((option) => [option.name.trim(), option.values.map((value) => value.trim())]),
     input.variants.map((variant) => [variant.values.map((value) => value.trim()), textOf(variant.price), variant.stock, textOf(variant.sku), textOf(variant.purchasePrice)]),
+    // Only when sent, so the keys recorded without it keep their fingerprint.
+    ...input.warehouse === undefined ? [] : [input.warehouse.trim()],
   ];
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }

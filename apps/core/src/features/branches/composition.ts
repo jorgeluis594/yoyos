@@ -54,9 +54,6 @@ export async function withMainStock<R>(work: (stock: MainStock) => Promise<R>): 
   return work({ warehouseId: id, scope: [id] });
 }
 
-/** The main branch's stock, for the reads that resolve it before opening their budgeted snapshot. */
-export const mainStockScope = () => withMainStock(async ({ scope }) => ok(scope));
-
 /** Both inserts or neither; a failed statement leaves the transaction rolled back. */
 const transaction: CreateMainPlacesDependencies["transaction"] = async (work) => {
   try {

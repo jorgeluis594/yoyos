@@ -5,7 +5,8 @@ import type { SalesReadFailure, SalesWindow } from "@core/src/features/orders/ap
 import type { PaymentKind, WalletProvider } from "@core/src/features/orders/domain/payment";
 import type { CompanyId } from "@core/src/features/orders/domain/order";
 
-export type SummarizeSalesInput = Readonly<{ current: SalesWindow; previous: SalesWindow }>;
+/** `branchId` narrows both windows to the orders of one branch. */
+export type SummarizeSalesInput = Readonly<{ current: SalesWindow; previous: SalesWindow; branchId?: string }>;
 export type ReceivedBy = Readonly<{ method: PaymentKind; walletProvider: WalletProvider | null; paymentMethodName: string | null; amount: Money }>;
 export type SalesFigures = Readonly<{
   currency: Currency;

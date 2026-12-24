@@ -11,6 +11,7 @@ import { visibilityToSave } from "@shared/product-visibility";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import { saveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormProps, type ProductFormSubmission } from "@core/src/features/products/presentation/product-form";
+import { WarehouseStockProvider } from "@core/src/features/products/presentation/warehouse-stock";
 import { blusa, click as clickOn, find, mountForm, photoId, unmount, type Mounted } from "@core/src/features/products/presentation/variant-photos-test-kit";
 import { withQueries } from "@core/tests/render-with-queries";
 
@@ -724,4 +725,81 @@ test("marks the row with the reload message when the save rejects its chosen pho
     clickOn(find("Recargar producto", row));
     expect(reloaded).toBe(1);
   });
+});
+
+/** A saved product of «Principal» (3 of each) that can show «Surco» (5 of each), and what the form sends. */
+async function mountWarehouses() {
+  const saved = product(false);
+  const principal = { ...saved, variants: saved.variants.map((variant) => ({ ...variant, stock: 3 })) };
+  const warehouses = [{ id: id(1001), name: "Principal" }, { id: id(1002), name: "Surco" }];
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ warehouses, variants: principal.variants.map((variant) => ({ variantId: variant.id,
+    units: [{ warehouseId: warehouses[0]!.id, quantity: 3 }, { warehouseId: warehouses[1]!.id, quantity: 5 }] })) })));
+  const sent: ProductFormSubmission[] = [];
+  const router = createMemoryRouter([{ path: "/", element: <WarehouseStockProvider productId={principal.id} revision="1">
+    <ProductForm currency="PEN" cancelTo="/" pending={false} draft={draftFromProduct(principal)} warehouses={{ options: warehouses, initial: warehouses[0]!.id }} onSave={(submission) => sent.push(submission)} />
+  </WarehouseStockProvider> }]);
+  await act(async () => root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  return { sent };
+}
+async function chooseSurco() {
+  await act(async () => container.querySelector<HTMLElement>("#product-warehouse")!.click());
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent === "Surco")!.click());
+}
+const stocksOf = (submission: ProductFormSubmission) => submission.draft.rows.map((row) => row.stock);
+
+test("choosing another warehouse shows its count in the open variant panel", async () => {
+  await mountWarehouses();
+  openRow("Negro");
+  expect(panelField("stock").value).toBe("3");
+  await chooseSurco();
+  expect(panelField("stock").value).toBe("5");
+});
+
+test("a bulk count typed and cleared after choosing another warehouse saves that warehouse's counts", async () => {
+  const { sent } = await mountWarehouses();
+  type(panelField("stock"), "8");
+  type(panelField("stock"), "");
+  await chooseSurco();
+  type(panelField("stock"), "9");
+  type(panelField("stock"), "");
+  submit();
+  expect(sent[0]!.warehouseId).toBe(id(1002));
+  expect(stocksOf(sent[0]!)).toEqual([5, 5]);
+});
+
+test("choosing another warehouse keeps an invalid price in the panel and the save stays blocked", async () => {
+  const { sent } = await mountWarehouses();
+  openRow("Negro");
+  type(panelField("salePrice"), "-1");
+  await chooseSurco();
+  expect(panelField("salePrice").value).toBe("-1");
+  submit();
+  expect(sent).toEqual([]);
+});
+
+test("choosing another warehouse keeps the bulk price and its undo", async () => {
+  await mountWarehouses();
+  type(panelField("salePrice"), "12");
+  await chooseSurco();
+  expect(panelField("salePrice").value).toBe("12");
+  expect(panelField("stock").value).toBe("5");
+});
+
+test("choosing another warehouse replaces an invalid count of a saved variant and keeps the initial stock of a new one", async () => {
+  const { sent } = await mountWarehouses();
+  click(button("Editar Color"));
+  type(byLabel("Agregar otro valor"), "Rojo");
+  click(button("Listo"));
+  openRow("Rojo");
+  type(panelField("stock"), "7");
+  openRow("Negro");
+  type(panelField("stock"), "-1");
+  await chooseSurco();
+  expect(panelField("stock").value).toBe("5");
+  openRow("Rojo");
+  expect(panelField("stock").value).toBe("7");
+  submit();
+  expect(sent).toHaveLength(1);
+  expect(stocksOf(sent[0]!)).toEqual([5, 5, 7]);
 });

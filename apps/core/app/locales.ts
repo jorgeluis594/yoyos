@@ -12,7 +12,7 @@ import { messageDiscountTextsEs, messageDiscountTextsPt } from "@core/src/featur
 
 const es = {
   accessDeactivated: { title: "Tu acceso a {{store}} está desactivado", hint: "Si crees que es un error, habla con quien administra la tienda.", retry: "Volver a intentar", retrying: "Comprobando…", retryFailed: "No hay conexión. Inténtalo de nuevo." },
-  sectionRefused: { forbidden: "No tienes acceso a esta sección", askAdministrator: "Pídeselo a quien administra la tienda.", featureOff: "Esta función no está activada en tu negocio.", signedOut: "Tu sesión venció. Inicia sesión en otra pestaña y vuelve a intentarlo.", home: "Ir a Inicio" },
+  sectionRefused: { warehouse: "Ya no tienes acceso a este almacén.", forbidden: "No tienes acceso a esta sección", askAdministrator: "Pídeselo a quien administra la tienda.", featureOff: "Esta función no está activada en tu negocio.", signedOut: "Tu sesión venció. Inicia sesión en otra pestaña y vuelve a intentarlo.", home: "Ir a Inicio" },
   team: {
     title: "Equipo", description: "Cada persona entra con su propia cuenta.", invite: "Invitar persona",
     people: "Personas", pending: "Invitaciones pendientes", you: "Tú", deactivated: "Acceso desactivado",
@@ -345,8 +345,17 @@ const es = {
     viewerPrevious: "Foto anterior", viewerNext: "Foto siguiente", viewerLoadFailed: "No se pudo cargar la foto.",
   },
   products: {
+    stockTotal: "Stock total",
     title: "Productos", new: "Nuevo producto", newDescription: "Completa los datos para agregarlo a tu empresa.", name: "Nombre", multipleVariants: "Varias variantes", noSku: "Sin SKU", salePrice: "Precio de venta", purchasePrice: "Precio de compra", from: "Desde ", stock: "Stock", searchLabel: "Buscar por nombre o SKU", search: "Buscar", caption: "Productos del catálogo", emptySearch: "No se encontraron productos para esta búsqueda.", empty: "Aún no hay productos en el catálogo. ", createFirst: "Crea el primero", pages: "Páginas de productos", page: "Página {{page}}", invalidSearch: "Búsqueda no válida", loadError: "No se pudo cargar el catálogo", invalidSearchDescription: "Revisa los criterios e inténtalo de nuevo.", retry: "Reintentar", backCatalog: "Volver al catálogo", backProducts: "Volver a productos", createAnother: "Crear otro producto", saved: "Producto guardado correctamente.", hideProduct: "Ocultar producto", hiddenBadge: "Oculto", catalogEmptied: "Tu catálogo publicado se quedó sin productos visibles. Tus clientes verán la tienda vacía.", saveChanges: "Guardar cambios", variants: "Variantes", variant: "Variante {{number}}", noPrice: "Sin precio", missing: "Producto no encontrado", loadProductError: "No se pudo cargar el producto", missingDescription: "No hay un producto disponible en esta dirección.", backHome: "Volver al inicio",
     readonlyVariants: "Puedes editar los datos generales y la foto. Las variantes son de solo lectura.", data: "Datos del producto", description: "Descripción", saving: "Guardando…", save: "Guardar producto", cancel: "Cancelar",
+  },
+  warehouseStock: {
+    title: "Stock por almacén", loadError: "No pudimos cargar el stock por almacén.", retry: "Reintentar", warehouse: "Almacén", all: "Todos los almacenes",
+    saveFirst: "Guarda o descarta los cambios primero.", noWarehouse: "No tienes un almacén asignado.", askAdministrator: "Pídeselo a quien administra la tienda.",
+    lost: "Ya no tienes acceso a este almacén.", choose: "Elige un almacén", chooseFirst: "Elige el almacén para agregar variantes.", readError: "No pudimos leer el stock de ese almacén.",
+    units_one: "{{count}} unidad en {{name}}", units_other: "{{count}} unidades en {{name}}", held: "Tiene {{places}}.", heldDeactivate: "Tiene {{places}}. Puedes desactivarla.",
+    heldElsewhere: "Tiene unidades en otro almacén.", heldElsewhereDeactivate: "Tiene unidades en otro almacén. Puedes desactivarla.", totalIn: "Stock total en {{name}}",
+    belowStock: "En {{warehouse}} quedan {{stock}}. No puedes restar {{quantity}}.", rejectedShortOne: "En {{warehouse}} quedan {{available}} de {{name}}. No puedes restar {{quantity}}.",
   },
   stock: {
     historyTitle: "Movimientos de stock",
@@ -901,7 +910,7 @@ const es = {
 
 const pt = {
   accessDeactivated: { title: "Seu acesso à {{store}} está desativado", hint: "Se você acha que é um erro, fale com quem administra a loja.", retry: "Tentar novamente", retrying: "Verificando…", retryFailed: "Sem conexão. Tente novamente." },
-  sectionRefused: { forbidden: "Você não tem acesso a esta seção", askAdministrator: "Peça a quem administra a loja.", featureOff: "Este recurso não está ativado no seu negócio.", signedOut: "Sua sessão expirou. Entre em outra aba e tente de novo.", home: "Ir para o Início" },
+  sectionRefused: { warehouse: "Você não tem mais acesso a este depósito.", forbidden: "Você não tem acesso a esta seção", askAdministrator: "Peça a quem administra a loja.", featureOff: "Este recurso não está ativado no seu negócio.", signedOut: "Sua sessão expirou. Entre em outra aba e tente de novo.", home: "Ir para o Início" },
   team: {
     title: "Equipe", description: "Cada pessoa entra com a própria conta.", invite: "Convidar pessoa",
     people: "Pessoas", pending: "Convites pendentes", you: "Você", deactivated: "Acesso desativado",
@@ -1234,8 +1243,17 @@ const pt = {
     added_one: "{{count}} foto adicionada.", added_other: "{{count}} fotos adicionadas.", uploadFailed: "A foto {{position}} não foi enviada: {{reason}}.",
   },
   products: {
+    stockTotal: "Estoque total",
     title: "Produtos", new: "Novo produto", newDescription: "Preencha os dados para adicioná-lo à sua empresa.", name: "Nome", multipleVariants: "Várias variantes", noSku: "Sem SKU", salePrice: "Preço de venda", purchasePrice: "Preço de compra", from: "A partir de ", stock: "Estoque", searchLabel: "Buscar por nome ou SKU", search: "Buscar", caption: "Produtos do catálogo", emptySearch: "Nenhum produto encontrado para esta busca.", empty: "Ainda não há produtos no catálogo. ", createFirst: "Crie o primeiro", pages: "Páginas de produtos", page: "Página {{page}}", invalidSearch: "Busca inválida", loadError: "Não foi possível carregar o catálogo", invalidSearchDescription: "Confira os critérios e tente novamente.", retry: "Tentar novamente", backCatalog: "Voltar ao catálogo", backProducts: "Voltar aos produtos", createAnother: "Criar outro produto", saved: "Produto salvo com sucesso.", hideProduct: "Ocultar produto", hiddenBadge: "Oculto", catalogEmptied: "Seu catálogo publicado ficou sem produtos visíveis. Seus clientes verão a loja vazia.", saveChanges: "Salvar alterações", variants: "Variantes", variant: "Variante {{number}}", noPrice: "Sem preço", missing: "Produto não encontrado", loadProductError: "Não foi possível carregar o produto", missingDescription: "Não há um produto disponível neste endereço.", backHome: "Voltar ao início",
     readonlyVariants: "Você pode editar os dados gerais e a foto. As variantes são somente leitura.", data: "Dados do produto", description: "Descrição", saving: "Salvando…", save: "Salvar produto", cancel: "Cancelar",
+  },
+  warehouseStock: {
+    title: "Estoque por depósito", loadError: "Não foi possível carregar o estoque por depósito.", retry: "Tentar novamente", warehouse: "Depósito", all: "Todos os depósitos",
+    saveFirst: "Salve ou descarte as alterações primeiro.", noWarehouse: "Você não tem um depósito atribuído.", askAdministrator: "Peça a quem administra a loja.",
+    lost: "Você não tem mais acesso a este depósito.", choose: "Escolha um depósito", chooseFirst: "Escolha o depósito para adicionar variantes.", readError: "Não foi possível ler o estoque desse depósito.",
+    units_one: "{{count}} unidade em {{name}}", units_other: "{{count}} unidades em {{name}}", held: "Tem {{places}}.", heldDeactivate: "Tem {{places}}. Você pode desativá-la.",
+    heldElsewhere: "Tem unidades em outro depósito.", heldElsewhereDeactivate: "Tem unidades em outro depósito. Você pode desativá-la.", totalIn: "Estoque total em {{name}}",
+    belowStock: "Em {{warehouse}} restam {{stock}}. Você não pode subtrair {{quantity}}.", rejectedShortOne: "Em {{warehouse}} restam {{available}} de {{name}}. Você não pode subtrair {{quantity}}.",
   },
   stock: {
     historyTitle: "Movimentações de estoque",

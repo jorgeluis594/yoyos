@@ -4,12 +4,12 @@ import type { Result } from "@shared/result";
 import type { AssistantAccess } from "@core/src/features/assistants/application/resolve-assistant-access";
 import type { RegisteredTool, ToolRun, ToolRunError } from "@core/src/features/assistants/application/answer-tool-call";
 import type { EditVariantAnswerSource, EditVariantRequest } from "@core/src/features/assistants/application/edit-variant-by-assistant";
-import { unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
+import { placeName, unknownField } from "@core/src/features/assistants/presentation/tools/input-fields";
 import { display as defaultDisplay } from "@core/src/features/assistants/presentation/display";
 import type { Display } from "@core/src/features/assistants/domain/order-projection";
 import {
   changeLines, currentValue, editVariantDescription, lastActiveVariantGoneNotice, sendAChange, sendOneReference, stockOnDeactivationNotice, unchangedLine,
-  variantTitle, variantWithoutProduct,
+  variantTitle, variantWithoutProduct, warehouseWithoutStock,
 } from "@core/src/features/assistants/presentation/tools/edit-variant-texts";
 
 const text = z.string();
@@ -32,9 +32,11 @@ const editVariantInput = z.strictObject({
   nuevo_sku: sku("nuevo_sku").nullable().optional(),
   stock: z.number({ error: "stock debe ser un número entero de 0 o más." }).int("stock debe ser un número entero de 0 o más.").min(0, "stock debe ser un número entero de 0 o más.").optional(),
   activa: yesNo("activa").optional(),
+  almacen: placeName("almacen").optional(),
 }, unknownField)
   .refine((input) => (input.producto === undefined) !== (input.sku === undefined), sendOneReference)
   .refine((input) => input.variante === undefined || input.producto !== undefined, variantWithoutProduct)
+  .refine((input) => input.almacen === undefined || input.stock !== undefined, warehouseWithoutStock)
   .refine((input) => input.precio !== undefined || input.precio_compra !== undefined || input.nuevo_sku !== undefined || input.stock !== undefined || input.activa !== undefined, sendAChange);
 
 const editVariantOutput = z.strictObject({
@@ -49,7 +51,8 @@ export type EditVariantOutput = z.output<typeof editVariantOutput>;
 /** What the tool needs of the write; `src/composition/assistant-edit-variant-capabilities.ts` binds it. Refusals come back as tool errors worded there. */
 export type EditVariantToolDependencies = Readonly<{
   appLink: (productId: string) => string;
-  edit: (request: EditVariantRequest, access: AssistantAccess) => Promise<Result<EditVariantAnswerSource, ToolRunError>>;
+  /** `warehouse`: the warehouse the stock was counted in, in a store that uses warehouses. */
+  edit: (request: EditVariantRequest, access: AssistantAccess) => Promise<Result<EditVariantAnswerSource & Readonly<{ warehouse?: string }>, ToolRunError>>;
 }>;
 
 function requestOf(input: EditVariantInput): EditVariantRequest {
@@ -58,6 +61,7 @@ function requestOf(input: EditVariantInput): EditVariantRequest {
     : { kind: "combination", productId: input.producto!, combination: input.variante ?? null };
   return {
     ref,
+    ...input.almacen === undefined ? {} : { warehouse: input.almacen },
     changes: {
       ...input.precio === undefined ? {} : { price: input.precio },
       ...input.precio_compra === undefined ? {} : { purchasePrice: input.precio_compra },
@@ -88,11 +92,13 @@ export function createEditVariantTool(deps: EditVariantToolDependencies, options
     async run(input, access): Promise<ToolRun<EditVariantOutput>> {
       const edited = await deps.edit(requestOf(input), access);
       if (!edited.success) return edited;
-      const { product, before, after, changed } = edited.data;
+      const { product, before, after, changed, warehouse } = edited.data;
       const title = variantTitle(product, after);
-      const resumen = changed ? changeLines(title, before, after, money) : [unchangedLine(product.hasOptions ? after.label : product.name, sentFields(input).map((field) => currentValue(field, after, money)))];
+      const resumen = changed ? changeLines(title, before, after, money, warehouse)
+        : [unchangedLine(product.hasOptions ? after.label : product.name, sentFields(input).map((field) => currentValue(field, after, money, warehouse)))];
+      const inStock = edited.data.unitsInAllWarehouses ?? after.stock;
       const avisos = [
-        ...changed && before.active && !after.active && after.stock > 0 ? [stockOnDeactivationNotice(after.stock)] : [],
+        ...changed && before.active && !after.active && inStock > 0 ? [stockOnDeactivationNotice(inStock)] : [],
         ...edited.data.lastActiveVariantGone === null ? [] : [lastActiveVariantGoneNotice(product.name, edited.data.lastActiveVariantGone)],
       ];
       return ok({

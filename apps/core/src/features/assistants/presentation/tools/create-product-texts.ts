@@ -16,6 +16,7 @@ export const createProductDescription = [
   "opciones: hasta 3, cada una con su nombre y sus valores en orden (por ejemplo Talla con sus tamaños, en el orden que dijo el dueño). variantes: de 1 a 100, cada una con sus valores en el orden de las opciones, precio, stock entero de 0 o más y, si el dueño lo dio, sku y precio_compra. Solo se crean las combinaciones que listes en variantes: la herramienta no genera las que falten, y cada valor de opciones debe estar en alguna variante. Un producto sin opciones no envía opciones y lleva exactamente una variante con valores [].",
   "precio y precio_compra: el monto exacto que dijo el dueño, con hasta dos decimales («59.90»); un monto con más decimales se rechaza, no se redondea.",
   "fotos: hasta 12 links que empiecen con https:// y abran la imagen misma (JPEG, PNG o WebP de hasta 10 MB), en orden; la primera es la principal y todas quedan como fotos generales. Un link a una página o que pide iniciar sesión se rechaza. Si algún dato o link falla, no se crea nada y la respuesta lista todos los problemas.",
+  "almacen: solo si la tienda usa almacenes. El nombre del almacén donde está el stock inicial; sin él queda en el de la sucursal principal y la respuesta lo dice.",
   "La respuesta confirma lo creado y da cada foto con su lugar, su identificador y su dirección, y los enlaces del producto. Un producto creado hace menos de un minuto con el mismo nombre y las mismas opciones, sin clave, se rechaza apuntando al existente.",
 ].join(" ");
 
@@ -38,6 +39,9 @@ export function createRefusalMessage(issues: readonly WriteIssue[], photos: read
 }
 
 export const replayNotice = "Esta clave ya se había usado con los mismos datos: no se creó otro producto. Esta es la respuesta con el producto como está ahora.";
+export const stockPlaceNotice = (place: Readonly<{ name: string; mainBranch: boolean }>) =>
+  `El stock inicial quedó en el almacén ${place.name}${place.mainBranch ? ", el de la sucursal principal" : ""}.`;
+export const notCreated = "No se creó nada.";
 export const noPhotosNotice = "Sin fotos: agrégalas con un link o desde Yoyos.";
 
 export type CreateAnswer = Readonly<{
