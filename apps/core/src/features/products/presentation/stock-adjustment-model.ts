@@ -118,5 +118,5 @@ export function applyRejection(rows: readonly AdjustmentRow[], error: StockApiEr
 /** Where an adjustment is in its life; «in doubt» keeps exactly what was sent. */
 export type Phase =
   | Readonly<{ kind: "editing" }>
-  | Readonly<{ kind: "sending"; attempt: number; request: StockAdjustmentRequest }>
+  | Readonly<{ kind: "sending"; request: StockAdjustmentRequest }>
   | Readonly<{ kind: "in_doubt"; request: StockAdjustmentRequest }>;
