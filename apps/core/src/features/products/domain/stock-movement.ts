@@ -57,7 +57,7 @@ export function causeColumns(cause: StockMovementCause): Readonly<{ kind: StockM
 
 /** The stock of each variant as read under its row lock; a variant without a stock row is an absent key. */
 export type LockedQuantities = ReadonlyMap<VariantId, NonNegativeInteger>;
-/** The product of each locked variant and that product's main-warehouse total, read under the same lock. */
+/** The product of each locked variant and that product's total over every warehouse, read under the same lock. */
 export type ProductTotals = ReadonlyMap<VariantId, Readonly<{ productId: string; total: NonNegativeInteger }>>;
 /** A new count of one variant's stock row. */
 export type StockRowCount = Readonly<{ variantId: VariantId; quantity: NonNegativeInteger }>;

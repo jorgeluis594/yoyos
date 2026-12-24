@@ -41,7 +41,7 @@ function fixture(outcome: DeductionOutcome, initial = pendingOrder(), stock: unk
     saveCompletion: async () => { throw new Error("Undelivered order cannot be completed"); },
     settleUnreviewedChanges: async () => { throw new Error("Only a completing payment settles the changes"); },
     publishPaymentConfirmed: async (event) => { events.push(event); order.push("publish"); return ok(outcome); },
-    findVariantStock: async () => ok(new Map([[variantId, stock]])),
+    findVariantStock: async (due) => ok(new Map(due.map((order) => [order.id, new Map([[variantId, stock]])]))),
     clock: () => new Date("2026-09-30T12:00:00Z"),
   };
   return { deps, events, saved, order };
@@ -56,7 +56,7 @@ test("records a covering payment with short stock and returns the waiting order"
 });
 
 test("records a covering payment with enough stock and returns the deducted order", async () => {
-  const f = fixture({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") });
+  const f = fixture({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z"), warehouseId: "w" as never });
   expect(await registerPayment(input, context, f.deps)).toMatchObject({ success: true, data: { order: { stockDeducted: true }, stockDue: null } });
 });
 

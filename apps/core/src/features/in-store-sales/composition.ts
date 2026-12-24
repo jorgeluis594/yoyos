@@ -10,6 +10,7 @@ import { companyPaymentMethods } from "@core/src/features/companies/composition"
 import { createConfiguredOrder, orders } from "@core/src/features/orders/composition";
 import type { OrderId } from "@core/src/features/orders/domain/order";
 import { findSellableVariantStock } from "@core/src/features/products";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { findActivePerson, findUserNames, listActivePeople } from "@core/src/features/users/composition";
 import { drawOrderTicket, type DrawOrderTicketDependencies, type TicketAccess } from "@core/src/features/in-store-sales/application/draw-order-ticket";
@@ -44,7 +45,7 @@ const dependencies: ChargeInStoreSaleDependencies = {
   },
   checkVoucher: (input, access) => saleDocuments.checkVoucher(access, input),
   createOrder: createConfiguredOrder,
-  findSellableVariantStock: (variantIds) => reading(findSellableVariantStock(variantIds)),
+  findSellableVariantStock: (variantIds) => reading(withMainStock(({ scope }) => findSellableVariantStock(scope, variantIds))),
 };
 
 const ticketDependencies: DrawOrderTicketDependencies = {

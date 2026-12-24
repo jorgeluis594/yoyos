@@ -2,10 +2,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, expect, test, vi } from "vitest";
 import { err } from "@shared/functional";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productAssistantVariant } from "@core/src/features/products/product-assistant-variant";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
+import { productAssistantVariant } from "@core/tests/support/main-stock";
 
 const companyId = randomUUID();
 

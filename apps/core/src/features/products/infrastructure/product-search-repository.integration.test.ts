@@ -15,13 +15,14 @@ import type { ProductSearchPage } from "@core/src/features/products/application/
 import { readProductInSnapshot } from "@core/src/features/products/infrastructure/repository";
 import { searchForAssistant, type AssistantProductSearch } from "@core/src/features/products/application/search-for-assistant";
 import { findForAssistant } from "@core/src/features/products/application/find-for-assistant";
+import { mainStock } from "@core/tests/support/main-stock";
 
 const store = randomUUID();
 const otherStore = randomUUID();
 const extraStores: string[] = [];
 
-const searchDeps = { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage };
-const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: readProductInSnapshot, readCategories: readAssistantProductCategories };
+const searchDeps = { snapshot: assistantSnapshot("search"), readCategories: readAssistantCategories, readVocabulary, searchPage: async (query: Parameters<typeof searchPage>[0]) => searchPage(query, (await mainStock()).scope) };
+const findDeps = { snapshot: assistantSnapshot("detail"), findSkuOwner, readProduct: async (id: Parameters<typeof readProductInSnapshot>[0]) => readProductInSnapshot(id, (await mainStock()).scope), readCategories: readAssistantProductCategories };
 
 const search = (companyId: string, input: Partial<AssistantProductSearch> = {}) =>
   withTenantIsolation(companyId, () => searchForAssistant({ sort: "recent", page: 1, ...input }, searchDeps));

@@ -3,7 +3,7 @@ import type { Result } from "@shared/result";
 import type { CompanyId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import { withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { EventHandler } from "@core/src/shared/events/application/contracts";
 import type { AppEvents } from "@core/src/shared/events/application/app-events";
 import { createMainPlaces, type CreateMainPlacesDependencies } from "@core/src/features/branches/application/create-main-places";
@@ -11,6 +11,7 @@ import { loadWorkplaces, type PlacesReadError, type WorkplaceAccess } from "@cor
 import type { Branch } from "@core/src/features/branches/domain/branch";
 import { findMainBranch, insertMainBranch, newBranchId } from "@core/src/features/branches/infrastructure/branch-repository";
 import { readPlaces } from "@core/src/features/branches/infrastructure/workplaces-repository";
+import type { StockScope, WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { createProductsMainWarehouse } from "@core/src/features/products/main-warehouse-composition";
 import { branchesFeature } from "@core/src/features/business-features/composition";
 
@@ -29,6 +30,17 @@ function mainBranch(companyId: CompanyId, stage: string): Promise<Result<Branch,
     reportMainBranchMissing(companyId, stage);
     return err({ code: "INVALID_STORED_DATA" as const, message: "The business has no main branch" });
   });
+}
+
+/** The main branch's warehouse, as where stock is written and as what a read adds up. */
+export type MainStock = Readonly<{ warehouseId: WarehouseId; scope: StockScope }>;
+
+/** Runs `work` with the main warehouse of the company of the tenant context, for the callers that name no warehouse yet. */
+export async function withMainStock<R>(work: (stock: MainStock) => Promise<R>): Promise<R | Result<never, PlacesReadError>> {
+  const main = await mainBranch(getCompanyId() as CompanyId, "main_stock");
+  if (!main.success) return main;
+  const { id } = main.data.warehouse;
+  return work({ warehouseId: id, scope: [id] });
 }
 
 /** Both inserts or neither; a failed statement leaves the transaction rolled back. */

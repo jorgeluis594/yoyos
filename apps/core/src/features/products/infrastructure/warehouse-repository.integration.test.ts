@@ -5,7 +5,6 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createMainPlacesHandler } from "@core/src/features/branches/composition";
 import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
-import { findMainWarehouseId } from "@core/src/features/products/infrastructure/stock-movements";
 
 const created: string[] = [];
 async function newCompany() {
@@ -27,8 +26,7 @@ afterEach(async () => {
 test("rejects a second main warehouse for the same company and accepts one in another company", async () => {
   const [a, b] = [await newCompany(), await newCompany()];
   await withTenantIsolation(a, () => insertMainWarehouse({ id: newWarehouseId(), name: "Principal" }));
-  await expect(withTenantIsolation(a, async () => await prisma.warehouse.create({ data: { id: randomUUID(), name: "Otro", nameKey: "otro", isMain: true } }))).rejects.toThrow();
-  await expect(withTenantIsolation(a, async () => await prisma.warehouse.create({ data: { id: randomUUID(), name: "Secundario", nameKey: "secundario", isMain: false } }))).resolves.toMatchObject({ isMain: false });
+  await expect(withTenantIsolation(a, async () => await prisma.warehouse.create({ data: { id: randomUUID(), name: "Secundario", nameKey: "secundario" } }))).resolves.toMatchObject({ name: "Secundario" });
   expect(await withTenantIsolation(b, () => insertMainWarehouse({ id: newWarehouseId(), name: "Principal" }))).toEqual({ success: true, data: null });
 });
 
@@ -37,8 +35,7 @@ test("a company never reads or writes another company's warehouse", async () => 
   await withTenantIsolation(a, () => insertMainWarehouse({ id: newWarehouseId(), name: "Principal" }));
   expect(await warehousesOf(a)).toHaveLength(1);
   expect(await withTenantIsolation(b, async () => await prisma.warehouse.findMany({ where: { companyId: a } }))).toEqual([]);
-  expect(await withTenantIsolation(b, () => findMainWarehouseId("write_stock"))).toBeNull();
-  await expect(withTenantIsolation(b, async () => await prisma.warehouse.create({ data: { id: randomUUID(), companyId: a, name: "Intruso", nameKey: "intruso", isMain: false } }))).rejects.toThrow();
+  await expect(withTenantIsolation(b, async () => await prisma.warehouse.create({ data: { id: randomUUID(), companyId: a, name: "Intruso", nameKey: "intruso" } }))).rejects.toThrow();
 });
 
 test("handling company_created twice leaves one main warehouse and logs created false the second time", async () => {

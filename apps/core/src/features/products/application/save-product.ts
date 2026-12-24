@@ -12,11 +12,13 @@ import type { setVariantStock } from "@core/src/features/products/application/se
 import type { ProductAccess, ProductReadError } from "@core/src/features/products/application/repository";
 import type { ImageLookupError } from "@core/src/shared/images/application/images";
 import { applyCategoryPlan, planCategoryDraft, type AssignCategoriesDependencies } from "@core/src/features/products/application/assign-categories";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { CategoryDraft, CategoryId } from "@core/src/features/products/domain/category";
 import type { EventBusError } from "@core/src/shared/events/application/contracts";
 
 /** `categories` omitted = untouched; present = the whole ordered list, which replaces the stored one. */
-export type SaveProductInput = SaveRequest & Readonly<{ productId: ProductId; categories?: CategoryDraft }>;
+/** `warehouseId`: whose units a sent count replaces and a new variant's initial stock enters; only needed when the request holds one. */
+export type SaveProductInput = SaveRequest & Readonly<{ productId: ProductId; warehouseId: WarehouseId | null; categories?: CategoryDraft }>;
 export type SaveProductError = Extract<ProductBusinessError, { code: "VALIDATION_ERROR" | "PRODUCT_NOT_FOUND" | "PRODUCT_CHANGED" | "DUPLICATE_SKU" | "DUPLICATE_COMBINATION" | "ID_CONFLICT" | "VARIANT_HAS_ORDERS" | "VARIANT_HAS_STOCK" }>
   | DetailError
   | ProductReadError
@@ -45,7 +47,7 @@ export type SaveProductDependencies = AssignCategoriesDependencies & Readonly<{
   /** Whether another product of the company (RLS) is offered in this currency: active, not hidden, with an active variant. */
   hasOtherOfferedProduct: (productId: ProductId, currency: Currency) => Promise<Result<boolean, ProductReadError>>;
   /** Bulk writes in the fixed order of the design; translates constraint violations into typed errors. */
-  applyStructureChange: (change: ProductStructureChange, actor: UserId) => Promise<Result<null, SaveProductError>>;
+  applyStructureChange: (change: ProductStructureChange, actor: UserId, warehouseId: WarehouseId | null) => Promise<Result<null, SaveProductError>>;
   /** The one stock write, bound to the company; runs after `applyStructureChange` in the same transaction. */
   setVariantStock: (input: Parameters<typeof setVariantStock>[0], access: ProductAccess) => Promise<Result<void, ProductReadError>>;
   /** The editing read, inside the same transaction. */
@@ -146,9 +148,9 @@ async function saveInTransaction(input: SaveProductInput, access: ProductAccess,
   const change = plan.data;
   const changed = !isEmptyChange(change);
   if (changed) {
-    const applied = await deps.applyStructureChange(change, access.userId);
+    const applied = await deps.applyStructureChange(change, access.userId, input.warehouseId);
     if (!applied.success) return applied;
-    const stock = await deps.setVariantStock({ counts: change.stockCounts }, access);
+    const stock = await deps.setVariantStock({ warehouseId: input.warehouseId, counts: change.stockCounts }, access);
     if (!stock.success) return stock;
   }
   let createdCategories = 0;

@@ -30,7 +30,7 @@ const stockTime = new Date("2026-10-03T09:00:00Z");
 function dependencies(current: OrderAggregate | null, amount = 3) {
   const saveDelivery = vi.fn<SetDeliveryDependencies["saveDelivery"]>(async () => ok(null));
   const publishStockEvent = vi.fn<SetDeliveryDependencies["publishStockEvent"]>(async () => ok({ kind: "not_due" }));
-  const findVariantStock = vi.fn<SetDeliveryDependencies["findVariantStock"]>(async () => ok(new Map([[id(4) as VariantId, 5n]])));
+  const findVariantStock = vi.fn<SetDeliveryDependencies["findVariantStock"]>(async (due) => ok(new Map(due.map((order) => [order.id, new Map([[id(4) as VariantId, 5n]])]))));
   const resolveRatedDelivery = vi.fn<SetDeliveryDependencies["resolveRatedDelivery"]>(async (selection, access) => {
     if (selection.method !== "home") throw new Error("Expected home selection");
     const { rateId, ...details } = selection;
@@ -84,7 +84,7 @@ test("rejects missing, cancelled and fulfilled orders before resolving delivery"
 test.each([12, 13, 15])("publishes the delivery change and answers the outcome with existing payment of %s", async (paid) => {
   const current = { ...order(), payments: [payment(paid)] };
   const f = dependencies(current);
-  f.publishStockEvent.mockResolvedValue(ok(paid >= 13 ? { kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") } : { kind: "not_due" }));
+  f.publishStockEvent.mockResolvedValue(ok(paid >= 13 ? { kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z"), warehouseId: "w" as never } : { kind: "not_due" }));
   const result = await setOrderDelivery(input, context, f.deps);
   expect(result).toMatchObject({ success: true, data: { order: { stockDeducted: paid >= 13, payments: current.payments }, stockDue: null } });
   expect(f.publishStockEvent).toHaveBeenCalledWith({ companyId: context.companyId, orderId: id(2) });
@@ -127,7 +127,7 @@ test("rated assignments charge the validated price and publish the delivery chan
       recordedBy: { kind: 'seller', userId: context.userId } }, cost: money(0),
   }));
   const rated = { orderId: input.orderId, delivery, expectedPrice: money(0) };
-  f.publishStockEvent.mockResolvedValue(ok({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z") }));
+  f.publishStockEvent.mockResolvedValue(ok({ kind: "deducted", stock: new Map(), deductedAt: new Date("2026-09-30T12:00:00Z"), warehouseId: "w" as never }));
   expect(await setOrderDelivery(rated, context, { ...f.deps, resolveRatedDelivery })).toMatchObject({ success: true, data: { order: {
     stockDeducted: true, deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10),
   } } });

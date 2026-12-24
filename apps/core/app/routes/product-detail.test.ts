@@ -7,6 +7,9 @@ import { catalogStorefront } from "@core/src/features/catalog";
 import * as presenter from "@core/src/features/products/presentation/product-presenter";
 import { productEditing } from "@core/src/features/products/product-editing";
 import type { SavedProduct } from "@core/src/features/products/application/save-product";
+// Stock is the main branch's: the lookup is not what these tests are about.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/features/branches/composition")>(),
+  withMainStock: (work: (stock: unknown) => unknown) => work({ warehouseId: "w", scope: ["w"] }) }));
 
 const id = "00000000-0000-4000-8000-000000000099";
 const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as ActionFunctionArgs["context"];

@@ -140,6 +140,6 @@ test("seeding again leaves the eval company with one main warehouse that holds i
 
   await seedEvalCatalog(catalog, privateCompanyId, null);
 
-  expect(await withTenantIsolation(privateCompanyId, async () => await prisma.warehouse.count({ where: { isMain: true } }))).toBe(1);
+  expect(await withTenantIsolation(privateCompanyId, async () => await prisma.branch.count({ where: { isMain: true } }))).toBe(1);
   expect(await withTenantIsolation(privateCompanyId, async () => await prisma.warehouseStock.count())).toBeGreaterThan(0);
 });

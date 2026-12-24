@@ -1,5 +1,6 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { products } from "@core/src/features/products/composition";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { codeResponseSchema, searchResponseSchema, type SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 import { resourceRefusal } from "@core/app/page-access";
 import { inStoreSalesFeature } from "@core/src/features/business-features/domain/feature";
@@ -23,13 +24,13 @@ export async function loader({ context, request }: LoaderFunctionArgs) {
   const code = query.get("code");
   const text = query.get("text");
   if (code !== null && code.trim() !== "" && code.length <= maxTextLength) {
-    const found = await products.findVariantByCode(code);
+    const found = await withMainStock(({ scope }) => products.findVariantByCode(scope, code));
     if (!found.success) return failure(found.error.code);
     const match = found.data?.status === "sellable" ? { status: found.data.status, variant: toJson(found.data.variant) } : found.data;
     return Response.json(codeResponseSchema.parse({ match }), { headers: noStore });
   }
   if (text === null || text.length > maxTextLength) return refusal("INVALID_REQUEST", 400);
-  const found = await products.searchSaleVariants(text);
+  const found = await withMainStock(({ scope }) => products.searchSaleVariants(scope, text));
   if (!found.success) return failure(found.error.code);
   return Response.json(searchResponseSchema.parse({ variants: found.data.variants.map(toJson), hasMore: found.data.hasMore }), { headers: noStore });
 }

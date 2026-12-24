@@ -2,11 +2,11 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { productCategories } from "@core/src/features/products/product-categories";
 import type { CategoryDraft, CategoryName } from "@core/src/features/products/domain/category";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 const companyA = randomUUID();
 const companyB = randomUUID();

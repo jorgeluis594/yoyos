@@ -1,7 +1,7 @@
 import { expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("web creation rejects a stale rate atomically and retries the same order with the reviewed full charge", async ({ page }) => {
   const email = `rated-create-web-${crypto.randomUUID()}@example.test`;

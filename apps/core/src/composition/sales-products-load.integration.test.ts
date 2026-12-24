@@ -7,11 +7,11 @@ import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared
 import { windowOf } from "@core/src/features/assistants/domain/sales-period";
 import { listUnsoldProducts } from "@core/src/features/assistants/domain/product-sales-projection";
 import { orders } from "@core/src/features/orders";
-import { products } from "@core/src/features/products/composition";
 import { saleDatesSql, soldVariantsSql } from "@core/src/features/orders/infrastructure/sold-variants-repository";
 import { describeVariantsSql, stockedSql } from "@core/src/features/products/infrastructure/product-sales-repository";
 import { salesReadBudget } from "@core/src/features/orders/infrastructure/sales-read";
 import { removeStores, salesLoadEnabled, seedSalesLoadFixture, type SalesLoadFixture } from "@core/tests/support/sales-load-fixture";
+import { listStockedForAssistant, mainStock } from "@core/tests/support/main-stock";
 
 // Opt-in: `SALES_LOAD=1 sh scripts/run-tests.sh integration src/composition/sales-products-load.integration.test.ts` seeds four years of history (minutes).
 // `SALES_LOAD_SCALE=0.02` shrinks the fixture for a dry run of the mechanics; the time and page bounds apply to the full fixture only.
@@ -60,7 +60,7 @@ async function record(name: string, companyId: string, statement: Prisma.Sql): P
 }
 
 /** The ids of the store's products with stock and their variants, as the unsold tool reads them for a window. */
-const stockedFor = (companyId: string, before: Date) => withTenantIsolation(companyId, () => orders.readSalesForAssistant(async () => products.listStockedForAssistant({ createdBefore: before })));
+const stockedFor = (companyId: string, before: Date) => withTenantIsolation(companyId, () => orders.readSalesForAssistant(async () => listStockedForAssistant({ createdBefore: before })));
 
 describe.skipIf(!salesLoadEnabled)("the product sales reads on the history fixture", () => {
   /** Sets the visibility map right before a measurement: rows other test files insert meanwhile share the last pages of OrderItem and Order and would make the index-only probes fetch those heap pages. */
@@ -130,7 +130,8 @@ describe.skipIf(!salesLoadEnabled)("the product sales reads on the history fixtu
 
     test("reads the stocked products and the item dates of the checked variants within half the statement budget, with the stale 80-variant page first", async () => {
       const { store } = fixture;
-      const stockedStatement = await record(`stocked_${label}`, store.companyId, stockedSql(store.companyId, { createdBefore: window.before }));
+      const { scope } = await withTenantIsolation(store.companyId, mainStock);
+      const stockedStatement = await record(`stocked_${label}`, store.companyId, stockedSql(store.companyId, { createdBefore: window.before }, scope));
       const stocked = await stockedFor(store.companyId, window.before);
       expect(stocked.success).toBe(true);
       const checked = stocked.success ? stocked.data.checked : [];

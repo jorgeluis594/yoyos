@@ -3,6 +3,7 @@ import type { Result } from "@shared/result";
 import type { Money } from "@shared/money";
 import type { CatalogSubdomain } from "@shared/catalog-subdomain";
 import { products, type AssistantReadOperation } from "@core/src/features/products/composition";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { catalogStorefront, storeUrl, type StorefrontState } from "@core/src/features/catalog";
 import type { Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { stockLevelOf } from "@core/src/features/products/domain/stock-level";
@@ -182,9 +183,9 @@ export function createProductToolsDependencies(ports: ProductCapabilityPorts): P
 export const productToolsDependencies: ProductToolsDependencies = createProductToolsDependencies({
   snapshot: (work, operation) => products.readForAssistant(work, operation),
   describe: (companyId) => catalogStorefront.describe(companyId),
-  search: (request) => products.searchForAssistant(request),
+  search: (request) => withMainStock(({ scope }) => products.searchForAssistant(request, scope)),
   listCategories: (currency) => products.listCategoriesForAssistant({ currency }),
-  find: (reference) => products.findForAssistant(reference.by === "id" ? { by: "id", id: reference.id as ProductId } : reference),
+  find: (reference) => withMainStock(({ scope }) => products.findForAssistant(reference.by === "id" ? { by: "id", id: reference.id as ProductId } : reference, scope)),
   photoUrl: publicImageUrl,
   storeUrl: (subdomain, path) => storeUrl(subdomain as CatalogSubdomain, path).toString(),
   appLink: (productId) => `${authIssuer}/products/${productId}`,

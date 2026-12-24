@@ -3,8 +3,8 @@ import { expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { listProducts as listWith, type ListInput } from "@core/src/features/products/application/list";
 import { normalizeCategoryName, type CategoryId } from "@core/src/features/products/domain/category";
-import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { productRepository } from "@core/tests/support/main-stock";
 
 const listProducts = (input: ListInput) => listWith(input, { repository: productRepository });
 

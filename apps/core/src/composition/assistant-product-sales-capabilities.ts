@@ -3,6 +3,7 @@ import type { Result } from "@shared/result";
 import type { Currency } from "@shared/money";
 import { orders } from "@core/src/features/orders";
 import { products } from "@core/src/features/products/composition";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { catalogStorefront, type StorefrontState } from "@core/src/features/catalog";
 import type { ProductId } from "@core/src/features/products/domain/product";
 import { authIssuer } from "@core/src/shared/infrastructure/auth";
@@ -24,7 +25,7 @@ export type ProductSalesPorts = Readonly<{
   soldVariants: typeof orders.summarizeSoldVariants;
   saleDates: typeof orders.findVariantSaleDates;
   describeVariants: typeof products.describeVariantsForAssistant;
-  listStocked: typeof products.listStockedForAssistant;
+  listStocked: (input: Parameters<typeof products.listStockedForAssistant>[0]) => ReturnType<typeof products.listStockedForAssistant>;
   appLink: (productId: string) => string;
   clock: () => Date;
 }>;
@@ -94,7 +95,7 @@ export const productSalesTools: ToolModule["tools"] = createProductSalesTools({
   soldVariants: (input, access) => orders.summarizeSoldVariants(input, access),
   saleDates: (input, access) => orders.findVariantSaleDates(input, access),
   describeVariants: (input) => products.describeVariantsForAssistant(input),
-  listStocked: (input) => products.listStockedForAssistant(input),
+  listStocked: (input) => withMainStock(({ scope }) => products.listStockedForAssistant(input, scope)),
   appLink: (productId) => `${authIssuer}/products/${productId}`,
   clock: () => new Date(),
 });

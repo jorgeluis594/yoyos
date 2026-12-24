@@ -4,6 +4,7 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import { products } from "@core/src/features/products/composition";
 import { seedProduct, type SeedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { listStockedForAssistant } from "@core/tests/support/main-stock";
 
 const variant = (talla: string, color: string, stock: number, sku: string | null, status: "active" | "inactive" = "active") => ({ attributes: { Talla: talla, Color: color }, stock, sku, status });
 
@@ -55,20 +56,20 @@ test("lists products with active stock today, counting store, matching and stock
     await seed({ name: "Chompa", createdAt: new Date("2026-11-02"), variants: [variant("M", "Negro", 9, "CHO-1")] });
     await seed({ name: "Short", createdAt: new Date("2026-10-01"), variants: [variant("M", "Negro", 0, "SHO-1")] });
     await seed({ name: "Vestido", createdAt: new Date("2026-10-01"), variants: [variant("M", "Negro", 7, "VES-1", "inactive")] });
-    const all = unwrap(await products.listStockedForAssistant({ createdBefore: new Date("2026-11-01T05:00:00Z") }));
+    const all = unwrap(await listStockedForAssistant({ createdBefore: new Date("2026-11-01T05:00:00Z") }));
     expect(all).toMatchObject({ storeHasProducts: true, matching: 5, withStock: 3 });
     expect(all.checked.map((row) => row.name).sort()).toEqual(["Casaca", "Polo básico"]);
     const checkedPolo = all.checked.find((row) => row.name === "Polo básico")!;
     expect(checkedPolo).toMatchObject({ id: polo.productId, stock: { total: 22, soldOut: 1, low: 1, onlyLevel: null } });
     expect([...checkedPolo.variantIds].sort()).toEqual([...polo.variantIds].sort());
     expect(all.checked.find((row) => row.name === "Casaca")!.stock).toEqual({ total: 4, soldOut: 0, low: 0, onlyLevel: "available" });
-    const some = unwrap(await products.listStockedForAssistant({ createdBefore: new Date("2026-11-01T05:00:00Z"), text: "casac" }));
+    const some = unwrap(await listStockedForAssistant({ createdBefore: new Date("2026-11-01T05:00:00Z"), text: "casac" }));
     expect(some).toMatchObject({ storeHasProducts: true, matching: 1, withStock: 1 });
-    const none = unwrap(await products.listStockedForAssistant({ createdBefore: new Date("2026-11-01T05:00:00Z"), text: "zapato" }));
+    const none = unwrap(await listStockedForAssistant({ createdBefore: new Date("2026-11-01T05:00:00Z"), text: "zapato" }));
     expect(none).toEqual({ storeHasProducts: true, matching: 0, withStock: 0, checked: [] });
   });
   await store(async () => {
-    expect(unwrap(await products.listStockedForAssistant({ createdBefore: new Date() }))).toEqual({ storeHasProducts: false, matching: 0, withStock: 0, checked: [] });
+    expect(unwrap(await listStockedForAssistant({ createdBefore: new Date() }))).toEqual({ storeHasProducts: false, matching: 0, withStock: 0, checked: [] });
   });
 });
 
@@ -76,7 +77,7 @@ test("another store's products never appear in the stocked list or its counts", 
   await store(async (seed) => { await seed({ name: "Polo ajeno", variants: [variant("M", "Azul", 50, "AJENO-1")] }); });
   await store(async (seed) => {
     await seed({ name: "Polo propio", variants: [variant("M", "Azul", 5, "PROPIO-1")] });
-    const result = unwrap(await products.listStockedForAssistant({ createdBefore: new Date(Date.now() + 86_400_000), text: "polo" }));
+    const result = unwrap(await listStockedForAssistant({ createdBefore: new Date(Date.now() + 86_400_000), text: "polo" }));
     expect(result).toMatchObject({ matching: 1, withStock: 1 });
     expect(result.checked.map((row) => row.name)).toEqual(["Polo propio"]);
   });

@@ -13,6 +13,7 @@ import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response
 import { createProductRequestSchema } from "@shared/contracts/products";
 import { buildCreateProductBody } from "@shared/product-variants";
 import { productEditing } from "@core/src/features/products/product-editing";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { parseRequestJson, toCreateInput } from "@core/src/features/products/presentation/request-input";
 import { createFeedback, type SaveFeedback } from "@core/src/features/products/presentation/messages";
 import { ProductForm, type ProductFormSubmission } from "@core/src/features/products/presentation/product-form";
@@ -31,7 +32,8 @@ export async function action({ request, context }: ActionFunctionArgs): Promise<
   if (!parsed.success) return createFeedback(parsed.error, language);
   const company = context.get(privateUserContext).company;
   try {
-    const result = await productEditing.create(toCreateInput(parsed.data), context.get(privateUserContext).user.id as UserId);
+    const userId = context.get(privateUserContext).user.id as UserId;
+    const result = await withMainStock((stock) => productEditing.create({ ...toCreateInput(parsed.data), warehouseId: stock.warehouseId }, userId));
     if (!result.success) return createFeedback(result.error, language, countryCurrencies[company.country as Country]);
     return redirect(companyPath(new URL(request.url).pathname, company.country, `/products/${result.data}`) + "?saved=1&created=1");
   } catch (cause) {

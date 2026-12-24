@@ -4,6 +4,7 @@ import type { UserId } from "@shared/identity";
 import type { ContainedFailure, ContainedFailureCode, TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { ProductStockIncreased } from "@core/src/features/products/application/events";
 import { isStockDeductionDue, parseStockQuantity, planDueStockDeduction, planStockAdjustment, type NonNegativeInteger, type ShortItem, type StockLine, type StockOrder, type StockUnits, type VariantStock } from "@core/src/features/orders/domain/stock-deduction";
 
@@ -14,10 +15,10 @@ export type DeductionErrorCode = ContainedFailureCode;
 export type DeductionOutcome =
   | Readonly<{ kind: "not_due" }>
   /** `deductedAt` is the time stored as the order's stockDeductedAt when it had none. */
-  | Readonly<{ kind: "deducted"; stock: VariantStock; deductedAt: Date }>
+  | Readonly<{ kind: "deducted"; stock: VariantStock; deductedAt: Date; warehouseId: WarehouseId }>
   | Readonly<{ kind: "short"; shortItems: readonly [ShortItem, ...ShortItem[]] }>
   /** An edited order that already had its stock deducted was settled by the difference. `deductedByVariant` is the new deducted figure of the lines that changed. */
-  | Readonly<{ kind: "adjusted"; returnedUnits: number; deductedUnits: number; pending: readonly ShortItem[];
+  | Readonly<{ kind: "adjusted"; warehouseId: WarehouseId; returnedUnits: number; deductedUnits: number; pending: readonly ShortItem[];
     deductedByVariant: ReadonlyMap<VariantId, NonNegativeInteger>; returnedVariantIds: readonly VariantId[] }>
   /** Only for order_stock_deduction_overdue: a stock row was held elsewhere. */
   | Readonly<{ kind: "skipped_locked" }>
@@ -27,9 +28,9 @@ export type ServeOutcome = Readonly<{ candidates: number; deducted: number; skip
 export type StockOrderRow = Readonly<{ ok: true; order: StockOrder }> | Readonly<{ ok: false; id: OrderId }>;
 /** What the listeners report; the composition turns it into after-commit logs. */
 export type StockEvent =
-  | Readonly<{ kind: "deducted"; companyId: CompanyId; orderId: OrderId; trigger: OrderStockTrigger; itemCount: number; durationMs: number }>
-  | Readonly<{ kind: "waiting"; companyId: CompanyId; orderId: OrderId; trigger: OrderStockTrigger; shortItemCount: number }>
-  | Readonly<{ kind: "adjusted"; companyId: CompanyId; orderId: OrderId; trigger: OrderStockTrigger; returnedUnits: number; deductedUnits: number; pendingLines: number; durationMs: number }>
+  | Readonly<{ kind: "deducted"; companyId: CompanyId; warehouseId: WarehouseId; orderId: OrderId; trigger: OrderStockTrigger; itemCount: number; durationMs: number }>
+  | Readonly<{ kind: "waiting"; companyId: CompanyId; warehouseId: WarehouseId; orderId: OrderId; trigger: OrderStockTrigger; shortItemCount: number }>
+  | Readonly<{ kind: "adjusted"; companyId: CompanyId; warehouseId: WarehouseId; orderId: OrderId; trigger: OrderStockTrigger; returnedUnits: number; deductedUnits: number; pendingLines: number; durationMs: number }>
   | Readonly<{ kind: "skipped_invalid"; companyId: CompanyId; orderId: OrderId }>;
 
 /** What every capability answers when it fails: the transaction ended, or a statement/data fault the savepoint can undo. */
@@ -40,17 +41,17 @@ export type DeductDueStockDependencies = Readonly<{
   /** One statement: locks the orders not held elsewhere, returns them in createdAt, id order. */
   lockOrdersSkipLocked: (ids: readonly OrderId[], companyId: CompanyId) => Promise<Result<readonly OrderId[], Failure>>;
   /** One statement in variantId order; "skip_locked" omits rows held by another transaction. */
-  lockVariantStock: (variantIds: readonly VariantId[], mode: "wait" | "skip_locked") => Promise<Result<ReadonlyMap<VariantId, unknown>, Failure>>;
+  lockVariantStock: (warehouseId: WarehouseId, variantIds: readonly VariantId[], mode: "wait" | "skip_locked") => Promise<Result<ReadonlyMap<VariantId, unknown>, Failure>>;
   /** Decrements every row or none (decided under the stock row lock) and records a `sale` per line (an `order_edit` of the editor when given); returns the number of lines applied. */
-  deductStockBulk: (lines: readonly StockLine[], editor?: UserId) => Promise<Result<number, Failure>>;
-  /** One statement: puts every item of the orders at its full quantity, sets stockDeducted, and stockDeductedAt where still unset; returns the updated order count. */
-  saveStockDeductions: (ids: readonly OrderId[], companyId: CompanyId, stockDeductedAt: Date) => Promise<Result<number, Failure>>;
+  deductStockBulk: (warehouseId: WarehouseId, lines: readonly StockLine[], editor?: UserId) => Promise<Result<number, Failure>>;
+  /** One statement: puts every item of the orders at its full quantity, sets stockDeducted, and stockDeductedAt and the warehouse on the orders not yet deducted; returns the updated order count. */
+  saveStockDeductions: (ids: readonly OrderId[], companyId: CompanyId, stockDeductedAt: Date, warehouseId: WarehouseId) => Promise<Result<number, Failure>>;
   /** Adds the units back to the stock rows (locked by the caller), recording an `order_edit` per line for the editor; returns the number of lines applied. */
-  restoreStock: (units: readonly StockLine[], editor: UserId) => Promise<Result<number, Failure>>;
+  restoreStock: (warehouseId: WarehouseId, units: readonly StockLine[], editor: UserId) => Promise<Result<number, Failure>>;
   /** One statement: stores the deducted figure of each line (by variant) of the order; returns the updated row count. */
   saveLineDeductions: (orderId: OrderId, companyId: CompanyId, deducted: ReadonlyMap<VariantId, NonNegativeInteger>) => Promise<Result<number, Failure>>;
-  /** Full due rule and "every pending line fits" in SQL, driven by the partial index; createdAt, id order. */
-  listWaitingOrderIds: (companyId: CompanyId, variantIds: readonly VariantId[], limit: number) => Promise<Result<readonly OrderId[], Failure>>;
+  /** The orders of one warehouse: full due rule and "every pending line fits" in SQL, driven by the partial index; createdAt, id order. */
+  listWaitingOrderIds: (companyId: CompanyId, warehouseId: WarehouseId, variantIds: readonly VariantId[], limit: number) => Promise<Result<readonly OrderId[], Failure>>;
   /** Sets the transaction-local statement and lock timeouts for the statements that follow. */
   limitStatementsToMs: (ms: number) => Promise<void>;
   emit: (event: StockEvent) => void;
@@ -106,7 +107,7 @@ export function deductDueOrderStock(trigger: OrderStockTrigger, deps: DeductDueS
     if (!isStockDeductionDue(order)) return ok({ kind: "not_due" });
     const variantIds = order.items.map((item) => item.variantId).sort();
     const overdue = trigger === "order_stock_deduction_overdue";
-    const locked = await step("lock_stock", () => deps.lockVariantStock(variantIds, overdue ? "skip_locked" : "wait"));
+    const locked = await step("lock_stock", () => deps.lockVariantStock(order.warehouseId, variantIds, overdue ? "skip_locked" : "wait"));
     if (!locked.success) return locked;
     if (overdue && variantIds.some((id) => !locked.data.has(id))) return ok({ kind: "skipped_locked" });
     const stock = stockMap(locked.data, variantIds);
@@ -114,20 +115,20 @@ export function deductDueOrderStock(trigger: OrderStockTrigger, deps: DeductDueS
     const plan = planDueStockDeduction(order, stock);
     if (plan.kind === "not_due") return ok({ kind: "not_due" });
     if (plan.kind === "short") {
-      deps.emit({ kind: "waiting", companyId: payload.companyId, orderId: order.id, trigger, shortItemCount: plan.shortItems.length });
+      deps.emit({ kind: "waiting", companyId: payload.companyId, warehouseId: order.warehouseId, orderId: order.id, trigger, shortItemCount: plan.shortItems.length });
       return ok({ kind: "short", shortItems: plan.shortItems });
     }
-    const count = await step("deduct_stock", () => deps.deductStockBulk(plan.lines));
+    const count = await step("deduct_stock", () => deps.deductStockBulk(order.warehouseId, plan.lines));
     if (!count.success) return count;
     if (count.data !== plan.lines.length) return err(fault("UNEXPECTED_ROW_COUNT", "deduct_stock"));
     const deductedAt = deps.clock();
-    const saved = await step("save_deduction", () => deps.saveStockDeductions([order.id], payload.companyId, deductedAt));
+    const saved = await step("save_deduction", () => deps.saveStockDeductions([order.id], payload.companyId, deductedAt, order.warehouseId));
     if (!saved.success) return saved;
     if (saved.data !== 1) return err(fault("UNEXPECTED_ROW_COUNT", "save_deduction"));
     const after = new Map(stock);
     for (const line of plan.lines) after.set(line.variantId, ((after.get(line.variantId) ?? 0) - line.quantity) as NonNegativeInteger);
-    deps.emit({ kind: "deducted", companyId: payload.companyId, orderId: order.id, trigger, itemCount: order.items.length, durationMs: deps.clock().getTime() - started });
-    return ok({ kind: "deducted", stock: after, deductedAt });
+    deps.emit({ kind: "deducted", companyId: payload.companyId, warehouseId: order.warehouseId, orderId: order.id, trigger, itemCount: order.items.length, durationMs: deps.clock().getTime() - started });
+    return ok({ kind: "deducted", stock: after, deductedAt, warehouseId: order.warehouseId });
   };
 }
 
@@ -141,18 +142,18 @@ async function adjustDeductedOrder(order: StockOrder, payload: DeductDueStockPay
   const removed = new Map<VariantId, number>();
   for (const units of payload.returns ?? []) removed.set(units.variantId, (removed.get(units.variantId) ?? 0) + units.quantity);
   const variantIds = [...new Set([...order.items.map((item) => item.variantId), ...removed.keys()])].sort();
-  const locked = await step("lock_stock", () => deps.lockVariantStock(variantIds, "wait"));
+  const locked = await step("lock_stock", () => deps.lockVariantStock(order.warehouseId, variantIds, "wait"));
   if (!locked.success) return locked;
   const stock = stockMap(locked.data, variantIds);
   if (stock === "invalid") return err(fault("INVALID_STORED_DATA", "lock_stock"));
   const plan = planStockAdjustment(order.items, removed, stock);
   if (plan.deductions.length > 0) {
-    const count = await step("deduct_stock", () => deps.deductStockBulk(withOrder(plan.deductions, order.id), editor));
+    const count = await step("deduct_stock", () => deps.deductStockBulk(order.warehouseId, withOrder(plan.deductions, order.id), editor));
     if (!count.success) return count;
     if (count.data !== plan.deductions.length) return err(fault("UNEXPECTED_ROW_COUNT", "deduct_stock"));
   }
   if (plan.returns.length > 0) {
-    const count = await step("return_stock", () => deps.restoreStock(withOrder(plan.returns, order.id), editor));
+    const count = await step("return_stock", () => deps.restoreStock(order.warehouseId, withOrder(plan.returns, order.id), editor));
     if (!count.success) return count;
     if (count.data !== plan.returns.length) return err(fault("UNEXPECTED_ROW_COUNT", "return_stock"));
   }
@@ -164,10 +165,10 @@ async function adjustDeductedOrder(order: StockOrder, payload: DeductDueStockPay
   const sum = (units: readonly StockUnits[]) => units.reduce((total, item) => total + item.quantity, 0);
   const returnedUnits = sum(plan.returns);
   const deductedUnits = sum(plan.deductions);
-  if (plan.pending.length > 0) deps.emit({ kind: "waiting", companyId: payload.companyId, orderId: order.id, trigger: "order_edited", shortItemCount: plan.pending.length });
-  deps.emit({ kind: "adjusted", companyId: payload.companyId, orderId: order.id, trigger: "order_edited", returnedUnits, deductedUnits, pendingLines: plan.pending.length,
+  if (plan.pending.length > 0) deps.emit({ kind: "waiting", companyId: payload.companyId, warehouseId: order.warehouseId, orderId: order.id, trigger: "order_edited", shortItemCount: plan.pending.length });
+  deps.emit({ kind: "adjusted", companyId: payload.companyId, warehouseId: order.warehouseId, orderId: order.id, trigger: "order_edited", returnedUnits, deductedUnits, pendingLines: plan.pending.length,
     durationMs: deps.clock().getTime() - started });
-  return ok({ kind: "adjusted", returnedUnits, deductedUnits, pending: plan.pending, deductedByVariant: plan.deductedByVariant, returnedVariantIds: plan.returns.map((units) => units.variantId) });
+  return ok({ kind: "adjusted", warehouseId: order.warehouseId, returnedUnits, deductedUnits, pending: plan.pending, deductedByVariant: plan.deductedByVariant, returnedVariantIds: plan.returns.map((units) => units.variantId) });
 }
 
 /** The producer's view of a contained failure while deducting one order. */
@@ -197,7 +198,7 @@ export function serveWaitingOrders(deps: DeductDueStockDependencies):
       await deps.limitStatementsToMs(Math.max(50, left));
       return step(stage, call, () => listed);
     };
-    const candidatesResult = await budgeted("list_waiting", () => deps.listWaitingOrderIds(payload.companyId, payload.variantIds, deps.waitingOrdersBatchSize));
+    const candidatesResult = await budgeted("list_waiting", () => deps.listWaitingOrderIds(payload.companyId, payload.warehouseId, payload.variantIds, deps.waitingOrdersBatchSize));
     if (!candidatesResult.success) return candidatesResult;
     const candidates = candidatesResult.data;
     listed = candidates.length;
@@ -216,7 +217,8 @@ export function serveWaitingOrders(deps: DeductDueStockDependencies):
     const orders: StockOrder[] = [];
     let skippedInvalid = 0;
     for (const row of rows) {
-      if (row.ok) orders.push(row.order);
+      // Read again under lock: an order that now uses another warehouse is left to that warehouse.
+      if (row.ok) { if (row.order.warehouseId === payload.warehouseId) orders.push(row.order); }
       else { skippedInvalid += 1; deps.emit({ kind: "skipped_invalid", companyId: payload.companyId, orderId: row.id }); }
     }
     // The candidate list is oldest first; the locked ids come back in the same order.
@@ -224,7 +226,7 @@ export function serveWaitingOrders(deps: DeductDueStockDependencies):
     orders.sort((a, b) => (position.get(a.id) ?? 0) - (position.get(b.id) ?? 0));
     if (orders.length === 0) return ok(outcome({ skippedLocked, skippedInvalid }));
     const variantIds = variantsOf(orders);
-    const stockResult = await budgeted("lock_stock", () => deps.lockVariantStock(variantIds, "skip_locked"));
+    const stockResult = await budgeted("lock_stock", () => deps.lockVariantStock(payload.warehouseId, variantIds, "skip_locked"));
     if (!stockResult.success) return stockResult;
     const lockedStock = stockResult.data;
     const running = new Map<VariantId, NonNegativeInteger>();
@@ -251,10 +253,10 @@ export function serveWaitingOrders(deps: DeductDueStockDependencies):
     }
     const skipped = { skippedLocked: skippedLocked + lockedElsewhere, skippedInvalid: skippedInvalid + invalidStock };
     if (planned.length === 0) return ok(outcome(skipped));
-    const count = await budgeted("deduct_stock", () => deps.deductStockBulk(lines));
+    const count = await budgeted("deduct_stock", () => deps.deductStockBulk(payload.warehouseId, lines));
     if (!count.success) return count;
     if (count.data !== lines.length) return err(fault("UNEXPECTED_ROW_COUNT", "deduct_stock", listed));
-    const saved = await budgeted("save_deduction", () => deps.saveStockDeductions(planned.map((order) => order.id), payload.companyId, deps.clock()));
+    const saved = await budgeted("save_deduction", () => deps.saveStockDeductions(planned.map((order) => order.id), payload.companyId, deps.clock(), payload.warehouseId));
     if (!saved.success) return saved;
     if (saved.data !== planned.length) return err(fault("UNEXPECTED_ROW_COUNT", "save_deduction", listed));
     return ok(outcome({ ...skipped, deducted: planned.length }));

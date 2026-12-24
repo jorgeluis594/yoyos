@@ -8,10 +8,10 @@ import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { parseVariantAction } from "@core/src/features/products/presentation/variant-detail-model";
 import { applicationEventBus } from "@core/src/composition/event-bus";
-import { productVariantActions } from "@core/src/features/products/product-variant-actions";
 import { deleteSeededProducts, seedProduct, type SeededProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { productVariantActions } from "@core/tests/support/main-stock";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));

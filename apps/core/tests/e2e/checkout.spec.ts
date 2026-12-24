@@ -5,7 +5,6 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { browserExpect, chooseOption, expect, openOptions, prepareVerifiedCompany, publishCatalog, storeUrl, subdomainOf, test, waitForReactHydration } from "@core/tests/e2e/fixtures";
 import { seedWalletMethod } from "@core/tests/support/payment-method-seed";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { deliverySettings } from "@core/src/features/delivery-settings";
 import { deleteAgencies, insertAgency, seededCatalogId, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { orders } from "@core/src/features/orders/composition";
@@ -17,6 +16,7 @@ import { chooseDistrict, chooseDistrictInProvince, expectDistrict } from "@core/
 import { copyOrderLink, orderTotal } from "@core/tests/e2e/order-view-helpers";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 function requestLogs(requestId: string) {
   return readFileSync("test-results/server.jsonl", "utf8").trim().split("\n")

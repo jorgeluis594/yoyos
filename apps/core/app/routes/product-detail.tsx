@@ -26,6 +26,7 @@ import { ProductForm, type ProductFormSubmission, type ProductFormValues } from 
 import { variantFetcherKey } from "@core/src/features/products/presentation/variant-actions";
 import type { VariantOutcome } from "@core/src/features/products/presentation/variant-detail-model";
 import type { ProductId } from "@core/src/features/products/domain/product";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
 import { ProductReadView } from "@core/src/features/products/presentation/product-read-view";
@@ -37,7 +38,7 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
   if (!params.productId || !uuid.test(params.productId)) throw new Response("Not found", { status: 404 });
   const { company, permissions } = context.get(privateUserContext);
   try {
-    const result = await productEditing.get(params.productId as ProductId);
+    const result = await withMainStock((stock) => productEditing.get(params.productId as ProductId, stock.scope));
     if (!result.success) throw new Response("La imagen no está disponible.", { status: 503 });
     if (!result.data) throw new Response("Not found", { status: 404 });
     const detail = toProductDetailResponse(result.data, permissions.includes("products.view_cost"));
@@ -62,7 +63,7 @@ async function currencyOfRefusedSalePrice(error: { code: string }, productId: Pr
   const issues = "issues" in error ? error.issues as readonly { reason: string }[] : [];
   if (!issues.some((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE")) return undefined;
   try {
-    const result = await productEditing.get(productId);
+    const result = await withMainStock((stock) => productEditing.get(productId, stock.scope));
     // Only the currency is read, so the cost does not travel.
     return result.success && result.data ? toProductDetailResponse(result.data, false).product.currency : undefined;
   } catch { return undefined; }
@@ -76,7 +77,8 @@ export async function action({ request, context, params }: ActionFunctionArgs): 
   if (!parsed.success) return saveFeedback(parsed.error, language);
   const company = context.get(privateUserContext).company;
   try {
-    const result = await productEditing.save(toSaveInput(params.productId as ProductId, parsed.data), context.get(privateUserContext).user.id as UserId);
+    const userId = context.get(privateUserContext).user.id as UserId;
+    const result = await withMainStock((stock) => productEditing.save({ ...toSaveInput(params.productId as ProductId, parsed.data), warehouseId: stock.warehouseId }, userId, stock.scope));
     if (!result.success) return saveFeedback(result.error, language, await currencyOfRefusedSalePrice(result.error, params.productId as ProductId));
     const catalogEmptied = await resolveCatalogEmptied(result.data, { companyId: company.id as CompanyId }, catalogStorefront.describe);
     return redirect(`${companyPath(new URL(request.url).pathname, company.country, `/products/${result.data.detail.product.id}`)}?saved=1${catalogEmptied ? "&catalogEmptied=1" : ""}`);

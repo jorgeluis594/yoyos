@@ -15,7 +15,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const order = (): OrderAggregate => ({
   branchId: testBranchId,
   number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
-  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, taxSubmissionLock: null, billing: null,
+  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, stockWarehouseId: null, taxSubmissionLock: null, billing: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null,
     quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
   payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false,
@@ -41,7 +41,7 @@ describe("pending order construction", () => {
         sku: null, quantity: 3, unitPrice: money(0.1) }] };
     const built = buildPendingOrder(input);
     expect(built).toMatchObject({ success: true, data: { id: id(1), createdAt, deliveredAt: null, completedAt: null, cancelled: false,
-      payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, cancelledAt: null, stockDeductedAt: null,
+      payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, cancelledAt: null, stockDeductedAt: null, stockWarehouseId: null,
       itemsTotal: money(0.3), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(0.3),
       items: [{ subtotal: money(0.3), variantAttributes: { Size: "M" } }] } });
     if (!built.success) return;

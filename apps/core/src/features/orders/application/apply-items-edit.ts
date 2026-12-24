@@ -13,6 +13,7 @@ import type { VariantPricing } from "@shared/volume-prices";
 import type { UserId } from "@shared/identity";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
 
 /** What an edit gives the unverdicted changes of the items it touched: `quantity_changed` to raised or lowered lines, `removed` to deleted ones. */
@@ -122,7 +123,7 @@ export type SettleEditStockDependencies = Readonly<{
   /** In-transaction event: the orders listener deducts the stock when the edit made the order due and it fits, or settles the difference of an order that is already deducted. */
   publishStockEvent: (payload: OrderEdited) => Promise<Result<DeductionOutcome, TransactionEndingError>>;
   /** In-transaction event after units went back to the stock: waiting orders that now fit are served. Contained failures come back inside the outcome and are ignored. */
-  publishStockIncreased: (variantIds: readonly [VariantId, ...VariantId[]]) => Promise<Result<unknown, TransactionEndingError>>;
+  publishStockIncreased: (warehouseId: WarehouseId, variantIds: readonly [VariantId, ...VariantId[]]) => Promise<Result<unknown, TransactionEndingError>>;
   findVariantStock: StockReader;
 }>;
 
@@ -141,7 +142,7 @@ export async function settleEditStock(before: OrderAggregate, after: OrderAggreg
       return err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unable to adjust the stock of the order" });
     if (outcome.data.kind === "adjusted" && outcome.data.returnedVariantIds[0]) {
       const [firstVariant, ...otherVariants] = outcome.data.returnedVariantIds;
-      const served = await deps.publishStockIncreased([firstVariant!, ...otherVariants]);
+      const served = await deps.publishStockIncreased(outcome.data.warehouseId, [firstVariant!, ...otherVariants]);
       if (!served.success) return served;
     }
     return orderWithStockDue(after, outcome.data, deps.findVariantStock);

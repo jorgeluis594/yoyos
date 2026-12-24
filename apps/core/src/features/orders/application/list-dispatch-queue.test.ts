@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { describeDispatchStock, listDispatchQueue, type ListDispatchQueueDependencies } from "@core/src/features/orders/application/list-dispatch-queue";
+import { describeDispatchStock, listDispatchQueue, type DescribeDispatchStockDependencies, type ListDispatchQueueDependencies } from "@core/src/features/orders/application/list-dispatch-queue";
 import type { DispatchCandidate } from "@core/src/features/orders/domain/dispatch-readiness";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, UserId } from "@core/src/features/orders/domain/order";
@@ -16,7 +16,7 @@ const access = { companyId: "company-1" as CompanyId, userId: "user-1" as UserId
 const criteria = (page: number) => ({ page, customer: { kind: "all" as const } });
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const candidate = (number: number, date: string, overrides: Partial<DispatchCandidate> = {}): DispatchCandidate => ({ id: uuid(number) as OrderId,
-  createdAt: new Date("2026-10-20T10:00:00Z"), cancelled: false, stockDeducted: false, deliveryStatus: "pending", total: money(80),
+  createdAt: new Date("2026-10-20T10:00:00Z"), cancelled: false, stockDeducted: false, warehouseId: "w" as never, deliveryStatus: "pending", total: money(80),
   items: [{ variantId: camisaM, quantity: 1 as never, deducted: 0 as never }], confirmedPayments: [{ amount: money(80), deductStockIfPartial: false }],
   number: number as OrderNumber, scheduledDispatchDate: date as DispatchDate, deliveryMethod: "home", hasReportedPayment: false, ...overrides });
 const aggregateOf = (id: OrderId) => ({ id, number: Number(id.slice(-12)) }) as unknown as OrderAggregate;
@@ -25,7 +25,7 @@ function dependencies(candidates: readonly DispatchCandidate[] | "too_many", ove
   const spies = {
     inSnapshot: vi.fn(),
     findDispatchCandidates: vi.fn<ListDispatchQueueDependencies["findDispatchCandidates"]>(async () => ok(candidates)),
-    readStock: vi.fn<ListDispatchQueueDependencies["readStock"]>(async () => ok(new Map([[camisaM, 10]]) as unknown as VariantStock)),
+    readStock: vi.fn<ListDispatchQueueDependencies["readStock"]>(async () => ok(new Map([["w" as never, new Map([[camisaM, 10]]) as unknown as VariantStock]]))),
     findAggregatesByIds: vi.fn<ListDispatchQueueDependencies["findAggregatesByIds"]>(async (ids) => ok(ids.map(aggregateOf))),
     countOrders: vi.fn<ListDispatchQueueDependencies["countOrders"]>(async () => ok(1)),
   };
@@ -100,7 +100,7 @@ test("fails when a page order vanished instead of dropping it silently", async (
 });
 
 test("describes the dispatch stock of full orders with one stock read for those that need it", async () => {
-  const readStock = vi.fn(async () => ok(new Map([[camisaM, 3]]) as unknown as VariantStock));
+  const readStock = vi.fn<DescribeDispatchStockDependencies["readStock"]>(async (due) => ok(new Map(due.map((order) => [order.id, new Map([[camisaM, 3]])]))));
   const item = { variantId: camisaM, quantity: 4 };
   const partial = { id: uuid(1), createdAt: new Date(), cancelled: false, stockDeducted: false, deliveryStatus: "pending", total: money(80), items: [item],
     payments: [{ status: "confirmed", amount: money(30), deductStockIfPartial: false }] } as unknown as OrderAggregate;

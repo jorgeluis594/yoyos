@@ -9,7 +9,7 @@ import type { DeleteVariantError } from "@core/src/features/products/application
 import type { ProductReadError } from "@core/src/features/products/application/repository";
 import type { UpdateVariantError, VariantFieldChanges } from "@core/src/features/products/application/update-variant";
 import type { ProductId, VariantId, VariantStatus } from "@core/src/features/products/domain/product";
-import { isDuplicateSku, isForeignKeyViolation, isMissingRow } from "@core/src/features/products/infrastructure/prisma-errors";
+import { isDuplicateSku, isForeignKeyOfStock, isForeignKeyViolation, isMissingRow } from "@core/src/features/products/infrastructure/prisma-errors";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { replaceVolumePrices } from "@core/src/features/products/infrastructure/volume-price-writes";
 import type { VolumePrice } from "@shared/volume-prices";
@@ -92,13 +92,15 @@ export async function applyVariantDeletion(productId: ProductId, plan: VariantDe
   try {
     const emptied = await deleteEmptyStockRows([plan.variantId]);
     if (!emptied.success) return emptied;
-    if (emptied.data !== 1) return err({ code: "VARIANT_HAS_STOCK", message: "Variant has stock" });
+    if (!emptied.data) return err({ code: "VARIANT_HAS_STOCK", message: "Variant has stock" });
     await prisma.productVariant.deleteMany({ where: { id: plan.variantId } });
     if (plan.deleteValueIds.length) await prisma.productOptionValue.deleteMany({ where: { id: { in: [...plan.deleteValueIds] } } });
     if (plan.deleteOptionIds.length) await prisma.productOption.deleteMany({ where: { id: { in: [...plan.deleteOptionIds] } } });
     await bumpStructure(productId, updatedAt);
     return ok(undefined);
   } catch (error) {
-    return failure<DeleteVariantError>(error, context, (cause) => isForeignKeyViolation(cause) ? { code: "VARIANT_HAS_ORDERS", message: "Variant has orders" } : undefined);
+    return failure<DeleteVariantError>(error, context, (cause) =>
+      isForeignKeyOfStock(cause) ? { code: "VARIANT_HAS_STOCK", message: "Variant has stock" }
+        : isForeignKeyViolation(cause) ? { code: "VARIANT_HAS_ORDERS", message: "Variant has orders" } : undefined);
   }
 }

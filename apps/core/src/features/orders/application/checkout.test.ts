@@ -217,7 +217,7 @@ test("technical failures propagate without a false success or subsequent writes"
 
 function deliveryFixture(customers = customersFixture()) {
   const order = { ...base, branchId: testBranchId, items: [base.items[0]] as const, sellerId: seller.userId, fromCatalog: false, buyerContact: null, createdAt: now, scheduledDispatchDate: null, shippedAt: null,
-    completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, stockDeducted: false, stockDeductedAt: null, cancelledAt: null, payments: [],
+    completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null, cancelledAt: null, payments: [],
     delivery: null, deliveryCost: { amount: 0, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, extraFeeCharge: { amount: 0, currency: "PEN" as const }, total: base.itemsTotal, billing: null };
   const deps: ConfirmCheckoutDeliveryDependencies = {
     transaction: async (_company, work) => work(), findOrderForUpdate: async () => ok(order),

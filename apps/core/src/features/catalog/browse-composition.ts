@@ -4,6 +4,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { discountCapabilities } from "@core/src/features/discounts/reads-composition";
 import { products } from "@core/src/features/products/composition";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { publicStoreAppearanceSchema, type PublicStoreAppearance } from "@core/src/features/store-appearance/presentation/store-appearance-schemas";
 import { ok } from "@shared/functional";
@@ -30,8 +31,15 @@ async function storeAppearanceOf(companyId: CompanyId): Promise<CatalogStoreAppe
   return { kind: "fallback", appearance: clasicoWithoutLogo };
 }
 
-const browseDependencies = (storefront: PublishedStorefront) => ({ readStore: async () => ok(storefront.store), listCatalogProducts: products.listForCatalog,
-  listCatalogCategories: products.listCatalogCategories, listNewestPerCategory: products.listNewestPerCategory,
+// The catalog names no warehouse: its availability is the main branch's.
+const listForCatalog = (criteria: Parameters<typeof products.listForCatalog>[0]) => withMainStock(({ scope }) => products.listForCatalog(criteria, scope));
+const listCatalogCategories = (input: Parameters<typeof products.listCatalogCategories>[0]) => withMainStock(({ scope }) => products.listCatalogCategories(input, scope));
+const listNewestPerCategory = (criteria: Parameters<typeof products.listNewestPerCategory>[0]) => withMainStock(({ scope }) => products.listNewestPerCategory(criteria, scope));
+const findForCatalog = (id: Parameters<typeof products.findForCatalog>[0], currency: Parameters<typeof products.findForCatalog>[1]) =>
+  withMainStock(({ scope }) => products.findForCatalog(id, currency, scope));
+
+const browseDependencies = (storefront: PublishedStorefront) => ({ readStore: async () => ok(storefront.store), listCatalogProducts: listForCatalog,
+  listCatalogCategories, listNewestPerCategory,
   activePromotions: discountCapabilities.activePromotions });
 
 export const catalogBrowse = {
@@ -42,9 +50,9 @@ export const catalogBrowse = {
   storeHome: (storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
     browseStoreHome({ companyId: storefront.companyId }, browseDependencies(storefront))),
   getProduct: (productId: ProductId | null, storefront: PublishedStorefront) => withTenantIsolation(storefront.companyId, () =>
-    getCatalogProduct(productId, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), findCatalogProduct: products.findForCatalog,
+    getCatalogProduct(productId, { companyId: storefront.companyId }, { readStore: async () => ok(storefront.store), findCatalogProduct: findForCatalog,
       activePromotions: discountCapabilities.activePromotions })),
   previewCards: (access: CatalogAccess) => withTenantIsolation(access.companyId, () =>
-    previewCatalogCards(access, { readStoreCurrency, listCatalogProducts: products.listForCatalog, activePromotions: discountCapabilities.activePromotions })),
+    previewCatalogCards(access, { readStoreCurrency, listCatalogProducts: listForCatalog, activePromotions: discountCapabilities.activePromotions })),
   storeAppearance: storeAppearanceOf,
 };

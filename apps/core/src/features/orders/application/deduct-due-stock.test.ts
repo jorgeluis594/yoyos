@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { ContainedFailure, TransactionEndingError } from "@core/src/shared/application/contained-failure";
@@ -10,12 +11,13 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const company = id(900) as CompanyId;
+const warehouse = id(800) as WarehouseId;
 const v = (n: number) => id(100 + n) as VariantId;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const ending: TransactionEndingError = { code: "PERSISTENCE_UNAVAILABLE", message: "closed", transactionEnding: true };
 function order(n: number, items: [number, number][], overrides: Partial<StockOrder> = {}): StockOrder {
   const [first, ...rest] = items.map(([variant, quantity]) => ({ variantId: v(variant), quantity: quantity as never, deducted: 0 as never }));
-  return { id: id(n) as OrderId, createdAt: new Date(2026, 9, n), cancelled: false, stockDeducted: false, deliveryStatus: "pending", total: money(100),
+  return { id: id(n) as OrderId, warehouseId: warehouse, createdAt: new Date(2026, 9, n), cancelled: false, stockDeducted: false, deliveryStatus: "pending", total: money(100),
     items: [first!, ...rest], confirmedPayments: [{ amount: money(100), deductStockIfPartial: false }], ...overrides };
 }
 
@@ -39,22 +41,22 @@ function fixture(orders: StockOrder[], stock: Record<number, unknown>, options: 
       }));
     },
     lockOrdersSkipLocked: async (ids) => { statements.push("lock_orders"); return ok(ids.filter((orderId) => !options.held?.includes(Number(orderId.slice(-12))))); },
-    lockVariantStock: async (variantIds, mode) => {
+    lockVariantStock: async (_warehouse, variantIds, mode) => {
       statements.push(`lock_stock:${mode}`);
       return ok(new Map(variantIds.filter((variantId) => quantities.has(variantId) && !(mode === "skip_locked" && options.heldStock?.some((n) => v(n) === variantId)))
         .map((variantId) => [variantId, quantities.get(variantId)])));
     },
-    deductStockBulk: async (lines, editor) => {
+    deductStockBulk: async (_warehouse, lines, editor) => {
       statements.push("deduct");
       deductions.push({ lines, ...editor === undefined ? {} : { editor } });
       if (lines.some((line) => Number(quantities.get(line.variantId) ?? 0) < line.quantity)) return ok(0);
       for (const line of lines) quantities.set(line.variantId, Number(quantities.get(line.variantId)) - line.quantity);
       return ok(lines.length);
     },
-    restoreStock: async (units, editor) => { statements.push("restore"); restorations.push({ lines: units, editor }); for (const unit of units) quantities.set(unit.variantId, Number(quantities.get(unit.variantId) ?? 0) + unit.quantity); return ok(units.length); },
+    restoreStock: async (_warehouse, units, editor) => { statements.push("restore"); restorations.push({ lines: units, editor }); for (const unit of units) quantities.set(unit.variantId, Number(quantities.get(unit.variantId) ?? 0) + unit.quantity); return ok(units.length); },
     saveLineDeductions: async (_orderId, _company, byVariant) => { statements.push("save_lines"); return ok(byVariant.size); },
     saveStockDeductions: async (ids) => { statements.push("save"); for (const orderId of ids) deducted.add(orderId); return ok(ids.length); },
-    listWaitingOrderIds: async (_company, _variants, limit) => { statements.push("list"); return ok(orders.filter((candidate) => !deducted.has(candidate.id)).map((candidate) => candidate.id).slice(0, limit)); },
+    listWaitingOrderIds: async (_company, _warehouse, _variants, limit) => { statements.push("list"); return ok(orders.filter((candidate) => !deducted.has(candidate.id)).map((candidate) => candidate.id).slice(0, limit)); },
     limitStatementsToMs: async (ms) => { limits.push(ms); },
     emit: (event) => events.push(event),
     waitingOrdersBatchSize: options.batch ?? 100, waitingOrdersBudgetMs: options.budget ?? 500,
@@ -64,7 +66,7 @@ function fixture(orders: StockOrder[], stock: Record<number, unknown>, options: 
 }
 const editor = id(700) as UserId;
 const deduct = (f: ReturnType<typeof fixture>, trigger: OrderStockTrigger, n: number) => deductDueOrderStock(trigger, f.deps)({ companyId: company, orderId: id(n) as OrderId });
-const serve = (f: ReturnType<typeof fixture>, variants: number[]) => serveWaitingOrders(f.deps)({ companyId: company, variantIds: variants.map(v) as never });
+const serve = (f: ReturnType<typeof fixture>, variants: number[]) => serveWaitingOrders(f.deps)({ companyId: company, warehouseId: warehouse, variantIds: variants.map(v) as never });
 
 test("deducts every item of a due order that fits and marks it deducted", async () => {
   const f = fixture([order(1, [[1, 2], [2, 1]])], { 1: 5, 2: 1 });
@@ -149,7 +151,7 @@ test("skips a waiting order with invalid stored data and serves the others", asy
 test("sets each serving statement's timeout to the budget left", async () => {
   const f = fixture([order(1, [[1, 1]])], { 1: 5 }, { budget: 500 });
   const list = f.deps.listWaitingOrderIds;
-  await serveWaitingOrders({ ...f.deps, listWaitingOrderIds: async (...args) => { f.tick(120); return list(...args); } })({ companyId: company, variantIds: [v(1)] });
+  await serveWaitingOrders({ ...f.deps, listWaitingOrderIds: async (...args) => { f.tick(120); return list(...args); } })({ companyId: company, warehouseId: warehouse, variantIds: [v(1)] });
   expect(f.limits[0]).toBe(500);
   expect(f.limits.slice(1).every((ms) => ms === 380)).toBe(true);
   expect(f.limits).toHaveLength(6);
@@ -157,14 +159,14 @@ test("sets each serving statement's timeout to the budget left", async () => {
 
 test("reports a statement timeout while serving as budget exhausted", async () => {
   const f = fixture([order(1, [[1, 1]])], { 1: 5 });
-  const result = await serveWaitingOrders({ ...f.deps, listWaitingOrderIds: async () => err(contained("STATEMENT_TIMEOUT")) })({ companyId: company, variantIds: [v(1)] });
+  const result = await serveWaitingOrders({ ...f.deps, listWaitingOrderIds: async () => err(contained("STATEMENT_TIMEOUT")) })({ companyId: company, warehouseId: warehouse, variantIds: [v(1)] });
   expect(containedServeOutcome(failureOf(result)!)).toMatchObject({ budgetExhausted: true, failed: null });
 });
 
 test("stops before the next statement when the budget is spent and still counts the candidates it listed", async () => {
   const f = fixture([order(1, [[1, 1]])], { 1: 5 }, { budget: 100 });
   const list = f.deps.listWaitingOrderIds;
-  const result = await serveWaitingOrders({ ...f.deps, listWaitingOrderIds: async (...args) => { f.tick(150); return list(...args); } })({ companyId: company, variantIds: [v(1)] });
+  const result = await serveWaitingOrders({ ...f.deps, listWaitingOrderIds: async (...args) => { f.tick(150); return list(...args); } })({ companyId: company, warehouseId: warehouse, variantIds: [v(1)] });
   expect(failureOf(result)).toMatchObject({ errorCode: "STATEMENT_TIMEOUT", stage: "lock_orders", candidates: 1 });
   expect(containedServeOutcome(failureOf(result)!)).toMatchObject({ candidates: 1, budgetExhausted: true });
   expect(f.statements).toEqual(["list"]);

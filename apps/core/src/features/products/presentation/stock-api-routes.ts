@@ -6,6 +6,7 @@ import { stockAdjustmentRequestSchema, stockAdjustmentResponseSchema, stockApiEr
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { recordConfiguredStockAdjustment, listConfiguredStockMovements, searchConfiguredStockVariants } from "@core/src/composition/stock-movements";
+import { withMainStock } from "@core/src/features/branches/composition";
 import { zodIssues } from "@core/src/features/products/presentation/api-errors";
 import { parseAdjustmentNote, parseStockAdjustmentId, type AdjustmentLine } from "@core/src/features/products/domain/stock-adjustment";
 import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
@@ -53,10 +54,10 @@ stockRoutes.post("/adjustments", requireApiPermission("stock.adjust"), async (re
   const note = parseAdjustmentNote(parsed.data.note);
   if (!id.success || !note.success) return send(response, 400, "INVALID_INPUT", "Invalid adjustment", { issues: [{ field: id.success ? "note" : "id", reason: "INVALID_FORMAT" }] });
   const lines = parsed.data.lines.map((line): AdjustmentLine => ({ variantId: line.variantId as VariantId, quantity: line.quantity as NonZeroInteger }));
-  const input: RecordStockAdjustmentInput = { id: id.data, lines: lines as unknown as RecordStockAdjustmentInput["lines"], note: note.data };
+  const adjustment: Omit<RecordStockAdjustmentInput, "warehouseId"> = { id: id.data, lines: lines as unknown as RecordStockAdjustmentInput["lines"], note: note.data };
   const who = access(response);
   try {
-    const result = await recordConfiguredStockAdjustment(input, who);
+    const result = await withMainStock((stock) => recordConfiguredStockAdjustment({ ...adjustment, warehouseId: stock.warehouseId }, who));
     if (result.success) {
       return response.status(201).json(stockAdjustmentResponseSchema.parse({ id: result.data.adjustment.id,
         movements: result.data.movements.map((move) => ({ variantId: move.variantId, quantity: move.quantity, resultingStock: move.resultingStock })) }));
@@ -69,7 +70,7 @@ stockRoutes.post("/adjustments", requireApiPermission("stock.adjust"), async (re
         const rejected = error.code === "ADJUSTMENT_ALREADY_RECORDED" ? [] : error.code === "INSUFFICIENT_STOCK"
           ? error.shortLines.map((line) => ({ variantId: line.variantId, reason: "INSUFFICIENT_STOCK", available: line.available }))
           : error.variantIds.map((variantId) => ({ variantId, reason: error.code }));
-        log.info({ event: "stock_adjustment_rejected", ...who, adjustmentId: input.id, errorCode: error.code, lineCount: lines.length, rejectedLineCount: rejected.length }, "stock_adjustment_rejected");
+        log.info({ event: "stock_adjustment_rejected", ...who, adjustmentId: adjustment.id, errorCode: error.code, lineCount: lines.length, rejectedLineCount: rejected.length }, "stock_adjustment_rejected");
         if (error.code === "ADJUSTMENT_ALREADY_RECORDED") return send(response, 409, error.code, "This adjustment was already recorded");
         return send(response, 422, error.code, error.message, { lines: rejected });
       }
@@ -84,8 +85,9 @@ stockRoutes.get("/movements", requireApiPermission("products.view"), async (requ
   if (!parsed.success || (parsed.data.page !== undefined && parsed.data.page < 1))
     return send(response, 400, "INVALID_INPUT", "Invalid query", { issues: parsed.success ? [{ field: "page", reason: "INVALID_TYPE" }] : zodIssues(parsed.error) });
   try {
-    const result = await listConfiguredStockMovements({ variantId: (parsed.data.variantId ?? null) as VariantId | null,
-      kind: (parsed.data.kind ?? null) as StockMovementKind | null, page: parsed.data.page ?? 1 }, access(response));
+    const who = access(response);
+    const result = await withMainStock((stock) => listConfiguredStockMovements({ variantId: (parsed.data.variantId ?? null) as VariantId | null,
+      kind: (parsed.data.kind ?? null) as StockMovementKind | null, page: parsed.data.page ?? 1 }, who, stock.scope));
     if (!result.success) return result.error.code === "PERSISTENCE_UNAVAILABLE" ? unavailable(response) : internal(response, result.error, "stock_movements_invalid_stored_data");
     const { items, page, pageSize, total, variant } = result.data;
     return response.json(stockMovementListResponseSchema.parse({ page, pageSize, total, variant,
@@ -102,7 +104,8 @@ stockRoutes.get("/variants", requireApiPermission("products.view"), async (reque
   const parsed = stockVariantSearchQuerySchema.safeParse(values);
   if (!parsed.success) return send(response, 400, "INVALID_INPUT", "Invalid query", { issues: zodIssues(parsed.error) });
   try {
-    const result = await searchConfiguredStockVariants(parsed.data, access(response));
+    const who = access(response);
+    const result = await withMainStock((stock) => searchConfiguredStockVariants(parsed.data, who, stock.scope));
     if (!result.success) return result.error.code === "PERSISTENCE_UNAVAILABLE" ? unavailable(response) : internal(response, result.error, "stock_variant_search_invalid_stored_data");
     return response.json(stockVariantSearchResponseSchema.parse({ products: result.data }));
   } catch (error) { return internal(response, error, "stock_variant_search_unexpected_failure"); }

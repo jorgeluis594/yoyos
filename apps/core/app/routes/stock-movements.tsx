@@ -8,6 +8,7 @@ import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { listConfiguredStockMovements } from "@core/src/composition/stock-movements";
+import { withMainStock } from "@core/src/features/branches/composition";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { StockMovementKind } from "@core/src/features/products/domain/stock-movement";
 import { historyUrl, StockMovementsTable } from "@core/src/features/products/presentation/stock-movements-table";
@@ -26,8 +27,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const filters = { variantId: valid ? query.data.variantId ?? null : null, kind: valid ? query.data.kind ?? null : null, page: valid ? query.data.page ?? 1 : 1 };
   if (!valid && url.searchParams.size > 0) throw redirect(base);
   try {
-    const result = await listConfiguredStockMovements({ variantId: filters.variantId as VariantId | null, kind: filters.kind as StockMovementKind | null, page: filters.page },
-      { companyId: company.id as CompanyId, userId: user.id as UserId });
+    const result = await withMainStock((stock) => listConfiguredStockMovements({ variantId: filters.variantId as VariantId | null, kind: filters.kind as StockMovementKind | null, page: filters.page },
+      { companyId: company.id as CompanyId, userId: user.id as UserId }, stock.scope));
     if (!result.success) throw new Response("Unable to load stock movements", { status: 503 });
     const { items, page, pageSize, total, variant } = result.data;
     if (items.length === 0 && page > 1) throw redirect(historyUrl(base, { ...filters, page: 1 }));

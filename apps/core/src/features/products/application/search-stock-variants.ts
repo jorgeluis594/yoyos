@@ -8,7 +8,7 @@ export type SearchStockVariantsError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE
 export type SearchStockVariantsDependencies = Readonly<{
   /** Most products one search returns; the composition reads it from the shared contract. */
   productLimit: number;
-  /** Products whose name or a variant's SKU matches, any status, by name, at most `limit`, each with every variant in saved order and its main-warehouse stock. */
+  /** Products whose name or a variant's SKU matches, any status, by name, at most `limit`, each with every variant in saved order and its stock in the warehouses the caller reads. */
   searchVariantsWithStock: (search: string, limit: number) => Promise<Result<readonly StockSearchProduct[], SearchStockVariantsError>>;
 }>;
 

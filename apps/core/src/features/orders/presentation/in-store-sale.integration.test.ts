@@ -12,6 +12,7 @@ import { createConfiguredOrder, orders } from "@core/src/features/orders/composi
 import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { mainStock } from "@core/tests/support/main-stock";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -113,7 +114,7 @@ test("the manual origin filter leaves in-store sales out", async () => {
 test("the stock movement of an in-store sale names its seller", async () => {
   const store = await createStore();
   await completedSale(store);
-  const page = await withTenantIsolation(store.companyId, () => listConfiguredStockMovements({ variantId: null, kind: "sale", page: 1 }, { companyId: store.companyId, userId: store.ana }));
+  const page = await withTenantIsolation(store.companyId, async () => listConfiguredStockMovements({ variantId: null, kind: "sale", page: 1 }, { companyId: store.companyId, userId: store.ana }, (await mainStock()).scope));
   expect(page).toMatchObject({ success: true, data: { items: [{ saleOrigin: "in_store", actor: { kind: "user", userId: store.luis, name: "Luis" } }] } });
 });
 

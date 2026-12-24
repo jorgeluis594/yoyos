@@ -13,15 +13,15 @@ import { serveWaitingOrders } from "@core/src/features/orders/application/deduct
 import { listOverdueOrderIds, listWaitingOrderIds } from "@core/src/features/orders/infrastructure/order-repository";
 import { restoreCancelledStock } from "@core/src/composition/event-handlers";
 import { prisma, systemPrisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { resetCompanyStock } from "@core/tests/support/admin-sql";
 import { setVariantStock } from "@core/src/features/products/application/set-variant-stock";
-import { applyStockMovements, lockVariantStock, setVariantStockDependencies } from "@core/src/features/products/stock-writer";
+import { setVariantStockDependencies } from "@core/src/features/products/stock-writer";
 import type { NonZeroInteger, StockAdjustmentId } from "@core/src/features/products/domain/stock-movement";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { applyStockMovements, lockVariantStock, mainStock } from "@core/tests/support/main-stock";
 
 /** Appends a measurement for the pull request report when STOCK_MEASURE_FILE is set. */
 function measure(entry: Record<string, unknown>) {
@@ -56,7 +56,7 @@ async function shop(stocks: (number | bigint)[]) {
     // A restoration of a cancelled order is the only caller today; the event is published the same way a stock edit will.
     const moved = await applyStockMovements([{ variantId: variants[index]!, quantity: quantity as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }]);
     if (!moved.success) throw new Error("Unable to restock");
-    const published = await publishStockEvent("product_stock_increased", { companyId, variantIds: [variants[index]!] });
+    const published = await publishStockEvent("product_stock_increased", { companyId, warehouseId: (await mainStock()).warehouseId, variantIds: [variants[index]!] });
     return published.success ? { success: true as const, data: published.data } : published;
   }));
   const cancelAndRestore = async (orderId: OrderId) => {
@@ -305,21 +305,6 @@ test("a stock row with an invalid quantity under a covering payment commits the 
   expect(await s.run(async () => await prisma.payment.count({ where: { orderId: id } }))).toBe(1);
 });
 
-test("a deduction on a company without a main warehouse is a contained failure that leaves the order waiting", async () => {
-  const s = await shop([5]);
-  const id = await s.create([[0, 2]]);
-  await resetCompanyStock(s.companyId);
-  await s.run(async () => { await prisma.warehouse.updateMany({ data: { isMain: false } }); });
-  const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
-  try {
-    // The read path finds no stock rows, so the order shows as waiting with nothing available.
-    expect(await s.pay(id, 20)).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: waiting(s, 0, 0) } });
-    expect(await s.run(async () => await prisma.payment.count({ where: { orderId: id } }))).toBe(1);
-    expect(await s.deducted(id)).toBe(false);
-    expect(errorLog).toHaveBeenCalledWith(expect.objectContaining({ event: "main_warehouse_missing", companyId: s.companyId, stage: "lock_stock" }), "main_warehouse_missing");
-  } finally { errorLog.mockRestore(); }
-});
-
 test("a statement timeout while deducting is contained, the payment commits and the order shows as being deducted", async () => {
   const s = await shop([5]);
   const id = await s.create([[0, 2]]);
@@ -379,7 +364,7 @@ test("a waiting-orders query that exceeds the serving budget still commits the r
   const started = Date.now();
   const outcome = await s.run(() => withinTransaction(async () => {
     await prisma.warehouseStock.updateMany({ where: { variantId: s.variants[0]! }, data: { quantity: { increment: 3n } } });
-    return slow("product_stock_increased", { companyId: s.companyId, variantIds: [s.variants[0]!] });
+    return slow("product_stock_increased", { companyId: s.companyId, warehouseId: (await mainStock()).warehouseId, variantIds: [s.variants[0]!] });
   }, { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 }));
   expect(outcome).toMatchObject({ success: true, data: { budgetExhausted: true, deducted: 0, candidates: 0 } });
   expect(Date.now() - started).toBeLessThan(1500);
@@ -494,7 +479,7 @@ test("with 10,000 unpaid pending orders in the company the waiting query stays u
   const timings: number[] = [];
   for (let run = 0; run < 3; run += 1) {
     const started = Date.now();
-    const listed = await s.run(() => withinTransaction(async () => ok(await listWaitingOrderIds(s.companyId, [s.variants[0]!], 100))));
+    const listed = await s.run(() => withinTransaction(async () => ok(await listWaitingOrderIds(s.companyId, (await mainStock()).warehouseId, [s.variants[0]!], 100))));
     timings.push(Date.now() - started);
     expect(listed).toMatchObject({ success: true, data: { success: true, data: [] } });
   }
@@ -516,7 +501,7 @@ test("a serving timeout keeps the candidates it had already listed in the outcom
     const publish = createStockPublisher(slowRegistry);
     const outcome = await s.run(() => withinTransaction(async () => {
       await prisma.warehouseStock.updateMany({ where: { variantId: s.variants[0]! }, data: { quantity: { increment: 3n } } });
-      return publish("product_stock_increased", { companyId: s.companyId, variantIds: [s.variants[0]!] });
+      return publish("product_stock_increased", { companyId: s.companyId, warehouseId: (await mainStock()).warehouseId, variantIds: [s.variants[0]!] });
     }, { timeout: 5000, lockTimeoutMs: 2000, statementTimeoutMs: 2000 }));
     // The partial progress (one candidate listed before the timeout) survives in the outcome.
     expect(outcome).toMatchObject({ success: true, data: { budgetExhausted: true, candidates: 1 } });
@@ -720,7 +705,7 @@ test("after sales, cancellations, edits, count edits and adjustments every varia
   await s.edit(b, 1);
   await s.restock(0, 4);
   await s.cancelAndRestore(a);
-  await s.run(() => withinTransaction(async () => setVariantStock({ counts: [{ variantId: s.variants[1]!, stock: 9 }] }, { companyId: s.context.companyId, userId: s.context.userId }, setVariantStockDependencies)));
+  await s.run(() => withinTransaction(async () => setVariantStock({ warehouseId: (await mainStock()).warehouseId, counts: [{ variantId: s.variants[1]!, stock: 9 }] }, { companyId: s.context.companyId, userId: s.context.userId }, setVariantStockDependencies)));
   await s.run(async () => {
     const adjustmentId = randomUUID() as StockAdjustmentId;
     await prisma.stockAdjustment.create({ data: { id: adjustmentId, userId: s.context.userId, note: null, createdAt: new Date() } });

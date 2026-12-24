@@ -2,14 +2,15 @@ import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productEditing, productGetDependencies } from "@core/src/features/products/product-editing";
+import { productGetDependencies } from "@core/src/features/products/product-editing";
 import { getProduct } from "@core/src/features/products/application/get";
 import type { CreateInput } from "@core/src/features/products/application/create";
-import { findForeignOptionIds, findSkuOwners, insertProduct, productRepository } from "@core/src/features/products/infrastructure/repository";
+import { findForeignOptionIds, findSkuOwners, insertProduct } from "@core/src/features/products/infrastructure/repository";
 import { deleteSeededProducts, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import type { Product, ProductId } from "@core/src/features/products/domain/product";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller } from "@core/tests/support/test-seller";
+import { mainStock, productEditing, productRepository } from "@core/tests/support/main-stock";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -54,7 +55,7 @@ afterAll(async () => {
 
 const names = (prefix: string, count: number) => Array.from({ length: count }, (_, index) => ({ id: randomUUID(), name: `${prefix}${index}` }));
 
-function grid(shape: readonly number[], sku: string): CreateInput {
+function grid(shape: readonly number[], sku: string): Omit<CreateInput, "warehouseId"> {
   const options = shape.map((count, index) => ({ id: randomUUID(), name: `Opción ${index}`, values: names(`V${index}-`, count) }));
   let combinations: string[][] = [[]];
   for (const option of options) combinations = combinations.flatMap((prefix) => option.values.map((value) => [...prefix, value.id]));
@@ -136,7 +137,7 @@ test("an option id used by another product is a 422 ID_CONFLICT issue and a prim
     const duplicate: Product = { ...product.data, id: randomUUID() as ProductId, qrCode: randomUUID(),
       variants: product.data.variants.map((variant) => ({ ...variant, id: randomUUID() as Product["variants"][0]["id"], qrCode: randomUUID(), sku: undefined, stock: { variantId: randomUUID() as never, quantity: 0 } })) as unknown as Product["variants"] };
     // Same option and value ids inside the same company: the second aggregate repeats them.
-    expect(await insertProduct({ ...duplicate, variants: duplicate.variants.map((variant) => ({ ...variant, stock: { ...variant.stock, variantId: variant.id } })) as unknown as Product["variants"] }, testSeller()))
+    expect(await insertProduct({ ...duplicate, variants: duplicate.variants.map((variant) => ({ ...variant, stock: { ...variant.stock, variantId: variant.id } })) as unknown as Product["variants"] }, testSeller(), (await mainStock()).warehouseId))
       .toMatchObject({ success: false, error: { code: "ID_CONFLICT" } });
   });
 });
@@ -200,24 +201,25 @@ test("the detail read sees one snapshot while a save commits between its queries
     ] });
     const productId = seededId as ProductId;
     let seenBetweenQueries: string | undefined;
-    const read = await getProduct(productId, { ...productGetDependencies, findOrderedVariantIds: async (ids) => {
+    const getDependencies = productGetDependencies((await mainStock()).scope);
+    const read = await getProduct(productId, { ...getDependencies, findOrderedVariantIds: async (ids) => {
       // A save in another connection commits after the product was read and before the orders are read.
       await systemPrisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT set_config('app.company_id', ${companyA}, true)`;
         await tx.product.update({ where: { id: productId }, data: { name: "Snapshot después" } });
       });
       seenBetweenQueries = (await prisma.product.findUniqueOrThrow({ where: { id: productId } })).name;
-      return productGetDependencies.findOrderedVariantIds(ids);
+      return getDependencies.findOrderedVariantIds(ids);
     } });
     expect(seenBetweenQueries).toBe("Snapshot antes");
     expect(read.success && read.data?.product.name).toBe("Snapshot antes");
-    const next = await getProduct(productId, productGetDependencies);
+    const next = await getProduct(productId, getDependencies);
     expect(next.success && next.data?.product.name).toBe("Snapshot después");
   });
 });
 
 const tiers = [{ minQuantity: 10, unitPrice: 8 }, { minQuantity: 50, unitPrice: 6 }];
-const withTiers = (input: CreateInput): CreateInput => ({ ...input, variants: input.variants.map((variant) => ({ ...variant, volumePrices: tiers })) as unknown as CreateInput["variants"] });
+const withTiers = (input: Omit<CreateInput, "warehouseId">): Omit<CreateInput, "warehouseId"> => ({ ...input, variants: input.variants.map((variant) => ({ ...variant, volumePrices: tiers })) as unknown as CreateInput["variants"] });
 
 test("create with tiers keeps the same statement count for two and one hundred variants", async () => {
   await withTenantIsolation(companyA, async () => {

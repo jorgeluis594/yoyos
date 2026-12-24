@@ -7,11 +7,11 @@ import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { adminSql } from "@core/tests/support/admin-sql";
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
-import { applyStockMovements } from "@core/src/features/products/stock-writer";
 import { orders, stockRegistry } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PaymentId, PositiveInteger } from "@core/src/features/orders/domain/order";
 import type { NonZeroInteger, StockMove } from "@core/src/features/products/domain/stock-movement";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { applyStockMovements } from "@core/tests/support/main-stock";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));

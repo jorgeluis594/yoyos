@@ -15,8 +15,8 @@ function fixture(cancelled = true, stockDeducted = true) {
   let marked = false;
   const deps: RestoreCancelledOrderStockDependencies = {
     transaction: async (_company, work) => work(),
-    findOrderForUpdate: async () => ok({ cancelled, stockDeducted, items: [item] }),
-    restoreStock: async (lines, userId) => { restored.push(...lines); users.push(userId); return ok(null); },
+    findOrderForUpdate: async () => ok({ cancelled, stockDeducted, stockWarehouseId: "w" as never, items: [item] }),
+    restoreStock: async (_warehouse, lines, userId) => { restored.push(...lines); users.push(userId); return ok(null); },
     publishStockIncreased: async (event) => { published.push(event); order.push("publish"); return ok({ candidates: 0 }); },
     saveStockRestoration: async () => { marked = true; order.push("save"); return ok(null); },
   };
@@ -35,7 +35,7 @@ test("already restored deliveries succeed without stock changes", async () => {
   expect(f.restored).toEqual([]);
   expect(f.marked()).toBe(false);
 });
-test.each([null, { cancelled: false, stockDeducted: true, items: [item] }])("rejects inconsistent orders permanently", async order => {
+test.each([null, { cancelled: false, stockDeducted: true, stockWarehouseId: "w" as never, items: [item] }])("rejects inconsistent orders permanently", async order => {
   const f = fixture();
   expect(await restoreCancelledOrderStock(payload, { ...f.deps, findOrderForUpdate: async () => ok(order) }))
     .toMatchObject({ success: false, error: { code: "INVALID_ORDER", retryable: false } });
@@ -51,7 +51,7 @@ test("stock failures remain retryable and do not clear the flag", async () => {
 test("publishes only the restored variants after incrementing their stock", async () => {
   const f = fixture();
   await restoreCancelledOrderStock(payload, f.deps);
-  expect(f.published).toEqual([{ companyId: payload.companyId, variantIds: [item.variantId] }]);
+  expect(f.published).toEqual([{ companyId: payload.companyId, warehouseId: "w", variantIds: [item.variantId] }]);
   expect(f.order).toEqual(["publish", "save"]);
 });
 test("a duplicate cancellation event publishes nothing", async () => {

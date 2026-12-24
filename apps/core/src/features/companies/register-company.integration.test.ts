@@ -29,7 +29,7 @@ async function verifiedSession() {
   return signedIn.headers.get("set-cookie")!.split(";")[0];
 }
 
-const mainWarehouses = (companyId: string) => withTenantIsolation(companyId, async () => await prisma.warehouse.findMany({ where: { companyId, isMain: true } }));
+const mainWarehouses = (companyId: string) => withTenantIsolation(companyId, async () => await prisma.warehouse.findMany({ where: { companyId } }));
 
 afterEach(() => { vi.restoreAllMocks(); delete events.__yoyosEvents; });
 afterAll(async () => {
