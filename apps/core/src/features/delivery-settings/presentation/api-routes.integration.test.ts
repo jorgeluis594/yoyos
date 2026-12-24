@@ -301,30 +301,6 @@ test("seller quotations require company access, validate destinations and persis
   });
 });
 
-test("mobile zone adapter consumes real authenticated saves and preserves conflict details without duplicating zones", async () => {
-  const seller = await fixture();
-  const api = createDeliverySettingsApi(async (path, init) => {
-    const response = await fetch(base + path, { ...init, headers: { origin, cookie: seller.cookie, ...init?.headers } });
-    const body: unknown = await response.json();
-    return response.ok ? ok(body) : err({ code: "API_ERROR", message: "Request failed", http: { status: response.status, body } });
-  });
-  expect(await api.getZones()).toMatchObject({ success: true, data: { version: 0, currency: "PEN", zones: [] } });
-  const input = { expectedVersion: 0, zones: [{ kind: "new" as const, name: "Free home", enabled: true, districtCodes: ["150122"],
-    options: [{ kind: "new" as const, method: "home" as const, name: "Free", enabled: true, price: { amount: 0, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null }] }] };
-  const saved = await api.saveZones(input);
-  expect(saved).toMatchObject({ success: true, data: { version: 1, zones: [expect.objectContaining({
-    id: expect.any(String), options: [expect.objectContaining({ method: "home", price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null })],
-  })] } });
-  expect(await api.saveZones(input)).toMatchObject({ error: { code: "DELIVERY_SETTINGS_CONFLICT", currentVersion: 1, reason: "stale_version" } });
-  expect(await api.getZones()).toEqual(saved);
-  if (!saved.success) throw new Error("Expected saved zones");
-  const [stored] = saved.data.zones;
-  expect(await api.saveZones({ expectedVersion: 1, zones: [{ kind: "existing", id: stored.id, name: stored.name, enabled: true, districtCodes: ["000000"],
-    options: stored.options.map(({ id, method, name, enabled, price }) => ({ kind: "existing" as const, id, method: method as "home", name, enabled, price, deliveryPayment: "prepaid" as const, extraFee: null })) }] }))
-    .toMatchObject({ error: { code: "INVALID_DELIVERY_ZONE", field: "districtCodes", index: 0 } });
-  expect(await api.getZones()).toEqual(saved);
-});
-
 test("mobile seller quotation adapter consumes overlapping real rates, empty coverage and new IDs per request", async () => {
   const seller = await fixture();
   expect((await request("/api/delivery-settings", seller.cookie, { expectedVersion: 0, home: { enabled: true },

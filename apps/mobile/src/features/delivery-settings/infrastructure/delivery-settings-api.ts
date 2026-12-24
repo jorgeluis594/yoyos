@@ -1,98 +1,86 @@
-import { getPeruDistrict, parsePeruAreaSelection } from "@shared/peru-geography";
-import { agencyCatalogSchema, courierCatalogSchema, deliveryZonesApiErrorSchema, deliveryZonesSchema, saveDeliveryZonesSchema, type DeliveryZonesResponse, type SaveDeliveryZonesRequest, deliverySettingsApiErrorSchema, deliverySettingsSchema, saveDeliverySettingsSchema,
-  type AgencyCatalogResponse, type CourierCatalogResponse, type DeliverySettingsResponse, type SaveDeliverySettingsRequest } from "@shared/contracts/delivery-settings";
+import { parsePeruAreaSelection } from "@shared/peru-geography";
+import { createDeliveryOptionSchema, deliveryOptionsApiErrorSchema, deliveryOptionsSchema, deliverySettingsApiErrorSchema, deliverySettingsSchema,
+  saveDeliveryOptionSchema, saveDeliverySettingsSchema, saveDeliveryZoneSchema, type CreateDeliveryOptionRequest, type DeliveryOptionsResponse,
+  type DeliverySettingsResponse, type SaveDeliveryOptionRequest, type SaveDeliverySettingsRequest, type SaveDeliveryZoneRequest } from "@shared/contracts/delivery-settings";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
-import type { TransportError } from "@mobile/shared/application/transport-error";
-import type { DeliverySettingsError, DeliveryZonesError } from "@mobile/features/delivery-settings/application/delivery-settings";
+import { accessRefusalCodes, type TransportError } from "@mobile/shared/application/transport-error";
+import type { DeliverySettingsError } from "@mobile/features/delivery-settings/application/delivery-settings";
 
 type Request = (path: string, init?: RequestInit) => Promise<Result<unknown, TransportError>>;
 const statusByCode = { INVALID_INPUT: 400, UNSUPPORTED_MEDIA_TYPE: 415, PAYLOAD_TOO_LARGE: 413,
   INVALID_DELIVERY_SETTINGS: 422, DELIVERY_SETTINGS_CONFLICT: 409, SERVICE_UNAVAILABLE: 503, INTERNAL_ERROR: 500 };
+const optionStatusByCode = { ...statusByCode, ZONE_NOT_FOUND: 404, OPTION_NOT_FOUND: 404, INVALID_DELIVERY_ZONE: 422, INVALID_DELIVERY_OPTION: 422, UNSUPPORTED_COUNTRY: 422 };
+const transportCodes: readonly string[] = ["UNAUTHENTICATED", "COMPANY_REQUIRED", "RATE_LIMITED", ...accessRefusalCodes];
+const readCodes: readonly string[] = ["SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "UNSUPPORTED_COUNTRY", "INVALID_DELIVERY_SETTINGS"];
 
-function response(raw: Result<unknown, TransportError>, saving: boolean): Result<DeliverySettingsResponse, DeliverySettingsError> {
+/** A refusal is only believed when its code matches the HTTP status and can answer this kind of request. */
+function refusal<Code extends string>(error: TransportError, saving: boolean, statuses: Readonly<Record<Code, number>>,
+  body: Readonly<{ code: Code; error: string; currentVersion?: number; field?: DeliverySettingsError["field"]; reason?: DeliverySettingsError["reason"] }> | null):
+  Result<never, DeliverySettingsError> {
+  if (!error.http || transportCodes.includes(error.code)) return err({ code: error.code, message: error.message });
+  if (!body || statuses[body.code] !== error.http.status || (!saving && !readCodes.includes(body.code)))
+    return err({ code: "INVALID_RESPONSE", message: "Unexpected delivery settings error" });
+  const { code, error: message, ...details } = body;
+  return err({ code: (code === "INTERNAL_ERROR" ? "SERVER_ERROR" : code) as DeliverySettingsError["code"], message, ...details });
+}
+
+function settingsResponse(raw: Result<unknown, TransportError>, saving: boolean): Result<DeliverySettingsResponse, DeliverySettingsError> {
   if (raw.success) {
     const parsed = deliverySettingsSchema.safeParse(raw.data);
     return parsed.success ? ok(parsed.data) : err({ code: "INVALID_RESPONSE", message: "Invalid delivery settings response" });
   }
-  const error = raw.error;
-  if (!error.http || ["UNAUTHENTICATED", "COMPANY_REQUIRED", "RATE_LIMITED"].includes(error.code)) return err({ code: error.code, message: error.message });
-  const parsed = deliverySettingsApiErrorSchema.safeParse(error.http.body);
-  if (!parsed.success || statusByCode[parsed.data.code] !== error.http.status ||
-      (!saving && !["SERVICE_UNAVAILABLE", "INTERNAL_ERROR"].includes(parsed.data.code)))
-    return err({ code: "INVALID_RESPONSE", message: "Unexpected delivery settings error" });
-  return err({ code: parsed.data.code === "INTERNAL_ERROR" ? "SERVER_ERROR" : parsed.data.code, message: parsed.data.error });
+  const body = deliverySettingsApiErrorSchema.safeParse(raw.error.http?.body);
+  return refusal(raw.error, saving, statusByCode, body.success ? { code: body.data.code, error: body.data.error } : null);
 }
 
-function catalogResponse(raw: Result<unknown, TransportError>): Result<CourierCatalogResponse, DeliverySettingsError> {
+function optionsResponse(raw: Result<unknown, TransportError>, saving: boolean): Result<DeliveryOptionsResponse, DeliverySettingsError> {
   if (raw.success) {
-    const parsed = courierCatalogSchema.safeParse(raw.data);
-    return parsed.success ? ok(parsed.data) : err({ code: "INVALID_RESPONSE", message: "Invalid courier catalog response" });
-  }
-  const failed = response(raw, false);
-  return failed.success ? err({ code: "INVALID_RESPONSE", message: "Unexpected courier catalog error" }) : failed;
-}
-
-function agencyCatalogResponse(raw: Result<unknown, TransportError>, courierId: string): Result<AgencyCatalogResponse, DeliverySettingsError> {
-  if (raw.success) {
-    const parsed = agencyCatalogSchema.safeParse(raw.data);
-    return parsed.success && parsed.data.agencies.every(agency => agency.courierId === courierId && agency.enabled && getPeruDistrict(agency.location.districtCode))
-      ? ok(parsed.data) : err({ code: "INVALID_RESPONSE", message: "Invalid agency catalog response" });
-  }
-  if (raw.error.http?.status === 404) return err({ code: "NOT_FOUND", message: "Courier not found" });
-  const failed = response(raw, false);
-  return failed.success ? err({ code: "INVALID_RESPONSE", message: "Unexpected agency catalog error" }) : failed;
-}
-
-const zoneStatusByCode = { ...statusByCode, INVALID_DELIVERY_ZONE: 422, INVALID_DELIVERY_OPTION: 422, UNSUPPORTED_COUNTRY: 422 };
-
-function zonesResponse(raw: Result<unknown, TransportError>, saving: boolean): Result<DeliveryZonesResponse, DeliveryZonesError> {
-  if (raw.success) {
-    const parsed = deliveryZonesSchema.safeParse(raw.data);
-    const known = new Set(parsed.success ? parsed.data.agencies.map(agency => agency.id) : []);
-    if (!parsed.success || parsed.data.currency !== "PEN" || known.size !== parsed.data.agencies.length ||
-      new Set(parsed.data.zones.map(zone => zone.id)).size !== parsed.data.zones.length ||
-      parsed.data.zones.some(zone => zone.options.some(option => option.price !== null && (option.price.currency !== parsed.data.currency || option.price.amount < 0 ||
-        option.price.amount > 9999999999999.99 || !/^\d+(?:\.\d{1,2})?$/.test(String(option.price.amount)))) ||
-        new Set(zone.options.map(option => option.id)).size !== zone.options.length ||
-        zone.options.some(option => option.method === "agency" && (new Set(option.agencyIds).size !== option.agencyIds.length || !option.agencyIds.every(id => known.has(id)))) ||
-        !parsePeruAreaSelection(zone).success))
-      return err({ code: "INVALID_RESPONSE", message: "Invalid delivery zones response" });
+    const parsed = deliveryOptionsSchema.safeParse(raw.data);
+    const options = parsed.success ? parsed.data.zones.flatMap(zone => zone.options) : [];
+    if (!parsed.success || parsed.data.currency !== "PEN" || new Set(parsed.data.zones.map(zone => zone.id)).size !== parsed.data.zones.length ||
+      new Set(options.map(option => option.id)).size !== options.length || parsed.data.zones.some(zone => !parsePeruAreaSelection(zone).success) ||
+      options.some(option => option.price !== null && (option.price.currency !== parsed.data.currency || option.price.amount < 0)))
+      return err({ code: "INVALID_RESPONSE", message: "Invalid delivery options response" });
     return ok(parsed.data);
   }
-  const error = raw.error;
-  if (!error.http || ["UNAUTHENTICATED", "COMPANY_REQUIRED", "RATE_LIMITED"].includes(error.code))
-    return err({ code: error.code, message: error.message });
-  const parsed = deliveryZonesApiErrorSchema.safeParse(error.http.body);
-  if (!parsed.success || zoneStatusByCode[parsed.data.code] !== error.http.status ||
-    (!saving && !["SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "UNSUPPORTED_COUNTRY", "INVALID_DELIVERY_SETTINGS"].includes(parsed.data.code)))
-    return err({ code: "INVALID_RESPONSE", message: "Unexpected delivery zones error" });
-  const { code, error: message, ...details } = parsed.data;
-  return err({ code: code === "INTERNAL_ERROR" ? "SERVER_ERROR" : code, message, ...details });
+  const body = deliveryOptionsApiErrorSchema.safeParse(raw.error.http?.body);
+  return refusal(raw.error, saving, optionStatusByCode, body.success ? body.data : null);
 }
 
+const json = (method: "PUT" | "POST", body: unknown): RequestInit => ({ method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const invalidInput = () => err<DeliverySettingsError>({ code: "INVALID_INPUT", message: "Invalid delivery settings input" });
+/** A save always answers the version after the one edited; anything else cannot be trusted. */
+const nextVersion = <Saved extends Readonly<{ version: number }>>(result: Result<Saved, DeliverySettingsError>, expected: number) =>
+  result.success && result.data.version !== expected + 1 ? err<DeliverySettingsError>({ code: "INVALID_RESPONSE", message: "Unexpected saved version" }) : result;
+
 export function createDeliverySettingsApi(request: Request) {
+  const saveOptions = async (path: string, method: "PUT" | "POST", input: Readonly<{ expectedVersion: number }>) =>
+    nextVersion(optionsResponse(await request(path, json(method, input)), true), input.expectedVersion);
   return {
-    getZones: async (): Promise<Result<DeliveryZonesResponse, DeliveryZonesError>> =>
-      zonesResponse(await request("/api/delivery-settings/zones"), false),
-    saveZones: async (input: SaveDeliveryZonesRequest): Promise<Result<DeliveryZonesResponse, DeliveryZonesError>> => {
-      const parsed = saveDeliveryZonesSchema.safeParse(input);
-      if (!parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid delivery zones input" });
-      const result = zonesResponse(await request("/api/delivery-settings/zones", { method: "PUT",
-        headers: { "content-type": "application/json" }, body: JSON.stringify(parsed.data) }), true);
-      return result.success && result.data.version !== parsed.data.expectedVersion + 1
-        ? err({ code: "INVALID_RESPONSE", message: "Unexpected saved zones version" }) : result;
-    },
-    getCourierCatalog: async (): Promise<Result<CourierCatalogResponse, DeliverySettingsError>> => catalogResponse(await request("/api/delivery-settings/courier-catalog")),
-    getAgencyCatalog: async (courierId: string): Promise<Result<AgencyCatalogResponse, DeliverySettingsError>> =>
-      agencyCatalogResponse(await request(`/api/delivery-settings/agency-catalog?courierId=${encodeURIComponent(courierId)}`), courierId),
-    get: async (): Promise<Result<DeliverySettingsResponse, DeliverySettingsError>> => response(await request("/api/delivery-settings"), false),
+    get: async (): Promise<Result<DeliverySettingsResponse, DeliverySettingsError>> => settingsResponse(await request("/api/delivery-settings"), false),
     save: async (input: SaveDeliverySettingsRequest): Promise<Result<DeliverySettingsResponse, DeliverySettingsError>> => {
       const parsed = saveDeliverySettingsSchema.safeParse(input);
-      if (!parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid delivery settings input" });
-      const result = response(await request("/api/delivery-settings", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(parsed.data) }), true);
-      return result.success && result.data.version !== parsed.data.expectedVersion + 1
-        ? err({ code: "INVALID_RESPONSE", message: "Unexpected saved settings version" }) : result;
+      if (!parsed.success) return invalidInput();
+      return nextVersion(settingsResponse(await request("/api/delivery-settings", json("PUT", parsed.data)), true), parsed.data.expectedVersion);
+    },
+    getOptions: async (): Promise<Result<DeliveryOptionsResponse, DeliverySettingsError>> =>
+      optionsResponse(await request("/api/delivery-settings/options"), false),
+    /** A null zone id creates the zone. */
+    saveZone: async (zoneId: string | null, input: SaveDeliveryZoneRequest) => {
+      const parsed = saveDeliveryZoneSchema.safeParse(input);
+      if (!parsed.success) return invalidInput();
+      return saveOptions(`/api/delivery-settings/zones${zoneId === null ? "" : `/${encodeURIComponent(zoneId)}`}`, zoneId === null ? "POST" : "PUT", parsed.data);
+    },
+    createOption: async (zoneId: string, input: CreateDeliveryOptionRequest) => {
+      const parsed = createDeliveryOptionSchema.safeParse(input);
+      if (!parsed.success) return invalidInput();
+      return saveOptions(`/api/delivery-settings/zones/${encodeURIComponent(zoneId)}/options`, "POST", parsed.data);
+    },
+    saveOption: async (optionId: string, input: SaveDeliveryOptionRequest) => {
+      const parsed = saveDeliveryOptionSchema.safeParse(input);
+      if (!parsed.success) return invalidInput();
+      return saveOptions(`/api/delivery-settings/options/${encodeURIComponent(optionId)}`, "PUT", parsed.data);
     },
   };
 }

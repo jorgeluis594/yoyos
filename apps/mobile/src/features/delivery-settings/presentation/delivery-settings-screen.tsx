@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { useCallback, useRef, useState, type ReactNode } from "react";
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useNavigation } from "expo-router";
+import { usePreventRemove } from "expo-router/react-navigation";
 import { useTranslation } from "react-i18next";
-import { err, ok } from "@shared/functional";
-import type { CourierCatalogResponse, DeliveryZonesResponse, SaveDeliveryZonesRequest, DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
+import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
-import { DeliveryZonesSection, coverageWarnings, useZonesCoverage } from "@mobile/features/delivery-settings/presentation/delivery-zones-section";
-import { useInstantDeliverySettings } from "@mobile/features/delivery-settings/presentation/use-instant-delivery-settings";
-import type { PickupField, RowSaveState } from "@mobile/features/delivery-settings/application/delivery-settings";
+import { coverageWarnings, pickupOf, pickupStore, settingsRequest, type PickupField } from "@mobile/features/delivery-settings/application/delivery-settings";
+import { useDeliverySettings, type DeliverySettingsState, type SaveStatus, type SaveTarget } from "@mobile/features/delivery-settings/presentation/use-instant-delivery-settings";
+import { DeliveryZonesSection } from "@mobile/features/delivery-settings/presentation/delivery-zones-section";
+import { DeliveryZoneEditor, EditorStatus } from "@mobile/features/delivery-settings/presentation/delivery-zone-editor";
+import { DeliveryOptionEditor } from "@mobile/features/delivery-settings/presentation/delivery-option-editor";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { ThemedText } from "@mobile/components/themed-text";
 import { ThemedView } from "@mobile/components/themed-view";
@@ -15,130 +18,195 @@ import { Button } from "@mobile/components/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@mobile/components/ui/field";
 import { Input } from "@mobile/components/ui/input";
 import { ScreenState } from "@mobile/components/ui/screen-state";
+import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { useTheme } from "@mobile/hooks/use-theme";
 
-const noCouriers: DeliverySettingsResponse["couriers"] = [];
 const pickupMaxLength = { name: 120, address: 500, instructions: 1000 } as const;
+const pickupLabels = { name: "pickupName", address: "pickupAddress", instructions: "pickupInstructions" } as const;
+
+/** The one editor open at a time. */
+type Editor =
+  | Readonly<{ kind: "pickup"; activating: boolean }>
+  | Readonly<{ kind: "zone"; zoneId: string | null }>
+  | Readonly<{ kind: "option"; zoneId: string; optionId: string | null }>;
 
 /** The save state of one method, under its description. */
-function RowStatus({ state, onRetry }: Readonly<{ state: RowSaveState; onRetry: () => void }>) {
+function RowStatus({ target, status, onRetry, onReload }: Readonly<{ target: SaveTarget; status: SaveStatus; onRetry: () => void; onReload: () => void }>) {
   const { t } = useTranslation();
   const theme = useTheme();
-  if (state.kind === "saving" || state.kind === "saved") return <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t(state.kind === "saving" ? "rowSaving" : "rowSaved")}</ThemedText>;
-  if (state.kind === "invalid") return <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("deliverySettingsInvalid")}</ThemedText>;
-  if (state.kind !== "failed") return null;
-  return <View style={styles.heading}><ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("deliverySettingsSaveError")}</ThemedText>
-    <Button variant="secondary" onPress={onRetry}>{t("retrySave")}</Button></View>;
+  const current = status.kind === "saving" ? status.operation.target : status.kind === "idle" ? null : status.target;
+  if (current !== target) return null;
+  if (status.kind === "saving" || status.kind === "saved")
+    return <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">{t(status.kind === "saving" ? "rowSaving" : "rowSaved")}</ThemedText>;
+  const message = status.kind === "doubt" ? "saveUnconfirmed" : status.kind === "conflict" ? "saveConflict" : "saveRefused";
+  return <View style={styles.heading}><ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t(message)}</ThemedText>
+    {status.kind === "doubt" ? <><Button variant="secondary" onPress={onRetry}>{t("retrySave")}</Button>
+      <Button variant="ghost" onPress={onReload}>{t("reloadDeliverySettings")}</Button></> : null}</View>;
+}
+
+function PickupEditor({ point, status, locked, onSave, onRetry, onCancel, onDirtyChange }: Readonly<{
+  point: DeliverySettingsResponse["store"]["pickupPoint"]; status: SaveStatus; locked: boolean;
+  onSave: (draft: Record<PickupField, string>) => void; onRetry: () => void; onCancel: () => void; onDirtyChange: (dirty: boolean) => void;
+}>) {
+  const { t } = useTranslation();
+  const [initial] = useState(() => pickupOf(point));
+  const [draft, setDraft] = useState(initial);
+  const [missing, setMissing] = useState<readonly string[]>([]);
+  return <View style={styles.editor}>
+    <FieldGroup>{(["name", "address", "instructions"] as const).map(name => <Field key={name} invalid={missing.includes(name)} disabled={locked} required={name !== "instructions"}>
+      <FieldLabel>{t(pickupLabels[name])}</FieldLabel>
+      <Input accessibilityLabel={t(pickupLabels[name])} maxLength={pickupMaxLength[name]} multiline={name !== "name"} value={draft[name]}
+        onChangeText={value => {
+          const next = { ...draft, [name]: value };
+          setDraft(next);
+          onDirtyChange(JSON.stringify(next) !== JSON.stringify(initial));
+        }} />
+      {missing.includes(name) ? <FieldError>{t("fieldRequired")}</FieldError> : null}
+    </Field>)}</FieldGroup>
+    <EditorStatus status={status} onRetry={onRetry} fieldsMarked={false} />
+    <Button disabled={locked} loading={status.kind === "saving"} onPress={() => {
+      const result = pickupStore(draft, true);
+      if ("missing" in result) { setMissing(result.missing); return; }
+      setMissing([]);
+      onSave(draft);
+    }}>{t("pickupSave")}</Button>
+    <Button variant="ghost" disabled={status.kind === "saving"} onPress={onCancel}>{t("cancelEdit")}</Button>
+  </View>;
+}
+
+/** Zones and options are edited on their own sheet; going back with changes asks first. */
+function EditorSheet({ title, onClose, children }: Readonly<{ title: string; onClose: () => void; children: ReactNode }>) {
+  return <Modal visible animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+    <ThemedView style={styles.page}><SafeAreaView style={styles.page}>
+      <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          <ThemedText type="subtitle" accessibilityRole="header">{title}</ThemedText>
+          {children}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView></ThemedView>
+  </Modal>;
+}
+
+/** Which editor is open, and the question asked before its unsaved changes are lost. */
+function useEditor(data: DeliverySettingsState) {
+  const { t } = useTranslation();
+  const navigation = useNavigation();
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [dirty, setDirty] = useState(false);
+  // Each opening mounts a fresh editor. The ref tells a late answer whether its editor is still the open one.
+  const [key, setKey] = useState(0);
+  const opened = useRef(0);
+  const confirmDiscard = useCallback((discard: () => void) => showConfirmation({ title: t("settingsLeaveTitle"), confirmLabel: t("settingsLeaveConfirm"),
+    cancelLabel: t("settingsLeaveStay"), destructive: true, onConfirm: discard }), [t]);
+  const show = (next: Editor | null) => { opened.current += 1; setKey(opened.current); setDirty(false); setEditor(next); data.dismiss(); };
+  const guarded = (next: Editor | null) => {
+    if (data.status.kind === "saving") return;
+    if (dirty) confirmDiscard(() => show(next));
+    else show(next);
+  };
+  usePreventRemove(dirty, ({ data: event }) => confirmDiscard(() => navigation.dispatch(event.action)));
+  /** Closes without asking, unless another editor was opened while the save that asks for it was answered. */
+  const closer = () => { const number = opened.current; return () => { if (opened.current === number) { setDirty(false); setEditor(null); } }; };
+  /** Turning store pickup on without a point: an open pickup editor keeps what was typed. */
+  const activatePickup = () => editor?.kind === "pickup" ? setEditor({ kind: "pickup", activating: true }) : guarded({ kind: "pickup", activating: true });
+  return { editor, key, setDirty, activatePickup, open: guarded, close: () => guarded(null), cancel: () => show(null), closer };
 }
 
 export default function DeliverySettingsScreen() {
   const { t } = useTranslation();
   const { state } = useAccess();
   const theme = useTheme();
-  const companyId = state.status === "ready" ? state.company.id : "";
-  const [settings, setSettings] = useState<DeliverySettingsResponse | null>(null);
-  const country = state.status === "ready" ? state.company.country : "";
-  const [catalog, setCatalog] = useState<CourierCatalogResponse["couriers"]>([]);
-  const [zones, setZones] = useState<DeliveryZonesResponse | null>(null);
-  const [zoneConflict, setZoneConflict] = useState(false);
-  const [zonesBusy, setZonesBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const inFlight = useRef(false);
-  const initialized = useRef(false);
+  const company = state.status === "ready" ? state.company : null;
+  const data = useDeliverySettings(company?.id ?? "", company?.country ?? "");
+  const { settings, options, status, busy } = data;
+  const editing = useEditor(data);
   const scroll = useRef<ScrollView>(null);
   const zonesTop = useRef(0);
-  const load = useCallback(async () => {
-    if (!companyId || inFlight.current) return false;
-    inFlight.current = true;
-    setLoading(true);
-    const [result, catalogResult, zoneResult] = await Promise.all([deliverySettings.get(), deliverySettings.getCourierCatalog(),
-      country === "PE" ? deliverySettings.getZones() : Promise.resolve(ok(null))]);
-    const loaded = result.success && catalogResult.success && zoneResult.success;
-    if (loaded) { setCatalog(catalogResult.data.couriers); setZones(zoneResult.data); setZoneConflict(false); setSettings(result.data); setError(""); }
-    else setError("deliverySettingsLoadError");
-    inFlight.current = false;
-    setLoading(false);
-    return loaded;
-  }, [companyId, country]);
-  useEffect(() => {
-    if (companyId && !initialized.current) { initialized.current = true; void load(); }
-  }, [companyId, load]);
-
-  const instant = useInstantDeliverySettings({ settings, zonesBusy: zonesBusy || zoneConflict, ready: settings !== null && !loading, onReload: load,
-    onSaved: saved => { setSettings(saved); setError(""); } });
-  const { rows, checked, draft, activating, conflict, invalidFields } = instant;
-  const busy = loading || instant.busy;
-  const saveZones = async (input: SaveDeliveryZonesRequest) => {
-    if (busy || zoneConflict || conflict) return err({ code: "INVALID_INPUT" as const, message: "Reload before saving" });
-    setZonesBusy(true);
-    const result = await deliverySettings.saveZones(input);
-    if (result.success) {
-      setZones(result.data);
-      setSettings(previous => previous && { ...previous, version: result.data.version, home: result.data.home, agency: result.data.agency });
-      setZoneConflict(false);
-      // Zone saves are the only writer of company couriers, and the zones response does not carry them.
-      const refreshed = await deliverySettings.get();
-      if (refreshed.success) setSettings(previous => previous && { ...previous, couriers: refreshed.data.couriers });
-      else setError("deliverySettingsLoadError"); // couriers shown may be stale until reload
-    } else setZoneConflict(!["INVALID_INPUT", "INVALID_DELIVERY_ZONE", "INVALID_DELIVERY_OPTION"].includes(result.error.code));
-    setZonesBusy(false);
-    return result;
-  };
-  // Before any early return, so the hook order does not change between the loading state and the ready one.
-  const zonesCoverage = useZonesCoverage(zones?.zones ?? null, zones?.agencies ?? null, settings?.couriers ?? noCouriers);
-  if (state.status !== "ready") return null;
-  if (!settings) return loading ? <ScreenState status="loading" title={t("loadingDeliverySettings")} />
-    : <ScreenState status="error" title={t("deliverySettingsLoadError")} description={t(error)} onRetry={() => void load()} />;
   const goToZones = () => scroll.current?.scrollTo({ y: zonesTop.current, animated: true });
-  const zonesState = zones && { ...zones, version: settings.version, home: settings.home, agency: settings.agency };
-  const warnings = coverageWarnings(zonesCoverage, { home: settings.home.enabled, agency: settings.agency.enabled });
-  const coverage = (method: "home" | "agency") => warnings[method] ? <View style={styles.heading}>
+  if (!company) return null;
+  if (!settings) return data.loading ? <ScreenState status="loading" title={t("loadingDeliverySettings")} />
+    : <ScreenState status="error" title={t("deliverySettingsLoadError")} onRetry={data.reload} />;
+
+  const { editor } = editing;
+  const warnings = options ? coverageWarnings(options, { home: settings.home.enabled, agency: settings.agency.enabled }) : null;
+  const pending = status.kind === "saving" ? status.operation : null;
+  const checked = (target: "store" | "home" | "agency") => pending?.target === target && pending.pending !== undefined ? pending.pending : settings[target].enabled;
+  const point = settings.store.pickupPoint;
+
+  const toggleStore = (enabled: boolean) => {
+    // Store pickup needs a saved point: its fields open and it turns on when they are saved.
+    if (enabled && !point) { editing.activatePickup(); return; }
+    if (point) data.change({ method: "store", store: { enabled, pickupPoint: point } });
+  };
+  const savePickup = (draft: Record<PickupField, string>, activating: boolean) => {
+    const result = pickupStore(draft, activating || settings.store.enabled);
+    if ("missing" in result) return;
+    const request = settingsRequest(settings, { method: "store", store: result.store });
+    data.save({ target: "editor", send: () => deliverySettings.save(request), done: editing.closer() });
+  };
+
+  const methodCard = (target: "store" | "home" | "agency", title: string, label: string, children: ReactNode) =>
+    <View style={[styles.section, { backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+      <View style={styles.toggle}><View style={[styles.label, styles.heading]}><ThemedText type="subtitle" accessibilityRole="header">{title}</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">{label}</ThemedText></View>
+        <Switch accessibilityLabel={label} value={checked(target)} disabled={busy} hitSlop={10} trackColor={{ true: theme.primary }}
+          onValueChange={enabled => target === "store" ? toggleStore(enabled) : data.change({ method: target, enabled })} /></View>
+      <RowStatus target={target} status={status} onRetry={data.retry} onReload={data.reload} />
+      {children}
+    </View>;
+  const coverage = (method: "home" | "agency") => warnings?.[method] ? <View style={styles.heading}>
     <ThemedText type="small" themeColor="textSecondary">{t(method === "home" ? "zonesMissingHome" : "zonesMissingAgency")}</ThemedText>
     <Button variant="ghost" onPress={goToZones}>{t("goToZones")}</Button></View> : null;
-  const section = [styles.section, { backgroundColor: theme.backgroundElement, borderColor: theme.border }];
-  const toggleProps = (target: "store" | "home" | "agency", label: string) => ({ accessibilityLabel: label, value: checked[target], disabled: busy || conflict, hitSlop: 10,
-    trackColor: { true: theme.primary }, onValueChange: (value: boolean) => instant.toggle(target, value) });
+
+  const zone = editor && editor.kind !== "pickup" ? options?.zones.find(value => value.id === editor.zoneId) ?? null : null;
+  const option = editor?.kind === "option" ? zone?.options.find(value => value.id === editor.optionId) ?? null : null;
+  const locked = busy;
+
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={Platform.OS === "ios" ? ["top", "left", "right", "bottom"] : ["top", "left", "right"]}>
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <ScrollView ref={scroll} style={styles.page} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
       <View style={styles.heading}><ThemedText type="title" accessibilityRole="header">{t("deliverySettingsTitle")}</ThemedText>
         <ThemedText themeColor="textSecondary">{t("deliverySettingsDescription")}</ThemedText></View>
-      {conflict || error ? <View style={styles.heading}>
-        {error ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(error)}</ThemedText> : null}
-        {conflict ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t("deliverySettingsConflict")}</ThemedText> : null}
-        <Button variant="secondary" onPress={() => void instant.reload()} disabled={loading || instant.saving}>{t("reloadDeliverySettings")}</Button></View> : null}
-      <View style={section}><View style={styles.toggle}><View style={[styles.label, styles.heading]}><ThemedText type="subtitle" accessibilityRole="header">{t("pickupStoreTitle")}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">{t("pickupEnabled")}</ThemedText></View><Switch {...toggleProps("store", t("pickupEnabled"))} /></View>
-        <RowStatus state={rows.store} onRetry={() => instant.retry("store")} />
-        <ThemedText type="small" themeColor="textSecondary">{t("pickupHint")}</ThemedText>
-        {activating ? <ThemedText type="small" themeColor="textSecondary">{t("pickupActivate")}</ThemedText> : null}
-        <FieldGroup>{(["name", "address", "instructions"] as const).map((name: PickupField) => {
-          const invalid = invalidFields.includes(name as "name" | "address");
-          return <Field key={name} invalid={invalid}><FieldLabel>{t(name === "name" ? "pickupName" : name === "address" ? "pickupAddress" : "pickupInstructions")}</FieldLabel>
-            <Input ref={name === "instructions" ? undefined : instant.fields[name]} value={draft[name]} onChangeText={value => instant.changePickup(name, value)} onBlur={() => instant.blurPickup(name)}
-              maxLength={pickupMaxLength[name]} multiline={name !== "name"} accessibilityLabel={t(name === "name" ? "pickupName" : name === "address" ? "pickupAddress" : "pickupInstructions")} />
-            {invalid ? <FieldError>{t("deliverySettingsInvalid")}</FieldError> : null}</Field>;
-        })}</FieldGroup>
-      </View>
-      <View style={section}><View style={styles.toggle}><View style={[styles.label, styles.heading]}><ThemedText type="subtitle" accessibilityRole="header">{t("homeDeliveryTitle")}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">{t("homeDeliveryEnabled")}</ThemedText></View><Switch {...toggleProps("home", t("homeDeliveryEnabled"))} /></View>
-        <RowStatus state={rows.home} onRetry={() => instant.retry("home")} />
-        {coverage("home")}
-      </View>
-      <View style={section}><View style={styles.toggle}><View style={[styles.label, styles.heading]}><ThemedText type="subtitle" accessibilityRole="header">{t("agencyDeliveryTitle")}</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">{t("agencyDeliveryEnabled")}</ThemedText></View><Switch {...toggleProps("agency", t("agencyDeliveryEnabled"))} /></View>
-        <RowStatus state={rows.agency} onRetry={() => instant.retry("agency")} />
-        <ThemedText type="small" themeColor="textSecondary">{t("courierHint")}</ThemedText>
-        {settings.agency.enabled && catalog.length === 0 ? <ThemedText type="small" themeColor="textSecondary">{t("deliveryNoCatalog")}</ThemedText> : null}
-        {catalog.length > 0 ? coverage("agency") : null}
-      </View>
-      {zonesState ? <View onLayout={event => { zonesTop.current = event.nativeEvent.layout.y; }} style={section}><DeliveryZonesSection state={zonesState} loadAgencies={deliverySettings.getAgencyCatalog}
-        couriers={settings.couriers} catalog={catalog} disabled={loading || zonesBusy || instant.saving} blocked={zoneConflict || conflict} onSave={saveZones} onReload={() => void instant.reload()} /></View> : null}
+      {data.loadFailed ? <View style={styles.heading}><ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t("deliverySettingsLoadError")}</ThemedText>
+        <Button variant="secondary" disabled={data.loading || status.kind === "saving"} onPress={data.reload}>{t("reloadDeliverySettings")}</Button></View> : null}
+      <ThemedText type="subtitle" accessibilityRole="header">{t("methodsTitle")}</ThemedText>
+      {methodCard("store", t("pickupStoreTitle"), t("pickupEnabled"), editor?.kind === "pickup"
+        ? <>{editor.activating ? <ThemedText type="small" themeColor="textSecondary">{t("pickupActivate")}</ThemedText> : null}
+          <PickupEditor key={editing.key} point={point} status={status} locked={locked} onDirtyChange={editing.setDirty} onRetry={data.retry} onCancel={editing.cancel}
+            onSave={draft => savePickup(draft, editor.activating)} /></>
+        : <View style={styles.heading}>
+          {point ? <ThemedText type="small">{`${point.name} · ${point.address}`}</ThemedText> : <ThemedText type="small" themeColor="textSecondary">{t("pickupHint")}</ThemedText>}
+          <Button variant="secondary" disabled={busy} accessibilityLabel={t("pickupEditNamed")} onPress={() => editing.open({ kind: "pickup", activating: false })}>{t("pickupEdit")}</Button>
+        </View>)}
+      {methodCard("home", t("homeDeliveryTitle"), t("homeDeliveryEnabled"), coverage("home"))}
+      {methodCard("agency", t("agencyDeliveryTitle"), t("agencyDeliveryEnabled"), coverage("agency"))}
+      {options ? <View onLayout={event => { zonesTop.current = event.nativeEvent.layout.y; }}>
+        <DeliveryZonesSection options={options} disabled={busy}
+          onEditZone={zoneId => editing.open({ kind: "zone", zoneId })}
+          onEditOption={(zoneId, optionId) => editing.open({ kind: "option", zoneId, optionId })} /></View> : null}
     </ScrollView>
     </KeyboardAvoidingView>
+    {options && editor?.kind === "zone" ? <EditorSheet title={t(editor.zoneId === null ? "zonesAdd" : "zonesEdit")} onClose={editing.close}>
+      <DeliveryZoneEditor key={editing.key} zone={zone} zones={options.zones} status={status} locked={locked} onDirtyChange={editing.setDirty}
+        onRetry={data.retry} onCancel={editing.cancel} onSave={input => {
+          const request = { ...input, expectedVersion: options.version };
+          const before = new Set(options.zones.map(value => value.id));
+          data.save({ target: "editor", send: () => deliverySettings.saveZone(editor.zoneId, request), done: editing.closer(),
+            stored: editor.zoneId === null ? fresh => fresh.zones.some(value => !before.has(value.id) && value.name === request.name) : undefined });
+        }} />
+    </EditorSheet> : null}
+    {options && editor?.kind === "option" && zone ? <EditorSheet title={t(editor.optionId === null ? "optionAdd" : "optionEditTitle")} onClose={editing.close}>
+      <DeliveryOptionEditor key={editing.key} zone={zone} option={option} couriers={options.couriers} currency={options.currency} status={status} locked={locked}
+        onDirtyChange={editing.setDirty} onRetry={data.retry} onCancel={editing.cancel} onEdit={data.dismiss} onSave={(input, method) => {
+          const request = { ...input, expectedVersion: options.version };
+          const { zoneId, optionId } = editor;
+          data.save({ target: "editor", done: editing.closer(),
+            send: () => optionId === null ? deliverySettings.createOption(zoneId, { ...request, method }) : deliverySettings.saveOption(optionId, request) });
+        }} />
+    </EditorSheet> : null}
   </SafeAreaView></ThemedView>;
 }
 
 const styles = StyleSheet.create({ page: { flex: 1 }, content: { padding: 16, gap: 24, paddingBottom: 24, width: "100%", maxWidth: 640, alignSelf: "center" },
-  heading: { gap: 8 }, section: { gap: 16, padding: 16, borderWidth: 1, borderRadius: 8 }, toggle: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 }, label: { flex: 1 } });
+  heading: { gap: 8 }, editor: { gap: 12 }, section: { gap: 16, padding: 16, borderWidth: 1, borderRadius: 8 }, toggle: { flexDirection: "row", alignItems: "center", gap: 16, minHeight: 48 }, label: { flex: 1 } });

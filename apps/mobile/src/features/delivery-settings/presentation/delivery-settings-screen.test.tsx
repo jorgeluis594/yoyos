@@ -1,6 +1,7 @@
-import { ScrollView, TextInput } from "react-native";
+import { TextInput } from "react-native";
 import { act, configure, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
+import type { DeliveryOptionsResponse } from "@shared/contracts/delivery-settings";
 import { deliverySettings } from "@mobile/features/delivery-settings/composition";
 import DeliverySettingsScreen from "@mobile/features/delivery-settings/presentation/delivery-settings-screen";
 import "@mobile/i18n";
@@ -9,378 +10,373 @@ import "@mobile/i18n";
 configure({ asyncUtilTimeout: 5000 });
 jest.setTimeout(15000);
 
-jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: { get: jest.fn(), getCourierCatalog: jest.fn(), save: jest.fn(), getZones: jest.fn(), saveZones: jest.fn(), getAgencyCatalog: jest.fn() } }));
+jest.mock("@mobile/features/delivery-settings/composition", () => ({ deliverySettings: { get: jest.fn(), save: jest.fn(), getOptions: jest.fn(),
+  saveZone: jest.fn(), createOption: jest.fn(), saveOption: jest.fn() } }));
 jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAccess: () => ({ state: { status: "ready", company: { id: "company", country: "PE" } } }) }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
-jest.mock("@expo/ui", () => {
+jest.mock("@expo/ui/community/menu", () => {
   const { View } = jest.requireActual<typeof import("react-native")>("react-native");
-  const Picker = ({ onValueChange, children, testID }: { onValueChange: (value: number) => void; children: React.ReactNode; testID?: string }) =>
-    <View testID={testID} accessible accessibilityRole="adjustable" {...{ onValueChange }}>{children}</View>;
-  Picker.Item = function PickerItem({ label }: { label: string }) {
-    const { Text } = jest.requireActual<typeof import("react-native")>("react-native");
-    return <Text>{label}</Text>;
-  };
-  return { Host: View, Picker };
+  return { MenuView: ({ children, ...props }: { children: React.ReactNode }) => <View testID="menu" {...props}>{children}</View> };
 });
 const mockUsePreventRemove = jest.fn();
 const mockShowConfirmation = jest.fn();
-const mockDispatch = jest.fn();
-jest.mock("expo-router", () => ({ useNavigation: () => ({ dispatch: mockDispatch }) }));
+jest.mock("expo-router", () => ({ useNavigation: () => ({ dispatch: jest.fn() }) }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: (...args: unknown[]) => mockUsePreventRemove(...args) }));
 jest.mock("@mobile/components/ui/show-confirmation", () => ({ showConfirmation: (...args: unknown[]) => mockShowConfirmation(...args) }));
+
 const get = jest.mocked(deliverySettings.get);
-const getCourierCatalog = jest.mocked(deliverySettings.getCourierCatalog);
 const save = jest.mocked(deliverySettings.save);
-const shalomId = "00000000-0000-4000-8000-000000000101";
-const olvaId = "00000000-0000-4000-8000-000000000102";
-const catalog = { couriers: [{ id: shalomId, code: "shalom", name: "Shalom" }, { id: olvaId, code: "olva", name: "Olva Courier" }] };
-const getZones = jest.mocked(deliverySettings.getZones);
-const saveZones = jest.mocked(deliverySettings.saveZones);
-const getAgencyCatalog = jest.mocked(deliverySettings.getAgencyCatalog);
-const point = { name: "Store", address: "Original", instructions: null };
+const getOptions = jest.mocked(deliverySettings.getOptions);
+const saveZone = jest.mocked(deliverySettings.saveZone);
+const createOption = jest.mocked(deliverySettings.createOption);
+const saveOption = jest.mocked(deliverySettings.saveOption);
+
+const shalom = { id: "00000000-0000-4000-8000-000000000101", name: "Shalom", selectable: true, departmentCodes: ["15"] };
+const olva = { id: "00000000-0000-4000-8000-000000000102", name: "Olva", selectable: false, departmentCodes: [] };
+const money = (amount: number) => ({ amount, currency: "PEN" as const });
+const home = { id: "00000000-0000-4000-8000-000000000011", method: "home" as const, name: "Motorizado", enabled: true, price: money(8), deliveryPayment: "prepaid" as const,
+  extraFee: null, dispatch: null };
+const agency = { id: "00000000-0000-4000-8000-000000000012", method: "agency" as const, name: "Shalom", enabled: true, price: money(12), deliveryPayment: "prepaid" as const,
+  extraFee: null, dispatch: { weekdays: [2 as const, 4 as const], transitDays: 4 as const }, courierId: shalom.id };
+const zone = { id: "00000000-0000-4000-8000-000000000010", name: "Provincias", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"], options: [home, agency] };
+const point = { name: "Tienda", address: "Av. Lima 1", instructions: null };
+const settings = { version: 5, home: { enabled: true }, agency: { enabled: true }, couriers: [], store: { enabled: false as const, pickupPoint: point } };
+const options: DeliveryOptionsResponse = { version: 5, currency: "PEN", home: { enabled: true }, agency: { enabled: true }, couriers: [shalom, olva], zones: [zone] };
+const offline = err({ code: "NETWORK_ERROR" as const, message: "Private detail" });
+const stale = err({ code: "DELIVERY_SETTINGS_CONFLICT" as const, message: "Private detail" });
+
 beforeEach(() => {
-  get.mockReset(); getCourierCatalog.mockReset(); save.mockReset(); mockUsePreventRemove.mockReset(); mockShowConfirmation.mockReset(); mockDispatch.mockReset();
-  getCourierCatalog.mockResolvedValue(ok(catalog)); getZones.mockReset(); saveZones.mockReset();
-  getZones.mockResolvedValue(ok({ version: 0, currency: "PEN", zones: [], agencies: [], home: { enabled: false }, agency: { enabled: false } }));
-  get.mockResolvedValue(ok({ version: 0, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: false, pickupPoint: null } }));
+  jest.clearAllMocks();
+  get.mockResolvedValue(ok(settings));
+  getOptions.mockResolvedValue(ok(options));
 });
 
-const empty = { version: 0, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: false as const, pickupPoint: null } };
-const switchOf = (screen: ReturnType<typeof render>, label: string) => screen.getByLabelText(label);
-
-test("toggling home delivery saves it and shows Guardado on its row", async () => {
-  save.mockResolvedValueOnce(ok({ ...empty, version: 1, home: { enabled: true } }));
+const open = async () => {
   const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Entrega a domicilio");
-  expect(screen.queryByText("Guardar configuración")).toBeNull();
-  fireEvent(switchOf(screen, "Ofrecer entrega a domicilio"), "valueChange", true);
-  expect(save).toHaveBeenCalledWith({ expectedVersion: 0, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } });
+  await screen.findByText("Provincias");
+  return screen;
+};
+const row = (screen: ReturnType<typeof render>, name: string) => screen.getByLabelText(new RegExp(`^${name}\\. `));
+const price = (screen: ReturnType<typeof render>) => screen.getByLabelText("Tarifa (S/) *");
+const choose = (screen: ReturnType<typeof render>, index: number, choice: number) =>
+  fireEvent(screen.getAllByTestId("menu")[index]!, "pressAction", { nativeEvent: { event: String(choice) } });
+
+test("a row says its method, days, transit time and price, in words for a screen reader", async () => {
+  const screen = await open();
+  expect(screen.getByText("Agencia · M J · Llega en 4 días")).toBeTruthy();
+  expect(screen.getByText("Domicilio · Sin días de despacho")).toBeTruthy();
+  expect(screen.getByLabelText("Shalom. Agencia · Martes, Jueves · Llega en 4 días. S/ 12.00")).toBeTruthy();
+});
+
+test("saving an option sends only that option and keeps the draft on a conflict", async () => {
+  saveOption.mockResolvedValueOnce(stale).mockResolvedValueOnce(ok({ ...options, version: 8, zones: [{ ...zone, options: [home, { ...agency, price: money(14) }] }] }));
+  getOptions.mockResolvedValueOnce(ok(options)).mockResolvedValueOnce(ok({ ...options, version: 7 }));
+  get.mockResolvedValueOnce(ok(settings)).mockResolvedValueOnce(ok({ ...settings, version: 7 }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Shalom"));
+  fireEvent.changeText(price(screen), "14");
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await screen.findByText("La configuración cambió mientras editabas. Revisa los datos actuales y guarda de nuevo.");
+  await waitFor(() => expect(getOptions).toHaveBeenCalledTimes(2));
+  expect(price(screen).props.value).toBe("14");
+  expect(screen.queryByText("Private detail")).toBeNull();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Guardar envío" }).props.accessibilityState.disabled).toBe(false));
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await waitFor(() => expect(screen.queryByText("Guardar envío")).toBeNull());
+  expect(saveOption).toHaveBeenLastCalledWith(agency.id, { expectedVersion: 7, courierId: shalom.id, enabled: true, price: money(14), deliveryPayment: "prepaid",
+    extraFee: null, dispatch: { weekdays: [2, 4], transitDays: 4 } });
+  expect(screen.getByText("S/ 14.00")).toBeTruthy();
+  expect(saveZone).not.toHaveBeenCalled();
+  expect(createOption).not.toHaveBeenCalled();
+});
+
+test("a lost answer offers a retry and blocks any other save", async () => {
+  saveOption.mockResolvedValueOnce(offline).mockResolvedValueOnce(ok({ ...options, version: 6 }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Shalom"));
+  fireEvent.changeText(price(screen), "14");
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await screen.findByText("No pudimos confirmar si se guardó.");
+  expect(screen.getByRole("button", { name: "Guardar envío" }).props.accessibilityState.disabled).toBe(true);
+  expect(screen.getByLabelText("Ofrecer entrega a domicilio").props.disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Agregar zona" }).props.accessibilityState.disabled).toBe(true);
+  fireEvent.press(screen.getByText("Reintentar"));
+  await waitFor(() => expect(screen.queryByText("Guardar envío")).toBeNull());
+  expect(saveOption.mock.calls[1]).toEqual(saveOption.mock.calls[0]);
+});
+
+test("giving up an unanswered save reads what was stored before saving again", async () => {
+  save.mockResolvedValueOnce(offline);
+  const screen = await open();
+  fireEvent(screen.getByLabelText("Ofrecer entrega a domicilio"), "valueChange", false);
+  await screen.findByText("No pudimos confirmar si se guardó.");
+  expect(screen.getByLabelText("Ofrecer entrega a domicilio").props.value).toBe(true);
+  expect(screen.getByLabelText("Ofrecer envío a agencia").props.disabled).toBe(true);
+  fireEvent.press(screen.getByText("Recargar configuración"));
+  await waitFor(() => expect(screen.getByLabelText("Ofrecer envío a agencia").props.disabled).toBe(false));
+  expect(getOptions).toHaveBeenCalledTimes(2);
+});
+
+test("a method switch saves at once and the next save uses the answered version", async () => {
+  save.mockResolvedValueOnce(ok({ ...settings, version: 6, home: { enabled: false } }));
+  saveZone.mockResolvedValueOnce(ok({ ...options, version: 7, home: { enabled: false } }));
+  const screen = await open();
+  fireEvent(screen.getByLabelText("Ofrecer entrega a domicilio"), "valueChange", false);
   expect(screen.getByText("Guardando…")).toBeTruthy();
   await screen.findByText("Guardado");
-  expect(switchOf(screen, "Ofrecer entrega a domicilio").props.value).toBe(true);
+  expect(save).toHaveBeenCalledWith({ expectedVersion: 5, home: { enabled: false }, agency: { enabled: true }, store: settings.store });
+  fireEvent.press(screen.getByLabelText("Editar zona Provincias"));
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(zone.id, { expectedVersion: 6, name: "Provincias", enabled: true, departmentCodes: [], provinceCodes: [],
+    districtCodes: ["150122"] }));
 });
 
-test("a failed agency save reverts the switch and Reintentar resends the same version", async () => {
-  get.mockResolvedValue(ok({ ...empty, version: 4 }));
-  save.mockResolvedValueOnce(err({ code: "NETWORK_ERROR", message: "Offline" })).mockResolvedValueOnce(ok({ ...empty, version: 5, agency: { enabled: true } }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Envío a agencia");
-  fireEvent(switchOf(screen, "Ofrecer envío a agencia"), "valueChange", true);
-  await screen.findByText("No se pudo guardar. Revisa tu conexión y vuelve a intentarlo.");
-  expect(switchOf(screen, "Ofrecer envío a agencia").props.value).toBe(false);
-  expect(screen.queryByText("Guardado")).toBeNull();
-  fireEvent.press(screen.getByText("Reintentar"));
-  await screen.findByText("Guardado");
-  expect(save).toHaveBeenCalledTimes(2);
-  expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
-  expect(save.mock.calls[0]?.[0]).toMatchObject({ expectedVersion: 4, agency: { enabled: true } });
-});
-
-test("a conflict reverts the switch, disables switches and reload keeps the pickup text and zone draft", async () => {
-  const stored = { ...empty, version: 1, store: { enabled: true as const, pickupPoint: point } };
-  get.mockResolvedValueOnce(ok(stored)).mockResolvedValueOnce(ok({ ...stored, version: 2, agency: { enabled: true } }));
-  getZones.mockResolvedValueOnce(ok({ ...zonesState, version: 1, zones: [homeZone] })).mockResolvedValueOnce(ok({ ...zonesState, version: 2, zones: [{ ...homeZone, name: "Lima norte" }] }));
-  save.mockResolvedValueOnce(err({ code: "DELIVERY_SETTINGS_CONFLICT", message: "Private detail" }))
-    .mockResolvedValueOnce(ok({ ...stored, version: 3, agency: { enabled: true }, store: { enabled: true as const, pickupPoint: { ...point, address: "My draft" } } }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Lima");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Editar Lima" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Editar Lima"));
-  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Zone draft");
-  fireEvent.changeText(screen.getByLabelText("Dirección"), "My draft");
-  fireEvent(switchOf(screen, "Ofrecer entrega a domicilio"), "valueChange", true);
-  await screen.findByText(/Otra persona cambió la configuración/);
-  expect(switchOf(screen, "Ofrecer entrega a domicilio").props.value).toBe(false);
-  expect(switchOf(screen, "Ofrecer entrega a domicilio").props.disabled).toBe(true);
-  expect(screen.queryByText("Private detail")).toBeNull();
-  fireEvent.press(screen.getAllByText("Recargar configuración")[0]!);
-  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
-  await screen.findByText(/Otra persona cambió esta zona/);
-  expect(screen.queryByText(/Otra persona cambió la configuración/)).toBeNull();
-  expect(screen.getByLabelText("Nombre de la zona *").props.value).toBe("Zone draft");
-  expect(screen.getByLabelText("Dirección").props.value).toBe("My draft");
-  // The pickup text left unsaved by the conflict saves on top of the reloaded version.
-  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-  expect(save.mock.calls[1]?.[0]).toMatchObject({ expectedVersion: 2, agency: { enabled: true }, store: { enabled: true, pickupPoint: { name: "Store", address: "My draft" } } });
-});
-
-test("tapping store pickup without a point opens the fields and activates after name and address are saved", async () => {
-  save.mockResolvedValueOnce(ok({ ...empty, version: 1, store: { enabled: true as const, pickupPoint: { name: "Tienda Cercado", address: "Calle Mercaderes 210", instructions: null } } }));
-  const focus = jest.spyOn(TextInput.prototype, "focus");
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Recojo en tienda");
-  expect(screen.getByLabelText("Nombre del punto de recojo")).toBeTruthy();
-  fireEvent(switchOf(screen, "Ofrecer recojo en tienda"), "valueChange", true);
-  await waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
-  expect(save).not.toHaveBeenCalled();
-  expect(switchOf(screen, "Ofrecer recojo en tienda").props.value).toBe(false);
-  expect(screen.getByText("Completa el nombre y la dirección para activar el recojo.")).toBeTruthy();
-  fireEvent.changeText(screen.getByLabelText("Nombre del punto de recojo"), "Tienda Cercado");
-  fireEvent.changeText(screen.getByLabelText("Dirección"), "Calle Mercaderes 210");
-  fireEvent(screen.getByLabelText("Dirección"), "blur");
-  await screen.findByText("Guardado");
-  expect(save).toHaveBeenCalledWith({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: false },
-    store: { enabled: true, pickupPoint: { name: "Tienda Cercado", address: "Calle Mercaderes 210", instructions: null } } });
-  expect(switchOf(screen, "Ofrecer recojo en tienda").props.value).toBe(true);
-});
-
-test("pickup text is saved after the pause and not on every keystroke", async () => {
-  jest.useFakeTimers();
-  try {
-    get.mockResolvedValue(ok({ ...empty, version: 1, store: { enabled: true as const, pickupPoint: point } }));
-    save.mockResolvedValue(ok({ ...empty, version: 2, store: { enabled: true as const, pickupPoint: { ...point, address: "Calle 2" } } }));
-    const screen = render(<DeliverySettingsScreen />);
-    await screen.findByLabelText("Dirección");
-    fireEvent.changeText(screen.getByLabelText("Dirección"), "Calle 1");
-    act(() => { jest.advanceTimersByTime(1000); });
-    fireEvent.changeText(screen.getByLabelText("Dirección"), "Calle 2");
-    act(() => { jest.advanceTimersByTime(1000); });
-    expect(save).not.toHaveBeenCalled();
-    await act(async () => { jest.advanceTimersByTime(600); });
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 1, store: { enabled: true, pickupPoint: { name: "Store", address: "Calle 2", instructions: null } } }));
-    // Emptying a required field keeps the saved point and only reports the field once it is left.
-    fireEvent.changeText(screen.getByLabelText("Nombre del punto de recojo"), "");
-    fireEvent(screen.getByLabelText("Nombre del punto de recojo"), "blur");
-    expect(screen.getByText("Completa los campos obligatorios.")).toBeTruthy();
-    expect(save).toHaveBeenCalledTimes(1);
-  } finally { jest.useRealTimers(); }
-});
-
-test("leaving with an unsaved pickup text asks for confirmation", async () => {
-  get.mockResolvedValue(ok({ ...empty, version: 1, store: { enabled: true as const, pickupPoint: point } }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByLabelText("Dirección");
-  expect(mockUsePreventRemove).toHaveBeenLastCalledWith(false, expect.any(Function));
-  fireEvent.changeText(screen.getByLabelText("Dirección"), "Calle 9");
+test("opening another editor with unsaved changes asks first", async () => {
+  const screen = await open();
+  fireEvent.press(screen.getByLabelText("Editar recojo en tienda"));
+  fireEvent.changeText(screen.getByLabelText("Dirección *"), "Calle 9");
   expect(mockUsePreventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
-  const leave = mockUsePreventRemove.mock.lastCall![1] as (event: { data: { action: unknown } }) => void;
-  leave({ data: { action: "back" } });
-  expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Hay cambios del punto de recojo sin guardar.", confirmLabel: "Salir sin guardar", cancelLabel: "Seguir editando" }));
-  mockShowConfirmation.mock.lastCall![0].onConfirm();
-  expect(mockDispatch).toHaveBeenCalledWith("back");
-  screen.unmount();
+  fireEvent.press(row(screen, "Shalom"));
+  expect(mockShowConfirmation).toHaveBeenCalledWith(expect.objectContaining({ title: "Tienes cambios sin guardar", confirmLabel: "Descartar cambios", cancelLabel: "Seguir editando" }));
+  expect(screen.queryByText("Guardar envío")).toBeNull();
+  act(() => mockShowConfirmation.mock.lastCall![0].onConfirm());
+  expect(screen.getByText("Guardar envío")).toBeTruthy();
+  expect(screen.queryByLabelText("Dirección *")).toBeNull();
+  // Nothing changed in the option, so going on from it asks nothing.
+  mockShowConfirmation.mockClear();
+  fireEvent.press(screen.getByLabelText("Editar zona Provincias"));
+  expect(mockShowConfirmation).not.toHaveBeenCalled();
+  expect(screen.getByText("Guardar zona")).toBeTruthy();
 });
 
-const zoneId = "00000000-0000-4000-8000-000000000010";
-const optionId = "00000000-0000-4000-8000-000000000011";
-const homeOption = { id: optionId, method: "home" as const, name: "Standard", enabled: true, price: { amount: 8, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null };
-const homeZone = { id: zoneId, name: "Lima", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"], options: [homeOption] };
-const zonesState = { version: 5, currency: "PEN" as const, home: { enabled: true }, agency: { enabled: false }, agencies: [], zones: [homeZone] };
-
-test("mobile zone edit validates explicit zero and advances the shared version for the next settings save", async () => {
-  getZones.mockResolvedValue(ok(zonesState));
-  get.mockResolvedValue(ok({ version: 5, home: { enabled: true }, agency: { enabled: false }, couriers: [], store: { enabled: true, pickupPoint: point } }));
-  saveZones.mockResolvedValue(ok({ ...zonesState, version: 6, zones: [{ ...homeZone, options: [{ ...homeOption, price: { amount: 0, currency: "PEN" } }] }] }));
-  save.mockResolvedValue(ok({ version: 7, home: { enabled: false }, agency: { enabled: false }, couriers: [], store: { enabled: true, pickupPoint: point } }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Lima");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Editar Lima" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Editar Lima"));
-  fireEvent.changeText(screen.getByLabelText("Tarifa por pedido (S/) *"), "");
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText(/Revisa el nombre, los distritos y las tarifas/);
-  expect(saveZones).not.toHaveBeenCalled();
-  fireEvent.changeText(screen.getByLabelText("Tarifa por pedido (S/) *"), "0");
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText("Zona guardada.");
-  expect(saveZones).toHaveBeenCalledWith({ expectedVersion: 5, zones: [{
-    kind: "existing", id: zoneId, name: "Lima", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150122"],
-    options: [{ kind: "existing", id: optionId, method: "home", name: "Standard", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null }],
-  }] });
-  expect(screen.getByText(/Standard · Domicilio · Entrega gratis/)).toBeTruthy();
-  fireEvent(switchOf(screen, "Ofrecer entrega a domicilio"), "valueChange", false);
-  await screen.findByText("Guardado");
-  expect(save).toHaveBeenCalledWith(expect.objectContaining({ expectedVersion: 6, home: { enabled: false } }));
+test("an option whose courier has no agencies says so and one without courier cannot be turned on", async () => {
+  const lost = { ...agency, id: "00000000-0000-4000-8000-000000000013", name: "Olva vieja", courierId: olva.id };
+  const orphan = { ...agency, id: "00000000-0000-4000-8000-000000000014", name: "Sin courier", courierId: null, enabled: false };
+  getOptions.mockResolvedValue(ok({ ...options, couriers: [{ ...shalom }, olva], zones: [{ ...zone, options: [lost, orphan] }] }));
+  const screen = await open();
+  expect(screen.getByText(/Sin agencias disponibles/)).toBeTruthy();
+  // A note that is a sentence does not leave «..» in what a screen reader says.
+  expect(screen.queryByLabelText(/\.\./)).toBeNull();
+  fireEvent.press(row(screen, "Sin courier"));
+  fireEvent(screen.getByLabelText("Activo"), "valueChange", true);
+  expect(screen.getByText("Elige un courier.")).toBeTruthy();
+  expect(screen.getByLabelText("Activo").props.value).toBe(false);
+  // Olva, without agencies, is not a choice.
+  expect(screen.getAllByTestId("menu")[0]!.props.actions.map((action: { title: string }) => action.title)).toEqual(["Shalom"]);
+  choose(screen, 0, 0);
+  fireEvent(screen.getByLabelText("Activo"), "valueChange", true);
+  expect(screen.getByLabelText("Activo").props.value).toBe(true);
 });
 
-test("a new zone sends its options and rejects duplicate option names before the request", async () => {
-  getZones.mockResolvedValue(ok({ ...zonesState, zones: [] }));
-  get.mockResolvedValue(ok({ version: 5, home: { enabled: true }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Agregar zona");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Agregar zona" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Agregar zona"));
-  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Lima");
-  fireEvent.press(screen.getByText("Agregar opción a domicilio"));
-  fireEvent.press(screen.getByText("Agregar opción a domicilio"));
-  fireEvent.changeText(screen.getAllByLabelText("Nombre de la opción *")[0], "Standard");
-  fireEvent.changeText(screen.getAllByLabelText("Nombre de la opción *")[1], " standard ");
-  fireEvent.changeText(screen.getAllByLabelText("Tarifa por pedido (S/) *")[0], "8");
-  fireEvent.changeText(screen.getAllByLabelText("Tarifa por pedido (S/) *")[1], "9");
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText(/Revisa el nombre, los distritos y las tarifas/);
-  expect(saveZones).not.toHaveBeenCalled();
+test("store pickup without a saved point turns on only when the point is saved", async () => {
+  get.mockResolvedValue(ok({ ...settings, store: { enabled: false, pickupPoint: null } }));
+  save.mockResolvedValueOnce(ok({ ...settings, version: 6, store: { enabled: true, pickupPoint: point } }));
+  const screen = await open();
+  fireEvent.press(screen.getByLabelText("Editar recojo en tienda"));
+  fireEvent.changeText(screen.getByLabelText("Nombre del punto de recojo *"), "Tienda");
+  fireEvent(screen.getByLabelText("Ofrecer recojo en tienda"), "valueChange", true);
+  expect(mockShowConfirmation).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Nombre del punto de recojo *").props.value).toBe("Tienda");
+  fireEvent.changeText(screen.getByLabelText("Nombre del punto de recojo *"), "");
+  expect(screen.getByText("Completa el nombre y la dirección para activar el recojo.")).toBeTruthy();
+  expect(screen.getByLabelText("Ofrecer recojo en tienda").props.value).toBe(false);
+  fireEvent.press(screen.getByText("Guardar"));
+  expect(screen.getAllByText("Completa este campo.")).toHaveLength(2);
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.changeText(screen.getByLabelText("Nombre del punto de recojo *"), "Tienda");
+  fireEvent.changeText(screen.getByLabelText("Dirección *"), "Av. Lima 1");
+  fireEvent.press(screen.getByText("Guardar"));
+  await waitFor(() => expect(screen.getByLabelText("Ofrecer recojo en tienda").props.value).toBe(true));
+  expect(save).toHaveBeenCalledWith({ expectedVersion: 5, home: { enabled: true }, agency: { enabled: true }, store: { enabled: true, pickupPoint: point } });
+  expect(screen.getByText("Tienda · Av. Lima 1")).toBeTruthy();
 });
 
-test("uncertain zone save preserves the draft and blocks all saves until explicit reload", async () => {
-  getZones.mockResolvedValueOnce(ok(zonesState)).mockResolvedValueOnce(ok({ ...zonesState, version: 6 }));
-  saveZones.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "Private detail" }));
+test("a method turned on without coverage shows its warning", async () => {
+  getOptions.mockResolvedValue(ok({ ...options, zones: [] }));
   const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Lima");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Editar Lima" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Editar Lima"));
-  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "My draft");
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText(/No pudimos confirmar el guardado/);
-  expect(screen.getByLabelText("Nombre de la zona *").props.value).toBe("My draft");
-  expect(screen.getByRole("button", { name: "Guardar zona" }).props.accessibilityState.disabled).toBe(true);
-  expect(switchOf(screen, "Ofrecer entrega a domicilio").props.disabled).toBe(true);
-  expect(screen.getByRole("button", { name: "Cancelar edición" }).props.accessibilityState.disabled).toBe(true);
-  expect(saveZones).toHaveBeenCalledTimes(1);
-  expect(getZones).toHaveBeenCalledTimes(1);
-  expect(screen.queryByText("Private detail")).toBeNull();
-  fireEvent.press(screen.getByText("Recargar configuración"));
-  await waitFor(() => expect(getZones).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(screen.queryByText(/No pudimos confirmar el guardado/)).toBeNull());
-  expect(screen.getByLabelText("Nombre de la zona *").props.value).toBe("My draft");
-  expect(screen.getByRole("button", { name: "Guardar zona" }).props.accessibilityState.disabled).toBe(false);
-});
-
-test("a failed courier refresh after a zone save is reported and offers a reload", async () => {
-  getZones.mockResolvedValue(ok(zonesState));
-  get.mockResolvedValueOnce(ok({ version: 5, home: { enabled: true }, agency: { enabled: false }, couriers: [], store: { enabled: false, pickupPoint: null } }))
-    .mockResolvedValueOnce(err({ code: "NETWORK_ERROR", message: "Private detail" }));
-  saveZones.mockResolvedValue(ok({ ...zonesState, version: 6 }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Lima");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Editar Lima" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Editar Lima"));
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText("Zona guardada.");
-  expect(await screen.findByRole("alert", { name: "No se pudo cargar la configuración" })).toBeTruthy();
-  fireEvent.press(screen.getByText("Recargar configuración"));
-  await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
-  await waitFor(() => expect(screen.queryByText("No se pudo cargar la configuración")).toBeNull());
-});
-
-const agencyOf = (n: number, name: string, enabled = true) => ({ id: `00000000-0000-4000-8000-0000000002${n}0`, courierId: shalomId, name, address: `Av. ${name} 1`, enabled,
-  location: { country: "PE" as const, districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" } });
-
-test("agency options list their catalog agencies, flag options without eligible ones, save the chosen associations and refresh couriers", async () => {
-  const central = agencyOf(1, "Central");
-  const north = agencyOf(2, "Norte");
-  const closed = agencyOf(3, "Cerrada", false);
-  const agencyOption = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [central.id] };
-  const orphan = { ...agencyOption, id: "00000000-0000-4000-8000-000000000012", name: "Sin agencia", agencyIds: [closed.id] };
-  const state = { ...zonesState, agency: { enabled: true }, agencies: [central, closed], zones: [{ ...homeZone, options: [agencyOption, orphan] }] };
-  getZones.mockResolvedValue(ok(state));
-  getAgencyCatalog.mockResolvedValue(ok({ agencies: [central, north] }));
-  const shalom = { id: "00000000-0000-4000-8000-0000000000a1", courierId: shalomId, name: "Shalom", enabled: true };
-  get.mockResolvedValueOnce(ok({ version: 5, home: { enabled: true }, agency: { enabled: true }, couriers: [{ ...shalom, enabled: false }],
-    store: { enabled: false, pickupPoint: null } }))
-    .mockResolvedValueOnce(ok({ version: 6, home: { enabled: true }, agency: { enabled: true }, couriers: [shalom], store: { enabled: false, pickupPoint: null } }));
-  saveZones.mockResolvedValue(ok({ ...state, version: 6 }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Lima");
-  expect(screen.getByText(/A agencia · Agencia · S\/ 5.00 · Sin agencias elegibles/)).toBeTruthy();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Editar Lima" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Editar Lima"));
-  await screen.findAllByText(/Norte · MIRAFLORES/);
-  expect(getAgencyCatalog).toHaveBeenCalledWith(shalomId);
-  expect(screen.getAllByText(/Central · MIRAFLORES/).length).toBeGreaterThan(0);
-  fireEvent(screen.getAllByLabelText(/Norte · MIRAFLORES/)[0], "valueChange", true);
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText("Zona guardada.");
-  expect(saveZones).toHaveBeenCalledWith({ expectedVersion: 5, zones: [expect.objectContaining({ options: [
-    expect.objectContaining({ kind: "existing", id: optionId, method: "agency", agencyIds: [central.id, north.id] }),
-    expect.objectContaining({ kind: "existing", id: orphan.id, method: "agency", agencyIds: [closed.id] }),
-  ] })] });
-  expect(await screen.findByText(/A agencia · Agencia · S\/ 5.00$/)).toBeTruthy();
-  expect(screen.getByText(/Sin agencia · Agencia · S\/ 5.00 · Sin agencias elegibles/)).toBeTruthy();
-});
-
-test("a new agency option is offered only when agency delivery is enabled and needs a name and price before saving", async () => {
-  getZones.mockResolvedValueOnce(ok({ ...zonesState, zones: [] }));
-  const first = render(<DeliverySettingsScreen />);
-  await first.findByText("Agregar zona");
-  await waitFor(() => expect(first.getByRole("button", { name: "Agregar zona" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(first.getByText("Agregar zona"));
-  expect(first.queryByText("Agregar opción a agencia")).toBeNull();
-  first.unmount();
-  getZones.mockResolvedValueOnce(ok({ ...zonesState, agency: { enabled: true }, zones: [] }));
-  get.mockResolvedValue(ok({ ...empty, agency: { enabled: true } }));
-  getAgencyCatalog.mockResolvedValue(ok({ agencies: [] }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Agregar zona");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Agregar zona" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Agregar zona"));
-  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Lima");
-  getAgencyCatalog.mockClear();
-  fireEvent.press(screen.getByText("Agregar opción a agencia"));
-  expect(screen.getByText("Sin agencias: la opción no se ofrecerá al cotizar.")).toBeTruthy();
-  // No courier is saved yet: the picker offers the catalog, since saving the zone is what enables a courier.
-  await waitFor(() => expect(getAgencyCatalog).toHaveBeenCalledWith(shalomId));
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText(/Revisa el nombre, los distritos y las tarifas/);
-  expect(saveZones).not.toHaveBeenCalled();
-});
-
-test("agency warning shows next to the switch when the only agency option has no eligible agency", async () => {
-  const closed = agencyOf(3, "Cerrada", false);
-  const orphan = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [closed.id] };
-  getZones.mockResolvedValue(ok({ ...zonesState, agency: { enabled: true }, agencies: [closed], zones: [{ ...homeZone, options: [orphan] }] }));
-  get.mockResolvedValue(ok({ ...empty, version: 5, home: { enabled: true }, agency: { enabled: true } }));
-  const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo");
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Lima");
-  // Home is covered by nothing either, so both warnings show, one per switch, and none inside the zones section.
-  expect(screen.getAllByText("Falta una opción de agencia activa con cobertura")).toHaveLength(1);
-  expect(screen.getAllByText("Ir a zonas y tarifas")).toHaveLength(2);
-  expect(screen.getByText("Falta una opción de domicilio activa con cobertura")).toBeTruthy();
-  fireEvent.press(screen.getAllByText("Ir a zonas y tarifas")[1]!);
-  expect(scrollTo).toHaveBeenCalledWith({ y: 0, animated: true });
-});
-
-test("a rejected settings request shows the required-fields text without Reintentar", async () => {
-  save.mockResolvedValueOnce(err({ code: "INVALID_DELIVERY_SETTINGS", message: "Invalid" }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Entrega a domicilio");
-  fireEvent(switchOf(screen, "Ofrecer entrega a domicilio"), "valueChange", true);
-  await screen.findByText("Completa los campos obligatorios.");
-  expect(screen.queryByText("Reintentar")).toBeNull();
-  expect(switchOf(screen, "Ofrecer entrega a domicilio").props.value).toBe(false);
-});
-
-test("with an empty courier catalog the agency row explains it instead of a coverage warning", async () => {
-  getCourierCatalog.mockResolvedValue(ok({ couriers: [] }));
-  get.mockResolvedValue(ok({ ...empty, agency: { enabled: true } }));
-  getZones.mockResolvedValue(ok({ ...zonesState, agency: { enabled: true }, zones: [] }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Todavía no hay couriers disponibles para envío a agencia. Mientras tanto, ofrece entrega a domicilio o recojo en tienda.");
-  expect(screen.queryByText("Falta una opción de agencia activa con cobertura")).toBeNull();
-});
-
-test("the agency warning disappears after saving a zone option with an eligible agency, without a reload", async () => {
-  const closed = agencyOf(3, "Cerrada", false);
-  const open = agencyOf(4, "Abierta");
-  const orphan = { id: optionId, method: "agency" as const, name: "A agencia", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [closed.id] };
-  const state = { ...zonesState, agency: { enabled: true }, agencies: [closed, open], zones: [{ ...homeZone, options: [orphan] }] };
-  const shalom = { id: "00000000-0000-4000-8000-0000000000a1", courierId: shalomId, name: "Shalom", enabled: true };
-  getZones.mockResolvedValue(ok(state));
-  getAgencyCatalog.mockResolvedValue(ok({ agencies: [open] }));
-  get.mockResolvedValue(ok({ ...empty, version: 5, agency: { enabled: true }, couriers: [shalom] }));
-  saveZones.mockResolvedValue(ok({ ...state, version: 6, zones: [{ ...homeZone, options: [{ ...orphan, agencyIds: [open.id] }] }] }));
-  const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Lima");
+  await screen.findByText("Falta una opción de domicilio activa con cobertura");
   expect(screen.getByText("Falta una opción de agencia activa con cobertura")).toBeTruthy();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Editar Lima" }).props.accessibilityState.disabled).toBe(false));
-  fireEvent.press(screen.getByText("Editar Lima"));
-  await screen.findAllByText(/Abierta · MIRAFLORES/);
-  fireEvent(screen.getAllByLabelText(/Abierta · MIRAFLORES/)[0]!, "valueChange", true);
-  fireEvent.press(screen.getByText("Guardar zona"));
-  await screen.findByText("Zona guardada.");
-  await waitFor(() => expect(screen.queryByText("Falta una opción de agencia activa con cobertura")).toBeNull());
-  expect(get).toHaveBeenCalledTimes(2);
+  expect(screen.getAllByText("Ir a zonas y envíos")).toHaveLength(2);
+  expect(screen.getByText("Aún no tienes zonas. Agrega una para definir a dónde envías y cuánto cuesta.")).toBeTruthy();
 });
 
-test("delivery settings screen renders the loading state and then the warning without changing the hook order", async () => {
-  let release: (value: Awaited<ReturnType<typeof get>>) => void = () => undefined;
-  get.mockReturnValue(new Promise(resolve => { release = resolve; }));
-  getZones.mockResolvedValue(ok({ ...zonesState, home: { enabled: true }, zones: [] }));
+test("each day button announces its full name and whether it is selected", async () => {
+  const screen = await open();
+  fireEvent.press(row(screen, "Shalom"));
+  const selected = () => ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+    .filter(name => screen.getByRole("button", { name }).props.accessibilityState.selected);
+  expect(selected()).toEqual(["Martes", "Jueves"]);
+  fireEvent.press(screen.getByRole("button", { name: "Lunes" }));
+  fireEvent.press(screen.getByRole("button", { name: "Martes" }));
+  expect(selected()).toEqual(["Lunes", "Jueves"]);
+});
+
+test("a new agency option names its courier and starts on working days", async () => {
+  createOption.mockResolvedValueOnce(ok({ ...options, version: 6 }));
+  getOptions.mockResolvedValue(ok({ ...options, zones: [{ ...zone, options: [] }] }));
+  const screen = await open();
+  expect(screen.getByText("Esta zona aún no tiene envíos.")).toBeTruthy();
+  fireEvent.press(screen.getByLabelText("Agregar envío en Provincias"));
+  fireEvent.press(screen.getByRole("radio", { name: "Agencia" }));
+  fireEvent.changeText(price(screen), "12");
+  choose(screen, 1, 3);
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await waitFor(() => expect(createOption).toHaveBeenCalledWith(zone.id, { method: "agency", expectedVersion: 5, courierId: shalom.id, enabled: true, price: money(12),
+    deliveryPayment: "prepaid", extraFee: null, dispatch: { weekdays: [1, 2, 3, 4, 5], transitDays: 3 } }));
+});
+
+test("a name core finds taken is shown next to it and the draft stays", async () => {
+  saveOption.mockResolvedValueOnce(err({ code: "INVALID_DELIVERY_OPTION", field: "name", reason: "name_taken", message: "Private detail" }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Motorizado"));
+  fireEvent.changeText(screen.getByLabelText("Nombre *"), "Taxi");
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await screen.findByText("Esta zona ya tiene un envío con el nombre Taxi.");
+  expect(screen.getByLabelText("Nombre *").props.value).toBe("Taxi");
+  expect(screen.getByRole("button", { name: "Guardar envío" }).props.accessibilityState.disabled).toBe(false);
+});
+
+test("a district is found by its exact name, and by its province when many share it", async () => {
+  saveZone.mockResolvedValueOnce(ok({ ...options, version: 6 }));
+  const screen = await open();
+  fireEvent.press(screen.getByText("Agregar zona"));
+  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Norte");
+  const search = screen.getByPlaceholderText("Buscar departamento, provincia o distrito");
+  fireEvent.changeText(search, "ate");
+  expect(screen.getByText("Ate · distrito, Lima")).toBeTruthy();
+  fireEvent.changeText(search, "santa rosa lima");
+  fireEvent.press(screen.getByText("Santa Rosa · distrito, Lima"));
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(null, { expectedVersion: 5, name: "Norte", enabled: true, departmentCodes: [], provinceCodes: [], districtCodes: ["150139"] }));
+});
+
+test("places are found by two letters, say what they are and are removed by their chip", async () => {
+  saveZone.mockResolvedValueOnce(ok({ ...options, version: 6 }));
+  const screen = await open();
+  fireEvent.press(screen.getByText("Agregar zona"));
+  fireEvent.press(screen.getByText("Guardar zona"));
+  expect(screen.getByText("Escribe un nombre.")).toBeTruthy();
+  expect(screen.getByText("Agrega al menos un lugar.")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Sur");
+  const search = screen.getByPlaceholderText("Buscar departamento, provincia o distrito");
+  fireEvent.changeText(search, "m");
+  expect(screen.queryByText("Sin resultados")).toBeNull();
+  fireEvent.changeText(search, "xq");
+  expect(screen.getByText("Sin resultados")).toBeTruthy();
+  fireEvent.changeText(search, "miraflores");
+  fireEvent.press(screen.getByText("Miraflores · distrito, Lima"));
+  expect(screen.getByText("Comparte 1 distrito con Provincias. Esos distritos recibirán las tarifas de ambas zonas.")).toBeTruthy();
+  fireEvent.changeText(search, "arequipa");
+  fireEvent.press(screen.getByText("Arequipa · departamento"));
+  fireEvent.press(screen.getByLabelText("Quitar Miraflores · distrito, Lima"));
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await waitFor(() => expect(saveZone).toHaveBeenCalledWith(null, { expectedVersion: 5, name: "Sur", enabled: true, departmentCodes: ["04"], provinceCodes: [], districtCodes: [] }));
+});
+
+test("a load failure offers Reintentar and is never an empty list", async () => {
+  getOptions.mockResolvedValueOnce(err({ code: "SERVER_ERROR", message: "Private detail" }));
   const screen = render(<DeliverySettingsScreen />);
-  await screen.findByText("Cargando configuración…");
-  expect(screen.queryByText("Falta una opción de domicilio activa con cobertura")).toBeNull();
-  await act(async () => { release(ok({ ...empty, home: { enabled: true } })); });
-  expect(await screen.findByText("Falta una opción de domicilio activa con cobertura")).toBeTruthy();
+  await screen.findByText("No se pudo cargar la configuración");
+  expect(screen.queryByText("Agregar zona")).toBeNull();
+  fireEvent.press(screen.getByRole("button", { name: /Reintentar/ }));
+  await screen.findByText("Provincias");
+});
+
+test("Cancelar leaves the editor without asking and keeps nothing", async () => {
+  const screen = await open();
+  const focus = jest.spyOn(TextInput.prototype, "focus");
+  fireEvent.press(row(screen, "Shalom"));
+  fireEvent.changeText(price(screen), "99");
+  fireEvent.press(screen.getByText("Cancelar"));
+  expect(mockShowConfirmation).not.toHaveBeenCalled();
+  fireEvent.press(row(screen, "Shalom"));
+  expect(price(screen).props.value).toBe("12");
+  expect(focus).not.toHaveBeenCalled();
+});
+
+test("choosing a courier with agencies removes the notice of the saved one", async () => {
+  const andes = { id: "00000000-0000-4000-8000-000000000103", name: "Andes", selectable: true, departmentCodes: ["15"] };
+  getOptions.mockResolvedValue(ok({ ...options, couriers: [{ ...shalom, selectable: false, departmentCodes: [] }, andes] }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Shalom"));
+  expect(screen.getByText("Sin agencias disponibles")).toBeTruthy();
+  const actions = screen.getAllByTestId("menu")[0]!.props.actions.map((action: { title: string }) => action.title);
+  choose(screen, 0, actions.indexOf("Andes"));
+  expect(screen.queryByText("Sin agencias disponibles")).toBeNull();
+});
+
+const addZone = async (answer: DeliveryOptionsResponse) => {
+  saveZone.mockResolvedValueOnce(offline).mockResolvedValueOnce(stale);
+  getOptions.mockResolvedValueOnce(ok(options)).mockResolvedValueOnce(ok(answer));
+  get.mockResolvedValueOnce(ok(settings)).mockResolvedValueOnce(ok({ ...settings, version: answer.version }));
+  const screen = await open();
+  fireEvent.press(screen.getByText("Agregar zona"));
+  fireEvent.changeText(screen.getByLabelText("Nombre de la zona *"), "Sur");
+  const search = screen.getByPlaceholderText("Buscar departamento, provincia o distrito");
+  fireEvent.changeText(search, "arequipa");
+  fireEvent.press(screen.getByText("Arequipa · departamento"));
+  fireEvent.press(screen.getByText("Guardar zona"));
+  await screen.findByText("No pudimos confirmar si se guardó.");
+  fireEvent.press(screen.getByText("Reintentar"));
+  return screen;
+};
+const south = { ...zone, id: "00000000-0000-4000-8000-000000000020", name: "Sur", departmentCodes: ["04"], districtCodes: [], options: [] };
+
+test("retrying a new zone that had been stored closes its editor instead of offering to create it again", async () => {
+  const screen = await addZone({ ...options, version: 6, zones: [zone, south] });
+  await waitFor(() => expect(screen.queryByText("Guardar zona")).toBeNull());
+  expect(screen.getByText("Sur")).toBeTruthy();
+  expect(screen.queryByText("La configuración cambió mientras editabas. Revisa los datos actuales y guarda de nuevo.")).toBeNull();
+});
+
+test("retrying a new zone that was not stored keeps the draft and says the settings changed", async () => {
+  const screen = await addZone({ ...options, version: 7 });
+  await screen.findByText("La configuración cambió mientras editabas. Revisa los datos actuales y guarda de nuevo.");
+  expect(screen.getByLabelText("Nombre de la zona *").props.value).toBe("Sur");
+});
+
+test("a valid extra fee is sent and shown in its row", async () => {
+  const extraFee = { name: "Embalaje", amount: money(2.5), payment: "prepaid" as const };
+  saveOption.mockResolvedValueOnce(ok({ ...options, version: 6, zones: [{ ...zone, options: [{ ...home, price: money(0), extraFee }, agency] }] }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Motorizado"));
+  fireEvent.press(screen.getByText("Cargo adicional"));
+  fireEvent.changeText(screen.getByLabelText("Nombre del cargo"), "Embalaje");
+  fireEvent.changeText(screen.getByLabelText("Monto del cargo (S/)"), "2.50");
+  fireEvent.changeText(price(screen), "0");
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await waitFor(() => expect(saveOption).toHaveBeenCalledWith(home.id, expect.objectContaining({ price: money(0), extraFee })));
+  expect(await screen.findByText("Embalaje · S/ 2.50")).toBeTruthy();
+  expect(screen.getByText("Gratis")).toBeTruthy();
+});
+
+test("a zone says which enabled zones share its places and ignores disabled ones", async () => {
+  const off = { ...zone, id: south.id, name: "Apagada", enabled: false, options: [] };
+  getOptions.mockResolvedValue(ok({ ...options, zones: [off] }));
+  const screen = render(<DeliverySettingsScreen />);
+  await screen.findByText("Apagada");
+  fireEvent.press(screen.getByText("Agregar zona"));
+  fireEvent.changeText(screen.getByPlaceholderText("Buscar departamento, provincia o distrito"), "miraflores");
+  fireEvent.press(screen.getByText("Miraflores · distrito, Lima"));
+  expect(screen.queryByText(/^Comparte/)).toBeNull();
+});
+
+test("core's refusal goes away when the option is edited", async () => {
+  saveOption.mockResolvedValueOnce(err({ code: "INVALID_DELIVERY_OPTION", field: "name", reason: "name_taken", message: "Private detail" }));
+  const screen = await open();
+  fireEvent.press(row(screen, "Motorizado"));
+  fireEvent.changeText(screen.getByLabelText("Nombre *"), "Taxi");
+  fireEvent.press(screen.getByText("Guardar envío"));
+  await screen.findByText("Esta zona ya tiene un envío con el nombre Taxi.");
+  fireEvent.changeText(screen.getByLabelText("Nombre *"), "Taxi Sur");
+  expect(screen.queryByText(/Esta zona ya tiene un envío/)).toBeNull();
+});
+
+test("unmarking a day and marking it again is not a change", async () => {
+  const screen = await open();
+  fireEvent.press(row(screen, "Shalom"));
+  fireEvent.press(screen.getByRole("button", { name: "Martes" }));
+  expect(mockUsePreventRemove).toHaveBeenLastCalledWith(true, expect.any(Function));
+  fireEvent.press(screen.getByRole("button", { name: "Martes" }));
+  expect(mockUsePreventRemove).toHaveBeenLastCalledWith(false, expect.any(Function));
 });
