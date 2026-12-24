@@ -22,7 +22,7 @@ import { createProductsMainWarehouse } from "@core/src/features/products/main-wa
 import { branchesFeature } from "@core/src/features/business-features/composition";
 
 export type { WorkplaceAccess, AssignedPlaces };
-export { saleBranch, saleStockScope } from "@core/src/features/branches/domain/workplaces";
+export { saleBranch, saleStockScope, sellsInBranch } from "@core/src/features/branches/domain/workplaces";
 
 const reportMainBranchMissing = (companyId: CompanyId, stage: string) =>
   log.error({ event: "main_branch_missing", companyId, stage }, "main_branch_missing");

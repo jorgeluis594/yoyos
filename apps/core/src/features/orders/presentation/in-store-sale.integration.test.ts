@@ -1,3 +1,4 @@
+import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { paymentMethodsResponseSchema, webPaymentMethodsResponseSchema } from "@shared/contracts/payment-methods";
@@ -47,7 +48,7 @@ async function createStore() {
     await prisma.companyPaymentMethod.create({ data: { id: card, kind: "card", name: "Tarjeta", nameKey: "tarjeta", visibleToBuyers: false, position: 0, details: {}, createdAt: at, updatedAt: at } });
   });
   const shiftId = randomUUID() as RegisterShiftId;
-  const opened = await withTenantIsolation(companyId, () => cashRegister.openRegister({ shiftId, openingAmount: 50 }, { companyId, userId: ana, currency: "PEN" }));
+  const opened = await withTenantIsolation(companyId, () => cashRegister.openRegister({ shiftId, openingAmount: 50, branchId: null }, { companyId, userId: ana, currency: "PEN", permissions: permissionsOf("admin"), features: [] }));
   if (!opened.success) throw new Error(opened.error.message);
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {

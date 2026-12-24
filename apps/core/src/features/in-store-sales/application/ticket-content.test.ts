@@ -32,3 +32,11 @@ test("the ticket never carries the amount received", () => {
   expect(content.attendedBy).toBe("Atendido por Luis");
   expect(JSON.stringify(content)).not.toMatch(/100\.00|11\.00|Recibido|Vuelto/);
 });
+
+test("the ticket omits the empty lines of the branch", () => {
+  const sale = { document: plainDocument(order, "Kira Store", wording), sellerName: null };
+  expect(ticketContent(order, { ...sale, branch: { name: "Miraflores", address: "Av. Larco 345", phone: "987654321" } }, wording).branchLines)
+    .toEqual(["Miraflores", "Av. Larco 345", "987654321"]);
+  expect(ticketContent(order, { ...sale, branch: { name: "Miraflores", address: null, phone: "" } }, wording).branchLines).toEqual(["Miraflores"]);
+  expect(ticketContent(order, { ...sale, branch: null }, wording).branchLines).toEqual([]);
+});

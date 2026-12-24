@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -13,7 +13,7 @@ import { CloseDialog } from "@core/src/features/cash-register/presentation/close
 import { ExpenseDialog, VoidExpenseDialog } from "@core/src/features/cash-register/presentation/expense-dialog";
 import { OpenRegisterForm } from "@core/src/features/cash-register/presentation/open-register-form";
 import { momentOf, money, timeOf, dayOf } from "@core/src/features/cash-register/presentation/register-format";
-import { registerQuery } from "@core/src/features/cash-register/presentation/register-query";
+import { registerQuery, registerRefusal } from "@core/src/features/cash-register/presentation/register-query";
 import type { ClosedShiftJson, ExpenseJson, RegisterStateJson } from "@core/src/features/cash-register/presentation/schemas";
 import { ShiftSummaryView } from "@core/src/features/cash-register/presentation/shift-summary";
 
@@ -24,12 +24,20 @@ const isToday = (iso: string) => {
   return day(new Date(iso)) === day(new Date());
 };
 
+const branchRefused = (error: unknown) => {
+  const refused = error ? registerRefusal(error) : null;
+  return refused?.kind === "refused" && refused.error.code === "BRANCH_NOT_ALLOWED";
+};
+
 /** «Caja»: loading, unreadable, closed, open and just closed. A failed read is never shown as a closed register. */
-export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHref }: Readonly<{
+export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHref, branch = null, branchLine }: Readonly<{
   canVoidExpenses: boolean; mayReviewShifts: boolean; shiftsHref: string;
+  /** The branch of this register; `null` while the business has no branches. */
+  branch?: Readonly<{ id: string; name: string }> | null;
+  branchLine?: ReactNode;
 }>) {
   const { t, i18n } = useTranslation();
-  const register = useQuery(registerQuery);
+  const register = useQuery(registerQuery(branch?.id ?? null));
   /** The shift just closed here: its summary stays until the person leaves it, whatever a late read says. */
   const [final, setFinal] = useState<ClosedShiftJson | null>(null);
   /** What was read is known to be gone: it is not shown again until a read answers. */
@@ -76,7 +84,7 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
   return <div className="flex flex-col gap-6">
     <PageHeader>
       <PageHeader.Heading>
-        <PageHeader.Title>{t(view.status === "final" ? "cashRegister.closedShift" : "cashRegister.title")}</PageHeader.Title>
+        <PageHeader.Title>{t(view.status === "final" ? "cashRegister.closedShift" : "cashRegister.title")}{branch && ` · ${branch.name}`}</PageHeader.Title>
         {view.status === "open" && <PageHeader.Description>{isToday(view.shift.openedAt)
           ? t("cashRegister.openedToday", { name: view.shift.openedByName, time: timeOf(view.shift.openedAt, i18n.language) })
           : t("cashRegister.openedOn", { name: view.shift.openedByName, date: dayOf(view.shift.openedAt, i18n.language), time: timeOf(view.shift.openedAt, i18n.language) })}</PageHeader.Description>}
@@ -94,16 +102,17 @@ export function CashRegisterScreen({ canVoidExpenses, mayReviewShifts, shiftsHre
         {view.status === "final" && <Button type="button" onClick={load}>{t("cashRegister.openAgain")}</Button>}
       </PageHeader.Actions>
     </PageHeader>
+    {branchLine}
     {notice && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
     {view.status === "loading" && <div role="status" aria-label={t("cashRegister.loading")} className="flex flex-col gap-3">
       {[0, 1, 2].map((key) => <Skeleton key={key} className="h-24 w-full" />)}</div>}
     {register.isError && (view.status === "open" || view.status === "closed") && <Alert className="flex flex-col items-start gap-2">
       {refusal && <p>{t(accessRefusalKeys[refusal])}</p>}<p>{t("cashRegister.stale")}</p>
       <Button type="button" variant="outline" size="sm" disabled={register.isFetching} onClick={() => void reload()}>{t("cashRegister.retry")}</Button></Alert>}
-    {view.status === "failed" && <Alert variant="destructive" className="flex flex-col items-start gap-2">{t(refusal ? accessRefusalKeys[refusal] : "cashRegister.loadError")}
+    {view.status === "failed" && <Alert variant="destructive" className="flex flex-col items-start gap-2">{branch && branchRefused(register.error) ? t("saleBranch.noLonger", { branch: branch.name }) : t(refusal ? accessRefusalKeys[refusal] : "cashRegister.loadError")}
       <Button type="button" variant="outline" size="sm" onClick={load}>{t("cashRegister.retry")}</Button></Alert>}
     {view.status === "closed" && <div className="max-w-form">
-      <OpenRegisterForm
+      <OpenRegisterForm branch={branch}
         onOpened={() => { setNotice(null); load(); }}
         onAlreadyOpen={(details) => { setNotice(t("cashRegister.open.alreadyOpen", { name: details.openedByName, time: timeOf(details.openedAt, i18n.language),
           amount: money(details.openingAmount, i18n.language) }));

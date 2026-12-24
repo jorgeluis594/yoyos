@@ -5,24 +5,25 @@ import type { Money } from "@shared/money";
 import type { RegisterFailure } from "@core/src/features/cash-register/application/open-register";
 import type { SignedMoney } from "@core/src/features/cash-register/domain/shift-summary";
 import type { ClosedShift, RegisterShift, RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 
 export const shiftsPageSize = 20;
 
 /** What the list of earlier shifts shows of one, without its summary. */
 export type ClosedShiftRow = Readonly<{
-  id: RegisterShiftId; openedAt: Date; openedByUserId: UserId; closedAt: Date; closedByUserId: UserId; soldAmount: Money; difference: SignedMoney;
+  id: RegisterShiftId; branch: Readonly<{ id: BranchId; name: string }>; openedAt: Date; openedByUserId: UserId; closedAt: Date; closedByUserId: UserId; soldAmount: Money; difference: SignedMoney;
 }>;
 export type ListedShift = ClosedShiftRow & Readonly<{ openedByName: string; closedByName: string }>;
 export type ShiftsPage = Readonly<{ shifts: readonly ListedShift[]; page: number; total: number }>;
 
 export type ListShiftsDependencies = Readonly<{
-  listClosedShifts: (page: Readonly<{ offset: number; limit: number }>, companyId: CompanyId) => Promise<Result<Readonly<{ rows: readonly ClosedShiftRow[]; total: number }>, RegisterFailure>>;
+  listClosedShifts: (page: Readonly<{ offset: number; limit: number }>, companyId: CompanyId, branchId: BranchId | null) => Promise<Result<Readonly<{ rows: readonly ClosedShiftRow[]; total: number }>, RegisterFailure>>;
   findUserNames: (userIds: readonly UserId[]) => Promise<Result<ReadonlyMap<string, string>, RegisterFailure>>;
 }>;
 
-/** Closed shifts, newest first. `page` starts at 1. */
-export async function listShifts(input: Readonly<{ page: number }>, access: Readonly<{ companyId: CompanyId }>, deps: ListShiftsDependencies): Promise<Result<ShiftsPage, RegisterFailure>> {
-  const found = await deps.listClosedShifts({ offset: (input.page - 1) * shiftsPageSize, limit: shiftsPageSize }, access.companyId);
+/** Closed shifts, newest first, of one branch or of all with `branchId` null. `page` starts at 1. */
+export async function listShifts(input: Readonly<{ page: number; branchId: BranchId | null }>, access: Readonly<{ companyId: CompanyId }>, deps: ListShiftsDependencies): Promise<Result<ShiftsPage, RegisterFailure>> {
+  const found = await deps.listClosedShifts({ offset: (input.page - 1) * shiftsPageSize, limit: shiftsPageSize }, access.companyId, input.branchId);
   if (!found.success) return found;
   const names = await deps.findUserNames([...new Set(found.data.rows.flatMap((row) => [row.openedByUserId, row.closedByUserId]))]);
   if (!names.success) return names;

@@ -95,6 +95,10 @@ export function productStockScope(named: WarehouseId | null, workplaces: Workpla
   return ok(warehouses.map((warehouse) => warehouse.id));
 }
 
+/** Who may be named as the seller of a sale of a branch: who has every branch, or who sells and is assigned to it. */
+export const sellsInBranch = (person: Readonly<{ id: string; permissions: readonly Permission[] }>, assigned: ReadonlySet<string>): boolean =>
+  person.permissions.includes("branches.manage") || (person.permissions.includes("orders.sell") && assigned.has(person.id));
+
 /** The warehouses a read of a sale adds up: the one of the branch of the sale, or all of the person's while none is chosen. */
 export function saleStockScope(named: BranchId | null, workplaces: Workplaces): Result<StockScope, Readonly<{ code: "BRANCH_NOT_ALLOWED"; message: string }>> {
   const branch = saleBranch(named, workplaces);

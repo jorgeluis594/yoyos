@@ -47,13 +47,14 @@ function rule(pdf: Pdf, y: number): number {
 }
 
 /** Draws the whole ticket and returns where it ends. */
-function render(pdf: Pdf, { document, payments, attendedBy }: TicketContent, qr: Buffer | null): number {
+function render(pdf: Pdf, { document, branchLines, payments, attendedBy }: TicketContent, qr: Buffer | null): number {
   const { header } = document;
   let y = edge;
   if (header.tradeName) y = line(pdf, header.tradeName, y, { bold: true, size: 11, align: "center" });
   y = line(pdf, header.legalName, y, { bold: !header.tradeName, size: header.tradeName ? 8 : 11, align: "center" });
   y = line(pdf, header.taxIdLine ?? "", y, { align: "center" });
   y = line(pdf, header.address ?? "", y, { align: "center" });
+  for (const branchLine of branchLines) y = line(pdf, branchLine, y, { align: "center" });
   y = line(pdf, header.title, y + 3, { bold: true, size: 9.5, align: "center" });
   y = line(pdf, header.documentId, y, { bold: true, size: 9.5, align: "center" });
   y += 3;

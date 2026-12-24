@@ -47,7 +47,7 @@ async function mount(rereads: (() => Response)[], optionReads: (() => VoucherOpt
   const serverLoader = async () => {
     // The page's first load and each read of the options take the next of `optionReads`.
     voucherOptions = optionReads.length > 0 ? optionReads.shift()!() : voucherOptions;
-    return { register: loaderRegisters.shift() ?? { kind: "open", shiftId: uuid(20) } satisfies RegisterState, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions,
+    return { saleBranch: { kind: "off" }, register: loaderRegisters.shift() ?? { kind: "open", shiftId: uuid(20) } satisfies RegisterState, person: { id: "ana", name: "Ana" }, people: [{ id: "ana", name: "Ana" }], voucherOptions,
       currency: "PEN", canConfigure: true, links: { paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" } };
   };
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

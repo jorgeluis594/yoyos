@@ -31,7 +31,9 @@ function addedRows(rows: readonly PaymentRow[], methods: readonly SaleMethod[], 
 /** Enter never confirms a charge: only **Confirmar cobro** does, so a reader can never charge. */
 const holdEnter = (event: KeyboardEvent) => { if (event.key === "Enter" && (event.target instanceof HTMLInputElement || (event.target as HTMLElement).dataset.confirm)) event.preventDefault(); };
 
-export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanNotice, voucher, blocked, onConfirm, onCheckAgain, onClose }: Readonly<{
+export function ChargeDialog({ branchName = null, total, rows, onRows, methods, step, notice, scanNotice, voucher, blocked, onConfirm, onCheckAgain, onClose }: Readonly<{
+  /** The dialog names the branch that charges: a delivered sale cannot be moved. */
+  branchName?: string | null;
   total: Money;
   rows: readonly PaymentRow[];
   onRows: (rows: readonly PaymentRow[]) => void;
@@ -66,7 +68,8 @@ export function ChargeDialog({ total, rows, onRows, methods, step, notice, scanN
       onEscapeKeyDown={(event) => { if (closesOwnPopup(event.target)) event.preventDefault(); }}
       className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
       <SelectPortalContainer.Provider value={content}>
-        <DialogHeader><DialogTitle>{t("inStoreSale.charge.title", { total: money(total.amount) })}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{branchName ? t("saleBranch.chargeIn", { branch: branchName }) : t("inStoreSale.charge.title", { total: money(total.amount) })}</DialogTitle></DialogHeader>
+        {branchName && <p className="text-2xl font-semibold tabular-nums">{money(total.amount)}</p>}
         {scanNotice && <Alert><AlertDescription>{scanNotice}</AlertDescription></Alert>}
         {notice && <Alert variant="destructive"><AlertDescription>{notice}</AlertDescription></Alert>}
         {voucher}

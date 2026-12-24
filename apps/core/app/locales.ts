@@ -574,6 +574,11 @@ const es = {
       rowSummary: "{{time}} · {{summary}}",
     },
   },
+  saleBranch: {
+    current: "Sucursal: {{branch}}", change: "Cambiar", choose: "¿En qué sucursal estás?", none: "No tienes una sucursal asignada.",
+    noneHint: "Pídeselo a quien administra la tienda.", loadError: "No pudimos cargar tus sucursales.", retry: "Reintentar",
+    noLonger: "Ya no vendes en {{branch}}. Elige otra sucursal.", chargeIn: "Cobrar en {{branch}}", sellerRefused: "{{name}} no vende en esta sucursal. Elige otro vendedor.", column: "Sucursal", all: "Todas las sucursales",
+  },
   orderList: {
     search: "Buscar por nombre, teléfono o n.º de pedido", searchShort: "Buscar por nombre, teléfono o n.º", searchSubmit: "Buscar ventas",
     quickFilters: "Filtros rápidos", unpaid: "Por cobrar", undelivered: "Por entregar",
@@ -1454,6 +1459,11 @@ const pt = {
       pending: { back: "Voltará: {{point}}", end: "Terminará: {{point}}", variant_missing: "Falta a variante", not_clear: "Produto não claro", variant_not_available: "Variante indisponível" },
       rowSummary: "{{time}} · {{summary}}",
     },
+  },
+  saleBranch: {
+    current: "Filial: {{branch}}", change: "Trocar", choose: "Em qual filial você está?", none: "Você não tem uma filial atribuída.",
+    noneHint: "Peça a quem administra a loja.", loadError: "Não foi possível carregar suas filiais.", retry: "Tentar novamente",
+    noLonger: "Você não vende mais em {{branch}}. Escolha outra filial.", chargeIn: "Cobrar em {{branch}}", sellerRefused: "{{name}} não vende nesta filial. Escolha outro vendedor.", column: "Filial", all: "Todas as filiais",
   },
   orderList: {
     search: "Buscar por nome, telefone ou n.º do pedido", searchShort: "Buscar por nome, telefone ou n.º", searchSubmit: "Buscar vendas",

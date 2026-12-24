@@ -49,11 +49,12 @@ async function createStore() {
 type Store = Awaited<ReturnType<typeof createStore>>;
 
 const inStore = <T>(store: Store, work: () => Promise<T>) => withTenantIsolation(store.companyId, work);
-const access = (store: Store, userId: UserId = store.ana) => ({ companyId: store.companyId, userId, currency: "PEN" as const });
+const access = (store: Store, userId: UserId = store.ana) => ({ companyId: store.companyId, userId, currency: "PEN" as const,
+  permissions: permissionsOf("admin"), features: [] });
 
 async function open(store: Store, openingAmount = 50, userId = store.ana) {
   const shiftId = randomUUID() as RegisterShiftId;
-  const opened = await inStore(store, () => cashRegister.openRegister({ shiftId, openingAmount }, access(store, userId)));
+  const opened = await inStore(store, () => cashRegister.openRegister({ shiftId, openingAmount, branchId: null }, access(store, userId)));
   if (!opened.success) throw new Error(opened.error.message);
   return shiftId;
 }
@@ -86,7 +87,7 @@ const spend = (store: Store, shiftId: RegisterShiftId, amount: number, expenseId
 const close = (store: Store, shiftId: RegisterShiftId, countedAmount: number, expectedCash: number, userId = store.ana) =>
   inStore(store, () => cashRegister.closeRegister({ shiftId, countedAmount, expectedCash }, access(store, userId)));
 const read = async (store: Store) => {
-  const state = await inStore(store, () => cashRegister.readRegister(access(store)));
+  const state = await inStore(store, () => cashRegister.readRegister(null, access(store)));
   if (!state.success || state.data.status !== "open") throw new Error("Register not open");
   return state.data;
 };
@@ -243,7 +244,7 @@ test("earlier shifts come newest first, 20 per page", async () => {
     await close(store, shiftId, index, index);
     ids.unshift(shiftId);
   }
-  const page = (number: number) => inStore(store, () => cashRegister.listShifts({ page: number }, access(store)));
+  const page = (number: number) => inStore(store, () => cashRegister.listShifts({ page: number, branchId: null }, access(store)));
   const first = await page(1), second = await page(2);
   if (!first.success || !second.success) throw new Error("Shifts not listed");
   expect(first.data.total).toBe(21);
@@ -261,14 +262,14 @@ test("a company does not read another company's shifts", async () => {
   const shiftId = await open(store);
   await close(store, shiftId, 50, 50);
   expect(await inStore(other, () => cashRegister.readShift({ shiftId }, { ...access(other), mayReviewShifts: true }))).toMatchObject({ success: false, error: { code: "SHIFT_NOT_FOUND" } });
-  expect(await inStore(other, () => cashRegister.listShifts({ page: 1 }, access(other)))).toMatchObject({ success: true, data: { total: 0, shifts: [] } });
+  expect(await inStore(other, () => cashRegister.listShifts({ page: 1, branchId: null }, access(other)))).toMatchObject({ success: true, data: { total: 0, shifts: [] } });
   expect(await close(other, shiftId, 50, 50)).toMatchObject({ success: false, error: { code: "SHIFT_NOT_FOUND" } });
 });
 
 test("an id of a closed shift is refused on opening, and a repeated opening keeps the stored amount", async () => {
   const store = await createStore();
   const shiftId = await open(store, 50);
-  const again = (openingAmount: number) => inStore(store, () => cashRegister.openRegister({ shiftId, openingAmount }, access(store)));
+  const again = (openingAmount: number) => inStore(store, () => cashRegister.openRegister({ shiftId, openingAmount, branchId: null }, access(store)));
   expect(await again(80)).toMatchObject({ success: true, data: { openingAmount: { amount: 50 } } });
   await close(store, shiftId, 50, 50);
   expect(await again(50)).toMatchObject({ success: false, error: { code: "SHIFT_ALREADY_CLOSED" } });

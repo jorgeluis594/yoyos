@@ -43,7 +43,7 @@ async function createStore() {
     const at = new Date();
     for (const [position, id, kind, name] of [[0, cash, "cash", "Efectivo"], [1, card, "card", "Tarjeta"]] as const)
       await prisma.companyPaymentMethod.create({ data: { id, kind, name, nameKey: name.toLowerCase(), visibleToBuyers: false, position, details: {}, createdAt: at, updatedAt: at } });
-    const opened = await cashRegister.openRegister({ shiftId, openingAmount: 50 }, { companyId, userId: ana, currency: "PEN" });
+    const opened = await cashRegister.openRegister({ shiftId, openingAmount: 50, branchId: null }, { companyId, userId: ana, currency: "PEN", permissions: permissionsOf("admin"), features: [] });
     if (!opened.success) throw new Error(opened.error.message);
   });
   cleanups.push(() => withTenantIsolation(companyId, async () => {
