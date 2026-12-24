@@ -144,7 +144,7 @@ test("each branch has its own open shift", async () => {
   expect((await register(store.rosa, store.surco)).body).toMatchObject({ status: "open", shift: { id: surco } });
   expect(await data(store.rosa, { intent: "open", shiftId: randomUUID(), openingAmount: 10, branchId: store.surco })).toMatchObject({ status: 409, body: { error: { code: "SHIFT_ALREADY_OPEN" } } });
   // With several branches and none named there is no register to read.
-  expect(await visit(store.rosa, "/cash-register/data", registerData)).toMatchObject({ status: 409, body: { error: { code: "BRANCH_REQUIRED" } } });
+  expect(await visit(store.rosa, "/cash-register/data", registerData)).toMatchObject({ status: 400, body: { error: { code: "BRANCH_REQUIRED" } } });
   expect((await sell(store.rosa, store, surco)).status).toBe(201);
   expect(await store.stock()).toEqual([5, 3, 0]);
   // Short of stock, the units are those of the shift's branch, not the business's.
@@ -182,7 +182,7 @@ test("the open shift and the stock of a branch return when the feature is switch
 test("a sale without a branch from a person with several is refused as invalid input and records nothing", async () => {
   const store = await createStore();
   expect(await api(store.luis, "/api/orders", { branches: false, body: orderOf(store) })).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
-  expect(await api(store.luis, "/api/orders", { body: orderOf(store) })).toMatchObject({ status: 409, body: { code: "BRANCH_REQUIRED" } });
+  expect(await api(store.luis, "/api/orders", { body: orderOf(store) })).toMatchObject({ status: 400, body: { code: "BRANCH_REQUIRED" } });
   expect(await api(store.ana, "/api/orders", { body: orderOf(store, store.surco) })).toMatchObject({ status: 409, body: { code: "BRANCH_NOT_ALLOWED" } });
   await store.run(async () => expect(await prisma.order.count()).toBe(0));
   // With only one there is nothing to name.

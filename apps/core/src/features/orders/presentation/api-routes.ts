@@ -9,7 +9,7 @@ import { operationError, unexpected } from "@core/src/features/orders/presentati
 import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
 import { readsBranches } from "@core/src/shared/presentation/reads-branches";
 import { requestOrderPlace } from "@core/src/features/orders/presentation/order-place-json";
-import { isPlaceRefusal, reportPlaceRefused, type PlaceRefusalCode } from "@core/src/features/branches/presentation/place-refused";
+import { isPlaceRefusal, reportPlaceRefused, type PlaceRefusalCode } from "@core/src/features/branches/http-composition";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { toSaleCatalogJson, toVariantPricesJson } from "@core/src/features/orders/presentation/order-discount-prices";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
@@ -48,7 +48,7 @@ const catalogQuerySchema = z.union([searchSchema, z.strictObject({ variantIds: z
 function placeRefused(response: Response<unknown, PrivateLocals>, operation: string, code: PlaceRefusalCode) {
   const client = readsBranches(response.req);
   reportPlaceRefused({ companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id, operation, code, readsBranches: client });
-  return client ? apiError(response, 409, code, code === "BRANCH_REQUIRED" ? "Choose the branch" : "The branch is not one of yours")
+  return client ? apiError(response, code === "BRANCH_REQUIRED" ? 400 : 409, code, code === "BRANCH_REQUIRED" ? "Choose the branch" : "The branch is not one of yours")
     : apiError(response, 400, "INVALID_INPUT", "Invalid order input");
 }
 
