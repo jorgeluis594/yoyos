@@ -2,17 +2,17 @@ import { randomUUID } from "node:crypto";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { log } from "@core/src/shared/infrastructure/logger";
-import { afterTransactionCommit, getCompanyId, prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
+import { afterTransactionCommit, getCompanyId, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { DeliverySettingsAccess } from "@core/src/features/delivery-settings/application/delivery-settings";
 import { readDeliveryOptions, saveDeliveryOption, saveDeliveryZone, type DeliveryOptionsError, type SaveDeliveryOptionInput,
   type SaveDeliveryZoneInput } from "@core/src/features/delivery-settings/application/delivery-options";
 import { readDeliveryConfiguration } from "@core/src/features/delivery-settings/infrastructure/delivery-zones-repository";
 import { writeDeliverySettings } from "@core/src/features/delivery-settings/infrastructure/delivery-settings-repository";
-import { ensureCompanyCourier, findCourierChoice, readCourierChoices, writeDeliveryOption,
+import { ensureCompanyCourier, findCourierChoice, readCourierChoices, readZoneNames, writeDeliveryOption,
   writeDeliveryZone } from "@core/src/features/delivery-settings/infrastructure/delivery-options-repository";
 
-export type ZoneName = Readonly<{ id: string; name: string; enabled: boolean }>;
+export type { ZoneName } from "@core/src/features/delivery-settings/infrastructure/delivery-options-repository";
 
 async function transaction<T>(context: DeliverySettingsAccess, operation: string, expectedVersion: number | undefined,
   work: () => Promise<Result<T, DeliveryOptionsError>>): Promise<Result<T, DeliveryOptionsError>> {
@@ -65,7 +65,5 @@ export const deliveryOptions = {
     return ok(state);
   },
 
-  /** Only what names a zone, without its places, options or agencies. A country without zones has none stored. */
-  readZoneNames: (context: DeliverySettingsAccess) => transaction<readonly ZoneName[]>(context, "get_delivery_zone_names", undefined,
-    async () => ok(await prisma.deliveryZone.findMany({ where: { companyId: context.companyId }, select: { id: true, name: true, enabled: true }, orderBy: { id: "asc" } }))),
+  readZoneNames: (context: DeliverySettingsAccess) => transaction(context, "get_delivery_zone_names", undefined, () => readZoneNames(context.companyId)),
 };

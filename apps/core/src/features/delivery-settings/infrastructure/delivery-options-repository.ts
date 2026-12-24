@@ -61,6 +61,15 @@ export function ensureCompanyCourier(companyId: string, courierId: CourierCatalo
   });
 }
 
+export type ZoneName = Readonly<{ id: string; name: string; enabled: boolean }>;
+
+/** Only what names a zone, without its places, options or agencies. A country without zones has none stored. */
+export function readZoneNames(companyId: string): StorageResult<readonly ZoneName[]> {
+  requireActiveTransaction(companyId);
+  return stored("delivery_zone_names_read_failed", companyId, async () =>
+    ok(await prisma.deliveryZone.findMany({ where: { companyId }, select: { id: true, name: true, enabled: true }, orderBy: { id: "asc" } })));
+}
+
 export function writeDeliveryZone(companyId: string, zone: ZoneWrite): StorageResult<null> {
   requireActiveTransaction(companyId);
   return stored("delivery_zone_write_failed", companyId, async () => {
