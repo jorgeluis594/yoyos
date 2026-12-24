@@ -470,6 +470,7 @@ The product's slices map to T1 (1), T2 and T4 (2), T2, T3 and T6 (3), T2, T4 and
 4. After migrating a database with orders, a register and two sellers, each order has the main branch, each deducted one the warehouse, and each seller one assignment.
 **Tests:** unit tests of `Workplaces`, of the order's warehouse and of restocking; integration tests of the migration, the view, the engine, waiting orders, overdue companies, movements and shifts per branch.
 **Files:** modifies `prisma/schema.prisma`, `scripts/provision-role.sql`, `products/{stock-writer,composition}.ts`, `products/application/{apply-stock-movements,restore-cancelled-order-stock,events}.ts`, the repositories of §3, `orders/composition.ts`, `orders/application/{deduct-due-stock,describe-order-stock-due,fulfill-order,list-dispatch-queue,create-order}.ts`, `orders/infrastructure/order-repository.ts`, `cash-register/{composition,application/open-register,infrastructure/shift-repository}.ts`, `users/domain/role-permissions.ts`, `business-features/domain/feature.ts`, `src/composition/event-handlers.ts`, `apps/mobile/src/shared/infrastructure/api-client.ts`; creates `src/features/branches/{domain,application,infrastructure}`, `branches/presentation/workplaces-routes.ts`, the mobile `features/branches/{infrastructure/workplaces-api,presentation/use-workplaces}.ts` and the test helper. Pattern: migration `20261219060000_move_stock_to_main_warehouse`.
+**Implementation notes** (performance): filter waiting orders by the event's warehouse in the SQL of `listWaitingOrderIds`, before its `LIMIT`, so orders of other warehouses do not use up the batch. Resolve the warehouse of each branch once per statement (a small CTE over the view), not with the feature lookup per order row. Read the person's places at most once per request, plus the read inside the transaction of a sale.
 **Review:** own — stock, concurrency, isolation and a migration that changes existing data.
 **Depends on:** nothing.
 
@@ -499,6 +500,7 @@ The product's slices map to T1 (1), T2 and T4 (2), T2, T3 and T6 (3), T2, T4 and
 4. Without the header, no order answer has `place`.
 **Tests:** unit tests of charging and ticket; integration tests of refusals, shifts, creation without a branch and answers without the header; the E2E test of selling in a branch.
 **Files:** modifies `shared/contracts/orders.ts`, `orders/presentation/**` (`api-routes.ts`, `order-json.ts`, view and list), `orders/composition.ts`, `src/features/{cash-register,in-store-sales}/**`, `app/routes/{in-store-sale*,cash-register*,order-new,order-list,order-detail,order-ticket}`; creates `orders/infrastructure/order-place-repository.ts`, `branches/presentation/{sale-branch.tsx,selected-branch-cookie.ts}`. Pattern: `reads-discounts.ts` and the handling of `discounts` in `order-json.ts`.
+**Implementation notes** (performance): add the index `Order (companyId, branchId, createdAt DESC, id)`, declared in the Prisma schema and created `CONCURRENTLY` alone in its own migration; the filter of the list and the figures per branch (T5) use it. Check both with `EXPLAIN`.
 **Review:** own — money, permissions and the web-mobile contract.
 **Depends on:** T1.
 
@@ -513,6 +515,7 @@ The product's slices map to T1 (1), T2 and T4 (2), T2, T3 and T6 (3), T2, T4 and
 4. Deleting a variant with 3 units in Surco says so; with the feature off it says that there are units in another warehouse.
 **Tests:** unit tests of saving without stock and of scopes; integration tests of deletion and permissions; the E2E test of the almacenero.
 **Files:** modifies `shared/contracts/{products,stock}.ts`, `shared/product-variants.ts`, `products/presentation/**`, `products/application/{save-product,update-variant,create,delete-variant,record-stock-adjustment,list-stock-movements}.ts`, `src/composition/stock-movements.ts`, `app/routes/{product-*,stock-*,dashboard,private-layout}.tsx`; creates the «Stock por almacén» component in `products/presentation/`. Pattern: `stock-api-routes.ts`.
+**Implementation notes** (performance): add up the stock of the scope in a lateral subquery per variant before grouping by product, so several warehouses neither multiply rows nor change the count of variants. Read «Stock por almacén» in one statement for all variants and warehouses, and only when the section is shown.
 **Review:** own — stock, permissions and the web-mobile contract.
 **Depends on:** T1.
 
@@ -527,6 +530,7 @@ The product's slices map to T1 (1), T2 and T4 (2), T2, T3 and T6 (3), T2, T4 and
 4. An unknown branch name answers the list of branches and reads no sale.
 **Tests:** unit tests of each tool with fakes; the integration test of the summary.
 **Files:** modifies `assistants/presentation/tools/{products,orders,sales-summary,best-sellers,unsold-products,edit-variant,create-product}*`, `src/composition/assistant-*-capabilities.ts`, `orders/infrastructure/{sales-summary,sold-variants}-repository.ts`, `products/infrastructure/product-sales-repository.ts`. Pattern: `sales-summary-tool.ts`.
+**Implementation notes** (performance): resolve the branch name once per tool call. The sale dates of **Productos sin ventas** walk `OrderItem` by variant and `LIMIT 1`; with a branch they must join `Order`, so check with `EXPLAIN` a variant sold often in another branch and never in the one asked.
 **Review:** own — writes stock and reads sales figures.
 **Depends on:** T1.
 
@@ -541,6 +545,7 @@ The product's slices map to T1 (1), T2 and T4 (2), T2, T3 and T6 (3), T2, T4 and
 4. With the feature off, the screens and requests are today's, except for the header.
 **Tests:** the mobile tests of sales and waiting orders in §14.
 **Files:** modifies those of §10 under `features/orders/`; creates `features/branches/infrastructure/selected-branch.ts` and `presentation/{sale-branch-line,place-sheet}.tsx`. Pattern: `payment-methods-cache.ts` and the handling of `SELLER_DISCOUNT_LIMIT`.
+**Implementation notes** (performance): keep the answer of `GET /api/workplaces` in the app's query cache, shared by all screens and refreshed on opening the app and after a refusal of a place, instead of one request per screen.
 **Review:** own — the offline queue and the contract with core.
 **Depends on:** T3.
 
@@ -554,6 +559,7 @@ The product's slices map to T1 (1), T2 and T4 (2), T2, T3 and T6 (3), T2, T4 and
 3. Losing the warehouse during an adjustment keeps the rows and says why.
 **Tests:** the mobile tests of adjustment, stock by warehouse and tabs in §14.
 **Files:** modifies those of §10 under `features/products/`, `features/users/`, `components/app-tabs.tsx` and the home screen. Its warehouse choice uses the design system's sheet directly, so it shares no new file with T6. Pattern: `stock-adjustment-screen.tsx`.
+**Implementation notes** (performance): use the same cached `GET /api/workplaces` as T6, and request the units per warehouse only on the product's screen, never per row of the list.
 **Review:** own — a count or an adjustment in the wrong warehouse, and the contract with core.
 **Depends on:** T4.
 
