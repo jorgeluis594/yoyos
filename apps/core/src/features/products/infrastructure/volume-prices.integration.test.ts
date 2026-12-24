@@ -38,7 +38,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });

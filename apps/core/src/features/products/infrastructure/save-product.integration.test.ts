@@ -15,6 +15,7 @@ import type { ProductStructureChange } from "@core/src/features/products/domain/
 import type { ImageId, OptionId, OptionValueId, Product, ProductId, VariantId } from "@core/src/features/products/domain/product";
 import type { CompanyId } from "@shared/identity";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller, testSellerOf } from "@core/tests/support/test-seller";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -51,7 +52,7 @@ afterAll(async () => {
     await prisma.order.deleteMany();
     await deleteSeededProducts();
     await prisma.image.deleteMany();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id } });
   });
@@ -63,7 +64,7 @@ let orderNumber = 1001n;
 async function orderWith(variantIds: readonly string[]) {
   const id = randomUUID();
   const createdAt = new Date();
-  await prisma.order.create({ data: { id, number: orderNumber++, currency: "PEN", total: 10, itemsTotal: 10, createdAt, fromCatalog: true, checkoutEnabledAt: new Date() } });
+  await prisma.order.create({ data: { branchId: getCompanyId(), id, number: orderNumber++, currency: "PEN", total: 10, itemsTotal: 10, createdAt, fromCatalog: true, checkoutEnabledAt: new Date() } });
   for (const variantId of [...variantIds].sort()) await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId, productName: "Polo", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 } });
   return id;
 }

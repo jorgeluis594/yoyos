@@ -8,6 +8,7 @@ import { isStockDeductionDue } from "@core/src/features/orders/domain/stock-dedu
 import { listCompaniesWithOverdueStockDeductions, listOverdueOrderIds, listWaitingOrderIds, loadStockOrders, lockOrdersSkipLocked, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 type SeedPayment = Readonly<{ amount: number; status?: "confirmed" | "voided" | "reported"; deductStockIfPartial?: boolean }>;
 type SeedOrder = Readonly<{ total: number; items: readonly [number, number][]; payments?: readonly SeedPayment[]; createdAt?: Date; stockDeducted?: boolean; /** Units already taken per item, in the order of `items`; defaults to all (deducted) or none. */ deducted?: readonly number[]; cancelled?: boolean; deliveryStatus?: string }>;
@@ -24,7 +25,7 @@ async function scenario<T>(stocks: number[], work: (ctx: { companyId: CompanyId;
     const seed = async (order: SeedOrder) => {
       const id = randomUUID();
       const createdAt = order.createdAt ?? new Date();
-      await prisma.order.create({ data: { id, number: BigInt(numbers++), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(numbers++), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
         createdAt, stockDeducted: order.stockDeducted ?? false, stockDeductedAt: order.stockDeducted ? createdAt : null,
         cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? createdAt : null, deliveryStatus: order.deliveryStatus ?? "pending",
         fromCatalog: false, sellerId } });

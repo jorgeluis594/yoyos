@@ -8,6 +8,7 @@ import { recoverStockDeductionsJob } from "@core/src/features/orders/composition
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 /**
  * Measures the recovery job against a running worker (a few minutes, so it only runs when STOCK_RECOVERY_MEASURE=1):
@@ -34,7 +35,7 @@ it.skipIf(!process.env.STOCK_RECOVERY_MEASURE)("the recovery job deducts a due o
     const insert = () => withTenantIsolation(companyId, async () => {
       const id = randomUUID();
       const createdAt = new Date();
-      await prisma.order.create({ data: { id, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId, currency: "PEN", total: new Prisma.Decimal(10), itemsTotal: new Prisma.Decimal(10), createdAt } });
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId, currency: "PEN", total: new Prisma.Decimal(10), itemsTotal: new Prisma.Decimal(10), createdAt } });
       await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId, productName: "Camisa", variantAttributes: {}, quantity: 1n, unitPrice: new Prisma.Decimal(10), subtotal: new Prisma.Decimal(10) } });
       await prisma.payment.create({ data: { id: randomUUID(), orderId: id, status: "confirmed", amount: new Prisma.Decimal(10), currency: "PEN", method: "bank_transfer",
         data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "legacy" }, evidence: { kind: "manual" } } } });

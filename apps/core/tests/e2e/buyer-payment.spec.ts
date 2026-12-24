@@ -199,7 +199,7 @@ test("buyer pays with the verified wallet qr and the seller approves the report 
       await prisma.image.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.customer.deleteMany(); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });
@@ -342,7 +342,7 @@ test("seller rejects a report with a reason and the buyer sees it and sends anot
       await prisma.image.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.customer.deleteMany(); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });
@@ -430,7 +430,7 @@ test("buyer confirms, sends a receipt, sees the closing screen, gets rejected, r
       await prisma.image.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.customer.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
+      await prisma.customer.deleteMany(); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } });
     });
   }
 });

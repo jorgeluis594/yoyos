@@ -50,7 +50,7 @@ afterAll(async () => {
     await prisma.productCategory.deleteMany({});
     await prisma.productPhoto.deleteMany({});
     await prisma.image.deleteMany({});
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id } });
   });

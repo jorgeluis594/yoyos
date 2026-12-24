@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, expect, test } from "vitest";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 afterAll(() => systemPrisma.$disconnect());
 
@@ -12,18 +14,20 @@ async function fixture() {
   const [orderId, messageId, changeId] = [randomUUID(), randomUUID(), randomUUID()];
   await withTenantIsolation(companyId, async () => {
     await prisma.company.create({ data: { id: companyId, name: "Changes", country: "PE" } });
+    await seedMainPlaces();
     await systemPrisma.user.create({ data: { id: sellerId, name: "Seller", email: `${sellerId}@example.test`, companyId, companyRole: "admin" } });
     const contact = await prisma.contact.create({ data: { whatsappAccountId: "1@lid", whatsappLid: "2@lid" } });
     const chat = await prisma.chat.create({ data: { contactId: contact.id } });
     await prisma.chatMessage.create({ data: { id: messageId, chatId: chat.id, externalId: `ext-${messageId}`, whatsappMessageId: `wa-${messageId}`, direction: "incoming",
       source: "contact", type: "text", text: "hola", uploadedByUserId: sellerId, sentAt: new Date(), receivedAt: new Date() } });
-    await prisma.order.create({ data: { id: orderId, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId, chatId: chat.id, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), id: orderId, number: BigInt(Math.floor(Math.random() * 1e9) + 1001), sellerId, chatId: chat.id, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
     await prisma.orderItemChange.create({ data: { id: changeId, orderId, messageId, position: 0, seq: 1, kind: "added", decision: "applied", after: { itemId: randomUUID() } } });
   });
   return { companyId, orderId, messageId, changeId, async cleanup() {
     await withTenantIsolation(companyId, async () => {
       await prisma.orderItemChange.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.chatMessage.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();

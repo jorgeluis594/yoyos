@@ -5,12 +5,15 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import { findById, findForPayments, findSingleWalletOfProvider, listCurrent } from "@core/src/features/companies/infrastructure/payment-method-repository";
 import { companyPaymentMethods } from "@core/src/features/companies/composition";
 import type { CompanyId, ImageId, PaymentMethodId } from "@core/src/features/companies/domain/payment-method";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 const companies: string[] = [];
 afterEach(async () => {
   for (const companyId of companies.splice(0)) await withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany({});
     await prisma.order.deleteMany({});
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.companyPaymentMethod.deleteMany({});
     await prisma.image.deleteMany({});
     await prisma.company.deleteMany({ where: { id: companyId } });
@@ -20,7 +23,7 @@ afterEach(async () => {
 async function newCompany() {
   const companyId = randomUUID() as CompanyId;
   companies.push(companyId);
-  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Medios", country: "PE" } }); });
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Medios", country: "PE" } }); await seedMainPlaces(); });
   return companyId;
 }
 const image = async () => (await prisma.image.create({ data: { storageKey: `k-${randomUUID()}` } })).id as ImageId;
@@ -144,7 +147,7 @@ test("refuses a payment with a method id and no copied name, and a copy on a pay
   const company = await newCompany();
   await withTenantIsolation(company, async () => {
     const method = await transfer(0, "BCP");
-    const order = await prisma.order.create({ data: { id: randomUUID(), number: 1001n, currency: "PEN", total: 10, itemsTotal: 10, createdAt: now, fromCatalog: true, sellerId: null, checkoutEnabledAt: now } });
+    const order = await prisma.order.create({ data: { branchId: getCompanyId(), id: randomUUID(), number: 1001n, currency: "PEN", total: 10, itemsTotal: 10, createdAt: now, fromCatalog: true, sellerId: null, checkoutEnabledAt: now } });
     const payment = { id: randomUUID(), orderId: order.id, status: "confirmed", amount: 10, currency: "PEN", method: "bank_transfer", data: {} };
     await expect(prisma.payment.create({ data: { ...payment, paymentMethodId: method } })).rejects.toThrow();
     await expect(prisma.payment.create({ data: { ...payment, id: randomUUID(), paymentMethodName: "BCP" } })).rejects.toThrow();

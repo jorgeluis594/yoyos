@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { expect, test } from "vitest";
+import { insertMainPlaces } from "@core/tests/support/main-places-sql";
 
 test("courier catalog seed is idempotent by code and fails loudly on invalid files", async () => {
   const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
@@ -39,8 +40,9 @@ test("courier catalog seed is idempotent by code and fails loudly on invalid fil
     const snapshot = { method: "agency", courier: { id: randomUUID(), name: "Olva Courier" } };
     const companyId = randomUUID();
     await db.query('INSERT INTO "Company" (id, name, country) VALUES ($1, $2, $3)', [companyId, "Seed test", "PE"]);
+    await insertMainPlaces(db, companyId);
     await db.query(`INSERT INTO "user" (id, name, email, "emailVerified", "createdAt", "updatedAt", "companyId", "companyRole") VALUES ($1, $2, $3, true, now(), now(), $4, 'admin')`, ["seed-seller", "Seller", "seed-seller@example.test", companyId]);
-    await db.query('INSERT INTO "Order" (number, id, "companyId", "sellerId", currency, total, "itemsTotal", delivery, "createdAt") VALUES (1001, $1, $2, $3, $4, 1, 1, $5, now())', [randomUUID(), companyId, "seed-seller", "PEN", JSON.stringify(snapshot)]);
+    await db.query('INSERT INTO "Order" (number, id, "companyId", "branchId", "sellerId", currency, total, "itemsTotal", delivery, "createdAt") VALUES (1001, $1, $2, $2, $3, $4, 1, 1, $5, now())', [randomUUID(), companyId, "seed-seller", "PEN", JSON.stringify(snapshot)]);
 
     const dir = await mkdtemp(join(tmpdir(), "courier-seed-"));
     const renamed = join(dir, "renamed.json");

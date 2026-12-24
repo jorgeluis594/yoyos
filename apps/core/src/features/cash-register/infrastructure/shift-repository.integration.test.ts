@@ -21,7 +21,7 @@ async function createStore() {
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {
       await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   });
   return { companyId, ana, luis };

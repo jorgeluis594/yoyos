@@ -52,7 +52,7 @@ async function createStore() {
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await deleteSeededProducts(); await prisma.order.deleteMany();
       await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany(); await prisma.companyPaymentMethod.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   });
   return { companyId, cookie, ana, luis, variantId, card, shiftId };
@@ -62,7 +62,7 @@ type Store = Awaited<ReturnType<typeof createStore>>;
 /** Luis sells one shirt, Ana charges it by card and it leaves with the customer. */
 function sell(store: Store, expected = 95) {
   const orderId = randomUUID() as OrderId;
-  return withTenantIsolation(store.companyId, async () => ({ orderId, result: await createConfiguredOrder({ id: orderId, pricing: "regular",
+  return withTenantIsolation(store.companyId, async () => ({ orderId, result: await createConfiguredOrder({ place: { kind: "main" }, id: orderId, pricing: "regular",
     items: [{ variantId: store.variantId, quantity: 1 as PositiveInteger }],
     inStore: { shiftId: store.shiftId, sellerId: store.luis, expectedTotal: { amount: expected, currency: "PEN" } },
     payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 95, currency: "PEN" }, choice: { kind: "listed", paymentMethodId: store.card }, deductStockIfPartial: false }],

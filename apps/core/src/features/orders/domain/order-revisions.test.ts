@@ -5,6 +5,7 @@ import type { ConfirmedPayment } from "@core/src/features/orders/domain/payment"
 import type { DeliveryPricing, DeliverySnapshot, OrderAggregate, PeruDeliveryDistrict } from "@core/src/features/orders/domain/order-state-machine";
 import { orderRevisions, parseOrderRevision } from "@core/src/features/orders/domain/order-revisions";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -17,6 +18,7 @@ const home: DeliverySnapshot = { method: "home", recipient: { name: "Ana", phone
 const item = (n: number, quantity: number, unit: number) => ({ id: id(n) as OrderItemId, variantId: id(n + 100) as VariantId, productName: "Traje",
   variantAttributes: { Talla: "S" }, sku: null, quantity: quantity as PositiveInteger, unitPrice: money(unit), subtotal: money(unit * quantity), mentionedPrice: null, stockDeductedQuantity: 0 });
 const order = (): OrderAggregate => ({
+  branchId: testBranchId,
   number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, fromCatalog: false,
   buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,

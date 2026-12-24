@@ -126,7 +126,7 @@ test("product persistence is atomic, isolated, and constrained", async () => {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({ where: { companyId: id } });
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id } });
     });
@@ -159,7 +159,7 @@ async function withSeededVariants(run: (ctx: { mine: { id: string; qrCode: strin
   } finally {
     for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id } });
     });

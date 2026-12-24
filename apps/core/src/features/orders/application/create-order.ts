@@ -1,3 +1,5 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
+import type { Permission } from "@core/src/features/users/domain/role-permissions";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { z } from "zod";
 import { currencies, type Money } from "@shared/money";
@@ -26,7 +28,14 @@ export type OrderPricing = "automatic_discounts" | "regular";
 /** The discounts a person gives in a sale, on lines by their variant and on the order, with who gives them and whether the sellers' cap bounds them. */
 export type CreateOrderDiscounts = Readonly<{ lines: readonly Readonly<{ variantId: VariantId; discount: DiscountRequest }>[]; order: DiscountRequest;
   authorName: string; authority: DiscountAuthority }>;
-export type CreateOrderInput = Readonly<{ id: OrderId; pricing: OrderPricing; discounts?: CreateOrderDiscounts; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
+/** Where the sale comes from decides its branch in different ways, so a missing branch is never read as «main». */
+export type SalePlace =
+  | Readonly<{ kind: "main" }>
+  /** «Nueva venta», web and mobile; the person's permissions and features were loaded by the request. */
+  | Readonly<{ kind: "person"; branchId: BranchId | null; permissions: readonly Permission[]; features: readonly string[] }>
+  /** The in-store sale, from the locked shift. */
+  | Readonly<{ kind: "register"; branchId: BranchId }>;
+export type CreateOrderInput = Readonly<{ id: OrderId; place: SalePlace; pricing: OrderPricing; discounts?: CreateOrderDiscounts; scheduledDispatchDate?: DispatchDate; customer?: OrderCustomerInput; source?: CreateOrderSource;
   /** The home delivery the sale is created with, recorded as its customer's last delivery. The delivery itself is saved by the next step. */
   homeDelivery?: CustomerDelivery;
   /** Set only by the in-store sale: the order joins the shift, `sellerId` sold it and whoever creates it charged it. */
@@ -36,7 +45,7 @@ export type InStoreSaleInput = Readonly<{ shiftId: RegisterShiftId; sellerId: Us
 export type OrderAccess = Readonly<{ companyId: CompanyId; userId: UserId }>;
 /** An access that changes a saved order: who a discount is from and whether the sellers' cap bounds it. */
 export type SellingAccess = OrderAccess & Readonly<{ userName: string; discountAuthority: DiscountAuthority }>;
-export type CreateOrderError = OrderDiscountError | Readonly<{ code: "INVALID_ORDER" | "CURRENCY_MISMATCH" | "ORDER_ALREADY_EXISTS" | "VARIANT_NOT_FOUND" | "CUSTOMER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA";
+export type CreateOrderError = OrderDiscountError | Readonly<{ code: "INVALID_ORDER" | "CURRENCY_MISMATCH" | "ORDER_ALREADY_EXISTS" | "VARIANT_NOT_FOUND" | "CUSTOMER_NOT_FOUND" | "BRANCH_NOT_ALLOWED" | "BRANCH_REQUIRED" | "PERSISTENCE_UNAVAILABLE" | "INVALID_STORED_DATA";
   message: string; variantId?: string; item?: number }>;
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 /** What the orders composition logs about the customer of a new order (section 13 of the design); the use case decides when. */
@@ -46,6 +55,8 @@ export type CreateCustomerEvent =
 export type CreateOrderDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, CreateOrderError>>) => Promise<Result<T, CreateOrderError>>;
   orderExists: (id: OrderId, companyId: CompanyId) => Promise<Result<boolean, PersistenceError>>;
+  /** Branches capability: the branch the sale belongs to, decided inside the transaction before any write. */
+  resolveSaleBranch: (place: SalePlace, access: OrderAccess) => Promise<Result<BranchId, CreateOrderError>>;
   /** One lookup for the whole order. Variants that are not sellable are absent from the result. */
   findVariants: (ids: readonly VariantId[], companyId: CompanyId) => Promise<Result<readonly (SaleItem & Readonly<{ productId: string }>)[], PersistenceError>>;
   /** Discounts capability: the promotions active today for these products, in one read. */
@@ -73,7 +84,12 @@ const discount = z.strictObject({ value: z.union([z.strictObject({ kind: z.liter
   z.strictObject({ kind: z.literal("amount"), amount: z.strictObject({ amount: z.number(), currency: z.enum(currencies) }) })]), reason: z.string().nullable() }).nullable();
 const discountsInput = z.strictObject({ lines: z.array(z.strictObject({ variantId: z.uuid(), discount })), order: discount,
   authorName: z.string(), authority: z.enum(["unlimited", "capped"]) });
-const selection = z.strictObject({ id: z.uuid(), pricing: z.enum(["automatic_discounts", "regular"]), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
+const place = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("main") }),
+  z.strictObject({ kind: z.literal("person"), branchId: z.uuid().nullable(), permissions: z.array(z.string()), features: z.array(z.string()) }),
+  z.strictObject({ kind: z.literal("register"), branchId: z.uuid() }),
+]);
+const selection = z.strictObject({ id: z.uuid(), place, pricing: z.enum(["automatic_discounts", "regular"]), customer: customerInput.optional(), source: z.enum(["seller_sale", "installed_app"]).optional(),
   homeDelivery: z.strictObject({ districtCode: z.string().min(1), address: z.string().min(1) }).optional(), discounts: discountsInput.optional(),
   inStore: z.strictObject({ shiftId: z.uuid(), sellerId: z.string().min(1), expectedTotal: z.strictObject({ amount: z.number().nonnegative(), currency: z.enum(currencies) }) }).optional(), scheduledDispatchDate: z.string().refine((value) => parseDispatchDate(value).success).optional(), items: z.array(z.strictObject({
   variantId: z.uuid(), quantity: z.number().int().positive().safe(),
@@ -93,6 +109,8 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
   const existing = await deps.orderExists(input.id, context.companyId);
   if (!existing.success) return existing;
   if (existing.data) return err({ code: "ORDER_ALREADY_EXISTS", message: "Order already exists" });
+  const branch = await deps.resolveSaleBranch(input.place, context);
+  if (!branch.success) return branch;
   const found = await deps.findVariants(input.items.map((item) => item.variantId), context.companyId);
   if (!found.success) return found;
   const byId = new Map(found.data.map((variant) => [variant.variantId, variant]));
@@ -117,7 +135,7 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
     if (!line.success) return refused(line.error);
     items.push(line.data);
   }
-  const discounted = discountedOrder(input, context, items, author, deps);
+  const discounted = discountedOrder(input, context, branch.data, items, author, deps);
   if (!discounted.success) return discounted.error.code === "INVALID_DISCOUNT" || discounted.error.code === "DISCOUNTS_COVER_PRODUCTS" ? refused(discounted.error) : discounted;
   // The cap is read before the number: allocating it locks the company's row until the commit.
   const authority = input.discounts?.authority;
@@ -144,11 +162,11 @@ export async function createOrderInTransaction(input: CreateOrderInput, context:
 const unnumbered = 1001 as OrderNumber;
 
 /** The new order with its line discounts and the order discount asked, still without its number. */
-function discountedOrder(input: CreateOrderInput, context: OrderAccess, items: readonly OrderItem[], author: DiscountAuthor,
+function discountedOrder(input: CreateOrderInput, context: OrderAccess, branchId: BranchId, items: readonly OrderItem[], author: DiscountAuthor,
   deps: Pick<CreateOrderDependencies, "newItemId" | "clock">): Result<OrderAggregate, CreateOrderError> {
   if (items.every((item) => item.unitPrice.amount === 0))
     return err({ code: "DISCOUNTS_COVER_PRODUCTS", message: "The discounts cover all the products" });
-  const built = buildPendingOrder({ number: unnumbered, id: input.id, companyId: context.companyId, sellerId: input.inStore?.sellerId ?? context.userId,
+  const built = buildPendingOrder({ number: unnumbered, id: input.id, companyId: context.companyId, branchId, sellerId: input.inStore?.sellerId ?? context.userId,
     customer: input.customer ? { kind: "buyer", name: input.customer.name.trim(), phone: input.customer.phone } : { kind: "general_public" },
     createdAt: deps.clock(), items, scheduledDispatchDate: input.scheduledDispatchDate });
   if (!built.success) return built;

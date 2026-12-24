@@ -11,6 +11,7 @@ import { editOrder, type EditOrderDependencies, type EditOrderInput } from "@cor
 import { settleTypedCustomer as settleTypedWith, type SettleDeps } from "@core/src/features/customers/application/settle-customer";
 import { correctCustomer as correctWith } from "@core/src/features/customers/application/correct-customer";
 import type { Customer, CustomerDocument, CustomerId, CustomerName, FavoritePaymentMethodId, PhoneNumber as CustomerPhone } from "@core/src/features/customers/domain/customer";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -28,7 +29,7 @@ const item = (n: number, name: string, attributes: Record<string, string>, quant
 const payment: Payment = { id: id(60) as PaymentId, orderId: id(1) as OrderId, amount: money(150), status: "confirmed", method: "digital_wallet", deductStockIfPartial: false,
   data: { confirmedAt: at, confirmedBy: { kind: "seller", userId: access.userId }, evidence: { kind: "manual" } } };
 const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
-  number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: access.companyId, sellerId: "seller" as UserId, fromCatalog: false,
+  branchId: testBranchId, number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: access.companyId, sellerId: "seller" as UserId, fromCatalog: false,
   buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
   createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,

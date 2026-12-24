@@ -3,6 +3,8 @@ import { afterAll, expect, test } from "vitest";
 import { app } from "@core/src/app";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { ChatMessageOutcomes } from "@core/src/features/orders/domain/chat-message-outcome";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 const server = app.listen(0, "127.0.0.1");
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -17,7 +19,7 @@ const fixtures: { companyId: string; userId: string }[] = [];
 async function seller() {
   const companyId = randomUUID();
   const email = `seller-notice-${randomUUID()}@example.test`;
-  await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: "Notices", country: "PE" } }));
+  await withTenantIsolation(companyId, async () => { await prisma.company.create({ data: { id: companyId, name: "Notices", country: "PE" } }); await seedMainPlaces(); });
   const signup = await fetch(`${base}/api/auth/sign-up/email`, { method: "POST", headers: json, body: JSON.stringify({ name: "Seller", email, password }) });
   expect(signup.status).toBe(200);
   const userId = (await signup.json()).user.id as string;
@@ -36,7 +38,7 @@ async function seller() {
   });
   const orderWithNumber = (number: number) => withTenantIsolation(companyId, async () => {
     const id = randomUUID();
-    await prisma.order.create({ data: { id, number: BigInt(number), sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
+    await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(number), sellerId: userId, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date() } });
     return id;
   });
   return { companyId, userId, cookie, messageWith, orderWithNumber };
@@ -48,6 +50,7 @@ afterAll(async () => {
       await prisma.chatMessageOutcome.deleteMany();
       await prisma.chatMessage.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.chat.deleteMany();
       await prisma.contact.deleteMany();
     });

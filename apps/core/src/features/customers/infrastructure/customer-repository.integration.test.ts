@@ -8,6 +8,8 @@ import * as repository from "@core/src/features/customers/infrastructure/custome
 import { findCustomerForOrder, lookupCustomer, rememberOrderDetails, settleCheckoutCustomer, settleTypedCustomer } from "@core/src/features/customers/composition";
 import { customerListFilter } from "@core/src/features/customers/domain/customer-list-search";
 import { parseCustomerDocument, parseCustomerSearchQuery, type CustomerDocument, type CustomerId, type CustomerName, type CustomerSearchQuery, type PhoneNumber } from "@core/src/features/customers/domain/customer";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
+import { seedMainPlaces } from "@core/tests/support/main-places";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -26,12 +28,13 @@ const query = (text: string): CustomerSearchQuery => {
 
 async function fixture() {
   const [companyId, otherCompanyId] = [randomUUID(), randomUUID()];
-  for (const id of [companyId, otherCompanyId]) await withTenantIsolation(id, async () => await prisma.company.create({ data: { id, name: "Customers test", country: "PE" } }));
+  for (const id of [companyId, otherCompanyId]) await withTenantIsolation(id, async () => { await prisma.company.create({ data: { id, name: "Customers test", country: "PE" } }); await seedMainPlaces(); });
   const inCompany = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, async () => await work());
   const inOther = <T>(work: () => Promise<T>) => withTenantIsolation(otherCompanyId, async () => await work());
   return { companyId, otherCompanyId, inCompany, inOther, cleanup: async () => {
     for (const id of [companyId, otherCompanyId]) await withTenantIsolation(id, async () => {
       await prisma.order.deleteMany({ where: { companyId: id } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.customer.deleteMany({ where: { companyId: id } });
       await prisma.company.deleteMany({ where: { id } });
     });
@@ -274,6 +277,7 @@ const listSearch = (text: string) => {
 };
 let orderNumber = 1001n;
 const orderOf = (customerId: string | null, createdAt: string, cancelled = false) => prisma.order.create({ data: {
+  branchId: getCompanyId(),
   id: randomUUID(), number: orderNumber++, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(createdAt), customerId, cancelled, fromCatalog: true } });
 const page = (f: Awaited<ReturnType<typeof fixture>>, search: string | null = null, pageNumber = 1) =>
   f.inCompany(async () => {

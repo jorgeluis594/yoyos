@@ -53,7 +53,7 @@ afterAll(async () => {
     await prisma.productPromotion.deleteMany();
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: sellerId } });
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
 });

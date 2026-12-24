@@ -8,6 +8,7 @@ import type { OrderAggregate } from "@core/src/features/orders/domain/order-stat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { VariantPricing } from "@shared/volume-prices";
 import { planItemsEdit, settleEditStock, writeItemsEdit, type ItemsEditRecords } from "@core/src/features/orders/application/apply-items-edit";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -15,7 +16,7 @@ const at = new Date("2026-10-31T12:00:00Z");
 const variantOf = (n: number) => id(n + 100) as VariantId;
 const item = (n: number, quantity: number, deducted = 0): OrderItem => ({ id: id(n) as OrderItemId, variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null,
   quantity: quantity as PositiveInteger, unitPrice: money(10), subtotal: money(10 * quantity), mentionedPrice: null, stockDeductedQuantity: deducted });
-const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({ number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
+const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({ branchId: testBranchId, number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
   sellerId: "seller" as UserId, fromCatalog: false, buyerContact: null, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0),

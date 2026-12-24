@@ -44,7 +44,7 @@ async function shop(stocks: (number | bigint)[]) {
   const create = (lines: [number, number][], createdAt?: Date) => run(async () => {
     const id = randomUUID() as OrderId;
     const [first, ...rest] = lines.map(([variant, quantity]) => ({ variantId: variants[variant]!, quantity: quantity as PositiveInteger }));
-    const created = await orders.create({ pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
     if (!created.success) throw new Error(created.error.message);
     if (createdAt) await prisma.order.update({ where: { id }, data: { createdAt } });
     return id;
@@ -199,10 +199,10 @@ test("a delivery change that raises the total above the payments takes the order
 
 test("creating an order with payments and short stock saves it waiting, and with enough stock saves it deducted", async () => {
   const s = await shop([3]);
-  const short = await s.run(() => createConfiguredOrder({ pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }],
+  const short = await s.run(() => createConfiguredOrder({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }],
     payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 40, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }] }, s.context));
   expect(short).toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: waiting(s, 0, 3) } });
-  const fits = await s.run(() => createConfiguredOrder({ pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 3 as PositiveInteger }],
+  const fits = await s.run(() => createConfiguredOrder({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 3 as PositiveInteger }],
     payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 30, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }] }, s.context));
   expect(fits).toMatchObject({ success: true, data: { order: { stockDeducted: true }, stockDue: null } });
   expect(await s.stock()).toBe(0);
@@ -211,13 +211,13 @@ test("creating an order with payments and short stock saves it waiting, and with
 test("creating a paid and delivered sale with short stock answers INSUFFICIENT_STOCK and persists nothing", async () => {
   const s = await shop([3]);
   const id = randomUUID() as OrderId;
-  const result = await s.run(() => createConfiguredOrder({ pricing: "automatic_discounts", id, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }], deliverImmediately: true,
+  const result = await s.run(() => createConfiguredOrder({ place: { kind: "main" }, pricing: "automatic_discounts", id, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }], deliverImmediately: true,
     payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 40, currency: "PEN" }, choice: { kind: "catalog", method: "digital_wallet" }, deductStockIfPartial: false }] }, s.context));
   expect(result).toMatchObject({ success: false, error: { code: "INSUFFICIENT_STOCK", variantId: s.variants[0] } });
   expect(await s.run(async () => await prisma.order.count({ where: { id } }))).toBe(0);
   expect(await s.run(async () => await prisma.payment.count())).toBe(0);
   expect(await s.stock()).toBe(3);
-  const immediate = await s.run(() => orders.registerImmediateSale({ pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }] }, s.context));
+  const immediate = await s.run(() => orders.registerImmediateSale({ place: { kind: "main" }, pricing: "automatic_discounts", id: randomUUID() as OrderId, items: [{ variantId: s.variants[0]!, quantity: 4 as PositiveInteger }] }, s.context));
   expect(immediate).toMatchObject({ success: false, error: { code: "INSUFFICIENT_STOCK", variantId: s.variants[0] } });
 });
 
@@ -309,7 +309,7 @@ test("a deduction on a company without a main warehouse is a contained failure t
   const s = await shop([5]);
   const id = await s.create([[0, 2]]);
   await resetCompanyStock(s.companyId);
-  await s.run(async () => { await prisma.warehouse.deleteMany(); });
+  await s.run(async () => { await prisma.warehouse.updateMany({ data: { isMain: false } }); });
   const errorLog = vi.spyOn(log, "error").mockImplementation(() => undefined);
   try {
     // The read path finds no stock rows, so the order shows as waiting with nothing available.
@@ -461,8 +461,8 @@ test("a payment waiting on a restock's stock rows completes within the transacti
 test("a restoration that serves 100 candidates finishes within about a second", async () => {
   const s = await shop([0]);
   await s.run(async () => {
-    await prisma.$executeRaw`INSERT INTO "Order" (id, number, "sellerId", currency, total, "itemsTotal", "createdAt")
-      SELECT gen_random_uuid(), 100000 + n, (SELECT id FROM "user" WHERE "companyId" = current_setting('app.company_id')::uuid LIMIT 1), 'PEN', 10, 10, now() + n * interval '1 second'
+    await prisma.$executeRaw`INSERT INTO "Order" (id, number, "branchId", "sellerId", currency, total, "itemsTotal", "createdAt")
+      SELECT gen_random_uuid(), 100000 + n, current_setting('app.company_id')::uuid, (SELECT id FROM "user" WHERE "companyId" = current_setting('app.company_id')::uuid LIMIT 1), 'PEN', 10, 10, now() + n * interval '1 second'
       FROM generate_series(1, 100) n`;
     await prisma.$executeRaw`INSERT INTO "OrderItem" (id, "orderId", "orderCreatedAt", "variantId", "productName", "variantAttributes", quantity, "unitPrice", subtotal)
       SELECT gen_random_uuid(), o.id, o."createdAt", ${s.variants[0]!}::uuid, 'Camisa', '{}'::json, 1, 10, 10 FROM "Order" o`;
@@ -483,8 +483,8 @@ test("with 10,000 unpaid pending orders in the company the waiting query stays u
   await s.run(async () => {
     for (let first = 1; first <= 10000; first += 1000) {
       const last = first + 999;
-      await prisma.$executeRaw`INSERT INTO "Order" (id, number, "sellerId", currency, total, "itemsTotal", "createdAt")
-        SELECT gen_random_uuid(), 200000 + n, (SELECT id FROM "user" WHERE "companyId" = current_setting('app.company_id')::uuid LIMIT 1), 'PEN', 10, 10, now() - n * interval '1 second'
+      await prisma.$executeRaw`INSERT INTO "Order" (id, number, "branchId", "sellerId", currency, total, "itemsTotal", "createdAt")
+        SELECT gen_random_uuid(), 200000 + n, current_setting('app.company_id')::uuid, (SELECT id FROM "user" WHERE "companyId" = current_setting('app.company_id')::uuid LIMIT 1), 'PEN', 10, 10, now() - n * interval '1 second'
         FROM generate_series(${first}::int, ${last}::int) n`;
       await prisma.$executeRaw`INSERT INTO "OrderItem" (id, "orderId", "orderCreatedAt", "variantId", "productName", "variantAttributes", quantity, "unitPrice", subtotal)
         SELECT gen_random_uuid(), o.id, o."createdAt", ${s.variants[0]!}::uuid, 'Camisa', '{}'::json, 1, 10, 10 FROM "Order" o WHERE o.number BETWEEN ${200000 + first}::int AND ${200000 + last}::int`;

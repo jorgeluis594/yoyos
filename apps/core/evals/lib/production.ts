@@ -2,7 +2,7 @@ import { findUnverdictedChanges, saveMessageChanges } from "@core/src/features/o
 import type { OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { ok } from "@shared/functional";
+import { map, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { prisma, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { createVisualSearch, products, type ImageEmbedder } from "@core/src/features/products/composition";
@@ -40,6 +40,7 @@ import { chatMessageDeadlineMs } from "@core/src/features/orders/application/cha
 import { allocateOrderNumber, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, findOrderAggregate, findOrderForUpdate, recordProcessedMessage, saveCancellation, saveCompletion, savePayment, savePendingOrder, updatePayment } from "@core/src/features/orders/infrastructure/order-repository";
 import { settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { findOutcome, recordOutcome } from "@core/src/features/orders/infrastructure/chat-message-outcome-repository";
+import { branches } from "@core/src/features/branches/composition";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import { findChatMemory, findChatPendings, findChatPendingsForUpdate, noChatMemory, saveChatPendings } from "@core/src/features/orders/infrastructure/chat-pending-repository";
 import { createChatReaderFromEnv } from "@core/src/features/orders/infrastructure/chat-reader-from-env";
@@ -240,6 +241,7 @@ function dependencies(wiring: SeedWiring, identify: ApplyChatMessageDependencies
       return ensured.success ? ok({ customerId: ensured.data.customerId as CustomerId, buyer: chatOrderBuyerCopy(ensured.data.customer) }) : ensured;
     },
     findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
+    mainBranchId: async () => map(await branches.mainBranch(company.companyId as CompanyId, "eval"), (branch) => branch.id),
     allocateNumber: () => allocateOrderNumber(company.companyId as CompanyId),
     saveNewOrder: (order, link) => savePendingOrder(order, link),
     saveItemChanges: saveChatItemChanges,

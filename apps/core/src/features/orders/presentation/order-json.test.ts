@@ -7,6 +7,7 @@ import type { CompanyId, OrderId, OrderItemId, UserId } from "@core/src/features
 import type { Payment } from "@core/src/features/orders/domain/payment";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
 
@@ -64,7 +65,7 @@ test("the legacy order JSON keeps each item's stored mentioned price", () => {
 
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 function orderWith(payments: readonly Payment[]): OrderAggregate {
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: pen(25) }] });
   if (!built.success) throw new Error("Invalid fixture");

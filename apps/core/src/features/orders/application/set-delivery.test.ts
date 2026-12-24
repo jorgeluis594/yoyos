@@ -18,7 +18,7 @@ if (!parsedHome.success) throw new Error("Invalid rated fixture");
 const home = parsedHome.data;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
 function order(): OrderAggregate {
-  const result = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: context.companyId, sellerId: "creator" as UserId,
+  const result = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: context.companyId, sellerId: "creator" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId,
       variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: money(10) }] });
   if (!result.success) throw new Error("Invalid fixture");
@@ -48,6 +48,7 @@ function dependencies(current: OrderAggregate | null, amount = 3) {
   return { deps, saveDelivery, publishStockEvent, findVariantStock, resolveRatedDelivery, rememberOrderDetails };
 }
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
+import { testBranchId } from "@core/tests/support/test-branch";
 const input = { orderId: id(2) as OrderId, delivery: home, expectedPrice: money(3) };
 
 test("assigns and replaces the current snapshot with seller authorship and a complete aggregate", async () => {
@@ -222,7 +223,7 @@ function discountedOrder(price: number, off = 0): OrderAggregate {
   const [item] = base.items;
   return { ...base, itemsTotal: money(price), total: money(price - off),
     items: [{ ...item, unitPrice: money(price), subtotal: money(price), ...off ? { discounts: { regularUnitPrice: money(price), promotion: null, manual: null, orderShare: money(off) } } : {} }],
-    ...off ? { discounts: { order: { value: { kind: "amount" as const, amount: money(off) }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: money(off) }, freeDelivery: null } } : {} };
+    ...off ? { branchId: testBranchId, discounts: { order: { value: { kind: "amount" as const, amount: money(off) }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: money(off) }, freeDelivery: null } } : {} };
 }
 /** An order whose home delivery, of S/ 3.00, was given under `terms`. */
 async function withFreeDelivery(terms: FreeDeliveryTerms): Promise<OrderAggregate> {

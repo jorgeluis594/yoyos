@@ -7,6 +7,7 @@ import type { CompanyId } from "@core/src/features/orders/domain/order";
 import { storeAppearance } from "@core/src/features/store-appearance/composition";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import { seedCashMethod, seedTransferMethod, seedWalletMethod } from "@core/tests/support/payment-method-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 // The integration project has no image storage: URLs are faked so that a verified wallet's QR resolves, as it does in production.
 const unresolvable = new Set<string>();
@@ -24,7 +25,7 @@ afterAll(async () => {
     await deleteSeededProducts();
     await prisma.companyPaymentMethod.deleteMany();
     await prisma.image.deleteMany();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
 });
@@ -40,7 +41,7 @@ async function company(seed: () => Promise<void>) {
     const productId = randomUUID();
     const variantId = randomUUID();
     await seedProduct({ id: productId, name: "Camisa", qrCode: productId, variants: [{ id: variantId, attributes: { Talla: "M" }, sku: `SKU-${variantId}`, salePrice: 10, qrCode: variantId }] });
-    await prisma.order.create({ data: { id: orderId, number: 1001n, fromCatalog: true, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(),
+    await prisma.order.create({ data: { branchId: getCompanyId(), id: orderId, number: 1001n, fromCatalog: true, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(),
       checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date(), buyer: { create: { name: "Ana", phone: "+51987654321" } },
       items: { create: { variantId, productName: "Camisa", variantAttributes: { Talla: "M" }, sku: `SKU-${variantId}`, quantity: 1n, unitPrice: 10, subtotal: 10 } } } });
   });
@@ -133,7 +134,7 @@ test("a private design shows its first-time method on the customer's first check
   await withTenantIsolation(seller.companyId, async () => {
     await prisma.customer.update({ where: { id: ids.customer }, data: { favoritePaymentMethodId: ids.favorite } });
     const item = await prisma.orderItem.findFirstOrThrow({ where: { orderId: seller.orderId } });
-    await prisma.order.create({ data: { id: ids.later, number: 1002n, fromCatalog: true, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(), customerId: ids.customer,
+    await prisma.order.create({ data: { branchId: getCompanyId(), id: ids.later, number: 1002n, fromCatalog: true, currency: "PEN", total: 10, itemsTotal: 10, createdAt: new Date(), customerId: ids.customer,
       checkoutEnabledAt: new Date(), checkoutConfirmedAt: new Date("2026-12-05T10:00:00Z"), buyer: { create: { name: "Ana", phone: "+51987654321" } },
       items: { create: { variantId: item.variantId, productName: item.productName, variantAttributes: item.variantAttributes ?? {}, sku: item.sku, quantity: item.quantity, unitPrice: item.unitPrice, subtotal: item.subtotal } } } });
   });

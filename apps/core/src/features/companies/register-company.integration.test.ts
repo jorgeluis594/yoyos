@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { err } from "@shared/functional";
 import { app } from "@core/src/app";
 import { createEventBusRuntime } from "@core/src/composition/event-bus";
-import { bootstrapEventHandlers, createMainWarehouse } from "@core/src/composition/event-handlers";
+import { bootstrapEventHandlers, createMainPlaces } from "@core/src/composition/event-handlers";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
@@ -33,7 +33,7 @@ const mainWarehouses = (companyId: string) => withTenantIsolation(companyId, asy
 
 afterEach(() => { vi.restoreAllMocks(); delete events.__yoyosEvents; });
 afterAll(async () => {
-  for (const companyId of companies) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany({ where: { companyId } }); });
+  for (const companyId of companies) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany({ where: { companyId } }); });
   await systemPrisma.user.deleteMany({ where: { email: { in: emails } } });
   for (const companyId of companies) await withTenantIsolation(companyId, async () => { await prisma.company.deleteMany({ where: { id: companyId } }); });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -44,7 +44,7 @@ test("POST /api/company leaves the new company with its main warehouse once the 
   const runtime = createEventBusRuntime(true);
   events.__yoyosEvents = runtime;
   await runtime.provider.start();
-  const registered = await bootstrapEventHandlers(runtime.provider, [createMainWarehouse])();
+  const registered = await bootstrapEventHandlers(runtime.provider, [createMainPlaces])();
   if (!registered.success) throw new Error(registered.error.message);
   try {
     const cookie = await verifiedSession();

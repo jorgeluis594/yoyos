@@ -66,7 +66,8 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
     SELECT v.id, ${c}::uuid, md5(${c} || 'p' || v.product)::uuid, lower(v.value_id::text), 'SKU-' || v.product || '-' || v.k, 10 + (v.idx % 40), md5(${c} || 'vq' || v.idx), 'active' FROM fixture_variants v`);
   await admin.query(`INSERT INTO "ProductVariantOptionValue" ("companyId", "productId", "variantId", "optionId", "valueId")
     SELECT ${c}::uuid, md5(${c} || 'p' || v.product)::uuid, v.id, md5(${c} || 'o' || v.product)::uuid, v.value_id FROM fixture_variants v`);
-  await admin.query(`INSERT INTO "Warehouse" (id, "companyId", name, "isMain") VALUES (md5(${c} || 'w')::uuid, ${c}::uuid, 'Principal', true)`);
+  await admin.query(`INSERT INTO "Warehouse" (id, "companyId", name, "nameKey", "isMain") VALUES (md5(${c} || 'w')::uuid, ${c}::uuid, 'Principal', 'principal', true)`);
+  await admin.query(`INSERT INTO "Branch" (id, "companyId", name, "nameKey", "warehouseId", "isMain") VALUES (${c}::uuid, ${c}::uuid, 'Principal', 'principal', md5(${c} || 'w')::uuid, true)`);
   await admin.query(`INSERT INTO "WarehouseStock" ("warehouseId", "variantId", "companyId", quantity)
     SELECT md5(${c} || 'w')::uuid, v.id, ${c}::uuid, CASE WHEN v.product <= ${stale} THEN 1000 WHEN v.product = ${wideProduct} THEN 900 ELSE abs(hashint4(v.idx)::bigint) % 60 END FROM fixture_variants v`);
 
@@ -85,9 +86,9 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
       CROSS JOIN LATERAL (SELECT ${staleVariants} + 1 + ((ai.ai - ${staleVariants} - 1) + 1 + abs(hashint4(g.i * 7 + 3)::bigint) % ${pool - 1}) % ${pool} AS bi) bi
       JOIN fixture_variants a ON a.idx = ai.ai JOIN fixture_variants b ON b.idx = bi.bi
       CROSS JOIN LATERAL (SELECT 1 + g.i % 3 AS q1, 1 + (g.i / 3) % 3 AS q2) q`);
-    await admin.query(`INSERT INTO "Order" (number, id, "companyId", "sellerId", "fromCatalog", "checkoutEnabledAt", "checkoutConfirmedAt", currency, total, "itemsTotal",
+    await admin.query(`INSERT INTO "Order" (number, id, "companyId", "branchId", "sellerId", "fromCatalog", "checkoutEnabledAt", "checkoutConfirmedAt", currency, total, "itemsTotal",
         "deliveryCost", "deliveryCharge", "deliveryStatus", cancelled, "cancelledAt", "createdAt")
-      SELECT 1000 + o.i, o.id, ${c}::uuid, CASE WHEN o.source = 'manual' THEN '${sellerId}' END, o.source <> 'manual',
+      SELECT 1000 + o.i, o.id, ${c}::uuid, ${c}::uuid, CASE WHEN o.source = 'manual' THEN '${sellerId}' END, o.source <> 'manual',
         CASE WHEN o.source <> 'manual' THEN o.created_at END, CASE WHEN o.source = 'confirmed' THEN o.created_at END, 'PEN',
         o.q1 * o.price1 + o.q2 * o.price2 + o.charge, o.q1 * o.price1 + o.q2 * o.price2, o.charge, o.charge, 'pending', o.cancelled, CASE WHEN o.cancelled THEN o.created_at END, o.created_at
       FROM fixture_orders o`);
@@ -113,8 +114,8 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
     await admin.query(`CREATE TEMP TABLE fixture_stale AS
       SELECT j, md5(${c} || 'so' || j)::uuid AS id, ('${staleStart}'::timestamp + j * interval '1 minute')::timestamp(3) AS created_at FROM generate_series(1, ${staleOrders}) j`);
     const total = (await admin.query<{ total: string }>(`SELECT sum(10 + (idx % 40))::text AS total FROM fixture_variants WHERE idx <= ${staleVariants}`)).rows[0]!.total;
-    await admin.query(`INSERT INTO "Order" (number, id, "companyId", "sellerId", "fromCatalog", currency, total, "itemsTotal", "deliveryCost", "deliveryCharge", "deliveryStatus", cancelled, "createdAt")
-      SELECT ${1000 + orders} + s.j, s.id, ${c}::uuid, '${sellerId}', false, 'PEN', ${total}, ${total}, 0, 0, 'pending', false, s.created_at FROM fixture_stale s`);
+    await admin.query(`INSERT INTO "Order" (number, id, "companyId", "branchId", "sellerId", "fromCatalog", currency, total, "itemsTotal", "deliveryCost", "deliveryCharge", "deliveryStatus", cancelled, "createdAt")
+      SELECT ${1000 + orders} + s.j, s.id, ${c}::uuid, ${c}::uuid, '${sellerId}', false, 'PEN', ${total}, ${total}, 0, 0, 'pending', false, s.created_at FROM fixture_stale s`);
     await admin.query(`INSERT INTO "OrderItem" (id, "companyId", "orderId", "orderCreatedAt", "variantId", "productName", "variantAttributes", quantity, "unitPrice", subtotal)
       SELECT md5(${c} || 'si' || s.j || '-' || v.idx)::uuid, ${c}::uuid, s.id, s.created_at, v.id, 'Producto', '{}'::json, 1, 10 + (v.idx % 40), 10 + (v.idx % 40)
       FROM fixture_stale s CROSS JOIN fixture_variants v WHERE v.idx <= ${staleVariants}`);
@@ -135,7 +136,7 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
 export async function removeStores(admin: pg.Client, companyIds: readonly string[]): Promise<void> {
   if (companyIds.length === 0) return;
   const ids = companyIds.map((id) => { if (!uuidPattern.test(id)) throw new Error("Invalid company id"); return `'${id}'`; }).join(", ");
-  for (const table of ["Payment", "OrderItem", "Order", "ProductVariantOptionValue", "WarehouseStock", "ProductVariant", "ProductOptionValue", "ProductOption", "Product", "Warehouse", "user", "Company"]) {
+  for (const table of ["Payment", "OrderItem", "Order", "ProductVariantOptionValue", "WarehouseStock", "ProductVariant", "ProductOptionValue", "ProductOption", "Product", "Branch", "Warehouse", "user", "Company"]) {
     await admin.query(`DELETE FROM "${table}" WHERE ${table === "Company" ? "id" : '"companyId"'} IN (${ids})`);
   }
 }

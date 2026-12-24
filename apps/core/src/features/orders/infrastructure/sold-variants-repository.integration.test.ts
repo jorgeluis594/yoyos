@@ -5,6 +5,7 @@ import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infr
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, UserId } from "@core/src/features/orders/domain/order";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 type SeedItem = Readonly<{ variant: string; quantity: number; unitPrice: number }>;
 type SeedOrder = Readonly<{ createdAt: string; items: readonly SeedItem[]; currency?: "PEN" | "USD"; charge?: number; cancelled?: boolean; unconfirmedCatalog?: boolean }>;
@@ -27,7 +28,7 @@ async function store<T>(work: (store: Store) => Promise<T>, variantCount = 3): P
       const itemsTotal = order.items.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
       const currency = order.currency ?? "PEN";
       const id = randomUUID();
-      await prisma.order.create({ data: { id, number: BigInt(++number), currency, total: new Prisma.Decimal(itemsTotal + (order.charge ?? 0)), itemsTotal: new Prisma.Decimal(itemsTotal),
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(++number), currency, total: new Prisma.Decimal(itemsTotal + (order.charge ?? 0)), itemsTotal: new Prisma.Decimal(itemsTotal),
         deliveryCharge: new Prisma.Decimal(order.charge ?? 0), deliveryCost: new Prisma.Decimal(order.charge ?? 0), createdAt, cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? createdAt : null,
         fromCatalog: order.unconfirmedCatalog ?? false, checkoutEnabledAt: order.unconfirmedCatalog ? createdAt : null, sellerId: order.unconfirmedCatalog ? null : userId } });
       for (const item of order.items) await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: item.variant, productName: "Polo", variantAttributes: {},

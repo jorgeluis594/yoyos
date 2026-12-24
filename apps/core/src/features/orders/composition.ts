@@ -6,6 +6,8 @@ import { enableOrderCheckout, getOrderCheckout, confirmOrderCheckout, confirmChe
 import { findCheckoutOrder, findCheckoutOrderForUpdate as findAnyCheckoutOrderForUpdate, findCheckoutState, findCheckoutContact, saveCheckoutBilling, saveCheckoutBuyer, saveCheckoutConfirmed, saveCheckoutCustomer } from "@core/src/features/orders/infrastructure/checkout-repository";
 import { canAccessBuyerPayment, type CheckoutAccess, type CheckoutError } from "@core/src/features/orders/domain/checkout";
 import type { OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import { branches, saleBranch } from "@core/src/features/branches/composition";
+import type { SalePlace } from "@core/src/features/orders/application/create-order";
 import { readDiscountLimit } from "@core/src/features/orders/application/read-discount-limit";
 import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logger";
 import { randomUUID } from "node:crypto";
@@ -469,6 +471,17 @@ function reportNewOrderCustomer(event: CreateCustomerEvent) {
   afterTransactionCommit(() => log.info({ event: "customer_resolved", companyId, orderNumber: event.orderNumber, customerId: event.customerId,
     outcome: event.outcome, source: event.source }, "customer_resolved"));
 }
+const mainBranchId = async (companyId: CompanyId, stage: string) => map(await branches.mainBranch(companyId, stage), (branch) => branch.id);
+
+/** Joins the creation's transaction. A catalog order and a WhatsApp one have no person, so they take the main branch too. */
+const resolveSaleBranch: CreateOrderDependencies["resolveSaleBranch"] = async (place: SalePlace, access) => {
+  if (place.kind === "register") return ok(place.branchId);
+  if (place.kind === "main") return mainBranchId(access.companyId, "create_order");
+  const workplaces = await branches.loadWorkplaces({ companyId: access.companyId, userId: access.userId, permissions: place.permissions, features: place.features });
+  if (!workplaces.success) return workplaces;
+  return map(saleBranch(place.branchId, workplaces.data), (branch) => branch.id);
+};
+
 const newOrderCustomerDependencies = { findCustomerForOrder: customers.findCustomerForOrder, settleTypedCustomer: customers.settleTypedCustomer,
   rememberOrderDetails: customers.rememberOrderDetails, reportCustomer: reportNewOrderCustomer };
 
@@ -716,6 +729,7 @@ async function createConfiguredCatalogOrder(input: CreateCatalogOrderInput, acce
       return err({ code: found.error.code === "PERSISTENCE_UNAVAILABLE" ? found.error.code : "INVALID_STORED_DATA" as const, message: found.error.message });
     },
     findOfferedVariants: products.findOfferedVariants,
+    mainBranchId: (companyId) => mainBranchId(companyId, "create_catalog_order"),
     allocateNumber: allocateOrderNumber,
     saveCatalogOrder: async (order) => {
       const saved = await savePendingOrder(order);
@@ -1127,7 +1141,7 @@ export const orders = {
   },
   registerImmediateSale: (input: Parameters<typeof registerImmediateSale>[0], context: Parameters<typeof registerImmediateSale>[1]) =>
     registerImmediateSale(input, context, { ...orderDiscountDependencies, transaction: immediateTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
+      findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       savePayment, publishPaymentConfirmed: (payload) => publishStockEvent("payment_confirmed", payload), saveFulfillment,
       newItemId: () => randomUUID() as OrderItemId, newPaymentId: () => randomUUID() as PaymentId, clock: () => new Date() }),
   registerPayment: async (input: Parameters<typeof registerPayment>[0], context: Parameters<typeof registerPayment>[1]) => {
@@ -1193,7 +1207,7 @@ export const orders = {
   readDiscountLimit: (access: Pick<SellingAccess, "discountAuthority">) => readDiscountLimit(access, orderDiscountDependencies),
   create: (input: Parameters<typeof createOrder>[0], context: Parameters<typeof createOrder>[1]) =>
     createOrder(input, context, { ...orderDiscountDependencies, transaction: pendingTransaction, orderExists,
-      findVariants: findSellableOrderVariants, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
+      findVariants: findSellableOrderVariants, resolveSaleBranch, saveOrder: savePendingOrder, allocateNumber: allocateOrderNumber, ...newOrderCustomerDependencies,
       newItemId: () => randomUUID() as OrderItemId, clock: () => new Date() }),
   list: (criteria: Parameters<typeof listOrders>[0]) => listOrders(criteria, findOrders),
   /** The sale catalog with regular prices and the active promotions of each product. */
@@ -1280,6 +1294,7 @@ const chatMessageDependencies: ApplyChatMessageDependencies = {
   },
   findChatOrderTargetForUpdate: (chatId) => findChatOrderTargetForUpdate(chatId, findProductIdsOfVariants),
   allocateNumber: () => allocateOrderNumber(getCompanyId() as CompanyId),
+  mainBranchId: () => mainBranchId(getCompanyId() as CompanyId, "apply_chat_message"),
   saveNewOrder: (order, link) => savePendingOrder(order, link),
   saveItemChanges: saveChatItemChanges,
   recordOrderMessage: recordProcessedMessage,

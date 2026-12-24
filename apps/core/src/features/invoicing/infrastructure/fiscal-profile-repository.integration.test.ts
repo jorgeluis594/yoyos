@@ -7,6 +7,7 @@ import { parseFiscalProfile } from "@core/src/features/invoicing/infrastructure/
 import { findProviderSetup, recordSetupStep } from "@core/src/features/invoicing/infrastructure/provider-setup-repository";
 import type { SetupStep } from "@core/src/features/invoicing/application/provider-onboarding";
 import { findFiscalProfile, findLastUsedNumber, lockFiscalProfile, saveFiscalProfile } from "@core/src/features/invoicing/infrastructure/fiscal-profile-repository";
+import { insertMainPlaces } from "@core/tests/support/main-places-sql";
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Repository tests require administrative test credentials");
@@ -31,7 +32,8 @@ const record = (company: string, step: SetupStep) => asCompany(company, () => wi
 beforeAll(async () => {
   await admin.connect();
   for (const company of [companyA, companyB]) await admin.query(`INSERT INTO "Company" (id, name, country) VALUES ($1, 'Fiscal profile repository', 'PE')`, [company]);
-  await admin.query(`INSERT INTO "Order" (id, "companyId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, 1001, 'PEN', 10, 10, now(), true)`, [orderA, companyA]);
+  for (const company of [companyA, companyB]) await insertMainPlaces(admin, company);
+  await admin.query(`INSERT INTO "Order" (id, "companyId", "branchId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, $2, 1001, 'PEN', 10, 10, now(), true)`, [orderA, companyA]);
 });
 
 afterAll(async () => {
@@ -40,6 +42,8 @@ afterAll(async () => {
   await admin.query(`DELETE FROM "DocumentSeries" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "FiscalProfile" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "Order" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
+  await admin.query(`DELETE FROM "Branch" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
+  await admin.query(`DELETE FROM "Warehouse" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
   await admin.query(`DELETE FROM "Company" WHERE id IN ($1, $2)`, [companyA, companyB]);
   await admin.end();
 });

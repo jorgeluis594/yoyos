@@ -50,7 +50,7 @@ async function createStore() {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await deleteSeededProducts(); await prisma.order.deleteMany();
     await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany(); await prisma.companyPaymentMethod.deleteMany();
     await prisma.productPromotion.deleteMany(); await prisma.freeDelivery.deleteMany(); await prisma.customer.deleteMany();
-    await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+    await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   }));
   return { companyId, ana, luis, cash, card, shiftId, polo: polo!, add };
 }

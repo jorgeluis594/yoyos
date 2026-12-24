@@ -51,7 +51,7 @@ test("a seller with a private design sees the Diseño a medida notice, changes t
       await withTenantIsolation(companyId, async () => {
         await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
         await prisma.companyCheckoutAppearance.deleteMany(); await prisma.image.deleteMany();
-        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId! } });
+        await systemPrisma.user.deleteMany({ where: { email } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId! } });
       });
     } else await systemPrisma.user.deleteMany({ where: { email } });
   }

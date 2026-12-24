@@ -12,7 +12,8 @@ import type { Invitation, InvitationEmail, InvitationId, ReceivedInvitation } fr
 import type { Unavailable } from "@core/src/features/team/application/team-ports";
 
 const invitationSchema = z.object({ id: z.uuid(), email: z.string().min(1), role: z.enum(roles), expiresAt: z.date(), sentAt: z.date() });
-const receivedSchema = z.object({ company_id: z.uuid(), company_name: z.string(), role: z.enum(roles), sent_at: z.date() });
+// Almacenero is not offered yet: no invitation can hold it until the team screens know the role.
+const receivedSchema = z.object({ company_id: z.uuid(), company_name: z.string(), role: z.enum(["admin", "seller"]), sent_at: z.date() });
 const columns = { id: true, email: true, role: true, expiresAt: true, sentAt: true } as const;
 
 function parseInvitation(row: unknown): Invitation {

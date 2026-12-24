@@ -5,6 +5,7 @@ import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/per
 import { findOrderedVariantIds } from "@core/src/features/products/infrastructure/ordered-variants";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 async function fixture() {
   const companyId = randomUUID();
@@ -19,7 +20,7 @@ async function fixture() {
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
       await deleteSeededProducts();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   } };
@@ -37,7 +38,7 @@ test("findOrderedVariantIds counts unconfirmed catalog orders", async () => {
       const orderId = randomUUID();
       const createdAt = new Date();
       // An open catalog order: nobody has confirmed checkout yet.
-      await prisma.order.create({ data: { id: orderId, number: 2001n, currency: "PEN", total: 10, itemsTotal: 10, createdAt, fromCatalog: true, sellerId: null, checkoutEnabledAt: new Date() } });
+      await prisma.order.create({ data: { branchId: getCompanyId(), id: orderId, number: 2001n, currency: "PEN", total: 10, itemsTotal: 10, createdAt, fromCatalog: true, sellerId: null, checkoutEnabledAt: new Date() } });
       await prisma.orderItem.create({ data: { orderId, orderCreatedAt: createdAt, variantId: sold, productName: "Sample product", variantAttributes: {}, quantity: 1n, unitPrice: 10, subtotal: 10 } });
       expect(await findOrderedVariantIds([sold, unsold, randomUUID() as VariantId])).toEqual(ok(new Set([sold])));
     });

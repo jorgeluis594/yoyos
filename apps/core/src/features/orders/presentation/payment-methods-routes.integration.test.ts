@@ -34,7 +34,7 @@ async function createSeller() {
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {
       await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await prisma.companyPaymentMethod.deleteMany(); await prisma.image.deleteMany();
-      await deleteSeededProducts(); await systemPrisma.user.delete({ where: { id: userId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await deleteSeededProducts(); await systemPrisma.user.delete({ where: { id: userId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   });
   return { companyId, cookie, variantId };

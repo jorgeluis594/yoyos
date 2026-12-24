@@ -42,6 +42,7 @@ import { pushDeviceRoutes, pushDeviceUnregisterRoutes } from "@core/src/features
 import { log, requestLogging } from "@core/src/shared/infrastructure/logger";
 import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
+import { workplacesRoutes } from "@core/src/features/branches/presentation/workplaces-routes";
 import { teamRoutes } from "@core/src/features/team/presentation/team-routes";
 import { invitationRoutes } from "@core/src/features/team/presentation/invitation-routes";
 
@@ -95,6 +96,7 @@ app.use("/api/buyer/orders", brandHostBuyerOwner, buyerPaymentRoutes(images));
 app.use("/api/quotations", brandHostBuyerOwner, quotationRoutes);
 app.use("/api/push-devices", pushDeviceUnregisterRoutes);
 app.use("/api/team", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/workplaces", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/invitations", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api", loadApiAccess);
 
@@ -133,6 +135,7 @@ app.use("/api/invitations", invitationRoutes);
 
 app.use("/api", requireApiCompany);
 app.use("/api/team", teamRoutes);
+app.use("/api/workplaces", workplacesRoutes);
 app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
 app.use("/api/messages", messageQuestionRoutes);
 app.use("/api/messages", messageOrderRoutes);

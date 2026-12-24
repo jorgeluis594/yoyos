@@ -11,7 +11,7 @@ async function cleanUp(email: string) {
     await prisma.warehouseStock.deleteMany(); await prisma.productVariant.deleteMany(); await prisma.productOption.deleteMany(); await prisma.product.deleteMany();
   });
   await systemPrisma.user.deleteMany({ where: { email } });
-  if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+  if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
 }
 
 test("the seller adds two tiers in the product form and the link reads «Precios por volumen · 2 tramos» after saving", async ({ page }) => {

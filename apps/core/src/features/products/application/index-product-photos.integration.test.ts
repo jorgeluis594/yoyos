@@ -109,7 +109,7 @@ test("a product created with two photos is indexed by the worker for both photos
     await withTenantIsolation(companyId, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
     await prisma.company.deleteMany({ where: { id: companyId } });
     });

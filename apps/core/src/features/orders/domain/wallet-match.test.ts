@@ -5,6 +5,7 @@ import type { NameMatchRules } from "@core/src/features/orders/domain/name-match
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { classifyReport, decideForReport, decideWithCompetitors, isCandidate, reportForMatch, type NamedReport, type NamedWalletPayment, type WalletPaymentCandidate, type WalletPaymentId } from "@core/src/features/orders/domain/wallet-match";
 import type { OrderId, PaymentId, UserId, OrderItemId } from "@core/src/features/orders/domain/order";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const now = new Date("2026-12-07T10:43:00Z");
@@ -100,7 +101,7 @@ test("classifies the report from its own data", () => {
 });
 
 function orderOf(options: { buyer?: string | null; notice?: boolean } = {}) {
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(101) as OrderId, companyId: id(1) as never, sellerId: "seller-1" as UserId, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(101) as OrderId, companyId: id(1) as never, sellerId: "seller-1" as UserId, customer: { kind: "general_public" },
     createdAt: new Date("2026-12-07T10:30:00Z"), items: [{ id: id(401) as OrderItemId, variantId: id(5) as never, productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 25, currency: "PEN" } }] });
   if (!built.success) throw new Error("order");
   const reported = reportPayment({ id: id(201) as PaymentId, orderId: built.data.id, currency: "PEN", receiptImageId: id(501) as ImageId, reportedAt: now }, null);

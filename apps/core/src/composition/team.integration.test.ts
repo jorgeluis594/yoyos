@@ -83,7 +83,7 @@ afterAll(async () => {
   });
   await systemPrisma.user.deleteMany({ where: { id: { in: people } } });
   for (const id of companies) await inTenant(id, async () => {
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     return prisma.company.delete({ where: { id } });
   });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

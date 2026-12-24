@@ -30,7 +30,7 @@ async function removeAccount(email: string) {
   const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
   await systemPrisma.user.deleteMany({ where: { email } });
   const companyId = user?.companyId;
-  if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
+  if (companyId) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
 }
 
 test("registration verifies through Mailpit, requires explicit sign-in, and completes company onboarding", async ({ page }) => {

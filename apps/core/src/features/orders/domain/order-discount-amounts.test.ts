@@ -5,6 +5,7 @@ import type { CompanyId, ManualDiscount, OrderId, OrderItem, OrderItemId, Positi
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import { buildPendingOrder, orderStateMachine, previewOrderTotal, settleFreeDelivery, type DeliverySnapshot, type OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -16,7 +17,7 @@ const free: FreeDeliveryTerms = { id: id(80), name: "Desde 60", minimum: pen(60)
 
 type Line = Readonly<{ n: number; quantity: number; unitPrice: number; discounts?: OrderItem["discounts"] }>;
 const build = (lines: readonly Line[]): OrderAggregate => {
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
     createdAt: new Date("2026-12-23T12:00:00Z"), items: lines.map((line) => ({ id: itemId(line.n), variantId: id(100 + line.n) as VariantId, productName: "Polo", variantAttributes: {}, sku: null,
       quantity: line.quantity as PositiveInteger, unitPrice: pen(line.unitPrice), ...line.discounts ? { discounts: line.discounts } : {} })) });
   if (!built.success) throw new Error(built.error.message);
