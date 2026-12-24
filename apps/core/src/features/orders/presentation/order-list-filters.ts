@@ -110,3 +110,13 @@ export function orderListCriteria(filters: OrderListFilters, today: DispatchDate
     ...(filters.method ? { methods: filters.method } : {}), ...(filters.source ? { sources: filters.source } : {}),
     ...(filters.category ? { categoryId: filters.category } : {}) };
 }
+
+const allSales = { page: 1, unpaid: false, undelivered: false, customer: "all" } as const satisfies OrderListFilters;
+
+/** The lists behind the pending figures of Inicio: the same filters give the criteria of each counter and the address of its link. */
+export const pendingOrderFilters = {
+  payments_to_review: { ...allSales, payment: ["to_review"] },
+  to_dispatch: { ...allSales, dispatch: ["overdue", "today"] },
+  overdue: { ...allSales, dispatch: ["overdue"] },
+  receivable: { ...allSales, unpaid: true },
+} satisfies Record<string, OrderListFilters>;
