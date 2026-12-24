@@ -414,3 +414,18 @@ test("editing the phone while the conflicts are checked cancels the check and us
   expect(changes).toEqual([]);
   expect(calls.length).toBeGreaterThan(0);
 });
+
+test("an emptied customer search forgets the results before the next one", async () => {
+  const waiting = new Map<string, (answer: unknown) => void>();
+  stubApi({ search: (q) => new Promise((resolve) => waiting.set(q, resolve)) });
+  await mount();
+  await openEdit();
+  await type(searchInput(), "car");
+  await vi.waitFor(() => expect(waiting.has("car")).toBe(true));
+  await act(async () => { waiting.get("car")!(search([carla])); });
+  await vi.waitFor(() => expect(options().map((option) => option.textContent).join()).toContain("Carla Ríos"));
+  await type(searchInput(), "");
+  await type(searchInput(), "ros");
+  await vi.waitFor(() => expect(waiting.has("ros")).toBe(true));
+  expect(document.body.textContent).not.toContain("Carla Ríos");
+});

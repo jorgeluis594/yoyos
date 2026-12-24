@@ -256,7 +256,7 @@ function OrderFilterSheet({ filters, base, categories, offersInStoreOrigin, onAp
     enabled: open,
     queryFn: ({ signal }) => requestJson(`${base}/count${query ? `?${query}` : ""}`, orderListCountSchema, { signal }),
   });
-  const count = counter.isFetching ? undefined : counter.data;
+  const count = counter.isFetching || counter.isError ? undefined : counter.data;
   const applied = appliedGroups(filters).length;
   const set = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
   const group = (name: DrawerGroup, children: ReactNode) => <div role="group" aria-labelledby={`order-filter-${name}`} className="flex flex-col gap-2.5 border-b pb-5 last:border-b-0">

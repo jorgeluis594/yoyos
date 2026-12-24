@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { customerSearchQuerySchema, customerSearchResponseSchema, type CustomerSummaryJson } from "@shared/contracts/customers";
 import { stripSpaces } from "@shared/customer-identity";
 import { jsonBody, requestJson } from "@core/app/lib/request";
@@ -43,27 +43,29 @@ export function useCustomerSearch(): CustomerSearch {
     const timer = setTimeout(() => setAsked(query), customerSearchDebounceMs);
     return () => clearTimeout(timer);
   }, [query, wanted]);
-  const search = useQuery({ ...customerSearch(asked), enabled: asked !== "" });
-  const { data, isFetching, isError, refetch } = search;
-  // The previous results stay while the next ones are asked; a failure or a text that asks nothing forgets them.
-  const [last, setLast] = useState<readonly CustomerSummaryJson[]>([]);
-  const kept = !wanted || (isError && !isFetching) ? [] : data?.customers ?? last;
-  if (kept !== last && (kept.length > 0 || last.length > 0)) setLast(kept);
+  // The last results stay listed while the next ones are asked; a text that asks nothing forgets them.
+  const { data, isFetching, isError, refetch } = useQuery({
+    ...customerSearch(asked),
+    enabled: asked !== "",
+    placeholderData: keepPreviousData,
+    initialData: asked === "" ? { customers: [], truncated: false, hasCustomers: false } : undefined,
+  });
 
   const view = useMemo((): CustomerSearchView => {
     if (query === "") return { kind: "idle" };
     if (query.length < customerSearchMinLength) return { kind: "short" };
     if (!wanted) return { kind: "empty", query };
-    if (asked !== query || isFetching) return { kind: "searching", previous: last };
+    if (asked !== query || isFetching) return { kind: "searching", previous: data?.customers ?? [] };
     if (!data) return { kind: "error" };
     if (data.customers.length > 0) return { kind: "results", customers: data.customers, truncated: data.truncated };
     return data.hasCustomers ? { kind: "empty", query } : { kind: "none", query };
-  }, [query, wanted, asked, isFetching, data, last]);
+  }, [query, wanted, asked, isFetching, data]);
 
   const setText = useCallback((next: string) => {
     setTextState(next);
-    if (!searchable(stripSpaces(next))) setAsked("");
-  }, []);
+    // After a failure the next text is asked again, even one that ends as the failed one.
+    if (!searchable(stripSpaces(next)) || isError) setAsked("");
+  }, [isError]);
   const retry = useCallback(() => { if (wanted) void refetch(); }, [wanted, refetch]);
   return useMemo(() => ({ text, view, setText, retry }), [text, view, setText, retry]);
 }

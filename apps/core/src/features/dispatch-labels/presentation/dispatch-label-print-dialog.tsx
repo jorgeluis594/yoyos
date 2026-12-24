@@ -69,18 +69,19 @@ function PrintBody({ orderIds, orderNumber, canChangeSender }: Readonly<{ orderI
       { ...jsonBody("POST", { orderIds: ids.split(","), size }), signal, timeoutMs: 30_000 }),
   });
   const { data } = labels;
-  const [file, setFile] = useState<Readonly<{ pdf: string; url: string }> | null>(null);
+  const [file, setFile] = useState<Readonly<{ of: typeof data; url: string }> | null>(null);
   useEffect(() => {
     const pdf = data?.pdf;
     if (!pdf) return;
     const url = URL.createObjectURL(pdfBlobFromBase64(pdf));
     // The object URL is made and revoked by the same effect, so it cannot outlive the preview that shows it.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setFile({ pdf, url });
+    setFile({ of: data, url });
     return () => URL.revokeObjectURL(url);
   }, [data]);
 
-  const url = data?.pdf && file?.pdf === data.pdf ? file.url : null;
+  // Matched by answer, not by content: an equal PDF read again must not take the URL already revoked.
+  const url = data?.pdf && file?.of === data ? file.url : null;
   const ready = data && (!data.pdf || url) ? { data, url } : null;
   const failed = labels.isError && !labels.isFetching && !data;
   const download = () => {

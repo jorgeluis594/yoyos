@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@core/app/components/ui/button";
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxList } from "@core/app/components/ui/combobox";
 import { Label } from "@core/app/components/ui/label";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
-import { stockVariantSearchLimits, stockVariantSearchResponseSchema, type StockVariantSearchResponse } from "@shared/contracts/stock";
+import { stockVariantSearchLimits, stockVariantSearchResponseSchema } from "@shared/contracts/stock";
 import { requestJson } from "@core/app/lib/request";
 import { rowName, type SearchProduct, type SearchVariant } from "@core/src/features/products/presentation/stock-adjustment-model";
 
@@ -37,19 +37,20 @@ export function useVariantSearch(delayMs = 300) {
   const search = useQuery({
     queryKey: ["stock", "variants", asked],
     enabled: asked !== "",
+    // The last results stay listed while the next ones are asked; an emptied field, which asks nothing, forgets them.
+    placeholderData: keepPreviousData,
+    initialData: asked === "" ? { products: [] } : undefined,
     queryFn: ({ signal }) => requestJson(`/api/stock/variants?${new URLSearchParams({ search: asked })}`, stockVariantSearchResponseSchema, { signal }),
   });
-  // The last results stay listed while the next ones are asked; an emptied field forgets them.
-  const [last, setLast] = useState<StockVariantSearchResponse>();
-  if (typed === "" ? last !== undefined : search.data !== undefined && search.data !== last) setLast(typed === "" ? undefined : search.data);
-  const entries = useMemo(() => flatten(last?.products ?? []), [last]);
+  const entries = useMemo(() => flatten(search.data?.products ?? []), [search.data]);
   const view: VariantSearchView = typed === "" ? { kind: "idle" }
     : typed !== asked || search.isFetching ? { kind: "searching", previous: entries }
     : !search.data ? { kind: "error" }
     : entries.length === 0 ? { kind: "empty" } : { kind: "results", entries };
   const setText = (next: string) => {
     setTextState(next);
-    if (next.trim() === "") setAsked("");
+    // After a failure the next text is asked again, even one that ends as the failed one.
+    if (next.trim() === "" || search.isError) setAsked("");
   };
   return { text, view, setText, retry: () => void search.refetch(), clear: () => setText("") };
 }

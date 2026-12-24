@@ -83,7 +83,8 @@ export function StockAdjustmentForm({ base, initialRows = [] }: Props) {
       setPhase({ kind: "editing" });
       return tell(rejection.summary ? rejectionText(t, rejection.summary) : t("stock.notSaved"));
     }
-    const notSent = status === 0 || (status === undefined && navigator.onLine === false);
+    // Only a `fetch` that failed while offline never left: a time limit or an unreadable answer may have saved it.
+    const notSent = status === 0 || (error instanceof TypeError && navigator.onLine === false);
     // The server said it did not save it, and a refusal of access comes before anything is stored.
     if (notSent || refused || refusalOf(error)) {
       setPhase(fromDoubt ? { kind: "in_doubt", request } : { kind: "editing" });

@@ -22,7 +22,9 @@ async function send(url: string, { timeoutMs = 15_000, signal, headers, ...init 
 
 export async function requestJson<T>(url: string, schema: z.ZodType<T>, options: RequestOptions = {}): Promise<T> {
   const response = await send(url, options);
-  return schema.parse(response.status === 204 ? null : await response.json());
+  // A successful answer that cannot be read is not a `fetch` that failed (a `TypeError`): the server did answer.
+  const body = response.status === 204 ? null : await response.json().catch((cause: unknown) => { throw new Error("Unreadable answer", { cause }); });
+  return schema.parse(body);
 }
 
 export async function requestFile(url: string, options: RequestOptions = {}): Promise<Readonly<{ blob: Blob; headers: Headers }>> {

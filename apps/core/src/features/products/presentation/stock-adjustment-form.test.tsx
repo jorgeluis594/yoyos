@@ -197,6 +197,31 @@ test("a save without an answer in 15 seconds locks the form", async () => {
   vi.restoreAllMocks();
 });
 
+test("going offline after sending, only a fetch that failed leaves the form editable", async () => {
+  const offline = () => vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const send = async (answer: () => Response | Promise<Response>) => {
+    await open([medium], () => { offline(); return answer(); });
+    await type(input("Cantidad para M / Azul"), "4");
+    await click("Guardar ajuste");
+    await settle();
+  };
+  const again = () => { vi.restoreAllMocks(); act(() => root.unmount()); document.body.innerHTML = ""; container = document.body.appendChild(document.createElement("div")); root = createRoot(container); };
+
+  await send(() => new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError("network error")) }), { status: 201 }));
+  expect(text()).toContain("No sabemos si el ajuste se guardó.");
+  expect(input("Cantidad para M / Azul").readOnly).toBe(true);
+  again();
+
+  await send(() => Promise.reject(new DOMException("timed out", "TimeoutError")));
+  expect(input("Cantidad para M / Azul").readOnly).toBe(true);
+  again();
+
+  await send(lost);
+  expect(text()).not.toContain("No sabemos si el ajuste se guardó.");
+  expect(input("Cantidad para M / Azul").readOnly).toBe(false);
+  vi.restoreAllMocks();
+});
+
 test("leaving the stock adjustment while it saves does not open the history or show its notice", async () => {
   const first = pending();
   const router = await open([medium], () => first.promise);

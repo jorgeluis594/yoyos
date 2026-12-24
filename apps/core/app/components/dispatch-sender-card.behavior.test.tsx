@@ -74,3 +74,11 @@ test("the sender's last text ends saved when it is typed during a save", async (
   expect(bodies).toEqual([{ name: "Primero", phone: null }, { name: "Segundo", phone: null }]);
   expect(container.textContent).toContain("Guardado");
 });
+
+test("the sender is saved trimmed, and an empty field as none", async () => {
+  answers = [() => answer("Fantastidog")];
+  type("sender-name", " Fantastidog ");
+  type("sender-phone", "  ");
+  await flush();
+  expect(bodies).toEqual([{ name: "Fantastidog", phone: null }]);
+});

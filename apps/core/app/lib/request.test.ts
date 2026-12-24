@@ -40,3 +40,11 @@ test("stops waiting at the time limit and when the caller cancels", async () => 
   controller.abort();
   await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
 });
+
+test("a successful answer whose body is cut is neither a failed fetch nor a refusal", async () => {
+  answerWith(() => new Response(new ReadableStream({ start: (stream) => stream.error(new TypeError("network error")) }), { status: 201 }));
+  const error = await requestJson("/api/x", schema).catch((cause: unknown) => cause);
+  expect(error).toBeInstanceOf(Error);
+  expect(error).not.toBeInstanceOf(TypeError);
+  expect(error).not.toBeInstanceOf(RequestError);
+});
