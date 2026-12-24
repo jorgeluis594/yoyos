@@ -1,6 +1,7 @@
 import type { CustomerDocumentJson } from "@shared/contracts/customers";
 import type { OrderBilling } from "@shared/orders-billing";
 import { completeOrderSchema, newOrderCustomerSchema, ratedDeliverySelectionSchema, type CompleteOrderRequest, type OrderAggregateResponse } from "@shared/contracts/orders";
+import { freeDeliveryFor, orderDiscountAmount, priceLine, type DiscountValue, type FreeDeliveryTerms, type PricedLine, type Promotion } from "@shared/discounts";
 import { err, ok } from "@shared/functional";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
 import { add, multiply, subtract, type Currency, type Money, type MoneyError } from "@shared/money";
@@ -25,6 +26,9 @@ type Delivery = NonNullable<Order["delivery"]>;
 export type DeliveryTab = "none" | "home" | "agency" | "store";
 export type DocumentType = "absent" | "national_id" | "passport" | "foreign_id";
 
+/** A discount a person gave, as the screen holds it. `givenBy` is a name; `null` is the person who is typing, who is the one saving. */
+export type DraftDiscount = Readonly<{ value: DiscountValue; reason: string | null; givenBy: string | null }>;
+
 /** One line of the products card. A saved line keeps its saved price; a line from the picker carries the catalog price. */
 export type DraftLine = Readonly<{
   variantId: string; productName: string; attributes: Readonly<Record<string, string>>; sku: string | null; unitPrice: Money;
@@ -34,6 +38,12 @@ export type DraftLine = Readonly<{
   stock: number | null;
   /** False when the line catalog says the variant is no longer sold. */
   sellable: boolean;
+  /** A saved line's price before discounts; absent when it is `unitPrice`. A picked line's `unitPrice` is already the regular one. */
+  regularPrice?: Money;
+  /** The promotions that reach the line: the one a saved line stored, or the active ones of a picked product. */
+  promotions?: readonly Promotion[];
+  /** The discount given by hand. */
+  discount?: DraftDiscount | null;
 }>;
 /** The customer of the sale: none, one picked from the search, a Nuevo cliente typed in the form, or a saved order's buyer copy before any change. */
 export type CustomerDraft =
@@ -54,6 +64,9 @@ export type DeliveryFields = Readonly<{
   rateAtDestination?: boolean;
   /** Set with `ratePrice`: the extra fee of the chosen rate, if any. */
   rateExtraFee?: OrderExtraFee | null;
+  /** Set with `ratePrice`: the zone of the chosen rate and the free deliveries active when it was quoted. */
+  rateZoneId?: string;
+  freeDeliveries?: readonly FreeDeliveryTerms[];
   name: string; phone: string; documentType: DocumentType; document: string; address: string; instructions: string;
 }>;
 export type DeliveryDraft = Readonly<{ tab: DeliveryTab; fields: DeliveryFields; sameAsCustomer: boolean }>;
@@ -65,12 +78,14 @@ export type PaymentRow = Readonly<{ paymentId: string; amount: string; deductSto
 export type OrderViewDraft = Readonly<{
   orderId: string; currency: Currency; items: readonly DraftLine[]; customer: CustomerDraft; delivery: DeliveryDraft;
   payments: readonly PaymentRow[]; deliverImmediately: boolean;
+  /** The discount on the whole order; part of the products. */
+  orderDiscount?: DraftDiscount | null;
 }>;
 
-type Parts = Readonly<{ items: readonly DraftLine[]; customer: CustomerDraft; delivery: DeliveryDraft }>;
+type Parts = Readonly<{ items: readonly DraftLine[]; orderDiscount?: DraftDiscount | null; customer: CustomerDraft; delivery: DeliveryDraft }>;
 type PartBase<T> = Readonly<{ saved: T; revision: string }>;
 /** The saved state and revision each part was loaded with. It moves only as §6.4 of the design says. */
-export type ViewBase = Readonly<{ items: PartBase<readonly DraftLine[]>; customer: PartBase<CustomerDraft>; delivery: PartBase<DeliveryDraft> }>;
+export type ViewBase = Readonly<{ items: PartBase<readonly DraftLine[]> & Readonly<{ orderDiscount?: DraftDiscount | null }>; customer: PartBase<CustomerDraft>; delivery: PartBase<DeliveryDraft> }>;
 export type LoadedOrder = Readonly<{ order: Order; revisions: Revisions; lineCatalog: LineCatalog }>;
 export type OrderViewState = Readonly<{
   draft: OrderViewDraft; base: ViewBase | null; loaded: LoadedOrder | null;
@@ -98,11 +113,16 @@ const digits = (phone: string) => phone.replace(/\D/g, "");
 const customerOf = (order: Order): CustomerDraft => order.buyer ? { kind: "copy", name: order.buyer.name ?? "", phone: order.buyer.phone ?? "" } : noCustomer;
 const deliveryLocked = (order: Order) => order.cancelled || order.deliveryStatus !== "pending";
 
+const draftDiscountOf = (manual: Readonly<{ value: DiscountValue; reason: string | null; givenBy: Readonly<{ name: string }> }>): DraftDiscount =>
+  ({ value: manual.value, reason: manual.reason, givenBy: manual.givenBy.name });
+
 function linesOf(order: Order, lineCatalog: LineCatalog): readonly DraftLine[] {
   return order.items.map((item) => {
     const entry = lineCatalog === null ? undefined : lineCatalog[item.variantId];
+    const stored = order.discounts?.lines.find((line) => line.itemId === item.id);
     return { variantId: item.variantId, productName: item.productName, attributes: item.variantAttributes, sku: item.sku, unitPrice: item.unitPrice,
-      quantityText: String(item.quantity), stock: entry?.stock ?? null, sellable: lineCatalog === null || entry !== undefined };
+      quantityText: String(item.quantity), stock: entry?.stock ?? null, sellable: lineCatalog === null || entry !== undefined,
+      ...stored ? { regularPrice: stored.regularUnitPrice, promotions: stored.promotion ? [stored.promotion] : [], discount: stored.manual ? draftDiscountOf(stored.manual) : null } : {} };
   });
 }
 
@@ -127,10 +147,11 @@ function deliveryOf(order: Order, customer: CustomerDraft): DeliveryDraft {
 
 function partsOf({ order, lineCatalog }: Pick<LoadedOrder, "order" | "lineCatalog">): Parts {
   const customer = customerOf(order);
-  return { items: linesOf(order, lineCatalog), customer, delivery: deliveryOf(order, customer) };
+  const discount = order.discounts?.order;
+  return { items: linesOf(order, lineCatalog), orderDiscount: discount ? draftDiscountOf(discount) : null, customer, delivery: deliveryOf(order, customer) };
 }
 
-const baseOf = (saved: Parts, revisions: Revisions): ViewBase => ({ items: { saved: saved.items, revision: revisions.items },
+const baseOf = (saved: Parts, revisions: Revisions): ViewBase => ({ items: { saved: saved.items, orderDiscount: saved.orderDiscount, revision: revisions.items },
   customer: { saved: saved.customer, revision: revisions.customer }, delivery: { saved: saved.delivery, revision: revisions.delivery } });
 
 export function initialDraft(source: DraftSource): OrderViewState {
@@ -170,9 +191,14 @@ function customerKey(customer: CustomerDraft): string {
   return JSON.stringify([customer.kind, ...customer.kind === "picked" ? [customer.customerId] : [], ...customer.kind === "new" ? [customer.document] : [], ...copy]);
 }
 
+/** What makes two discounts the same: the value and the reason, whoever gave it. */
+const discountKey = (discount: DraftDiscount | null | undefined): string => !discount ? ""
+  : JSON.stringify([discount.value.kind, discount.value.kind === "percent" ? discount.value.percent : discount.value.amount.amount, discount.reason]);
+
 /** Canonical content of a part, so that equal content means no unsaved change whatever the order of the lines or the typed leading zeros. */
 function keyOf(part: OrderPart, value: Parts): string {
-  if (part === "items") return JSON.stringify(value.items.map((line) => [line.variantId, /^\d+$/.test(line.quantityText.trim()) ? Number(line.quantityText) : line.quantityText]).sort());
+  if (part === "items") return JSON.stringify([value.items.map((line) => [line.variantId, /^\d+$/.test(line.quantityText.trim()) ? Number(line.quantityText) : line.quantityText, discountKey(line.discount)]).sort(),
+    discountKey(value.orderDiscount)]);
   if (part === "customer") return customerKey(value.customer);
   const { tab, fields } = value.delivery;
   if (tab === "none") return "none";
@@ -183,7 +209,7 @@ function keyOf(part: OrderPart, value: Parts): string {
 }
 
 const partsOfState = (state: OrderViewState): Parts => state.draft;
-const savedParts = (base: ViewBase): Parts => ({ items: base.items.saved, customer: base.customer.saved, delivery: base.delivery.saved });
+const savedParts = (base: ViewBase): Parts => ({ items: base.items.saved, orderDiscount: base.items.orderDiscount, customer: base.customer.saved, delivery: base.delivery.saved });
 const isEdited = (part: OrderPart, draft: Parts, base: ViewBase) => keyOf(part, draft) !== keyOf(part, savedParts(base));
 
 /** Parts whose draft differs from the saved state, in screen order. A new sale has no saved state, so none. */
@@ -248,7 +274,11 @@ export type Estimate = Readonly<{ subtotal: Money; delivery: Money; paid: Money;
   /** The delivery is paid at destination without a price: shown as «Se paga en destino», adds nothing. */
   destinationUnpriced?: boolean;
   /** The delivery's extra fee: shown in its own row; part of the total only when it is prepaid. */
-  extraFee?: OrderExtraFee | null }>;
+  extraFee?: OrderExtraFee | null;
+  /** What the order discount takes off the subtotal. */
+  discount?: Money;
+  /** The free delivery the order gets: what Yoyos stops charging and the minimum that gives it. */
+  freeDelivery?: Readonly<{ terms: FreeDeliveryTerms; cost: Money }> | null }>;
 
 const zero = (currency: Currency): Money => ({ amount: 0, currency });
 
@@ -258,20 +288,24 @@ export function withPricing(state: OrderViewState, known: Readonly<Record<string
 }
 
 /**
- * The unit price the screen estimates for a line. A variant already in the saved order is a kept line, also when the seller removed it and added it again:
- * it keeps its saved price unless its quantity changed and its variant has volume prices now. Any other line is new. Core decides on save.
+ * The price the screen estimates for a line, with the engine core uses. A variant already in the saved order is a kept line, also when the seller
+ * removed it and added it again: it keeps its saved regular price unless its quantity changed and its variant has volume prices now, and the
+ * promotion it stored. Any other line is new. Core decides on save.
  */
-export function lineUnitPrice(state: OrderViewState, line: DraftLine): Money {
+export function linePrice(state: OrderViewState, line: DraftLine): PricedLine {
   const quantity = quantityOf(line);
   const savedLine = state.base?.items.saved.find((saved) => saved.variantId === line.variantId);
   const pricing = state.pricing?.[line.variantId] ?? null;
+  let regular: Money;
   if (savedLine) {
     const savedQuantity = quantityOf(savedLine);
-    return quantity === null || savedQuantity === null ? savedLine.unitPrice
-      : resolveLineUnitPrice({ kind: "kept", unitPrice: savedLine.unitPrice, quantity: savedQuantity, pricing }, quantity);
-  }
-  return quantity === null || pricing === null ? line.unitPrice : resolveLineUnitPrice({ kind: "new", pricing }, quantity);
+    const stored = savedLine.regularPrice ?? savedLine.unitPrice;
+    regular = quantity === null || savedQuantity === null ? stored : resolveLineUnitPrice({ kind: "kept", unitPrice: stored, quantity: savedQuantity, pricing }, quantity);
+  } else regular = quantity === null || pricing === null ? line.regularPrice ?? line.unitPrice : resolveLineUnitPrice({ kind: "new", pricing }, quantity);
+  return priceLine({ regularUnitPrice: regular, promotions: (savedLine ?? line).promotions ?? [], manual: line.discount?.value ?? null });
 }
+
+export const lineUnitPrice = (state: OrderViewState, line: DraftLine): Money => linePrice(state, line).unitPrice;
 
 type DeliveryChange = "replace" | "amend";
 function deliveryChangeOf(draft: DeliveryDraft, base: ViewBase): DeliveryChange {
@@ -302,6 +336,36 @@ function deliveryCharge(state: OrderViewState, currency: Currency): Money {
   if (state.base === null) return delivery.tab === "none" || delivery.fields.ratePrice === undefined ? zero(currency) : chargeOfRate(delivery.fields, delivery.fields.ratePrice, currency);
   if (delivery.tab === "none" || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend") return savedCharge;
   return delivery.fields.ratePrice !== undefined ? chargeOfRate(delivery.fields, delivery.fields.ratePrice, currency) : savedCharge;
+}
+
+/** Whether the delivery on screen is the saved one, so the order's stored amounts and terms apply to it. */
+function usesSavedDelivery(state: OrderViewState): boolean {
+  const { delivery } = state.draft;
+  return state.base !== null && (delivery.fields.ratePrice === undefined || screenLocks(state).delivery !== null || deliveryChangeOf(delivery, state.base) === "amend");
+}
+
+/**
+ * The free delivery of what is on screen. A standing delivery keeps the one it has while the products reach its minimum (one it would
+ * newly win is not anticipated: its zone is unknown here); a newly quoted one is decided as core does.
+ */
+function freeDeliveryOnScreen(state: OrderViewState, products: Money): Estimate["freeDelivery"] {
+  const { delivery } = state.draft;
+  if (delivery.tab === "store" || delivery.tab === "none") return null;
+  const order = state.loaded?.order;
+  const kept = order?.discounts?.freeDelivery?.terms ?? null;
+  if (usesSavedDelivery(state)) return kept && order?.deliveryCost && products.amount >= kept.minimum.amount ? { terms: kept, cost: order.deliveryCost } : null;
+  const cost = delivery.fields.ratePrice ?? null;
+  const terms = freeDeliveryFor({ offers: delivery.fields.freeDeliveries ?? [], kept, products, zoneId: delivery.fields.rateZoneId ?? null, cost,
+    payment: delivery.fields.rateAtDestination ? "at_destination" : "prepaid" });
+  return terms && cost ? { terms, cost } : null;
+}
+
+/** The saved order had a free delivery and what is on screen charges for the delivery, here or to the courier. */
+export function losesFreeDelivery(state: OrderViewState): boolean {
+  if (!state.loaded?.order.discounts?.freeDelivery) return false;
+  const totals = estimate(state);
+  return totals.success && !totals.data.freeDelivery && state.draft.delivery.tab !== "store"
+    && (totals.data.delivery.amount > 0 || (totals.data.destinationFee?.amount ?? 0) > 0 || totals.data.destinationUnpriced === true);
 }
 
 /** Whether a saved delivery was agreed to be paid at destination. */
@@ -377,9 +441,17 @@ export function estimate(state: OrderViewState): Result<Estimate, MoneyError> {
     subtotal = lineTotal.success ? add(lineTotal.data)(subtotal.data) : lineTotal;
   }
   if (!subtotal.success) return subtotal;
-  const delivery = deliveryCharge(state, currency);
+  const orderDiscount = state.draft.orderDiscount;
+  const discount = orderDiscount ? orderDiscountAmount(orderDiscount.value, subtotal.data) : zero(currency);
+  const products = subtract(discount)(subtotal.data);
+  if (!products.success) return products;
+  const freeDelivery = freeDeliveryOnScreen(state, products.data);
+  // A standing delivery that loses its free delivery charges its cost again, unless the courier collects it.
+  const lost = !freeDelivery && usesSavedDelivery(state) && state.loaded?.order.discounts?.freeDelivery && state.draft.delivery.tab !== "store" && !isPaidAtDestination(state.loaded.order.delivery)
+    ? state.loaded.order.deliveryCost : null;
+  const delivery = freeDelivery ? zero(currency) : lost ?? deliveryCharge(state, currency);
   const extraFee = extraFeeOnScreen(state);
-  const withDelivery = add(delivery)(subtotal.data);
+  const withDelivery = add(delivery)(products.data);
   const total = withDelivery.success && extraFee?.payment === "prepaid" ? add(extraFee.amount)(withDelivery.data) : withDelivery;
   if (!total.success) return total;
   const paid = sumPaid(state, currency, total.data);
@@ -389,7 +461,8 @@ export function estimate(state: OrderViewState): Result<Estimate, MoneyError> {
   const balance = owed.data.amount > 0 ? owed.data : zero(currency);
   const excess = owed.data.amount < 0 ? multiply(owed.data)(-1) : ok(zero(currency));
   if (!excess.success) return excess;
-  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data, destinationFee: destinationFee(state), destinationUnpriced: destinationUnpriced(state), extraFee });
+  return ok({ subtotal: subtotal.data, delivery, paid: paid.data, total: total.data, balance, excess: excess.data, destinationFee: destinationFee(state), destinationUnpriced: destinationUnpriced(state), extraFee,
+    discount, freeDelivery });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -516,14 +589,26 @@ function deliveryRequest(delivery: DeliveryDraft, base: ViewBase, currency: Curr
   return ok({ ...pinned, change: { kind: "replace", selection: selection.data, expectedPrice } });
 }
 
-/** The request of **Guardar cambios**: only the parts that differ, each with the revision it was pinned with. */
-export function buildEditRequest(state: OrderViewState): Result<EditOrderRequest, RequestError> {
+const discountRequestOf = (discount: DraftDiscount | null | undefined) => discount ? { value: discount.value, reason: discount.reason } : null;
+
+/** A line or order discount travels only when it changed: absent keeps the stored one, `null` removes it. */
+function changedDiscount<K extends string>(key: K, draft: DraftDiscount | null | undefined, saved: DraftDiscount | null | undefined): Partial<Record<K, ReturnType<typeof discountRequestOf>>> {
+  return discountKey(draft) === discountKey(saved) ? {} : { [key]: discountRequestOf(draft) } as Record<K, ReturnType<typeof discountRequestOf>>;
+}
+
+/**
+ * The request of **Guardar cambios**: only the parts that differ, each with the revision it was pinned with. A change that would lose the free
+ * delivery is refused by core unless `freeDeliveryLoss` accepts it.
+ */
+export function buildEditRequest(state: OrderViewState, freeDeliveryLoss: "refuse" | "accept" = "refuse"): Result<EditOrderRequest, RequestError> {
   const { draft, base } = state;
   const edited = unsavedParts(state);
   if (base === null || edited.length === 0) return err({ code: "NO_CHANGES", message: "There is nothing to save" });
   if (invalidFields(state).length > 0) return invalid("A field is invalid");
   const body: Record<string, unknown> = { operation: "save_changes" };
-  if (edited.includes("items")) body.items = { base: base.items.revision, lines: draft.items.map((line) => ({ variantId: line.variantId, quantity: quantityOf(line) })) };
+  if (edited.includes("items")) body.items = { base: base.items.revision, lines: draft.items.map((line) => ({ variantId: line.variantId, quantity: quantityOf(line),
+    ...changedDiscount("discount", line.discount, base.items.saved.find((saved) => saved.variantId === line.variantId)?.discount) })),
+  ...changedDiscount("orderDiscount", draft.orderDiscount, base.items.orderDiscount) };
   if (edited.includes("customer")) {
     const target = editTargetOf(draft.customer);
     body.customer = { base: base.customer.revision, value: customerValueOf(draft.customer), ...target ? { target } : {} };
@@ -533,6 +618,7 @@ export function buildEditRequest(state: OrderViewState): Result<EditOrderRequest
     if (!delivery.success) return delivery;
     body.delivery = delivery.data;
   }
+  if (body.items || body.delivery) body.freeDeliveryLoss = freeDeliveryLoss;
   const parsed = editOrderRequestSchema.safeParse(body);
   return parsed.success ? ok(parsed.data) : invalid("The request does not pass its schema");
 }
@@ -550,7 +636,8 @@ export function buildCreateRequest(state: OrderViewState): Result<CompleteOrderR
     delivery = { delivery: selection.data, expectedPrice };
   }
   const parsed = completeOrderSchema.safeParse({
-    id: draft.orderId, items: draft.items.map((line) => ({ variantId: line.variantId, quantity: quantityOf(line) })),
+    id: draft.orderId, items: draft.items.map((line) => ({ variantId: line.variantId, quantity: quantityOf(line), ...line.discount ? { discount: discountRequestOf(line.discount) } : {} })),
+    ...(draft.orderDiscount ? { orderDiscount: discountRequestOf(draft.orderDiscount) } : {}),
     ...(customer ? { customer } : {}),
     ...(draft.payments.length > 0 ? { payments: draft.payments.map((payment) => ({ paymentId: payment.paymentId, amount: { amount: Number(payment.amount), currency: draft.currency },
       ...choiceRequestFields(payment), deductStockIfPartial: payment.deductStockIfPartial })) } : {}),
@@ -581,7 +668,7 @@ function pin(state: OrderViewState, fresh: LoadedOrder, takeFresh: (part: OrderP
   return { ...state, loaded: fresh, base: {
     items: take.has("items") ? freshBase.items : base.items, customer: take.has("customer") ? freshBase.customer : base.customer,
     delivery: take.has("delivery") ? freshBase.delivery : base.delivery },
-  draft: { ...state.draft, items: take.has("items") ? saved.items : kept, customer: take.has("customer") ? saved.customer : state.draft.customer,
+  draft: { ...state.draft, items: take.has("items") ? saved.items : kept, orderDiscount: take.has("items") ? saved.orderDiscount : state.draft.orderDiscount, customer: take.has("customer") ? saved.customer : state.draft.customer,
     delivery } };
 }
 
@@ -618,7 +705,7 @@ export function discardChanges(state: OrderViewState, only: readonly OrderPart[]
   const { base } = state;
   if (base === null) return state;
   const saved = savedParts(base);
-  return { ...state, draft: { ...state.draft, items: only.includes("items") ? saved.items : state.draft.items,
+  return { ...state, draft: { ...state.draft, items: only.includes("items") ? saved.items : state.draft.items, orderDiscount: only.includes("items") ? saved.orderDiscount : state.draft.orderDiscount,
     customer: only.includes("customer") ? saved.customer : state.draft.customer, delivery: only.includes("delivery") ? saved.delivery : state.draft.delivery } };
 }
 
@@ -637,4 +724,15 @@ export function inDoubtOutcome(reread: Order, draft: OrderViewDraft, base: ViewB
   const outcomes = sent.map((part) => keyOf(part, current) === keyOf(part, draft) ? "applied" : keyOf(part, current) === keyOf(part, savedParts(base)) ? "not_applied" : "changed");
   if (outcomes.length === 0 || outcomes.every((outcome) => outcome === "not_applied")) return "not_applied";
   return outcomes.every((outcome) => outcome === "applied") ? "applied" : "changed";
+}
+
+/** Whether a part the save did not send was saved by somebody else meanwhile. */
+export function changedByOthers(reread: Order, draft: OrderViewDraft, base: ViewBase): boolean {
+  const current = partsOf({ order: reread, lineCatalog: null });
+  return parts.some((part) => !isEdited(part, draft, base) && keyOf(part, current) !== keyOf(part, savedParts(base)));
+}
+
+/** **Quitar descuentos**: every discount given by hand leaves the edit, without saving. Promotions stay. */
+export function removeManualDiscounts(state: OrderViewState): OrderViewState {
+  return { ...state, draft: { ...state.draft, orderDiscount: null, items: state.draft.items.map((line) => line.discount ? { ...line, discount: null } : line) } };
 }

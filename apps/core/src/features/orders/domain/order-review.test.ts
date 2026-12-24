@@ -123,6 +123,13 @@ describe("loadedItemsRevision", () => {
     expect(loadedItemsRevision(now.items, newChanges)).toBe(orderRevisions(loaded).items);
   });
 
+  test("keeps the order discount in the rebuilt revision", () => {
+    const discounts = { order: { value: { kind: "amount" as const, amount: money(5) }, reason: null, givenBy: { userId: "seller", name: "Ana" }, amount: money(5) }, freeDelivery: null };
+    const loaded = orderOf([polo, gorra], { discounts });
+    expect(loadedItemsRevision(loaded.items, [], discounts)).toBe(orderRevisions(loaded).items);
+    expect(loadedItemsRevision(loaded.items, [])).not.toBe(orderRevisions(loaded).items);
+  });
+
   test("detects a seller edit when the rebuilt revision differs from the loaded one", () => {
     const loaded = orderOf([polo, gorra]);
     const edited = orderOf([itemOf(3, "Polo", 9), gorra]);

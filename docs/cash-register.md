@@ -24,7 +24,7 @@ Sources of truth, under `apps/core/`: `src/features/in-store-sales/` (charge, sc
 | --- | --- |
 | What it is | A normal [order](orders.md), paid in full and delivered on the spot, without a delivery. It gets the next order number, its customer when there is one and its stock movements, and counts in reports like any order. Reason: stock, customers, reports and vouchers stay the same (rejected: another entity) |
 | All or nothing | Order, payments, stock and its place in the open shift are recorded together or not at all |
-| Prices | Sale price and [volume prices](volume-prices.md), resolved by core when charging. The seller cannot type a price |
+| Prices | Sale price and [volume prices](volume-prices.md), resolved by core when charging. The seller cannot type a price. [Promotions, manual discounts and free delivery](discounts.md#reusing-the-calculation) do not apply in the in-store sale, so its ticket shows no line or order discount |
 | Total | If it differs from the one on screen, nothing is recorded, the sale takes the new prices and is charged again from one payment row. The voucher and its data are kept. Reason: the customer already heard an amount, and with two rows Yoyos cannot know which one takes the difference |
 | Stock | The main warehouse. If any product is short, nothing is recorded and every short line says what there is. An in-store sale never waits for stock, because the goods are handed over at once |
 | Payments | The rows add up exactly to the total, at most 20 rows. Methods are the business's current [payment methods](checkout.md#payment-methods), hidden ones included. The catalog of Yape, Plin and transfer offered elsewhere with an empty list is not used, because a shift's totals need named methods |

@@ -1,32 +1,50 @@
 import { err, ok } from "@shared/functional";
+import type { FreeDeliveryTerms } from "@shared/discounts";
 import type { Currency, Money } from "@shared/money";
 import type { Result } from "@shared/result";
 import { orderStateMachine, parseRatedDeliverySelection, type RatedDeliverySelection, type OrderAggregate, type OrderDomainError, type ResolvedDelivery } from "@core/src/features/orders/domain/order-state-machine";
 import type { CustomerDelivery, CustomerId } from "@core/src/features/customers/domain/customer";
 import type { OrderAccess } from "@core/src/features/orders/application/create-order";
-import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
+import type { CompanyId, OrderDiscountError, OrderId } from "@core/src/features/orders/domain/order";
+import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { ResolveRateError } from "@core/src/features/delivery-settings";
 import type { PeruDistrictError } from "@shared/peru-geography";
 import type { TransactionEndingError } from "@core/src/shared/application/contained-failure";
 import type { OrderDeliveryChanged } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
 import { describeOrderStockDue, orderWithStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
+import { freeDeliveryLossOf } from "@core/src/features/orders/domain/order-discounts";
 
-export type RatedSetDeliveryInput = Readonly<{ orderId: OrderId; delivery: RatedDeliverySelection; expectedPrice: Money | null }>;
+export type RatedSetDeliveryInput = Readonly<{ orderId: OrderId; delivery: RatedDeliverySelection; expectedPrice: Money | null;
+  /** What a client that knows the notice asks: «refuse» saves nothing when the change loses the free delivery. Absent charges it. */
+  freeDeliveryLoss?: "refuse" | "accept";
+  /** The active free deliveries, when the caller already read them. */
+  freeDeliveries?: readonly FreeDeliveryTerms[] }>;
 export type SetDeliveryInput = RatedSetDeliveryInput;
-export type InitialOrderDeliveryInput = Omit<RatedSetDeliveryInput, "orderId">;
-export type SetDeliveryError = OrderDomainError | ResolveRateError | PeruDistrictError | Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "DELIVERY_UNAVAILABLE" | "DELIVERY_METHOD_DISABLED" | "INVALID_STORED_DATA"; message: string; reason?: "resolver_not_integrated" | "availability_unconfirmed" }>;
+export type InitialOrderDeliveryInput = Omit<RatedSetDeliveryInput, "orderId" | "freeDeliveryLoss">;
+export type SetDeliveryError = OrderDomainError | ResolveRateError | PeruDistrictError | ActiveDiscountsError | Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }> | Readonly<{ code: "ORDER_NOT_FOUND" | "PERSISTENCE_UNAVAILABLE" | "DELIVERY_UNAVAILABLE" | "DELIVERY_METHOD_DISABLED" | "INVALID_STORED_DATA"; message: string; reason?: "resolver_not_integrated" | "availability_unconfirmed" }>;
 export type SetDeliveryDependencies = Readonly<{
   transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, SetDeliveryError>>) => Promise<Result<T, SetDeliveryError>>;
   findOrderForUpdate: (id: OrderId, companyId: CompanyId) => Promise<Result<OrderAggregate | null, SetDeliveryError>>;
   resolveRatedDelivery: (selection: RatedDeliverySelection, context: OrderAccess, currency: Currency, expectedPrice: Money | null) => Promise<Result<ResolvedDelivery, SetDeliveryError>>;
-  saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total">) => Promise<Result<null, SetDeliveryError>>;
+  saveDelivery: (id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total" | "discounts" | "deliveryZoneId">) => Promise<Result<null, SetDeliveryError>>;
+  /** Discounts capability: read only when the input brings no free deliveries. */
+  activeFreeDeliveries: () => Promise<Result<readonly FreeDeliveryTerms[], ActiveDiscountsError>>;
+  reportFreeDeliveryLossRefused: (event: Readonly<{ companyId: CompanyId; orderId: OrderId; reason: FreeDeliveryLoss["reason"] }>) => void;
   /** Customers capability: records the order's home delivery as its customer's last delivery, in this transaction. */
   rememberOrderDetails: (details: Readonly<{ customerId: CustomerId; homeDelivery: CustomerDelivery }>) => Promise<Result<null, SetDeliveryError>>;
   /** In-transaction event: the orders listener deducts the stock when the new delivery makes the order due and it fits. */
   publishStockEvent: (payload: OrderDeliveryChanged) => Promise<Result<DeductionOutcome, TransactionEndingError>>;
   findVariantStock: StockReader;
 }>;
+
+type FreeDeliveryLoss = Extract<OrderDiscountError, { code: "FREE_DELIVERY_LOST" }>;
+
+/** The delivery once assigned, with the free delivery it keeps or wins among `offers`. */
+function deliveryWithOffers(order: OrderAggregate, resolved: ResolvedDelivery, offers: readonly FreeDeliveryTerms[]): Result<OrderAggregate, OrderDomainError> {
+  const changed = orderStateMachine.setDelivery(order, { resolved });
+  return changed.success ? orderStateMachine.settleFreeDelivery(changed.data, offers) : changed;
+}
 
 export async function setOrderDelivery(input: SetDeliveryInput, context: OrderAccess, deps: SetDeliveryDependencies): Promise<Result<StockEventResult, SetDeliveryError>> {
   if (!("expectedPrice" in input))
@@ -41,8 +59,15 @@ export async function setOrderDelivery(input: SetDeliveryInput, context: OrderAc
     if (!allowed.success) return allowed;
     const resolved = await deps.resolveRatedDelivery(selection.data, context, found.data.total.currency, input.expectedPrice);
     if (!resolved.success) return resolved;
-    const changed = orderStateMachine.setDelivery(found.data, { resolved: resolved.data });
+    const offers = input.freeDeliveries ? ok(input.freeDeliveries) : await deps.activeFreeDeliveries();
+    if (!offers.success) return offers;
+    const changed = deliveryWithOffers(found.data, resolved.data, offers.data);
     if (!changed.success) return changed;
+    const loss = input.freeDeliveryLoss === "refuse" ? freeDeliveryLossOf(found.data, changed.data) : null;
+    if (loss) {
+      deps.reportFreeDeliveryLossRefused({ companyId: context.companyId, orderId: input.orderId, reason: loss.reason });
+      return err(loss);
+    }
     const { customerId } = changed.data;
     const home = changed.data.delivery;
     if (customerId && home?.method === "home") {

@@ -46,6 +46,10 @@ async function call(path: string, cookie?: string, input?: unknown, method?: str
     ...(input === undefined ? {} : { body: JSON.stringify(input) }) });
 }
 
+/** The order as the mobile app reads it: with the header that makes core send its discounts. */
+const readAsMobile = async (orderId: string, cookie: string) =>
+  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1" } })).json();
+
 function hostContext(companyId: string) {
   const context = new RouterContextProvider();
   context.set(brandHostCompanyContext, companyId as never);
@@ -186,10 +190,10 @@ test("delivery HTTP resolves real configuration, preserves snapshots, replaces a
   const first = assigned.data;
   expect(first).toMatchObject({ delivery: { method: "store", pickupPoint: store.pickupPoint,
     recordedBy: { kind: "seller", userId: seller.userId } }, total: { amount: 20 }, deliveryCost: { amount: 0 }, deliveryCharge: { amount: 0 } });
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(first);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(first);
   const nextStore = { ...store, pickupPoint: { ...store.pickupPoint, address: "Dirección nueva" } };
   expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, agency: { enabled: false }, home: { enabled: false }, store: nextStore }, "PUT")).status).toBe(200);
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(first);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(first);
   expect((await call(`/api/orders/${orderId}/payments`, seller.cookie, { paymentId: randomUUID(), amount: { amount: 20, currency: "PEN" },
     method: "digital_wallet", deductStockIfPartial: false })).status).toBe(200);
   await systemPrisma.user.update({ where: { id: second.userId }, data: { companyId: seller.companyId, companyRole: "admin" } });
@@ -537,11 +541,11 @@ test("home HTTP uses persisted enablement, requires district and replaces store 
   expect(assigned).toMatchObject({ delivery: { method: "home", recipient, destination: { address: "Street 123", district: "MIRAFLORES", districtCode: "040110", instructions: null },
     recordedBy: { kind: "seller", userId: seller.userId } }, deliveryCost: { amount: 6 }, deliveryCharge: { amount: 6 }, total: { amount: 16 } });
   expect(assigned.delivery).not.toHaveProperty("pickupPoint");
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(assigned);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(assigned);
   expect((await call("/api/delivery-settings", seller.cookie, { ...settings, expectedVersion: 2, agency: { enabled: false }, home: { enabled: false } }, "PUT")).status).toBe(200);
   const blocked = await call(`/api/orders/${orderId}/delivery`, seller.cookie, home, "PUT");
   expect(blocked.status).toBe(422); expect(await blocked.json()).toMatchObject({ code: "RATE_UNAVAILABLE" });
-  expect(withoutLink(await (await call(`/api/orders/${orderId}/aggregate`, seller.cookie)).json())).toEqual(assigned);
+  expect(withoutLink(await readAsMobile(orderId, seller.cookie))).toEqual(assigned);
   expect(await (await call("/api/delivery-settings", seller.cookie)).json()).toEqual({ version: 3, agency: { enabled: false }, couriers: [], home: { enabled: false }, store });
 });
 
@@ -991,6 +995,36 @@ test("seller assigns a rate with a prepaid fee, the order stores it and keeps it
   await withTenantIsolation(seller.companyId, async () => { await prisma.deliveryOption.updateMany({ data: { extraFeeAmount: new Prisma.Decimal(9) } }); });
   const read = await call(`/api/orders/${orderId}/aggregate`, seller.cookie);
   expect(orderAggregateSchema.parse(await read.json())).toMatchObject(expected);
+});
+
+test("a free delivery still charges the additional charge", async () => {
+  const seller = await fixture("PE");
+  const recipient = { name: "Ana", phone: "999", identity: { kind: "absent" } };
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" }, payment: "prepaid" };
+  expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 0, zones: [{ kind: "new", name: "Zone", enabled: true, districtCodes: ["150122"], options: [
+    { kind: "new", method: "home", name: "Moto", enabled: true, price: { amount: 12, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: fee }] }] }, "PUT")).status).toBe(200);
+  expect((await call("/api/delivery-settings", seller.cookie, { expectedVersion: 1, home: { enabled: true }, agency: { enabled: false },
+    store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
+  const freeDeliveryId = randomUUID();
+  await withTenantIsolation(seller.companyId, async () => {
+    await prisma.freeDelivery.create({ data: { id: freeDeliveryId, name: "Desde 10", minimum: 10, currency: "PEN", allZones: true, startsOn: new Date("2026-01-01"), createdAt: new Date() } });
+  });
+  const destination = { country: "PE", districtCode: "150122", address: null, instructions: null };
+  const quoted = await fetch(`${base}/api/quotations`, { method: "POST", headers: { origin, cookie: seller.cookie, "content-type": "application/json", "x-order-discounts": "1" },
+    body: JSON.stringify({ destination }) });
+  const quote = quotationResponseSchema.parse(await quoted.json());
+  expect(quote.freeDeliveries).toMatchObject([{ id: freeDeliveryId }]);
+  expect(quote.rates[0].zoneId).toEqual(expect.any(String));
+  const orderId = randomUUID();
+  expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 1 }] })).status).toBe(201);
+  const assigned = await call(`/api/orders/${orderId}/delivery`, seller.cookie, { delivery: { method: "home", rateId: quote.rates[0].id, recipient,
+    destination: { districtCode: "150122", address: "Final street", instructions: null } }, expectedPrice: quote.rates[0].price, freeDeliveryLoss: "refuse" }, "PUT");
+  expect(assigned.status).toBe(200);
+  expect(orderAggregateSchema.parse(await assigned.json())).toMatchObject({ deliveryCost: { amount: 12 }, deliveryCharge: { amount: 0 }, total: { amount: 15 } });
+  await withTenantIsolation(seller.companyId, async () => {
+    expect(await prisma.order.findUnique({ where: { id: orderId } })).toMatchObject({ freeDelivery: { id: freeDeliveryId }, deliveryZoneId: quote.rates[0].zoneId });
+    await prisma.freeDelivery.deleteMany();
+  });
 });
 
 test("seller assigns a paid-at-destination home rate and the order total excludes the fee", async () => {

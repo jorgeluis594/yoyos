@@ -20,7 +20,7 @@ test("save_changes rejects an obsolete price without writes, answers the saved o
       const product = await productEditing.create({ name: "Rated product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } });
-      expect(await orders.create({ id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },
+      expect(await orders.create({ pricing: "automatic_discounts", id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },
         { companyId: tenantId as CompanyId, userId: userId as UserId })).toMatchObject({ success: true });
     });
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, agency: { enabled: false }, home: { enabled: false },

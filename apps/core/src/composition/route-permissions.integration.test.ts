@@ -8,7 +8,7 @@ type Declared = Permission | "any_active_person";
 /** Every private API route and the permission it asks for. A new private route is added here, or the first test fails. */
 const table: Readonly<Record<Declared, readonly string[]>> = {
   "orders.view": [
-    "GET /api/orders", "GET /api/orders/mixed", "GET /api/orders/catalog", "GET /api/orders/variant-prices", "GET /api/orders/:id", "GET /api/orders/:id/aggregate",
+    "GET /api/orders", "GET /api/orders/mixed", "GET /api/orders/catalog", "GET /api/orders/variant-prices", "GET /api/orders/discount-limit", "GET /api/orders/:id", "GET /api/orders/:id/aggregate",
     "GET /api/orders/:id/customer", "GET /api/orders/:id/payment-methods", "GET /api/orders/:orderId/review", "GET /api/company/payment-methods",
     "GET /api/company/dispatch-sender", "GET /api/delivery-settings", "GET /api/delivery-settings/courier-catalog", "GET /api/delivery-settings/agency-catalog",
     "GET /api/delivery-settings/zones",
@@ -52,6 +52,8 @@ const table: Readonly<Record<Declared, readonly string[]>> = {
   "publications.manage": [],
   "payment_reader.use": ["POST /api/wallet-payments"],
   "assistants.manage": [],
+  "discounts.manage": [],
+  "discounts.unlimited": [],
   "team.manage": [
     "GET /api/team", "POST /api/team/invitations", "POST /api/team/invitations/:id/resend", "DELETE /api/team/invitations/:id",
     "PUT /api/team/members/:id/role", "PUT /api/team/members/:id/access",
@@ -108,5 +110,5 @@ test("every private API route declares its permission", () => {
 
 test("the seller is left without exactly the administrator permissions", () => {
   expect((Object.keys(table) as Declared[]).filter((permission) => permission !== "any_active_person" && !permissionsOf("seller").includes(permission)).sort())
-    .toEqual(["assistants.manage", "orders.cancel", "payment_reader.use", "payments.void", "products.manage", "products.view_cost", "publications.manage", "settings.manage", "stock.adjust", "team.manage"]);
+    .toEqual(["assistants.manage", "discounts.manage", "discounts.unlimited", "orders.cancel", "payment_reader.use", "payments.void", "products.manage", "products.view_cost", "publications.manage", "settings.manage", "stock.adjust", "team.manage"]);
 });

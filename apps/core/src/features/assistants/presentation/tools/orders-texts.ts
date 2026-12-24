@@ -71,7 +71,8 @@ export const searchOrdersDescription = [
 
 export const viewOrderDescription = [
   "Muestra todo lo de un pedido que el dueño nombra por su número («¿cómo va el #1042?», el cliente pregunta si salió su pedido). Si el dueño nombra a un cliente en vez de un número, usa primero buscar_pedidos.",
-  "numero: «1042» o «#1042». Devuelve fechas, origen, cliente, cada producto con su combinación, cantidad y precios, totales, recibido y saldo, los pagos (estado, monto y método —el nombre del medio de cobro con que se registró, como «Yape Rosa» o «Efectivo», o «Billetera digital» o «Transferencia bancaria» en pagos antiguos— si está confirmado, fecha, motivo si fue rechazado; un comprobante se menciona como «con comprobante», nunca se envía), la entrega (modalidad, destinatario, teléfono terminado en tres dígitos y destino sin calle ni referencia), si espera o descuenta stock, si está lista para despachar mientras la entrega esté pendiente y el enlace.",
+  "numero: «1042» o «#1042». Devuelve fechas, origen, cliente, cada producto con su combinación, cantidad y precios, los descuentos (cada uno con su valor y lo que rebajó) y la entrega regalada, totales, recibido y saldo, los pagos (estado, monto y método —el nombre del medio de cobro con que se registró, como «Yape Rosa» o «Efectivo», o «Billetera digital» o «Transferencia bancaria» en pagos antiguos— si está confirmado, fecha, motivo si fue rechazado; un comprobante se menciona como «con comprobante», nunca se envía), la entrega (modalidad, destinatario, teléfono terminado en tres dígitos y destino sin calle ni referencia), si espera o descuenta stock, si está lista para despachar mientras la entrega esté pendiente y el enlace.",
+  "El descuento de cada producto ya está restado de su precio_unitario y de su subtotal.",
   "Un número desconocido o de otra tienda responde igual: «No hay un pedido #N en tu tienda.».",
 ].join(" ");
 

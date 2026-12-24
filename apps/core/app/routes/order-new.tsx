@@ -19,13 +19,15 @@ import { ErrorState } from "@core/app/components/ui/error-state";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { checkOrderExists } from "@core/src/features/orders/presentation/order-existence";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
-import { applyRateRecovery, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
-import { buildCreateRequest, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { applyRateRecovery, clearSaleSaved, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
+import { buildCreateRequest, estimate, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import type { PageCrumb } from "@core/app/routes/private-layout";
 import { requirePagePermission, requireActionPermission } from "@core/app/page-access";
 import { SectionRefused, sectionRefusalOf } from "@core/app/components/section-refused";
+import { discountLimitOf } from "@core/app/lib/discount-limit";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 /** The top bar's breadcrumb ends with «Nueva venta», as a saved order's ends with «Pedido #N»: the page itself has no breadcrumb. */
 export const handle: { crumb: PageCrumb } = { crumb: (_data, t) => t("orderView.header.newSale") };
@@ -37,6 +39,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const base = companyPath(new URL(request.url).pathname, access.company.country, "/orders");
   return { ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
+    userName: access.user.name,
+    discountLimit: await discountLimitOf(access),
     canConfigure: access.permissions.includes("settings.manage"), canCreateProducts: access.permissions.includes("products.manage") };
 }
 
@@ -51,6 +55,9 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const [first, ...rest] = parsed.data.items;
   if (!first) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa los datos de la venta." });
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
+  const lineDiscounts = parsed.data.items.flatMap((line) => line.discount ? [{ variantId: line.variantId as VariantId, discount: line.discount }] : []);
+  const discounts = lineDiscounts.length > 0 || parsed.data.orderDiscount ? { lines: lineDiscounts, order: parsed.data.orderDiscount ?? null,
+    authorName: access.user.name, authority: sellingAccessOf(access).discountAuthority } : undefined;
   let delivery: Omit<RatedSetDeliveryInput, "orderId"> | undefined;
   if (parsed.data.delivery) {
     const input = parsed.data.delivery;
@@ -58,8 +65,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
     if (!selected.success) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa la entrega." });
     delivery = { delivery: selected.data, expectedPrice: input.expectedPrice };
   }
-  const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale",
-    items: [item(first), ...rest.map(item)],
+  const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale", pricing: "automatic_discounts",
+    items: [item(first), ...rest.map(item)], ...discounts ? { discounts } : {},
     payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
       deductStockIfPartial: payment.deductStockIfPartial })),
     delivery,
@@ -67,7 +74,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
   { companyId: access.company.id, userId: access.user.id });
   if (!result.success) return orderActionErrorSchema.parse({ code: result.error.code,
     ...(result.error.code === "TOTAL_CHANGED" && "currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}),
-    ...(result.error.code === "VARIANT_NOT_FOUND" && "variantId" in result.error ? { variantId: result.error.variantId } : {}), error: result.error.code === "INSUFFICIENT_STOCK" ? "No hay stock suficiente para uno de los productos." :
+    ...(result.error.code === "VARIANT_NOT_FOUND" && "variantId" in result.error ? { variantId: result.error.variantId } : {}),
+    ...(result.error.code === "SELLER_DISCOUNT_LIMIT" ? { cause: result.error.cause, maximum: result.error.maximum, discounts: result.error.discounts } : {}), error: result.error.code === "INSUFFICIENT_STOCK" ? "No hay stock suficiente para uno de los productos." :
     result.error.code === "ORDER_ALREADY_EXISTS" ? "Esta venta ya se registró. Revisa el historial antes de intentar otra." :
     result.error.code === "VARIANT_NOT_FOUND" ? "Uno de los productos ya no está disponible." :
     result.error.code === "CURRENCY_MISMATCH" ? "Los productos deben tener la misma moneda." :
@@ -116,8 +124,11 @@ export default function OrderNew() {
 
   // A lost answer is resolved by reading the order with the same id: found, the sale was saved; missing, the form is intact and saving again can never make a second order.
   const orderId = state.draft.orderId;
+  // A refused save stored nothing: its mark would blame current prices for the total of a later save.
+  useEffect(() => { if (result && "code" in result) clearSaleSaved(orderId); }, [result]); // eslint-disable-line react-hooks/exhaustive-deps
   const readOrder = useCallback(() => void checkOrderExists(orderId).then((found) => {
-    if (found === "exists") { markSaleSaved(orderId); navigate(orderPath, { replace: true }); return; }
+    // `save()` already marked the sale, with the total the seller saw.
+    if (found === "exists") { navigate(orderPath, { replace: true }); return; }
     if (found === "unknown") { setDoubt("failed"); return; }
     // Missing: the form is intact and saving again can never make a second order.
     setDoubt(null);
@@ -140,7 +151,8 @@ export default function OrderNew() {
     setOutcome(null);
     if (invalidFields(state).length > 0 || !request.success) { setAttempts((count) => count + 1); return; }
     setOutcome(null);
-    markSaleSaved(orderId);
+    const shown = estimate(state);
+    markSaleSaved(orderId, shown.success ? shown.data.total : null);
     submit({ order: JSON.stringify(request.data) }, { method: "post", replace: true });
   }
 
@@ -158,6 +170,7 @@ export default function OrderNew() {
     catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={notice} attempts={attempts}
     unavailableVariantId={outcome?.unavailableVariantId ?? null} coverRequired={outcome?.coverRequired ?? false}
     format={{ amount: money, date: (iso) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(iso)) }}
+    userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setOutcome((current) => current && { ...current, notice: null })}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")} onDiscard={discard} />;
 }
 

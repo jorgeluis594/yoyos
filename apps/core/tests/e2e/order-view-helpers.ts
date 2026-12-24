@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { browserExpect } from "@core/tests/e2e/fixtures";
 
 /** Adds one unit of a product to the order through the floating picker, the way a seller does: open it, search, press the chip or «Agregar», press «Listo». */
 export async function addToOrder(page: Page, productName: string, variant?: string) {
@@ -47,8 +48,11 @@ export async function editDelivery(page: Page) {
   const card = page.locator("#order-delivery");
   await card.waitFor();
   const edit = card.getByRole("button", { name: "Editar", exact: true });
-  if (await edit.isVisible()) await edit.click();
-  await edit.waitFor({ state: "hidden" });
+  // The server's HTML shows «Editar» before React listens: on a slow host one click can be lost, so it is retried until the editor opens.
+  await browserExpect(async () => {
+    if (await edit.isVisible()) await edit.click({ timeout: 1_000 });
+    await edit.waitFor({ state: "hidden", timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 /** «Ventas» in the breadcrumb above a saved order: the way back to the sales list. */

@@ -3,20 +3,25 @@ import { log, bindRequestOperation } from "@core/src/shared/infrastructure/logge
 import express, { type Request, type Response } from "express";
 import { z } from "zod";
 import { orderCustomerResponseSchema } from "@shared/contracts/customers";
-import { cancelOrderResponseSchema, createOrderSchema, setRatedOrderDeliverySchema, orderApiErrorSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
+import { cancelOrderResponseSchema, createOrderSchema, type OrderCustomerInputJson, pendingOrderSchema, listOrderAggregatesSchema, listOrdersSchema, orderCatalogSchema, variantPricesQuerySchema, variantPricesResponseSchema, registerPaymentResponseSchema, registerPaymentSchema, rejectPaymentSchema, updateOrderShippingSchema, type OrderSelectionRequest } from "@shared/contracts/orders";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
+import { operationError, unexpected } from "@core/src/features/orders/presentation/order-api-errors";
+import { readsDiscounts } from "@core/src/shared/presentation/reads-discounts";
+import { toSaleCatalogJson, toVariantPricesJson } from "@core/src/features/orders/presentation/order-discount-prices";
 import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { orders, createConfiguredOrder } from "@core/src/features/orders/composition";
 import { toLegacyOrderJson, toOrderAggregateJson, toOrderAggregateListJson, toOrderListJson } from "@core/src/features/orders/presentation/order-json";
-import type { CreateOrderInput, OrderAccess } from "@core/src/features/orders/application/create-order";
+import type { CreateOrderDiscounts, CreateOrderInput, OrderAccess, SellingAccess } from "@core/src/features/orders/application/create-order";
+import { sendOrderDiscountError } from "@core/src/features/orders/presentation/order-discount-errors";
+import type { DiscountRequest, OrderDiscountError } from "@core/src/features/orders/domain/order";
+import { discountLimitSchema } from "@shared/contracts/order-discounts";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import { withSendUrl } from "@core/src/features/orders/presentation/checkout-link-json";
 import { checkoutLinkOf, type CheckoutLinkState } from "@core/src/features/orders/application/checkout-url";
 import { parseScheduledDispatchFilter } from "@core/src/features/orders/application/list-order-aggregates";
 import type { DispatchDate } from "@shared/dispatch-date";
-import type { Money } from "@shared/money";
 import type { RatedSetDeliveryInput } from "@core/src/features/orders/application/set-delivery";
 import type { RegisterPaymentInput } from "@core/src/features/orders/application/register-payment";
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
@@ -24,6 +29,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import type { WalletPaymentId } from "@core/src/features/orders/domain/payment";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import { toOrderPaymentMethodsJson } from "@core/src/features/orders/presentation/order-payment-methods-json";
+import { sellingAccessOf } from "@core/src/features/orders/application/selling-access";
 
 const maxCatalogVariantIds = 100;
 const searchSchema = z.strictObject({ search: z.string().trim().max(100).default(""), inStock: z.literal("true").optional() });
@@ -44,70 +50,39 @@ function queryFrom(request: Request, response: Response): Record<string, string>
   return query;
 }
 
-function operationError(response: Response, error: { code: string; variantId?: string; item?: number; currentPrice?: Money; balanceDue?: Money }) {
-  const issues = error.variantId || error.item !== undefined ? [{ field: "items", reason: error.code,
-    ...(error.variantId ? { variantId: error.variantId } : {}), ...(error.item !== undefined ? { index: error.item } : {}) }] : undefined;
-  switch (error.code) {
-    case "INVALID_ORDER": return apiError(response, 422, "INVALID_ORDER", "Invalid order", issues);
-    case "CURRENCY_MISMATCH": return apiError(response, 422, "CURRENCY_MISMATCH", "Currency mismatch", issues);
-    case "VARIANT_NOT_FOUND": return apiError(response, 404, "VARIANT_NOT_FOUND", "Variant not found", issues);
-    case "CUSTOMER_NOT_FOUND": return apiError(response, 422, "CUSTOMER_NOT_FOUND", "Customer not found");
-    case "PAYMENT_METHOD_NOT_FOUND": return apiError(response, 422, "PAYMENT_METHOD_NOT_FOUND", "Payment method not found");
-    case "INSUFFICIENT_STOCK": return apiError(response, 409, "INSUFFICIENT_STOCK", "Insufficient stock", issues);
-    case "ORDER_ALREADY_EXISTS": return apiError(response, 409, "ORDER_ALREADY_EXISTS", "Order already exists");
-    case "ORDER_NOT_FOUND": return apiError(response, 404, "ORDER_NOT_FOUND", "Order not found");
-    case "INVALID_PAYMENT": return apiError(response, 422, "INVALID_PAYMENT", "Invalid payment");
-    case "PAYMENT_CONFLICT": return apiError(response, 409, "PAYMENT_CONFLICT", "Payment ID conflict");
-    case "PAYMENT_NOT_FOUND": return apiError(response, 404, "PAYMENT_NOT_FOUND", "Payment not found");
-    case "WALLET_PAYMENT_UNAVAILABLE": return apiError(response, 409, "WALLET_PAYMENT_UNAVAILABLE", "The read payment is used or expired");
-    case "RECEIPT_NOT_FOUND": return apiError(response, 422, "RECEIPT_NOT_FOUND", "Receipt not found");
-    case "INVALID_TRANSITION": return apiError(response, 409, "INVALID_TRANSITION", "Invalid order transition");
-    case "DELIVERY_LOCKED": return apiError(response, 409, "DELIVERY_LOCKED", "Delivery is locked");
-    case "PAYMENT_REQUIRED": return apiError(response, 409, "PAYMENT_REQUIRED", "Payment is required");
-    case "STOCK_NOT_DEDUCTED": return apiError(response, 409, "STOCK_NOT_DEDUCTED", "Stock is not deducted");
-    case "ORDER_CANCELLED": return apiError(response, 409, "ORDER_CANCELLED", "Order is cancelled");
-    case "DELIVERY_UNAVAILABLE": return apiError(response, 422, "DELIVERY_UNAVAILABLE", "Delivery is unavailable");
-    case "DELIVERY_METHOD_DISABLED": return apiError(response, 422, "DELIVERY_METHOD_DISABLED", "Delivery method is disabled");
-    case "RATE_UNAVAILABLE": return apiError(response, 422, "RATE_UNAVAILABLE", "Selected delivery rate is unavailable");
-    case "INVALID_DISTRICT": return apiError(response, 422, "INVALID_DISTRICT", "Select a valid district");
-    case "INVALID_DELIVERY_RATE": return apiError(response, 422, "INVALID_DELIVERY_RATE", "Invalid delivery rate");
-    case "TOTAL_CHANGED": return response.status(409).json(orderApiErrorSchema.parse({ code: "TOTAL_CHANGED", error: "Review delivery price", currentPrice: error.currentPrice }));
-    case "PAYMENT_EXCEEDS_BALANCE": return response.status(409).json(orderApiErrorSchema.parse({ code: "PAYMENT_EXCEEDS_BALANCE", error: "Payment exceeds the pending balance", balanceDue: error.balanceDue }));
-    case "SERVICE_UNAVAILABLE": return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
-    case "INTERNAL_ERROR": return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
-    case "INVALID_STORED_DATA": return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
-    case "PERSISTENCE_UNAVAILABLE": return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
-    default:
-      log.error({ event: "unexpected_order_error", err: error }, "unexpected_order_error");
-      return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
-  }
-}
-
-function unexpected(response: Response, error: unknown, context?: Readonly<{ operation: string; orderId: string; userId: string }>) {
-  log.error({ event: "order_api_operation_failed", ...(context ? { operation: context.operation, orderId: context.orderId, userId: context.userId } : {}), err: error }, "order_api_operation_failed");
-  return apiError(response, 500, "INTERNAL_ERROR", "Internal error");
-}
-
 /** Answers an order with its `stockDue`: only due orders cost a stock read. */
 async function sendOrder(response: Response, order: OrderAggregate, options: Readonly<{ status?: number; parse?: (json: ReturnType<typeof toOrderAggregateJson>) => unknown; checkoutLink?: CheckoutLinkState }> = {}) {
   const described = await orders.describeStockDue([order]);
   if (!described.success) return operationError(response, described.error);
   const link = options.checkoutLink;
-  const json = { ...toOrderAggregateJson(order, described.data.get(order.id) ?? null), ...(link && link.kind !== "unknown" ? { checkoutLink: link } : {}) };
+  const json = { ...toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: readsDiscounts(response.req) }), ...(link && link.kind !== "unknown" ? { checkoutLink: link } : {}) };
   return response.status(options.status ?? 200).json(options.parse ? options.parse(json) : json);
 }
 
 export const orderRoutes = express.Router();
-const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess => ({
-  companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId,
-});
+const orderContext = (response: Response<unknown, PrivateLocals>): OrderAccess => ({ companyId: response.locals.auth.company.id as CompanyId, userId: response.locals.auth.user.id as UserId });
+const sellingContext = (response: Response<unknown, PrivateLocals>): SellingAccess => sellingAccessOf(response.locals.auth);
+
+/** A creation can also be refused for its discounts; an installed app sends none, so it never is. */
+function creationError(response: Response, error: Parameters<typeof operationError>[1] | OrderDiscountError) {
+  return isDiscountError(error) ? sendOrderDiscountError(response, error, readsDiscounts(response.req)) : operationError(response, error);
+}
+const isDiscountError = (error: { code: string }): error is OrderDiscountError =>
+  error.code === "INVALID_DISCOUNT" || error.code === "DISCOUNTS_COVER_PRODUCTS" || error.code === "SELLER_DISCOUNT_LIMIT" || error.code === "FREE_DELIVERY_LOST";
+
+/** The discounts of a creation by variant; none when the request names none. */
+function discountsOf(items: readonly Readonly<{ variantId: string; discount?: DiscountRequest }>[], order: DiscountRequest | undefined,
+  access: SellingAccess): CreateOrderDiscounts | undefined {
+  const lines = items.flatMap((item) => item.discount ? [{ variantId: item.variantId as VariantId, discount: item.discount }] : []);
+  return lines.length > 0 || order ? { lines, order: order ?? null, authorName: access.userName, authority: access.discountAuthority } : undefined;
+}
 const orderId = (value: string | undefined) => z.uuid().safeParse(value);
 /** These routes serve the installed app; the web «Nueva venta» creates its orders through its own action. */
 function toCreateOrderInput(value: OrderSelectionRequest & Readonly<{ scheduledDispatchDate?: string; customer?: OrderCustomerInputJson }>): CreateOrderInput {
   const [first, ...rest] = value.items;
   if (!first) throw new Error("Validated order has no items");
   const item = (selection: typeof first) => ({ variantId: selection.variantId as VariantId, quantity: selection.quantity as PositiveInteger });
-  return { id: value.id as OrderId, scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
+  return { id: value.id as OrderId, pricing: "automatic_discounts", scheduledDispatchDate: value.scheduledDispatchDate as DispatchDate | undefined, source: "installed_app",
     ...value.customer ? { customer: toOrderCustomerInput(value.customer) } : {}, items: [item(first), ...rest.map(item)] };
 }
 
@@ -156,7 +131,7 @@ orderRoutes.get("/catalog", requireApiPermission("orders.view"), async (request,
   try {
     const result = await orders.searchProducts("search" in parsed.data ? parsed.data.search : "", "variantIds" in parsed.data ? parsed.data.variantIds : undefined,
       { inStock: "inStock" in parsed.data && parsed.data.inStock === "true" });
-    return result.success ? response.json(orderCatalogSchema.parse(result.data)) : operationError(response, result.error);
+    return result.success ? response.json(orderCatalogSchema.parse(toSaleCatalogJson(result.data, readsDiscounts(request)))) : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 
@@ -166,9 +141,16 @@ orderRoutes.get("/variant-prices", requireApiPermission("orders.view"), async (r
   const parsed = variantPricesQuerySchema.safeParse(query);
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid variant ids");
   try {
-    const result = await orders.findVariantPricing(parsed.data.variantIds as VariantId[]);
+    const result = await orders.findSalePrices(parsed.data.variantIds as VariantId[]);
     if (!result.success) return apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
-    return response.json(variantPricesResponseSchema.parse([...result.data].map(([variantId, pricing]) => ({ variantId, salePrice: pricing.salePrice, volumePrices: pricing.volumePrices }))));
+    return response.json(variantPricesResponseSchema.parse(toVariantPricesJson(result.data, readsDiscounts(request))));
+  } catch (error) { return unexpected(response, error); }
+});
+
+orderRoutes.get("/discount-limit", requireApiPermission("orders.view"), async (_request, response: Response<unknown, PrivateLocals>) => {
+  try {
+    const result = await orders.readDiscountLimit(sellingContext(response));
+    return result.success ? response.json(discountLimitSchema.parse(result.data)) : apiError(response, 503, "SERVICE_UNAVAILABLE", "Service unavailable");
   } catch (error) { return unexpected(response, error); }
 });
 
@@ -230,7 +212,7 @@ orderRoutes.post("/pending", requireApiPermission("orders.sell"), async (request
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
     const result = await orders.create(toCreateOrderInput(parsed.data), orderContext(response));
-    return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
+    return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 
@@ -240,7 +222,7 @@ orderRoutes.post("/immediate-sale", requireApiPermission("orders.sell"), async (
   if (!parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   try {
     const result = await orders.registerImmediateSale(toCreateOrderInput(parsed.data), orderContext(response));
-    return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
+    return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 
@@ -253,23 +235,9 @@ orderRoutes.post("/:id/payments", requireApiPermission("payments.record"), async
     const input: RegisterPaymentInput = { orderId: parsedId.data as OrderId, paymentId: parsed.data.paymentId as PaymentId, source: parsed.data.source,
       amount: parsed.data.amount, choice: toPaymentChoice(parsed.data), deductStockIfPartial: parsed.data.deductStockIfPartial };
     const result = await orders.registerPayment(input, orderContext(response));
-    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue) }))
+    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) }) }))
       : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
-});
-
-orderRoutes.put("/:id/delivery", requireApiPermission("orders.sell"), async (request, response: Response<unknown, PrivateLocals>) => {
-  if (!request.is("application/json")) return apiError(response, 415, "UNSUPPORTED_MEDIA_TYPE", "JSON body required");
-  const parsedId = orderId(request.params.id);
-  const parsed = setRatedOrderDeliverySchema.safeParse(request.body);
-  if (!parsedId.success || !parsed.success) return apiError(response, 400, "INVALID_INPUT", "Invalid delivery input");
-  const context = orderContext(response);
-  try {
-    const selection = parseRatedDeliverySelection(parsed.data.delivery);
-    if (!selection.success) return operationError(response, selection.error);
-    const result = await orders.setDelivery({ orderId: parsedId.data as OrderId, delivery: selection.data, expectedPrice: parsed.data.expectedPrice }, context);
-    return result.success ? response.json(toOrderAggregateJson(result.data.order, result.data.stockDue)) : operationError(response, result.error);
-  } catch (cause) { return unexpected(response, cause, { operation: "set_order_delivery", orderId: parsedId.data, userId: context.userId }); }
 });
 
 orderRoutes.get("/:id/payments/:paymentId/wallet-candidates", requireApiPermission("payments.record"), async (request, response: Response<unknown, PrivateLocals>) => {
@@ -292,7 +260,7 @@ orderRoutes.post("/:id/payments/:paymentId/wallet-match", requireApiPermission("
   try {
     const result = await orders.confirmWithWalletPayment({ orderId: parsedId.data as OrderId, paymentId: parsedPaymentId.data as PaymentId,
       walletPaymentId: parsed.data.walletPaymentId as WalletPaymentId }, orderContext(response));
-    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue) }))
+    return result.success ? response.json(registerPaymentResponseSchema.parse({ order: toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) }) }))
       : operationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
@@ -353,11 +321,12 @@ orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, respo
     return apiError(response, 400, "INVALID_INPUT", "Invalid order input");
   }
   try {
-    const input = toCreateOrderInput(parsed.data);
     const context = orderContext(response);
+    const discounts = "payment" in parsed.data ? undefined : discountsOf(parsed.data.items, parsed.data.orderDiscount, sellingContext(response));
+    const input = { ...toCreateOrderInput(parsed.data), ...discounts ? { discounts } : {} };
     if ("payment" in parsed.data) {
       const result = await orders.registerImmediateSale(input, context);
-      return result.success ? sendOrder(response, result.data, { status: 201 }) : operationError(response, result.error);
+      return result.success ? sendOrder(response, result.data, { status: 201 }) : creationError(response, result.error);
     }
     let delivery: Omit<RatedSetDeliveryInput, "orderId"> | undefined;
     if (parsed.data.delivery) {
@@ -370,7 +339,7 @@ orderRoutes.post("/", requireApiPermission("orders.sell"), async (request, respo
       payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
         deductStockIfPartial: payment.deductStockIfPartial })), delivery,
       deliverImmediately: parsed.data.deliverImmediately, shipImmediately: parsed.data.shipImmediately }, context);
-    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue)) : operationError(response, result.error);
+    return result.success ? response.status(201).json(toOrderAggregateJson(result.data.order, result.data.stockDue, { discounts: readsDiscounts(request) })) : creationError(response, result.error);
   } catch (error) { return unexpected(response, error); }
 });
 

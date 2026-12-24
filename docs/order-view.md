@@ -130,7 +130,7 @@ Edited in place, with no **Editar** step; the changes are pending edits of the p
 ### Pago
 
 - Title «Pago» with its label: «Falta S/ 162.00» (warning) while there is a balance and no report pending, «Pago por revisar» (info) while a report is pending, «Pagado» with a check (muted) when paid. No label on a cancelled order.
-- **Totals:** «Subtotal · 4 unidades», «Entrega» (only with a charge, or its cost with «Pago en destino» under the label), the extra fee row with its name and amount (only when above zero, with «Pago en destino» under the label when the fee is paid at destination), «Total» and «Exceso recibido: S/ 12.00» on the old orders that have one. With both at destination each row carries its own mark and the total is the subtotal. While there are unsaved changes they are an estimate (it includes the fee of the rate being chosen when that fee is paid in the checkout) and «El total final se calcula al guardar con los precios vigentes.» shows under them (the same note shows on mobile under the totals of «Editando productos»). The label and the rows keep showing the saved order's balance.
+- **Totals:** «Subtotal · 4 unidades», the [discount rows](#discounts), «Entrega» (only with a charge or a delivery given, or its cost with «Pago en destino» under the label), the extra fee row with its name and amount (only when above zero, with «Pago en destino» under the label when the fee is paid at destination), «Total» and «Exceso recibido: S/ 12.00» on the old orders that have one. With both at destination each row carries its own mark and the total is the subtotal. While there are unsaved changes they are an estimate (it includes the fee of the rate being chosen when that fee is paid in the checkout) and «El total final se calcula al guardar con los precios vigentes.» shows under them (the same note shows on mobile under the totals of «Editando productos»). The label and the rows keep showing the saved order's balance.
 - **Rows**, newest first, separated from the totals; the detail of each payment is in [Orders · Web «Pago» card](orders.md#web-pago-card).
 - **Registrar pago** ▾ offers one item per method of the company's [payment methods](checkout.md#payment-methods) (hidden ones and cash included); each opens the payment form with the method preset and «Importe recibido» prefilled with the balance (the partial stock box follows its [rule](orders.md#payments)). Loading, an unreadable list and an empty list follow [Orders · Web «Pago» card](orders.md#web-pago-card). It shows only while the order is not cancelled, has a product and has a balance. Payment actions refresh the order afterwards.
 - «Pago registrado.», «Pago registrado. El pedido queda esperando stock.» and «Pago actualizado.» show in the card.
@@ -177,6 +177,16 @@ One display rule names the buyer of an order in the saved order's info line and 
 - **Deactivated variant:** a saved line can be lowered or removed, not raised: «Este producto ya no se vende; puedes bajar la cantidad o quitarlo.». The picker never offers it.
 - **Adding** a variant already in the order adds to its line. A variant that is in the order both before and after the save keeps its saved price in the on-screen estimate too, unless its quantity changed and its variant has [volume prices](volume-prices.md#rules): then the estimate shows the price resolved for the new quantity (a line whose variant has none, or whose tiers were removed, keeps its stored price). A new line shows the resolved price. The estimate prices come from the picker's tiers for new lines and from `GET /api/orders/variant-prices`, read when editing starts, for kept lines; if that read fails kept lines keep their stored prices, since the estimate note already says core decides. The mentioned-price note follows the stored or estimated unit price, so moving a line across a tier can make it appear or disappear.
 - The screen locks products when the order is shipped, delivered or cancelled, as core does ([Orders · Locks enforced by core](orders.md#locks-enforced-by-core)).
+
+### Discounts
+
+Web and mobile show [discounts](discounts.md) the same way, in «Nueva venta» and the saved order:
+
+- **Product picker:** a product in promotion shows its price struck through and the reduced one.
+- **Line:** the unit price before the discount struck through, the reduced one and the line total; under them one mark, «Promoción Semana del polo · 20 %» or «Descuento 10 % · Rosa Díaz», with the reason when there is one.
+- **Totals:** «Subtotal» is the sum of the lines after their product discounts; then «Descuento» for the order discount, with its value, author and reason under the label; amounts stay alone in the right column. An order without discounts shows none of these rows.
+- **Delivery:** an option that free delivery covers shows its cost struck through and «Gratis», and «Entrega» adds «Entrega gratis desde S/ 100.00» under the label.
+- A discount is edited where and when products are (web in place; mobile inside **Editar**), goes with the same save and discard rules and is part of the on-screen estimate ([Giving a discount](discounts.md#giving-a-discount)).
 
 ### Product picker
 

@@ -176,6 +176,11 @@ model Company {
   productOptionValues ProductOptionValue[]
   productVariantOptionValues ProductVariantOptionValue[]
   productVariantVolumePrices ProductVariantVolumePrice[]
+  productPromotions ProductPromotion[]
+  productPromotionProducts ProductPromotionProduct[]
+  freeDeliveries FreeDelivery[]
+  freeDeliveryZones FreeDeliveryZone[]
+  sellerDiscountCap SellerDiscountCap?
   socialPublications SocialPublication[]
   socialAccountConnections SocialAccountConnection[]
   socialPublicationProducts SocialPublicationProduct[]
@@ -236,6 +241,7 @@ model DeliveryZone {
   provinces DeliveryZoneProvince[]
   districts DeliveryZoneDistrict[]
   options DeliveryOption[]
+  freeDeliveries FreeDeliveryZone[]
 
   @@unique([companyId, id])
 }
@@ -532,6 +538,7 @@ model Product {
   photos ProductPhoto[]
   categoryAssignments ProductCategoryAssignment[]
   socialPublicationProducts SocialPublicationProduct[]
+  promotions ProductPromotionProduct[]
   assistantCreateKeys AssistantCreateKey[]
   tagging ProductTagging?
 
@@ -911,6 +918,13 @@ model Order {
   currency String
   total Decimal @db.Decimal(15, 2)
   itemsTotal Decimal @db.Decimal(15, 2)
+  /// The order discount, { value, reason, givenBy }, or null (stored JSON, `order-discounts-row.ts`). Null exactly when `discountAmount` is 0.
+  discount Json?
+  discountAmount Decimal @default(0) @db.Decimal(15, 2)
+  /// The terms of the free delivery given to the order, or null.
+  freeDelivery Json?
+  /// The zone of the delivery option when the delivery was set; no foreign key, it is part of what was agreed.
+  deliveryZoneId String? @db.Uuid
   deliveryCost Decimal? @default(0) @db.Decimal(15, 2)
   deliveryCharge Decimal @default(0) @db.Decimal(15, 2)
   extraFeeCharge Decimal @default(0) @db.Decimal(15, 2)
@@ -995,6 +1009,12 @@ model OrderItem {
   position Int @default(0)
   quantity BigInt
   unitPrice Decimal @db.Decimal(11, 2)
+  /// Price per unit before discounts; null on a line that never had one, read as `unitPrice`.
+  regularUnitPrice Decimal? @db.Decimal(11, 2)
+  /// { promotion, manual } of the line (stored JSON).
+  discounts Json?
+  /// The line's share of the order discount.
+  orderDiscountShare Decimal @default(0) @db.Decimal(15, 2)
   subtotal Decimal @db.Decimal(15, 2)
   mentionedPriceAmount Decimal? @db.Decimal(11, 2)
   mentionedPriceUnits Int?
@@ -1046,6 +1066,8 @@ model OrderMessage {
   /// The pendings this message changed, before and after, by id (stored JSON, validated by `pendingsSnapshotSchema`).
   pendingsBefore   Json?
   pendingsAfter    Json?
+  /// The discounts this message removed, to restore them on undo.
+  discountsBefore  Json?
   undoneAt         DateTime?   @db.Timestamptz(3)
   undoneById       String?
   /// The message's notice closes the «Pedido #N cambió» cycle. The partial index that arms it lives in the SQL migration.
@@ -1659,6 +1681,75 @@ model SocialPublicationProduct {
 
   @@id([companyId, publicationId, productId])
   @@index([companyId, productId])
+}
+
+model ProductPromotion {
+  id String @id @db.Uuid
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  name String @db.VarChar(60)
+  /// Exactly one of `percent` and `amount` (CHECK in the migration).
+  percent Int?
+  amount Decimal? @db.Decimal(11, 2)
+  currency String
+  startsOn DateTime @db.Date
+  endsOn DateTime @db.Date
+  switchedOff Boolean @default(false)
+  version Int @default(1)
+  createdAt DateTime @db.Timestamptz(3)
+  products ProductPromotionProduct[]
+
+  @@unique([companyId, id])
+}
+
+model ProductPromotionProduct {
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  promotionId String @db.Uuid
+  promotion ProductPromotion @relation(fields: [companyId, promotionId], references: [companyId, id], onDelete: Cascade)
+  productId String @db.Uuid
+  product Product @relation(fields: [companyId, productId], references: [companyId, id], onDelete: Cascade)
+
+  @@id([companyId, promotionId, productId])
+  @@index([companyId, productId])
+}
+
+model FreeDelivery {
+  id String @id @db.Uuid
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  name String @db.VarChar(60)
+  minimum Decimal @db.Decimal(11, 2)
+  currency String
+  allZones Boolean
+  startsOn DateTime @db.Date
+  endsOn DateTime? @db.Date
+  switchedOff Boolean @default(false)
+  version Int @default(1)
+  createdAt DateTime @db.Timestamptz(3)
+  zones FreeDeliveryZone[]
+
+  @@unique([companyId, id])
+}
+
+model FreeDeliveryZone {
+  companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  freeDeliveryId String @db.Uuid
+  freeDelivery FreeDelivery @relation(fields: [companyId, freeDeliveryId], references: [companyId, id], onDelete: Cascade)
+  zoneId String @db.Uuid
+  zone DeliveryZone @relation(fields: [companyId, zoneId], references: [companyId, id], onDelete: Restrict)
+
+  @@id([companyId, freeDeliveryId, zoneId])
+  @@index([companyId, zoneId])
+}
+
+/// The sellers' cap of manual discounts; no row means no cap defined.
+model SellerDiscountCap {
+  companyId String @id @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
+  company Company @relation(fields: [companyId], references: [id])
+  percent Int?
+  version Int @default(1)
 }
 
 /// The store's drawer. One main row per company; branches would add rows.

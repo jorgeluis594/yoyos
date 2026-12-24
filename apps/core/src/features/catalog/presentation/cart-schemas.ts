@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { moneySchema } from "@shared/contracts/money";
 import { maxCartLines, parseCartQuantity, type CartLine } from "@core/src/features/orders/domain/catalog-order";
 import type { CompanyId, OrderId } from "@core/src/features/orders";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -15,7 +16,7 @@ const cartLine = z.strictObject({ variantId, quantity: z.number().transform((val
   if (parsed.success) return parsed.data;
   context.addIssue({ code: "custom", message: parsed.error.message });
   return z.NEVER;
-}) });
+}), expectedUnitPrice: moneySchema.optional() });
 const orderId = z.uuid().transform((value) => value as OrderId);
 /** `intent: "continue"`: turns the cart into a catalog order. */
 export const continueToCheckoutSchema = z.strictObject({

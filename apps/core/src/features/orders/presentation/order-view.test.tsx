@@ -220,6 +220,18 @@ const infoLine = () => container.querySelector('[role="group"][aria-label="Datos
 const openMenu = (trigger: Element | undefined) => act(async () => { trigger!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
 const menuItem = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((element) => element.textContent?.trim() === name);
 
+describe("OrderView (seller whose cap was removed)", () => {
+  test("says on a new sale that discounts can no longer be given, and still removes the typed one", async () => {
+    const started = withLine(empty());
+    await mount({ ...started, draft: { ...started.draft, orderDiscount: { value: { kind: "percent", percent: 10 }, reason: null, givenBy: null } } }, { discountLimit: { kind: "none" } });
+    await click(button("Editar descuento"));
+    expect(document.body.textContent).toContain("Ya no puedes dar descuentos.");
+    expect(document.body.textContent).not.toContain("Solo puedes bajar o quitar este descuento.");
+    await click(button("Quitar descuento"));
+    expect(latest.draft.orderDiscount ?? null).toBeNull();
+  });
+});
+
 describe("OrderView (saved order)", () => {
   test("reads the prices of the saved variants when the seller starts editing the products and estimates the tier price", async () => {
     const answer = [{ variantId: deadpoolM, salePrice: { amount: 120, currency: "PEN" }, volumePrices: [{ minQuantity: 2, unitPrice: { amount: 100, currency: "PEN" } }] }];

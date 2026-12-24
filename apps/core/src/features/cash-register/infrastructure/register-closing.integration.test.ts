@@ -67,7 +67,7 @@ function charge(store: Store, shiftId: RegisterShiftId, amount: number, kind: Me
       if (!shift.success) return shift;
       if (!shift.data) return err({ code: "REGISTER_CLOSED" as const, message: "Closed" });
       await locked();
-      return createConfiguredOrder({ id: orderId, items: [{ variantId: store.variantId, quantity: amount as PositiveInteger }],
+      return createConfiguredOrder({ id: orderId, pricing: "regular", items: [{ variantId: store.variantId, quantity: amount as PositiveInteger }],
         inStore: { shiftId, sellerId: store.ana, expectedTotal: { amount, currency: "PEN" } },
         payments: [{ paymentId, amount: { amount, currency: "PEN" }, choice: { kind: "listed", paymentMethodId: store.methods[kind] }, deductStockIfPartial: false }],
         deliverImmediately: true }, { companyId: store.companyId, userId: store.ana });
@@ -228,7 +228,7 @@ test("a payment recorded after closing enters no shift", async () => {
 test("an order from another origin never enters the shift", async () => {
   const store = await createStore();
   await open(store);
-  const paid = await inStore(store, () => createConfiguredOrder({ id: randomUUID() as OrderId, items: [{ variantId: store.variantId, quantity: 3 as PositiveInteger }],
+  const paid = await inStore(store, () => createConfiguredOrder({ id: randomUUID() as OrderId, pricing: "automatic_discounts", items: [{ variantId: store.variantId, quantity: 3 as PositiveInteger }],
     payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 3, currency: "PEN" }, choice: { kind: "listed", paymentMethodId: store.methods.cash }, deductStockIfPartial: false }],
     deliverImmediately: true }, { companyId: store.companyId, userId: store.ana }));
   expect(paid.success).toBe(true);

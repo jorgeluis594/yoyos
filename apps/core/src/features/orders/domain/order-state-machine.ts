@@ -1,11 +1,12 @@
 import type { OrderBilling } from "@shared/orders-billing";
 import { parseOrderNumber, type OrderNumber, type OrderBuyer } from "@core/src/features/orders/domain/checkout";
 import { add, compare, currencies, isCurrency, subtract, type Currency, type Money } from "@shared/money";
+import { freeDeliveryFor, orderDiscountAmount, priceLine, spreadOrderDiscount, type FreeDeliveryTerms, type Promotion } from "@shared/discounts";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { type DispatchDate } from "@shared/dispatch-date";
 import { z } from "zod";
-import { type RegisterShiftId, buildOrder, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
+import { buildOrder, type RegisterShiftId, orderShareOf, regularUnitPriceOf, type LineDiscounts, type ManualDiscount, type OrderDiscounts, type BuildOrderInput, type BuildOrderError, type CompanyId, type MentionedPrice, type OrderId, type OrderItem, type OrderItemId, type PositiveInteger, type UserId } from "@core/src/features/orders/domain/order";
 import { parsePayment, rejectPayment, voidPayment, type ConfirmedPayment, type Payment, type Rejection, type RejectedPayment, type ReportedPayment } from "@core/src/features/orders/domain/payment";
 import { parsePeruDistrictCode, peruDeliveryDistrict, type PeruDistrictCode, type PeruDistrictError } from "@shared/peru-geography";
 import type { QuotationId, DeliveryRateId, DeliveryOptionId, DeliveryPayment, DeliveryExtraFee, DeliveryAgencyId, DeliverySettingsVersion, ResolvedDeliveryRate, CourierId } from "@core/src/features/delivery-settings";
@@ -91,6 +92,10 @@ export type OrderAggregate = Readonly<{
   /** The part of the extra fee the business collects: the fee amount when prepaid, zero otherwise. */
   extraFeeCharge: Money;
   total: Money;
+  /** The order discount and the free delivery given. `itemsTotal` is the sum of the lines, before the order discount. */
+  discounts?: OrderDiscounts;
+  /** The zone of the delivery option when the delivery was set, part of what was agreed; null for a store pickup. */
+  deliveryZoneId?: string | null;
   /** null for every order built here; only invoicing sets it, through the orders capability. */
   taxSubmissionLock: TaxSubmissionLock | null;
   /** The buyer's billing data, the prefill of a boleta or factura; changed only with the customer. */
@@ -107,8 +112,8 @@ export type OrderDomainError =
   | Readonly<{ code: "INVALID_ORDER" | "INVALID_PAYMENT" | "CURRENCY_MISMATCH" | "PAYMENT_CONFLICT" | "INVALID_TRANSITION" | "DELIVERY_LOCKED" | "PAYMENT_REQUIRED" | "STOCK_NOT_DEDUCTED" | "ORDER_CANCELLED"; message: string }>
   /** Money above the pending balance is settled with the buyer outside Yoyos; the client needs the balance to say how much is left. */
   | Readonly<{ code: "PAYMENT_EXCEEDS_BALANCE"; message: string; balanceDue: Money }>;
-/** `cost` is null when the courier charges the receiver an amount nobody agreed on: never zero. */
-export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money | null }>;
+/** `cost` is null when the courier charges the receiver an amount nobody agreed on: never zero. `zoneId` is that of the chosen option. */
+export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money | null; zoneId?: string | null }>;
 export type SetDeliveryChange = Readonly<{ resolved: ResolvedDelivery }>;
 export type StockDeductionPlan =
   | Readonly<{ kind: "none"; reason: "already_deducted" | "not_requested"; nextOrder: OrderAggregate }>
@@ -143,6 +148,7 @@ function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "
   const built = buildOrder(input);
   if (!built.success) return built;
   const snapshot = built.data;
+  if (snapshot.total.amount <= 0) return err({ code: "INVALID_ORDER", message: "The products must charge something" });
   const zero: Money = { amount: 0, currency: snapshot.total.currency };
   return ok({ number: input.number, id: snapshot.id, companyId: snapshot.companyId, sellerId: snapshot.sellerId,
     buyer: snapshot.customer.kind === "contact" ? { contactId: snapshot.customer.contactId, name: snapshot.customer.name, phone: snapshot.customer.phone }
@@ -238,17 +244,35 @@ export function validateDeliveryCost(cost: Money, currency: Currency): Result<Mo
   return cost.currency === currency ? ok(cost) : failure("CURRENCY_MISMATCH", "Delivery currency differs from order");
 }
 
+/** The products after the order discount: what the total adds the delivery and the extra fee to. */
+function productsOf(order: Pick<OrderAggregate, "itemsTotal" | "discounts">) {
+  const discount = order.discounts?.order;
+  return discount ? subtract(discount.amount)(order.itemsTotal) : ok(order.itemsTotal);
+}
+
+/** The order discount charges something and is what its lines carry; a free delivery means a prepaid cost charged at 0. */
+function validDiscounts(order: OrderAggregate): boolean {
+  const discount = order.discounts?.order ?? null;
+  const shares = order.items.reduce((sum, item) => sum + Math.round(orderShareOf(item).amount * 100), 0);
+  if (discount === null ? shares !== 0 : !validMoney(discount.amount, true) || discount.amount.currency !== order.itemsTotal.currency ||
+    shares !== Math.round(discount.amount.amount * 100) || discount.amount.amount >= order.itemsTotal.amount) return false;
+  return !order.discounts?.freeDelivery || (deliveryPaymentOf(order.delivery) === "prepaid" && order.deliveryCost !== null &&
+    order.deliveryCost.amount > 0 && order.deliveryCharge.amount === 0);
+}
+
 function paymentSummary(order: OrderAggregate): Result<PaymentSummary, AggregateValidationError> {
   if (!uuid.test(order.id) || !uuid.test(order.companyId) || (order.sellerId === null ? !order.fromCatalog : !order.sellerId) || !order.items.length ||
     (order.delivery !== null && !delivery.safeParse(order.delivery).success) ||
-    !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || (order.deliveryCost !== null && !validMoney(order.deliveryCost, false)) || !validMoney(order.deliveryCharge, false) || !validMoney(order.extraFeeCharge, false) ||
+    !validMoney(order.total, true) || !validMoney(order.itemsTotal, true) || !validDiscounts(order) || (order.deliveryCost !== null && !validMoney(order.deliveryCost, false)) || !validMoney(order.deliveryCharge, false) || !validMoney(order.extraFeeCharge, false) ||
     order.extraFeeCharge.currency !== order.total.currency || order.extraFeeCharge.amount !== extraFeeChargeFor(extraFeeOf(order.delivery), order.total.currency).amount ||
     order.itemsTotal.currency !== order.total.currency || (order.deliveryCost !== null && order.deliveryCost.currency !== order.total.currency) || order.deliveryCharge.currency !== order.total.currency ||
     (order.delivery === null && (order.deliveryCost === null || order.deliveryCost.amount !== 0 || order.deliveryCharge.amount !== 0)) ||
     (order.deliveryCost === null && (order.delivery === null || deliveryPaymentOf(order.delivery) !== "at_destination" || order.deliveryCharge.amount !== 0)) ||
     (order.deliveryCharge.amount !== 0 && (order.deliveryCost === null || order.deliveryCharge.amount !== order.deliveryCost.amount)) ||
     (deliveryPaymentOf(order.delivery) === "at_destination" && order.deliveryCharge.amount !== 0)) return failure("INVALID_ORDER", "Invalid order amounts");
-  const expectedTotal = totalOf(order.itemsTotal, order.deliveryCharge, order.extraFeeCharge);
+  const products = productsOf(order);
+  if (!products.success) return failure("INVALID_ORDER", "Invalid order discount");
+  const expectedTotal = totalOf(products.data, order.deliveryCharge, order.extraFeeCharge);
   if (!expectedTotal.success || expectedTotal.data.amount !== order.total.amount) return failure("INVALID_ORDER", "Invalid order total");
   let paidAmount: Money = { amount: 0, currency: order.total.currency };
   const ids = new Set<string>();
@@ -291,14 +315,50 @@ function lifecycle(order: OrderAggregate): Result<OrderLifecycle, AggregateValid
   return order.completedAt === null ? ok({ status: "active", completedAt: null }) : failure("INVALID_ORDER", "Active order has completion date");
 }
 
-type AppendedVariant = Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "unitPrice"> & Readonly<{ quantity?: PositiveInteger; mentionedPrice?: MentionedPrice | null }>;
+type AppendedVariant = Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "unitPrice" | "discounts"> & Readonly<{ quantity?: PositiveInteger; mentionedPrice?: MentionedPrice | null }>;
+
+/** A line left with nothing to say about discounts goes back to having none, so it reads as before. */
+function withShare(item: OrderItem, share: Money): OrderItem {
+  const current: LineDiscounts | undefined = item.discounts;
+  if (!current && share.amount === 0) return item;
+  const next: LineDiscounts = { regularUnitPrice: regularUnitPriceOf(item), promotion: current?.promotion ?? null, manual: current?.manual ?? null, orderShare: share };
+  if (next.promotion === null && next.manual === null && share.amount === 0 && next.regularUnitPrice.amount === item.unitPrice.amount) {
+    const rest: { -readonly [K in keyof OrderItem]: OrderItem[K] } = { ...item };
+    delete rest.discounts;
+    return rest;
+  }
+  return { ...item, discounts: next };
+}
+
+/**
+ * Recalculates the order discount over the lines' subtotals and spreads it among them. It never refuses: a discount that reaches the products
+ * is left for the caller to remove or refuse, and the order's invariants and the database reject it otherwise.
+ * An order discount that takes off nothing is not stored.
+ */
+function spreadShares(discounts: OrderDiscounts | undefined, items: readonly [OrderItem, ...OrderItem[]], products: Money) {
+  const given = discounts?.order ?? null;
+  const amount = given ? orderDiscountAmount(given.value, products) : { amount: 0, currency: products.currency };
+  const shares = spreadOrderDiscount(amount, items.map((item) => item.subtotal));
+  const next = items.map((item, index) => withShare(item, shares[index]!)) as [OrderItem, ...OrderItem[]];
+  if (!given || !discounts) return { items: next, discounts, amount };
+  const stored = amount.amount === 0 ? null : { ...given, amount };
+  return { items: next, discounts: stored || discounts.freeDelivery ? { ...discounts, order: stored } : undefined, amount };
+}
 
 function withItems(order: OrderAggregate, items: readonly OrderItem[]): Result<OrderAggregate, BuildOrderError> {
-  const built = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId, customer: { kind: "general_public" }, createdAt: order.createdAt, items });
+  // The shares of the order discount are cleared first: an old one can be larger than the line's new subtotal, and they are spread again below.
+  const unshared = items.map((item) => withShare(item, { amount: 0, currency: item.unitPrice.currency }));
+  const built = buildOrder({ id: order.id, companyId: order.companyId, sellerId: order.sellerId, customer: { kind: "general_public" }, createdAt: order.createdAt, items: unshared });
   if (!built.success) return built;
-  const total = totalOf(built.data.total, order.deliveryCharge, order.extraFeeCharge);
-  if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
-  return ok({ ...order, items: built.data.items, itemsTotal: built.data.total, total: total.data });
+  const spread = spreadShares(order.discounts, built.data.items, built.data.total);
+  const products = subtract(spread.amount)(built.data.total);
+  if (!products.success) return failure("INVALID_ORDER", "Invalid order discount");
+  const total = totalOf(products.data, order.deliveryCharge, order.extraFeeCharge);
+  if (!total.success || !validMoney(total.data, false)) return failure("INVALID_ORDER", "Total exceeds supported range");
+  const next: { -readonly [K in keyof OrderAggregate]: OrderAggregate[K] } = { ...order, items: spread.items, itemsTotal: built.data.total, total: total.data };
+  if (spread.discounts) next.discounts = spread.discounts;
+  else delete next.discounts;
+  return ok(next);
 }
 
 function appendItems(order: OrderAggregate, variants: readonly AppendedVariant[], newItemId: () => OrderItemId): Result<OrderAggregate, BuildOrderError> {
@@ -311,8 +371,8 @@ function appendItems(order: OrderAggregate, variants: readonly AppendedVariant[]
       items[index] = { ...current, quantity: (current.quantity + quantity) as PositiveInteger, mentionedPrice: variant.mentionedPrice ?? current.mentionedPrice ?? null };
       continue;
     }
-    const { variantId, productName, variantAttributes, sku, unitPrice } = variant;
-    items.push({ id: newItemId(), variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal: unitPrice, mentionedPrice: variant.mentionedPrice ?? null, stockDeductedQuantity: 0 });
+    const { variantId, productName, variantAttributes, sku, unitPrice, discounts } = variant;
+    items.push({ id: newItemId(), variantId, productName, variantAttributes, sku, quantity, unitPrice, subtotal: unitPrice, mentionedPrice: variant.mentionedPrice ?? null, stockDeductedQuantity: 0, ...discounts ? { discounts } : {} });
   }
   return withItems(order, items);
 }
@@ -337,23 +397,58 @@ function setItemQuantity(order: OrderAggregate, itemId: OrderItemId, quantity: n
   return withItems(order, order.items.map((item) => item.id === itemId ? { ...item, quantity: quantity as PositiveInteger } : item));
 }
 
+type ReplacementVariant = Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "unitPrice"> &
+  /**
+   * `unitPrice` is the current regular price of the variant for the resulting quantity, resolved by the caller. `promotions` are those stored on
+   * the lines of this product, when the caller knows them; absent means the ones of the lines involved, the replaced one and the one it joins.
+   */
+  Readonly<{ promotions?: readonly Promotion[] }>;
+
+const priceOf = (regular: Money, promotions: readonly Promotion[], manual: ManualDiscount | null) =>
+  priceLine({ regularUnitPrice: regular, promotions, manual: manual?.value ?? null });
+
+/** What a manual discount takes off one unit at this regular price; nothing when the line has none. */
+const takenOff = (regular: Money, manual: ManualDiscount | null) => regular.amount - priceOf(regular, [], manual).unitPrice.amount;
+
+/**
+ * A line that gets the discounts of the ones it replaces, priced by the engine. A manual discount that does not apply at this price is not stored,
+ * and a line left without discounts loses them when its order recalculates.
+ */
+function withDiscounts(item: OrderItem, regular: Money, promotions: readonly Promotion[], manual: ManualDiscount | null): OrderItem {
+  const priced = priceOf(regular, promotions, manual);
+  const applied = priced.applied === "manual" ? manual : null;
+  // A promotion that does not apply at this price stays stored: a later price can reach it again.
+  return { ...item, unitPrice: priced.unitPrice, discounts: { regularUnitPrice: regular, promotion: priced.promotion ?? promotions[0] ?? null, manual: applied, orderShare: orderShareOf(item) } };
+}
+
 /**
  * Replaces the variant of an item, keeping its quantity and position, under a new item row. When the new variant is already in the order, the quantities add up on that item.
  * The mentioned price is kept only when `mentionedPrice` is given; an existing item that absorbs the quantity keeps its own when none is given.
+ * The discounts go with it: the best promotion of the product's lines and the replaced line's manual discount, or, when two lines become one,
+ * whichever manual discount takes off the most (a tie is the existing line's), for all the units, over the current regular price.
+ * Two lines without discounts or promotions join at the existing line's price.
  */
-function replaceItemVariant(order: OrderAggregate, itemId: OrderItemId, variant: Pick<OrderItem, "variantId" | "productName" | "variantAttributes" | "sku" | "unitPrice">,
+function replaceItemVariant(order: OrderAggregate, itemId: OrderItemId, variant: ReplacementVariant,
   mentionedPrice: MentionedPrice | null, newItemId: () => OrderItemId): Result<OrderAggregate, BuildOrderError> {
   const index = itemIndex(order, itemId);
   if (!index.success) return index;
   const old = order.items[index.data]!;
+  const storedOn = (lines: readonly OrderItem[]) => variant.promotions ?? lines.flatMap((line) => line.discounts?.promotion ?? []);
   const existing = order.items.find((item) => item.id !== itemId && item.variantId === variant.variantId);
   if (existing) {
-    const merged: OrderItem = { ...existing, quantity: (existing.quantity + old.quantity) as PositiveInteger, mentionedPrice: mentionedPrice ?? existing.mentionedPrice ?? null };
+    const added: OrderItem = { ...existing, quantity: (existing.quantity + old.quantity) as PositiveInteger, mentionedPrice: mentionedPrice ?? existing.mentionedPrice ?? null };
+    const promotions = storedOn([existing, old]);
+    const regular = variant.unitPrice;
+    const own = existing.discounts?.manual ?? null;
+    const other = old.discounts?.manual ?? null;
+    const manual = takenOff(regular, other) > takenOff(regular, own) ? other : own;
+    const merged = existing.discounts || old.discounts || promotions.length ? withDiscounts(added, regular, promotions, manual) : added;
     return withItems(order, order.items.filter((item) => item.id !== itemId).map((item) => item.id === existing.id ? merged : item));
   }
   const { variantId, productName, variantAttributes, sku, unitPrice } = variant;
   const replacement: OrderItem = { id: newItemId(), variantId, productName, variantAttributes, sku, quantity: old.quantity, unitPrice, subtotal: unitPrice, mentionedPrice, stockDeductedQuantity: 0 };
-  return withItems(order, order.items.map((item) => item.id === itemId ? replacement : item));
+  const priced = withDiscounts(replacement, unitPrice, storedOn([old]), old.discounts?.manual ?? null);
+  return withItems(order, order.items.map((item) => item.id === itemId ? priced : item));
 }
 
 function setItemMentionedPrice(order: OrderAggregate, itemId: OrderItemId, mentionedPrice: MentionedPrice | null): Result<OrderAggregate, BuildOrderError> {
@@ -387,22 +482,52 @@ function totalOf(itemsTotal: Money, deliveryCharge: Money, extraFeeCharge: Money
   return withDelivery.success ? add(extraFeeCharge)(withDelivery.data) : withDelivery;
 }
 
-/** The order total a quoted rate would produce; the same charge rule as assigning the rate. */
-export function previewOrderTotal(order: Readonly<{ itemsTotal: Money }>,
-  rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null }>): Result<Money, OrderDomainError> {
+/** What a quoted rate would charge and total for these products, those after every discount; the same charge and free delivery rules as assigning it. */
+export function previewOrderTotal(order: Readonly<{ products: Money; kept?: FreeDeliveryTerms | null; offers?: readonly FreeDeliveryTerms[] }>,
+  rate: Readonly<{ price: Money | null; deliveryPayment: DeliveryPayment; extraFee: DeliveryExtraFee | null; zoneId?: string | null }>):
+  Result<Readonly<{ deliveryCharge: Money; total: Money }>, OrderDomainError> {
+  const { currency } = order.products;
   if (rate.price !== null) {
-    const validatedCost = validateDeliveryCost(rate.price, order.itemsTotal.currency);
+    const validatedCost = validateDeliveryCost(rate.price, currency);
     if (!validatedCost.success) return validatedCost;
   }
-  const total = totalOf(order.itemsTotal, deliveryChargeFor(rate.price, rate.deliveryPayment, order.itemsTotal.currency), extraFeeChargeFor(rate.extraFee, order.itemsTotal.currency));
+  const given = freeDeliveryFor({ offers: order.offers ?? [], kept: order.kept ?? null, products: order.products, zoneId: rate.zoneId ?? null,
+    cost: rate.price, payment: rate.deliveryPayment });
+  const deliveryCharge = given ? { amount: 0, currency } : deliveryChargeFor(rate.price, rate.deliveryPayment, currency);
+  const total = totalOf(order.products, deliveryCharge, extraFeeChargeFor(rate.extraFee, currency));
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
-  return ok(total.data);
+  return ok({ deliveryCharge, total: total.data });
+}
+
+/**
+ * Gives or takes the free delivery of the order for its products after discounts, its stored zone and its delivery: the one it already has
+ * while it is met, otherwise the best of `offers`. It charges the delivery accordingly and recalculates the total.
+ */
+export function settleFreeDelivery(order: OrderAggregate, offers: readonly FreeDeliveryTerms[]): Result<OrderAggregate, OrderDomainError> {
+  const products = productsOf(order);
+  if (!products.success) return failure("INVALID_ORDER", "Invalid order discount");
+  const payment = deliveryPaymentOf(order.delivery);
+  const kept = order.discounts?.freeDelivery ?? null;
+  const given = payment === null ? null : freeDeliveryFor({ offers, kept, products: products.data, zoneId: order.deliveryZoneId ?? null,
+    cost: order.deliveryCost, payment });
+  if (given === null && kept === null) return ok(order);
+  const deliveryCharge = given ? { amount: 0, currency: order.total.currency } : deliveryChargeFor(order.deliveryCost, payment, order.total.currency);
+  const total = totalOf(products.data, deliveryCharge, order.extraFeeCharge);
+  if (!total.success || !validMoney(total.data, false)) return failure("INVALID_ORDER", "Total exceeds supported range");
+  const orderDiscount = order.discounts?.order ?? null;
+  const next = { ...order, deliveryCharge, total: total.data };
+  if (given === null && orderDiscount === null) {
+    const rest: { -readonly [K in keyof OrderAggregate]: OrderAggregate[K] } = next;
+    delete rest.discounts;
+    return ok(rest);
+  }
+  return ok({ ...next, discounts: { order: orderDiscount, freeDelivery: given } });
 }
 
 function setDelivery(order: OrderAggregate, change: SetDeliveryChange): Result<OrderAggregate, OrderDomainError> {
   const allowed = canSetDelivery(order);
   if (!allowed.success) return allowed;
-  const { cost, delivery: details } = change.resolved;
+  const { cost, delivery: details, zoneId } = change.resolved;
   if (!delivery.safeParse(details).success) return failure("INVALID_ORDER", "Invalid delivery");
   const payment = deliveryPaymentOf(details);
   if (cost !== null) {
@@ -412,9 +537,14 @@ function setDelivery(order: OrderAggregate, change: SetDeliveryChange): Result<O
   const charge = deliveryChargeFor(cost, payment, order.total.currency);
   const extraFeeCharge = extraFeeChargeFor(extraFeeOf(details), order.total.currency);
   if (!validMoney(extraFeeCharge, false) || extraFeeCharge.currency !== order.total.currency) return failure("CURRENCY_MISMATCH", "Extra fee currency differs from order");
-  const total = totalOf(order.itemsTotal, charge, extraFeeCharge);
+  const products = productsOf(order);
+  if (!products.success) return failure("INVALID_ORDER", "Invalid order discount");
+  const total = totalOf(products.data, charge, extraFeeCharge);
   if (!total.success || !validMoney(total.data, true)) return failure("INVALID_ORDER", "Total exceeds supported range");
-  return ok({ ...order, delivery: details, deliveryCost: cost, deliveryCharge: charge, extraFeeCharge, total: total.data });
+  const next: OrderAggregate = { ...order, delivery: details, deliveryCost: cost, deliveryCharge: charge, extraFeeCharge, total: total.data,
+    ...zoneId !== undefined ? { deliveryZoneId: zoneId } : {} };
+  // The order keeps the free delivery it has while the new delivery still meets it.
+  return settleFreeDelivery(next, []);
 }
 
 function canSetDelivery(order: OrderAggregate): Result<null, OrderDomainError> {
@@ -569,5 +699,5 @@ function cancel(order: OrderAggregate, now: Date): Result<CancellationPlan, Canc
     emitOrderCancelled: !order.cancelled });
 }
 
-export const orderStateMachine = { appendItems, removeItem, setItemQuantity, replaceItemVariant, setItemMentionedPrice, setDelivery, canSetDelivery, registerPayment, addReportedPayment, voidConfirmedPayment, rejectReportedPayment, rejectionAwaitingNewReport, planStockDeduction, registerShipment, scheduleDispatch,
+export const orderStateMachine = { settleFreeDelivery, appendItems, removeItem, setItemQuantity, replaceItemVariant, setItemMentionedPrice, setDelivery, canSetDelivery, registerPayment, addReportedPayment, voidConfirmedPayment, rejectReportedPayment, rejectionAwaitingNewReport, planStockDeduction, registerShipment, scheduleDispatch,
   registerDelivery, cancel, getPaymentSummary: paymentSummary, getLifecycle: lifecycle } as const;

@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import type { QuotationResponse } from "@shared/contracts/quotations";
+import { freeDeliveryFor, type FreeDeliveryTerms } from "@shared/discounts";
+import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import type { Money } from "@shared/money";
 import { getPeruDistrict } from "@shared/peru-geography";
 import { requestDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
@@ -17,19 +19,22 @@ import { Field, FieldLabel, FieldSet } from "@core/app/components/ui/field";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 
-export type QuotedPlace = Readonly<{ districtCode: string | null; rateId: string; agencyId: string; ratePrice?: Money | null; rateAtDestination?: boolean; rateExtraFee?: OrderExtraFee | null; address: string; instructions: string }>;
+export type QuotedPlace = Readonly<{ districtCode: string | null; rateId: string; agencyId: string; ratePrice?: Money | null; rateAtDestination?: boolean; rateExtraFee?: OrderExtraFee | null;
+  rateZoneId?: string; freeDeliveries?: readonly FreeDeliveryTerms[]; address: string; instructions: string }>;
 
 /**
  * The place half of a delivery, controlled by the order view: district, quoted rate, agency and, for a home delivery, the address.
  * It quotes again whenever the district changes and reports the chosen rate's price with the rate, so the view can send it as the expected price.
  */
-export function QuotedPlaceFields({ method, place, settings, disabled, invalid, idPrefix, onChange, quoting = true, requote = 0 }: Readonly<{
+export function QuotedPlaceFields({ method, place, settings, disabled, invalid, idPrefix, onChange, quoting = true, requote = 0, freeDelivery }: Readonly<{
   method: "home" | "agency" | "store"; place: QuotedPlace; settings: DeliverySettingsResponse; disabled: boolean; invalid: ReadonlySet<string>; idPrefix: string;
   onChange: (place: QuotedPlace) => void;
   /** False while the place is the saved one: nothing is quoted and no rate is offered until the seller changes the district. */
   quoting?: boolean;
   /** Grows when a save was refused for a stale rate: the place quotes again even though the district did not change. */
   requote?: number;
+  /** The products after discounts and the free delivery the saved order holds: an option they cover reads struck through and «Gratis». */
+  freeDelivery?: Readonly<{ products: Money; kept: FreeDeliveryTerms | null }>;
 }>) {
   const { t, i18n } = useTranslation();
   const ready = useClientReady();
@@ -45,10 +50,12 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
   useEffect(() => { if (staleRate) onChange({ ...place, rateId: "", agencyId: "", ratePrice: undefined }); }, [staleRate, place, onChange]);
   // The only rate offered for the method is the one to take: the seller is not asked to click a choice of one.
   const onlyRate = rates.length === 1 ? rates[0] : null;
+  const offers = current?.quotation?.freeDeliveries;
   useEffect(() => {
     if (!onlyRate || place.rateId !== "") return;
-    onChange({ ...place, rateId: onlyRate.id, ratePrice: onlyRate.price, rateAtDestination: onlyRate.deliveryPayment === "at_destination", rateExtraFee: onlyRate.extraFee, agencyId: onlyRate.method === "agency" && onlyRate.agencies.length === 1 ? onlyRate.agencies[0].id : "" });
-  }, [onlyRate, place, onChange]);
+    onChange({ ...place, rateId: onlyRate.id, ratePrice: onlyRate.price, rateAtDestination: onlyRate.deliveryPayment === "at_destination", rateExtraFee: onlyRate.extraFee, rateZoneId: onlyRate.zoneId, freeDeliveries: offers,
+      agencyId: onlyRate.method === "agency" && onlyRate.agencies.length === 1 ? onlyRate.agencies[0].id : "" });
+  }, [onlyRate, place, onChange, offers]);
   useEffect(() => {
     if (current || !quotes || !place.districtCode) return;
     const controller = new AbortController();
@@ -60,7 +67,13 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
   const text = (name: "address" | "instructions", label: string, required: boolean) => <Field data-invalid={invalid.has(name)}>
     <FieldLabel htmlFor={`${idPrefix}-${name}`}>{label}</FieldLabel>
     <Input id={`${idPrefix}-${name}`} value={place[name]} required={required} aria-invalid={invalid.has(name)} onChange={event => onChange({ ...place, [name]: event.target.value })} /></Field>;
+  const covered = (item: typeof rates[number]) => freeDelivery !== undefined && item.price !== null && freeDeliveryFor({ offers: offers ?? [], kept: freeDelivery.kept,
+    products: freeDelivery.products, zoneId: item.zoneId ?? null, cost: item.price, payment: item.deliveryPayment }) !== null;
   const rateItems = rates.map(item => ({ value: item.id, label: `${rateLabel(item, rates)} · ${item.price !== null && item.deliveryPayment === "at_destination" ? `${formatCurrency(item.price.amount, item.price.currency, i18n.language)} · ${t("paidAtDestination.label")}` : deliveryAmountText(item.price, item.deliveryPayment, t, i18n.language, "deliveryZones.free")}` }));
+  // A covered option strikes its price through; the others read as their plain label.
+  const rateContent = (item: typeof rates[number], label: string) => covered(item) && item.price
+    ? <span>{rateLabel(item, rates)} · <FreeDeliveryPrice cost={item.price} /></span> : label;
+  const chosenRate = rates.find(item => item.id === place.rateId);
   const agencyItems = agencies.map(item => ({ value: item.id, label: agencyLabel(item) }));
   const pickup = settings.store.pickupPoint;
   if (method === "store") return pickup ? <p>{pickup.name} · {pickup.address}{pickup.instructions && <> · {pickup.instructions}</>}</p> : null;
@@ -75,9 +88,9 @@ export function QuotedPlaceFields({ method, place, settings, disabled, invalid, 
     {rates.length > 0 && <Field data-invalid={invalid.has("rateId")}><FieldLabel htmlFor={`${idPrefix}-rateId`}>{t("orderDelivery.rate")}</FieldLabel>
       <Select items={rateItems} value={rates.some(item => item.id === place.rateId) ? place.rateId : null} onValueChange={value => {
         const chosen = rates.find(item => item.id === value);
-        onChange({ ...place, rateId: String(value ?? ""), ratePrice: chosen ? chosen.price : undefined, rateAtDestination: chosen?.deliveryPayment === "at_destination", rateExtraFee: chosen?.extraFee ?? null, agencyId: chosen?.method === "agency" && chosen.agencies.length === 1 ? chosen.agencies[0].id : "" });
-      }}><SelectTrigger id={`${idPrefix}-rateId`} aria-invalid={invalid.has("rateId")}><SelectValue placeholder={t("orderDelivery.chooseRate")} /></SelectTrigger>
-        <SelectContent>{rateItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>}
+        onChange({ ...place, rateId: String(value ?? ""), ratePrice: chosen ? chosen.price : undefined, rateAtDestination: chosen?.deliveryPayment === "at_destination", rateExtraFee: chosen?.extraFee ?? null, rateZoneId: chosen?.zoneId, freeDeliveries: offers, agencyId: chosen?.method === "agency" && chosen.agencies.length === 1 ? chosen.agencies[0].id : "" });
+      }}><SelectTrigger id={`${idPrefix}-rateId`} aria-invalid={invalid.has("rateId")}><SelectValue placeholder={t("orderDelivery.chooseRate")}>{chosenRate && covered(chosenRate) ? rateContent(chosenRate, "") : undefined}</SelectValue></SelectTrigger>
+        <SelectContent>{rates.map((item, index) => <SelectItem key={item.id} value={item.id}>{rateContent(item, rateItems[index]!.label)}</SelectItem>)}</SelectContent></Select></Field>}
     {rates.length === 0 && quoting && invalid.has("rateId") && <Field data-invalid><FieldLabel htmlFor={`${idPrefix}-rateId`}>{t("orderDelivery.rate")}</FieldLabel>
       <div id={`${idPrefix}-rateId`} tabIndex={-1} className="text-sm text-muted-foreground outline-none">{t("orderDelivery.chooseRate")}</div></Field>}
     {agencies.length > 0 && <Field data-invalid={invalid.has("agencyId")}><FieldLabel htmlFor={`${idPrefix}-agencyId`}>{t("orderDelivery.agency")}</FieldLabel>

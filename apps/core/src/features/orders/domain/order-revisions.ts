@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
+import type { DiscountValue } from "@shared/discounts";
+import type { LineDiscounts, ManualDiscount } from "@core/src/features/orders/domain/order";
 import type { Result } from "@shared/result";
 import type { OrderPart } from "@core/src/features/orders/domain/order-edit";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
@@ -28,6 +30,12 @@ function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
+const valueDigest = (value: DiscountValue) => value.kind === "percent" ? [value.kind, value.percent] : [value.kind, ...cents(value.amount)];
+const manualDigest = (manual: ManualDiscount) => ({ value: valueDigest(manual.value), reason: manual.reason, givenBy: manual.givenBy.userId });
+/** What a seller can change or see changed of a line's discounts. The order shares follow from the rest. */
+const lineDiscountsDigest = ({ regularUnitPrice, promotion, manual }: LineDiscounts) => ({ regular: cents(regularUnitPrice),
+  promotion: promotion ? { id: promotion.id, value: valueDigest(promotion.value) } : null, manual: manual ? manualDigest(manual) : null });
+
 const digest = (part: OrderPart, value: unknown) => createHash("sha256").update(canonical({ part, value })).digest("base64url") as OrderRevision;
 
 /**
@@ -36,7 +44,10 @@ const digest = (part: OrderPart, value: unknown) => createHash("sha256").update(
  */
 export function orderRevisions(order: OrderAggregate): OrderRevisions {
   const items = [...order.items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((item) => [item.id, item.variantId, item.quantity, ...cents(item.unitPrice), item.mentionedPrice ? { amount: cents(item.mentionedPrice.amount), units: item.mentionedPrice.units } : null]);
+    .map((item) => [item.id, item.variantId, item.quantity, ...cents(item.unitPrice), item.mentionedPrice ? { amount: cents(item.mentionedPrice.amount), units: item.mentionedPrice.units } : null,
+      ...item.discounts ? [lineDiscountsDigest(item.discounts)] : []]);
+  const orderDiscount = order.discounts?.order;
   const buyer = order.buyer ? { contactId: order.buyer.contactId, name: order.buyer.name, phone: order.buyer.phone } : null;
-  return { items: digest("items", items), customer: digest("customer", { customerId: order.customerId ?? null, buyer, ...order.billing === null ? {} : { billing: order.billing } }), delivery: digest("delivery", order.delivery) };
+  // An order without discounts digests exactly as before discounts existed.
+  return { items: digest("items", orderDiscount ? { lines: items, order: manualDigest(orderDiscount) } : items), customer: digest("customer", { customerId: order.customerId ?? null, buyer, ...order.billing === null ? {} : { billing: order.billing } }), delivery: digest("delivery", order.delivery) };
 }

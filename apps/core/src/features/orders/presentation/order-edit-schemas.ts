@@ -7,6 +7,7 @@ import { orderBillingSchema } from "@shared/orders-billing";
 import { orderLinesSchema } from "@shared/contracts/order-items-edit";
 import { orderRevisionSchema, orderRevisionsSchema } from "@shared/contracts/order-revisions";
 import { customerDocumentSchema } from "@shared/contracts/customers";
+import { freeDeliveryLossSchema, orderDiscountRequestSchema } from "@shared/contracts/order-discounts";
 
 const reference = z.string().trim().max(1000).nullable().transform((value) => value || null);
 /** What Editar cliente does with the customer link: pick or Cambiar a (`existing`), or Nuevo cliente with its optional personal document (`new`). Absent corrects the current customer. */
@@ -23,7 +24,7 @@ const amendmentSchema = z.discriminatedUnion("method", [
 
 export const editOrderRequestSchema = z.strictObject({
   operation: z.literal("save_changes"),
-  items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema }).optional(),
+  items: z.strictObject({ base: orderRevisionSchema, lines: orderLinesSchema, orderDiscount: orderDiscountRequestSchema.optional() }).optional(),
   /** `billing` absent leaves the order's billing data as it is; `null` clears it. `favoritePaymentMethodId` is the customer's «Pago favorito» (absent: unchanged, `null`: none). */
   customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional(), target: editCustomerTargetSchema.optional(),
     favoritePaymentMethodId: z.uuid().nullable().optional() })
@@ -32,6 +33,7 @@ export const editOrderRequestSchema = z.strictObject({
     z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema.nullable() }),
     z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),
   ]) }).optional(),
+  freeDeliveryLoss: freeDeliveryLossSchema.optional(),
 }).refine((body) => body.items || body.customer || body.delivery);
 export type EditOrderRequest = z.infer<typeof editOrderRequestSchema>;
 
@@ -41,8 +43,12 @@ export const editOrderResultSchema = z.strictObject({ order: orderAggregateSchem
   applied: z.array(z.enum(["items", "customer", "delivery"])) });
 export type EditOrderResult = z.infer<typeof editOrderResultSchema>;
 
+/** The amounts core sends with a refusal of `SELLER_DISCOUNT_LIMIT` or `FREE_DELIVERY_LOST`. */
+export type DiscountRefusalDetails = Readonly<{ cause?: "given" | "weighs_more"; maximum?: Money | null; discounts?: Money;
+  reason?: "minimum" | "option" | "at_destination"; minimum?: Money; products?: Money; deliveryCharge?: Money; total?: Money }>;
+
 /** What the `save_changes` action answers: the saved order, a known refusal of core, or the lost answer of the client action. */
 export type SaveChangesResult =
   | Readonly<{ operation: "save_changes" }> & EditOrderResult
-  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money; customer?: Readonly<{ id: string; name: string | null }> }>
+  | Readonly<{ operation: "save_changes"; code: string; parts?: readonly OrderPart[]; variantId?: string; currentPrice?: Money; customer?: Readonly<{ id: string; name: string | null }> }> & DiscountRefusalDetails
   | Readonly<{ operation: "save_changes"; lost: "offline" | "in-doubt" }>;

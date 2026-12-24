@@ -1,6 +1,7 @@
 import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
+import { orderDeliveryRoutes } from "@core/src/features/orders/presentation/order-delivery-routes";
 import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
 import * as orderComposition from "@core/src/features/orders/composition";
 import { orders } from "@core/src/features/orders/composition";
@@ -18,6 +19,7 @@ async function request(path: string, country = "PE", init?: RequestInit) {
     response.locals.auth = { permissions: permissionsOf("admin"), company: { id: companyId, country }, user: { id: "seller" } };
     next();
   });
+  app.use("/api/orders", orderDeliveryRoutes);
   app.use("/api/orders", orderRoutes);
   const server = app.listen(0);
   servers.push(server);
@@ -62,11 +64,11 @@ test("order API takes company and seller from access and identifies rejected sto
   expect(response).toMatchObject({ status: 409, body: { code: "INSUFFICIENT_STOCK",
     issues: [{ field: "items", variantId: contactId }] } });
   expect(create).toHaveBeenCalledOnce();
-  expect(create).toHaveBeenCalledWith({ ...input, source: "installed_app" }, { companyId, userId: "seller" });
+  expect(create).toHaveBeenCalledWith({ ...input, pricing: "automatic_discounts", source: "installed_app" }, { companyId, userId: "seller" });
   expect(pending).not.toHaveBeenCalled();
   expect(await request("/", "PE", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) }))
     .toMatchObject({ status: 409, body: { code: "ORDER_ALREADY_EXISTS" } });
-  expect(pending).toHaveBeenCalledWith({ ...input, source: "installed_app", payments: undefined, delivery: undefined, deliverImmediately: undefined }, { companyId, userId: "seller" });
+  expect(pending).toHaveBeenCalledWith({ ...input, pricing: "automatic_discounts", source: "installed_app", payments: undefined, delivery: undefined, deliverImmediately: undefined }, { companyId, userId: "seller" });
   expect(create).toHaveBeenCalledOnce();
   expect(await request("/", "PE", { method: "POST", headers: { "content-type": "application/json" },
     body: JSON.stringify({ ...input, payment: { method: "digital_wallet" } }) }))
@@ -190,13 +192,13 @@ test("answers 409 PAYMENT_EXCEEDS_BALANCE with the pending balance", async () =>
 
 test("GET /variant-prices answers sale price and tiers of the found variants", async () => {
   const variantId = "00000000-0000-4000-8000-0000000000aa";
-  const pricing = vi.spyOn(orders, "findVariantPricing").mockResolvedValue({ success: true, data: new Map([[variantId as never, { salePrice: { amount: 10, currency: "PEN" }, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] }]]) });
+  const pricing = vi.spyOn(orders, "findSalePrices").mockResolvedValue({ success: true, data: [{ variantId: variantId as never, promotions: [], salePrice: { amount: 10, currency: "PEN" }, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] }] });
   expect(await request(`/variant-prices?variantIds=${variantId}`)).toEqual({ status: 200, body: [{ variantId, salePrice: { amount: 10, currency: "PEN" }, volumePrices: [{ minQuantity: 10, unitPrice: { amount: 8, currency: "PEN" } }] }] });
   expect(pricing).toHaveBeenCalledWith([variantId]);
 });
 
 test("GET /variant-prices rejects missing, repeated, malformed and more than 100 ids", async () => {
-  const pricing = vi.spyOn(orders, "findVariantPricing");
+  const pricing = vi.spyOn(orders, "findSalePrices");
   const one = "00000000-0000-4000-8000-0000000000aa";
   const many = Array.from({ length: 101 }, (_, index) => `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`).join(",");
   for (const query of ["", `?variantIds=${one},${one}`, "?variantIds=nope", `?variantIds=${many}`]) expect(await request(`/variant-prices${query}`)).toMatchObject({ status: 400, body: { code: "INVALID_INPUT" } });
@@ -204,7 +206,7 @@ test("GET /variant-prices rejects missing, repeated, malformed and more than 100
 });
 
 test("GET /variant-prices answers 503 when pricing cannot be read", async () => {
-  vi.spyOn(orders, "findVariantPricing").mockResolvedValue({ success: false, error: { code: "INVALID_STORED_DATA", message: "x" } });
+  vi.spyOn(orders, "findSalePrices").mockResolvedValue({ success: false, error: { code: "INVALID_STORED_DATA", message: "x" } });
   expect(await request("/variant-prices?variantIds=00000000-0000-4000-8000-0000000000aa")).toMatchObject({ status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
 });
 

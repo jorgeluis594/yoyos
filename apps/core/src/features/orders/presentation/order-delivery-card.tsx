@@ -15,7 +15,7 @@ import { TextLink } from "@core/app/components/ui/text-link";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
 import { QuotedPlaceFields } from "@core/src/features/orders/presentation/rated-delivery-form";
 import {
-  customerFields, isPaidAtDestination, screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
+  customerFields, estimate, isPaidAtDestination, screenLocks, type DeliveryDraft, type DeliveryFields, type DeliveryTab, type DocumentType, type InvalidField, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 
 const idPrefix = "order-delivery";
@@ -81,6 +81,9 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
   const savedHasDelivery = base !== null && base.delivery.saved.tab !== "none";
   const savedMethod = savedHasDelivery ? base.delivery.saved.tab : null;
   const marks = invalid.filter(mark => mark.section === "delivery");
+  const totals = estimate(state);
+  const products = totals.success ? { amount: (Math.round(totals.data.subtotal.amount * 100) - Math.round((totals.data.discount?.amount ?? 0) * 100)) / 100, currency: totals.data.subtotal.currency } : null;
+  const freeDelivery = products ? { products, kept: loaded?.order.discounts?.freeDelivery?.terms ?? null } : undefined;
   const marked = new Set(marks.filter(mark => mark.reason === "delivery_incomplete").map(mark => mark.field));
   const coverMark = marks.some(mark => mark.reason === "deliver_needs_payment");
   const methods = (["home", "agency", "store"] as const).filter(method => method === savedMethod || (settings !== null && settings[method].enabled));
@@ -121,7 +124,7 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
           {recordedByBuyer && <p className="text-sm text-muted-foreground">{t("orderView.delivery.chosenByBuyer")}</p>}
           {tab === "none" ? <p className="text-sm text-muted-foreground">{t("orderView.delivery.pendingHint")}</p> : <>
             {showSaved && loaded && <SavedDelivery order={loaded.order} fieldsShown={settings !== null && tab !== "store"} />}
-            {settings && !(showSaved && tab === "store") && <QuotedPlaceFields method={tab} place={fields} settings={settings} disabled={frozen} invalid={marked} idPrefix={idPrefix} quoting={!untouched} requote={state.quoteEpoch} onChange={place => set(place)} />}
+            {settings && !(showSaved && tab === "store") && <QuotedPlaceFields method={tab} place={fields} settings={settings} disabled={frozen} invalid={marked} idPrefix={idPrefix} quoting={!untouched} requote={state.quoteEpoch} freeDelivery={freeDelivery} onChange={place => set(place)} />}
             <h3 className="text-sm font-medium">{t("orderView.delivery.recipient")}</h3>
             <Field orientation="horizontal" className="min-h-touch items-center">
               <Checkbox id={`${idPrefix}-same`} checked={delivery.sameAsCustomer}

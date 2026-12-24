@@ -568,15 +568,14 @@ describe("delivery paid at destination", () => {
   });
 
   test("previewOrderTotal adds nothing for a rate without price", () => {
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: null, deliveryPayment: "at_destination", extraFee: null })).toEqual({ success: true, data: money(98) });
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: null, deliveryPayment: "at_destination", extraFee: { name: "Embalaje", amount: money(5), payment: "prepaid" } }))
-      .toEqual({ success: true, data: money(103) });
+    expect(previewOrderTotal({ products: money(98) }, { price: null, deliveryPayment: "at_destination", extraFee: null })).toMatchObject({ success: true, data: { total: money(98) } });
+    expect(previewOrderTotal({ products: money(98) }, { price: null, deliveryPayment: "at_destination", extraFee: { name: "Embalaje", amount: money(5), payment: "prepaid" } })).toMatchObject({ success: true, data: { total: money(103) } });
   });
 
   test("previews the order total without the fee for a paid-at-destination rate and with it for a prepaid one", () => {
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: null })).toEqual({ success: true, data: money(98) });
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(10), deliveryPayment: "prepaid", extraFee: null })).toEqual({ success: true, data: money(108) });
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: { amount: 5, currency: "USD" }, deliveryPayment: "prepaid", extraFee: null }))
+    expect(previewOrderTotal({ products: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: null })).toMatchObject({ success: true, data: { total: money(98) } });
+    expect(previewOrderTotal({ products: money(98) }, { price: money(10), deliveryPayment: "prepaid", extraFee: null })).toMatchObject({ success: true, data: { total: money(108) } });
+    expect(previewOrderTotal({ products: money(98) }, { price: { amount: 5, currency: "USD" }, deliveryPayment: "prepaid", extraFee: null }))
       .toMatchObject({ success: false, error: { code: "CURRENCY_MISMATCH" } });
   });
 });
@@ -618,9 +617,9 @@ describe("extra fee on the delivery", () => {
   });
 
   test("previews the buyer total with the prepaid fee included", () => {
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(10), deliveryPayment: "prepaid", extraFee: fee("prepaid") })).toEqual({ success: true, data: money(113) });
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: fee("prepaid") })).toEqual({ success: true, data: money(103) });
-    expect(previewOrderTotal({ itemsTotal: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: fee("at_destination") })).toEqual({ success: true, data: money(98) });
+    expect(previewOrderTotal({ products: money(98) }, { price: money(10), deliveryPayment: "prepaid", extraFee: fee("prepaid") })).toMatchObject({ success: true, data: { total: money(113) } });
+    expect(previewOrderTotal({ products: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: fee("prepaid") })).toMatchObject({ success: true, data: { total: money(103) } });
+    expect(previewOrderTotal({ products: money(98) }, { price: money(12), deliveryPayment: "at_destination", extraFee: fee("at_destination") })).toMatchObject({ success: true, data: { total: money(98) } });
   });
 
   test("rejects an order whose extraFeeCharge does not match its snapshot fee", () => {

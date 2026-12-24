@@ -85,7 +85,7 @@ test("loads Nueva venta without searching the catalog", async () => {
   const loaded = await loader({ context, request: new Request("http://localhost/es-PE/orders/new?search=cuaderno") } as never);
   expect(search).not.toHaveBeenCalled();
   expect(settings).toHaveBeenCalledOnce();
-  expect(loaded).toEqual({ base: "/es-PE/orders", orderId: expect.stringMatching(/^[0-9a-f-]{36}$/), currency: "PEN", settings: null, canConfigure: true, canCreateProducts: true });
+  expect(loaded).toEqual({ base: "/es-PE/orders", orderId: expect.stringMatching(/^[0-9a-f-]{36}$/), currency: "PEN", settings: null, discountLimit: { kind: "unlimited" }, canConfigure: true, canCreateProducts: true });
   expect(loaded).not.toHaveProperty("products");
 });
 

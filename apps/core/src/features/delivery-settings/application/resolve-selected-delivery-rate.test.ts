@@ -31,7 +31,7 @@ test("selected rate preserves its snapshot version across unrelated configuratio
   const f = fixture();
   f.configuration.settings = { ...f.configuration.settings, version: 9 };
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId,
-    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, method: "home", optionId: f.zone.options[0].id }));
+    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, method: "home", optionId: f.zone.options[0].id, zoneId: f.zone.id }));
 });
 
 test("price changes return currentPrice without modifying the generated rate", async () => {
@@ -85,7 +85,7 @@ test("agency rates require agency delivery, an enabled courier and an eligible a
   const configuration: DeliveryConfiguration = { ...f.configuration, zones: [{ ...f.zone, options: [option] }], agencies: [agency],
     settings: { ...f.configuration.settings, agency: { enabled: true }, couriers: [courier] } };
   const deps = { readConfigurationForShare: async () => ok(configuration), findRateWithQuotation: async () => ok(value) };
-  expect(await resolveSelectedDeliveryRate(input, deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId, optionId: option.id,
+  expect(await resolveSelectedDeliveryRate(input, deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId, optionId: option.id, zoneId: f.zone.id,
     price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, method: "agency", courier: { id: courier.id, name: "Courier" },
     agency: { id: agency.id, name: "Agency", address: "Street", districtCode: "150122" } }));
   // An agency outside the option's associations is unavailable, even when it exists in the catalog.

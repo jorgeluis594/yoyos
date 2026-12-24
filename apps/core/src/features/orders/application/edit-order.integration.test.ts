@@ -1,3 +1,4 @@
+import { orderDiscountDependencies } from "@core/src/features/orders/discount-composition";
 import { randomUUID } from "node:crypto";
 import { expect, test, vi } from "vitest";
 import { Prisma } from "@prisma/client";
@@ -10,7 +11,7 @@ import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveItemChanges, 
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import { orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } from "@core/src/features/orders/domain/order-edit";
-import { findSellableVariants, findVariantPricing, findVariantStock } from "@core/src/features/products";
+import { findProductIdsOfVariants, findSellableVariants, findVariantPricing, findVariantStock } from "@core/src/features/products";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { prisma, systemPrisma, withLockedForUpdate, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
@@ -35,14 +36,14 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
   });
   const [trajeS, trajeM] = seeded.traje as [VariantId, VariantId];
   const [deadpool] = seeded.deadpool as [VariantId];
-  const context = { companyId, userId: sellerId };
+  const context = { companyId, userId: sellerId, userName: "Seller", discountAuthority: "unlimited" as const };
   // `async` so a lazy Prisma promise runs inside the tenant scope.
   const run = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, async () => work());
   const q = (n: number) => n as PositiveInteger;
   const create = (items: [VariantId, number][] = [[trajeS, 1], [trajeM, 1], [deadpool, 1]]) => run(async () => {
     const id = randomUUID() as OrderId;
     const [first, ...rest] = items.map(([variantId, quantity]) => ({ variantId, quantity: q(quantity) }));
-    const created = await orders.create({ id, items: [first!, ...rest] }, context);
+    const created = await orders.create({ pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
     if (!created.success) throw new Error(created.error.message);
     return id;
   });
@@ -462,7 +463,8 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
       saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
       publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds }),
-      findVariantStock, newItemId: () => randomUUID() as OrderItemId };
+      findVariantStock, newItemId: () => randomUUID() as OrderItemId,
+      ...orderDiscountDependencies, findProductIdsOfVariants };
     const result = await s.run(() => editOrder({ orderId: id, items: { base: revisions.items, lines: s.lines([s.deadpool, 1], [variantId, 1]).lines as never } }, s.context, deps));
     expect(result).toMatchObject({ success: false, error: { code: "VARIANT_NOT_FOUND", variantId } });
     expect((await s.load(id)).order.items).toHaveLength(1);
@@ -562,7 +564,8 @@ test("rolls back items and customer when the transaction ends during stock deduc
       saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery,
       publishStockEvent: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "closed", transactionEnding: true as const }),
       publishStockIncreased: async () => ok(null),
-      findVariantStock, newItemId: () => randomUUID() as OrderItemId };
+      findVariantStock, newItemId: () => randomUUID() as OrderItemId,
+      ...orderDiscountDependencies, findProductIdsOfVariants };
     const result = await s.run(() => editOrder({ orderId: id, items: { base: revisions.items, lines: s.lines([s.deadpool, 1]).lines as never },
       customer: { base: revisions.customer, value: { name: "Marta", phone: "+51999000111" } as never } }, s.context, deps));
     expect(result).toMatchObject({ success: false, error: { transactionEnding: true } });

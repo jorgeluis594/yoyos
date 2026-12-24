@@ -15,7 +15,7 @@ test("seller lookup sends only a district and preserves every option, equal pric
   expect(await createQuotationApi(request)("150122")).toEqual(ok({ id, districtCode: "150122",
     rates: rates.map(({ optionId: _optionId, ...value }) => value) }));
   expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith("/api/quotations", { method: "POST", headers: { "content-type": "application/json" },
+  expect(request).toHaveBeenCalledWith("/api/quotations", { method: "POST", headers: { "content-type": "application/json", "x-order-discounts": "1" },
     body: JSON.stringify({ destination: { country: "PE", districtCode: "150122" } }) });
   expect(await createQuotationApi(async () => ok({ ...quotation, rates: [] }))("150122"))
     .toEqual(ok({ id, districtCode: "150122", rates: [] }));

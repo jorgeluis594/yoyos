@@ -36,6 +36,7 @@ import { contactNameRoutes } from "@core/src/features/contacts/presentation/cont
 import { messageQuestionRoutes } from "@core/src/features/orders/presentation/message-question-routes";
 import { sellerNoticeRoutes } from "@core/src/features/orders/presentation/seller-notice-routes";
 import { orderReviewRoutes } from "@core/src/features/orders/presentation/order-review-routes";
+import { orderDeliveryRoutes } from "@core/src/features/orders/presentation/order-delivery-routes";
 import { orderItemsRoutes } from "@core/src/features/orders/presentation/order-items-routes";
 import { pushDeviceRoutes, pushDeviceUnregisterRoutes } from "@core/src/features/notifications/presentation/push-device-routes";
 import { log, requestLogging } from "@core/src/shared/infrastructure/logger";
@@ -149,6 +150,7 @@ app.use("/api/products/:productId/variants", variantRoutes);
 app.use("/api/products", createProductRoutes({ describeStorefront: catalogStorefront.describe }));
 app.use("/api/orders", messageUndoRoutes);
 app.use("/api/orders", orderItemsRoutes);
+app.use("/api/orders", orderDeliveryRoutes);
 app.use("/api/orders", orderReviewRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/customers", customerRoutes);

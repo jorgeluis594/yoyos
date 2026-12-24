@@ -16,6 +16,7 @@ export function refusalText(row: MessageRow, t: TFunction): string {
     const [line] = [...lines.values()];
     return t("orderReview.changes.refused.not_sold_named", { product: [line!.productName, lineVariant(line!)].filter(Boolean).join(" · ") });
   }
+  if (row.undo.reason === "discounts_cover_products") return t("messageDiscounts.undoCoversProducts");
   return t(`orderReview.changes.refused.${row.undo.reason}`);
 }
 

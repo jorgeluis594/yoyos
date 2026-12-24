@@ -6,6 +6,9 @@ import { cashRegisterTextsEs, cashRegisterTextsPt } from "@core/src/features/cas
 import { inStoreSaleTextsEs, inStoreSaleTextsPt } from "@core/src/features/in-store-sales/presentation/in-store-sale-texts";
 import { orderSavedTextsEs, orderSavedTextsPt } from "@core/src/features/orders/presentation/order-saved-texts";
 import { invoicingTextsEs, invoicingTextsPt, taxSubmissionLockTextsEs, taxSubmissionLockTextsPt, saleDocumentTextsEs, saleDocumentTextsPt } from "@core/src/features/invoicing/presentation/invoicing-texts";
+import { discountTextsEs, discountTextsPt } from "@core/src/features/discounts/presentation/discount-texts";
+import { orderDiscountTextsEs, orderDiscountTextsPt } from "@core/src/features/orders/presentation/order-discount-texts";
+import { messageDiscountTextsEs, messageDiscountTextsPt } from "@core/src/features/orders/presentation/message-discount-texts";
 
 const es = {
   accessDeactivated: { title: "Tu acceso a {{store}} está desactivado", hint: "Si crees que es un error, habla con quien administra la tienda.", retry: "Volver a intentar", retrying: "Comprobando…", retryFailed: "No hay conexión. Inténtalo de nuevo." },
@@ -165,6 +168,9 @@ const es = {
   saleDocument: saleDocumentTextsEs,
   orderSaved: orderSavedTextsEs,
   customersSection: customerSectionTextsEs,
+  discounts: discountTextsEs,
+  orderDiscounts: orderDiscountTextsEs,
+  messageDiscounts: messageDiscountTextsEs,
   paymentSettings: { title: "Medios de cobro", description: "Muestra al comprador los datos actuales para pagar su pedido.", wallet: "Billetera digital",
     walletHint: "Configura un proveedor, titular y el QR con el que te pagan.", enableWallet: "Ofrecer billetera digital", provider: "Proveedor", holder: "Titular",
     bankTransfer: "Transferencia bancaria", bankHint: "Añade una cuenta para recibir transferencias.", enableBank: "Ofrecer transferencia bancaria",
@@ -763,6 +769,8 @@ const es = {
       saved: "Venta guardada.", changesSaved: "Cambios guardados.", changesSavedWaiting: "Cambios guardados. El pedido queda esperando stock.",
       changesSavedTotal: "Cambios guardados. El total quedó en {{total}} con los precios vigentes.",
       changesSavedTotalWaiting: "Cambios guardados. El total quedó en {{total}} con los precios vigentes. El pedido queda esperando stock.",
+      changesSavedOthers: "Cambios guardados. El total quedó en {{total}}.",
+      changesSavedOthersWaiting: "Cambios guardados. El total quedó en {{total}}. El pedido queda esperando stock.",
       stickyUnsaved: "Cambios sin guardar", stickySaved: "Guardado", stickyVerifying: "Verificando…",
     },
     labels: {
@@ -1016,6 +1024,9 @@ const pt = {
   saleDocument: saleDocumentTextsPt,
   orderSaved: orderSavedTextsPt,
   customersSection: customerSectionTextsPt,
+  discounts: discountTextsPt,
+  orderDiscounts: orderDiscountTextsPt,
+  messageDiscounts: messageDiscountTextsPt,
   paymentSettings: { title: "Meios de pagamento", description: "Mostra ao comprador os dados atuais para pagar o pedido.", wallet: "Carteira digital",
     walletHint: "Configure um provedor, titular e o QR com o qual você recebe.", enableWallet: "Oferecer carteira digital", provider: "Provedor", holder: "Titular",
     bankTransfer: "Transferência bancária", bankHint: "Adicione uma conta para receber transferências.", enableBank: "Oferecer transferência bancária",
@@ -1614,6 +1625,8 @@ const pt = {
       saved: "Venda salva.", changesSaved: "Alterações salvas.", changesSavedWaiting: "Alterações salvas. O pedido fica aguardando estoque.",
       changesSavedTotal: "Alterações salvas. O total ficou em {{total}} com os preços vigentes.",
       changesSavedTotalWaiting: "Alterações salvas. O total ficou em {{total}} com os preços vigentes. O pedido fica aguardando estoque.",
+      changesSavedOthers: "Alterações salvas. O total ficou em {{total}}.",
+      changesSavedOthersWaiting: "Alterações salvas. O total ficou em {{total}}. O pedido fica aguardando estoque.",
       stickyUnsaved: "Alterações não salvas", stickySaved: "Salvo", stickyVerifying: "Verificando…",
     },
     labels: {

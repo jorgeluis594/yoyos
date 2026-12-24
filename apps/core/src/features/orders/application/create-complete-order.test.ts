@@ -1,7 +1,9 @@
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import { createCompleteOrder, type CreateCompleteOrderDependencies, type CreateCompleteOrderInput } from "@core/src/features/orders/application/create-complete-order";
-import { createOrder } from "@core/src/features/orders/application/create-order";
+import { createOrder, type CreateOrderInput } from "@core/src/features/orders/application/create-order";
+import type { DispatchDate } from "@shared/dispatch-date";
+import type { BuyerName, PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, RegisterShiftId, UserId } from "@core/src/features/orders/domain/order";
@@ -12,7 +14,7 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const context = { companyId: id(1) as CompanyId, userId: "seller" as UserId };
-const input: CreateCompleteOrderInput = { id: id(2) as OrderId, 
+const input: CreateCompleteOrderInput = { pricing: "automatic_discounts", id: id(2) as OrderId, 
   items: [{ variantId: id(3) as VariantId, quantity: 1 as PositiveInteger }] };
 const payment = { paymentId: id(4) as PaymentId, amount: { amount: 10, currency: "PEN" as const }, choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
 
@@ -27,7 +29,7 @@ function fixture() {
   const order = built.data;
   const create = vi.fn(async (selection: Parameters<typeof createOrder>[0]) => createOrder(selection, context, {
     transaction: async (_companyId, work) => work(), orderExists: async () => ok(false), 
-    findVariants: async () => ok([{ ...order.items[0], volumePrices: [] }]), allocateNumber: async () => ok(order.number),
+    findVariants: async () => ok([{ ...order.items[0], volumePrices: [], productId: id(6) }]), allocateNumber: async () => ok(order.number), activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {},
     findCustomerForOrder: async () => ok(null), settleTypedCustomer: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unused" }),
     rememberOrderDetails: async () => ok(null), reportCustomer: () => undefined,
     saveOrder: async () => ok(null), newItemId: () => order.items[0].id, clock: () => order.createdAt }));
@@ -38,7 +40,7 @@ function fixture() {
   const deliver = vi.fn(async () => ok(order));
   const transaction = vi.fn();
   const deps: CreateCompleteOrderDependencies = { transaction: async (_companyId, work) => { transaction(); return work(); }, create,
-    setDelivery: async () => ok({ order }), recordPayment: registerPayment, findPaymentMethodsForPayments, ship: async () => ok(order), deliver };
+    setDelivery: async () => ok({ order }), recordPayment: registerPayment, findPaymentMethodsForPayments, activeFreeDeliveries: async () => ok([]), ship: async () => ok(order), deliver };
   return { deps, transaction, create, registerPayment, findPaymentMethodsForPayments, deliver, order };
 }
 
@@ -171,6 +173,30 @@ test("refuses a new sale with a payment whose method is not found and records no
     .toMatchObject({ success: false, error: { code: "PAYMENT_METHOD_NOT_FOUND", paymentMethodId: id(999) } });
   expect(f.registerPayment).not.toHaveBeenCalled();
   expect(f.create).not.toHaveBeenCalled();
+});
+
+test("a complete creation passes every field of the order to createOrder", async () => {
+  const f = fixture();
+  // `Required`: a field added to the creation does not compile here until this test covers it.
+  const selection: Required<CreateOrderInput> = { ...input, pricing: "automatic_discounts", scheduledDispatchDate: "2026-12-30" as DispatchDate, source: "seller_sale",
+    customer: { kind: "typed", name: "Carla" as BuyerName, phone: "+51977909427" as PhoneNumber, document: null },
+    inStore: { shiftId: id(60) as RegisterShiftId, sellerId: context.userId, expectedTotal: { amount: 10, currency: "PEN" } }, homeDelivery: { districtCode: "150101", address: "Jr. Lima 456" },
+    discounts: { lines: [{ variantId: input.items[0].variantId, discount: { value: { kind: "percent", percent: 10 }, reason: null } }], order: null, authorName: "Ana", authority: "unlimited" } };
+  await createCompleteOrder({ ...selection, payments: [payment], deliverImmediately: false, shipImmediately: false }, context, f.deps);
+  expect(f.create).toHaveBeenCalledWith(selection, context);
+});
+
+test("a sale with a delivery reads the free deliveries once, before it takes its number, and hands them to the delivery", async () => {
+  const f = fixture();
+  const calls: string[] = [];
+  const offers = [{ id: id(80), name: "Desde 100", minimum: payment.amount, zones: { kind: "all" as const } }];
+  const delivery = { delivery: { method: "store", recipient: { name: "Carla", phone: "+51977909427", identity: { kind: "absent" } } }, expectedPrice: { amount: 0, currency: "PEN" } } as const;
+  const setDelivery = vi.fn<CreateCompleteOrderDependencies["setDelivery"]>(async () => ok({ order: f.order }));
+  await createCompleteOrder({ ...input, delivery: delivery as unknown as CreateCompleteOrderInput["delivery"] }, context, { ...f.deps, setDelivery,
+    activeFreeDeliveries: async () => { calls.push("free_deliveries"); return ok(offers); },
+    create: async (selection, access) => { calls.push("create"); return f.deps.create(selection, access); } });
+  expect(calls).toEqual(["free_deliveries", "create"]);
+  expect(setDelivery).toHaveBeenCalledWith(expect.objectContaining({ freeDeliveries: offers }), context);
 });
 
 test("a total different from the expected one refuses the order", async () => {

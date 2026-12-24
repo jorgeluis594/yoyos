@@ -62,7 +62,7 @@ type Store = Awaited<ReturnType<typeof createStore>>;
 /** Luis sells one shirt, Ana charges it by card and it leaves with the customer. */
 function sell(store: Store, expected = 95) {
   const orderId = randomUUID() as OrderId;
-  return withTenantIsolation(store.companyId, async () => ({ orderId, result: await createConfiguredOrder({ id: orderId,
+  return withTenantIsolation(store.companyId, async () => ({ orderId, result: await createConfiguredOrder({ id: orderId, pricing: "regular",
     items: [{ variantId: store.variantId, quantity: 1 as PositiveInteger }],
     inStore: { shiftId: store.shiftId, sellerId: store.luis, expectedTotal: { amount: expected, currency: "PEN" } },
     payments: [{ paymentId: randomUUID() as PaymentId, amount: { amount: 95, currency: "PEN" }, choice: { kind: "listed", paymentMethodId: store.card }, deductStockIfPartial: false }],

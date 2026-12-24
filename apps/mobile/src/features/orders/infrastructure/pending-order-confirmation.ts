@@ -1,4 +1,5 @@
 import { completeOrderSchema } from "@shared/contracts/orders";
+import { sellerDiscountLimitDetails } from "@shared/contracts/order-discounts";
 import { z } from "zod";
 import { currencies } from "@shared/money";
 import { err, ok } from "@shared/functional";
@@ -14,7 +15,8 @@ const pendingSchema = z.strictObject({
   companyId: z.uuid(), id: z.uuid(),
   shownTotal: z.strictObject({ amount: z.number().positive().finite(), currency: z.enum(currencies) }),
   version: z.literal(2), request: completeOrderSchema.refine(isSubmission),
-  rejection: z.strictObject({ code: z.string().min(1).max(64), message: z.string().max(500), variantId: z.uuid().optional() }).optional(),
+  rejection: z.strictObject({ code: z.string().min(1).max(64), message: z.string().max(500), variantId: z.uuid().optional(),
+    discountLimit: z.strictObject(sellerDiscountLimitDetails).optional() }).optional(),
   itemLabels: z.record(z.uuid(), z.string().max(200)).optional(),
   productNames: z.record(z.uuid(), z.string().max(120)).optional(),
   paymentNames: z.record(z.uuid(), z.string().max(120)).optional(),

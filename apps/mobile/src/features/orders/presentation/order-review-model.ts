@@ -38,6 +38,7 @@ export function reasonText(reason: ReviewReason, { t, money }: ReasonContext): s
     case "removed": return t("orderReview.reasons.removed", { product: reason.product });
     case "price_noted": return t("orderReview.reasons.price_noted", { count: reason.units, amount: money(reason.amount) });
     case "caption_unread": return t("orderReview.reasons.caption_unread");
+    case "discounts_removed": return t("orderReview.reasons.discounts_removed");
     case "inherited": return reasonText(reason.from, { t, money });
   }
 }

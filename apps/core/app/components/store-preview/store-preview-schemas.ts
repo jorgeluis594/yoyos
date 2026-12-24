@@ -12,6 +12,7 @@ export const previewCardSchema = z.strictObject({
   price: z.strictObject({
     kind: z.enum(["single", "from"]),
     amount: z.strictObject({ amount: z.number().finite(), currency: z.enum(currencies) }),
+    regular: z.strictObject({ amount: z.number().finite(), currency: z.enum(currencies) }).optional(),
   }),
   soldOut: z.boolean(),
 });

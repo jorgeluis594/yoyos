@@ -105,7 +105,7 @@ export async function chargeInStoreSale(input: ChargeInStoreSaleInput, access: I
     if (!seller.success) return seller;
     if (!seller.data) return err({ code: "SELLER_NOT_ACTIVE", message: "The seller is not active" });
     const created = await deps.createOrder({
-      id: input.orderId, items: input.items, ...(input.customer ? { customer: input.customer } : {}), source: "seller_sale",
+      id: input.orderId, items: input.items, pricing: "regular", ...(input.customer ? { customer: input.customer } : {}), source: "seller_sale",
       inStore: { shiftId: input.shiftId, sellerId: input.sellerId, expectedTotal: input.expectedTotal },
       payments: input.payments.map(({ paymentId, paymentMethodId, amount }) => ({ paymentId, amount, deductStockIfPartial: false,
         choice: { kind: "listed" as const, paymentMethodId } })),

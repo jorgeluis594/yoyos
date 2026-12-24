@@ -63,7 +63,7 @@ test("shipping uses the chosen rate's price and references and obtains geographi
 test("pickup uses the enabled point and explicit zero without resolving a quotation or accepting shipping references", async () => {
   const f = fixture();
   const input = { method: "store", recipient: f.recipient };
-  expect(await resolveShippingCost(input, f.context, "PEN", money(0), f.deps)).toEqual(ok({ cost: money(0),
+  expect(await resolveShippingCost(input, f.context, "PEN", money(0), f.deps)).toEqual(ok({ cost: money(0), zoneId: null,
     delivery: { ...input, recordedBy: f.context.author, pickupPoint: f.settings.store.pickupPoint, settingsVersion: 2 } }));
   expect(f.deps.resolveSelectedDeliveryRate).not.toHaveBeenCalled();
   expect(await resolveShippingCost(input, f.context, "PEN", money(8), f.deps)).toMatchObject({ success: false,

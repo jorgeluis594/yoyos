@@ -1,7 +1,7 @@
 import { createInstance } from "i18next";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
-import { applyRateRecovery, saleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
+import { applyRateRecovery, clearSaleSaved, markSaleSaved, readSaleSaved, saleOutcome, saleSavedText } from "@core/src/features/orders/presentation/new-sale-outcome";
 import { initialDraft } from "@core/src/features/orders/presentation/order-view-state";
 
 const i18n = createInstance();
@@ -59,4 +59,35 @@ test("applies the rate recovery only to a chosen delivery", () => {
 test("a sale refused for exceeding the total says the payments add up to more than the total and focuses the payments", () => {
   expect(saleOutcome(refuse("PAYMENT_EXCEEDS_BALANCE"), context).notice).toMatchObject({ kind: "alert", text: "Los pagos suman más que el total de la venta. Revisa los montos de los pagos.", focus: "order-payments" });
   expect(saleOutcome(refuse("PAYMENT_METHOD_NOT_FOUND"), context).notice).toMatchObject({ kind: "alert", text: "Ese medio de cobro no existe. Elige otro medio de pago.", focus: "order-payments" });
+});
+
+const pen = (amount: number) => ({ amount, currency: "PEN" as const });
+
+test("names the stored total only when it is not the one the seller saw, in the same currency", () => {
+  expect(saleSavedText(pen(80), pen(100), context)).toBe("Venta guardada. El total quedó en S/ 100.00 con los precios vigentes.");
+  expect(saleSavedText(pen(100), pen(100), context)).toBe("Venta guardada.");
+  expect(saleSavedText(null, pen(100), context)).toBe("Venta guardada.");
+  expect(saleSavedText({ amount: 80, currency: "USD" }, pen(100), context)).toBe("Venta guardada.");
+  expect(saleSavedText(pen(80), pen(100), { ...context, t: i18n.getFixedT("pt") })).toBe("Venda salva. O total ficou em S/ 100.00 com os preços vigentes.");
+});
+
+const stubStorage = () => {
+  const values = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } });
+  return values;
+};
+afterEach(() => { vi.unstubAllGlobals(); });
+
+test("the saved mark carries the shown total for its own order, and an unreadable one is no mark", () => {
+  const values = stubStorage();
+  markSaleSaved("o1", pen(80));
+  expect(readSaleSaved("o2")).toBeNull();
+  clearSaleSaved("o2");
+  expect(readSaleSaved("o1")).toEqual({ shownTotal: pen(80) });
+  clearSaleSaved("o1");
+  expect(readSaleSaved("o1")).toBeNull();
+  for (const unreadable of ["o1", "{}", JSON.stringify({ orderId: "o1", shownTotal: { amount: "80" } })]) {
+    values.set("order-view-saved", unreadable);
+    expect(readSaleSaved("o1")).toBeNull();
+  }
 });
