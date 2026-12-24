@@ -34,7 +34,7 @@ async function mount(action: Answer, fetchOrder: () => Promise<Response> = async
   vi.stubGlobal("fetch", fetchStub);
   const router = createMemoryRouter([
     { path: "/orders", element: <p>Lista de ventas</p> },
-    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null }),
+    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null, saleBranch: { kind: "off" } }),
       action: async ({ request }) => { const body = JSON.parse(String((await request.formData()).get("order"))); submitted.push(body); return action(body); } },
     { path: "/orders/:id", element: <p>Pedido guardado</p> },
   ], { initialEntries: ["/orders", "/orders/new"], initialIndex: 1 });

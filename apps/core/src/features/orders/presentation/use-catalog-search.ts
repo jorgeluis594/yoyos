@@ -29,6 +29,13 @@ export { catalogResultLimit };
 
 const catalogKey = ["orders", "catalog"];
 
+/** The units these variants have in another branch, to read the lines of a sale again when its branch changes. */
+export const branchStockQuery = (variantIds: readonly string[], branchId: string) => ({
+  queryKey: ["orders", "line-stock", branchId, ...variantIds], staleTime: 0,
+  queryFn: ({ signal }: Readonly<{ signal: AbortSignal }>) =>
+    requestJson(`/api/orders/catalog?${new URLSearchParams({ variantIds: variantIds.join(","), branchId })}`, orderCatalogSchema, { signal, headers: discountHeaders }),
+});
+
 /**
  * Debounced catalog search for the product picker: the answer of the latest search is shown, the previous results stay while a new
  * one loads, and only the empty text is kept (per `inStock`) until the catalog epoch changes. Nothing is requested while closed.

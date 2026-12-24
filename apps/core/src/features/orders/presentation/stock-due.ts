@@ -2,7 +2,7 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 
 type Item = Pick<OrderAggregateResponse["items"][number], "variantId" | "productName" | "variantAttributes" | "quantity">;
-type StockOrder = Readonly<{ items: readonly Item[]; stockDue: OrderAggregateResponse["stockDue"] }>;
+type StockOrder = Readonly<{ items: readonly Item[]; stockDue: OrderAggregateResponse["stockDue"]; place?: OrderAggregateResponse["place"] }>;
 
 /** «Camisa (M · Azul)»: the product with its combination, or just the name for a product without options. */
 export function stockItemName(item: Pick<Item, "productName" | "variantAttributes">) {
@@ -29,9 +29,10 @@ type Block = NonNullable<ReturnType<typeof orderFulfillmentBlock>>;
 export function fulfillmentReason(block: Block, operation: "ship" | "deliver", order: StockOrder, language: string) {
   if (block.code === "STOCK_WAITING") {
     const names = shortItemLines(order).map(line => line.name);
-    return { key: `orderFulfillment.STOCK_WAITING_${operation}` as const, items: joinNames(names, language) };
+    const warehouse = order.place?.warehouse?.name ?? "";
+    return { key: `orderFulfillment.STOCK_WAITING_${operation}${warehouse ? "_in" : ""}` as const, items: joinNames(names, language), warehouse };
   }
-  return { key: `orderFulfillment.${operation === "ship" && block.code === "PAYMENT_REQUIRED" ? "SHIP_PAYMENT_REQUIRED" : block.code}` as const, items: "" };
+  return { key: `orderFulfillment.${operation === "ship" && block.code === "PAYMENT_REQUIRED" ? "SHIP_PAYMENT_REQUIRED" : block.code}` as const, items: "", warehouse: "" };
 }
 
 /** Success text of a recorded payment, chosen from the order the response returns. */

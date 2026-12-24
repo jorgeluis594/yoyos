@@ -643,13 +643,15 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
   };
 
   const fulfillmentFeedback = <>
-    {fulfillment?.error && <Alert variant="destructive"><AlertDescription>{t(`orderFulfillment.${fulfillment.operation === "ship" && fulfillment.error === "PAYMENT_REQUIRED" ? "SHIP_PAYMENT_REQUIRED" : fulfillment.operation === "deliver" && fulfillment.error === "INSUFFICIENT_STOCK" ? "DELIVER_INSUFFICIENT_STOCK" : fulfillment.error}`, { defaultValue: t("orderFulfillment.saveError") })}</AlertDescription></Alert>}
+    {fulfillment?.error && <Alert variant="destructive"><AlertDescription>{fulfillment.error === "INSUFFICIENT_STOCK" && order.place?.warehouse
+      ? t(fulfillment.operation === "deliver" ? "orderFulfillment.DELIVER_INSUFFICIENT_STOCK_IN" : "orderFulfillment.INSUFFICIENT_STOCK_IN", { warehouse: order.place.warehouse.name })
+      : t(`orderFulfillment.${fulfillment.operation === "ship" && fulfillment.error === "PAYMENT_REQUIRED" ? "SHIP_PAYMENT_REQUIRED" : fulfillment.operation === "deliver" && fulfillment.error === "INSUFFICIENT_STOCK" ? "DELIVER_INSUFFICIENT_STOCK" : fulfillment.error}`, { defaultValue: t("orderFulfillment.saveError") })}</AlertDescription></Alert>}
     {fulfillment?.success && <Alert variant="success"><AlertDescription>{t(`orderFulfillment.${fulfillment.operation}Saved`)}</AlertDescription></Alert>}
   </>;
 
   return <OrderView state={state} onStateChange={edit} settings={settings} paymentMethods={paymentMethods}
     links={{ sales: base, deliverySettings: settingsPath, paymentSettings: paymentSettingsPath, createProduct: canCreateProducts ? base.replace(/\/orders$/, "/products") + "/new" : null, customers: base.replace(/\/orders$/, "/customers") }}
-    catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
+    catalogEpoch={catalogEpoch} catalogBranchId={loaded.pickerBranchId} guard={guard} saving={saving} notice={doubt ? { kind: "doubt", checking: doubt === "checking" } : notice} attempts={attempts} headingFocus={headingFocus}
     unavailableVariantId={unavailableVariantId} coverRequired={false} format={{ amount: money, date }}
     userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setNotice(null)} onAcceptFreeDeliveryLoss={() => send(state, "accept")}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")}

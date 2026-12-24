@@ -103,6 +103,8 @@ export type OrderViewProps = Readonly<{
   links: OrderViewLinks;
   /** Drops the picker's cached empty search; the route bumps it after a save and after every loader revalidation. */
   catalogEpoch: number;
+  /** The branch the product picker reads; `null` reads what the person sees. */
+  catalogBranchId?: string | null;
   guard: LeaveGuard;
   /** The creation request is in flight. */
   saving: boolean;
@@ -211,7 +213,7 @@ export function OrderView(props: OrderViewProps) {
   const [confirmingSave, setConfirmingSave] = useState(false);
   /** The save button that opened the confirmation: **Volver** returns focus to it; **Guardar de todos modos** leaves focus to the save's own landing on the heading. */
   const saveOpener = useRef<HTMLElement | null>(null);
-  const search = useCatalogSearch({ catalogEpoch: props.catalogEpoch });
+  const search = useCatalogSearch({ catalogEpoch: props.catalogEpoch, branchId: props.catalogBranchId ?? null });
   const [headerRef, headerOutOfView] = useHeaderOutOfView();
   const narrow = useNarrowLayout();
   const noticeRef = useRef<HTMLDivElement>(null);
