@@ -38,6 +38,7 @@ test("a person signed up by the sales agent opens the email, chooses a password 
 
     await browserExpect(page).toHaveURL(/\/es-PE\/dashboard$/);
     await browserExpect(page.getByRole("heading", { name: "Hola, Rosa Díaz" })).toBeVisible();
+    await browserExpect(page.getByRole("heading", { name: "Primeros pasos" })).toBeVisible();
     expect(await fits()).toBe(true);
     const user = await systemPrisma.user.findUniqueOrThrow({ where: { email }, select: { companyId: true, companyRole: true } });
     expect(user.companyRole).toBe("admin");

@@ -3,12 +3,14 @@ import { Prisma } from "@prisma/client";
 import { RouterContextProvider } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { addDays, limaCalendarDay } from "@shared/orders-date";
+import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { orders } from "@core/src/features/orders";
 import { orderListCriteria, parseOrderListQuery } from "@core/src/features/orders/presentation/order-list-filters";
 import { mainWarehouseId, seedProduct } from "@core/src/features/products/infrastructure/product-seed";
+import { branches } from "@core/src/features/branches/composition";
 import { branchesFeature } from "@core/src/features/business-features/domain/feature";
 import { permissionsOf, type Role } from "@core/src/features/users";
 import { readDashboard } from "@core/src/features/dashboard/application/read-dashboard";
@@ -34,6 +36,7 @@ afterEach(async () => {
 });
 
 async function store(name: string) { const created = await createSalesStore(name); stores.push(created); return created; }
+const mainScope = async () => ok([await mainWarehouseId()]);
 const access = (shop: SalesStore) => ({ companyId: shop.companyId as CompanyId, userId: shop.sellerId as UserId });
 const inStore = <T>(shop: SalesStore, work: () => Promise<T>) => withTenantIsolation(shop.companyId, work);
 const sell = (shop: SalesStore, sale: Partial<SeedSale> & Readonly<{ items: number }>) => shop.sell({ number: orderNumber++, createdAt: lima(`${today}T09:00`), ...sale });
@@ -41,7 +44,7 @@ const yape = (amount: number) => ({ status: "confirmed" as const, amount });
 const report = { status: "reported" as const };
 
 async function read(shop: SalesStore): Promise<Dashboard> {
-  const result = await inStore(shop, async () => administratorDashboard.read(access(shop), [await mainWarehouseId()]));
+  const result = await inStore(shop, () => administratorDashboard.read(access(shop), mainScope));
   if (!result.success) throw new Error(result.error.message);
   return result.data;
 }
@@ -230,8 +233,8 @@ describe("who reads it and what happens when it cannot be read", () => {
     await sell(shop, { items: 30 });
     const logged = vi.spyOn(log, "error");
     const low = { ...dashboardReadBudget, statementTimeoutMs: 100 };
-    const result = await inStore(shop, async () => readDashboard({}, access(shop), {
-      ...dashboardDependencies(access(shop), [await mainWarehouseId()], low),
+    const result = await inStore(shop, () => readDashboard({}, access(shop), {
+      ...dashboardDependencies(access(shop), mainScope, low),
       countOrders: async () => { await prisma.$queryRaw`SELECT pg_sleep(0.6)`; return { success: true, data: 0 }; },
     }));
     expect(result).toEqual({ success: false, error: { code: "DASHBOARD_UNAVAILABLE", message: "Unable to read the dashboard" } });
@@ -239,6 +242,29 @@ describe("who reads it and what happens when it cannot be read", () => {
     expect(events).toHaveLength(1);
     expect(Object.keys(events[0]![0] as object).sort()).toEqual(["companyId", "durationMs", "err", "errorCode", "event"]);
     expect(events[0]![0]).toMatchObject({ companyId: shop.companyId, errorCode: "STATEMENT_TIMEOUT" });
+  });
+
+  test("a company still without its main branch, as right after activation, reads first steps", async () => {
+    const companyId = randomUUID(), userId = `owner-${companyId}`;
+    await withTenantIsolation(companyId, async () => await prisma.company.create({ data: { id: companyId, name: "Nueva", country: "PE" } }));
+    const logged = vi.spyOn(log, "error");
+    try {
+      const shop = { companyId, sellerId: userId } as SalesStore;
+      const answer = await inStore(shop, () => loader({ request: new Request("http://localhost/es-PE/dashboard"), context: inicioOf(shop, "admin"), params: {} } as never));
+      expect(answer.dashboard).toMatchObject({ kind: "first_steps", hasProducts: false });
+      expect(logged).not.toHaveBeenCalledWith(expect.objectContaining({ event: "main_branch_missing" }), expect.anything());
+    } finally {
+      await withTenantIsolation(companyId, async () => await prisma.company.deleteMany({ where: { id: companyId } }));
+    }
+  });
+
+  test("a failed read of the person's places answers unavailable", async () => {
+    const shop = await store("No places");
+    await sell(shop, { items: 30 });
+    vi.spyOn(branches, "loadWorkplaces").mockResolvedValue({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "down" } });
+    vi.spyOn(log, "error").mockImplementation(() => undefined);
+    const answer = await inStore(shop, () => loader({ request: new Request("http://localhost/es-PE/dashboard"), context: inicioOf(shop, "admin"), params: {} } as never));
+    expect(answer.dashboard).toEqual({ kind: "unavailable" });
   });
 
   test("the budget holds for the statements of both paths", async () => {
@@ -252,7 +278,11 @@ describe("who reads it and what happens when it cannot be read", () => {
         issued.push(typeof first === "string" ? first : (first as { text?: string } | undefined)?.text ?? "");
         return (original as (...rest: unknown[]) => unknown).apply(this, args);
       } as never);
-      try { await read(shop); } finally { spy.mockRestore(); }
+      // Through the page, so the read of the person's places is counted.
+      try {
+        const answer = await inStore(shop, () => loader({ request: new Request("http://localhost/es-PE/dashboard"), context: inicioOf(shop, "admin"), params: {} } as never));
+        expect(answer.dashboard?.kind).not.toBe("unavailable");
+      } finally { spy.mockRestore(); }
       const start = issued.findIndex((text) => /REPEATABLE READ/i.test(text));
       const end = issued.findIndex((text, index) => index > start && /^\s*COMMIT/i.test(text));
       return issued.slice(start + 1, end).filter((text) => !/^\s*(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)/i.test(text));

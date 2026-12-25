@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { administratorDashboard } from "@core/src/composition/administrator-dashboard";
@@ -52,7 +53,7 @@ describe.skipIf(!salesLoadEnabled)("the dashboard on a large store", () => {
     let dashboard;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const started = performance.now();
-      const read = await withTenantIsolation(store.companyId, () => administratorDashboard.read({ companyId: store.companyId as CompanyId, userId: store.sellerId as UserId }, scope));
+      const read = await withTenantIsolation(store.companyId, () => administratorDashboard.read({ companyId: store.companyId as CompanyId, userId: store.sellerId as UserId }, async () => ok(scope)));
       times.push(performance.now() - started);
       if (!read.success) throw new Error(read.error.message);
       dashboard = read.data;

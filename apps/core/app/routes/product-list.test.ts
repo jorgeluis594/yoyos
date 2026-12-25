@@ -17,7 +17,7 @@ vi.mock("@core/src/features/branches/composition", async (importOriginal) => {
 const context = { get: () => ({ company: { id: "00000000-0000-4000-8000-000000000001", country: "PE" }, user: { id: "user-1" }, permissions: permissionsOf("admin") }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); person.hasWarehouse = true; });
 
 const emptyList = { success: true as const, data: { items: [], page: 1, pageSize: 20, total: 0 } };
 const casacas = { id: "00000000-0000-4000-8000-0000000000c1", name: "Casacas", productCount: 2 };
@@ -92,5 +92,4 @@ test("without a warehouse a stock level is ignored, since every variant would re
   expect(await loader(args("http://localhost/es-PE/products?stock=sold_out"))).toMatchObject({ stock: "", stockColumn: "none" });
   expect(products).toHaveBeenCalledWith({}, []);
   expect(variants).not.toHaveBeenCalled();
-  person.hasWarehouse = true;
 });
