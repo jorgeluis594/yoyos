@@ -39,7 +39,7 @@ Code: `apps/core/src/features/branches/` (branches, assignments, where a person 
 | Seller | The assigned ones | Sees all; adjusts none |
 | Warehouse keeper | None | The assigned ones |
 
-- Assignments are explicit and made in [«Equipo»](access.md#team). A seller who joins without a chosen branch gets the main one, as every seller of the business had when the feature arrived.
+- Assignments are explicit and made in [«Equipo»](access.md#team). A seller who never had a branch chosen (who joins without one, or sold before the business used branches) belongs to the main one.
 - A person without an assignment is never assumed to have one. A seller without a branch works on orders and products, while «Nueva venta», «Venta en tienda» and «Caja» say «No tienes una sucursal asignada.», «Pídeselo a quien administra la tienda.». A warehouse keeper without a warehouse reads «No tienes un almacén asignado.» with no stock.
 - A change of assignment applies on the person's next action. A screen already open keeps the places it loaded until a refusal or a reload.
 - A branch or warehouse that does not exist, belongs to another business or is not the person's gets the same refusal, when reading and when writing, so the answer reveals nothing.
