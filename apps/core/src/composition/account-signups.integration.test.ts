@@ -76,6 +76,7 @@ afterAll(async () => {
   await systemPrisma.user.deleteMany({ where: { email: { in: emails } } });
   for (const id of companies) await withTenantIsolation(id, async () => await systemPrisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT set_config('app.company_id', ${id}, true)`;
+    await tx.branch.deleteMany({ where: { companyId: id } });
     await tx.warehouse.deleteMany({ where: { companyId: id } });
     await tx.company.delete({ where: { id } });
   }));

@@ -32,7 +32,7 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
-import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany, mainWarehouseId } from "@core/src/features/products/infrastructure/product-seed";
 import { removeStores, seedStore } from "@core/tests/support/sales-load-fixture";
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { withOrderTableGate } from "@core/tests/support/order-table-lock";
@@ -1543,7 +1543,7 @@ test("the dispatch filter returns the same orders as the assistant's dispatch li
       await schedule("2026-12-26");
       await schedule(null);
       const shipped = await schedule("2026-12-22");
-      await prisma.order.update({ where: { id: shipped }, data: { stockDeducted: true, stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
+      await prisma.order.update({ where: { id: shipped }, data: { stockDeducted: true, stockWarehouseId: await mainWarehouseId(), stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
       const cancelled = await schedule("2026-12-22");
       await prisma.order.update({ where: { id: cancelled }, data: { cancelled: true, cancelledAt: new Date() } });
 

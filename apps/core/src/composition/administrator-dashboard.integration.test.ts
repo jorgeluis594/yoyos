@@ -67,7 +67,7 @@ async function stockList(shop: SalesStore, link: string, features: readonly stri
 
 const schedule = (shop: SalesStore, id: string, day: string, deliveryStatus = "pending") => inStore(shop, async () => {
   await prisma.order.update({ where: { id }, data: { scheduledDispatchDate: new Date(`${day}T00:00:00.000Z`), deliveryStatus,
-    ...(deliveryStatus === "shipped" ? { stockDeducted: true, stockDeductedAt: new Date(), shippedAt: new Date() } : {}) } });
+    ...(deliveryStatus === "shipped" ? { stockDeducted: true, stockDeductedAt: new Date(), stockWarehouseId: await mainWarehouseId(), shippedAt: new Date() } : {}) } });
 });
 
 /** The data of the counters: three orders to review, three scheduled ones and stock at both levels. */
