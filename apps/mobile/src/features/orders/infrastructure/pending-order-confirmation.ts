@@ -20,6 +20,7 @@ const pendingSchema = z.strictObject({
   itemLabels: z.record(z.uuid(), z.string().max(200)).optional(),
   productNames: z.record(z.uuid(), z.string().max(120)).optional(),
   paymentNames: z.record(z.uuid(), z.string().max(120)).optional(),
+  branchName: z.string().max(120).optional(),
 }).refine(value => value.request.id === value.id, { message: "Pending order identity mismatch" });
 const indexSchema = z.array(z.uuid());
 

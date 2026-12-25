@@ -96,3 +96,9 @@ test("a failed mark is retried on Volver a intentar", async () => {
   await screen.findByText("No pudimos confirmar que estas 2 ventas llegaron a Kira Store");
   expect(await pendingOrderStore.read(companyId, id(3))).toMatchObject({ success: true, data: { rejection: { code: "ACCESS_DEACTIVATED" } } });
 });
+
+test("a kept sale of a branch names it, to register it by hand", async () => {
+  await pendingOrderStore.save(sale(3, { branchName: "Surco" }));
+  render(<UnsentSales companyId={companyId} companyName="Kira Store" attempt={0} />);
+  await screen.findByText("Sucursal: Surco");
+});

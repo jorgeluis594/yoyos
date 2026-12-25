@@ -418,7 +418,8 @@ function OrderDetail() {
       const result = await orders[operation](order.id);
       if (result.success) { setOrder(result.data); setFulfillmentMessage(t(`orderFulfillment.${operation}Saved`)); }
       else {
-        setFulfillmentError(t(`orderFulfillment.${fulfillmentKey(operation, result.error.code)}`, { defaultValue: t("orderFulfillment.saveError") }));
+        const warehouse = result.error.code === "INSUFFICIENT_STOCK" ? order.place?.warehouse?.name : undefined;
+        setFulfillmentError(t(`orderFulfillment.${fulfillmentKey(operation, result.error.code)}${warehouse ? "_IN" : ""}`, { warehouse, defaultValue: t("orderFulfillment.saveError") }));
         // The stock changed after the screen loaded: show the order as it is now.
         if (result.error.code === "INSUFFICIENT_STOCK") await reload(true);
       }
@@ -626,8 +627,10 @@ function OrderDetail() {
   // The next valid transition lives in the fixed bar; when it is blocked, Entrega says why.
   const next = nextStep(order);
   const shortLines = shortStockLines(order);
+  // With branches, every stock sentence names the warehouse its figures come from; a cancelled order names none.
+  const warehouse = order.cancelled ? undefined : order.place?.warehouse?.name;
   const nextReasonText = !next?.reason ? null
-    : next.reason === "STOCK_WAITING" ? t(`orderFulfillment.STOCK_WAITING_${next.operation === "ship" ? "SHIP" : "DELIVER"}${shortLines.length ? "" : "_GENERIC"}`, { items: joinLabels(shortLines.map(line => line.label), t("listAnd")) })
+    : next.reason === "STOCK_WAITING" ? t(`orderFulfillment.STOCK_WAITING_${next.operation === "ship" ? "SHIP" : "DELIVER"}${!shortLines.length ? "_GENERIC" : warehouse ? "_IN" : ""}`, { items: joinLabels(shortLines.map(line => line.label), t("listAnd")), warehouse })
     : t(`orderDetail.delivery.needsPayment.${next.operation}`);
   const bar = itemsDraft ? null : detailBarAction(order);
   const pressBar = () => {
@@ -638,7 +641,7 @@ function OrderDetail() {
   };
   const stockLine = isWaitingDue(order.stockDue) ? t("stockWaiting") : order.stockDeducted ? t("stockDeducted") : order.stockDue?.kind === "deducting" ? t("stockDeducting") : t("stockPending");
   // A sale handed over at once has no delivery to show, only what the last fulfillment action answered.
-  const deliveryShown = order.delivery !== null || (!order.cancelled && (order.deliveryStatus !== "delivered" || !!fulfillmentError || !!fulfillmentMessage));
+  const deliveryShown = order.delivery !== null || (!order.cancelled && !!order.place?.warehouse) || (!order.cancelled && (order.deliveryStatus !== "delivered" || !!fulfillmentError || !!fulfillmentMessage));
   const cardStyle = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
   // Cancelled and completed orders, and orders without a chat, show no marks and no review.
   const reviewShown = orderReview !== null && !order.cancelled && orderReview.status.entry !== "none" ? orderReview : null;
@@ -686,10 +689,10 @@ function OrderDetail() {
         {!order.cancelled && order.stockDue ? <View style={[styles.stockNotice, { backgroundColor: theme.warningSurface, borderColor: theme.border }]}>
           <SymbolView name={{ ios: "shippingbox", android: "inventory_2" }} size={24} tintColor={theme.warning} />
           <View style={styles.flex}>
-            <ThemedText accessibilityRole="header" style={[styles.semibold, { color: theme.warning }]}>{isWaitingDue(order.stockDue) ? t("stockWaitingTitle") : t("stockDeductingTitle")}</ThemedText>
+            <ThemedText accessibilityRole="header" style={[styles.semibold, { color: theme.warning }]}>{isWaitingDue(order.stockDue) ? warehouse ? t("stockWaitingTitleIn", { warehouse }) : t("stockWaitingTitle") : t("stockDeductingTitle")}</ThemedText>
             {isWaitingDue(order.stockDue) ? shortLines.map(line => <ThemedText key={line.variantId} type="small" style={{ color: theme.warning }}>
               {t("stockWaitingLine", { name: line.label, quantity: line.quantity, available: line.available })}</ThemedText>) : null}
-            <ThemedText type="small" style={{ color: theme.warning }}>{isWaitingDue(order.stockDue) ? t("stockWaitingHelp") : t("stockDeductingHelp")}</ThemedText>
+            <ThemedText type="small" style={{ color: theme.warning }}>{isWaitingDue(order.stockDue) ? t("stockWaitingHelp") : warehouse ? t("stockDeductingHelpIn", { warehouse }) : t("stockDeductingHelp")}</ThemedText>
           </View>
         </View> : null}
         {saleSaved ? <ThemedText accessibilityLiveRegion="polite" style={{ color: theme.success }}>{t("saleSaved")}</ThemedText> : null}

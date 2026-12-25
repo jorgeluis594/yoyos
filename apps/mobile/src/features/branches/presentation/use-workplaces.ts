@@ -15,5 +15,8 @@ export function useWorkplaces() {
     const subscription = AppState.addEventListener("change", (next) => { if (next === "active") void refresh(); });
     return () => subscription.remove();
   }, [account, refresh]);
+  // The store was cleared by a change of session while this screen was open.
+  const unread = state.status === "loading";
+  useEffect(() => { if (account && unread) void refresh(); }, [account, unread, refresh]);
   return { state, refresh };
 }

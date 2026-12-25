@@ -31,3 +31,19 @@ test("a read that rejects counts as failed and can be retried", async () => {
   await store.refresh("kira:rosa");
   expect(store.snapshot("kira:rosa")).toEqual({ status: "ready", workplaces: places });
 });
+
+test("a new session reads again, also for the same account, and drops the answer on its way", async () => {
+  let answerOld: (value: unknown) => void = () => {};
+  const read = jest.fn().mockResolvedValueOnce(ok(places)).mockImplementationOnce(() => new Promise((resolve) => { answerOld = resolve; }))
+    .mockResolvedValue(ok({ ...places, enabled: false }));
+  const store = createWorkplacesStore(read);
+  await store.refresh("kira:rosa");
+  const pending = store.refresh("kira:rosa");
+  store.clear();
+  expect(store.snapshot("kira:rosa")).toEqual({ status: "loading" });
+  answerOld(ok(places));
+  await pending;
+  expect(store.snapshot("kira:rosa")).toEqual({ status: "loading" });
+  await store.refresh("kira:rosa");
+  expect(store.snapshot("kira:rosa")).toEqual({ status: "ready", workplaces: { ...places, enabled: false } });
+});

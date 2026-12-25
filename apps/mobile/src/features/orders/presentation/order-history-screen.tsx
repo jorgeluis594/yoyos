@@ -26,6 +26,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { orderLanguage, deliveryStatusLabel } from "@mobile/features/orders/presentation/order-labels";
 import type { OrderListCriteria } from "@mobile/features/orders/application/order-operations";
 import translations from "@mobile/i18n";
+import { useWorkplaces } from "@mobile/features/branches/ui-composition";
 
 type Summary = ListOrderAggregatesResponse["items"][number];
 const money = (amount: number, currency: string, locale: string) => new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
@@ -50,6 +51,9 @@ export default function OrderHistoryScreen() {
   const [customerKind, setCustomerKind] = useState<"all" | "general_public">("all");
   const [deliveryStatus, setDeliveryStatus] = useState<NonNullable<OrderListCriteria["deliveryStatus"]> | "">("");
   const [courierId, setCourierId] = useState("");
+  const [branchIds, setBranchIds] = useState<readonly string[]>([]);
+  const { state: places } = useWorkplaces();
+  const branches = places.status === "ready" && places.workplaces.enabled ? places.workplaces.branches : [];
   const [couriers, setCouriers] = useState<{ id: string; name: string }[]>([]);
   const [unscheduled, setUnscheduled] = useState(false);
   const [scheduledFrom, setScheduledFrom] = useState("");
@@ -123,12 +127,13 @@ export default function OrderHistoryScreen() {
       ...(fromDay ? { fromDay } : {}), ...(throughDay ? { throughDay } : {}),
       ...(deliveryStatus ? { deliveryStatus } : {}), ...(courierId ? { courierId } : {}),
       ...(unscheduled ? { unscheduled: true as const } : { ...(scheduledFrom ? { scheduledFrom } : {}), ...(scheduledThrough ? { scheduledThrough } : {}) }),
-      ...(shippedFromDay ? { shippedFromDay } : {}), ...(shippedThroughDay ? { shippedThroughDay } : {}) });
+      ...(shippedFromDay ? { shippedFromDay } : {}), ...(shippedThroughDay ? { shippedThroughDay } : {}),
+      ...(branchIds.length ? { branchIds } : {}) });
     setFiltersOpen(false); setFilterError("");
   };
 
   const advanced = criteria.customer.kind !== "all" || !!criteria.fromDay || !!criteria.throughDay ||
-    !!criteria.deliveryStatus || !!criteria.courierId || !!criteria.unscheduled || !!criteria.scheduledFrom || !!criteria.scheduledThrough || !!criteria.shippedFromDay || !!criteria.shippedThroughDay;
+    !!criteria.deliveryStatus || !!criteria.courierId || !!criteria.unscheduled || !!criteria.scheduledFrom || !!criteria.scheduledThrough || !!criteria.shippedFromDay || !!criteria.shippedThroughDay || !!criteria.branchIds?.length;
   const filtered = advanced || !!criteria.search || (!!criteria.view && criteria.view !== "all");
   const openFilters = () => {
     setCustomerKind(criteria.customer.kind);
@@ -136,6 +141,7 @@ export default function OrderHistoryScreen() {
     setDeliveryStatus(criteria.deliveryStatus ?? ""); setCourierId(criteria.courierId ?? ""); setUnscheduled(!!criteria.unscheduled);
     setScheduledFrom(criteria.scheduledFrom ?? ""); setScheduledThrough(criteria.scheduledThrough ?? "");
     setShippedFromDay(criteria.shippedFromDay ?? ""); setShippedThroughDay(criteria.shippedThroughDay ?? "");
+    setBranchIds(criteria.branchIds ?? []);
     setFilterError(""); setFiltersOpen(true);
   };
   const header = <View style={styles.header}>
@@ -191,6 +197,14 @@ export default function OrderHistoryScreen() {
         <Button variant={customerKind === "all" ? "default" : "secondary"} onPress={() => setCustomerKind("all")}>{t('all')}</Button>
         <Button variant={customerKind === "general_public" ? "default" : "secondary"} onPress={() => setCustomerKind("general_public")}>{t('generalPublic')}</Button>
       </View>
+      {branches.length ? <>
+        <ThemedText type="subtitle" accessibilityRole="header">{t('saleBranch.filter')}</ThemedText>
+        <View style={styles.row}>
+          <Button variant={branchIds.length ? "secondary" : "default"} onPress={() => setBranchIds([])}>{t('all')}</Button>
+          {branches.map((branch) => <Button key={branch.id} variant={branchIds.includes(branch.id) ? "default" : "secondary"}
+            onPress={() => setBranchIds((chosen) => chosen.includes(branch.id) ? chosen.filter((id) => id !== branch.id) : [...chosen, branch.id])}>{branch.name}</Button>)}
+        </View>
+      </> : null}
       <ThemedText type="subtitle" accessibilityRole="header">{t('orderListCreated')}</ThemedText>
       <View style={styles.row}>
         <View style={styles.date}><OrderDayField label={t('from')} value={fromDay} onChange={setFromDay} /></View>
@@ -220,7 +234,7 @@ export default function OrderHistoryScreen() {
       {filterError ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{filterError}</ThemedText> : null}
       <Button onPress={apply}>{t('applyFilters')}</Button>
       <Button variant="ghost" onPress={() => { setFromDay(""); setThroughDay(""); setDeliveryStatus(""); setCourierId(""); setUnscheduled(false);
-        setScheduledFrom(""); setScheduledThrough(""); setShippedFromDay(""); setShippedThroughDay(""); setCustomerKind("all"); setFilterError(""); }}>{t('orderListClear')}</Button>
+        setScheduledFrom(""); setScheduledThrough(""); setShippedFromDay(""); setShippedThroughDay(""); setCustomerKind("all"); setBranchIds([]); setFilterError(""); }}>{t('orderListClear')}</Button>
     </View>;
 
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
