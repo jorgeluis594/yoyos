@@ -164,6 +164,11 @@ test("a seller moves an order from home delivery to an agency without choosing t
     // Every option of the saved district is listed with no district to choose.
     await browserExpect(page.getByRole("combobox", { name: "Distrito", exact: true })).toHaveValue(/.+/);
     await browserExpect(deliveryOptions(page)).toHaveCount(2);
+    // A district of another province can be chosen, and the saved one brought back.
+    await chooseDistrict(page, "150122");
+    await browserExpect(page.getByText("No hay envíos para Miraflores.")).toBeVisible();
+    await chooseDistrict(page, "040110");
+    await browserExpect(deliveryOptions(page)).toHaveCount(2);
     await chooseDeliveryOption(page, "Shalom");
     await browserExpect(deliveryOptions(page).filter({ hasText: "Shalom" })).toContainText("Llega en 2 días");
     await browserExpect(deliveryAgencies(page)).toHaveCount(1);

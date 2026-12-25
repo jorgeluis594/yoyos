@@ -25,7 +25,7 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { RadioGroup, RadioGroupItem } from "@core/app/components/ui/radio-group";
 import { discountHeaders } from "@core/src/features/orders/presentation/discounts-client";
 import {
-  applyQuotation, chooseAgency, chooseDistrict, chooseRate, chooseSaved, chooseStore, dispatchNotice, draftTransitDays, isSavedOption, keepsSavedDelivery,
+  applyQuotation, chooseAgency, chooseDistrict, chooseRate, chooseSaved, chooseStore, courierOf, dispatchNotice, draftTransitDays, isSavedOption, keepsSavedDelivery,
   type DeliveryDraft, type OrderViewState, type QuotedRate,
 } from "@core/src/features/orders/presentation/order-view-state";
 
@@ -116,13 +116,13 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
   const kept = keepsSavedDelivery(state);
   const atSavedDistrict = saved !== null && saved.tab !== "store" && saved.fields.districtCode === fields.districtCode;
   const rates = [...quotation?.rates ?? []].sort((a, b) => Number(a.method === "agency") - Number(b.method === "agency"));
-  const savedRate = atSavedDistrict ? rates.find(rate => rate.optionId === savedOptionId) : undefined;
+  const savedRate = atSavedDistrict ? rates.find(rate => rate.method === saved.tab && isSavedOption(state, rate.optionId, courierOf(rate))) : undefined;
+  const savedChosen = tab !== "store" && isSavedOption(state, fields.optionId, fields.courierId ?? null);
   const offers = quotation?.freeDeliveries;
   const covered = (price: Money | null, atDestination: boolean, zoneId: string | null) => freeDelivery !== undefined && price !== null && freeDeliveryFor({ offers: offers ?? [], kept: freeDelivery.kept,
     products: freeDelivery.products, zoneId, cost: price, payment: atDestination ? "at_destination" : "prepaid" }) !== null;
-  const chosenOptionId = tab === "store" ? "store" : fields.optionId;
   // The saved option shows the price agreed in the order, unless another agency of it was chosen, which is priced today.
-  const repriced = fields.optionId === savedOptionId && !kept;
+  const repriced = savedChosen && !kept;
 
   const pointText = (point: Readonly<{ name: string; address: string; instructions: string | null }>) => <>{point.name} · {point.address}{point.instructions && <> · {point.instructions}</>}</>;
   const agreedRow = (value: string, name: string, badge: string | undefined, transitDays: number | null, detail?: ReactNode): OptionRow => {
@@ -141,19 +141,23 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
   };
   const pickup = settings?.store.enabled ? settings.store.pickupPoint : null;
   // A saved delivery that is no longer offered comes first; while the options are unknown it is the saved one alone.
+  // «Ya no se ofrece» is said once it is known: a quotation without it, or settings with the pickup off.
+  const badge = (gone: boolean) => t(gone && !disabled ? "orderDelivery.notOffered" : "orderDelivery.current");
+  // Its own value: today's option of the same id may be listed too, with another courier.
   const current: OptionRow[] = !agreed || !saved ? []
-    : agreed.method === "store" ? pickup ? [] : [agreedRow("store", t("orderDelivery.pickup"), t("orderDelivery.current"), null, pointText(agreed.pickupPoint))]
-    : atSavedDistrict && !savedRate ? [agreedRow(agreed.pricing.optionId, agreed.method === "agency" ? agreed.courier.name : t("orderDelivery.home"),
-      t("orderDelivery.current"), order?.deliveryTransitDays ?? null)] : [];
+    : agreed.method === "store" ? pickup ? [] : [agreedRow("store", t("orderDelivery.pickup"), badge(settings !== null), null, pointText(agreed.pickupPoint))]
+    : atSavedDistrict && !savedRate ? [agreedRow("saved", agreed.method === "agency" ? agreed.courier.name : t("orderDelivery.home"),
+      badge(quotation !== undefined), order?.deliveryTransitDays ?? null)] : [];
   // A saved pickup keeps the point agreed, whatever the store's is now.
   const point = agreed?.method === "store" ? agreed.pickupPoint : pickup;
   const store: OptionRow[] = pickup && point ? [{ value: "store", name: t("orderDelivery.pickup"), detail: pointText(point),
     price: { amount: 0, currency: state.draft.currency }, atDestination: false, extraFee: null, covered: false, transitDays: null, choose: () => onChange(chooseStore(state)) }] : [];
   const rows = [...current, ...rates.map(rateRow), ...store];
 
-  const rate = rates.find(item => item.optionId === fields.optionId);
+  const chosenValue = tab === "store" ? "store" : savedChosen && !savedRate && current.length > 0 ? "saved" : fields.optionId;
+  const rate = rates.find(item => item.optionId === fields.optionId && courierOf(item) === (fields.courierId ?? null));
   const quotedAgencies: readonly ListedAgency[] = rate?.method === "agency" ? rate.agencies : [];
-  const savedAgency = agreed?.method === "agency" && tab === "agency" && isSavedOption(state, fields.optionId) ? agreed.agency : null;
+  const savedAgency = agreed?.method === "agency" && tab === "agency" && savedChosen ? agreed.agency : null;
   const outside = savedAgency && !quotedAgencies.some(item => item.id === savedAgency.id) ? savedAgency : null;
   const agencies = tab !== "agency" ? [] : outside ? [outside, ...quotedAgencies] : quotedAgencies;
   const places = district ? peruDeliveryDistrict(district.code as PeruDistrictCode) : null;
@@ -170,21 +174,21 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
 
   return <FieldSet disabled={disabled || !ready} className="flex min-w-0 flex-col gap-4">
     <Field data-invalid={invalid.has("districtCode")}><div id={`${idPrefix}-districtCode`} tabIndex={-1} className="min-w-0 outline-none">
-      <PeruDistrictSelect value={district?.code ?? null} disabled={disabled} invalid={invalid.has("districtCode")} onChange={code => { if (code) onChange(chooseDistrict(state, code)); }} /></div></Field>
+      <PeruDistrictSelect value={district?.code ?? null} disabled={disabled} invalid={invalid.has("districtCode")} onChange={code => onChange(chooseDistrict(state, code))} /></div></Field>
     {quotes && !quotation && !isError && <Alert><AlertDescription>{t("orderDelivery.quoting")}</AlertDescription></Alert>}
     {quotes && isError && <Alert variant="destructive"><AlertDescription>{t("orderDelivery.quoteError")}</AlertDescription>
       <Button type="button" variant="outline" onClick={() => void refetch()}>{t("orderDelivery.retryRates")}</Button></Alert>}
-    {quotation && rates.length === 0 && current.length === 0 && <Alert><AlertDescription>{places ? t("orderDelivery.noRates", { district: titleCase(places.district) }) : t("orderDelivery.noRatesHere")}</AlertDescription></Alert>}
-    {(rows.length > 0 || invalid.has("rateId")) && <OptionList idPrefix={idPrefix} rows={rows} value={chosenOptionId} disabled={disabled} error={invalid.has("rateId") ? t("orderDelivery.chooseRate") : undefined} />}
+    {(rows.length > 0 || invalid.has("rateId")) && <OptionList idPrefix={idPrefix} rows={rows} value={chosenValue} disabled={disabled} error={invalid.has("rateId") ? t("orderDelivery.chooseRate") : undefined} />}
+    {quotation && rates.length === 0 && <Alert><AlertDescription>{places ? t("orderDelivery.noRates", { district: titleCase(places.district) }) : t("orderDelivery.noRatesHere")}</AlertDescription></Alert>}
     {agencies.length > 0 && places && <div id={`${idPrefix}-agencyId`} tabIndex={-1} className="min-w-0 outline-none" onKeyDown={preventSubmit}>
-      <AgencyList key={`${fields.districtCode}-${fields.optionId}`} id={`${idPrefix}-agencies`} agencies={agencies} value={fields.agencyId} disabled={disabled}
+      <AgencyList key={`${fields.districtCode}-${fields.optionId}-${fields.courierId}`} id={`${idPrefix}-agencies`} agencies={agencies} value={fields.agencyId} disabled={disabled}
         level={rate?.method === "agency" ? rate.level : undefined} buyerDistrict={{ district: titleCase(places.district), province: titleCase(places.province), department: titleCase(places.department) }}
         detail={savedAgency ? agency => agency.id === savedAgency.id ? t("orderDelivery.currentAgency") : null : undefined}
         error={invalid.has("agencyId") ? t("orderDelivery.chooseAgency") : undefined}
         onChange={agencyId => onChange(chooseAgency(state, agencyId, rate, { freeDeliveries: offers }))} /></div>}
     {tab === "home" && <>{text("address", t("orderDelivery.address"), true)}{text("instructions", t("orderDelivery.instructions"), false)}</>}
     {!hidden && (days.length > 0 || savedDay !== null) && <DispatchDayField id={`${idPrefix}-day`} days={days} savedDay={savedDay} transitDays={draftTransitDays(state) as TransitDays | null}
-      value={delivery.day} allowNone disabled={disabled} onChange={day => onChange({ ...delivery, day })} />}
+      value={delivery.day} allowNone disabled={disabled} onChange={day => onChange({ ...delivery, day, pickedDay: day })} />}
     <DispatchNoticeText state={state} />
   </FieldSet>;
 }

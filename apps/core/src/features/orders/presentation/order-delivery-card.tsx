@@ -13,6 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@core/app/components/ui/button";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
+import { DispatchDayField } from "@core/app/components/dispatch-day-field";
+import type { DispatchDate } from "@shared/dispatch-date";
 import { DeliveryPlaceFields } from "@core/src/features/orders/presentation/rated-delivery-form";
 import {
   customerFields, estimate, isPaidAtDestination, keepsSavedDelivery, leaveDeliveryUndefined, screenLocks, type DeliveryDraft, type DeliveryFields, type DocumentType, type InvalidField, type OrderViewState,
@@ -57,6 +59,8 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
   const untouched = keepsSavedDelivery(state);
   const recordedByBuyer = loaded?.order.delivery?.recordedBy.kind === "buyer" && untouched;
   const started = tab !== "none" || fields.districtCode !== null;
+  // With no method to choose from, an order that has only a day can still clear it.
+  const savedDay = (loaded?.order.scheduledDispatchDate ?? null) as DispatchDate | null;
   const set = (patch: Partial<DeliveryFields>, sameAsCustomer = delivery.sameAsCustomer) => onChange({ ...delivery, sameAsCustomer, fields: { ...fields, ...patch } });
   // Home and agency write the recipient's phone like the customer's (country and number); a pickup keeps the free text it always had.
   const recipientInput = (name: "name" | "phone" | "document", label: string) => <Field data-invalid={marked.has(name)}>
@@ -78,7 +82,9 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
       {methods.length === 0 && !savedHasDelivery
         ? <div className="flex flex-col gap-2 text-sm"><p className="text-muted-foreground">{t(settings ? "orderDelivery.disabled" : "deliverySettings.loadError")}</p>
           {settingsHref === null ? <p className="text-muted-foreground">{t("sectionRefused.askAdministrator")}</p>
-            : <TextLink asChild><Link to={settingsHref}>{t("orderDelivery.configure")}</Link></TextLink>}</div>
+            : <TextLink asChild><Link to={settingsHref}>{t("orderDelivery.configure")}</Link></TextLink>}
+          {savedDay !== null && <DispatchDayField id={`${idPrefix}-day`} days={[]} savedDay={savedDay} transitDays={null} value={delivery.day} allowNone disabled={frozen}
+            onChange={day => onChange({ ...delivery, day, pickedDay: day })} />}</div>
         : <FieldSet disabled={frozen} className="flex min-w-0 flex-col gap-4">
           {savedHasDelivery && lock === null && <p className="text-sm text-muted-foreground">{t("orderView.delivery.cannotClear")}</p>}
           {recordedByBuyer && <p className="text-sm text-muted-foreground">{t("orderView.delivery.chosenByBuyer")}</p>}

@@ -7,6 +7,7 @@ import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { salesTimeZone as timeZone } from "@shared/orders-date";
 import { getPeruDistrict } from "@shared/peru-geography";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
+import { titleCase } from "@core/app/components/zone-entries";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
@@ -83,7 +84,9 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   }
   if (tab === "agency") {
     const agency = untouched && saved?.method === "agency" ? saved : null;
+    const chosen = fields.agencyLabel?.agencyId === fields.agencyId ? fields.agencyLabel : undefined;
     const agencyRow: Row[] = agency ? [{ label: t("orderSaved.delivery.agency"), value: `${agency.courier.name} · ${agency.agency.name}`, detail: `${agency.agency.address}, ${agency.agency.location.district}` }]
+      : chosen ? [{ label: t("orderSaved.delivery.agency"), value: chosen.name, detail: `${chosen.address}, ${titleCase(chosen.district)}` }]
       : area ? [{ label: t("orderSaved.delivery.agency"), value: area }] : [];
     return [modality, ...agencyRow, ...dispatch, receives, ...internalCost];
   }

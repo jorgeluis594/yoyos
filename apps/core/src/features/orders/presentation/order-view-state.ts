@@ -64,6 +64,10 @@ export type DeliveryFields = Readonly<{
   districtCode: string | null; rateId: string; agencyId: string;
   /** The chosen delivery option of a home or agency delivery, which outlives the quotation its rate came from; empty is none. */
   optionId: string;
+  /** The courier of that option by agency: with another courier it is not the saved option. */
+  courierId?: string | null;
+  /** The name and place of the agency chosen from a quotation, for the summary before saving. */
+  agencyLabel?: Readonly<{ agencyId: string; name: string; address: string; district: string }>;
   /** Price of the chosen rate, set by the delivery card once the quotation arrives; `null` is a chosen rate without a price, `undefined` is no rate chosen. A store pickup costs nothing and needs none. */
   ratePrice?: Money | null;
   /** Set with `ratePrice`: the chosen rate is paid at destination, so the order is not charged its price. */
@@ -79,6 +83,10 @@ export type DeliveryDraft = Readonly<{
   tab: DeliveryTab; fields: DeliveryFields; sameAsCustomer: boolean;
   /** The dispatch day, which an order can have even without a delivery. */
   day: DispatchDate | null;
+  /** The day the seller set with the day field (`null` is **Sin día**); absent until then. Not part of what is saved. */
+  pickedDay?: DispatchDate | null;
+  /** The option the day belongs to while a refused save left none chosen. */
+  dayOption?: string;
   /** What the chosen option offers today: `null` when it has no dispatch days, absent while that is unknown. Not part of what is saved. */
   offered?: OfferedDispatchContract | null;
 }>;
@@ -118,7 +126,7 @@ const invalid = (message: string) => err({ code: "INVALID_DRAFT", message } as c
 // ---------------------------------------------------------------------------------------------------------------------
 // Saved state to draft
 
-const blankFields = (customer: CustomerDraft): DeliveryFields => ({ districtCode: null, rateId: "", agencyId: "", optionId: "", ratePrice: undefined,
+const blankFields = (customer: CustomerDraft): DeliveryFields => ({ districtCode: null, rateId: "", agencyId: "", optionId: "", courierId: null, ratePrice: undefined,
   ...customerFields(customer), documentType: "absent", document: "", address: "", instructions: "" });
 
 const digits = (phone: string) => phone.replace(/\D/g, "");
@@ -143,9 +151,9 @@ function deliveryFieldsOf(delivery: Delivery): DeliveryFields {
   const common = { ratePrice: undefined, name: delivery.recipient.name, phone: delivery.recipient.phone,
     documentType: identity.kind === "document" ? identity.documentType : "absent" as const, document: identity.kind === "document" ? identity.document : "" };
   if (delivery.method === "home") return { ...common, districtCode: delivery.destination.districtCode, rateId: delivery.pricing.rateId, agencyId: "",
-    optionId: delivery.pricing.optionId, address: delivery.destination.address, instructions: delivery.destination.instructions ?? "" };
-  if (delivery.method === "agency") return { ...common, districtCode: delivery.destination.districtCode, rateId: delivery.pricing.rateId, agencyId: delivery.agency.id, optionId: delivery.pricing.optionId, address: "", instructions: "" };
-  return { ...common, districtCode: null, rateId: "", agencyId: "", optionId: "", address: "", instructions: "" };
+    optionId: delivery.pricing.optionId, courierId: null, address: delivery.destination.address, instructions: delivery.destination.instructions ?? "" };
+  if (delivery.method === "agency") return { ...common, districtCode: delivery.destination.districtCode, rateId: delivery.pricing.rateId, agencyId: delivery.agency.id, optionId: delivery.pricing.optionId, courierId: delivery.courier.id, address: "", instructions: "" };
+  return { ...common, districtCode: null, rateId: "", agencyId: "", optionId: "", courierId: null, address: "", instructions: "" };
 }
 
 function deliveryOf(order: Order, customer: CustomerDraft): DeliveryDraft {
@@ -185,7 +193,7 @@ export function initialDraft(source: DraftSource): OrderViewState {
 export function isEmptyDraft(state: OrderViewState): boolean {
   const { draft } = state;
   return state.base === null && draft.items.length === 0 && draft.payments.length === 0 && !draft.deliverImmediately
-    && draft.customer.kind === "none" && draft.delivery.tab === "none";
+    && draft.customer.kind === "none" && draft.delivery.tab === "none" && draft.delivery.fields.districtCode === null;
 }
 
 const quantityOf = (line: DraftLine): number | null => {
@@ -292,43 +300,71 @@ const savedDayOf = (state: OrderViewState): DispatchDate | null => (state.loaded
 /** The saved delivery as a draft, when there is one. */
 const savedDelivery = (state: OrderViewState): DeliveryDraft | null => state.base !== null && state.base.delivery.saved.tab !== "none" ? state.base.delivery.saved : null;
 
+/** The courier of an agency option; a home option has none. */
+export const courierOf = (rate: QuotedRate): string | null => rate.method === "agency" ? rate.agencies[0]!.courier.id : null;
+
+/** An option is the saved one when its id is and, by agency, so is its courier: a changed courier is another option. */
+const isSavedChoice = (saved: DeliveryDraft, optionId: string, courierId: string | null): boolean =>
+  saved.tab !== "store" && saved.fields.optionId === optionId && (saved.tab !== "agency" || saved.fields.courierId === courierId);
+
 /** The saved option at its district: choosing it again brings back what was agreed. */
-export function isSavedOption(state: OrderViewState, optionId: string): boolean {
+export function isSavedOption(state: OrderViewState, optionId: string, courierId: string | null): boolean {
   const saved = savedDelivery(state);
-  return saved !== null && saved.tab !== "store" && saved.fields.optionId === optionId && saved.fields.districtCode === state.draft.delivery.fields.districtCode;
+  return saved !== null && isSavedChoice(saved, optionId, courierId) && saved.fields.districtCode === state.draft.delivery.fields.districtCode;
 }
 
+const optionKey = ({ dayOption, tab, fields }: DeliveryDraft) => dayOption ?? (tab === "store" ? "store" : fields.optionId);
+
 /**
- * The day after the delivery becomes another: it stays when the new option ships it and otherwise the first offered day is taken. An option without
- * days drops a day that had an arrival date and keeps one the seller noted by hand.
+ * The day of the delivery once `option` is chosen. With the same option it never changes by itself. Another one takes the first day it ships among
+ * the one the seller picked, the saved one and the current one, and otherwise its first day. An option without days drops a day that had an
+ * arrival date and keeps one the seller noted by hand.
  */
-function dayFor(state: OrderViewState, offered: OfferedDispatchContract | null, current: DispatchDate | null): DispatchDate | null {
-  if (offered) return current !== null && offered.days.includes(current) ? current : offered.days[0] as DispatchDate;
+function dayFor(state: OrderViewState, option: string, offered: OfferedDispatchContract | null): DispatchDate | null {
+  const { delivery } = state.draft;
+  if (option === optionKey(delivery)) return delivery.day;
+  const saved = savedDayOf(state);
+  if (offered) {
+    const days = offered.days as unknown as readonly DispatchDate[];
+    return [delivery.pickedDay, saved, delivery.day].find((day): day is DispatchDate => !!day && days.includes(day)) ?? days[0]!;
+  }
   const order = state.loaded?.order;
-  return order && clearsDispatchDay({ scheduledDispatchDate: savedDayOf(state), deliveryTransitDays: order.deliveryTransitDays }, null) ? null : savedDayOf(state);
+  return order && clearsDispatchDay({ scheduledDispatchDate: saved, deliveryTransitDays: order.deliveryTransitDays }, null) ? null : saved;
 }
 
 /** The place the saved delivery has, keeping the recipient, document and address the seller typed. */
 function savedPlace(state: OrderViewState, saved: DeliveryDraft, offered: DeliveryDraft["offered"]): DeliveryDraft {
   const { delivery } = state.draft;
-  const { districtCode, rateId, agencyId, optionId } = saved.fields;
-  const fields = { ...delivery.fields, ...saved.tab === "store" ? { rateId: "", agencyId: "", optionId: "" } : { districtCode, rateId, agencyId, optionId },
+  const { districtCode, rateId, agencyId, optionId, courierId } = saved.fields;
+  const fields = { ...delivery.fields, ...saved.tab === "store" ? { rateId: "", agencyId: "", optionId: "", courierId: null } : { districtCode, rateId, agencyId, optionId, courierId },
     ratePrice: undefined, ...saved.tab === "home" && delivery.fields.address.trim() === "" ? { address: saved.fields.address, instructions: saved.fields.instructions } : {} };
-  return { ...delivery, tab: saved.tab, fields, day: savedDayOf(state), offered };
+  return { ...delivery, tab: saved.tab, fields, day: savedDayOf(state), pickedDay: undefined, dayOption: undefined, offered };
 }
+
+/** Back to the saved delivery by its agency or district: the day the seller picked stays. */
+function returnToSaved(state: OrderViewState, saved: DeliveryDraft): DeliveryDraft {
+  const { pickedDay, offered } = state.draft.delivery;
+  return { ...savedPlace(state, saved, offered), pickedDay, day: pickedDay === undefined ? savedDayOf(state) : pickedDay };
+}
+
+/** The quoted agency's name and place, so the summary names it before the order is saved. */
+const agencyLabelOf = (rate: QuotedRate, agencyId: string): DeliveryFields["agencyLabel"] => {
+  const agency = rate.method === "agency" ? rate.agencies.find((item) => item.id === agencyId) : undefined;
+  return agency && { agencyId, name: `${agency.courier.name} · ${agency.name}`, address: agency.address, district: agency.location.district };
+};
 
 const ratedFields = (delivery: DeliveryDraft, rate: QuotedRate, quotation: OfferedRates): DeliveryFields => {
   const agencies = rate.method === "agency" ? rate.agencies : [];
   const kept = agencies.some((agency) => agency.id === delivery.fields.agencyId) ? delivery.fields.agencyId : agencies.length === 1 ? agencies[0]!.id : "";
-  return { ...delivery.fields, optionId: rate.optionId, rateId: rate.id, agencyId: kept, ratePrice: rate.price, rateAtDestination: rate.deliveryPayment === "at_destination",
-    rateExtraFee: rate.extraFee, rateZoneId: rate.zoneId, freeDeliveries: quotation.freeDeliveries };
+  return { ...delivery.fields, optionId: rate.optionId, courierId: courierOf(rate), rateId: rate.id, agencyId: kept, agencyLabel: agencyLabelOf(rate, kept), ratePrice: rate.price,
+    rateAtDestination: rate.deliveryPayment === "at_destination", rateExtraFee: rate.extraFee, rateZoneId: rate.zoneId, freeDeliveries: quotation.freeDeliveries };
 };
 
 /** The seller picks a quoted option. The district, recipient, document and address stay. */
 export function chooseRate(state: OrderViewState, rate: QuotedRate, quotation: OfferedRates): DeliveryDraft {
   const { delivery } = state.draft;
   const offered = rate.dispatch ?? null;
-  return { ...delivery, tab: rate.method, fields: ratedFields(delivery, rate, quotation), day: dayFor(state, offered, delivery.day), offered };
+  return { ...delivery, tab: rate.method, fields: ratedFields(delivery, rate, quotation), day: dayFor(state, rate.optionId, offered), dayOption: undefined, offered };
 }
 
 /** The seller picks store pickup, which needs no district. */
@@ -336,8 +372,8 @@ export function chooseStore(state: OrderViewState): DeliveryDraft {
   const { delivery } = state.draft;
   const saved = savedDelivery(state);
   if (saved?.tab === "store") return savedPlace(state, saved, null);
-  const fields = { ...delivery.fields, optionId: "", rateId: "", agencyId: "", ratePrice: undefined };
-  return { ...delivery, tab: "store", fields, day: dayFor(state, null, delivery.day), offered: null };
+  const fields = { ...delivery.fields, optionId: "", courierId: null, rateId: "", agencyId: "", ratePrice: undefined };
+  return { ...delivery, tab: "store", fields, day: dayFor(state, "store", null), dayOption: undefined, offered: null };
 }
 
 /** The seller picks the saved option again, listed at its district. */
@@ -350,20 +386,19 @@ export function chooseSaved(state: OrderViewState, offered: DeliveryDraft["offer
 export function chooseAgency(state: OrderViewState, agencyId: string, rate: QuotedRate | undefined, quotation: OfferedRates): DeliveryDraft {
   const { delivery } = state.draft;
   const saved = savedDelivery(state);
-  if (saved && isSavedOption(state, delivery.fields.optionId) && saved.fields.agencyId === agencyId)
-    return { ...savedPlace(state, saved, delivery.offered), day: delivery.day };
+  if (saved && isSavedOption(state, delivery.fields.optionId, delivery.fields.courierId ?? null) && saved.fields.agencyId === agencyId) return returnToSaved(state, saved);
   if (!rate) return delivery;
-  return { ...delivery, fields: { ...ratedFields(delivery, rate, quotation), agencyId }, offered: rate.dispatch ?? null,
-    day: delivery.day === null ? null : dayFor(state, rate.dispatch ?? null, delivery.day) };
+  return { ...delivery, fields: { ...ratedFields(delivery, rate, quotation), agencyId, agencyLabel: agencyLabelOf(rate, agencyId) }, offered: rate.dispatch ?? null,
+    day: dayFor(state, rate.optionId, rate.dispatch ?? null), dayOption: undefined };
 }
 
-/** A new district lists its options again: the chosen one is kept and priced again once its quotation arrives. */
-export function chooseDistrict(state: OrderViewState, districtCode: string): DeliveryDraft {
+/** A new district lists its options again: the chosen one is kept and priced again once its quotation arrives. `null` is no district yet. */
+export function chooseDistrict(state: OrderViewState, districtCode: string | null): DeliveryDraft {
   const { delivery } = state.draft;
   const saved = savedDelivery(state);
-  if (saved && saved.tab !== "store" && saved.fields.districtCode === districtCode && delivery.fields.optionId === saved.fields.optionId)
-    return { ...savedPlace(state, saved, delivery.offered), day: delivery.day };
-  return { ...delivery, fields: { ...delivery.fields, districtCode, rateId: "", ratePrice: undefined }, offered: undefined };
+  if (saved && saved.fields.districtCode === districtCode && isSavedChoice(saved, delivery.fields.optionId, delivery.fields.courierId ?? null)) return returnToSaved(state, saved);
+  // A pickup does not depend on the district, so what it does to the day stays announced.
+  return { ...delivery, fields: { ...delivery.fields, districtCode, rateId: "", ratePrice: undefined }, offered: delivery.tab === "store" ? delivery.offered : undefined };
 }
 
 /** «Dejar por definir»: the delivery of a sale or an order without one is emptied; its day returns to the saved one. */
@@ -385,11 +420,10 @@ export function applyQuotation(state: OrderViewState, quotation: QuotationRespon
   }
   if (tab === "store") return null;
   if (fields.optionId !== "") {
-    if (!rate) return { ...delivery, tab: "none", fields: { ...fields, optionId: "", rateId: "", agencyId: "", ratePrice: undefined }, day: savedDayOf(state), offered: undefined };
+    if (!rate) return { ...delivery, tab: "none", fields: { ...fields, optionId: "", courierId: null, rateId: "", agencyId: "", ratePrice: undefined }, day: savedDayOf(state), dayOption: undefined, offered: undefined };
     if (rate.id === fields.rateId) return null;
-    // The same option priced again: **Sin día** stays chosen.
-    const offered = rate.dispatch ?? null;
-    return { ...delivery, tab: rate.method, fields: ratedFields(delivery, rate, quotation), day: delivery.day === null ? null : dayFor(state, offered, delivery.day), offered };
+    // The same option priced again: its day stays.
+    return { ...delivery, tab: rate.method, fields: ratedFields(delivery, rate, quotation), offered: rate.dispatch ?? null };
   }
   // With nothing saved, the only option of the district is chosen by itself.
   const only = quotation.rates.length === 1 ? quotation.rates[0] : undefined;
@@ -671,7 +705,7 @@ function invalidDelivery(delivery: DeliveryDraft, base: ViewBase | null): readon
   if (tab === "none") {
     const saved = base !== null && base.delivery.saved.tab !== "none";
     if (saved && fields.rateId !== "") return [mark("tab")];
-    return fields.districtCode !== null ? [mark("rateId")] : saved ? [mark("tab")] : [];
+    return fields.districtCode !== null ? [mark("rateId")] : saved ? [mark("districtCode")] : [];
   }
   const quoted = tab !== "store";
   const replaces = base === null || deliveryChangeOf(delivery, base) === "replace";

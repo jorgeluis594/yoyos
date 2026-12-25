@@ -10,13 +10,15 @@ import type { OrderAggregateResponse } from "@shared/contracts/orders";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-delivery-card";
 import {
-  buildCreateRequest, buildEditRequest, changesSaleDocument, clearCustomer, estimate, initialDraft, invalidFields, refreshFromLoader, unsavedParts, setCustomer, type DeliveryDraft, type OrderViewState,
+  buildCreateRequest, buildEditRequest, changesSaleDocument, clearCustomer, estimate, initialDraft, invalidFields, isEmptyDraft, refreshFromLoader, unsavedParts, setCustomer, type DeliveryDraft, type OrderViewState,
 } from "@core/src/features/orders/presentation/order-view-state";
 import { applyRateRecovery } from "@core/src/features/orders/presentation/new-sale-outcome";
 
 vi.mock("@core/app/components/peru-district-select", () => ({
-  PeruDistrictSelect: ({ value, onChange, disabled, invalid }: { value: string | null; onChange: (code: string) => void; disabled?: boolean; invalid?: boolean }) =>
-    <button type="button" data-testid="district" data-value={value ?? ""} data-invalid={String(invalid === true)} disabled={disabled} onClick={() => onChange("150122")}>Distrito</button>,
+  PeruDistrictSelect: ({ value, onChange, disabled, invalid }: { value: string | null; onChange: (code: string | null) => void; disabled?: boolean; invalid?: boolean }) => <>
+    <button type="button" data-testid="district" data-value={value ?? ""} data-invalid={String(invalid === true)} disabled={disabled} onClick={() => onChange("150122")}>Distrito</button>
+    <button type="button" data-testid="other-district" onClick={() => onChange("150101")}>Otro distrito</button>
+    <button type="button" data-testid="other-province" onClick={() => onChange(null)}>Otra provincia</button></>,
 }));
 import { quotationBody } from "@core/src/features/orders/presentation/quotation.fixture";
 import { withQueries } from "@core/tests/render-with-queries";
@@ -63,7 +65,12 @@ describe("OrderDeliveryCard", () => {
   let setState: (update: (state: OrderViewState) => OrderViewState) => void;
   beforeEach(() => {
     quote.mockReturnValue(quotationBody([newRateId, 12]));
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json(quote(), { status: 201 })));
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      // Core answers for the district it was asked.
+      const { districtCode } = (JSON.parse(String(init.body)) as { destination: { districtCode: string } }).destination;
+      const body = quote() as { destination: object };
+      return Response.json({ ...body, destination: { ...body.destination, districtCode } }, { status: 201 });
+    }));
   });
   afterEach(() => { act(() => root?.unmount()); root = undefined; document.body.innerHTML = ""; vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
@@ -310,6 +317,7 @@ describe("OrderDeliveryCard", () => {
     expect(rows()[0]!.textContent).toContain("Entrega actual");
     expect(rows()[0]!.textContent).toContain("S/");
     expect(radio("Entrega actual").getAttribute("aria-checked")).toBe("true");
+    expect(rows()[0]!.textContent).toContain("Entrega actual · Ya no se ofrece");
     await type("phone", "912345678");
     expect(sent()).toEqual({ base: revisions.delivery,
       change: { kind: "amend", amendment: { method: "home", recipient: { ...recipient, phone: "+51912345678" }, address: "Av. Lima 123", instructions: null } } });
@@ -557,5 +565,160 @@ describe("OrderDeliveryCard", () => {
     const second = buildCreateRequest(latest);
     expect(second.success).toBe(true);
     expect(second.success && second.data.scheduledDispatchDate).toBeUndefined();
+  });
+
+  // Returning to what was saved, the day and the courier of the saved option.
+  const otherDistrict = (testid = "other-district") => act(async () => { document.querySelector<HTMLButtonElement>(`[data-testid=${testid}]`)!.click(); });
+  const agencyRows = () => [...document.querySelectorAll<HTMLElement>("#order-delivery-agencyId label")];
+  const chooseAgencyRow = (name: string) => act(async () => { agencyRows().find(row => row.textContent!.includes(name))!.querySelector<HTMLButtonElement>("[role=radio]")!.click(); });
+  const courierId = "00000000-0000-4000-8000-0000000000c1";
+  const agencyOf = (id: string, name: string, courier = courierId) => ({ id, name, address: "Av. Angamos 1", location: { country: "PE", districtCode: "150122", district: "MIRAFLORES", province: "LIMA", department: "LIMA" },
+    courier: { id: courier, name: "Shalom" } });
+  const surquillo = agencyOf("00000000-0000-4000-8000-0000000000c3", "Shalom Surquillo");
+  const centro = agencyOf(agencyDelivery.agency.id, "Agencia Centro");
+  const shalom = (patch: object = {}) => agencyRate({ agencies: [centro, surquillo], ...patch });
+  const savedShalom = { ...agencyDelivery, pricing: { ...agencyDelivery.pricing, optionId: shalomId } };
+  const agencySettings = { ...settings, agency: { enabled: true } } as DeliverySettingsResponse;
+  const agencyOrder = (day: string, transit: number | null = 2) => savedState({ delivery: savedShalom, scheduledDispatchDate: day, deliveryTransitDays: transit } as never);
+
+  test("changing the province clears the district and keeps the address", async () => {
+    await mount(savedState());
+    await settle();
+    await otherDistrict("other-province");
+    expect(latest.draft.delivery.fields).toMatchObject({ districtCode: null, rateId: "", address: "Av. Lima 123" });
+    expect(document.querySelector("[data-testid=district]")!.getAttribute("data-value")).toBe("");
+    expect(invalidFields(latest).map(mark => mark.field)).toContain("districtCode");
+  });
+
+  test("store pickup keeps announcing the cleared day when the district changes", async () => {
+    quoted([homeRate({ dispatch })], { dispatch });
+    await mount(withDay("2026-12-31", 2));
+    await settle();
+    await choose("Recojo en tienda");
+    await otherDistrict();
+    await settle();
+    expect(document.body.textContent).toContain("Se quitará el día de despacho: jue 31 dic.");
+  });
+
+  test("a new sale with only a district is not empty", async () => {
+    quoted([], null);
+    await mount(newState());
+    expect(isEmptyDraft(latest)).toBe(true);
+    await district();
+    expect(isEmptyDraft(latest)).toBe(false);
+  });
+
+  test("returning to the saved agency or district restores the saved day and leaves no changes", async () => {
+    quoted([shalom()], { dispatch });
+    await mount(agencyOrder("2026-12-25"), agencySettings);
+    await settle();
+    await chooseAgencyRow("Shalom Surquillo");
+    await chooseAgencyRow("Agencia Centro");
+    expect(latest.draft.delivery.day).toBe("2026-12-25");
+    await otherDistrict();
+    await settle();
+    await district();
+    await settle();
+    expect(latest.draft.delivery.day).toBe("2026-12-25");
+    expect(unsavedParts(latest)).toEqual([]);
+  });
+
+  test("returning to the saved agency keeps a day the seller picked", async () => {
+    quoted([shalom()], { dispatch });
+    await mount(agencyOrder("2026-12-25"), agencySettings);
+    await settle();
+    await act(async () => { day("jue 31 dic").click(); });
+    await chooseAgencyRow("Shalom Surquillo");
+    await chooseAgencyRow("Agencia Centro");
+    expect(latest.draft.delivery.day).toBe("2026-12-31");
+  });
+
+  test("store pickup and then an option that ships the saved day keeps it", async () => {
+    quoted([homeRate({ dispatch }), shalom()], { dispatch });
+    await mount(withDay("2026-12-31", 2), agencySettings);
+    await settle();
+    await choose("Recojo en tienda");
+    await choose("Shalom");
+    expect(latest.draft.delivery.day).toBe("2026-12-31");
+  });
+
+  test("changing only the agency keeps a saved day that is no longer listed", async () => {
+    quoted([shalom()], { dispatch });
+    await mount(agencyOrder("2026-12-25"), agencySettings);
+    await settle();
+    await chooseAgencyRow("Shalom Surquillo");
+    expect(latest.draft.delivery.day).toBe("2026-12-25");
+  });
+
+  test("a chosen day stays when a new quotation of the same option no longer offers it", async () => {
+    quoted([homeRate({ dispatch }), shalom()]);
+    await mount(newState(), agencySettings);
+    await district();
+    await settle();
+    await choose("Shalom");
+    await act(async () => { day("jue 31 dic").click(); });
+    quoted([homeRate({ dispatch }), shalom({ id: newRateId.replace(/e2$/, "e4"), dispatch: { days: ["2026-12-29"], transitDays: 2 } })]);
+    await otherDistrict();
+    await settle();
+    expect(latest.draft.delivery.day).toBe("2026-12-31");
+  });
+
+  test("choosing the same option after a refused save keeps the chosen day", async () => {
+    quoted([homeRate({ dispatch }), shalom()]);
+    await mount(newState(), agencySettings);
+    await district();
+    await settle();
+    await choose("Shalom");
+    await act(async () => { day("jue 31 dic").click(); });
+    await act(async () => setState(state => applyRateRecovery(state, "clear")));
+    await settle();
+    await choose("Shalom");
+    expect(latest.draft.delivery.day).toBe("2026-12-31");
+  });
+
+  const changedCourier = () => shalom({ price: pen(20), agencies: [agencyOf(surquillo.id, "Shalom Surquillo", "00000000-0000-4000-8000-0000000000c9")] });
+
+  test("an option whose courier changed is not the saved delivery", async () => {
+    quoted([changedCourier()]);
+    await mount(savedState({ delivery: savedShalom } as never), agencySettings);
+    await settle();
+    expect(rows()[0]!.textContent).toContain("Ya no se ofrece");
+    expect(rows()[0]!.textContent).toContain("5.00");
+    expect(rows()[0]!.querySelector("[role=radio]")!.getAttribute("aria-checked")).toBe("true");
+    expect(rows()[1]!.textContent).toContain("20.00");
+    expect(agencyRows().map(row => row.textContent)).toEqual([expect.stringContaining("Agencia Centro")]);
+  });
+
+  test("choosing the changed option prices it today and lists only its agencies", async () => {
+    quoted([changedCourier()]);
+    await mount(savedState({ delivery: savedShalom } as never), agencySettings);
+    await settle();
+    await act(async () => { rows()[1]!.querySelector<HTMLButtonElement>("[role=radio]")!.click(); });
+    expect(rows()[1]!.querySelector("[role=radio]")!.getAttribute("aria-checked")).toBe("true");
+    expect(latest.draft.delivery.fields).toMatchObject({ ratePrice: pen(20), agencyId: surquillo.id });
+    expect(agencyRows()).toHaveLength(1);
+    expect(agencyRows()[0]!.textContent).toContain("Shalom Surquillo");
+    await act(async () => { rows()[0]!.querySelector<HTMLButtonElement>("[role=radio]")!.click(); });
+    expect(unsavedParts(latest)).toEqual([]);
+  });
+
+  test("the current delivery is not called unoffered while options load or fail", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+    await mount(savedState());
+    expect(rows()[0]!.textContent).toContain("Entrega actual");
+    expect(document.body.textContent).not.toContain("Ya no se ofrece");
+    act(() => root!.unmount());
+    document.body.innerHTML = "";
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    await mount(savedState());
+    await settle();
+    expect(document.body.textContent).not.toContain("Ya no se ofrece");
+  });
+
+  test("an order with only a day can clear it with every method off", async () => {
+    const off = { ...settings, home: { enabled: false }, store: { enabled: false, pickupPoint: null } } as DeliverySettingsResponse;
+    await mount(savedState({ delivery: null, scheduledDispatchDate: "2026-12-31" } as never), off);
+    await act(async () => { day("Sin día").click(); });
+    expect(sent()).toEqual({ base: revisions.delivery, dispatch: { day: null } });
   });
 });
