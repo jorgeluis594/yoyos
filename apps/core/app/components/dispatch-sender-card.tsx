@@ -9,7 +9,8 @@ import { Card, CardContent } from "@core/app/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { jsonBody, requestJson } from "@core/app/lib/request";
-import { PICKUP_SAVE_DELAY_MS } from "@core/app/components/use-instant-delivery-settings";
+
+export const SENDER_SAVE_DELAY_MS = 1500;
 
 type SenderDraft = Readonly<{ name: string; phone: string }>;
 
@@ -45,7 +46,7 @@ function useSenderSave(initial: DispatchSenderResponse) {
     latest.current = next;
     setDraft(next);
     clearTimeout(timer.current);
-    timer.current = setTimeout(commit, PICKUP_SAVE_DELAY_MS);
+    timer.current = setTimeout(commit, SENDER_SAVE_DELAY_MS);
   };
   return { draft, saving: isPending, saved: isSuccess, failed: isError, change, commit };
 }

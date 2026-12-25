@@ -1,11 +1,12 @@
 /** Configuración → Entregas for current clients: one read, and a save of one zone or one option that answers the whole new state. */
 import express, { type Request, type Response } from "express";
 import type { z } from "zod";
-import { createDeliveryOptionSchema, deliveryOptionsApiErrorSchema, deliveryOptionsSchema, saveDeliveryOptionSchema, saveDeliveryZoneSchema,
-  type DeliveryOptionsApiError, type DeliveryOptionsResponse } from "@shared/contracts/delivery-settings";
+import { createDeliveryOptionSchema, deliveryOptionsApiErrorSchema, saveDeliveryOptionSchema, saveDeliveryZoneSchema,
+  type DeliveryOptionsApiError } from "@shared/contracts/delivery-settings";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { deliveryOptions } from "@core/src/features/delivery-settings/delivery-options-composition";
+import { toDeliveryOptionsResponse } from "@core/src/features/delivery-settings/presentation/options-response";
 import type { DeliverySettingsAccess } from "@core/src/features/delivery-settings/application/delivery-settings";
 import type { DeliveryOptionsError, DeliveryOptionsState } from "@core/src/features/delivery-settings/application/delivery-options";
 
@@ -32,22 +33,13 @@ function httpError(response: Reply, error: DeliveryOptionsError) {
   }
 }
 
-/** Keeps only the fields of the contract: the stored option also carries what installed apps and the engine need. */
-function toResponse(state: DeliveryOptionsState): DeliveryOptionsResponse {
-  return deliveryOptionsSchema.parse({ ...state, zones: state.zones.map(zone => ({ id: zone.id, name: zone.name, enabled: zone.enabled,
-    departmentCodes: zone.departmentCodes, provinceCodes: zone.provinceCodes, districtCodes: zone.districtCodes,
-    options: zone.options.map(option => ({ id: option.id, method: option.method, name: option.name, enabled: option.enabled, price: option.price,
-      deliveryPayment: option.deliveryPayment, extraFee: option.extraFee, dispatch: option.dispatch,
-      ...(option.method === "agency" ? { courierId: option.courierId } : {}) })) })) });
-}
-
 /** Runs a use case for the signed-in company and answers its state. */
 async function reply(response: Reply, operation: string, status: number,
   run: (context: DeliverySettingsAccess) => Promise<{ success: true; data: DeliveryOptionsState } | { success: false; error: DeliveryOptionsError }>) {
   const context = { companyId: response.locals.auth.company.id, userId: response.locals.auth.user.id };
   try {
     const result = await run(context);
-    return result.success ? response.status(status).json(toResponse(result.data)) : httpError(response, result.error);
+    return result.success ? response.status(status).json(toDeliveryOptionsResponse(result.data)) : httpError(response, result.error);
   } catch (cause) {
     log.error({ event: "delivery_settings_request_failed", operation, entryPoint: "api", userId: context.userId, errorCode: "INTERNAL_ERROR", err: cause },
       "Unable to handle delivery options request");

@@ -98,7 +98,7 @@ const es = {
   deliveryZones: deliveryZonesTextsEs,
   deliverySettings: deliverySettingsTextsEs,
   dispatchSender: {
-    title: "Remitente", description: "Aparece en tus rótulos de despacho. Si lo dejas vacío, usamos el nombre de tu negocio.",
+    title: "Remitente del rótulo", description: "Aparece en tus rótulos de despacho. Si lo dejas vacío, usamos el nombre de tu negocio.",
     name: "Nombre del remitente", phone: "Teléfono del remitente (opcional)",
   },
   courierUploads: {
@@ -958,7 +958,7 @@ const pt = {
   deliveryZones: deliveryZonesTextsPt,
   deliverySettings: deliverySettingsTextsPt,
   dispatchSender: {
-    title: "Remetente", description: "Aparece nas suas etiquetas de despacho. Se você deixar vazio, usamos o nome do seu negócio.",
+    title: "Remetente da etiqueta", description: "Aparece nas suas etiquetas de despacho. Se você deixar vazio, usamos o nome do seu negócio.",
     name: "Nome do remetente", phone: "Telefone do remetente (opcional)",
   },
   courierUploads: {
