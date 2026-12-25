@@ -763,6 +763,8 @@ test("a buyer chooses a nearby agency and a day and the seller reads the arrival
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("alert")).toHaveText("Este envío ya no tiene día de despacho. Revisa tu entrega y confirma de nuevo.");
     await browserExpect(dayButtons(page)).toHaveCount(0);
+    // The new quotation is on screen: restoring the days any sooner could reach it.
+    await browserExpect(agencyRadio(page, agencies[0])).toBeChecked();
     await browserExpect(page.getByLabel("Nombre de quien recibe")).toHaveValue("Recipient");
     // It adds them back: none is selected until the buyer chooses.
     await plan([1, 2, 3, 4, 5, 6, 7], 2);
@@ -778,6 +780,8 @@ test("a buyer chooses a nearby agency and a day and the seller reads the arrival
     await plan([], null);
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(dayButtons(page)).toHaveCount(0);
+    // The new quotation is on screen: restoring the days any sooner could reach it.
+    await browserExpect(agencyRadio(page, agencies[0])).toBeChecked();
     await plan([1, 2, 3, 4, 5, 6, 7], 2);
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(dayButtons(page)).toHaveCount(14);
