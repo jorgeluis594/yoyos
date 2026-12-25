@@ -165,11 +165,15 @@ describe.skipIf(!salesLoadEnabled)("the product sales reads on the history fixtu
     const window = windowOf({ from: "2027-06-01", through: "2027-07-01" });
     await settleVisibility();
     const stocked = await stockedFor(store.companyId, window.before);
+    expect(stocked.success).toBe(true);
     const checked = stocked.success ? stocked.data.checked : [];
     const all = checked.flatMap((product) => product.variantIds);
     // The stale and wide products: thousands of old sales in the main branch and none in the others.
     const old = new Set([...store.staleProductIds, store.wideProductId]);
     const stale = checked.filter((product) => old.has(product.id)).flatMap((product) => product.variantIds);
+    // An empty list would measure a statement that reads nothing.
+    expect(stale.length).toBeGreaterThan(0);
+    expect(all.length).toBeGreaterThan(stale.length);
     for (const [branch, branchId] of Object.entries({ ...loadBranches(store.companyId), main: store.companyId })) {
       for (const [shape, variantIds] of [["stale", stale], ["all", all]] as const) {
         for (const needFirstAfter of [false, true]) {
