@@ -25,7 +25,7 @@ Notifications calls three orders capabilities (claim, describe, release); orders
 
 | Aspect | Rule | Reason |
 | --- | --- | --- |
-| Recipient | Only the device of the Yoyos session that registered the message (`ChatMessage.registeredBySessionId`, first write wins), while that session is unexpired and its user belongs to the message's company with active access. Both roles receive the same notices ([Access](access.md)). | The chat lives on that phone, and no notice may reach another company. |
+| Recipient | Only the device of the Yoyos session that registered the message (`ChatMessage.registeredBySessionId`, first write wins), while that session is unexpired and its user belongs to the message's company with active access. Administrators and sellers receive the same notices ([Access](access.md)). | The chat lives on that phone, and no notice may reach another company. |
 | Other devices | The same user's other phones, the web and other users of the company receive nothing. Notices on the web are not offered. | WhatsApp lives only on the phone. |
 | Another user signs in on that phone | They receive the notices of the messages the phone registers from then on, because those messages sync under their session. | — |
 | Sign-out | The session's device row is deleted and the Yoyos notices on the phone, including those in the system list, are dismissed. Notices produced while signed out are never sent later. | — |

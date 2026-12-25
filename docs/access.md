@@ -12,7 +12,7 @@ In other documents «seller» or «owner» may mean whoever uses Yoyos for the b
 
 | Term | Meaning |
 | --- | --- |
-| Role («Rol») | What the person can do: «Administrador» (`admin`) or «Vendedor» (`seller`), the same in Spanish and Portuguese. One per person, decided by an administrator |
+| Role («Rol») | What the person can do: «Administrador» (`admin`), «Vendedor» (`seller`) or «Almacenero» (`warehouse_keeper`, «Estoquista» in Portuguese; the others are the same in both). One per person, decided by an administrator |
 | Permission | One thing that can be done, such as voiding a payment. A role is a set of permissions. Not shown in the interface |
 | Team («Equipo», «Equipe») | The people with access to a business |
 | Deactivate | Remove the access and keep the person and their records. Nobody is deleted |
@@ -44,37 +44,38 @@ The creator of a business is its administrator. An invited person gets the role 
 
 ## Roles and permissions
 
-Permissions are asked by what is being done, never by the role's name; only the team and invitation screens show a role. All permissions of both roles are stated in `role-permissions.ts`, so another role is a new entry there plus the design of its screens (web and mobile hide only what the seller lacks).
+Permissions are asked by what is being done, never by the role's name; only the team and invitation screens show a role. All permissions of every role are stated in `role-permissions.ts`, so another role is a new entry there plus the design of its screens. A seller and a warehouse keeper also have [assigned branches or warehouses](branches.md#where-a-person-works), which limit where they act and are not permissions.
 
-| Permission | Vendedor | Covers | API (`/api`) | Web pages and actions |
-| --- | --- | --- | --- | --- |
-| `orders.view` | Yes | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders` (not the link message), `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
-| `orders.sell` | Yes | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes; `GET orders/:orderId/link-message` | New sale; saving an order; [in-store sale and register](cash-register.md) |
-| `orders.dispatch` | Yes | Shipping, delivering, labels, courier files | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files` | Ship and deliver of an order |
-| `payments.record` | Yes | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
-| `sale_documents.issue` | Yes | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |
-| `customers.manage` | Yes | Seeing and editing customers | `customers` | Customer list and detail |
-| `chats.attend` | Yes | Linking WhatsApp, [answering buyers](whatsapp.md#answering) from the phone, answering the reader's questions, chat notices | `messages`, `contacts`, `push-devices`, `seller-notices`, `whatsapp-link/qr` and its socket | Link dialog |
-| `products.view` | Yes | Products and stock movements, without cost | `GET` of `products`, variants and `stock` | Product list, product and variant pages, stock movements |
-| `dashboard.view` | No | What to resolve and today's figures on Inicio ([Dashboard](dashboard.md)) | — | Inicio's blocks; without it the page shows only the greeting |
-| `orders.cancel` | No | Cancelling an order | `orders/:id/cancel` | Cancel of an order |
-| `payments.void` | No | Voiding a confirmed payment or a register expense, and seeing earlier shifts | `orders/:id/payments/:paymentId/void` | Void of an order; **Anular gasto** and «Turnos anteriores» |
-| `products.manage` | No | Creating and editing products, variants and categories | Writes of `products` and variants | New, edit and categories; product and variant actions |
-| `products.view_cost` | No | Seeing the purchase price | — | — |
-| `stock.adjust` | No | Changing a count by hand | `POST stock/adjustments` | New adjustment |
-| `settings.manage` | No | Payment methods, delivery, label sender, invoicing, catalog and store appearance | Writes of payment methods, delivery settings and sender; all of `catalog` and `store-appearance` | Settings pages, appearance preview and catalog cards |
-| `discounts.manage` | No | Promotions, free delivery from a minimum and the sellers' discount cap | — | «Descuentos» |
-| `discounts.unlimited` | No | Giving a manual discount of any size. Without it the person is held to the sellers' cap, and can always lower or remove a discount | The discount of an order, on `orders` writes | The discount of a sale, an order and its review |
-| `publications.manage` | No | Social publications and their sales view | — | Publications, TikTok callback |
-| `payment_reader.use` | No | Sending the payments read on the phone | `POST wallet-payments` | — |
-| `assistants.manage` | No | Connecting and keeping AI assistants | — | «Asistentes de IA», assistant authorization |
-| `team.manage` | No | The team | `team` | «Equipo» |
+| Permission | Vendedor | Almacenero | Covers | API (`/api`) | Web pages and actions |
+| --- | --- | --- | --- | --- | --- |
+| `orders.view` | Yes | No | Seeing every order of the business, and the payment methods, delivery options and label sender that selling uses | `GET` of `orders` (not the link message), `company/payment-methods`, `delivery-settings`, `company/dispatch-sender` | Order list, count and detail |
+| `orders.sell` | Yes | No | Creating and editing any order, whoever recorded it: products, delivery, customer, notes, review, checkout link | Other `orders` writes; `GET orders/:orderId/link-message` | New sale; saving an order; [in-store sale and register](cash-register.md) |
+| `orders.dispatch` | Yes | No | Shipping, delivering, labels, courier files | Ship, deliver, shipping; `dispatch-labels`, `courier-upload-files` | Ship and deliver of an order |
+| `payments.record` | Yes | No | Recording, approving, rejecting and matching payments | Register, reject, wallet candidates and match | The same operations of an order |
+| `sale_documents.issue` | Yes | No | Issuing, viewing and sending boletas, facturas and notas de venta | — | Sale documents of an order |
+| `customers.manage` | Yes | No | Seeing and editing customers | `customers` | Customer list and detail |
+| `chats.attend` | Yes | No | Linking WhatsApp, [answering buyers](whatsapp.md#answering) from the phone, answering the reader's questions, chat notices | `messages`, `contacts`, `push-devices`, `seller-notices`, `whatsapp-link/qr` and its socket | Link dialog |
+| `products.view` | Yes | Yes | Products and stock movements, without cost | `GET` of `products`, variants and `stock` | Product list, product and variant pages, stock movements |
+| `dashboard.view` | No | No | What to resolve and today's figures on Inicio ([Dashboard](dashboard.md)) | — | Inicio's blocks; without it the page shows only the greeting |
+| `orders.cancel` | No | No | Cancelling an order | `orders/:id/cancel` | Cancel of an order |
+| `payments.void` | No | No | Voiding a confirmed payment or a register expense, and seeing earlier shifts | `orders/:id/payments/:paymentId/void` | Void of an order; **Anular gasto** and «Turnos anteriores» |
+| `products.manage` | No | No | Creating and editing products, variants and categories | Writes of `products` and variants | New, edit and categories; product and variant actions |
+| `products.view_cost` | No | No | Seeing the purchase price | — | — |
+| `stock.adjust` | No | Yes | Changing a count by hand | `POST stock/adjustments` | New adjustment |
+| `settings.manage` | No | No | Payment methods, delivery, label sender, invoicing, catalog and store appearance | Writes of payment methods, delivery settings and sender; all of `catalog` and `store-appearance` | Settings pages, appearance preview and catalog cards |
+| `discounts.manage` | No | No | Promotions, free delivery from a minimum and the sellers' discount cap | — | «Descuentos» |
+| `discounts.unlimited` | No | No | Giving a manual discount of any size. Without it the person is held to the sellers' cap, and can always lower or remove a discount | The discount of an order, on `orders` writes | The discount of a sale, an order and its review |
+| `publications.manage` | No | No | Social publications and their sales view | — | Publications, TikTok callback |
+| `payment_reader.use` | No | No | Sending the payments read on the phone | `POST wallet-payments` | — |
+| `assistants.manage` | No | No | Connecting and keeping AI assistants | — | «Asistentes de IA», assistant authorization |
+| `team.manage` | No | No | The team | `team` | «Equipo» |
+| `branches.manage` | No | No | Branches and warehouses, and selling in any branch ([Branches](branches.md)) | `places` | «Sucursales» |
 
-`images` (receipts and product photos share it) and Inicio are open to any active person. The exact list of routes and pages is the table of the two coverage tests.
+`images` (receipts and product photos share it), `GET /api/workplaces` (where the person works) and Inicio are open to any active person. The exact list of routes and pages is the table of the two coverage tests.
 
 ### Declaring a permission on a new route or page
 
-Every private route declares a permission, also the ones both roles use, so another role is only a new entry in the map.
+Every private route declares a permission, also the ones every role uses, so another role is only a new entry in the map.
 
 | What is added | How |
 | --- | --- |
@@ -120,13 +121,19 @@ What the seller cannot do is hidden, not disabled: a disabled button invites tap
 | A seller may issue sale documents; their fiscal data is configuration | It completes the sale while the customer waits |
 | Removing products from an order is editing it and stays allowed | An order never ends without products, so it is not a cancellation |
 
+### Warehouse keeper's version
+
+Web menu Inicio and Productos; app tabs Inicio and Productos, with an Inicio without orders. Products open read-only, without purchase price, with **Nuevo ajuste** in the stock movements, and only their warehouses' stock. They see no order, customer, payment, register or chat, type no stock count and print product labels. The web menu shows Ventas only with `orders.view` and Clientes only with `customers.manage`.
+
 ## Team
 
 The team is managed on the web only, also from a phone's browser: it is occasional work. Joining is on web and app.
 
 | Aspect | Rule |
 | --- | --- |
-| Page «Equipo» | «Personas» (name, email, role, «Acceso desactivado»), active first and then by name; the own row says «Tú» and has no actions. Row actions **Cambiar rol** and **Desactivar**; a deactivated row only **Reactivar** |
+| Page «Equipo» | «Personas» (name, email, role, «Acceso desactivado»), active first and then by name; the own row says «Tú» and has no actions. Row actions **Editar acceso** and **Desactivar**; a deactivated row only **Reactivar**. With branches and warehouses on, a seller shows their branches, a warehouse keeper their warehouses and an administrator «Todas las sucursales» |
+| Branches and warehouses | With the feature on, **Editar acceso** and the invitation ask them with the role: at least one branch for a seller («Elige al menos una sucursal.») and one warehouse for a warehouse keeper («Elige al menos un almacén.»). The only one comes chosen, and a new seller's invitation starts in the main branch. With more than one, a notice says the app needs its latest version to sell or adjust in several. An administrator keeps no assignment |
+| Feature off | Places are not asked: a seller keeps theirs or gets the main branch, and «Almacenero» is offered only to whoever already is one |
 | Invitations list | «Invitaciones pendientes»: email, role, expiry, **Reenviar** and **Cancelar invitación**. An expired one stays as «Vencida» so the administrator notices the person never joined |
 | Own access | Nobody changes their own role or deactivates themselves; another administrator does it. It keeps an active administrator with a rule that is easy to understand |
 | Last administrator | No change may leave the business without an active administrator, also when two demote each other at once: the second gets «La tienda necesita al menos un administrador activo.» |
@@ -139,9 +146,9 @@ The team is managed on the web only, also from a phone's browser: it is occasion
 | Sending limit | 20 invitation emails per business per day, resends included (`TEAM_INVITATION_EMAILS_PER_DAY`), so Yoyos does not serve to mail strangers |
 | Inviter who loses access | Their invitations stay: they belong to the business |
 | Email language | The one the administrator is using. If it cannot be sent, the invitation stays pending with «Guardamos la invitación, pero no pudimos enviar el correo.» |
-| Reactivating | No confirmation; the person returns with the role they had |
+| Reactivating | No confirmation; the person returns with the role and the branches or warehouses they had |
 
-The deactivation and role dialogs warn in conditional («si…»), because Yoyos does not check which phone carries the chats or the payments: a deactivation says that WhatsApp chats received on the person's phone will stop, that another person should link WhatsApp first and that pending sales should be sent first; demoting or deactivating an administrator in a country with payment reader says that the reading of Yape and Plin on their phone will stop; either change says their AI assistants will disconnect when they have any.
+The deactivation and role dialogs warn in conditional («si…»), because Yoyos does not check which phone carries the chats or the payments: a deactivation says that WhatsApp chats received on the person's phone will stop, that another person should link WhatsApp first and that pending sales should be sent first; demoting or deactivating an administrator in a country with payment reader says that the reading of Yape and Plin on their phone will stop; either change says their AI assistants will disconnect when they have any. Turning a person who attends chats into a warehouse keeper warns about their WhatsApp chats in the same way.
 
 ### Joining
 
@@ -184,7 +191,7 @@ On their phone the app stops receiving WhatsApp messages and reading payments as
 | An action already accepted | Finishes |
 | App | Asks for its access again on returning to it and on a refusal by role, deactivation or feature, without unmounting the screen; a network or server failure keeps the current one |
 | Open WhatsApp linking QR | Rechecked on each heartbeat, so it closes within 30 seconds; a database failure keeps it open and asks again |
-| AI assistants | Only an administrator authorizes or keeps a connection. A person's connections are deleted on role change, deactivation and reactivation, so access given to an external agent is never revived without authorizing it again. The connection's read or write permission still limits separately ([AI assistants](assistants.md)) |
+| AI assistants | Only an administrator authorizes or keeps a connection. A person's connections are deleted on role change (changing only branches or warehouses keeps them), deactivation and reactivation, so access given to an external agent is never revived without authorizing it again. The connection's read or write permission still limits separately ([AI assistants](assistants.md)) |
 | Payment reader of a phone that loses the permission | Turns off and clears its queue of unsent read payments, also from the background task ([Payment reader](payment-reader.md)) |
 
 ## Unsent sales of a deactivated person
@@ -199,7 +206,7 @@ The app keeps a sale made without connection or whose answer was lost, and sends
 | **Descartar venta** | Offered only on these sales, after confirming; without it one registered by hand would wait forever to be duplicated |
 | Another person of the business on that phone | Sees the same card |
 | Sale already refused by core for another reason | Listed and marked too |
-| Role changed to seller | Sent as usual: both roles record sales |
+| Role changed to seller | Sent as usual: administrators and sellers record sales |
 
 **Accepted limit:** a phone that never learned of the deactivation (no connection, app not opened) sends its sale by itself after reactivation and can repeat one registered by hand. It is infrequent and the deactivation dialog asks to send pending sales first. An administrator corrects it by cancelling the repeated order while pending, voiding its payment and fixing stock by hand if needed.
 
@@ -210,6 +217,7 @@ The list of features is closed and declared in code (`business-features/domain/f
 | Feature | What it switches on |
 | --- | --- |
 | `in_store_sales` («Venta en tienda») | The [in-store sale and cash register](cash-register.md): their screens and actions, the «Venta en tienda» origin filter and adding a «Tarjeta» payment method |
+| `branches_and_warehouses` («Sucursales y almacenes») | [Branches and warehouses](branches.md): «Sucursales», assignments in «Equipo», the «Almacenero» role, a register per branch and stock per warehouse |
 
 The application database role can only read the features table. The command writes it with the administrator connection `MIGRATION_DATABASE_URL`, never `DATABASE_URL`, and without it changes nothing.
 
@@ -222,13 +230,13 @@ The application database role can only read the features table. The command writ
 
 ## Team changes and concurrency
 
-Team changes of one business (invite, resend, cancel, role, access) and joining run one at a time under a `FOR NO KEY UPDATE` lock on its `Company` row, which does not block sales that reference it. The rules are checked on what is read under that lock, not on the access the request loaded. Email sending and grant revocation happen after commit; a failed revocation is logged, and the deleted connection already refuses the agent.
+Team changes of one business (invite, resend, cancel, role and places, access) and joining run one at a time under a `FOR NO KEY UPDATE` lock on its `Company` row, which does not block sales that reference it. The rules are checked on what is read under that lock, not on the access the request loaded. Email sending and grant revocation happen after commit; a failed revocation is logged, and the deleted connection already refuses the agent.
 
 The team repositories use the tenant client, so reads and writes of `user` (a table without row-level security) join the transaction and filter by company explicitly. Invitations of an account across businesses are read by a `SECURITY DEFINER` function that takes the account id and resolves its verified email inside the database, so it cannot be asked about another email. Joining sends only the company, which selects the tenant read; the invitation of the account's verified email is what authorizes.
 
 ## Logs
 
-`access_refused`, `team_invitation_saved`, `team_invitation_cancelled`, `team_invitation_limit_reached`, `team_member_joined`, `team_member_changed`, `business_feature_switched`, and `assistant_connection_ended` with reason `access_changed`. `team_member_changed` is the only trace of who changed an access: Yoyos keeps the current role and state only. Emails, names and product data are not logged.
+`access_refused`, `team_invitation_saved`, `team_invitation_cancelled`, `team_invitation_limit_reached`, `team_member_joined`, `team_member_changed`, `member_places_changed`, `business_feature_switched`, and `assistant_connection_ended` with reason `access_changed`. `team_member_changed` is the only trace of who changed an access: Yoyos keeps the current role and state only. Emails, names and product data are not logged.
 
 ## Limits
 
