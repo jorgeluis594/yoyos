@@ -35,9 +35,10 @@ export function AgencyList<Agency extends ListedAgency>({ id, agencies, value, o
     {searchable && <Input type="search" value={query} disabled={disabled} aria-label={t("agencyList.search", { count: agencies.length })}
       placeholder={t("agencyList.search", { count: agencies.length })} onChange={event => setQuery(event.target.value)} />}
     {shown.length === 0 ? <FieldDescription role="status">{t("agencyList.noMatches")}</FieldDescription>
+      // `relative` keeps the hidden inputs of the rows inside the scrolling group; without it they lengthen the page.
       : <RadioGroup ref={list} value={value} onValueChange={onChange} disabled={disabled} aria-labelledby={`${id}-label`} aria-describedby={error ? `${id}-error` : undefined}
         data-store-part="option-group" data-scrollable={shown.length > visibleRows ? "" : undefined}
-        className="flex flex-col gap-0 divide-y overflow-hidden rounded-[var(--radius-control)] border border-input data-[scrollable]:overflow-y-auto data-[scrollable]:overscroll-contain">
+        className="relative flex flex-col gap-0 divide-y overflow-hidden rounded-[var(--radius-control)] border border-input data-[scrollable]:overflow-y-auto data-[scrollable]:overscroll-contain">
         {shown.map(agency => <label key={agency.id} data-store-part="option" className="flex min-h-12 shrink-0 cursor-pointer items-start gap-3 px-4 py-3 transition-colors has-[[data-state=checked]]:bg-accent has-[[data-state=checked]]:text-accent-foreground">
           <RadioGroupItem value={agency.id} aria-invalid={error ? true : undefined} className="mt-1" />
           <span className="flex min-w-0 flex-1 flex-col">

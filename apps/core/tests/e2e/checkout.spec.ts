@@ -694,6 +694,8 @@ test("buyer moves from Cayma to Characato, sees the province agencies and switch
   const agencies = await Promise.all([insertAgency({ courierId: shalom, name: "Agencia Cayma", districtCode: "040103" }),
     insertAgency({ courierId: shalom, name: "Agencia Yanahuara", districtCode: "040126" }),
     insertAgency({ courierId: olva, name: "Olva Cayma", districtCode: "040103" })]);
+  // Enough agencies for the list to scroll, as in the province of Lima.
+  for (let index = 1; index <= 40; index += 1) agencies.push(await insertAgency({ courierId: shalom, name: `Yanahuara ${index}`, districtCode: "040126" }));
   try {
     await configureDelivery(f, [{ districtCodes: ["040103", "040105"], options: [{ name: "Home", price: 5 },
       { name: "Shalom", price: 12, agencyIds: [agencies[0], agencies[1]] }, { name: "Olva", price: 10, agencyIds: [agencies[2]] }] }], true);
@@ -704,8 +706,12 @@ test("buyer moves from Cayma to Characato, sees the province agencies and switch
     await browserExpect(agency).toHaveCount(2);
     await agencyRadio(page, agencies[0]).check();
     await chooseDistrictInProvince(page, "040105");
-    await browserExpect(page.getByText("No hay agencias en CHARACATO. Estas son las de la provincia de AREQUIPA.", { exact: true })).toBeVisible();
-    await browserExpect(agency).toHaveCount(3);
+    await browserExpect(page.getByText("No hay agencias en Characato. Estas son las de la provincia de Arequipa.", { exact: true })).toBeVisible();
+    await browserExpect(agency).toHaveCount(43);
+    // The rows scroll inside the list: the page ends where its content ends, without blank space below.
+    const list = page.locator("[data-store-part=option-group][data-scrollable]");
+    expect(await list.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - document.body.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
     await browserExpect(agencyRadios(page).and(page.locator("[data-state=checked]"))).toHaveCount(0);
     await mode(page, "home").check();
     await expectDistrict(page, "040105");
@@ -727,7 +733,7 @@ test("buyer without agencies in the department switches to home delivery from th
     await withCatalogAdmin(query => query('UPDATE "DeliveryAgency" SET enabled = false WHERE id = ANY($1::uuid[])', [[...agencies]]));
     await mode(page, "agency").check();
     await expectDistrict(page, "040701");
-    await browserExpect(page.getByText("No hay agencias disponibles para envío a MOLLENDO.", { exact: true })).toBeVisible();
+    await browserExpect(page.getByText("No hay agencias disponibles para envío a Mollendo.", { exact: true })).toBeVisible();
     await browserExpect(agencyRadios(page)).toHaveCount(0);
     await page.getByRole("button", { name: "Cambiar distrito" }).click();
     await browserExpect(page.getByLabel("Distrito", { exact: true })).toBeFocused();
@@ -913,7 +919,7 @@ test("mobile buyer at 390 px confirms Envío a agencia with a province agency", 
     await configureDelivery(f, [{ districtCodes: ["040105"], options: [{ name: "Shalom", price: 12, agencyIds: agencies }] }]);
     await page.goto(f.path);
     await pickDistrict(page, "04", "0401", "040105");
-    await browserExpect(page.getByText("No hay agencias en CHARACATO. Estas son las de la provincia de AREQUIPA.", { exact: true })).toBeVisible();
+    await browserExpect(page.getByText("No hay agencias en Characato. Estas son las de la provincia de Arequipa.", { exact: true })).toBeVisible();
     await fillRecipient(page, "12345678");
     await browserExpect(agencyRadio(page, agencies[0])).toBeChecked();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
