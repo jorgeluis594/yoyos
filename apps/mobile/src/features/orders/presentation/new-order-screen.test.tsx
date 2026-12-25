@@ -1,5 +1,5 @@
 import { SymbolView } from "expo-symbols";
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
 import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
@@ -1132,6 +1132,16 @@ test.each([1, 2])("choosing the same option after a refused sale keeps the picke
   await chooseRate(screen, /^Standard/);
   await press(screen, "Guardar pedido");
   expect(mockCompleteOrder.mock.calls[1]![0].scheduledDispatchDate).toBe("2026-12-31");
+});
+
+test("the row of the day shows the whole day and arrival without cutting them", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-28")] }));
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  const value = within(screen.getByRole("button", { name: /^Despacho: / })).getByText("lun 28 dic · llega aprox. mié 30 dic");
+  expect(value.props.numberOfLines).toBeUndefined();
 });
 
 test("an option selected by itself announces that it moves the day noted in the row", async () => {
