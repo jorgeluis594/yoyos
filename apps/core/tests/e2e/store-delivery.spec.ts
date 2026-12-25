@@ -41,7 +41,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await page.getByLabel("Ofrecer recojo en tienda").click();
     await page.getByLabel("Nombre del punto de recojo").fill("Tienda original");
     await page.getByLabel("Dirección", { exact: true }).fill("Av. Original 123");
-    await page.getByLabel("Dirección", { exact: true }).blur();
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await browserExpect(page.getByText("Guardado", { exact: true })).toBeVisible();
     await browserExpect(page.getByLabel("Ofrecer recojo en tienda")).toBeChecked();
     await page.goto(`/es-PE/orders/${orderId}`);

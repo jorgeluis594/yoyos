@@ -6,7 +6,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
 import { DispatchSenderCard } from "@core/app/components/dispatch-sender-card";
-import { PICKUP_SAVE_DELAY_MS } from "@core/app/components/use-instant-delivery-settings";
+import { SENDER_SAVE_DELAY_MS as SAVE_DELAY_MS } from "@core/app/components/dispatch-sender-card";
 import { withQueries } from "@core/tests/render-with-queries";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -38,7 +38,7 @@ function type(id: string, value: string) {
     input(id).dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(PICKUP_SAVE_DELAY_MS + 10); });
+const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(SAVE_DELAY_MS + 10); });
 
 test("retry sends the text typed after the failure, so the saved state never hides unsent text", async () => {
   answers = [() => new Response("{}", { status: 503 }), () => answer("Segundo")];
