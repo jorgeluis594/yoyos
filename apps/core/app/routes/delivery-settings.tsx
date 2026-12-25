@@ -93,7 +93,7 @@ type NextEditor = Readonly<{ kind: "pickup"; activating: boolean }> | ZonesEditi
 function useEditor(dismiss: () => void, locked: boolean) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [dirtyKey, setDirtyKey] = useState<number | null>(null);
-  const [asking, setAsking] = useState<Readonly<{ next: NextEditor }> | null>(null);
+  const [asking, setAsking] = useState<Readonly<{ next: NextEditor | null }> | null>(null);
   const [opened, setOpened] = useState(0);
   const dirty = editor !== null && dirtyKey === editor.key;
   const show = (next: NextEditor | null) => {
@@ -103,10 +103,17 @@ function useEditor(dismiss: () => void, locked: boolean) {
     setAsking(null);
     dismiss();
   };
-  const open = (next: NextEditor) => {
+  /** Opens another editor, or closes the open one with `null`. */
+  const open = (next: NextEditor | null) => {
     if (locked) return;
     if (dirty) setAsking({ next });
     else show(next);
+  };
+  /** Makes the pickup fields turn pickup on when saved, keeping what is already typed in them. */
+  const activatePickup = () => {
+    if (editor?.kind !== "pickup") { open({ kind: "pickup", activating: true }); return; }
+    setEditor({ ...editor, activating: true });
+    dismiss();
   };
   const key = editor?.key;
   const onDirtyChange = useCallback((value: boolean) => setDirtyKey(value && key !== undefined ? key : null), [key]);
@@ -122,16 +129,16 @@ function useEditor(dismiss: () => void, locked: boolean) {
   }, [dirty]);
 
   return {
-    editor, open, show, closer, onDirtyChange,
+    editor, open, activatePickup, show, closer, onDirtyChange,
     question: asking !== null || blocker.state === "blocked",
     stay: () => { if (asking) setAsking(null); else if (blocker.state === "blocked") blocker.reset(); },
     discard: () => { if (asking) show(asking.next); else if (blocker.state === "blocked") blocker.proceed(); },
   };
 }
 
-function PickupEditor({ point, locked, saving, onSave, onCancel, onDirtyChange }: Readonly<{
-  point: DeliverySettingsResponse["store"]["pickupPoint"]; locked: boolean; saving: boolean;
-  onSave: (draft: PickupDraft) => void; onCancel: () => void; onDirtyChange: (dirty: boolean) => void;
+function PickupEditor({ point, locked, conflict, saving, onSave, onCancel, onDirtyChange, onEdit }: Readonly<{
+  point: DeliverySettingsResponse["store"]["pickupPoint"]; locked: boolean; conflict: boolean; saving: boolean;
+  onSave: (draft: PickupDraft) => void; onCancel: () => void; onDirtyChange: (dirty: boolean) => void; onEdit: () => void;
 }>) {
   const { t } = useTranslation();
   const [initial] = useState(() => pickupOf(point));
@@ -149,16 +156,16 @@ function PickupEditor({ point, locked, saving, onSave, onCancel, onDirtyChange }
     <FieldGroup>
       {(["name", "address", "instructions"] as const).map(name => {
         const invalid = missing.includes(name);
-        return <Field key={name} invalid={invalid} disabled={saving}>
+        return <Field key={name} invalid={invalid} disabled={locked}>
           <FieldLabel htmlFor={`pickup-${name}`}>{t(`deliverySettings.${name}`)}</FieldLabel>
-          <Input id={`pickup-${name}`} autoFocus={name === "name"} value={draft[name]} maxLength={pickupMaxLength[name]} aria-invalid={invalid}
-            aria-describedby={invalid ? `pickup-${name}-error` : undefined} onChange={event => setDraft({ ...draft, [name]: event.target.value })} />
+          <Input id={`pickup-${name}`} disabled={locked} autoFocus={name === "name"} value={draft[name]} maxLength={pickupMaxLength[name]} aria-invalid={invalid}
+            aria-describedby={invalid ? `pickup-${name}-error` : undefined} onChange={event => { onEdit(); setDraft({ ...draft, [name]: event.target.value }); }} />
           {invalid && <FieldError id={`pickup-${name}-error`}>{t("deliverySettings.invalid")}</FieldError>}
         </Field>;
       })}
     </FieldGroup>
     <div className="flex flex-wrap gap-3">
-      <Button type="submit" className="max-md:min-h-touch" disabled={locked}>{t("deliverySettings.pickupSave")}</Button>
+      <Button type="submit" className="max-md:min-h-touch" disabled={locked || conflict}>{t("deliverySettings.pickupSave")}</Button>
       <Button type="button" variant="ghost" className="max-md:min-h-touch" disabled={saving} onClick={onCancel}>{t("deliverySettings.pickupCancel")}</Button>
     </div>
   </form>;
@@ -173,7 +180,12 @@ function SettingsForm({ loaded }: { loaded: LoadedSettings }) {
   // The method switches share the version with zones and options, so the latest one is the one an editor saves over.
   const options = saves.options && { ...saves.options, version: settings.version, home: settings.home, agency: settings.agency };
   const locked = !ready || instant.busy || saves.busy;
-  const editing = useEditor(saves.dismiss, saves.status.kind === "saving" || rows.store.kind === "saving");
+  // Leaving an editor gives up its failed save; if it went unanswered, what was stored is read.
+  const dismiss = () => {
+    saves.dismiss();
+    if (instant.abandonPickup()) void saves.read();
+  };
+  const editing = useEditor(dismiss, saves.status.kind === "saving" || rows.store.kind === "saving");
   const { editor } = editing;
   const [toast, setToast] = useState<Readonly<{ id: number; text: string }> | null>(null);
   const coverage = useZonesCoverage(saves.options?.zones ?? null, saves.options?.couriers ?? null);
@@ -182,9 +194,8 @@ function SettingsForm({ loaded }: { loaded: LoadedSettings }) {
 
   const toggleStore = (enabled: boolean) => {
     // Store pickup needs a saved point: its fields open and it turns on when they are saved.
-    if (enabled && !point) {
-      if (editor?.kind !== "pickup") editing.open({ kind: "pickup", activating: true });
-    } else if (point) instant.change({ method: "store", store: { enabled, pickupPoint: point } });
+    if (enabled && !point) editing.activatePickup();
+    else if (point) instant.change({ method: "store", store: { enabled, pickupPoint: point } });
   };
   const savePickup = (draft: PickupDraft, activating: boolean) => {
     const result = pickupStore(draft, activating || settings.store.enabled);
@@ -209,7 +220,7 @@ function SettingsForm({ loaded }: { loaded: LoadedSettings }) {
           control={<Switch {...switchProps("store", t("deliverySettings.enabled"))} onCheckedChange={toggleStore} />} status={status("store")}>
           {editor?.kind === "pickup" ? <>
             {editor.activating && <FieldDescription>{t("deliverySettings.activateStore")}</FieldDescription>}
-            <PickupEditor key={editor.key} point={point} locked={locked || conflict} saving={rows.store.kind === "saving"} onDirtyChange={editing.onDirtyChange}
+            <PickupEditor key={editor.key} point={point} locked={locked} conflict={conflict} saving={rows.store.kind === "saving"} onDirtyChange={editing.onDirtyChange} onEdit={instant.abandonPickup}
               onSave={draft => savePickup(draft, editor.activating)} onCancel={() => editing.show(null)} />
           </> : <>
             {point && <FieldDescription>{point.name} · {point.address}</FieldDescription>}

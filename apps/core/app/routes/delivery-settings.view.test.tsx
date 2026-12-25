@@ -35,14 +35,15 @@ let container: HTMLDivElement;
 let loaded: ReturnType<typeof settingsData> & { options: DeliveryOptionsResponse };
 let actions: unknown[];
 let requests: Array<{ url: string; method: string; body: unknown }>;
-let answers: Array<() => Response>;
+let answers: Array<() => Response | Promise<Response>>;
+let actionErrors: Array<"in_doubt" | "saveError">;
 
 const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
 const lost = () => { throw new TypeError("Failed to fetch"); };
 
 beforeEach(() => {
   loaded = { ...settingsData(), options: optionsData() };
-  actions = []; requests = []; answers = [];
+  actions = []; requests = []; answers = []; actionErrors = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     const method = init.method ?? "GET";
     requests.push({ url, method, body: init.body ? JSON.parse(String(init.body)) : null });
@@ -58,13 +59,15 @@ async function mount() {
       action: async ({ request }) => {
         const body = await request.json();
         actions.push(body);
+        const error = actionErrors.shift();
+        if (error) return { error };
         return { saved: { ...settingsData(body.expectedVersion + 1), store: body.store, home: body.home, agency: body.agency } };
       } },
   ], { initialEntries: ["/settings"] });
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
   await act(async () => root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
-  await vi.waitFor(() => expect(container.querySelector("#delivery-zones")).not.toBeNull());
+  await vi.waitFor(() => expect(document.getElementById("store-enabled")).not.toBeNull());
 }
 
 const buttons = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")];
@@ -203,4 +206,117 @@ test("each day button announces its full name and whether it is selected", async
   await click("Guardar envío");
   expect(requests[0]).toMatchObject({ url: `/api/delivery-settings/zones/${id(20)}/options`, method: "POST",
     body: { method: "home", name: "Bici", price: pen(0), dispatch: { weekdays: [2, 3, 4, 5], transitDays: 1 } } });
+});
+
+const saved = { name: "Tienda", address: "Calle 1", instructions: null };
+const pickupSwitch = () => document.getElementById("store-enabled")!;
+const sentStore = (at: number) => (actions[at] as { store: unknown }).store;
+
+/** Saves a new address for the saved pickup point and gets `error` back. */
+async function failPickupSave(error: "in_doubt" | "saveError") {
+  loaded = { ...settingsData(3, saved), options: optionsData() };
+  await mount();
+  await click("Editar recojo en tienda");
+  await type("Dirección", "Calle 2");
+  actionErrors.push(error);
+  await click("Guardar");
+  await vi.waitFor(() => expect(button("Reintentar")).toBeDefined());
+}
+
+test("a pickup save without an answer locks its fields and retries the same request", async () => {
+  await failPickupSave("in_doubt");
+  for (const label of ["Nombre del punto de recojo", "Dirección"]) expect(field(label).disabled).toBe(true);
+  expect(button("Guardar").disabled).toBe(true);
+  await click("Reintentar");
+  await vi.waitFor(() => expect(document.getElementById("pickup-name")).toBeNull());
+  expect(actions[1]).toEqual(actions[0]);
+});
+
+test("editing the pickup point after a save that was not sent replaces its retry", async () => {
+  await failPickupSave("saveError");
+  await type("Dirección", "Calle 3");
+  expect(button("Reintentar")).toBeUndefined();
+  await click("Guardar");
+  await vi.waitFor(() => expect(document.getElementById("pickup-name")).toBeNull());
+  expect(sentStore(1)).toEqual({ enabled: false, pickupPoint: { ...saved, address: "Calle 3" } });
+});
+
+test("cancelling a failed pickup save drops its retry: not sent", async () => {
+  await failPickupSave("saveError");
+  await click("Cancelar");
+  expect(button("Reintentar")).toBeUndefined();
+  expect(requests).toEqual([]);
+});
+
+test("cancelling a failed pickup save drops its retry: unanswered, so what was stored is read", async () => {
+  await failPickupSave("in_doubt");
+  answers.push(json(settingsData(4, { ...saved, address: "Calle 2" })), json(optionsData([moto, shalom], { version: 4 })));
+  await click("Cancelar");
+  expect(button("Reintentar")).toBeUndefined();
+  await vi.waitFor(() => expect(text()).toContain("Tienda · Calle 2"));
+});
+
+test("turning on store pickup with its fields already open keeps the text and turns it on when saved", async () => {
+  await mount();
+  await click("Editar recojo en tienda");
+  await type("Nombre del punto de recojo", "Tienda");
+  await type("Dirección", "Calle 1");
+  await act(async () => { pickupSwitch().click(); });
+  expect(field("Dirección").value).toBe("Calle 1");
+  expect(actions).toEqual([]);
+  await click("Guardar");
+  await vi.waitFor(() => expect(pickupSwitch().getAttribute("aria-checked")).toBe("true"));
+  expect(sentStore(0)).toEqual({ enabled: true, pickupPoint: saved });
+});
+
+test("turning on store pickup after a failed save drops the retry that kept it off", async () => {
+  await mount();
+  await click("Editar recojo en tienda");
+  await type("Nombre del punto de recojo", "Tienda");
+  await type("Dirección", "Calle 1");
+  actionErrors.push("saveError");
+  await click("Guardar");
+  await vi.waitFor(() => expect(button("Reintentar")).toBeDefined());
+  await act(async () => { pickupSwitch().click(); });
+  expect(button("Reintentar")).toBeUndefined();
+  await click("Guardar");
+  await vi.waitFor(() => expect(pickupSwitch().getAttribute("aria-checked")).toBe("true"));
+  expect(sentStore(1)).toEqual({ enabled: true, pickupPoint: saved });
+});
+
+test("a late read does not put an old price back on screen", async () => {
+  await mount();
+  await click("Motorizado. Domicilio");
+  await type("Tarifa (S/)", "9");
+  answers.push(lost);
+  await click("Guardar envío");
+  await vi.waitFor(() => expect(text()).toContain("No pudimos confirmar si se guardó."));
+  const late: Array<() => void> = [];
+  const held = (body: unknown) => () => new Promise<Response>(resolve => { late.push(() => resolve(json(body)())); });
+  answers.push(held(settingsData(3)), held(optionsData()));
+  await click("Cancelar");
+  await click("Shalom. Agencia");
+  await type("Tarifa (S/)", "14");
+  answers.push(json(optionsData([moto, { ...shalom, price: pen(14) }], { version: 4 })));
+  await click("Guardar envío");
+  await vi.waitFor(() => expect(text()).toContain("Envío guardado."));
+  await act(async () => { late.forEach(answer => answer()); });
+  expect(button("Shalom. Agencia").getAttribute("aria-label")).toContain("14.00");
+});
+
+test("pressing an open option row closes it, asking first when it has changes", async () => {
+  await mount();
+  const row = () => button("Motorizado. Domicilio");
+  await click("Motorizado. Domicilio");
+  await click("Motorizado. Domicilio");
+  expect(row().getAttribute("aria-expanded")).toBe("false");
+  await click("Motorizado. Domicilio");
+  await type("Tarifa (S/)", "9");
+  await click("Motorizado. Domicilio");
+  expect(text()).toContain("Tienes cambios sin guardar");
+  await click("Seguir editando");
+  expect(field("Tarifa (S/)").value).toBe("9");
+  await click("Motorizado. Domicilio");
+  await click("Descartar cambios");
+  expect(row().getAttribute("aria-expanded")).toBe("false");
 });

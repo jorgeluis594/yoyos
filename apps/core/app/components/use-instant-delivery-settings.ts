@@ -77,14 +77,18 @@ export function useZoneOptionSaves(loaded: DeliveryOptionsResponse | null) {
   const { mutateAsync: write } = useMutation({
     mutationFn: ({ url, method, body }: ZoneOptionWrite) => requestJson(url, deliveryOptionsSchema, jsonBody(method, body)),
   });
+  // Only Peru has zones and options: elsewhere there are none to read.
+  const hasOptions = loaded !== null;
   const { mutateAsync: fetchStored } = useMutation({
-    mutationFn: () => Promise.all([requestJson("/api/delivery-settings", deliverySettingsSchema), requestJson("/api/delivery-settings/options", deliveryOptionsSchema)]),
+    mutationFn: () => Promise.all([requestJson("/api/delivery-settings", deliverySettingsSchema),
+      hasOptions ? requestJson("/api/delivery-settings/options", deliveryOptionsSchema) : null]),
   });
 
   const read = useCallback(async () => {
     try {
       const [settings, options] = await fetchStored();
-      setAnswered({ settings, options });
+      // A save may have answered while this was on its way: what is newer stays.
+      setAnswered(current => ({ settings: newest(settings, current.settings), options: options ? newest(options, current.options) : current.options }));
       return options;
     } catch {
       // The screen keeps what it had; the next save answers a conflict again.
@@ -128,7 +132,7 @@ export function useZoneOptionSaves(loaded: DeliveryOptionsResponse | null) {
   };
 
   return { options: loaded && newest(loaded, answered.options), settings: answered.settings, status,
-    busy: status.kind === "saving" || status.kind === "doubt", save, retry, dismiss };
+    busy: status.kind === "saving" || status.kind === "doubt", save, retry, dismiss, read };
 }
 
 const idle: RowSaveState = { kind: "idle" };
@@ -186,6 +190,13 @@ export function useInstantDeliverySettings({ loaded, answered, options, blocked,
     const row = rows[target];
     if (row.kind === "failed" && inflight === null && !blocked) send(target, row.retry, row.done);
   };
+  /** Gives up a failed save of the pickup fields, the only one with `done`, and says whether it was unanswered. */
+  const abandonPickup = () => {
+    const row = rows.store;
+    if (row.kind !== "failed" || !row.done) return false;
+    setRows(current => ({ ...current, store: idle }));
+    return row.reason === "in_doubt";
+  };
   const reload = async () => {
     await revalidator.revalidate();
     setConflict(false);
@@ -194,7 +205,7 @@ export function useInstantDeliverySettings({ loaded, answered, options, blocked,
 
   const showing = (target: SaveTarget, enabled: boolean) => inflight?.target === target ? inflight.request[target].enabled : enabled;
   return {
-    settings, rows, conflict, busy, change, retry, reload,
+    settings, rows, conflict, busy, change, retry, abandonPickup, reload,
     checked: { store: showing("store", settings.store.enabled), home: showing("home", settings.home.enabled), agency: showing("agency", settings.agency.enabled) },
   };
 }

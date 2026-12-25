@@ -54,13 +54,13 @@ export function optionSummary(option: ZoneOptionContract, couriers: Couriers, t:
   };
 }
 
-function OptionRow({ option, couriers, disabled, expanded, onOpen }: Readonly<{
-  option: ZoneOptionContract; couriers: Couriers; disabled: boolean; expanded: boolean; onOpen: () => void;
+function OptionRow({ option, couriers, disabled, expanded, onToggle }: Readonly<{
+  option: ZoneOptionContract; couriers: Couriers; disabled: boolean; expanded: boolean; onToggle: () => void;
 }>) {
   const { t, i18n } = useTranslation();
   const summary = optionSummary(option, couriers, t, i18n.language);
   return <Button type="button" variant="ghost" className="h-auto w-full items-start justify-between gap-3 py-2 text-left font-normal whitespace-normal"
-    disabled={disabled} aria-label={summary.label} aria-expanded={expanded} onClick={onOpen}>
+    disabled={disabled} aria-label={summary.label} aria-expanded={expanded} onClick={onToggle}>
     <span className="flex min-w-0 flex-col gap-0.5">
       <span className="font-medium break-words">{option.name}</span>
       <span className="text-muted-foreground">{summary.line}</span>
@@ -78,7 +78,7 @@ export type ZonesEditing = Readonly<{ kind: "zone"; zoneId: string | null }> | R
 
 /** The zones, each with its options. The editor of what is being edited is drawn by the page, in place. */
 export function DeliveryZonesSection({ options, editing, disabled, onEdit, zoneEditor, optionEditor }: Readonly<{
-  options: DeliveryOptionsResponse; editing: ZonesEditing | null; disabled: boolean; onEdit: (editing: ZonesEditing) => void;
+  options: DeliveryOptionsResponse; editing: ZonesEditing | null; disabled: boolean; onEdit: (editing: ZonesEditing | null) => void;
   zoneEditor: (zone: ZoneWithOptionsContract | null) => ReactNode;
   optionEditor: (zone: ZoneWithOptionsContract, option: ZoneOptionContract | null) => ReactNode;
 }>) {
@@ -101,7 +101,7 @@ export function DeliveryZonesSection({ options, editing, disabled, onEdit, zoneE
       {zone.options.length === 0 && <p className="text-sm text-muted-foreground">{t("deliveryZones.noOptions")}</p>}
       <ul className="flex flex-col gap-2 border-t border-border pt-2 empty:hidden">{zone.options.map(option => <li key={option.id} className="flex min-w-0 flex-col gap-2">
         <OptionRow option={option} couriers={options.couriers} disabled={disabled} expanded={editingOption(zone.id, option.id)}
-          onOpen={() => onEdit({ kind: "option", zoneId: zone.id, optionId: option.id })} />
+          onToggle={() => onEdit(editingOption(zone.id, option.id) ? null : { kind: "option", zoneId: zone.id, optionId: option.id })} />
         {editingOption(zone.id, option.id) && optionEditor(zone, option)}
       </li>)}</ul>
       {editingOption(zone.id, null) ? optionEditor(zone, null)
