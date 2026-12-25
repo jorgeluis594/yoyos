@@ -771,7 +771,7 @@ test("pending order reschedules and clears the dispatch date; shipped order has 
   const shipped = render(<OrderDetailScreen />);
   await shipped.findByText(/Enviado el/);
   expect(shipped.queryByText("pick")).toBeNull();
-  expect(shipped.getByLabelText(/^Despacho: 15 oct/)).toBeTruthy();
+  expect(shipped.getByLabelText(/^Despacho: jue 15 oct/)).toBeTruthy();
 });
 
 describe("WhatsApp orders", () => {

@@ -24,7 +24,7 @@ export function OrderDayField({ label, value, onChange, row = false, display }: 
       <ThemedText themeColor="textSecondary" style={styles.label}>{label}</ThemedText>
       <ThemedText style={styles.value}>{shown}</ThemedText>
       <ScaledSymbol name={{ ios: "chevron.right", android: "chevron_right" }} size={20} tintColor={theme.textSecondary} />
-    </Pressable> : row ? <DeliveryRow symbol={deliveryRowSymbols.dispatch} label={label} value={value || t('chooseDay')} muted={!value} onPress={() => setOpen(true)} /> : <>
+    </Pressable> : row ? <DeliveryRow symbol={deliveryRowSymbols.dispatch} label={label} value={shown} muted={!value} onPress={() => setOpen(true)} /> : <>
       <ThemedText type="small">{label}</ThemedText>
       <Button variant="secondary" accessibilityLabel={`${label}: ${value || t('chooseDay')}`} onPress={() => setOpen(true)}>{value || t('chooseDay')}</Button>
     </>}
@@ -36,6 +36,6 @@ export function OrderDayField({ label, value, onChange, row = false, display }: 
 
 const styles = StyleSheet.create({
   summary: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["1"], minHeight: tokens.sizing.touchTargetMinSize, borderRadius: tokens.radius.control },
-  label: { flexGrow: 1, flexShrink: 1 },
-  value: { flexShrink: 1, textAlign: "right" },
+  label: { flexShrink: 0 },
+  value: { flex: 1, textAlign: "right" },
 });

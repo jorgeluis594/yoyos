@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrdersResponseSchema, listOrdersSchema, orderCatalogSchema,
-  type ListOrderAggregatesRequest, type UpdateOrderShippingRequest, type ListOrdersRequest, type OrderAggregateResponse, type OrderApiError, type OrderApiIssue } from "@shared/contracts/orders";
+  type ChangeOrderDeliveryRequest, type ListOrderAggregatesRequest, type UpdateOrderShippingRequest, type ListOrdersRequest, type OrderAggregateResponse, type OrderApiError, type OrderApiIssue } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
 import type { Money } from "@shared/money";
 import type { WalletProvider } from "@shared/wallet-providers";
 import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
 import type { Result } from "@shared/result";
-import { addDraftItem, catalogVariantPricing, withDraftDiscount, draftCustomerOf, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type DraftPayment, type OrderDraft, type OrderSubmission, type RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
+import { addDraftItem, catalogVariantPricing, withDraftDiscount, draftCustomerOf, newDraftItem, emptyOrderDraft, prepareOrder, ratedDeliveryAssignmentSchema, type CartError, type DraftPayment, type OrderDraft, type OrderSubmission } from "@mobile/features/orders/domain/order-draft";
 import type { FreeDeliveryLoss, SellerDiscountLimit } from "@mobile/features/orders/domain/order-discounts";
 import type { TransportError } from "@mobile/shared/application/transport-error";
 import type { PendingOrderSyncSummary } from "@mobile/features/orders/application/pending-order-sync";
@@ -124,7 +124,7 @@ export type OrderListCriteria = Readonly<{
 export type { RatedDeliveryAssignment } from "@mobile/features/orders/domain/order-draft";
 
 type Api = Readonly<{
-  setDelivery: (orderId: string, input: RatedDeliveryAssignment & Readonly<{ freeDeliveryLoss?: "refuse" | "accept" }>) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
+  setDelivery: (orderId: string, input: ChangeOrderDeliveryRequest) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   enableCheckout: (orderId: string) => Promise<Result<Readonly<{ url: string }>, OrderRequestError>>;
   listAggregates: (input: ListOrderAggregatesRequest) => Promise<Result<z.infer<typeof listOrderAggregatesResponseSchema>, OrderRequestError>>;
   getAggregate: (id: string) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;

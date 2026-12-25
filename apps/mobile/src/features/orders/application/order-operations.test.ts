@@ -104,6 +104,25 @@ test("a first save core refuses for exceeding the total returns the refusal and 
   expect(await store.list(companyId)).toEqual(ok([]));
 });
 
+test("a sale queued before the update is sent with its day", async () => {
+  const bodies: unknown[] = [];
+  let online = false;
+  const api = createOrderApi(async (path, init) => {
+    if (path === "/api/orders") { bodies.push(JSON.parse(String(init?.body))); return online ? ok(completed()) : err({ code: "NETWORK_ERROR", message: "Offline" }); }
+    return missing();
+  });
+  const store = storage();
+  // The record an app without the delivery form left on the phone: its day next to a delivery, and no transit time.
+  const old = { ...draft(), scheduledDispatchDate: "2026-12-31", ratedDelivery: { expectedPrice: { amount: 8, currency: "PEN" as const }, delivery: {
+    method: "home" as const, rateId: id(6), recipient: { name: "Ana", phone: "999", identity: { kind: "absent" as const } },
+    destination: { districtCode: "150122", address: "Street", instructions: null } } } };
+  expect(await createOrderOperations(api, store).completeOrder(old, companyId)).toMatchObject({ success: true, data: { kind: "queued" } });
+  online = true;
+  expect(await createOrderOperations(api, store).syncPendingOrders(companyId)).toEqual({ waiting: 0 });
+  expect(bodies[1]).toEqual(bodies[0]);
+  expect(bodies[1]).toMatchObject({ scheduledDispatchDate: "2026-12-31", delivery: { delivery: { rateId: id(6) } } });
+});
+
 test("sync resends the exact stored request after checking core, keeps waiting while it fails and clears it once saved", async () => {
   const calls: string[] = [];
   const bodies: unknown[] = [];
