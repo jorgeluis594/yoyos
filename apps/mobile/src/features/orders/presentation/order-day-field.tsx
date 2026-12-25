@@ -36,6 +36,6 @@ export function OrderDayField({ label, value, onChange, row = false, display }: 
 
 const styles = StyleSheet.create({
   summary: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["1"], minHeight: tokens.sizing.touchTargetMinSize, borderRadius: tokens.radius.control },
-  label: { flexGrow: 1, flexShrink: 1 },
-  value: { flexShrink: 1, textAlign: "right" },
+  label: { flexShrink: 0 },
+  value: { flex: 1, textAlign: "right" },
 });
