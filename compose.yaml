@@ -86,6 +86,10 @@ services:
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       SMTP_HOST: mailpit
       SMTP_PORT: ${SMTP_PORT:-1025}
+      # Signup of an account by the sales agent. Without a key of at least 32 characters the operation is off.
+      ACCOUNT_SIGNUP_KEY: ${ACCOUNT_SIGNUP_KEY:-}
+      ACCOUNT_SIGNUPS_PER_DAY: ${ACCOUNT_SIGNUPS_PER_DAY:-50}
+      ACCOUNT_ACTIVATION_DAYS: ${ACCOUNT_ACTIVATION_DAYS:-3}
       PRODUCT_WRITE_TRANSACTION_TIMEOUT_MS: ${PRODUCT_WRITE_TRANSACTION_TIMEOUT_MS:-10000}
       NODE_ENV: ${NODE_ENV:-development}
       PORT: 3000

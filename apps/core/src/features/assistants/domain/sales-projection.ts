@@ -1,6 +1,7 @@
 import type { Display } from "@core/src/features/assistants/domain/order-projection";
 import type { PreviousPeriod, SalesPeriod } from "@core/src/features/assistants/domain/sales-period";
-import { averageCents, centsOf, compareAverages, compareFigure, counted, sharePercent, type Comparison, type Share } from "@core/src/features/assistants/domain/sales-figures";
+import { averageCents, centsOf } from "@core/src/shared/domain/cents";
+import { compareAverages, compareFigure, counted, sharePercent, type Comparison, type Share } from "@core/src/features/assistants/domain/sales-figures";
 
 type Money = Readonly<{ amount: number; currency: string }>;
 

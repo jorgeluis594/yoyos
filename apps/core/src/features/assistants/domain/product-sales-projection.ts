@@ -1,5 +1,6 @@
 import type { Currency, Money } from "@shared/money";
-import { centsOf, sharePercent, type Share } from "@core/src/features/assistants/domain/sales-figures";
+import { centsOf } from "@core/src/shared/domain/cents";
+import { sharePercent, type Share } from "@core/src/features/assistants/domain/sales-figures";
 import { productsPerPage, type ProjectableLevel } from "@core/src/features/assistants/domain/product-projection";
 
 /**

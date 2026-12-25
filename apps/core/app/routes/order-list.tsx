@@ -195,8 +195,9 @@ type Category = LoaderData["categories"][number];
 type Branch = LoaderData["branches"][number];
 
 const optionKeys = {
-  payment: { none: "orderList.payment.none", partial: "orderList.payment.partial", paid: "orderList.payment.paid" },
+  payment: { none: "orderList.payment.none", partial: "orderList.payment.partial", paid: "orderList.payment.paid", to_review: "orderList.payment.to_review" },
   delivery: { pending: "orderList.delivery.pending", shipped: "orderList.delivery.shipped", delivered: "orderList.delivery.delivered" },
+  dispatch: { overdue: "orderList.dispatch.overdue", today: "orderList.dispatch.today" },
   method: { home: "orderList.method.home", agency: "orderList.method.agency", store: "orderList.method.store" },
   source: { manual: "orderList.source.manual", whatsapp: "orderList.source.whatsapp", catalog: "orderList.source.catalog", in_store: "orderList.source.in_store" },
 } as const;
@@ -237,9 +238,9 @@ function AppliedFilters({ filters, categories, branches, today, listUrl }: { fil
   </div>;
 }
 
-type Draft = Pick<OrderListFilters, "date" | "from" | "to" | "payment" | "delivery" | "method" | "source" | "category" | "branch" | "customer">;
+type Draft = Pick<OrderListFilters, "date" | "from" | "to" | "payment" | "delivery" | "dispatch" | "method" | "source" | "category" | "branch" | "customer">;
 const draftOf = (filters: OrderListFilters): Draft => ({ date: filters.date, from: filters.from, to: filters.to, payment: filters.payment, delivery: filters.delivery,
-  method: filters.method, source: filters.source, category: filters.category, branch: filters.branch, customer: filters.customer });
+  dispatch: filters.dispatch, method: filters.method, source: filters.source, category: filters.category, branch: filters.branch, customer: filters.customer });
 
 function OptionButton({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
   return <button type="button" aria-pressed={pressed} onClick={onClick}
@@ -269,7 +270,7 @@ function OrderFilterSheet({ filters, base, categories, branches, offersInStoreOr
   const set = (change: Partial<Draft>) => setDraft((current) => ({ ...current, ...change }));
   const group = (name: DrawerGroup, children: ReactNode) => <div role="group" aria-labelledby={`order-filter-${name}`} className="flex flex-col gap-2.5 border-b pb-5 last:border-b-0">
     <p id={`order-filter-${name}`} className="text-sm font-medium">{t(`orderList.group.${name}`)}</p><div className="flex flex-wrap gap-2">{children}</div></div>;
-  const multi = <K extends "payment" | "delivery" | "method" | "source">(key: K, values: readonly NonNullable<Draft[K]>[number][]) => group(key, values.map((value) =>
+  const multi = <K extends "payment" | "delivery" | "dispatch" | "method" | "source">(key: K, values: readonly NonNullable<Draft[K]>[number][]) => group(key, values.map((value) =>
     <OptionButton key={value} pressed={!!(draft[key] as readonly string[] | undefined)?.includes(value)} onClick={() => set({ [key]: toggled(draft[key] as readonly string[] | undefined, value) } as Partial<Draft>)}>{optionLabel(t, key, value)}</OptionButton>));
   const categoryItems = [{ value: "all", label: t("orderList.allCategories") }, ...categories.map((category) => ({ value: category.id, label: category.name }))];
   const customerItems = [{ value: "all", label: t("orderList.allCustomers") }, { value: "general_public", label: t("orderList.noCustomer") }];
@@ -291,8 +292,9 @@ function OrderFilterSheet({ filters, base, categories, branches, offersInStoreOr
           </>)}
           {branches.length > 0 && group("branch", branches.map((branch) =>
             <OptionButton key={branch.id} pressed={!!draft.branch?.includes(branch.id)} onClick={() => set({ branch: toggled(draft.branch, branch.id) })}>{branch.name}</OptionButton>))}
-          {multi("payment", ["none", "partial", "paid"])}
+          {multi("payment", ["none", "partial", "paid", "to_review"])}
           {multi("delivery", ["pending", "shipped", "delivered"])}
+          {multi("dispatch", ["overdue", "today"])}
           {multi("method", ["home", "agency", "store"])}
           {multi("source", offersInStoreOrigin ? ["manual", "whatsapp", "catalog", "in_store"] : ["manual", "whatsapp", "catalog"])}
           <Field className="border-b pb-5"><FieldLabel htmlFor="order-filter-category">{t("orderList.group.category")}</FieldLabel>

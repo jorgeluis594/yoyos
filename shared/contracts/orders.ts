@@ -305,8 +305,10 @@ export const orderActionErrorSchema = z.strictObject({ code: z.string(), error: 
 /** «Nueva venta» loads no catalog: the picker asks for products on demand. `orderId` is the id of the sale being typed, kept across save attempts. */
 export const newOrderLoaderSchema = z.strictObject({ base: z.string(), orderId: z.uuid(), currency: moneySchema.shape.currency });
 export const orderListDatePresets = ["today", "yesterday", "last7", "last30", "month", "range"] as const;
-export const orderListPaymentOptions = ["none", "partial", "paid"] as const;
+export const orderListPaymentOptions = ["none", "partial", "paid", "to_review"] as const;
 export const orderListDeliveryOptions = ["pending", "shipped", "delivered"] as const;
+/** Pending orders by scheduled dispatch day: before today, or today. */
+export const orderListDispatchOptions = ["overdue", "today"] as const;
 export const orderListMethodOptions = ["home", "agency", "store"] as const;
 export const orderListSourceOptions = ["manual", "whatsapp", "catalog", "in_store"] as const;
 const listOptions = <T extends string>(values: readonly [T, ...T[]]) => z.array(z.enum(values)).min(1).optional();
@@ -315,7 +317,7 @@ export const orderListFiltersSchema = z.strictObject({
   search: z.string().max(120).optional(), page: z.number().int().positive().safe(),
   unpaid: z.boolean(), undelivered: z.boolean(),
   date: z.enum(orderListDatePresets).optional(), from: z.iso.date().optional(), to: z.iso.date().optional(),
-  payment: listOptions(orderListPaymentOptions), delivery: listOptions(orderListDeliveryOptions),
+  payment: listOptions(orderListPaymentOptions), delivery: listOptions(orderListDeliveryOptions), dispatch: listOptions(orderListDispatchOptions),
   method: listOptions(orderListMethodOptions), source: listOptions(orderListSourceOptions),
   category: z.uuid().optional(), customer: z.enum(["all", "general_public"]),
   branch: z.array(z.uuid()).min(1).optional(),

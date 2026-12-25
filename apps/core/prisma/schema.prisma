@@ -39,6 +39,7 @@ model User {
   teamInvitations      TeamInvitation[]
   branchAssignments    BranchAssignment[]
   warehouseAssignments WarehouseAssignment[]
+  accountSignup        AccountSignup?
 
   @@unique([companyId, id])
   @@map("user")
@@ -1876,4 +1877,20 @@ model RegisterExpense {
   voidedBy         User?         @relation("ExpenseVoider", fields: [companyId, voidedByUserId], references: [companyId, id], onDelete: Restrict, onUpdate: NoAction)
 
   @@index([companyId, shiftId, recordedAt])
+}
+
+/// The current activation link of an account signed up by the sales agent, and the store name it received. Global, like "user".
+model AccountSignup {
+  id         String   @id @db.Uuid
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  storeName  String?
+  secretHash String   @unique
+  expiresAt  DateTime @db.Timestamptz(3)
+}
+
+/// Requests counted against the daily limit of signups.
+model AccountSignupDay {
+  day      DateTime @id @db.Date
+  requests Int
 }

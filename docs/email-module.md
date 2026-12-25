@@ -21,4 +21,4 @@ For local testing, Compose sends SMTP email to Mailpit at `http://localhost:8025
 
 ## Waiting for the result
 
-Account emails are sent without waiting. When the screen has to say whether the email left, as the team invitation does (`src/features/team/infrastructure/emails/invitation-email.tsx`), the sending function returns the `Result` and bounds the wait itself, because `SendEmail` sets no timeout: after it, the email is reported as not sent even though it may still arrive. Send after the transaction commits.
+The verification and recovery emails are sent without waiting. When the caller has to say whether the email left, as the team invitation and the [account activation](account-signup.md) do, the sending function returns the `Result` and bounds the wait with `sendEmailWithin` (`src/shared/emails/application/send-email-within.ts`), because `SendEmail` sets no timeout: after it, the email is reported as not sent even though it may still arrive. Send after the transaction commits.

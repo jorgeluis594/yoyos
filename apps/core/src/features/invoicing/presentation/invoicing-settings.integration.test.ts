@@ -61,7 +61,7 @@ test("the first save creates the company, updates it, creates the establishment 
   expect(bodiesOf("/api/v2/empresas")).toEqual([{ ruc: "20601234567", nombre_empresa: "Kira Store SAC", tipo_api: "1" }]);
   expect(company.data).toEqual({ razon_social: "Kira Store SAC", nombre_comercial: "Kira Store SAC", entorno_sunat: "Demo", soap_usuario: "", soap_clave: "", cdr: "true" });
   expect(company.establishments[0]?.body).toMatchObject({ codigo: "0000", nombre_establecimiento: "Kira Store SAC", departamento: "LIMA", provincia: "LIMA METROPOLITANA", distrito: "MIRAFLORES", direccion: "Av. Larco 123" });
-  expect(company.series.map((entry) => entry.body)).toEqual([{ tipo_documento: "BOLETA ELECTRÓNICA", numero: "124" }, { tipo_documento: "FACTURA ELECTRÓNICA", numero: "1" }]);
+  expect(company.series.map((entry) => entry.body)).toEqual([{ tipo_documento: "BOLETA DE VENTA ELECTRÓNICA", numero: "B001" }, { tipo_documento: "FACTURA ELECTRÓNICA", numero: "F001" }]);
   const loaded = await read(companyA);
   expect(loaded.profile).toMatchObject({ connected: true, issuer: { taxId: "20601234567", districtCode: "150122" }, series: { consumer: { series: "B001", nextNumber: 124 }, business: { series: "F001", nextNumber: 1 } } });
   // The stored company token is sealed, and neither token is in what the page gets.
@@ -81,7 +81,7 @@ test("a changed series is created at the provider and nothing else is", async ()
   fake.requests.length = 0;
   expect(await save(companyA, request({ series: { consumer: { series: "B002", nextNumber: "1" }, business: { series: "F001", nextNumber: "1" } } }))).toEqual({ saved: true });
   expect(fake.requests.filter((entry) => entry.method !== "GET").map((entry) => `${entry.method} ${entry.path}`)).toEqual(["POST /api/v2/series/1"]);
-  expect(fake.requests.find((entry) => entry.path === "/api/v2/series/1")?.body).toEqual({ tipo_documento: "BOLETA ELECTRÓNICA", numero: "1" });
+  expect(fake.requests.find((entry) => entry.path === "/api/v2/series/1")?.body).toEqual({ tipo_documento: "BOLETA DE VENTA ELECTRÓNICA", numero: "B002" });
   expect((await read(companyA)).profile).toMatchObject({ connected: true, series: { consumer: { series: "B002" } } });
 });
 

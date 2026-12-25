@@ -3,13 +3,14 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { LoaderFunctionArgs } from "react-router";
 import { loader } from "@core/app/routes/product-list";
 import { productCategories } from "@core/src/features/products/product-categories";
-import { productEditing } from "@core/src/features/products/product-editing";
+import { productEditing, productStockLevels } from "@core/src/features/products/product-editing";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 // The person's places are not what these tests are about: the feature is off, so stock is the main warehouse's.
+const person = vi.hoisted(() => ({ hasWarehouse: true }));
 vi.mock("@core/src/features/branches/composition", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@core/src/features/branches/composition")>();
   const main = { id: "b", warehouse: { id: "w", name: "Principal" } };
-  const loadWorkplaces = async () => ({ success: true, data: { enabled: false, everyBranch: true, main, branches: [main], sellsIn: [main], warehouses: [main.warehouse] } });
+  const loadWorkplaces = async () => ({ success: true, data: { enabled: false, everyBranch: true, main, branches: [main], sellsIn: [main], warehouses: person.hasWarehouse ? [main.warehouse] : [] } });
   return { ...actual, branches: { ...actual.branches, loadWorkplaces } };
 });
 
@@ -63,4 +64,33 @@ test("keeps invalid criteria and technical failures distinct", async () => {
   vi.spyOn(log, "error").mockImplementation(() => {});
   await expect(loader(args("http://localhost/es-PE/products?page=0"))).rejects.toMatchObject({ status: 400 });
   await expect(loader(args("http://localhost/es-PE/products"))).rejects.toMatchObject({ status: 503 });
+});
+
+test("a stock level in the address lists variants, and without it the list is one row per product", async () => {
+  categoriesOk();
+  const products = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  const variants = vi.spyOn(productStockLevels, "list").mockResolvedValue(emptyList);
+  expect(await loader(args(`http://localhost/es-PE/products?stock=low&category=${casacas.id}&search=polo&page=2`))).toMatchObject({ stock: "low", search: "polo", categoryId: casacas.id });
+  expect(variants).toHaveBeenCalledWith({ level: "low", search: "polo", categoryId: casacas.id, page: 2 }, ["w"]);
+  expect(products).not.toHaveBeenCalled();
+  expect(await loader(args("http://localhost/es-PE/products?stock="))).toMatchObject({ stock: "" });
+  expect(products).toHaveBeenCalledTimes(1);
+});
+
+test("an unknown stock level is an invalid search", async () => {
+  categoriesOk();
+  const products = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  await expect(loader(args("http://localhost/es-PE/products?stock=available"))).rejects.toMatchObject({ status: 400 });
+  expect(products).not.toHaveBeenCalled();
+});
+
+test("without a warehouse a stock level is ignored, since every variant would read as sold out", async () => {
+  categoriesOk();
+  person.hasWarehouse = false;
+  const products = vi.spyOn(productEditing, "list").mockResolvedValue(emptyList);
+  const variants = vi.spyOn(productStockLevels, "list").mockResolvedValue(emptyList);
+  expect(await loader(args("http://localhost/es-PE/products?stock=sold_out"))).toMatchObject({ stock: "", stockColumn: "none" });
+  expect(products).toHaveBeenCalledWith({}, []);
+  expect(variants).not.toHaveBeenCalled();
+  person.hasWarehouse = true;
 });
