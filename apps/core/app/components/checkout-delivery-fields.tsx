@@ -16,8 +16,7 @@ import { FreeDeliveryPrice } from "@core/app/components/free-delivery-price";
 import { useClientReady } from "@core/app/use-client-ready";
 import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-destination";
 import { agencyChoices, chosenAgency } from "@core/app/checkout-agency-choices";
-import { DispatchDayField } from "@core/app/components/dispatch-day-field";
-import { DispatchSummary } from "@core/app/components/checkout-sections";
+import { DispatchDayField, formatDispatchDay } from "@core/app/components/dispatch-day-field";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { getPeruDistrict, isNewUpperPeruPlace, peruDeliveryDistrict, type PeruArea } from "@shared/peru-geography";
 import { subtract, type Money } from "@shared/money";
@@ -40,6 +39,16 @@ export type CheckoutDeliveryDraft = Readonly<{ delivery: ConfirmCheckoutDelivery
   deliveryCharge?: Money;
   /** The delivery dispatches on fixed days and none is chosen: it cannot be confirmed yet. */
   dayMissing?: boolean }>;
+
+type Dispatch = NonNullable<PublicCheckoutResponse["dispatch"]>;
+export const dispatchText = (dispatch: Dispatch, language: string) => ({
+  day: formatDispatchDay(dispatch.day as DispatchDate, language), arrival: formatDispatchDay(dispatch.arrival as DispatchDate, language) });
+
+/** «Despacho: jue 31 dic · llega aprox. sáb 2 ene», for the delivery the buyer keeps. Core sends it only when there is an arrival date. */
+function DispatchSummary({ dispatch }: Readonly<{ dispatch: PublicCheckoutResponse["dispatch"] }>) {
+  const { t, i18n } = useTranslation();
+  return dispatch ? <p>{t("checkoutDelivery.dispatch")}: {t("checkoutDelivery.dispatchSummary", dispatchText(dispatch, i18n.language))}</p> : null;
+}
 
 /** The first method on the page, and the form's location and notice for it; the saved delivery, else the customer's last one, is the starting point. */
 function initialLocation(options: CheckoutDeliveryOptions, saved: PublicCheckoutResponse["delivery"], last: PublicCheckoutResponse["lastDelivery"]) {
