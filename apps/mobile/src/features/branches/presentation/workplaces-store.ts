@@ -48,9 +48,17 @@ export function createWorkplacesStore(read: () => Promise<Result<WorkplacesRespo
     return request.done;
   }
 
+  /** Forgets what was read and any answer on its way: a new session reads again, also for the same account. */
+  function clear(): void {
+    held = null;
+    reading = null;
+    listeners.forEach((listener) => listener());
+  }
+
   return {
     snapshot,
     refresh,
+    clear,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
