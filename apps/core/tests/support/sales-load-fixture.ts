@@ -98,17 +98,16 @@ export async function seedStore(admin: pg.Client, seed: StoreSeed): Promise<Seed
       CROSS JOIN LATERAL (SELECT ${staleVariants} + 1 + ((ai.ai - ${staleVariants} - 1) + 1 + abs(hashint4(g.i * 7 + 3)::bigint) % ${pool - 1}) % ${pool} AS bi) bi
       JOIN fixture_variants a ON a.idx = ai.ai JOIN fixture_variants b ON b.idx = bi.bi
       CROSS JOIN LATERAL (SELECT 1 + g.i % 3 AS q1, 1 + (g.i / 3) % 3 AS q2) q`);
+    // Each order is inserted in its branch. Moving them afterwards joins "Order" with the temporary table, and statistics that say "Order"
+    // is empty (autovacuum analyzed it during the insert) turn that join into a nested loop that never ends.
+    const { busy, small } = loadBranches(companyId);
+    const branchId = seed.branches ? `CASE WHEN o.i % 100 = 1 THEN '${small}' WHEN o.i % 2 = 0 THEN '${busy}' ELSE ${c} END::uuid` : `${c}::uuid`;
     await admin.query(`INSERT INTO "Order" (number, id, "companyId", "branchId", "sellerId", "fromCatalog", "checkoutEnabledAt", "checkoutConfirmedAt", currency, total, "itemsTotal",
         "deliveryCost", "deliveryCharge", "deliveryStatus", cancelled, "cancelledAt", "createdAt")
-      SELECT 1000 + o.i, o.id, ${c}::uuid, ${c}::uuid, CASE WHEN o.source = 'manual' THEN '${sellerId}' END, o.source <> 'manual',
+      SELECT 1000 + o.i, o.id, ${c}::uuid, ${branchId}, CASE WHEN o.source = 'manual' THEN '${sellerId}' END, o.source <> 'manual',
         CASE WHEN o.source <> 'manual' THEN o.created_at END, CASE WHEN o.source = 'confirmed' THEN o.created_at END, 'PEN',
         o.q1 * o.price1 + o.q2 * o.price2 + o.charge, o.q1 * o.price1 + o.q2 * o.price2, o.charge, o.charge, 'pending', o.cancelled, CASE WHEN o.cancelled THEN o.created_at END, o.created_at
       FROM fixture_orders o`);
-    if (seed.branches) {
-      const { busy, small } = loadBranches(companyId);
-      await admin.query(`UPDATE "Order" o SET "branchId" = CASE WHEN f.i % 100 = 1 THEN '${small}'::uuid ELSE '${busy}'::uuid END
-        FROM fixture_orders f WHERE o.id = f.id AND (f.i % 100 = 1 OR f.i % 2 = 0)`);
-    }
     await admin.query(`INSERT INTO "OrderItem" (id, "companyId", "orderId", "orderCreatedAt", "variantId", "productName", "variantAttributes", quantity, "unitPrice", subtotal)
       SELECT md5(${c} || 'i1' || o.i)::uuid, ${c}::uuid, o.id, o.created_at, o.variant1, 'Producto', '{}'::json, o.q1, o.price1, o.q1 * o.price1 FROM fixture_orders o
       UNION ALL SELECT md5(${c} || 'i2' || o.i)::uuid, ${c}::uuid, o.id, o.created_at, o.variant2, 'Producto', '{}'::json, o.q2, o.price2, o.q2 * o.price2 FROM fixture_orders o`);
