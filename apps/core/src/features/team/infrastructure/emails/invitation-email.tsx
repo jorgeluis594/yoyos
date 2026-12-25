@@ -4,6 +4,7 @@ import { I18nextProvider, useTranslation } from "react-i18next";
 import resources from "@core/app/locales";
 import { err } from "@shared/functional";
 import type { EmailError, SendEmail } from "@core/src/shared/emails/application/send-email";
+import { sendEmailWithin } from "@core/src/shared/emails/application/send-email-within";
 import { EmailButton, EmailText, EmailTitle } from "@core/src/shared/emails/components/email-content";
 import { EmailLayout, emailPlainText } from "@core/src/shared/emails/components/email-layout";
 import type { SendInvitation } from "@core/src/features/team/application/team-ports";
@@ -36,11 +37,7 @@ export function createSendInvitation(sendEmail: SendEmail, origin: string, timeo
     } catch {
       return err<EmailError>({ code: "EMAIL_RENDER_FAILED", message: "Unable to render invitation email" });
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
     // The email may still arrive after the wait: it carries no key, so nothing breaks.
-    const late = new Promise<ReturnType<typeof err<EmailError>>>((resolve) => { timer = setTimeout(() => resolve(err({ code: "EMAIL_SEND_FAILED", message: "Invitation email timed out" })), timeoutMs); });
-    try { return await Promise.race([sendEmail(message), late]); }
-    catch { return err<EmailError>({ code: "EMAIL_SEND_FAILED", message: "Unable to send invitation email" }); }
-    finally { clearTimeout(timer); }
+    return sendEmailWithin(sendEmail, message, timeoutMs);
   };
 }
