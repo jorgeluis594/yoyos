@@ -17,7 +17,7 @@ import { DispatchDayField } from "@mobile/features/orders/presentation/delivery-
 import { DeliveryFields, type DeliveryCustomer } from "@mobile/features/orders/presentation/delivery-fields";
 import { useCan } from "@mobile/features/users/ui-composition";
 import { rateLabel, type Language } from "@mobile/features/orders/presentation/order-labels";
-import { withChoice, withDistrict, type DeliveryErrors, type DeliveryFormContext, type DeliveryModel, type DeliveryRow, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
+import { withAutoSelection, withChoice, withDistrict, type DeliveryErrors, type DeliveryFormContext, type DeliveryModel, type DeliveryRow, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
 
 type Rate = DeliveryQuotation["rates"][number];
 
@@ -83,9 +83,13 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
     const delivery = saved!.delivery;
     const gone = model.notOffered ? [t("deliveryForm.noLongerOffered")] : [];
     if (delivery.method === "store") return { key: row.key, title: t("pickupStoreTitle"), price: t("zonesFree"), details: gone };
+    // With another agency it is a new delivery: the row shows what is charged today.
+    const today = model.choice === "saved" && !model.kept ? model.rate : null;
     // The saved delivery keeps the price agreed in the order; its name is the current one when it is still quoted.
     const current = quotation?.rates.find(rate => rate.optionId === delivery.pricing.optionId);
     const title = current?.name ?? (delivery.method === "agency" ? `${delivery.courier.name} · ${delivery.agency.name}` : t("homeDeliveryTitle"));
+    if (today) return { key: row.key, title, price: priceText(today.price, today.deliveryPayment === "at_destination", today.price !== null && freeFor(today)),
+      details: [...transit(today.dispatch?.transitDays), ...fee(today.extraFee)] };
     return { key: row.key, title, price: priceText(saved!.cost, delivery.pricing.deliveryPayment === "at_destination", savedFree),
       details: [...gone, ...transit(context.baseTransit ?? undefined), ...fee(delivery.pricing.extraFee)] };
   };
@@ -93,9 +97,20 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
     const row = model.rows.find(entry => entry.key === key);
     if (!row) return;
     const method = row.kind === "saved" ? saved!.delivery.method : row.kind === "store" ? "store" : row.rate.method;
-    const next = withChoice(values, key, method, context);
+    const next = withChoice({ ...values, choice: model.choice || values.choice }, key, method, context);
     onChange({ ...next, ...(internationalPhone && method !== "store" ? { phone: savedPhoneForForm(next.phone) } : {}) });
   };
+  // An option selected by itself gets what a tapped one does: its day, and the phone with its country.
+  const selectedByItself = !!model.choice && model.choice !== values.choice;
+  const offeredDays = model.offeredDays.join();
+  useEffect(() => {
+    if (!selectedByItself) return;
+    const next = withAutoSelection(values, model, context);
+    const phone = internationalPhone && model.method !== "store" ? savedPhoneForForm(next.phone) : next.phone;
+    if (next !== values || phone !== values.phone) onChange({ ...next, phone });
+    // Only the selection and its days trigger it: what the seller types afterwards stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedByItself, model.choice, offeredDays]);
   const changeDistrict = (code: string) => { setEditingDistrict(!code); onChange(withDistrict(values, code, context)); };
   const point = settings.store.pickupPoint;
   const agencyMethod = model.method === "agency";
@@ -117,7 +132,9 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
       {quoting ? <ThemedText accessibilityLiveRegion="polite">{t("orderQuotationLoading")}</ThemedText> : null}
       {quoteError ? <><ThemedText accessibilityRole="alert">{t("orderQuotationError")}</ThemedText>
         <Button variant="secondary" disabled={busy} onPress={onRetry}>{t("orderQuotationRetry")}</Button></> : null}
-      {model.rows.length ? <Field invalid={!!errors.choice}><DeliveryOptionList label={t("deliveryForm.option")} options={model.rows.map(item)} value={model.choice} disabled={busy} onChange={choose} />{error("choice")}</Field> : null}
+      {model.rows.length || (errors.choice && !quoting) ? <Field invalid={!!errors.choice}>
+        {model.rows.length ? <DeliveryOptionList label={t("deliveryForm.option")} options={model.rows.map(item)} value={model.choice} disabled={busy} onChange={choose} /> : null}
+        {error("choice")}</Field> : null}
       {quotation && district && !quotation.rates.some(rate => settings[rate.method].enabled)
         ? <ThemedText>{t("orderQuotationEmpty", { district: titleCase(district.name) })}</ThemedText> : null}
     </View>
@@ -137,7 +154,7 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
       <Field disabled={busy}><FieldLabel>{t("orderDeliveryInstructions")}</FieldLabel>
         <Input value={values.instructions} onChangeText={instructions => onChange({ ...values, instructions })} maxLength={1000} multiline accessibilityLabel={t("orderDeliveryInstructions")} /></Field>
     </FieldGroup> : null}
-    {showDay && model.showDay ? <DispatchDayField model={model} locale={locale} disabled={busy} onChange={day => onChange({ ...values, day })} /> : null}
+    {showDay && model.showDay ? <DispatchDayField model={model} locale={locale} disabled={busy} onChange={day => onChange({ ...values, day, pickedDay: day })} /> : null}
     <DeliveryFields values={values} onChange={onChange} method={model.method} customer={customer} errors={errors} busy={busy} language={language} internationalPhone={internationalPhone} />
     <ThemedText type="small" themeColor="textSecondary">{t("orderRatedDeliveryHint")}</ThemedText>
   </FieldGroup>;

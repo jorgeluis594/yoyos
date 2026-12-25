@@ -319,7 +319,7 @@ function CompanyOrderScreen() {
   const restoreDelivery = (selection: RatedDeliveryAssignment["delivery"], savedDay: string | null) => {
     const recipient = selection.recipient;
     setInitialDelivery({ ...emptyDeliveryValues(recipient.name, selection.method === "store" ? recipient.phone : savedPhoneForForm(recipient.phone)),
-      method: selection.method, choice: selection.method === "store" ? "store" : "", day: savedDay,
+      method: selection.method, choice: selection.method === "store" ? "store" : "", day: savedDay, pickedDay: savedDay,
       documentType: recipient.identity.kind === "document" ? recipient.identity.documentType : "absent",
       document: recipient.identity.kind === "document" ? recipient.identity.document : "",
       address: selection.method === "home" ? selection.destination.address : "",
@@ -464,7 +464,7 @@ function CompanyOrderScreen() {
             {draft.deliverImmediately ? null : <>
               <OrderDayField row label={t('rowDispatch')} value={day ?? ""}
                 display={day ? model?.arrival ? t('deliveryForm.daySummary', { day: shortDispatchDay(day, locale), arrival: shortDispatchDay(model.arrival, locale) }) : shortDispatchDay(day, locale) : undefined}
-                onChange={next => { setNotedDay(next || null); setInitialDelivery(current => current ? { ...current, day: next || null } : null); }} />
+                onChange={next => { setNotedDay(next || null); setInitialDelivery(current => current ? { ...current, day: next || null, pickedDay: next || null } : null); }} />
               <View style={[styles.divider, { borderColor: theme.border }]} />
             </>}
             {settings && (initialDelivery || settings.home.enabled || settings.store.enabled || settings.agency.enabled) ? <>
@@ -477,6 +477,8 @@ function CompanyOrderScreen() {
                 <DeliveryForm key={reviewingId} values={initialDelivery} onChange={next => {
                   // Each district chosen is quoted afresh; anything else reuses its quotation.
                   if (next.districtCode !== initialDelivery.districtCode) setQuoteAttempt(value => value + 1);
+                  // The day of the form and the one of the «Despacho» row are the same value.
+                  if (next.pickedDay !== initialDelivery.pickedDay) setNotedDay(next.pickedDay ?? null);
                   setInitialDelivery(next);
                 }} model={model} context={context} errors={deliveryErrors} busy={!!sending} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation}
                   language={language} locale={locale} customer={draft.customer ?? null} internationalPhone showDay={!draft.deliverImmediately} freeFor={freeFor} savedFree={false} />

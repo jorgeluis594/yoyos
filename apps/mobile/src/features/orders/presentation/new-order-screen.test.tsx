@@ -1060,3 +1060,44 @@ test("a sale delivered on saving hides the day", async () => {
   expect(screen.queryByRole("button", { name: /^Despacho: / })).toBeNull();
   expect(screen.queryByText("Día de despacho")).toBeNull();
 });
+
+const openShipping = (screen: ReturnType<typeof render>) => fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+
+test("a new sale with an empty recipient phone says so when saving", async () => {
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  expectNotSaved(screen);
+  expect(screen.getByText("Escribe un celular válido con su código de país.")).toBeTruthy();
+});
+
+test("an option selected by itself takes the phone with its country", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [firstRate] }));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  openShipping(screen);
+  // Typed before any option, so without a country.
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "987654321");
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" })); });
+  expect(mockCompleteOrder.mock.calls[0]![0].ratedDelivery.delivery.recipient.phone).toBe("+51987654321");
+});
+
+test("leaving the delivery undefined does not bring back a day the seller cleared on the form", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, dispatch: { days: ["2026-12-28"], transitDays: 2 } }] }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: /^Despacho: / }));
+  fireEvent(screen.getByTestId("order-despacho-picker"), "valueChange", {}, new Date(2026, 11, 30, 12));
+  openShipping(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  fireEvent.press(screen.getByText("Sin día"));
+  fireEvent.press(screen.getByRole("button", { name: "Dejar por definir" }));
+  expect(screen.queryByText(/30 dic/)).toBeNull();
+});

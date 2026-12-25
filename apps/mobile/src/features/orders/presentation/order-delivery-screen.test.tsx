@@ -304,6 +304,16 @@ test("missing coverage and technical failure never display a free shipping charg
   await screen.findByText(/No hay envíos para/);
   expect(screen.queryByText(/Entrega:\sS\/\s0\.00/)).toBeNull();
   fireEvent.press(saveButton(screen));
+  expect(screen.getByText("Elige un envío.")).toBeTruthy();
+  expect(save).not.toHaveBeenCalled();
+});
+
+test("saving without a district and without store pickup asks to choose a delivery", async () => {
+  getSettings.mockResolvedValue(ok({ ...allMethods, store: { enabled: false, pickupPoint: null } }));
+  const screen = render(<OrderDeliveryScreen />);
+  await screen.findByLabelText("Nombre del destinatario *");
+  fireEvent.press(saveButton(screen));
+  expect(screen.getByText("Elige un envío.")).toBeTruthy();
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -582,5 +592,60 @@ describe("Delivery of an order", () => {
     fireEvent.press(screen.getByText("Sin día"));
     fireEvent.press(saveButton(screen));
     await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, { scheduledDispatchDate: null }));
+  });
+
+  test.each(["pending", "failed"] as const)("a day chosen for the saved delivery is saved while its options cannot be read (%s)", async state => {
+    load.mockResolvedValue(ok(delivered)); getSettings.mockResolvedValue(ok(allMethods)); save.mockResolvedValue(ok(delivered));
+    quote.mockResolvedValueOnce(ok({ ...quotation, rates: [dated] } as typeof quotation));
+    if (state === "pending") quote.mockReturnValue(new Promise(() => {}));
+    else quote.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "private" }));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByText("lun 28 dic");
+    fireEvent.press(screen.getByText("lun 28 dic"));
+    await act(async () => { mockFocus(); });
+    await waitFor(() => expect(quote).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("radio", { name: "lun 28 dic" }).props.accessibilityState.checked).toBe(true);
+    fireEvent.press(saveButton(screen));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, { scheduledDispatchDate: "2026-12-28" }));
+  });
+
+  test("another agency of the saved option shows what is charged today in its row", async () => {
+    const branch = agencyRate.agencies[0]!;
+    const saved = { method: "agency" as const, recipient: { ...recipient, identity: { kind: "document" as const, documentType: "national_id" as const, document: "1" } },
+      courier: branch.courier, agency: branch,
+      destination: { country: "PE", districtCode: "150122", province: "LIMA METROPOLITANA", department: "LIMA", district: "MIRAFLORES" }, 
+      pricing: { quotationId: mockId, rateId: agencyRate.id, optionId: agencyRate.optionId, settingsVersion: 1, deliveryPayment: "prepaid" as const, extraFee: null },
+      recordedBy: { kind: "seller" as const, userId: "seller" } } as unknown as OrderAggregateResponse["delivery"];
+    const screen = await open({ ...delivered, delivery: saved }, [{ ...agencyRate, price: pen(9), dispatch: days,
+      agencies: [branch, { ...branch, id: "00000000-0000-4000-8000-000000000042", name: "Second branch" }] }]);
+    await screen.findByRole("radio", { name: /^Second branch/ });
+    expect(screen.getByRole("radio", { name: /^Courier.*7\.00/ })).toBeTruthy();
+    choose(screen, /^Second branch/);
+    expect(screen.getByRole("radio", { name: /^Courier.*9\.00/ })).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: /^Courier.*7\.00/ })).toBeNull();
+  });
+
+  const storeOnly = { version: 1, agency: { enabled: false }, couriers: [], home: { enabled: false }, store: { enabled: true as const, pickupPoint: point } };
+
+  test("a store with only pickup clears the day of an order without delivery", async () => {
+    load.mockResolvedValue(ok({ ...pending, scheduledDispatchDate: "2026-12-31" })); save.mockResolvedValue(ok(pending));
+    getSettings.mockResolvedValue(ok(storeOnly));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByText("Sin día");
+    expect(radio(screen, pickup()).props.accessibilityState.checked).toBe(false);
+    fireEvent.press(screen.getByText("Sin día"));
+    fireEvent.press(saveButton(screen));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, { scheduledDispatchDate: null }));
+  });
+
+  test("Sin día with a district typed asks to choose a delivery", async () => {
+    const screen = await open({ ...pending, scheduledDispatchDate: "2026-12-31" });
+    selectDistrict(screen);
+    await screen.findByRole("radio", { name: /^Standard/ });
+    expect(screen.getByRole("button", { name: "Dejar por definir" })).toBeTruthy();
+    fireEvent.press(screen.getByText("Sin día"));
+    fireEvent.press(saveButton(screen));
+    expect(screen.getByText("Elige un envío.")).toBeTruthy();
+    expect(save).not.toHaveBeenCalled();
   });
 });

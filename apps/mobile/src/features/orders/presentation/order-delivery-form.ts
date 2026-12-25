@@ -17,8 +17,10 @@ export type OrderDeliveryFormValues = Readonly<{
   /** The method of the last chosen option, kept so a method that gets turned off can be told apart from none. */
   method: DeliveryMethod | null;
   agencyId: string;
-  /** A day chosen on the form; `null` is «Sin día» and `undefined` leaves it to the form. */
+  /** The day in effect once fixed by the seller or a chosen option; `null` is «Sin día» and `undefined` leaves it to the form. */
   day: string | null | undefined;
+  /** The day the seller picked, kept while options change. */
+  pickedDay?: string | null;
   districtCode: string;
   address: string;
   instructions: string;
@@ -26,6 +28,8 @@ export type OrderDeliveryFormValues = Readonly<{
   phone: string;
   documentType: DocumentChoice;
   document: string;
+  /** The option chosen when a refused save emptied the choice, so choosing it again keeps the day. */
+  refusedChoice?: string;
 }>;
 
 /** What the form starts from besides what is typed. */
@@ -39,6 +43,8 @@ export type DeliveryFormContext = Readonly<{
   settings: DeliverySettingsResponse;
   /** The quotation of the district, when it was answered. */
   quotation: DeliveryQuotation | null;
+  /** The form an order without delivery opened with. Absent in a new sale and with a saved delivery. */
+  opened?: OrderDeliveryFormValues;
 }>;
 
 export type DeliveryRow = Readonly<{ key: "saved" | "store" | string }> & (
@@ -64,6 +70,8 @@ export type DeliveryModel = Readonly<{
   agencyId: string;
   level: AgencyLevel | null;
   day: string | null;
+  /** The days the chosen option ships. */
+  offeredDays: readonly string[];
   /** The days that can be chosen, the saved one first when it is not offered. */
   dayOptions: readonly string[];
   showDay: boolean;
@@ -103,8 +111,10 @@ export function deliveryModel(values: OrderDeliveryFormValues, context: Delivery
 
   // One option leaves nothing to choose. Before its district is quoted, store pickup alone says nothing about the others.
   const complete = !!quotation || (!settings.home.enabled && !settings.agency.enabled);
+  // An order that already has a day is not given store pickup by itself: «Sin día» must be able to clear the day alone.
+  const dayAlone = !!context.opened && baseDay !== null && !values.districtCode;
   const choice = rows.some(row => row.key === values.choice) ? values.choice
-    : !values.choice && !delivery && complete && rows.length === 1 ? rows[0]!.key : "";
+    : !delivery && complete && rows.length === 1 && !(dayAlone && rows[0]!.kind === "store") ? rows[0]!.key : "";
   const row = rows.find(item => item.key === choice);
   const chosenSaved = row?.kind === "saved" && delivery ? delivery : null;
 
@@ -127,30 +137,50 @@ export function deliveryModel(values: OrderDeliveryFormValues, context: Delivery
   const offered: OfferedDispatch | null = chosenSaved && kept
     ? (quotation?.savedDispatch !== undefined ? quotation.savedDispatch : savedRate?.dispatch ?? null)
     : rate?.dispatch ?? null;
-  const replaced = !!choice && !kept;
-  const clears = replaced && clearsDispatchDay({ scheduledDispatchDate: baseDay as DispatchDate | null, deliveryTransitDays: baseTransit }, offered);
+  const sameOption = !!chosenSaved || (!!delivery && row?.kind === "rate" && !!savedRateOf(delivery, [row.rate]));
+  // Only another option may move the day; the same one with another agency or district keeps it.
+  const another = !!choice && !kept && !sameOption;
+  const clears = another && clearsDispatchDay({ scheduledDispatchDate: baseDay as DispatchDate | null, deliveryTransitDays: baseTransit }, offered);
   const offers = (day: string) => !!offered?.days.includes(day as DispatchDate);
-  const day = clears ? null
-    : values.day === null ? null
-    : values.day !== undefined && (offers(values.day) || values.day === baseDay) ? values.day
-    : !replaced || !offered || (baseDay && offers(baseDay)) ? baseDay
+  // A fixed day is the day, whatever the quotation says.
+  const day = values.day !== undefined ? values.day
+    : clears ? null
+    : !another || !offered || (baseDay && offers(baseDay)) ? baseDay
     : offered.days[0];
-  const dayOptions = [...(baseDay && !clears && !offers(baseDay) ? [baseDay] : []), ...(offered?.days ?? [])];
+  const ownDays = [clears ? null : baseDay, values.day === baseDay ? null : values.day ?? null];
+  const dayOptions = [...ownDays.filter((item): item is string => !!item && !offers(item)), ...(offered?.days ?? [])];
   const transit = day === null ? null
     : kept ? baseTransit ?? (day !== baseDay && offers(day) ? offered!.transitDays : null)
     : offered?.transitDays ?? null;
-  const notice = clears ? { kind: "cleared" as const, day: baseDay! }
-    : replaced && values.day === undefined && baseTransit === null && baseDay && day && day !== baseDay ? { kind: "changed" as const, from: baseDay, to: day }
+  const notice = clears && day === null ? { kind: "cleared" as const, day: baseDay! }
+    : another && day !== values.pickedDay && baseTransit === null && baseDay && day && day !== baseDay ? { kind: "changed" as const, from: baseDay, to: day }
     : null;
 
-  return { rows, choice, kept, notOffered, rate, method, agencies, agencyId, level, day, dayOptions,
-    showDay: offered !== null || baseDay !== null, arrival: day && transit !== null ? arrivalDate(day as DispatchDate, transit) : null, notice };
+  return { rows, choice, kept, notOffered, rate, method, agencies, agencyId, level, day, dayOptions, offeredDays: offered?.days ?? [],
+    showDay: offered !== null || baseDay !== null || day !== null, arrival: day && transit !== null ? arrivalDate(day as DispatchDate, transit) : null, notice };
 }
 
-/** A chosen option: the form picks the day again unless the seller said «Sin día» or picked a day this option may still offer. */
-export const withChoice = (values: OrderDeliveryFormValues, choice: string, method: DeliveryMethod | null, context: DeliveryFormContext): OrderDeliveryFormValues => ({
-  ...values, choice, method, day: values.day === null ? null : values.day === context.baseDay ? undefined : values.day,
-});
+/**
+ * A chosen option. The same option keeps its day and going back to the saved delivery restores it. Another one takes
+ * the first it ships among the day the seller picked, the saved one and the current one, otherwise its first day.
+ */
+export function withChoice(values: OrderDeliveryFormValues, choice: string, method: DeliveryMethod | null, context: DeliveryFormContext): OrderDeliveryFormValues {
+  const next: OrderDeliveryFormValues = { ...values, choice, method };
+  if (choice === (values.choice || values.refusedChoice)) return next;
+  const delivery = context.saved?.delivery;
+  if (choice === "saved") return { ...next, agencyId: delivery?.method === "agency" ? delivery.agency.id : "", day: undefined, pickedDay: undefined };
+  if (values.day === null) return next;
+  const unset = { ...next, day: undefined };
+  const offered = deliveryModel(unset, context).offeredDays;
+  const wanted = [values.pickedDay, context.baseDay, deliveryModel(values, context).day];
+  return { ...unset, day: wanted.find((day): day is string => !!day && offered.includes(day)) ?? offered[0] };
+}
+
+/** An option selected by itself fixes its day like a tapped one; only one that replaces another counts as chosen. */
+export function withAutoSelection(values: OrderDeliveryFormValues, model: DeliveryModel, context: DeliveryFormContext): OrderDeliveryFormValues {
+  if (values.choice || values.refusedChoice) return withChoice(values, model.choice, model.method, context);
+  return values.day === undefined && model.offeredDays.length && model.day ? { ...values, day: model.day } : values;
+}
 
 /** A new district lists its options again: the chosen one stays by its option, and the saved delivery comes back in its own district. */
 export function withDistrict(values: OrderDeliveryFormValues, districtCode: string, context: DeliveryFormContext): OrderDeliveryFormValues {
@@ -159,7 +189,8 @@ export function withDistrict(values: OrderDeliveryFormValues, districtCode: stri
   const optionId = delivery.pricing.optionId;
   if (districtCode !== savedDistrict(delivery)) return { ...values, districtCode, choice: values.choice === "saved" ? optionId : values.choice };
   const back = values.choice === optionId;
-  return { ...values, districtCode, ...(back ? { choice: "saved", agencyId: delivery.method === "agency" ? delivery.agency.id : "" } : {}) };
+  // Back through the district, a day the seller picked stays.
+  return { ...values, districtCode, ...(back ? { choice: "saved", agencyId: delivery.method === "agency" ? delivery.agency.id : "", day: values.pickedDay } : {}) };
 }
 
 export const emptyDeliveryValues = (name: string, phone: string): OrderDeliveryFormValues => ({
@@ -201,6 +232,12 @@ export function missingData(values: OrderDeliveryFormValues, model: DeliveryMode
   return errors;
 }
 
+/** Whether the seller started a delivery: a method, a district or typed data the form did not open with. */
+export function startedDelivery(values: OrderDeliveryFormValues, opened: OrderDeliveryFormValues): boolean {
+  const keys = ["choice", "method", "districtCode", "address", "instructions", "name", "phone", "documentType", "document"] as const;
+  return keys.some(key => values[key] !== opened[key]);
+}
+
 /** The selection of a new delivery and its reviewed price; null while the choice is not a new, complete one. */
 export function ratedAssignment(values: OrderDeliveryFormValues, model: DeliveryModel, currency: Money["currency"]): SetRatedOrderDeliveryRequest | null {
   if (!model.method || model.kept || Object.keys(missingData(values, model)).length) return null;
@@ -232,8 +269,12 @@ export type DeliveryRequestResult =
 export function deliveryRequest(values: OrderDeliveryFormValues, model: DeliveryModel, context: DeliveryFormContext, currency: Money["currency"]): DeliveryRequestResult {
   const dayChanged = model.day !== context.baseDay;
   const day = model.day as DispatchDate | null;
-  // An order whose delivery is still undefined may move its day alone.
-  if (!model.choice && !context.saved && dayChanged) return { kind: "send", request: { scheduledDispatchDate: day } };
+  // An order whose delivery is still undefined may move its day alone, while no delivery was started. With every method off there is no form.
+  const formless = !context.settings.store.enabled && !context.settings.home.enabled && !context.settings.agency.enabled;
+  if (!context.saved && (formless || (!model.choice && !(context.opened && startedDelivery(values, context.opened))))) {
+    if (dayChanged) return { kind: "send", request: { scheduledDispatchDate: day } };
+    if (formless) return { kind: "unchanged" };
+  }
   if (model.kept && context.saved) {
     const delivery = context.saved.delivery;
     if (!corrected(values, delivery)) return dayChanged ? { kind: "send", request: { scheduledDispatchDate: day } } : { kind: "unchanged" };

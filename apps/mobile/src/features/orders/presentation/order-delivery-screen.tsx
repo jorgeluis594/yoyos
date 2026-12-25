@@ -24,7 +24,7 @@ import { useTheme } from "@mobile/hooks/use-theme";
 import { orderLanguage } from "@mobile/features/orders/presentation/order-labels";
 import { DeliveryForm, useDeliveryQuotation } from "@mobile/features/orders/presentation/delivery-form/delivery-form";
 import { DispatchDayField } from "@mobile/features/orders/presentation/delivery-form/dispatch-day-field";
-import { deliveryModel, deliveryRequest, deliveryValuesFromOrder, emptyDeliveryValues, type DeliveryErrors, type DeliveryFormContext, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
+import { deliveryModel, deliveryRequest, deliveryValuesFromOrder, emptyDeliveryValues, startedDelivery, type DeliveryErrors, type DeliveryFormContext, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
 
 export default function OrderDeliveryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -86,7 +86,8 @@ export default function OrderDeliveryScreen() {
   const canQuote = !!order && !!settings && !!districtCode && !locked && (settings.home.enabled || settings.agency.enabled || !!savedOptionId);
   const { quotation, quoting, quoteError } = useDeliveryQuotation({ enabled: canQuote, districtCode, savedOptionId,
     requestKey: `${companyId}/${id}/${districtCode}/${quoteAttempt}/${settings?.version}` });
-  const context: DeliveryFormContext | null = order && settings ? {
+  const opened = order && !delivery ? deliveryValuesFromOrder(order) : undefined;
+  const context: DeliveryFormContext | null = order && settings ? { opened,
     saved: delivery ? { delivery, cost: order.deliveryCost } : null, baseDay: order.scheduledDispatchDate,
     baseTransit: order.deliveryTransitDays ?? null, settings, quotation } : null;
   const model = context ? deliveryModel(values, context) : null;
@@ -124,7 +125,7 @@ export default function OrderDeliveryScreen() {
         const latest = await deliverySettings.get();
         if (latest.success) setSettings(latest.data);
         // The option is chosen again at what it costs now; everything typed stays.
-        setValues(current => ({ ...current, choice: "", agencyId: "" }));
+        setValues(current => ({ ...current, choice: "", agencyId: "", refusedChoice: model?.choice }));
         setQuoteAttempt(value => value + 1);
       }
       if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED" || code === "INVALID_TRANSITION") setLocked(true);
@@ -156,7 +157,7 @@ export default function OrderDeliveryScreen() {
   const leaveUndefined = () => {
     setValues(deliveryValuesFromOrder(order)); setSubmitted(false); setError(""); setFormVersion(value => value + 1);
   };
-  const started = !!values.choice || !!values.districtCode || !!values.address;
+  const started = !!opened && startedDelivery(values, opened);
   return <ThemedView style={styles.page}><SafeAreaView style={styles.page} edges={["top", "left", "right"]}>
     <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === "ios" ? "padding" : undefined}>
     <NativeSafeAreaView style={styles.page} edges={{ bottom: Platform.OS === "ios" }}>
@@ -175,8 +176,8 @@ export default function OrderDeliveryScreen() {
         }} model={model} context={context} errors={errors} busy={busy}
           quoting={quoting} quoteError={quoteError} onRetry={() => setQuoteAttempt(value => value + 1)} language={language} locale={locale} customer={buyer} internationalPhone={false}
           showDay freeFor={rate => !!freeFor(rate)} savedFree={!!savedFree} />
-          : model.showDay ? <DispatchDayField model={model} locale={locale} disabled={busy} onChange={day => setValues(current => ({ ...current, day }))} /> : null}
-        {!order.delivery && started ? <Button variant="ghost" disabled={busy} onPress={leaveUndefined}>{t("removeShippingDetails")}</Button> : null}
+          : model.showDay ? <DispatchDayField model={model} locale={locale} disabled={busy} onChange={day => setValues(current => ({ ...current, day, pickedDay: day }))} /> : null}
+        {started ? <Button variant="ghost" disabled={busy} onPress={leaveUndefined}>{t("removeShippingDetails")}</Button> : null}
       </>}
       {error ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t(error)}</ThemedText> : null}
     </ScrollView>

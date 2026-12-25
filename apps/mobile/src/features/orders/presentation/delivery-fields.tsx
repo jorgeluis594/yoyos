@@ -41,7 +41,7 @@ export function DeliveryFields({ values, onChange, method, customer, errors, bus
       <Input value={name} onChangeText={next => { setMirroring(false); onChange({ ...values, name: next }); }} autoCapitalize="words" maxLength={120} accessibilityLabel={t("deliveryRecipientName")} />{error("name")}</Field>
     {internationalPhone && method && method !== "store"
       ? <PhoneField testID="delivery-recipient-phone" label={t("deliveryRecipientPhone")} value={phone} required disabled={busy}
-        invalid={(phoneLeft || !!errors.phone) && recipientPhoneInvalid({ method, phone })} onBlur={() => setPhoneLeft(true)}
+        invalid={!!errors.phone || (phoneLeft && recipientPhoneInvalid({ method, phone }))} onBlur={() => setPhoneLeft(true)}
         onChange={next => { setMirroring(false); onChange({ ...values, phone: next }); }} />
       : <Field required disabled={busy} invalid={!!errors.phone}><FieldLabel>{t("deliveryRecipientPhone")}</FieldLabel>
         <Input value={phone} onChangeText={next => { setMirroring(false); onChange({ ...values, phone: next }); }} keyboardType="phone-pad" accessibilityLabel={t("deliveryRecipientPhone")} />{error("phone")}</Field>}
