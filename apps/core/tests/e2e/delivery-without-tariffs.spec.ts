@@ -8,7 +8,7 @@ import { productEditing } from "@core/src/features/products/product-editing";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
-import { editDelivery } from "@core/tests/e2e/order-view-helpers";
+import { chooseDeliveryOption, deliveryOptions, editDelivery } from "@core/tests/e2e/order-view-helpers";
 import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("normal composition assigns configured pickup explicitly for free", async () => {
@@ -30,11 +30,11 @@ test("normal composition assigns configured pickup explicitly for free", async (
     await page.getByLabel("Ofrecer recojo en tienda").click();
     await page.getByLabel("Nombre del punto de recojo").fill("Pickup");
     await page.getByLabel("Dirección", { exact: true }).fill("Lima");
-    await page.getByLabel("Dirección", { exact: true }).blur();
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await browserExpect(page.getByText("Guardado", { exact: true })).toBeVisible();
     await browserExpect(page.getByLabel("Ofrecer recojo en tienda")).toBeChecked();
     await page.reload();
-    await browserExpect(page.getByLabel("Dirección", { exact: true })).toHaveValue("Lima");
+    await browserExpect(page.getByText("Pickup · Lima", { exact: true })).toBeVisible();
     const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
     const orderId = crypto.randomUUID();
     const variantId = await withTenantIsolation(tenantId, async () => {
@@ -46,7 +46,7 @@ test("normal composition assigns configured pickup explicitly for free", async (
     });
     await page.goto(`/es-PE/orders/${orderId}`);
     await editDelivery(page);
-    await page.getByRole("tab", { name: "Recojo en tienda" }).click();
+    await chooseDeliveryOption(page, "Recojo en tienda");
     await page.getByLabel("Nombre del destinatario").fill("Recipient");
     await page.getByLabel("Teléfono del destinatario").fill("00123");
     await page.getByRole("button", { name: "Guardar cambios" }).first().click();
@@ -56,7 +56,7 @@ test("normal composition assigns configured pickup explicitly for free", async (
     expect(await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).toMatchObject({ delivery: { method: "store", pickupPoint: { address: "Lima" } }, deliveryCharge: { amount: 0 }, total: { amount: 10 }, stockDeducted: false });
     await page.reload();
     await editDelivery(page);
-    await browserExpect(page.getByRole("tab", { name: "Recojo en tienda" })).toHaveAttribute("aria-selected", "true");
+    await browserExpect(deliveryOptions(page).filter({ hasText: "Recojo en tienda" }).getByRole("radio")).toBeChecked();
     await browserExpect(page.getByText("Lima").first()).toBeVisible();
     await mkdir("../../.impeccable/review", { recursive: true });
     for (const [width, height, label] of [[1280, 900, "desktop"], [390, 844, "mobile"]] as const) {

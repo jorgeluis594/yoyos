@@ -17,7 +17,7 @@ export async function getOrderAggregateResponsesByIds(ids: readonly string[], co
   try {
     const described = await orders.describeStockDue(found.data);
     if (!described.success) return described;
-    return ok(found.data.map((order) => toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: true })));
+    return ok(found.data.map((order) => toOrderAggregateJson(order, described.data.get(order.id) ?? null, { discounts: true, dispatch: false })));
   } catch (cause) {
     log.error({ event: "order_aggregate_response_invalid", errorCode: "INVALID_ORDER", err: cause }, "order_aggregate_response_invalid");
     return err({ code: "INVALID_ORDER", message: "Invalid stored order" });

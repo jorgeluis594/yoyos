@@ -77,10 +77,10 @@ const reported = { id: id(10), orderId: id(2), status: "reported", currency: "PE
 test("exposes the notice on a reported payment", () => {
   const occurredAt = new Date("2026-10-05T10:30:00Z");
   const noticed = { ...reported, data: { ...(report as object), amountMismatch: { provider: "yape", amount: pen(20), code: null, occurredAt } } } as unknown as Payment;
-  const json = toOrderAggregateJson(orderWith([noticed]), null, { discounts: false });
+  const json = toOrderAggregateJson(orderWith([noticed]), null, { discounts: false, dispatch: false });
   expect(json.payments[0]).toMatchObject({ status: "reported", data: { receiptImageId: id(7), reportedAt: reportedAt.toISOString(),
     amountMismatch: { provider: "yape", amount: pen(20), code: null, occurredAt: occurredAt.toISOString() } } });
-  expect(toOrderAggregateJson(orderWith([reported]), null, { discounts: false }).payments[0]).toMatchObject({ data: { amountMismatch: null } });
+  expect(toOrderAggregateJson(orderWith([reported]), null, { discounts: false, dispatch: false }).payments[0]).toMatchObject({ data: { amountMismatch: null } });
 });
 
 test("builds confirmed, voided and rejected payment data from named fields only", () => {
@@ -90,7 +90,7 @@ test("builds confirmed, voided and rejected payment data from named fields only"
   const voided = { ...confirmed, id: id(13), status: "voided", data: { ...confirmation, voidedAt: reportedAt, voidedBy: "seller" } };
   const rejected = { id: id(14), orderId: id(2), status: "rejected", currency: "PEN", amount: null, method: null,
     data: { report, rejectedAt: reportedAt, rejectedBy: "seller", reason: null } };
-  const json = toOrderAggregateJson(orderWith([confirmed, voided, rejected] as unknown as Payment[]), null, { discounts: false });
+  const json = toOrderAggregateJson(orderWith([confirmed, voided, rejected] as unknown as Payment[]), null, { discounts: false, dispatch: false });
   const [jsonConfirmed, jsonVoided, jsonRejected] = json.payments;
   expect(Object.keys(jsonConfirmed).sort()).toEqual(["amount", "data", "id", "method", "orderId", "status", "walletProvider"]);
   expect(Object.keys(jsonConfirmed.data).sort()).toEqual(["confirmedAt", "confirmedBy", "evidence", "walletPayment"]);
@@ -102,11 +102,19 @@ test("builds confirmed, voided and rejected payment data from named fields only"
 
 test("an aggregate with customerId serializes through orderAggregateSchema without it", () => {
   const customerId = id(30) as CustomerId;
-  const json = toOrderAggregateJson({ ...orderWith([]), customerId }, null, { discounts: false });
+  const json = toOrderAggregateJson({ ...orderWith([]), customerId }, null, { discounts: false, dispatch: false });
   expect(json).not.toHaveProperty("customerId");
   expect(JSON.stringify(json)).not.toContain(customerId);
-  expect(toOrderAggregateJson(orderWith([]), null, { discounts: false })).toEqual(json);
+  expect(toOrderAggregateJson(orderWith([]), null, { discounts: false, dispatch: false })).toEqual(json);
   expect(orderAggregateSchema.safeParse(json).success).toBe(true);
+});
+
+test("the agreed transit time is only in the answer to a client that sends the header", () => {
+  const json = toOrderAggregateJson({ ...orderWith([]), deliveryTransitDays: 2 }, null, { discounts: true, dispatch: false });
+  expect(json).not.toHaveProperty("deliveryTransitDays");
+  expect(json).toEqual(toOrderAggregateJson(orderWith([]), null, { discounts: true, dispatch: false }));
+  expect(toOrderAggregateJson({ ...orderWith([]), deliveryTransitDays: 2 }, null, { discounts: true, dispatch: true })).toMatchObject({ deliveryTransitDays: 2 });
+  expect(toOrderAggregateJson(orderWith([]), null, { discounts: true, dispatch: true })).toMatchObject({ deliveryTransitDays: null });
 });
 
 const listedConfirmation = { confirmedAt: reportedAt, confirmedBy: { kind: "seller", userId: "seller" }, evidence: { kind: "manual" } };
@@ -115,7 +123,7 @@ const walletSnapshot = { id: id(41), name: "Yape Rosa", kind: "digital_wallet", 
 
 test("projects a cash payment to installed apps as a wallet payment without provider", () => {
   const cash = { id: id(42), orderId: id(2), status: "confirmed", amount: pen(10), method: "cash", paymentMethod: cashSnapshot, deductStockIfPartial: false, data: listedConfirmation };
-  const json = toOrderAggregateJson(orderWith([cash] as unknown as Payment[]), null, { discounts: false });
+  const json = toOrderAggregateJson(orderWith([cash] as unknown as Payment[]), null, { discounts: false, dispatch: false });
   expect(json.payments[0]).toMatchObject({ method: "digital_wallet" });
   expect(json.payments[0]).not.toHaveProperty("walletProvider");
   expect(orderAggregateSchema.safeParse(json).success).toBe(true);
@@ -125,7 +133,7 @@ test("never puts the method copy in the order aggregate JSON", () => {
   const wallet = { id: id(43), orderId: id(2), status: "confirmed", amount: pen(10), method: "digital_wallet", walletProvider: "yape", paymentMethod: walletSnapshot,
     deductStockIfPartial: false, data: listedConfirmation };
   const voided = { ...wallet, id: id(44), status: "voided", data: { ...listedConfirmation, voidedAt: reportedAt, voidedBy: "seller" } };
-  const json = toOrderAggregateJson(orderWith([wallet, voided] as unknown as Payment[]), null, { discounts: false });
+  const json = toOrderAggregateJson(orderWith([wallet, voided] as unknown as Payment[]), null, { discounts: false, dispatch: false });
   const text = JSON.stringify(json);
   for (const copied of ["Yape Rosa", "Rosa Quispe", "paymentMethod", id(41)]) expect(text).not.toContain(copied);
   expect(orderAggregateSchema.safeParse(json).success).toBe(true);

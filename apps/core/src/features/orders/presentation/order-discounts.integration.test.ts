@@ -116,7 +116,7 @@ test("an order with a line discount, an order discount and a given delivery read
   await withTenantIsolation(companyId, async () => {
     expect(await withinTransaction(() => saveItemChanges(discounted.data, { added: [], updated: [], removedItemIds: [] }))).toEqual(ok(null));
   });
-  const delivered = orderStateMachine.setDelivery(await read(), { resolved: { delivery: home, cost: pen(10), zoneId } });
+  const delivered = orderStateMachine.setDelivery(await read(), { resolved: { delivery: home, cost: pen(10), zoneId, dispatch: null } });
   if (!delivered.success) throw new Error("Expected the delivery");
   const save = (order: OrderAggregate) => withTenantIsolation(companyId, () => withinTransaction(async () => { await saveDelivery(id, company, order); return ok(null); }));
   await save(delivered.data);

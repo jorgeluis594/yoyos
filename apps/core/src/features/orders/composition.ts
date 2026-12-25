@@ -37,6 +37,8 @@ import { err, map, ok } from "@shared/functional";
 import type { AppError, Result } from "@shared/result";
 import { afterTransactionCommit, getCompanyId, requireActiveTransaction, requireNoActiveTransaction, setLocalTimeouts, withinReadSnapshot, withinSavepoint, withinTransaction, withTenantIsolation, type TransactionOptions } from "@core/src/shared/infrastructure/persistance";
 import { deliverySettings } from "@core/src/features/delivery-settings";
+import { dispatchDayChange } from "@core/src/features/orders/domain/delivery-dispatch";
+import type { DispatchScheduleChange } from "@core/src/features/orders/domain/order-state-machine";
 import { setOrderDelivery, type SetDeliveryInput } from "@core/src/features/orders/application/set-delivery";
 import { editOrder, type CustomerEditEvent, type EditOrderDependencies, type EditOrderInput } from "@core/src/features/orders/application/edit-order";
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
@@ -401,7 +403,8 @@ const fulfillmentDependenciesFor = (operation: FulfillmentOperation): FulfillOrd
 
 export async function setConfiguredOrderDelivery(input: SetDeliveryInput, context: OrderAccess) {
   const started = performance.now();
-  const observed: { previous: OrderAggregate | null; settingsVersion?: number; courierId?: string; optionId?: string; agencyId?: string; stage: string } = { previous: null, stage: "lock_order" };
+  const observed: { previous: OrderAggregate | null; after?: DispatchScheduleChange; settingsVersion?: number; courierId?: string; optionId?: string; agencyId?: string; stage: string } = { previous: null, stage: "lock_order" };
+  const requestedMethod = input.change.kind === "replace" ? input.change.selection.method : input.change.kind === "amend" ? input.change.amendment.method : undefined;
   const result = await setOrderDelivery(input, context, {
     ...orderDiscountDependencies,
     transaction: (companyId, work) => {
@@ -428,7 +431,9 @@ export async function setConfiguredOrderDelivery(input: SetDeliveryInput, contex
       }
       return resolved;
     },
-    saveDelivery: (id, companyId, change) => { observed.stage = "save_delivery"; return saveDelivery(id, companyId, change); },
+    saveDelivery: (id, companyId, change) => { observed.stage = "save_delivery"; observed.after = change; return saveDelivery(id, companyId, change); },
+    saveDispatchSchedule: (id, companyId, change) => { observed.stage = "save_dispatch"; observed.after = change; return saveDispatchSchedule(id, companyId, change); },
+    readOptionDispatch: (companyId, optionId) => { observed.stage = "read_option_dispatch"; return deliverySettings.readOptionDispatch(companyId, optionId); },
     rememberOrderDetails: (details) => { observed.stage = "remember_customer_details"; return customerCapabilities.rememberOrderDetails(details); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return publishStockEvent("order_delivery_changed", payload); },
     findVariantStock,
@@ -437,14 +442,16 @@ export async function setConfiguredOrderDelivery(input: SetDeliveryInput, contex
   if (result.success) {
     const before = observed.previous;
     afterTransactionCommit(() => log.info({ event: "order_delivery_saved", operation: "set_order_delivery", orderId: input.orderId,
-      userId: context.userId, authorKind: "seller", changeKind: before?.delivery ? "replaced" : "assigned",
-      courierId: observed.courierId, optionId: observed.optionId, agencyId: observed.agencyId, previousDeliveryMethod: before?.delivery?.method, deliveryMethod: input.delivery.method, settingsVersion: observed.settingsVersion,
+      userId: context.userId, authorKind: "seller",
+      changeKind: input.change.kind === "amend" ? "amended" : input.change.kind === "day" ? "day_changed" : before?.delivery ? "replaced" : "assigned",
+      dispatchDayChange: before ? dispatchDayChange(before, observed.after ?? before) : undefined, transitDays: observed.after ? observed.after.deliveryTransitDays : before?.deliveryTransitDays,
+      courierId: observed.courierId, optionId: observed.optionId, agencyId: observed.agencyId, previousDeliveryMethod: before?.delivery?.method, deliveryMethod: result.data.order.delivery?.method, settingsVersion: observed.settingsVersion,
       totalChanged: before?.total.amount !== result.data.order.total.amount,
       stockDeductionRequired: !before?.stockDeducted && result.data.order.stockDeducted, stockDeducted: result.data.order.stockDeducted,
       transactionOutcome: "committed", durationMs }, "Order delivery saved"));
   } else if (!["ORDER_NOT_FOUND", "PERSISTENCE_UNAVAILABLE", "INVALID_STORED_DATA", "INVALID_ORDER", "CURRENCY_MISMATCH"].includes(result.error.code)) {
     log.debug({ event: "order_delivery_rejected", operation: "set_order_delivery", orderId: input.orderId, userId: context.userId,
-      courierId: observed.courierId, optionId: observed.optionId, agencyId: observed.agencyId, deliveryMethod: input.delivery.method, settingsVersion: observed.settingsVersion, deliveryStatus: observed.previous?.deliveryStatus, cancelled: observed.previous?.cancelled,
+      courierId: observed.courierId, optionId: observed.optionId, agencyId: observed.agencyId, deliveryMethod: requestedMethod, settingsVersion: observed.settingsVersion, deliveryStatus: observed.previous?.deliveryStatus, cancelled: observed.previous?.cancelled,
       errorCode: result.error.code, stage: observed.stage,
       ...(result.error.code === "DELIVERY_UNAVAILABLE" ? { reason: result.error.reason } : {}) }, "Order delivery rejected");
   }
@@ -837,6 +844,8 @@ export async function editConfiguredOrder(input: EditOrderInput, access: Selling
     setFavoritePaymentMethod: (favorite) => { observed.stage = "set_favorite_payment_method"; return editCustomerDependencies.setFavoritePaymentMethod(favorite); },
     saveOrderBilling: (id, companyId, billing) => { observed.stage = "save_billing"; return saveOrderBilling(id, companyId, billing); },
     saveDelivery: (id, companyId, change) => { observed.stage = "save_delivery"; return saveDelivery(id, companyId, change); },
+    saveDispatchSchedule: (id, companyId, change) => { observed.stage = "save_dispatch"; return saveDispatchSchedule(id, companyId, change); },
+    readOptionDispatch: (companyId, optionId) => { observed.stage = "read_option_dispatch"; return deliverySettings.readOptionDispatch(companyId, optionId); },
     publishStockEvent: (payload) => { observed.stage = "deduct_stock"; return timed(() => publishStockEvent("order_edited", payload), (ms) => { observed.deductStockMs = ms; }); },
     publishStockIncreased: (variantIds) => { observed.stage = "restock"; return publishStockEvent("product_stock_increased", { companyId: access.companyId, variantIds }); },
     findVariantStock,
@@ -854,7 +863,8 @@ export async function editConfiguredOrder(input: EditOrderInput, access: Selling
     const changes = observed.changes;
     const outcome = result.data.outcome;
     afterTransactionCommit(() => log.info({ event: "order_edit_saved", ...base, applied: result.data.applied, addedItems: changes?.added.length ?? 0, removedItems: changes?.removedItemIds.length ?? 0,
-      changedQuantities: changes?.updated.length ?? 0, repricedLines: result.data.repricedLines, ...discountCounts(result.data.order), deliveryChange: input.delivery?.change.kind ?? null,
+      changedQuantities: changes?.updated.length ?? 0, repricedLines: result.data.repricedLines, ...discountCounts(result.data.order), deliveryChange: input.delivery?.change?.kind ?? null,
+      dispatchDayChange: before ? dispatchDayChange(before, result.data.order) : undefined,
       customerChange: !input.customer || !result.data.applied.includes("customer") ? null : input.customer.value ? "set" : "cleared",
       stockOutcome: outcome?.kind ?? null, stockDeducted: result.data.order.stockDeducted, totalChanged: before?.total.amount !== result.data.order.total.amount,
       lockWaitMs: observed.lockWaitMs, stageMs: { lock_order: observed.lockWaitMs, save_items: observed.saveItemsMs, deduct_stock: observed.deductStockMs },
@@ -1002,6 +1012,8 @@ export const orders = {
     }));
     if (!result.success) {
       logCheckoutCustomerFailure(access.companyId, result.error);
+      if ("refusal" in result.error && result.error.refusal) log.info({ event: "checkout_dispatch_day_refused", companyId: access.companyId,
+        orderNumber: result.error.refusal.orderNumber, optionId: result.error.refusal.optionId, errorCode: result.error.code }, "checkout_dispatch_day_refused");
       bindRequestOperation({ outcome: result.error.code === "TOTAL_CHANGED" ? "total_changed" :
         ["PERSISTENCE_UNAVAILABLE", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "INVALID_STORED_DATA"].includes(result.error.code) ? "technical_failure" : "invalid_input" });
       return result;

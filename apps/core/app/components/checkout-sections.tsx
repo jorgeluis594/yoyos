@@ -9,7 +9,7 @@ import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@
 import { PhoneField, type PhoneFieldProps } from "@core/app/components/phone-field";
 import { Input } from "@core/app/components/ui/input";
 import { SelectPortalContainer } from "@core/app/components/ui/select";
-import type { CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
+import { dispatchText, type CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { formatCurrency } from "@core/app/format-currency";
 import { splitAgencyAddress } from "@core/app/agency-address";
 import { provinceLabel, titleCase } from "@core/app/components/zone-entries";
@@ -181,8 +181,8 @@ function DetailRow({ label, children }: Readonly<{ label: string; children: Reac
 }
 
 /** «Datos del comprador» as a label/value list: name, phone, delivery mode and, when there is one, where it goes. */
-export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: PublicCheckoutResponse["buyer"]; delivery: PublicCheckoutResponse["delivery"] }>) {
-  const { t } = useTranslation();
+export function CheckoutBuyerDetails({ buyer, delivery, dispatch }: Readonly<{ buyer: PublicCheckoutResponse["buyer"]; delivery: PublicCheckoutResponse["delivery"]; dispatch?: PublicCheckoutResponse["dispatch"] }>) {
+  const { t, i18n } = useTranslation();
   if (!buyer) return null;
   const place = delivery ? placeLines(delivery, reference => t("checkoutSections.reference", { reference })) : null;
   return <section data-store-part="card" className={checkoutCard}><h2 data-store-part="section-title" className={sectionTitle}>{t("checkoutSections.buyerDetails")}</h2>
@@ -195,6 +195,7 @@ export function CheckoutBuyerDetails({ buyer, delivery }: Readonly<{ buyer: Publ
         {place.lines.map((line, index) => <span key={index} className={`block ${place.name ? "text-muted-foreground" : ""}`}>{line}</span>)}
         {place.notes.map((note, index) => <span key={index} className="mt-1 block text-sm text-muted-foreground">{note}</span>)}
       </DetailRow>}
+      {dispatch && <DetailRow label={t("checkoutDelivery.dispatch")}>{t("checkoutDelivery.dispatchSummary", dispatchText(dispatch, i18n.language))}</DetailRow>}
     </dl></section>;
 }
 

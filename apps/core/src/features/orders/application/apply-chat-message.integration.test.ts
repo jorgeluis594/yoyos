@@ -1223,7 +1223,7 @@ test("undoing a message that won a free delivery leaves the charge, the total an
       destination: { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", address: "Jr. 1", instructions: null },
       pricing: { quotationId: randomUUID(), rateId: randomUUID(), optionId: randomUUID(), settingsVersion: 1, deliveryPayment: "prepaid", extraFee: null },
       recordedBy: { kind: "seller", userId: f.sellerId } } as unknown as DeliverySnapshot;
-    const delivered = orderStateMachine.setDelivery(await read(), { resolved: { delivery: home, cost: pen(10), zoneId: randomUUID() } });
+    const delivered = orderStateMachine.setDelivery(await read(), { resolved: { delivery: home, cost: pen(10), zoneId: randomUUID(), dispatch: null } });
     if (!delivered.success) throw new Error("Expected the delivery");
     await inTenant(f, () => withinTransaction(() => saveDelivery(orderId as OrderId, f.companyId as CompanyId, delivered.data)));
     const before = await read();

@@ -8,6 +8,8 @@ import { findOrderForUpdate } from "@core/src/features/orders/infrastructure/ord
 import { ensureCustomerForContact, lockContact } from "@core/src/features/contacts/infrastructure/contact-repository";
 import { parseBuyer } from "@core/src/features/orders/domain/checkout";
 import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { deliverySettings } from "@core/src/features/delivery-settings";
+import { parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { CustomerDocument, DocumentNumber } from "@core/src/features/customers/domain/customer";
@@ -49,6 +51,13 @@ async function company(name: string) {
     await withTenantIsolation(companyId, async () => {
       await prisma.orderItem.deleteMany();
       await prisma.order.deleteMany();
+      await prisma.deliveryRate.deleteMany();
+      await prisma.quotation.deleteMany();
+      await prisma.deliveryOption.deleteMany();
+      await prisma.deliveryZoneDistrict.deleteMany();
+      await prisma.deliveryZone.deleteMany();
+      await prisma.companyCourier.deleteMany();
+      await prisma.companyDeliverySettings.deleteMany();
       await prisma.contact.deleteMany();
       await prisma.customer.deleteMany();
       await deleteSeededProducts();
@@ -157,4 +166,45 @@ test("lookup answers the same no match for another company's customer and for an
     expect(await orders.confirmCheckout({ buyer: buyerInput("Rosa Díaz", "+51988111222"), expectedTotal: total }, access)).toMatchObject({ success: true });
     expect(await document("11112222")).toEqual({ match: null });
   } finally { await mine.cleanup(); await other.cleanup(); }
+});
+
+test("a confirmation keeps the chosen day and its transit time, and a removed day saves nothing", async () => {
+  const f = await company("Checkout dispatch");
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const saved = await deliverySettings.saveZones({ expectedVersion: 0, zones: [{ kind: "new", name: "Home", enabled: true, districtCodes: ["150122"],
+        options: [{ kind: "new", method: "home", name: "Moto", enabled: true, price: null, deliveryPayment: "at_destination", extraFee: null }] }] }, f.context);
+      expect(saved.success).toBe(true);
+      expect((await deliverySettings.save({ expectedVersion: 1, home: { enabled: true }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }, f.context)).success).toBe(true);
+    });
+    const plan = (dispatchWeekdays: number[], transitDays: number | null) => withTenantIsolation(f.companyId, async () => {
+      await prisma.deliveryOption.updateMany({ data: { dispatchWeekdays, transitDays } });
+    });
+    await plan([1, 2, 3, 4, 5, 6, 7], 2);
+    /** A checkout quoted now: its rate offers the days the option has at this moment. */
+    const quoted = async () => {
+      const access = await f.pending();
+      return withTenantIsolation(f.companyId, async () => {
+        const quote = await deliverySettings.createQuotation({ companyId: f.companyId, country: "PE", districtCode: "150122", address: null, instructions: null });
+        if (!quote.success) throw new Error(quote.error.message);
+        const selection = parseRatedDeliverySelection({ method: "home", rateId: quote.data.rates[0]!.rate.id, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
+          destination: { districtCode: "150122", address: "Street", instructions: null } });
+        if (!selection.success) throw new Error(selection.error.message);
+        const day = quote.data.rates[0]!.dispatch!.days[1]!;
+        return { access, day, input: { buyer: buyerInput("Ana", "+51987654321"), expectedTotal: total,
+          delivery: { kind: "replace" as const, selection: selection.data, expectedPrice: null, dispatchDay: day } } };
+      });
+    };
+    const stored = (orderId: OrderId) => withTenantIsolation(f.companyId, async () => await prisma.order.findUniqueOrThrow({ where: { id: orderId } }));
+    const kept = await quoted();
+    expect(await orders.confirmCheckoutDelivery(kept.input, kept.access)).toMatchObject({ success: true, data: { dispatch: { day: kept.day } } });
+    expect(await stored(kept.access.orderId)).toMatchObject({ scheduledDispatchDate: new Date(kept.day), deliveryTransitDays: 2 });
+    await plan([1, 2, 3, 4, 5, 6, 7], 5);
+    expect(await stored(kept.access.orderId)).toMatchObject({ scheduledDispatchDate: new Date(kept.day), deliveryTransitDays: 2 });
+
+    const removed = await quoted();
+    await plan([], null);
+    expect(await orders.confirmCheckoutDelivery(removed.input, removed.access)).toMatchObject({ error: { code: "DISPATCH_DAY_REMOVED" } });
+    expect(await stored(removed.access.orderId)).toMatchObject({ delivery: null, checkoutConfirmedAt: null, scheduledDispatchDate: null, deliveryTransitDays: null, customerId: null });
+  } finally { await f.cleanup(); }
 });

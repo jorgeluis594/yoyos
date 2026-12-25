@@ -24,7 +24,7 @@ function fake(config = configuration()) {
     },
     readConfigurationForShare: async () => ok(config),
     insertQuotationWithRates: async value => { stored.push(value); return ok(null); },
-    generateId: () => id(sequence++), now: () => new Date("2026-10-07T16:00:00Z"),
+    generateId: () => id(sequence++), clock: () => new Date("2026-10-07T16:00:00Z"),
   };
   return { deps, stored };
 }
@@ -36,7 +36,7 @@ test("quotation persists and returns the complete generated aggregate without al
   expect(result).toMatchObject({ success: true, data: { quotation: { id: id(10), companyId: input.companyId },
     rates: [{ rate: { id: id(11), quotationId: id(10), optionId: id(3), settingsVersion: 7, price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }, name: "Standard", zoneName: "Zone" }] } });
   expect(stored).toHaveLength(1);
-  if (result.success) expect(stored[0]).toEqual(result.data);
+  if (result.success) expect({ ...stored[0], savedOption: null }).toEqual(result.data);
   expect(config).toEqual(configuration());
 });
 
@@ -82,4 +82,16 @@ test("business country and currency must match the Peru pilot before writing", a
     expect((await createQuotation(input, deps)).success).toBe(false);
     expect(stored).toEqual([]);
   }
+});
+
+test("the saved option answers its current days, also when it is turned off", async () => {
+  const base = configuration();
+  const [zone] = base.zones;
+  const dispatch = { weekdays: [5] as const, transitDays: 1 as const };
+  const { deps } = fake({ ...base, zones: [{ ...zone, options: [{ ...zone.options[0], enabled: false, dispatch }] }] });
+  expect(await createQuotation({ ...input, savedOptionId: id(3) }, deps))
+    .toMatchObject({ success: true, data: { rates: [], savedOption: { dispatch: { days: ["2026-10-09", "2026-10-16"], transitDays: 1 } } } });
+  expect(await createQuotation({ ...input, savedOptionId: id(3) }, fake().deps)).toMatchObject({ success: true, data: { savedOption: { dispatch: null } } });
+  // An option of another store is not among this company's, so it says nothing about it.
+  expect(await createQuotation({ ...input, savedOptionId: id(99) }, deps)).toMatchObject({ success: true, data: { savedOption: null } });
 });

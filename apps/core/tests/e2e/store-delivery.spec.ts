@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { browserExpect, expect, openOptions, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
+import { browserExpect, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { productEditing } from "@core/src/features/products/product-editing";
 import { orders } from "@core/src/features/orders/composition";
@@ -7,7 +7,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { formatCurrency } from "@core/app/format-currency";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
-import { editDelivery, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { chooseDeliveryOption, deliveryOptions, editDelivery, orderTotal } from "@core/tests/e2e/order-view-helpers";
 import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("rated pickup freezes its point, a recipient correction records the editor and a method change replaces it keeping stock deduction", async ({ page }) => {
@@ -41,12 +41,12 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await page.getByLabel("Ofrecer recojo en tienda").click();
     await page.getByLabel("Nombre del punto de recojo").fill("Tienda original");
     await page.getByLabel("Dirección", { exact: true }).fill("Av. Original 123");
-    await page.getByLabel("Dirección", { exact: true }).blur();
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await browserExpect(page.getByText("Guardado", { exact: true })).toBeVisible();
     await browserExpect(page.getByLabel("Ofrecer recojo en tienda")).toBeChecked();
     await page.goto(`/es-PE/orders/${orderId}`);
     await editDelivery(page);
-    await page.getByRole("tab", { name: "Recojo en tienda" }).click();
+    await chooseDeliveryOption(page, "Recojo en tienda");
     await page.getByLabel("Teléfono del destinatario").fill("999123456");
     await page.getByLabel("Nombre del destinatario").fill("Ana");
     await saveDelivery();
@@ -94,22 +94,20 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await page.screenshot({ path: "../../.impeccable/review/order-redesign-store-mobile.png", fullPage: true });
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 2, agency: { enabled: false }, home: { enabled: true },
       store: { enabled: true, pickupPoint: { name: "Tienda nueva", address: "Av. Nueva 456", instructions: null } } } })).ok()).toBe(true);
+    expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 3,
+      zones: [{ kind: "new", name: "Free home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] } })).ok()).toBe(true);
     await page.reload();
     await editDelivery(page);
-    await page.getByRole("tab", { name: "Domicilio" }).click();
-    await page.getByLabel("Dirección de entrega", { exact: true }).fill("Calle Destino 789");
-    // Saving is not disabled by the missing district and rate: it refuses, marks the fields and sends nothing.
+    // The saved pickup stays chosen until the seller picks the home option of the district, whose address is then asked.
+    await chooseDistrict(page, "040110");
+    await browserExpect(deliveryOptions(page).filter({ hasText: "Home" })).toContainText("Entrega gratis");
+    await chooseDeliveryOption(page, "Home");
+    // Saving is not disabled by the missing address: it refuses, marks the field and sends nothing.
     await page.getByRole("button", { name: "Guardar cambios" }).first().click();
     await browserExpect(page.getByText("No se guardó: revisa", { exact: false })).toBeVisible();
     await browserExpect(page.getByText("Completa la entrega o descarta sus cambios.")).toBeVisible();
     expect((await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).delivery.method).toBe("store");
-    expect((await page.request.put("/api/delivery-settings/zones", { data: { expectedVersion: 3,
-      zones: [{ kind: "new", name: "Free home", enabled: true, districtCodes: ["040110"], options: [{ kind: "new", method: "home", name: "Home", enabled: true, price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null }] }] } })).ok()).toBe(true);
-    await chooseDistrict(page, "040110");
-    const rates = await openOptions(page, "Tarifa de entrega");
-    await browserExpect(rates).toHaveCount(1);
-    await browserExpect(rates.first()).toContainText("Entrega gratis");
-    await rates.first().click();
+    await page.getByLabel("Dirección de entrega", { exact: true }).fill("Calle Destino 789");
     await browserExpect(page.getByText("Costo de entrega (interno): Entrega gratis")).toBeVisible();
     await page.getByLabel("Indicaciones de entrega (opcional)").fill("Puerta verde");
     await saveDelivery();
@@ -124,7 +122,7 @@ test("rated pickup freezes its point, a recipient correction records the editor 
     await page.goto(`/pt-BR/orders/${orderId}`);
     await editDelivery(page);
     await browserExpect(page.getByLabel("Endereço de entrega", { exact: true })).toHaveValue("Calle Destino 789");
-    await browserExpect(page.getByRole("tab", { name: "Domicílio" })).toBeVisible();
+    await browserExpect(deliveryOptions(page).filter({ hasText: "Home" })).toBeVisible();
     await page.goto(`/es-PE/orders/${orderId}`);
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.screenshot({ path: "../../.impeccable/review/order-redesign-home-desktop.png", fullPage: true });

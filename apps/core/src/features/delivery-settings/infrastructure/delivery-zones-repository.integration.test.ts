@@ -1,10 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
+import { insertAgency, withCatalogAdmin, deleteCouriers, insertCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import type { PeruDistrictCode } from "@shared/peru-geography";
-import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { readDeliveryConfiguration, writeDeliveryZones } from "@core/src/features/delivery-settings/infrastructure/delivery-zones-repository";
@@ -15,7 +14,7 @@ const option = { kind: "new" as const, method: "home" as const, name: "Standard"
 const fields = { name: " Nearby ", enabled: true, districtCodes: ["150122"], options: [option] };
 const existing = ({ id, name, enabled, districtCodes, options }: DeliveryZone) => ({ kind: "existing" as const, id, name, enabled, districtCodes,
   options: options.map(({ id, name, enabled, price, deliveryPayment, extraFee, ...value }) => ({ kind: "existing" as const, id, name, enabled, price, deliveryPayment, extraFee,
-    ...(value.method === "agency" ? { method: value.method, agencyIds: [...value.agencyIds] } : { method: value.method }) })) });
+    ...(value.method === "agency" ? { method: value.method, agencyIds: [] } : { method: value.method }) })) });
 async function fixture() {
   const companyId = randomUUID();
   const context = { companyId, userId: "seller" };
@@ -164,11 +163,11 @@ test("stored zones are validated and foreign identities cannot be edited or move
   } finally { await Promise.all([a.cleanup(), b.cleanup()]); }
 });
 
-test("agency options keep their catalog associations, replace them on save and return disabled agencies", async () => {
+test("the agencies sent only set the courier of an agency option, and every active agency of it is answered", async () => {
   const f = await fixture();
-  const courier = await seededCourier();
-  const [first, second, other] = await Promise.all([insertAgency({ courierId: courier.id, name: "First" }),
-    insertAgency({ courierId: courier.id, name: "Second", enabled: false }), insertAgency({ courierId: (await seededCourier("olva")).id, name: "Other" })]);
+  const [shipping, next] = await Promise.all([insertCourier("Shipping courier"), insertCourier("Next courier")]);
+  const [first, second, other] = await Promise.all([insertAgency({ courierId: shipping, name: "First" }),
+    insertAgency({ courierId: shipping, name: "Second", enabled: false }), insertAgency({ courierId: next, name: "Other" })]);
   const agencyOption = (agencyIds: string[]) => ({ kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds });
   try {
     await f.run(async () => {
@@ -178,23 +177,21 @@ test("agency options keep their catalog associations, replace them on save and r
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", ...fields, options: [agencyOption([first, randomUUID()])] }] }, f.context))
         .toMatchObject({ success: false, error: { code: "INVALID_DELIVERY_OPTION", field: "agencyIds", optionIndex: 0 } });
       expect(await prisma.deliveryZone.count()).toBe(0);
-      const saved = await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", ...fields, options: [agencyOption([first, second])] }] }, f.context);
+      const saved = await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", ...fields, options: [agencyOption([second])] }] }, f.context);
       if (!saved.success) throw new Error(saved.error.message);
-      expect(saved.data.agencies.map(agency => [agency.id, agency.enabled]).sort()).toEqual([[first, true], [second, false]].sort());
-      expect(await prisma.deliveryOptionAgency.count()).toBe(2);
+      expect(saved.data.agencies.map(agency => agency.id)).toEqual([first]);
+      expect(await prisma.deliveryOption.findMany()).toMatchObject([{ courierId: shipping }]);
+      expect(await prisma.deliveryOptionAgency.count()).toBe(0);
       const zone = saved.data.zones[0];
-      const replaced = await deliverySettings.saveZones({ expectedVersion: 2, zones: [{ ...existing(zone), options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [second] }] }] }, f.context);
-      if (!replaced.success) throw new Error(replaced.error.message);
-      expect(replaced.data.agencies.map(agency => agency.id)).toEqual([second]);
-      expect((await prisma.deliveryOptionAgency.findMany()).map(row => row.agencyId)).toEqual([second]);
-      const loaded = await deliverySettings.getZones(f.context);
-      expect(loaded).toMatchObject({ success: true, data: { agencies: [{ id: second, enabled: false }], zones: [{ options: [{ agencyIds: [second] }] }] } });
-      // The company ships with Shalom only: switching the option to an Olva agency enables Olva and disables Shalom in the same write.
-      expect(await deliverySettings.saveZones({ expectedVersion: 3, zones: [{ ...existing(zone), options: [{ kind: "existing", id: zone.options[0].id, method: "agency", name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [other] }] }] }, f.context))
-        .toMatchObject({ success: true, data: { version: 4 } });
-      expect(await deliverySettings.get(f.context)).toMatchObject({ success: true, data: { couriers: expect.arrayContaining([expect.objectContaining({ name: "Shalom", enabled: false }), expect.objectContaining({ name: "Olva Courier", enabled: true })]) } });
+      const edit = (agencyIds: string[], expectedVersion: number) => deliverySettings.saveZones({ expectedVersion,
+        zones: [{ ...existing(zone), options: [{ ...agencyOption(agencyIds), kind: "existing", id: zone.options[0].id }] }] }, f.context);
+      expect(await edit([], 2)).toMatchObject({ success: true, data: { zones: [{ options: [{ courierId: shipping }] }] } });
+      expect(await edit([other], 3)).toMatchObject({ success: true, data: { version: 4, agencies: [{ id: other }], zones: [{ options: [{ courierId: next }] }] } });
+      // The company courier of the courier left behind stays as it was: saved orders keep naming it.
+      expect(await deliverySettings.get(f.context)).toMatchObject({ success: true, data: { couriers: expect.arrayContaining([
+        expect.objectContaining({ name: "Shipping courier", enabled: true }), expect.objectContaining({ name: "Next courier", enabled: true })]) } });
     });
-  } finally { await f.cleanup(); await deleteAgencies([first, second, other]); }
+  } finally { await f.cleanup(); await deleteCouriers([shipping, next]); }
 });
 
 const zonaSur = { kind: "new" as const, name: "Zona sur", enabled: true, departmentCodes: ["04", "08"], provinceCodes: [], districtCodes: [],
@@ -279,29 +276,34 @@ test("settings saves with a stale version after a zones save return a conflict a
   } finally { await f.cleanup(); }
 });
 
-test("checkout delivery options read real zones and report coverage lost when the only agency courier is disabled for the company", async () => {
+test("checkout delivery options and the offered zones follow the courier's active agencies, not the company courier switch", async () => {
   const f = await fixture();
-  const courier = await seededCourier();
-  const branch = await insertAgency({ courierId: courier.id, name: "Branch" });
+  const courier = await insertCourier("Coverage courier");
+  const branch = await insertAgency({ courierId: courier, name: "Branch" });
   try {
     await f.run(async () => {
       expect(await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: true }, store: { enabled: false, pickupPoint: null } }, f.context))
         .toMatchObject({ success: true });
       const agencyOption = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [branch] };
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", ...fields, options: [agencyOption] }] }, f.context)).toMatchObject({ success: true });
-      expect(await deliverySettings.getCheckoutDeliveryOptions(f.companyId)).toMatchObject({ success: true, data: { settings: { agency: { enabled: true } }, coverage: { agency: { districtCodes: ["150122"] } } } });
+      const coverage = () => deliverySettings.getCheckoutDeliveryOptions(f.companyId);
+      const offered = () => deliverySettings.getOfferedDelivery(f.companyId);
       await prisma.companyCourier.updateMany({ data: { enabled: false } });
-      expect(await deliverySettings.getCheckoutDeliveryOptions(f.companyId)).toMatchObject({ success: true, data: { settings: { agency: { enabled: true } }, coverage: { agency: null } } });
+      expect(await coverage()).toMatchObject({ success: true, data: { settings: { agency: { enabled: true } }, coverage: { agency: { districtCodes: ["150122"] } } } });
+      expect(await offered()).toMatchObject({ success: true, data: { zones: [{ options: [{ method: "agency" }] }] } });
+      await withCatalogAdmin(query => query('UPDATE "DeliveryAgency" SET enabled = false WHERE id = $1', [branch]));
+      expect(await coverage()).toMatchObject({ success: true, data: { coverage: { agency: null } } });
+      expect(await offered()).toMatchObject({ success: true, data: { zones: [{ options: [] }] } });
     });
-  } finally { await f.cleanup(); await deleteAgencies([branch]); }
+  } finally { await f.cleanup(); await deleteCouriers([courier]); }
 });
 
 const emptyPlaces = { departmentCodes: [], provinceCodes: [], districtCodes: [] };
 
 test("checkout delivery options apply the department bound with agencies read from the catalog", async () => {
-  const courier = await seededCourier();
-  const arequipa = await insertAgency({ courierId: courier.id, name: "Arequipa branch", districtCode: "040101" });
-  const cusco = await insertAgency({ courierId: courier.id, name: "Cusco branch", districtCode: "080101" });
+  const [south, andes] = await Promise.all([insertCourier("South courier"), insertCourier("Andes courier")]);
+  const arequipa = await insertAgency({ courierId: south, name: "Arequipa branch", districtCode: "040101" });
+  const cusco = await insertAgency({ courierId: andes, name: "Cusco branch", districtCode: "080101" });
   const coverageOf = async (departmentCodes: string[], agencyId: string) => {
     const f = await fixture();
     try {
@@ -322,27 +324,23 @@ test("checkout delivery options apply the department bound with agencies read fr
     expect(await coverageOf(["04", "08", "21"], arequipa)).toEqual({ home: { ...emptyPlaces, departmentCodes: ["04", "08", "21"] }, agency: { ...emptyPlaces, departmentCodes: ["04"] } });
     expect(await coverageOf(["08"], arequipa)).toEqual({ home: { ...emptyPlaces, departmentCodes: ["08"] }, agency: null });
     expect(await coverageOf(["08"], cusco)).toEqual({ home: { ...emptyPlaces, departmentCodes: ["08"] }, agency: { ...emptyPlaces, departmentCodes: ["08"] } });
-  } finally { await deleteAgencies([arequipa, cusco]); }
+  } finally { await deleteCouriers([south, andes]); }
 });
 
-test("a direct buyer quotation of an uncovered agency department still returns the option rate and confirms as today", async () => {
+test("a direct quotation of a department where the courier has no agency gets no agency rate", async () => {
   const f = await fixture();
-  const courier = await seededCourier();
-  const arequipa = await insertAgency({ courierId: courier.id, name: "Arequipa branch", districtCode: "040101" });
+  const courier = await insertCourier("South courier");
+  const arequipa = await insertAgency({ courierId: courier, name: "Arequipa branch", districtCode: "040101" });
   try {
     await f.run(async () => {
       expect(await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: true }, store: { enabled: false, pickupPoint: null } }, f.context)).toMatchObject({ success: true });
       const agencyOption = { kind: "new" as const, method: "agency" as const, name: "Agency", enabled: true, price: { amount: 5, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, agencyIds: [arequipa] };
       expect(await deliverySettings.saveZones({ expectedVersion: 1, zones: [{ kind: "new", name: "Cusco", enabled: true, districtCodes: ["080101"], options: [agencyOption] }] }, f.context)).toMatchObject({ success: true });
       expect(await deliverySettings.getCheckoutDeliveryOptions(f.companyId)).toMatchObject({ success: true, data: { coverage: { agency: null } } });
-      const quote = await deliverySettings.createQuotation({ companyId: f.companyId as CompanyId, country: "PE", districtCode: "080101", address: null, instructions: null });
-      if (!quote.success) throw new Error(quote.error.message);
-      expect(quote.data.rates).toHaveLength(1);
-      const { rate } = quote.data.rates[0];
-      expect(await deliverySettings.resolveSelectedDeliveryRate({ companyId: f.companyId as CompanyId, rateId: rate.id, method: "agency", districtCode: rate.districtCode, agencyId: arequipa as DeliveryAgencyId }))
-        .toMatchObject({ success: true, data: { price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null } });
+      expect(await deliverySettings.createQuotation({ companyId: f.companyId as CompanyId, country: "PE", districtCode: "080101", address: null, instructions: null }))
+        .toMatchObject({ success: true, data: { rates: [] } });
     });
-  } finally { await f.cleanup(); await deleteAgencies([arequipa]); }
+  } finally { await f.cleanup(); await deleteCouriers([courier]); }
 });
 
 test("a direct buyer quotation of an uncovered home district gets no home rate and its confirmation is rejected", async () => {

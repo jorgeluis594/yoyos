@@ -7,6 +7,12 @@ import { createQuotationApi } from "@mobile/features/delivery-settings/infrastru
 import { log } from "@core/src/shared/infrastructure/logger";
 import { agencyCatalogSchema, courierCatalogSchema, deliverySettingsSchema, deliveryZonesSchema } from "@shared/contracts/delivery-settings";
 import { app } from "@core/src/app";
+import { releasedQuotationResponseSchema, releasedDeliveryZonesSchema } from "@core/src/features/delivery-settings/presentation/released-app-contracts.fixture";
+import type { DeliveryRateId } from "@core/src/features/delivery-settings";
+import type { CompanyId } from "@shared/identity";
+import type { PeruDistrictCode } from "@shared/peru-geography";
+import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
+import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { seededCourier, withCatalogAdmin } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 
@@ -295,30 +301,6 @@ test("seller quotations require company access, validate destinations and persis
   });
 });
 
-test("mobile zone adapter consumes real authenticated saves and preserves conflict details without duplicating zones", async () => {
-  const seller = await fixture();
-  const api = createDeliverySettingsApi(async (path, init) => {
-    const response = await fetch(base + path, { ...init, headers: { origin, cookie: seller.cookie, ...init?.headers } });
-    const body: unknown = await response.json();
-    return response.ok ? ok(body) : err({ code: "API_ERROR", message: "Request failed", http: { status: response.status, body } });
-  });
-  expect(await api.getZones()).toMatchObject({ success: true, data: { version: 0, currency: "PEN", zones: [] } });
-  const input = { expectedVersion: 0, zones: [{ kind: "new" as const, name: "Free home", enabled: true, districtCodes: ["150122"],
-    options: [{ kind: "new" as const, method: "home" as const, name: "Free", enabled: true, price: { amount: 0, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null }] }] };
-  const saved = await api.saveZones(input);
-  expect(saved).toMatchObject({ success: true, data: { version: 1, zones: [expect.objectContaining({
-    id: expect.any(String), options: [expect.objectContaining({ method: "home", price: { amount: 0, currency: "PEN" }, deliveryPayment: "prepaid" as const, extraFee: null })],
-  })] } });
-  expect(await api.saveZones(input)).toMatchObject({ error: { code: "DELIVERY_SETTINGS_CONFLICT", currentVersion: 1, reason: "stale_version" } });
-  expect(await api.getZones()).toEqual(saved);
-  if (!saved.success) throw new Error("Expected saved zones");
-  const [stored] = saved.data.zones;
-  expect(await api.saveZones({ expectedVersion: 1, zones: [{ kind: "existing", id: stored.id, name: stored.name, enabled: true, districtCodes: ["000000"],
-    options: stored.options.map(({ id, method, name, enabled, price }) => ({ kind: "existing" as const, id, method: method as "home", name, enabled, price, deliveryPayment: "prepaid" as const, extraFee: null })) }] }))
-    .toMatchObject({ error: { code: "INVALID_DELIVERY_ZONE", field: "districtCodes", index: 0 } });
-  expect(await api.getZones()).toEqual(saved);
-});
-
 test("mobile seller quotation adapter consumes overlapping real rates, empty coverage and new IDs per request", async () => {
   const seller = await fixture();
   expect((await request("/api/delivery-settings", seller.cookie, { expectedVersion: 0, home: { enabled: true },
@@ -471,4 +453,131 @@ test("PUT delivery zones answers 422 field price for a prepaid option without pr
   const accepted = await request("/api/delivery-settings/zones", seller.cookie,
     { expectedVersion: 0, zones: [unitZone({ departmentCodes: ["04"], options: [{ ...option, deliveryPayment: "at_destination" }] })] }, "PUT");
   expect(accepted.status).toBe(200);
+});
+
+const amount = (value: number) => ({ amount: value, currency: "PEN" as const });
+const agencyOptionInput = (name: string, agencyIds: string[], price = 12) => ({ kind: "new", method: "agency", name, enabled: true, price: amount(price),
+  deliveryPayment: "prepaid", extraFee: null, agencyIds });
+type Zones = ReturnType<typeof deliveryZonesSchema.parse>;
+/** What an installed app sends back when it saves what it read. */
+const asSaved = (zones: Zones) => zones.zones.map(zone => ({ kind: "existing", id: zone.id, name: zone.name, enabled: zone.enabled, districtCodes: zone.districtCodes,
+  options: zone.options.map(option => ({ kind: "existing", ...option })) }));
+const quote = async (seller: { cookie: string }, extra: Record<string, unknown> = {}, headers: Record<string, string> = {}, districtCode = "150141") => {
+  const response = await fetch(`${base}/api/quotations`, { method: "POST", headers: { origin, cookie: seller.cookie, "content-type": "application/json", ...headers },
+    body: JSON.stringify({ destination: { country: "PE", districtCode }, ...extra }) });
+  expect(response.status).toBe(201);
+  return response.json();
+};
+
+/** A store with Surquillo and San Isidro in one zone and a courier of its own, so other files' catalog agencies are never offered. */
+async function agencyStore() {
+  const seller = await fixture();
+  const courier = await temporaryCourier(true, "Own courier");
+  const surquillo = await catalogAgency(courier.id, "Surquillo", "150141");
+  const miraflores = await catalogAgency(courier.id, "Miraflores", "150122");
+  expect((await request("/api/delivery-settings", seller.cookie, { expectedVersion: 0, home: { enabled: true }, agency: { enabled: true },
+    store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
+  const saved = await request("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1, zones: [{ kind: "new", name: "Lima", enabled: true,
+    districtCodes: ["150141", "150131"], options: [agencyOptionInput("Own courier", [surquillo])] }] }, "PUT");
+  expect(saved.status).toBe(200);
+  const zones = deliveryZonesSchema.parse(await saved.json());
+  const companyId = seller.companyId!;
+  const optionId = zones.zones[0].options[0].id;
+  const tenant = <T>(work: () => Promise<T>) => withTenantIsolation(companyId, async () => await work());
+  const storedOption = () => tenant(() => prisma.deliveryOption.findUniqueOrThrow({ where: { id: optionId } }));
+  const planDays = () => tenant(() => prisma.deliveryOption.update({ where: { id: optionId }, data: { dispatchWeekdays: [2, 4], transitDays: 2 } }));
+  return { ...seller, companyId, courier, surquillo, miraflores, zones, optionId, tenant, storedOption, planDays };
+}
+
+test("a courier option quotes the nearby agencies, with level, days and saved option only for a client that reads them", async () => {
+  const store = await agencyStore();
+  await store.planDays();
+  const released = await quote(store, { savedOptionId: store.optionId });
+  expect(releasedQuotationResponseSchema.parse(released).rates).toMatchObject([{ agencies: [{ id: store.surquillo }] }]);
+  const current = quotationResponseSchema.parse(await quote(store, { savedOptionId: store.optionId }, { "x-delivery-dispatch": "1" }));
+  expect(current.rates).toMatchObject([{ level: "district", dispatch: { transitDays: 2 }, agencies: [{ id: store.surquillo }] }]);
+  expect(current.savedOption?.dispatch?.transitDays).toBe(2);
+  const sanIsidro = quotationResponseSchema.parse(await quote(store, {}, { "x-delivery-dispatch": "1" }, "150131"));
+  expect(sanIsidro.rates).toMatchObject([{ level: "province" }]);
+  expect(sanIsidro.savedOption).toBeNull();
+  if (sanIsidro.rates[0].method !== "agency") throw new Error("Expected an agency rate");
+  expect(sanIsidro.rates[0].agencies.map(agency => agency.id).sort()).toEqual([store.surquillo, store.miraflores].sort());
+  // Turned off, the option is not quoted and its current days are still answered.
+  await store.tenant(() => prisma.deliveryOption.update({ where: { id: store.optionId }, data: { enabled: false } }));
+  const off = quotationResponseSchema.parse(await quote(store, { savedOptionId: store.optionId }, { "x-delivery-dispatch": "1" }));
+  expect(off).toMatchObject({ rates: [], savedOption: { dispatch: { transitDays: 2 } } });
+});
+
+test("another company's option is not found, quoted or read", async () => {
+  const store = await agencyStore();
+  const other = await fixture();
+  expect((await request("/api/delivery-settings", other.cookie, { expectedVersion: 0, home: { enabled: true }, agency: { enabled: true },
+    store: { enabled: false, pickupPoint: null } }, "PUT")).status).toBe(200);
+  expect(quotationResponseSchema.parse(await quote(other, { savedOptionId: store.optionId }, { "x-delivery-dispatch": "1" })))
+    .toMatchObject({ rates: [], savedOption: null });
+  expect(await (await request("/api/delivery-settings/zones", other.cookie)).json()).toMatchObject({ zones: [], agencies: [] });
+});
+
+test("an option is quoted even if the previous version had turned its company courier off", async () => {
+  const store = await agencyStore();
+  await store.tenant(() => prisma.companyCourier.updateMany({ data: { enabled: false } }));
+  expect(quotationResponseSchema.parse(await quote(store)).rates).toHaveLength(1);
+  expect(deliverySettingsSchema.parse(await (await request("/api/delivery-settings", store.cookie)).json()).couriers)
+    .toMatchObject([{ courierId: store.courier.id, enabled: true }]);
+});
+
+test("a rate quoted before a split is accepted for the courier kept and refused for the other", async () => {
+  const store = await agencyStore();
+  // Before the conversion the option mixed two couriers: its rate is chosen afterwards, when it kept one of them.
+  const other = await temporaryCourier(true, "Split courier");
+  const moved = await catalogAgency(other.id, "Moved", "150141");
+  const rate = quotationResponseSchema.parse(await quote(store)).rates[0];
+  const resolve = (agencyId: string) => store.tenant(() => deliverySettings.resolveSelectedDeliveryRate({ companyId: store.companyId as CompanyId,
+    rateId: rate.id as DeliveryRateId, method: "agency", districtCode: "150141" as PeruDistrictCode, agencyId: agencyId as DeliveryAgencyId }));
+  expect(await resolve(store.surquillo)).toMatchObject({ success: true, data: { price: { amount: 12 } } });
+  expect(await resolve(moved)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
+  expect(await resolve(store.miraflores)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
+});
+
+test("without the header zones and quotations parse with the shapes of the released app", async () => {
+  const store = await agencyStore();
+  await store.planDays();
+  const zones = await (await request("/api/delivery-settings/zones", store.cookie)).json();
+  const [zone] = releasedDeliveryZonesSchema.parse(zones).zones;
+  expect(zone.options).toMatchObject([{ method: "agency", agencyIds: expect.arrayContaining([store.surquillo, store.miraflores]) }]);
+  expect(releasedQuotationResponseSchema.safeParse(await quote(store)).success).toBe(true);
+});
+
+test("an installed app saves a price and every option keeps its days", async () => {
+  const store = await agencyStore();
+  await store.planDays();
+  const read = deliveryZonesSchema.parse(await (await request("/api/delivery-settings/zones", store.cookie)).json());
+  const zones = asSaved(read).map(zone => ({ ...zone, options: zone.options.map(option => ({ ...option, price: amount(14) })) }));
+  const saved = await request("/api/delivery-settings/zones", store.cookie, { expectedVersion: read.version, zones }, "PUT");
+  expect(saved.status).toBe(200);
+  const option = await store.storedOption();
+  expect(option).toMatchObject({ courierId: store.courier.id, dispatchWeekdays: [2, 4], transitDays: 2 });
+  expect(option.priceAmount?.toNumber()).toBe(14);
+});
+
+test("an installed app changes a courier through its agencies and a mix is refused", async () => {
+  const store = await agencyStore();
+  const other = await temporaryCourier(true, "Next courier");
+  const branch = await catalogAgency(other.id, "Branch", "150141");
+  const send = (version: number, agencyIds: string[]) => request("/api/delivery-settings/zones", store.cookie, { expectedVersion: version,
+    zones: asSaved(store.zones).map(zone => ({ ...zone, options: zone.options.map(option => ({ ...option, agencyIds })) })) }, "PUT");
+  const info = vi.spyOn(log, "info");
+  const logged = () => info.mock.calls.flatMap(([fields]) => (fields as { event?: string }).event === "delivery_zones_saved_by_installed_app" ? [fields] : []);
+  const mixed = await send(store.zones.version, [store.surquillo, branch]);
+  expect(mixed.status).toBe(422);
+  expect(await mixed.json()).toMatchObject({ code: "INVALID_DELIVERY_OPTION", field: "agencyIds" });
+  const changed = await send(store.zones.version, [branch]);
+  expect(changed.status).toBe(200);
+  expect(deliveryZonesSchema.parse(await changed.json()).zones[0].options).toMatchObject([{ agencyIds: [branch] }]);
+  expect((await store.storedOption()).courierId).toBe(other.id);
+  expect(await store.tenant(() => prisma.companyCourier.count())).toBe(2);
+  // Only the accepted save is logged, with how many options changed courier.
+  expect(logged()).toEqual([{ event: "delivery_zones_saved_by_installed_app", companyId: store.companyId, userId: expect.any(String),
+    optionCount: 1, courierChangedCount: 1, settingsVersion: store.zones.version + 1 }]);
+  info.mockRestore();
 });

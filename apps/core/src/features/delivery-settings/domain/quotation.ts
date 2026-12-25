@@ -2,14 +2,17 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { CompanyId } from "@shared/identity";
 import { compareOptionalPrice, type Currency, type Money } from "@shared/money";
+import { limaCalendarDay } from "@shared/orders-date";
 import { parsePeruDistrictCode, type PeruDistrictCode } from "@shared/peru-geography";
-import { deliveryCoverage, eligibleCoverageAgencies, type DeliveryCoverage } from "@shared/delivery-coverage";
+import { offeredDispatchDays, transitDaysSchema, type OfferedDispatch, type TransitDays } from "@shared/dispatch-days";
+import { courierCoverage, type CoverageCourier, type DeliveryCoverage } from "@shared/delivery-coverage";
 import type { Result } from "@shared/result";
-import { parseDeliverySettings, type Courier, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
+import { parseDeliverySettings, type Courier, type CourierCatalogId, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import { parseDeliveryExtraFee, parseDeliveryZone, zoneCoversDistrict, type AgencyDeliveryOption, type DeliveryMethodWithRate, type DeliveryOptionId, type DeliveryExtraFee, type DeliveryPayment, type DeliveryZone,
   type HomeDeliveryOption, type DeliveryZoneId } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { parseDeliveryPrice } from "@core/src/features/delivery-settings/domain/delivery-price";
+import { nearestAgencies, type AgencyLevel } from "@core/src/features/delivery-settings/domain/nearest-agencies";
 
 export type QuotationId = string & { readonly __brand: "QuotationId" };
 export type DeliveryRateId = string & { readonly __brand: "DeliveryRateId" };
@@ -20,19 +23,28 @@ export type DeliveryRate = Readonly<{
   id: DeliveryRateId; companyId: CompanyId; quotationId: QuotationId; price: Money | null; deliveryPayment: DeliveryPayment;
   extraFee: DeliveryExtraFee | null; settingsVersion: DeliverySettingsVersion; createdAt: Date; method: DeliveryMethodWithRate;
   optionId: DeliveryOptionId; districtCode: PeruDistrictCode;
+  /** The transit time of the option when it was quoted; null when it had no dispatch days. */
+  transitDays: TransitDays | null;
 }>;
 type NonEmpty<T> = readonly [T, ...T[]];
 export type DeliveryConfiguration = Readonly<{
   country: string; currency: Currency; settings: DeliverySettings; zones: readonly DeliveryZone[];
-  agencies: readonly DeliveryAgency[]; // catalog agencies associated with any option of the company
+  agencies: readonly DeliveryAgency[]; // the active catalog agencies of the couriers in use
+}>;
+/** What coverage and the offered options need: where each courier has agencies, without reading them. */
+export type CoverageConfiguration = Omit<DeliveryConfiguration, "agencies"> & Readonly<{
+  courierDepartments: readonly Readonly<{ courierId: CourierCatalogId; departmentCodes: readonly string[] }>[];
 }>;
 export type EligibleAgency = Readonly<{ agency: DeliveryAgency; courier: Courier }>;
 export type ApplicableDeliveryOption =
   | Readonly<{ zone: DeliveryZone; option: HomeDeliveryOption }>
-  | Readonly<{ zone: DeliveryZone; option: AgencyDeliveryOption; agencies: NonEmpty<EligibleAgency> }>;
+  | Readonly<{ zone: DeliveryZone; option: AgencyDeliveryOption; level: AgencyLevel; agencies: NonEmpty<EligibleAgency> }>;
+type QuotedRateBase = Readonly<{ name: string; zoneName: string; zoneId: DeliveryZoneId;
+  /** The days offered on the date of the quotation; null when the option has no dispatch days. */
+  dispatch: OfferedDispatch | null }>;
 export type QuotedDeliveryRate =
-  | Readonly<{ rate: DeliveryRate & Readonly<{ method: "home" }>; name: string; zoneName: string; zoneId: DeliveryZoneId }>
-  | Readonly<{ rate: DeliveryRate & Readonly<{ method: "agency" }>; name: string; zoneName: string; zoneId: DeliveryZoneId; agencies: NonEmpty<EligibleAgency> }>;
+  | QuotedRateBase & Readonly<{ rate: DeliveryRate & Readonly<{ method: "home" }> }>
+  | QuotedRateBase & Readonly<{ rate: DeliveryRate & Readonly<{ method: "agency" }>; level: AgencyLevel; agencies: NonEmpty<EligibleAgency> }>;
 export type QuotationWithRates = Readonly<{ quotation: Quotation; rates: readonly QuotedDeliveryRate[] }>;
 export type RateWithQuotation = Readonly<{ quotation: Quotation; rate: DeliveryRate }>;
 export type QuotationDestinationError =
@@ -63,7 +75,7 @@ export function parseDeliveryRate(value: unknown, currency: Currency): Result<De
   const parsed = z.strictObject({ id: z.uuid().transform(value => value as DeliveryRateId), companyId: companyIdSchema,
     quotationId: z.uuid().transform(value => value as QuotationId), method: z.enum(["home", "agency"]),
     optionId: z.uuid().transform(value => value as DeliveryOptionId), districtCode: districtCodeSchema, price: z.unknown(), deliveryPayment: z.enum(["prepaid", "at_destination"]),
-    extraFee: z.unknown(), settingsVersion: z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion), createdAt: z.date() }).safeParse(value);
+    extraFee: z.unknown(), transitDays: transitDaysSchema.nullable(), settingsVersion: z.number().int().min(0).max(2147483647).transform(value => value as DeliverySettingsVersion), createdAt: z.date() }).safeParse(value);
   if (!parsed.success) return err({ code: "INVALID_DELIVERY_RATE", message: "Invalid persisted delivery rate" });
   // A stored «no price» is only valid for a rate paid at destination; the CHECK prevents the rest and the parser does not trust it.
   const price = parsed.data.price === null && parsed.data.deliveryPayment === "at_destination"
@@ -101,33 +113,45 @@ export function parseQuotationDestination(value: unknown): Result<QuotationDesti
     : err({ ...district.error, districtCode: parsed.data.districtCode });
 }
 
-function eligibleAgencies(configuration: DeliveryConfiguration, option: AgencyDeliveryOption): readonly EligibleAgency[] {
-  const agencies = new Map(configuration.agencies.map(agency => [agency.id as string, agency]));
-  return option.agencyIds.flatMap(id => {
-    const agency = agencies.get(id);
-    const courier = agency && configuration.settings.couriers.find(value => value.catalogId === agency.courierId);
-    return agency?.enabled && agency.courierEnabled && courier?.enabled && courier.catalogEnabled ? [{ agency, courier }] : [];
-  });
+/** The couriers of the company that can be shipped with: one the catalog retired offers nothing. The company's own switch is not read. */
+function shippingCouriers(settings: DeliverySettings): ReadonlyMap<CourierCatalogId, Courier> {
+  return new Map(settings.couriers.filter(courier => courier.catalogEnabled).map(courier => [courier.catalogId, courier]));
+}
+
+function coverageCouriers(configuration: CoverageConfiguration): readonly CoverageCourier[] {
+  const couriers = shippingCouriers(configuration.settings);
+  return configuration.courierDepartments.filter(({ courierId }) => couriers.has(courierId))
+    .map(({ courierId, departmentCodes }) => ({ id: courierId, departmentCodes }));
 }
 
 /** Places each method offers the buyer: enabled switch plus department-bounded coverage. */
-export function checkoutCoverage(configuration: DeliveryConfiguration): DeliveryCoverage {
+export function checkoutCoverage(configuration: CoverageConfiguration): DeliveryCoverage {
   const { settings } = configuration;
-  const eligible = eligibleCoverageAgencies(configuration.agencies.map(agency => ({ id: agency.id, courierId: agency.courierId,
-    districtCode: agency.districtCode, enabled: agency.enabled && agency.courierEnabled })),
-  settings.couriers.filter(courier => courier.enabled && courier.catalogEnabled).map(courier => courier.catalogId));
-  const coverage = deliveryCoverage({ zones: configuration.zones, agencies: eligible });
+  const coverage = courierCoverage({ zones: configuration.zones, couriers: coverageCouriers(configuration) });
   return { home: settings.home.enabled ? coverage.home : null, agency: settings.agency.enabled ? coverage.agency : null };
+}
+
+/** The zones without the agency options that reach none of their places, so what the cart says agrees with the coverage of the checkout. */
+export function offeredZones(configuration: CoverageConfiguration): readonly DeliveryZone[] {
+  const couriers = coverageCouriers(configuration);
+  return configuration.zones.map(zone => ({ ...zone, options: zone.options.filter(option => option.method === "home"
+    || courierCoverage({ zones: [{ ...zone, enabled: true, options: [{ ...option, enabled: true }] }], couriers }).agency !== null) }));
 }
 
 export function applicableDeliveryOptions(configuration: DeliveryConfiguration, districtCode: PeruDistrictCode): readonly ApplicableDeliveryOption[] {
   const { settings } = configuration;
+  const couriers = shippingCouriers(settings);
+  const active = configuration.agencies.filter(agency => agency.enabled && agency.courierEnabled);
   const applicable = configuration.zones.filter(zone => zone.enabled && zoneCoversDistrict(zone, districtCode)).flatMap((zone): ApplicableDeliveryOption[] =>
     zone.options.flatMap((option): ApplicableDeliveryOption[] => {
       if (!option.enabled) return [];
       if (option.method === "home") return settings.home.enabled ? [{ zone, option }] : [];
-      const [first, ...rest] = settings.agency.enabled ? eligibleAgencies(configuration, option) : [];
-      return first ? [{ zone, option, agencies: [first, ...rest] }] : [];
+      const courier = settings.agency.enabled && option.courierId !== null ? couriers.get(option.courierId) : undefined;
+      if (!courier) return [];
+      const nearest = nearestAgencies(active.filter(agency => agency.courierId === courier.catalogId), districtCode);
+      if (!nearest) return [];
+      const [first, ...rest] = nearest.agencies;
+      return [{ zone, option, level: nearest.level, agencies: [{ agency: first, courier }, ...rest.map(agency => ({ agency, courier }))] }];
     }));
   return applicable.sort((left, right) => {
     return (left.option.method === right.option.method ? 0 : left.option.method === "home" ? -1 : 1) ||
@@ -162,14 +186,18 @@ export function buildQuotationWithRates(input: BuildQuotationInput): Result<Quot
     return err({ code: "INVALID_INPUT", message: "Provide exactly one unique rate identity per applicable option" });
   const quotation: Quotation = { id: header.data.id as QuotationId, companyId: header.data.companyId as CompanyId,
     destination: destination.data, createdAt: new Date(header.data.createdAt) };
+  const today = limaCalendarDay(quotation.createdAt);
   return ok({ quotation, rates: applicable.map((entry, index): QuotedDeliveryRate => {
     const rate = {
       id: header.data.rateIds[index] as DeliveryRateId, companyId: quotation.companyId, quotationId: quotation.id,
       price: entry.option.price === null ? null : { ...entry.option.price }, deliveryPayment: entry.option.deliveryPayment,
       extraFee: entry.option.extraFee, settingsVersion: settings.data.version as DeliverySettingsVersion,
       createdAt: new Date(quotation.createdAt), optionId: entry.option.id, districtCode: destination.data.districtCode,
+      transitDays: entry.option.dispatch?.transitDays ?? null,
     };
-    return "agencies" in entry ? { rate: { ...rate, method: "agency" }, name: entry.option.name, zoneName: entry.zone.name, zoneId: entry.zone.id, agencies: entry.agencies }
-      : { rate: { ...rate, method: "home" }, name: entry.option.name, zoneName: entry.zone.name, zoneId: entry.zone.id };
+    const quoted = { name: entry.option.name, zoneName: entry.zone.name, zoneId: entry.zone.id,
+      dispatch: entry.option.dispatch && offeredDispatchDays(entry.option.dispatch, today) };
+    return "agencies" in entry ? { ...quoted, rate: { ...rate, method: "agency" }, level: entry.level, agencies: entry.agencies }
+      : { ...quoted, rate: { ...rate, method: "home" } };
   }) });
 }

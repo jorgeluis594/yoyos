@@ -9,6 +9,7 @@ import { regularUnitPriceOf, type BuildOrderError, type DiscountRequest, type Or
 import { checkProductsCharged, discountLine, isLineDiscountApplied, isOrderDiscountApplied, withRequestedOrderDiscount, type DiscountAuthor } from "@core/src/features/orders/domain/order-discounts";
 import type { Promotion } from "@shared/discounts";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
+import type { DispatchRequest } from "@core/src/features/orders/domain/delivery-dispatch";
 import { orderStateMachine, parseDeliverySnapshot, type AgencyRecipient, type DeliveryAuthor, type OrderAggregate, type OrderDomainError, type RatedDeliverySelection, type Recipient } from "@core/src/features/orders/domain/order-state-machine";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
 import { resolveLineUnitPrice, type VariantPricing } from "@shared/volume-prices";
@@ -52,7 +53,8 @@ export type OrderEditParts = Readonly<{
   items?: Readonly<{ lines: readonly OrderLineRequest[]; orderDiscount?: DiscountRequest }>;
   /** `billing` absent leaves the stored billing data as it is. */
   customer?: Readonly<{ value: BuyerData | null; billing?: OrderBilling | null; target?: EditCustomerTarget }>;
-  delivery?: Readonly<{ change: DeliveryEdit }>;
+  /** Without `change` only the dispatch day moves, on an order with or without a delivery. */
+  delivery?: Readonly<{ change?: DeliveryEdit; dispatch?: DispatchRequest }>;
 }>;
 /** `lookup`: new and raised lines, which must be sellable. `repriced`: kept lines whose quantity is lowered, which only need their current pricing. */
 export type ItemsPlan = Readonly<{ lookup: readonly VariantId[]; repriced: readonly VariantId[] }>;
@@ -98,7 +100,12 @@ const isCustomerApplied = (order: OrderAggregate, part: NonNullable<OrderEditPar
   && (order.buyer?.name ?? null) === (part.value?.name ?? null) && (order.buyer?.phone ?? null) === (part.value?.phone ?? null)
   && (part.billing === undefined || sameBilling(order.billing, part.billing));
 
-function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean {
+function isDeliveryApplied(order: OrderAggregate, { change, dispatch }: NonNullable<OrderEditParts["delivery"]>): boolean {
+  if (dispatch?.kind === "stated" && dispatch.day !== order.scheduledDispatchDate) return false;
+  return change === undefined || isChangeApplied(order, change);
+}
+
+function isChangeApplied(order: OrderAggregate, change: DeliveryEdit): boolean {
   const stored = order.delivery;
   if (!stored) return false;
   if (change.kind === "amend") {
@@ -121,7 +128,7 @@ function isDeliveryApplied(order: OrderAggregate, change: DeliveryEdit): boolean
 function isApplied(order: OrderAggregate, input: OrderEditParts, part: OrderPart): boolean {
   if (part === "items") return input.items !== undefined && isItemsApplied(order, input.items);
   if (part === "customer") return input.customer !== undefined && isCustomerApplied(order, input.customer);
-  return input.delivery !== undefined && isDeliveryApplied(order, input.delivery.change);
+  return input.delivery !== undefined && isDeliveryApplied(order, input.delivery);
 }
 
 /** A cancelled order refuses every edit and a delivery that left pending refuses items and delivery. A live sale document does not: changing the order is the business's decision. Deducted stock does not lock items: the stock listener settles the difference. */

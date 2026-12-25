@@ -120,7 +120,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 
 const orderOf = (n: number, createdAt: Date, changes: Partial<OrderAggregate> = {}): OrderAggregate => ({
   number: (1000 + n) as OrderNumber, id: id(200 + n) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, chatId,
-  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
+  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null, quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
   payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,

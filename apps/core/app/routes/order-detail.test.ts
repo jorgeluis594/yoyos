@@ -238,7 +238,7 @@ test("order detail names the origin in the line under the title and never prints
   if (!catalog.success || !manual.success) throw new Error("expected orders");
   const render = (order: OrderAggregate) => {
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
+      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false, dispatch: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
         settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "ready", url: "https://fantasio.yoyos.lat/checkout/7bf00000-0000-4000-8000-000000000002" } } } } });
     try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
     finally { router.dispose(); }
@@ -262,7 +262,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
   if (!built.success) throw new Error("expected order");
   const render = (order: OrderAggregate) => {
     const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
+      hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false, dispatch: false }), base: "/es-PE/orders", manualPaymentId: id(5), receiptUrls: {},
         settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
     try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
     finally { router.dispose(); }
@@ -304,7 +304,7 @@ test("order detail labels a rejected payment as Pago rechazado and never as conf
   const order = { ...built.data, payments: [{ id: id(6), orderId: id(2), status: "rejected", currency: "PEN", amount: null, method: null,
     data: { report: { receiptImageId: id(20), reportedAt: at }, rejectedAt: at, rejectedBy: "seller", reason: "No coincide" } }] } as unknown as OrderAggregate;
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5),
+    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(order, null, { discounts: false, dispatch: false }), base: "/es-PE/orders", manualPaymentId: id(5),
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))));
@@ -356,7 +356,7 @@ test("a reported payment offers Ver captura instead of a thumbnail", async () =>
   const withReport = { ...order, payments: [{ id: id(6), orderId: id(2), status: "reported", currency: "PEN", amount: null, method: null,
     data: { receiptImageId: id(20), reportedAt: at } }] } as unknown as OrderAggregate;
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {
-    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(withReport, null, { discounts: false }), base: "/es-PE/orders", manualPaymentId: id(5),
+    hydrationData: { loaderData: { detail: { order: toOrderAggregateJson(withReport, null, { discounts: false, dispatch: false }), base: "/es-PE/orders", manualPaymentId: id(5),
       receiptUrls: { [id(6)]: "https://cdn.example/20.png" }, settings: null, settingsPath: "/es-PE/settings/delivery", paymentNames: {}, paymentSettingsPath: "/es-PE/settings/payments", saleDocumentCard: { kind: "unavailable" }, saleDocumentsPath: "/es-PE/orders/x/receipt", invoicingSettingsPath: "/es-PE/settings/invoicing", revisions: testRevisions, lineCatalog: null, link: { kind: "unavailable" } } } } });
   try {
     const html = renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router }))));
@@ -393,7 +393,7 @@ async function renderStockDetail(patch: { stockDue: StockDueJson; stockDeducted?
   const common = { id: stockId(2) as OrderId, companyId: companyId as CompanyId, number: 1012 as OrderNumber, customer: { kind: "general_public" } as const, createdAt: new Date("2026-10-17T12:00:00Z"), items };
   const built = patch.catalog ? buildPendingCatalogOrder(common) : buildPendingOrder({ ...common, sellerId: "seller" as UserId });
   if (!built.success) throw new Error("expected order");
-  const json = toOrderAggregateJson(built.data, null, { discounts: false });
+  const json = toOrderAggregateJson(built.data, null, { discounts: false, dispatch: false });
   const order = { ...json, paymentStatus: patch.paymentStatus ?? "paid", paidAmount: { amount: 160, currency: "PEN" as const }, balanceDue: { amount: 0, currency: "PEN" as const },
     stockDeducted: patch.stockDeducted ?? false, stockDue: patch.stockDue };
   const router = createMemoryRouter([{ id: "detail", path: "/", element: createElement(OrderDetail), loader: () => null }], {

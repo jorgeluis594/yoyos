@@ -5,9 +5,10 @@ export type Language = "es" | "en" | "pt";
 type Delivery = OrderAggregateResponse["deliveryStatus"];
 type DocumentType = Extract<NonNullable<OrderAggregateResponse["delivery"]>["recipient"]["identity"], { kind: "document" }>["documentType"];
 
-export function rateLabel(rate: Readonly<{ name: string; zoneName: string }>, rates: readonly Readonly<{ name: string }>[], price: string): string {
+/** The option's name, with its zone when two options share it. */
+export function rateLabel(rate: Readonly<{ name: string; zoneName: string }>, rates: readonly Readonly<{ name: string }>[]): string {
   const repeated = rates.filter(other => other.name === rate.name).length > 1;
-  return `${rate.name}${repeated ? ` (${rate.zoneName})` : ""} · ${price}`;
+  return `${rate.name}${repeated ? ` (${rate.zoneName})` : ""}`;
 }
 
 const labels = {
@@ -33,7 +34,3 @@ const shortPending = { es: "Pendiente", en: "Pending", pt: "Pendente" } as const
 export const deliveryBadgeLabel = (status: Delivery, language: Language) => status === "pending" ? shortPending[language] : labels[language][status];
 export const documentTypeLabel = (type: DocumentType, language: Language) => labels[language][type];
 export const deliveryMethodLabel = (method: "home" | "agency" | "store", language: Language) => labels[language][method];
-
-type AgencyChoice = Readonly<{ id: string; name: string; address: string; courier: Readonly<{ name: string }>; location: Readonly<{ district: string; province: string }> }>;
-export const agencyOption = (agency: AgencyChoice) => ({ value: agency.id, label: `${agency.name} · ${agency.courier.name}`,
-  description: `${agency.location.district}, ${agency.location.province} · ${agency.address}` });

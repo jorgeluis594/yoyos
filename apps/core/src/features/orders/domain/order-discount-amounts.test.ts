@@ -32,7 +32,7 @@ const withOrderDiscount = (order: OrderAggregate, discount: ManualDiscount) =>
 const home = { method: "home", recipient: { name: "Carla", phone: "+51977909427", identity: { kind: "absent" } },
   destination: { country: "PE", districtCode: "150101", district: "Lima", province: "Lima", department: "Lima", address: "Jr. 1", instructions: null },
   pricing: { quotationId: id(91), rateId: id(92), optionId: id(93), settingsVersion: 1, deliveryPayment: "prepaid", extraFee: null }, recordedBy: { kind: "buyer" } } as unknown as DeliverySnapshot;
-const delivered = (order: OrderAggregate, cost: number) => unwrap(orderStateMachine.setDelivery(order, { resolved: { delivery: home, cost: pen(cost), zoneId: id(90) } }));
+const delivered = (order: OrderAggregate, cost: number) => unwrap(orderStateMachine.setDelivery(order, { resolved: { delivery: home, cost: pen(cost), zoneId: id(90), dispatch: null } }));
 const reference = () => delivered(withOrderDiscount(build([{ n: 3, quantity: 2, unitPrice: 40, discounts: promoted(50) }]), given(10)), 10);
 
 describe("an order that holds discounts", () => {
@@ -91,7 +91,7 @@ describe("an order that holds discounts", () => {
     const freed = unwrap(settleFreeDelivery(order, [free]));
     expect(freed).toMatchObject({ deliveryCharge: pen(0), total: pen(72), discounts: { freeDelivery: free } });
     expect(delivered(freed, 15)).toMatchObject({ deliveryCost: pen(15), deliveryCharge: pen(0), total: pen(72) });
-    const elsewhere = unwrap(orderStateMachine.setDelivery(freed, { resolved: { delivery: home, cost: pen(15), zoneId: id(94) } }));
+    const elsewhere = unwrap(orderStateMachine.setDelivery(freed, { resolved: { delivery: home, cost: pen(15), zoneId: id(94), dispatch: null } }));
     expect(elsewhere).toMatchObject({ deliveryCharge: pen(15), total: pen(87), discounts: { freeDelivery: null } });
     expect(unwrap(settleFreeDelivery(order, []))).toBe(order);
   });

@@ -1,15 +1,12 @@
 import { expect, test } from "vitest";
-import type { PeruDistrictCode } from "@shared/peru-geography";
 import type { QuotedDeliveryRate } from "@core/src/features/delivery-settings/domain/quotation";
-import { agencyRatesInDestinationDepartment } from "@core/src/features/delivery-settings/domain/quotation-metrics";
+import { quotationMetrics } from "@core/src/features/delivery-settings/domain/quotation-metrics";
 
-const agencyRate = (...districts: string[]) => ({ rate: { method: "agency" }, name: "A", zoneName: "Z",
-  agencies: districts.map(districtCode => ({ agency: { districtCode }, courier: {} })) }) as unknown as QuotedDeliveryRate;
-const homeRate = { rate: { method: "home" }, name: "H", zoneName: "Z" } as unknown as QuotedDeliveryRate;
+const agencyRate = (level: string, dispatch: object | null) => ({ rate: { method: "agency" }, level, dispatch }) as unknown as QuotedDeliveryRate;
+const homeRate = { rate: { method: "home" }, dispatch: { days: [], transitDays: 1 } } as unknown as QuotedDeliveryRate;
 
-test("agency rates in the destination department count rates with at least one agency in that department", () => {
-  const cusco = "080101" as PeruDistrictCode;
-  expect(agencyRatesInDestinationDepartment([], cusco)).toBe(0);
-  expect(agencyRatesInDestinationDepartment([homeRate, agencyRate("040101")], cusco)).toBe(0);
-  expect(agencyRatesInDestinationDepartment([homeRate, agencyRate("040101", "080201"), agencyRate("080101"), agencyRate("040101")], cusco)).toBe(2);
+test("a quotation reports how near its agencies are, without repeats, and how many rates have dispatch days", () => {
+  expect(quotationMetrics([])).toEqual({ agencyLevels: [], dispatchRateCount: 0 });
+  expect(quotationMetrics([homeRate, agencyRate("department", null), agencyRate("district", {}), agencyRate("district", null)]))
+    .toEqual({ agencyLevels: ["district", "department"], dispatchRateCount: 2 });
 });

@@ -25,6 +25,7 @@ import { orderRoutes } from "@core/src/features/orders/presentation/api-routes";
 import { messageUndoRoutes } from "@core/src/features/orders/presentation/message-undo-routes";
 import { hasDuplicateJsonKeys } from "@core/src/shared/presentation/json-keys";
 import { deliverySettingsRoutes } from "@core/src/features/delivery-settings/presentation/api-routes";
+import { deliveryOptionsRoutes } from "@core/src/features/delivery-settings/presentation/options-routes";
 import { quotationRoutes } from "@core/src/features/delivery-settings/presentation/quotation-routes";
 import { storeAppearanceRoutes } from "@core/src/features/store-appearance/presentation/api-routes";
 import { catalogStorefront } from "@core/src/features/catalog";
@@ -91,6 +92,8 @@ app.use("/api/orders", express.json({ limit: "100kb", verify: (_request, _respon
   if (hasDuplicateJsonKeys(body.toString("utf8"))) throw new Error("Duplicate JSON key");
 } }));
 app.post("/api/messages", mobileMessageParser);
+// Only the installed apps' replacement of every zone: it echoes every agency of each agency option, about 18 kB apiece.
+app.put("/api/delivery-settings/zones", express.json({ limit: "1mb" }));
 // Before the "/api" parser: without its key not even malformed JSON answers differently, and it needs no session.
 app.use("/api/account-signups", createAccountSignupRouter());
 app.use("/api", express.json({ limit: "100kb" }));
@@ -159,6 +162,7 @@ app.use("/api/orders", orderDeliveryRoutes);
 app.use("/api/orders", orderReviewRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/customers", customerRoutes);
+app.use("/api/delivery-settings", deliveryOptionsRoutes);
 app.use("/api/delivery-settings", deliverySettingsRoutes);
 app.use("/api/catalog", catalogRoutes);
 app.use("/api/store-appearance", storeAppearanceRoutes());

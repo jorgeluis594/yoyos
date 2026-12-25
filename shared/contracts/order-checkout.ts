@@ -6,6 +6,7 @@ import { agencyDeliverySnapshotSchema, homeDeliverySnapshotSchema, ratedDelivery
 import { moneySchema } from "@shared/contracts/money";
 import { peruAreaSelectionSchema } from "@shared/contracts/peru-location";
 import { storeDeliverySettingsSchema } from "@shared/contracts/delivery-settings";
+import { dispatchDateSchema } from "@shared/contracts/delivery-dispatch";
 
 export const checkoutPathSchema = z.strictObject({ orderId: z.uuid() });
 const e164 = z.string().regex(internationalPhonePattern);
@@ -34,7 +35,9 @@ export type ConfirmCheckoutRequest = z.infer<typeof confirmCheckoutSchema>;
 export const checkoutDeliveryChangeSchema = z.discriminatedUnion("kind", [
   /** `recipient` only travels with the form, to say who receives the delivery that is kept; it is never stored as such. */
   z.strictObject({ kind: z.literal("keep"), recipient: z.strictObject({ name: z.string(), phone: z.string() }).optional() }),
-  z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: checkoutMoneySchema.nullable() }),
+  z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: checkoutMoneySchema.nullable(),
+    /** The dispatch day the buyer chose; absent is none. */
+    dispatchDay: dispatchDateSchema.nullable().optional() }),
 ]);
 /** `otherRecipient` only travels with the form: it is never stored. Without it the buyer is the recipient. */
 export const confirmCheckoutDeliverySchema = confirmCheckoutSchema.extend({ delivery: checkoutDeliveryChangeSchema, otherRecipient: z.boolean().default(false) });
@@ -74,6 +77,8 @@ export const publicCheckoutSchema = z.strictObject({
   /** The order discount and what is charged for the delivery, 0 when it is free. */
   discountAmount: checkoutMoneySchema.optional(), deliveryCharge: checkoutMoneySchema.optional(),
   delivery: publicCheckoutDeliverySchema.nullable(),
+  /** The dispatch day and arrival date, present only when there is an arrival date: a day the seller noted without one is never shown. */
+  dispatch: z.strictObject({ day: dispatchDateSchema, arrival: dispatchDateSchema }).nullable().optional(),
   state: z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("pending") }),
     z.strictObject({ kind: z.literal("confirmed"), confirmedAt: z.iso.datetime() }), z.strictObject({ kind: z.literal("cancelled") })]),
 }).refine((value) => value.state.kind !== "confirmed" || checkoutBuyerSchema.safeParse(value.buyer).success,

@@ -306,6 +306,8 @@ model DeliveryRate {
   extraFeeAmount Decimal? @db.Decimal(15, 2)
   extraFeePayment String?
   settingsVersion Int
+  /// The transit time of the option when it was quoted.
+  transitDays Int? @db.SmallInt
   createdAt DateTime @db.Timestamptz(6)
 
   @@unique([companyId, id])
@@ -346,6 +348,7 @@ model Courier {
   enabled   Boolean
   companies CompanyCourier[]
   agencies  DeliveryAgency[]
+  options   DeliveryOption[]
 }
 
 model DeliveryOption {
@@ -363,6 +366,12 @@ model DeliveryOption {
   extraFeeName String? @db.VarChar(40)
   extraFeeAmount Decimal? @db.Decimal(15, 2)
   extraFeePayment String?
+  /// The courier of an agency option. Null on home options, and on agency options left without one, which are not offered.
+  courierId String? @db.Uuid
+  courier Courier? @relation(fields: [courierId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  /// ISO weekdays, 1 Monday to 7 Sunday, sorted and unique; empty exactly when `transitDays` is null.
+  dispatchWeekdays Int[] @default([]) @db.SmallInt
+  transitDays Int? @db.SmallInt
   agencies      DeliveryOptionAgency[]
   rates         DeliveryRate[]
 
@@ -384,6 +393,8 @@ model DeliveryAgency {
   @@index([courierId])
 }
 
+/// Read only by the previous version, and by the trigger that keeps `DeliveryOption.courierId` right while it writes.
+/// Kept in this schema so Prisma does not drop the table; a later release removes it with the trigger.
 model DeliveryOptionAgency {
   companyId String @default(dbgenerated("(NULLIF(current_setting('app.company_id'::text, true), ''::text))::uuid")) @db.Uuid
   company   Company @relation(fields: [companyId], references: [id])
@@ -926,6 +937,8 @@ model Order {
   freeDelivery Json?
   /// The zone of the delivery option when the delivery was set; no foreign key, it is part of what was agreed.
   deliveryZoneId String? @db.Uuid
+  /// The transit time agreed for the delivery, next to `scheduledDispatchDate`. Outside `delivery`, which deployed clients parse strictly.
+  deliveryTransitDays Int? @db.SmallInt
   deliveryCost Decimal? @default(0) @db.Decimal(15, 2)
   deliveryCharge Decimal @default(0) @db.Decimal(15, 2)
   extraFeeCharge Decimal @default(0) @db.Decimal(15, 2)

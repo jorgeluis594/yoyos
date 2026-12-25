@@ -17,7 +17,7 @@ export async function insertQuotationWithRates(value: QuotationWithRates, curren
     await prisma.deliveryRate.createMany({ data: value.rates.map(({ rate }) => ({ id: rate.id, companyId: rate.companyId, quotationId: rate.quotationId,
       method: rate.method, optionId: rate.optionId, districtCode: rate.districtCode, priceAmount: rate.price === null ? null : rate.price.amount, priceCurrency: currency, deliveryPayment: rate.deliveryPayment,
       ...extraFeeToColumns(rate.extraFee),
-      settingsVersion: rate.settingsVersion, createdAt: rate.createdAt })) });
+      transitDays: rate.transitDays, settingsVersion: rate.settingsVersion, createdAt: rate.createdAt })) });
     return ok(null);
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
@@ -36,7 +36,7 @@ export async function findRateWithQuotation(companyId: CompanyId, rateId: Delive
       destination: row.quotation.destination, createdAt: row.quotation.createdAt }, rate: { id: row.id, companyId: row.companyId, quotationId: row.quotationId,
       method: row.method, optionId: row.optionId, districtCode: row.districtCode, price: row.priceAmount === null ? null : { amount: row.priceAmount.toNumber(), currency: row.priceCurrency }, deliveryPayment: row.deliveryPayment,
       extraFee: extraFeeFromColumns(row),
-      settingsVersion: row.settingsVersion, createdAt: row.createdAt } }, row.priceCurrency);
+      transitDays: row.transitDays, settingsVersion: row.settingsVersion, createdAt: row.createdAt } }, row.priceCurrency);
     if (!parsed.success) {
       log.error({ event: "quotation_stored_data_invalid", companyId, rateId }, "Invalid stored quotation or delivery rate");
       return err({ code: "INTERNAL_ERROR", message: "Invalid stored quotation or delivery rate" });

@@ -39,6 +39,7 @@ const origin = process.env.BETTER_AUTH_URL ?? "http://localhost:3000";
 
 const fixtures: { cleanup: () => Promise<void> }[] = [];
 const catalogAgencies: string[] = [];
+const catalogCouriers: string[] = [];
 
 async function call(path: string, cookie?: string, input?: unknown, method?: string) {
   return fetch(`${base}${path}`, { method: method ?? (input === undefined ? "GET" : "POST"), headers: { origin, ...(cookie ? { cookie } : {}),
@@ -46,9 +47,9 @@ async function call(path: string, cookie?: string, input?: unknown, method?: str
     ...(input === undefined ? {} : { body: JSON.stringify(input) }) });
 }
 
-/** The order as the mobile app reads it: with the header that makes core send its discounts. */
+/** The order as the mobile app reads it: with the headers that make core send its discounts and its transit days. */
 const readAsMobile = async (orderId: string, cookie: string) =>
-  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1" } })).json();
+  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1", "x-delivery-dispatch": "1" } })).json();
 
 function hostContext(companyId: string) {
   const context = new RouterContextProvider();
@@ -156,6 +157,7 @@ async function fixture(country: "PE" | "CL" | "BR") {
 afterAll(async () => {
   for (const entry of fixtures.reverse()) await entry.cleanup();
   await deleteAgencies(catalogAgencies);
+  await withCatalogAdmin(query => query('DELETE FROM "Courier" WHERE id = ANY($1::uuid[])', [catalogCouriers]));
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();
 }, 60_000);
@@ -563,8 +565,14 @@ test("rated agency adapters preserve snapshots and reject unavailable, unassocia
   };
   const settingsApi = createDeliverySettingsApi(transport);
   const mobile = createOrderApi(transport);
-  const [associated, unassociated] = await Promise.all([insertAgency({ courierId: shalomId, name: "Associated branch", districtCode: "150122" }),
-    insertAgency({ courierId: shalomId, name: "Other branch", districtCode: "150122" })]);
+  // A courier of its own: the agencies other files add to the seeded ones are never offered here.
+  const courierCatalogId = randomUUID();
+  await withCatalogAdmin(query => query('INSERT INTO "Courier" (id, code, name, enabled) VALUES ($1, $2, $3, true)',
+    [courierCatalogId, `t2_${courierCatalogId.replaceAll("-", "")}`, "Rated courier"]));
+  catalogCouriers.push(courierCatalogId);
+  // The district has an agency, so the one elsewhere in its province does not apply.
+  const [associated, unassociated] = await Promise.all([insertAgency({ courierId: courierCatalogId, name: "Associated branch", districtCode: "040110" }),
+    insertAgency({ courierId: courierCatalogId, name: "Other branch", districtCode: "040101" })]);
   catalogAgencies.push(associated, unassociated);
   const settingsInput = { expectedVersion: 0, home: { enabled: true }, store: { enabled: false as const, pickupPoint: null }, agency: { enabled: true } };
   expect(await settingsApi.save(settingsInput)).toMatchObject({ success: true });
@@ -572,13 +580,13 @@ test("rated agency adapters preserve snapshots and reject unavailable, unassocia
     options: [{ kind: "new" as const, method: "agency" as const, name, enabled: true, price: { amount: 3, currency: "PEN" as const }, deliveryPayment: "prepaid", extraFee: null, agencyIds: [agencyId] }] });
   expect((await call("/api/orders/pending", seller.cookie, { id: orderId, items: [{ variantId: seller.variantId, quantity: 2 }] })).status).toBe(201);
   expect((await call("/api/delivery-settings/zones", seller.cookie, { expectedVersion: 1, zones: [agencyZone(associated)] }, "PUT")).status).toBe(200);
-  // Choosing the agency in a zone is what creates the company courier.
+  // The first option that ships with a courier is what creates the company courier.
   const courier = deliverySettingsSchema.parse(await (await call("/api/delivery-settings", seller.cookie)).json()).couriers[0];
   const quotation = quotationResponseSchema.parse(await (await call("/api/quotations", seller.cookie, { destination: { country: "PE", districtCode: "040110" } })).json());
   const rate = quotation.rates[0];
   if (rate.method !== "agency") throw new Error("Expected an agency rate");
-  expect(rate.agencies).toEqual([{ id: associated, name: "Associated branch", address: "Av. Test 123", courier: { id: courier.id, name: "Shalom" },
-    location: expect.objectContaining({ districtCode: "150122", district: "MIRAFLORES" }) }]);
+  expect(rate.agencies).toEqual([{ id: associated, name: "Associated branch", address: "Av. Test 123", courier: { id: courier.id, name: "Rated courier" },
+    location: expect.objectContaining({ districtCode: "040110" }) }]);
   const delivery = { method: "agency" as const, rateId: rate.id, districtCode: "040110", agencyId: associated,
     recipient: { name: "Different recipient", phone: "00123", identity: { kind: "document" as const, documentType: "passport" as const, document: "00-A-001" } } };
   const input = { delivery, expectedPrice: { amount: 3, currency: "PEN" as const } };
@@ -587,12 +595,12 @@ test("rated agency adapters preserve snapshots and reject unavailable, unassocia
     expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, { ...input, delivery: { ...delivery, ...extra } }, "PUT")).status).toBe(400);
   }
   expect((await call(`/api/orders/${orderId}/delivery`, seller.cookie, { ...input, delivery: { ...delivery, agencyId: undefined } }, "PUT")).status).toBe(400);
-  // A catalog agency the option does not reference is unavailable, even in the same courier.
+  // An agency of the courier outside the nearest level is unavailable.
   expect(await mobile.setDelivery(orderId, { ...input, delivery: { ...delivery, agencyId: unassociated } })).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   const saved = await mobile.setDelivery(orderId, input);
   expect(saved).toMatchObject({ success: true, data: { delivery: { method: "agency", recipient: delivery.recipient, recordedBy: { kind: "seller", userId: seller.userId },
-    destination: { districtCode: "040110" }, courier: { id: courier.id, name: "Shalom" },
-    agency: { id: associated, name: "Associated branch", address: "Av. Test 123", location: { districtCode: "150122", district: "MIRAFLORES" } } },
+    destination: { districtCode: "040110" }, courier: { id: courier.id, name: "Rated courier" },
+    agency: { id: associated, name: "Associated branch", address: "Av. Test 123", location: { districtCode: "040110" } } },
     total: { amount: 23 }, deliveryCost: { amount: 3 }, deliveryCharge: { amount: 3 }, stockDeducted: false } });
   if (!saved.success) throw new Error("Expected rated agency assignment");
   expect(summary).toHaveBeenCalledWith(expect.objectContaining({ event: "order_delivery_saved", deliveryMethod: "agency", courierId: courier.id, transactionOutcome: "committed" }), "Order delivery saved");

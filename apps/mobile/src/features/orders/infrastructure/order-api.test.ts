@@ -144,7 +144,7 @@ test("delivery API rejects forged snapshots and preserves applicable errors with
   expect(request).not.toHaveBeenCalled();
   expect(await api.setDelivery(id(1), input)).toMatchObject({ success: false, error: { code: "DELIVERY_METHOD_DISABLED" } });
   expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/delivery`, { method: "PUT", headers: { "content-type": "application/json", "x-order-discounts": "1" }, body: JSON.stringify(input) });
+  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/delivery`, { method: "PUT", headers: { "content-type": "application/json", "x-order-discounts": "1", "x-delivery-dispatch": "1" }, body: JSON.stringify(input) });
   const mismatch = createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status: 409, body: { code: "DELIVERY_METHOD_DISABLED", error: "Disabled" } } }));
   expect(await mismatch.setDelivery(id(1), input)).toMatchObject({ success: false, error: { code: "INVALID_RESPONSE" } });
 });
@@ -238,7 +238,7 @@ test.each(["ship", "deliver"] as const)("%s validates IDs, sends no payment data
   expect(await api[operation]("bad")).toMatchObject({ error: { code: "INVALID_INPUT" } });
   expect(request).not.toHaveBeenCalled();
   expect(await api[operation](id(1))).toMatchObject({ error: { code: "INVALID_RESPONSE" } });
-  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/${operation}`, { method: "POST", headers: { "x-order-discounts": "1" } });
+  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/${operation}`, { method: "POST", headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1" } });
   for (const code of ["PAYMENT_REQUIRED", "STOCK_NOT_DEDUCTED", "ORDER_CANCELLED", "INVALID_TRANSITION"] as const) {
     const failed = createOrderApi(async () => err({ code: "API_ERROR", message: "Failed", http: { status: 409, body: { code, error: "Rejected" } } }));
     expect(await failed[operation](id(1))).toMatchObject({ error: { code } });
@@ -300,7 +300,7 @@ test("cancellation validates ID and complete state then exposes only the applica
   expect(request).not.toHaveBeenCalled();
   const projection = { id: id(1), status: "cancelled", cancelled: true, deliveryStatus: "pending", stockDeducted: true, deliveredAt: null, completedAt: null };
   expect(await api.cancel(id(1))).toEqual(ok(projection));
-  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/cancel`, { method: "POST", headers: { "x-order-discounts": "1" } });
+  expect(request).toHaveBeenCalledWith(`/api/orders/${id(1)}/cancel`, { method: "POST", headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1" } });
   expect(await api.readCancellationState(id(1))).toEqual(ok(projection));
   expect(await createOrderApi(async () => ok({ ...order, stockDeducted: false })).cancel(id(1))).toEqual(ok({ ...projection, stockDeducted: false }));
   for (const invalid of [{ ...order, id: id(5) }, { ...order, cancelled: false }, { ...order, status: "active" },
@@ -587,7 +587,7 @@ test("reads the link message and keeps the HTTP answer of a taken link", async (
   const message = { kind: "cancelled", number: 1042 };
   const request = jest.fn(async (_path: string, _init?: RequestInit) => ({ success: true as const, data: { version: 1, message } as unknown }));
   expect(await createOrderApi(request).loadLinkMessage(orderId)).toEqual({ success: true, data: message });
-  expect(request).toHaveBeenLastCalledWith(`/api/orders/${orderId}/link-message`, { headers: { "x-order-discounts": "1" } });
+  expect(request).toHaveBeenLastCalledWith(`/api/orders/${orderId}/link-message`, { headers: { "x-order-discounts": "1", "x-delivery-dispatch": "1" } });
   const action = { id: "22222222-2222-4222-8222-222222222222", action: "send" as const };
   expect(await createOrderApi(request).recordTakenLink(orderId, action)).toEqual({ success: true, data: undefined });
   expect(request.mock.lastCall?.[0]).toBe(`/api/orders/${orderId}/link-actions`);
