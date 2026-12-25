@@ -667,3 +667,18 @@ test.each([["TOTAL_CHANGED", "orderDeliveryPriceChanged"], ["RATE_UNAVAILABLE", 
     fireEvent.changeText(screen.getByLabelText("Dirección de entrega *"), "Other street");
     expect(screen.queryByText(i18n.t(message))).toBeNull();
   });
+
+test.each([["2026-12-30"], [null]])("emptying the district sends no automatic day of an order without delivery (saved day %s)", async saved => {
+  load.mockResolvedValue(ok({ ...pending, scheduledDispatchDate: saved }));
+  getSettings.mockResolvedValue(ok({ ...allMethods, store: { enabled: false, pickupPoint: null } }));
+  quote.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, dispatch: { days: ["2026-12-28"], transitDays: 2 } }] } as unknown as typeof quotation));
+  const screen = render(<OrderDeliveryScreen />);
+  await screen.findByLabelText("Nombre del destinatario *");
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: "lun 28 dic" });
+  await waitFor(() => expect(screen.getByRole("radio", { name: "lun 28 dic" }).props.accessibilityState.checked).toBe(true));
+  fireEvent.press(screen.getByRole("button", { name: /^Distrito:/ }));
+  fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(item => item.code === "04"));
+  fireEvent.press(saveButton(screen));
+  expect(save).not.toHaveBeenCalled();
+});

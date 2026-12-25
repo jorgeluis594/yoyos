@@ -134,3 +134,15 @@ test("an option selected by itself does not start a delivery", () => {
   expect(values.choice).toBe("");
   expect(startedDelivery(values, opened)).toBe(false);
 });
+
+test("emptying the district drops a day the seller did not pick while no option was chosen", () => {
+  const form = single(1, "2026-12-28");
+  const emptied = (values: OrderDeliveryFormValues) => withDistrict(values, "", form);
+  const automatic = emptied(selected(blank(), form));
+  expect(automatic.day).toBeUndefined();
+  expect(automatic.dayChoice).toBeUndefined();
+  expect(emptied(picked(blank(), "2026-12-31")).day).toBe("2026-12-31");
+  expect(emptied(picked(blank(), null)).day).toBeNull();
+  // Noted in the row and then moved by the option: the noted one comes back.
+  expect(emptied({ ...blank(), day: "2026-12-28", pickedDay: "2026-12-30" }).day).toBe("2026-12-30");
+});

@@ -185,7 +185,9 @@ export function withAutoSelection(values: OrderDeliveryFormValues, model: Delive
 }
 
 /** A new district lists its options again: the chosen one stays by its option, and the saved delivery comes back in its own district. */
-export function withDistrict(values: OrderDeliveryFormValues, districtCode: string, context: DeliveryFormContext): OrderDeliveryFormValues {
+export function withDistrict(current: OrderDeliveryFormValues, districtCode: string, context: DeliveryFormContext): OrderDeliveryFormValues {
+  // With no district and no option chosen, nothing ships a day the seller did not pick.
+  const values = !districtCode && !current.choice ? { ...current, day: current.pickedDay, dayChoice: undefined } : current;
   const delivery = context.saved?.delivery;
   if (!delivery || delivery.method === "store") return { ...values, districtCode };
   const optionId = delivery.pricing.optionId;
