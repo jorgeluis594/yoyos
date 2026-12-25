@@ -577,7 +577,7 @@ test("the checkout confirms a delivery that covers the order with short stock", 
   const pickup = parseRatedDeliverySelection({ method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } });
   if (!buyer.success || !pickup.success) throw new Error("setup");
   const confirmed = await orders.confirmCheckoutDelivery({ buyer: buyer.data, expectedTotal: { amount: 40, currency: "PEN" },
-    delivery: { kind: "replace", selection: pickup.data, expectedPrice: { amount: 0, currency: "PEN" } } }, { companyId: s.companyId, orderId });
+    delivery: { kind: "replace", selection: pickup.data, expectedPrice: { amount: 0, currency: "PEN" }, dispatchDay: null } }, { companyId: s.companyId, orderId });
   expect(confirmed).toMatchObject({ success: true });
   expect(await s.run(async () => await prisma.order.findUniqueOrThrow({ where: { id: orderId } }))).toMatchObject({ checkoutConfirmedAt: expect.any(Date), stockDeducted: false });
   expect(await s.stock()).toBe(3);

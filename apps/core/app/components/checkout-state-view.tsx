@@ -32,7 +32,7 @@ export function CheckoutStateView({ appearance, checkout, payment }: Readonly<{
   return <CheckoutShell appearance={appearance} checkout={checkout}
     headerNotice={screen?.kind === "cancelled" ? <CheckoutCancelledNotice /> : screen?.kind === "closing" ? <CheckoutClosingCard receipts={screen.receipts} destinationDelivery={destinationDeliveryOf(checkout)} destinationExtraFee={destinationExtraFeeOf(checkout)} /> : null}
     summary={<CheckoutOrderSummary checkout={checkout} deliveryDraft={null} />}>
-    <CheckoutBuyerDetails buyer={checkout.buyer} delivery={checkout.delivery} />
+    <CheckoutBuyerDetails buyer={checkout.buyer} delivery={checkout.delivery} dispatch={checkout.dispatch} />
     {checkout.state.kind === "confirmed" && payment && <CheckoutPayment view={payment} destinationDelivery={destinationDeliveryOf(checkout)} destinationExtraFee={destinationExtraFeeOf(checkout)} onReportSettled={() => { intent.current = { data: loaderData }; setSettled((count) => count + 1); }} />}
   </CheckoutShell>;
 }

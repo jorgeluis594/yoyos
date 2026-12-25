@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { DispatchDate } from "@shared/dispatch-date";
 import type { OfferedDispatch } from "@shared/dispatch-days";
-import { dispatchAfterDayChange, dispatchAfterReplacement, dispatchDayChange, dispatchRequestOf, optionOfferingDays } from "@core/src/features/orders/domain/delivery-dispatch";
+import { buyerDispatch, dispatchAfterDayChange, dispatchAfterReplacement, dispatchDayChange, dispatchRequestOf, optionOfferingDays } from "@core/src/features/orders/domain/delivery-dispatch";
 import type { DeliverySnapshot } from "@core/src/features/orders/domain/order-state-machine";
 
 const day = (value: string) => value as DispatchDate;
@@ -43,4 +43,16 @@ test("the day change is named by what happened to the saved day", () => {
   const none = { scheduledDispatchDate: null };
   expect([dispatchDayChange(none, noted), dispatchDayChange(noted, none), dispatchDayChange(noted, noted), dispatchDayChange(none, none),
     dispatchDayChange(noted, { scheduledDispatchDate: day("2027-01-05") })]).toEqual(["set", "cleared", "kept", "none", "moved"]);
+});
+
+test("a buyer's day is refused as required, unavailable or removed", () => {
+  expect(buyerDispatch(withArrival, offered, null)).toMatchObject({ error: { code: "DISPATCH_DAY_REQUIRED" } });
+  expect(buyerDispatch(withArrival, offered, day("2026-12-30"))).toMatchObject({ error: { code: "DISPATCH_DAY_UNAVAILABLE" } });
+  expect(buyerDispatch(withArrival, null, day("2026-12-31"))).toMatchObject({ error: { code: "DISPATCH_DAY_REMOVED" } });
+});
+
+test("a buyer keeps one of the offered days with its transit time, and a delivery without days clears only a day with arrival", () => {
+  expect(buyerDispatch(noted, offered, day("2026-12-29"))).toEqual({ success: true, data: { scheduledDispatchDate: "2026-12-29", deliveryTransitDays: 2 } });
+  expect(buyerDispatch(withArrival, null, null)).toEqual({ success: true, data: { scheduledDispatchDate: null, deliveryTransitDays: null } });
+  expect(buyerDispatch(noted, null, null)).toEqual({ success: true, data: noted });
 });

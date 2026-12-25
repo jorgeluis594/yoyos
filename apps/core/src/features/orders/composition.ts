@@ -1012,6 +1012,8 @@ export const orders = {
     }));
     if (!result.success) {
       logCheckoutCustomerFailure(access.companyId, result.error);
+      if ("refusal" in result.error && result.error.refusal) log.info({ event: "checkout_dispatch_day_refused", companyId: access.companyId,
+        orderNumber: result.error.refusal.orderNumber, optionId: result.error.refusal.optionId, errorCode: result.error.code }, "checkout_dispatch_day_refused");
       bindRequestOperation({ outcome: result.error.code === "TOTAL_CHANGED" ? "total_changed" :
         ["PERSISTENCE_UNAVAILABLE", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "INVALID_STORED_DATA"].includes(result.error.code) ? "technical_failure" : "invalid_input" });
       return result;
