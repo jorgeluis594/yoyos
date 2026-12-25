@@ -111,7 +111,7 @@ function CompanyOrderScreen() {
   const [sending, setSending] = useState<false | "save" | "ship" | "label">(false);
   const [settings, setSettings] = useState<DeliverySettingsResponse | null>(null);
   const [initialDelivery, setInitialDelivery] = useState<OrderDeliveryFormValues | null>(null);
-  /** The day noted in the «Despacho» row, the same value as the one of the delivery form. */
+  /** The day noted by hand in the «Despacho» row; a day picked or preselected in the delivery form is not one. */
   const [notedDay, setNotedDay] = useState<string | null>(null);
   /** Saving was asked with the delivery incomplete: its fields say what is missing. */
   const [deliveryAsked, setDeliveryAsked] = useState(false);
