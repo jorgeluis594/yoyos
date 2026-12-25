@@ -28,7 +28,7 @@ test("buyer opens the brand host, adds two variants, continues to checkout on th
     await page.getByLabel("Ofrecer recojo en tienda").click();
     await page.getByLabel("Nombre del punto de recojo").fill("Tienda");
     await page.getByLabel("Dirección", { exact: true }).fill("Av. Larco 123");
-    await page.getByLabel("Dirección", { exact: true }).blur();
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await browserExpect(page.getByText("Guardado", { exact: true })).toBeVisible();
     await browserExpect(page.getByLabel("Ofrecer recojo en tienda")).toBeChecked();
 

@@ -30,11 +30,11 @@ test("normal composition assigns configured pickup explicitly for free", async (
     await page.getByLabel("Ofrecer recojo en tienda").click();
     await page.getByLabel("Nombre del punto de recojo").fill("Pickup");
     await page.getByLabel("Dirección", { exact: true }).fill("Lima");
-    await page.getByLabel("Dirección", { exact: true }).blur();
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await browserExpect(page.getByText("Guardado", { exact: true })).toBeVisible();
     await browserExpect(page.getByLabel("Ofrecer recojo en tienda")).toBeChecked();
     await page.reload();
-    await browserExpect(page.getByLabel("Dirección", { exact: true })).toHaveValue("Lima");
+    await browserExpect(page.getByText("Pickup · Lima", { exact: true })).toBeVisible();
     const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
     const orderId = crypto.randomUUID();
     const variantId = await withTenantIsolation(tenantId, async () => {
