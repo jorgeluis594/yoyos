@@ -1958,3 +1958,26 @@ test("an edit refused for an invalid discount offers to remove the discounts", a
   expect(screen.getByLabelText("Cantidad de Polo básico").props.value).toBe("2");
   alert.mockRestore();
 });
+
+const place = { branch: { id: "00000000-0000-4000-8000-0000000000e1", name: "Miraflores" },
+  warehouse: { id: "00000000-0000-4000-8000-0000000000e2", name: "Surco" } };
+
+test("a waiting order names its warehouse", async () => {
+  mockOrder = waitingOrder({ place, items: [{ ...initialOrder.items[0]!, quantity: 4 }],
+    stockDue: { kind: "waiting", shortItems: [{ variantId: camisaId, available: 3 }] } });
+  const screen = render(<OrderDetailScreen />);
+  await screen.findByRole("header", { name: "Esperando stock en el almacén Surco" });
+  expect(screen.getByText("Para enviar falta stock de Camisa (Talla: M) en el almacén Surco.")).toBeTruthy();
+  expect(screen.getByText("Sale del almacén Surco")).toBeTruthy();
+  expect(screen.getByText("· Miraflores")).toBeTruthy();
+});
+
+test("a deducted order says where its units left from, and one deducting where they are", async () => {
+  mockOrder = waitingOrder({ place, stockDue: null, stockDeducted: true });
+  const deducted = render(<OrderDetailScreen />);
+  await deducted.findByText("Stock descontado del almacén Surco");
+  deducted.unmount();
+  mockOrder = waitingOrder({ place, stockDue: { kind: "deducting" } });
+  const deducting = render(<OrderDetailScreen />);
+  await deducting.findByText("Ya hay stock en el almacén Surco para este pedido; se descontará en menos de un minuto.");
+});
