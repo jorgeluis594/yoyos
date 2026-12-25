@@ -53,6 +53,7 @@ export function OrderDetailSummary({ order, locale, format, confirmation, action
     <View style={styles.line}>
       <OrderBuyerName buyer={order.buyer} buyerContact={order.buyerContact} source={order.source} labelled style={[styles.small, { color: theme.textSecondary }]} />
       <DetailNote accessibilityLabel={t("createdOn", { date: longDate })}>· {shortDate}</DetailNote>
+      {order.place ? <DetailNote>· {order.place.branch.name}</DetailNote> : null}
     </View>
     {order.source === "catalog" ? <DetailNote>{t("fromCatalog")}</DetailNote> : null}
     {confirmation ? <DetailNote>{confirmation}</DetailNote> : null}

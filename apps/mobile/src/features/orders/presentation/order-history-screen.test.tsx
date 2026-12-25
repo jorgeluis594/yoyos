@@ -4,11 +4,14 @@ import { Alert } from "react-native";
 import { err, ok } from "@shared/functional";
 import OrderHistoryScreen from "@mobile/features/orders/presentation/order-history-screen";
 import i18n from "@mobile/i18n";
+import { gamarra, resetPlaces, setPlaces, surco } from "@mobile/features/branches/testing/places-mock";
 
 const mockPush = jest.fn();
 const mockLoadOrders = jest.fn();
 let mockPending: unknown = ok([]);
 let mockCountry = "PE";
+jest.mock("@mobile/composition/branches", () => jest.requireActual("@mobile/features/branches/testing/places-mock").branchesComposition);
+jest.mock("@mobile/features/branches/presentation/use-workplaces", () => jest.requireActual("@mobile/features/branches/testing/places-mock"));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }),
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]) }));
 jest.mock("@mobile/features/orders/composition", () => ({ orders: {
@@ -24,7 +27,7 @@ jest.mock("@mobile/features/users/presentation/access-provider", () => ({ useAcc
 jest.mock("@mobile/features/orders/presentation/pending-order-sync-provider", () => ({ usePendingOrders: () => ({ pending: mockPending }) }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 
-beforeEach(() => { jest.clearAllMocks(); mockCountry = "PE"; mockPending = ok([]);
+beforeEach(() => { resetPlaces(); jest.clearAllMocks(); mockCountry = "PE"; mockPending = ok([]);
   mockSettings.mockResolvedValue(ok({ couriers: [{ id: "00000000-0000-4000-8000-0000000000c1", courierId: "00000000-0000-4000-8000-0000000000c2", name: "Olva", enabled: false }] })); mockLoadOrders.mockResolvedValue(ok({ items: [], page: 1, pageSize: 20, total: 0 })); });
 
 test("history distinguishes empty sales from filtered results and sends full Lima days", async () => {
@@ -355,4 +358,20 @@ test("a paid order reads «Pagado» in the list", async () => {
   mockLoadOrders.mockResolvedValue(ok({ items: [rowOf("paid", 90, 0)], page: 1, pageSize: 20, total: 1 }));
   const screen = render(<OrderHistoryScreen />);
   expect(await screen.findByText("Pagado")).toBeTruthy();
+});
+
+test("history filters by several branches, and offers none with branches off", async () => {
+  const off = render(<OrderHistoryScreen />);
+  await off.findByText("Aún no hay pedidos");
+  fireEvent.press(off.getByRole("button", { name: "Filtros" }));
+  expect(off.queryByText("Sucursal")).toBeNull();
+  off.unmount();
+  setPlaces([gamarra, surco]);
+  const screen = render(<OrderHistoryScreen />);
+  await screen.findByText("Aún no hay pedidos");
+  fireEvent.press(screen.getByRole("button", { name: "Filtros" }));
+  fireEvent.press(screen.getByRole("button", { name: "Gamarra" }));
+  fireEvent.press(screen.getByRole("button", { name: "Surco" }));
+  fireEvent.press(screen.getByRole("button", { name: "Aplicar filtros" }));
+  await waitFor(() => expect(mockLoadOrders).toHaveBeenLastCalledWith({ page: 1, customer: { kind: "all" }, branchIds: [gamarra.id, surco.id] }));
 });
