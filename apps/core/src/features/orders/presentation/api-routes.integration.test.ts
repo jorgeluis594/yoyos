@@ -47,9 +47,9 @@ async function call(path: string, cookie?: string, input?: unknown, method?: str
     ...(input === undefined ? {} : { body: JSON.stringify(input) }) });
 }
 
-/** The order as the mobile app reads it: with the header that makes core send its discounts. */
+/** The order as the mobile app reads it: with the headers that make core send its discounts and its transit days. */
 const readAsMobile = async (orderId: string, cookie: string) =>
-  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1" } })).json();
+  (await fetch(`${base}/api/orders/${orderId}/aggregate`, { headers: { origin, cookie, "x-order-discounts": "1", "x-delivery-dispatch": "1" } })).json();
 
 function hostContext(companyId: string) {
   const context = new RouterContextProvider();
