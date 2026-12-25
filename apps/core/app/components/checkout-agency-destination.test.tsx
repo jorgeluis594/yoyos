@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-destination";
 import type { AgencyChoice, AgencyChoices } from "@core/app/checkout-agency-choices";
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 
@@ -79,4 +82,19 @@ test("no agencies offers Cambiar distrito and Pasar a Entrega a domicilio only w
 test("a single agency renders selected", () => {
   const html = render({ level: "district", choices: [olva] }, { value: "a1" });
   expect(host(html).querySelector("[role=radio][value=a1]")?.getAttribute("aria-checked")).toBe("true");
+});
+
+test("Enter in the agency search does not submit the checkout around it", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const many = Array.from({ length: 9 }, (_, index) => choice(`m${index}`, `Agencia ${index}`, 10, "040103", "CAYMA"));
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><form><CheckoutAgencyDestination choices={{ level: "district", choices: [many[0]!, ...many.slice(1)] }} buyerDistrict={buyerDistrict}
+    value="" homeOffered onChange={() => undefined} onChangeDistrict={() => undefined} onSwitchToHome={() => undefined} /></form></I18nextProvider>));
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => { container.querySelector('input[type="search"]')!.dispatchEvent(enter); });
+  expect(enter.defaultPrevented).toBe(true);
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
 });

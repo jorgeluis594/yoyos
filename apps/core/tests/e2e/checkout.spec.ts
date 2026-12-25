@@ -774,6 +774,16 @@ test("a buyer chooses a nearby agency and a day and the seller reads the arrival
     await browserExpect(page.getByText("Elige un día de despacho.", { exact: true })).toBeVisible();
     await dayButtons(page).nth(1).click();
     await browserExpect(page.getByText("Llega aproximadamente el", { exact: false })).toBeVisible();
+    // After a later refusal the field is not marked until the buyer tries to confirm again.
+    await plan([], null);
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(dayButtons(page)).toHaveCount(0);
+    await plan([1, 2, 3, 4, 5, 6, 7], 2);
+    await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
+    await browserExpect(dayButtons(page)).toHaveCount(14);
+    await browserExpect(page.getByRole("button", { name: "Confirmar pedido", exact: true })).toBeEnabled();
+    await browserExpect(page.getByText("Elige un día de despacho.", { exact: true })).toHaveCount(0);
+    await dayButtons(page).nth(1).click();
     await page.getByRole("button", { name: "Confirmar pedido", exact: true }).click();
     await browserExpect(page.getByRole("region", { name: "Pago del pedido", exact: true })).toBeVisible();
     await browserExpect(page.getByTestId("buyer-details")).toContainText(/Despacho.*llega aprox\./s);

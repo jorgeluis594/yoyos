@@ -357,8 +357,9 @@ export default function Checkout() {
   const total = checkoutTotal(checkout, deliveryDraft);
   const dayRefusal = isDispatchDayRefusal(fetcher.data?.code) ? fetcher.data.code : null;
   const recoveryVersion = fetcher.data?.code && (dayRefusal || ["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "DELIVERY_METHOD_DISABLED"].includes(fetcher.data.code)) ? fetcher.data : undefined;
-  /** The buyer tried to confirm without the day the delivery needs. */
-  const [dayAsked, setDayAsked] = useState(false);
+  /** The buyer tried to confirm without the day the delivery needs; a new answer starts over. */
+  const [askedDay, setAskedDay] = useState<Readonly<{ answer: typeof fetcher.data }> | null>(null);
+  const dayAsked = askedDay !== null && askedDay.answer === fetcher.data;
   const pending = fetcher.state !== "idle";
   const lookup = useCustomerLookup(buyerForm, pending);
   const serverErrors = fetcher.data?.fieldErrors;
@@ -380,7 +381,7 @@ export default function Checkout() {
     <fetcher.Form id="checkout-form" method="post" noValidate className="flex flex-col gap-4" onSubmit={buyerForm.handleSubmit(form => {
       if (pending || !deliveryDraft || !total) return;
       if (deliveryDraft.dayMissing) {
-        setDayAsked(true);
+        setAskedDay({ answer: fetcher.data });
         document.querySelector<HTMLElement>('[aria-labelledby="delivery-day-label"] button')?.focus();
         return;
       }

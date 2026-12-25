@@ -26,7 +26,7 @@ import type { BuyerQuotationResponse } from "@shared/contracts/quotations";
 import { rateLabel } from "@core/app/rate-label";
 import { requestBuyerDeliveryQuotation, type QuotationRequestError } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 
-const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "store"]), location: z.custom<PeruArea | null>(), districtSource: z.enum(["picked", "automatic"]), optionId: z.string(), agencyId: z.string(), day: z.string(),
+const draftSchema = z.object({ mode: z.enum(["", "keep", "home", "agency", "store"]), location: z.custom<PeruArea | null>(), districtSource: z.enum(["picked", "automatic"]), optionId: z.string(), agencyId: z.string(), day: z.string(), dayChoice: z.string(),
   address: z.string(), instructions: z.string(), document: z.string(),
   documentType: z.enum(["national_id", "passport", "foreign_id"]) });
 type Draft = z.infer<typeof draftSchema>;
@@ -85,7 +85,7 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const [inFlight, setInFlight] = useState(false);
   const form = useForm<Draft>({ resolver: zodResolver(draftSchema), defaultValues: {
     mode: initial.mode, location: initial.location, districtSource: "automatic",
-    optionId: "", agencyId: last?.method === "agency" ? last.agencyId : "", day: "",
+    optionId: "", agencyId: last?.method === "agency" ? last.agencyId : "", day: "", dayChoice: "",
     address: saved?.method === "home" ? saved.destination.address : last?.method === "home" ? last.address : "", instructions: saved?.method === "home" ? saved.destination.instructions ?? "" : "",
     documentType: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.documentType : lastDocument?.documentType ?? "national_id",
     document: saved?.recipient.identity.kind === "document" ? saved.recipient.identity.document : lastDocument?.document ?? "",
@@ -105,9 +105,17 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const rate = chosen.length === 1 ? chosen[0] : undefined;
   const choices = useMemo(() => draft.mode === "agency" && districtCode ? agencyChoices(rates) : { level: "none" as const }, [draft.mode, districtCode, rates]);
   const choice = draft.mode === "agency" && agencyEnabled ? chosenAgency(choices, draft.agencyId ?? "") : null;
-  // The days are those of the option that gives the price; the first one is selected for the buyer unless the last one was just refused.
+  // The days are those of the option that gives the price. The first one is selected once per choice (a home option or an agency): a later
+  // quotation of the same choice keeps the day or leaves none, and never picks another for the buyer.
   const offered = (draft.mode === "agency" ? choice?.dispatch : draft.mode === "home" ? rate?.dispatch : null) ?? null;
-  const day = !offered ? null : offered.days.find(candidate => candidate === draft.day) ?? (dayRefused ? null : offered.days[0]);
+  const choiceId = rate?.optionId ?? choice?.agency.id ?? "";
+  const settled = choiceId !== "" && draft.dayChoice === choiceId;
+  const day = offered?.days.find(candidate => candidate === draft.day) ?? (settled ? null : offered?.days[0]) ?? null;
+  useEffect(() => {
+    if (!choiceId || settled) return;
+    form.setValue("day", day ?? "");
+    form.setValue("dayChoice", choiceId);
+  }, [choiceId, settled, day, form]);
   const quoting = (draft.mode === "home" && homeEnabled) || (draft.mode === "agency" && agencyEnabled);
   // What the page last asked for, so a retry repeats its trigger and a recovery re-quotation (which the buyer did not start) is automatic.
   const lastRequest = useRef<Readonly<{ key: string; trigger: "picked" | "automatic"; recoveryVersion: number | object }> | null>(null);
@@ -174,12 +182,12 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const changeMode = (mode: Draft["mode"]) => {
     const entered = placesOf(mode);
     if (entered) applyStep(enterLocationMethod(entered, form.getValues("location"))); else setNotice({ kind: "none" });
-    form.setValue("mode", mode); form.setValue("optionId", ""); form.setValue("agencyId", ""); form.setValue("day", ""); setReceived(null);
+    form.setValue("mode", mode); form.setValue("optionId", ""); form.setValue("agencyId", ""); form.setValue("day", ""); form.setValue("dayChoice", ""); setReceived(null);
   };
   const changeLocation = (next: PeruArea | null, level: "department" | "province" | "district") => {
     if (places && next && isNewUpperPeruPlace(form.getValues("location"), next, level)) applyStep(chooseUpperLevel(places, next));
     else { form.setValue("location", next); form.setValue("districtSource", level === "district" && next?.kind === "district" ? "picked" : "automatic"); setNotice({ kind: "none" }); }
-    form.setValue("optionId", ""); form.setValue("agencyId", "");
+    form.setValue("optionId", ""); form.setValue("agencyId", ""); form.setValue("dayChoice", "");
   };
   const noticeDistrict = notice.kind === "cleared" ? getPeruDistrict(notice.place.code) : null;
   const noticeParams = { method: draft.mode === "agency" ? t("checkoutDelivery.method.agency") : t("checkoutDelivery.method.home"), district: noticeDistrict ? titleCase(noticeDistrict.name) : "" };
