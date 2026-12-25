@@ -563,7 +563,8 @@ function OrderDetailView({ loaded }: Readonly<{ loaded: Loaded }>) {
 
   function edit(next: OrderViewState) {
     setState(next);
-    setNotice((current) => current?.kind === "success" ? null : current);
+    // What the delivery form learns from its quotation is not an edit: the result of the last save stays.
+    if (unsavedParts(next).length > 0) setNotice((current) => current?.kind === "success" ? null : current);
   }
 
   function send(next: OrderViewState, freeDeliveryLoss: "refuse" | "accept" = "refuse") {

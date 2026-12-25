@@ -1,5 +1,5 @@
 import { formatCurrency } from "@core/app/format-currency";
-import { browserExpect, chooseOption, expect, openOptions, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
+import { browserExpect, chooseOption, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { productEditing } from "@core/src/features/products/product-editing";
@@ -9,7 +9,7 @@ import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/feat
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict, chooseDistrictInProvince } from "@core/tests/e2e/district-combobox";
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
-import { addPayment, addToOrder, editDelivery, goToSales, orderLabels, orderTotal } from "@core/tests/e2e/order-view-helpers";
+import { addPayment, addToOrder, editDelivery, goToSales, orderLabels, orderTotal, chosenDeliveryOption, deliveryOptions } from "@core/tests/e2e/order-view-helpers";
 import { signedUpSeller } from "@core/tests/support/test-seller";
 
 test("seller completes a wallet sale and sees backend totals and stock", async ({ page, request }) => {
@@ -265,25 +265,21 @@ test("new order saves partial payments, paid pending delivery and configured del
       }
       if (scenario === "delivery") {
         await editDelivery(page);
-        await page.getByRole("tab", { name: "Domicilio" }).click();
-        await page.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Lima 123");
         await chooseDistrict(page, "040110");
-        const tariff = page.locator("#order-delivery-rateId");
-        const chooseRate = async () => {
-          const rates = await openOptions(page, "Tarifa de entrega");
-          await browserExpect(rates).toHaveCount(1);
-          await rates.first().click();
-          return await tariff.innerText();
+        // The only option of the district is chosen by itself.
+        const chosenRate = async () => {
+          await browserExpect(deliveryOptions(page)).toHaveCount(1);
+          await browserExpect(chosenDeliveryOption(page)).toHaveCount(1);
+          return await deliveryOptions(page).innerText();
         };
-        const rate = await chooseRate();
-        expect(rate).toContain(formatCurrency(3, "PEN", "es"));
+        expect(await chosenRate()).toContain(formatCurrency(3, "PEN", "es"));
+        await page.getByLabel("Dirección de entrega", { exact: true }).fill("Av. Lima 123");
         await chooseDistrictInProvince(page, "040101");
-        await browserExpect(page.getByRole("status").filter({ hasText: "No hay tarifas para esta modalidad y distrito." })).toBeVisible();
+        await browserExpect(page.getByRole("status").filter({ hasText: "No hay envíos para Arequipa." })).toBeVisible();
         await page.getByRole("button", { name: "Guardar venta" }).click();
         await browserExpect(page.getByText(/No se guardó: revisa \d+ campos? marcados?\./)).toBeVisible();
         await chooseDistrictInProvince(page, "040110");
-        await browserExpect(tariff).not.toContainText(formatCurrency(3, "PEN", "es"));
-        await chooseRate();
+        await chosenRate();
         await page.getByLabel("Indicaciones de entrega (opcional)").fill("Puerta 2");
         await page.getByLabel("Nombre del destinatario").fill("Ana");
         await page.getByLabel("Teléfono del destinatario").fill("999001");
@@ -301,9 +297,9 @@ test("new order saves partial payments, paid pending delivery and configured del
         expect(await withTenantIsolation(companyId, async () => await prisma.order.count())).toBe(countBefore);
         await browserExpect(page.getByLabel("Dirección de entrega", { exact: true })).toHaveValue("Av. Lima 123");
         await browserExpect(page.getByLabel("Importe recibido").nth(1)).toHaveValue("3");
-        // The quotation was renewed with the new price, so the old rate is gone from the card: the seller picks the current one.
-        const refreshedRate = await chooseRate();
-        expect(refreshedRate).toContain(formatCurrency(4, "PEN", "es"));
+        // The quotation was renewed with the new price, which the card shows before saving again.
+        await browserExpect(deliveryOptions(page)).toContainText(formatCurrency(4, "PEN", "es"));
+        await browserExpect(chosenDeliveryOption(page)).toHaveCount(1);
         await page.getByLabel("Importe recibido").nth(1).fill("4");
         await total(14);
         await page.setViewportSize({ width: 1280, height: 900 });
