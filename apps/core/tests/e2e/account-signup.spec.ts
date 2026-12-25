@@ -1,4 +1,4 @@
-import { browserExpect, expect, test } from "./fixtures";
+import { browserExpect, expect, test, waitForMainWarehouse } from "./fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "../../src/shared/infrastructure/persistance";
 
 const mailpit = process.env.MAILPIT_URL ?? "http://127.0.0.1:8025";
@@ -43,6 +43,8 @@ test("a person signed up by the sales agent opens the email, chooses a password 
     expect(user.companyRole).toBe("admin");
     expect(await withTenantIsolation(user.companyId!, async () => await prisma.company.findUniqueOrThrow({ where: { id: user.companyId! }, select: { name: true, country: true } })))
       .toEqual({ name: "Kira Store", country: "PE" });
+    // The new store sells and keeps stock in its main branch and warehouse.
+    await waitForMainWarehouse(user.companyId!);
 
     await page.goto(link);
     await browserExpect(page.getByRole("heading", { name: "Tu cuenta ya está activa" })).toBeVisible();
@@ -51,6 +53,6 @@ test("a person signed up by the sales agent opens the email, chooses a password 
     const user = await systemPrisma.user.findUnique({ where: { email }, select: { companyId: true } });
     await systemPrisma.user.deleteMany({ where: { email } });
     const companyId = user?.companyId;
-    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
+    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
   }
 });
