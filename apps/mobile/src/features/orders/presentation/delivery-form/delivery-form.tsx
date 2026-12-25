@@ -40,7 +40,8 @@ export function useDeliveryQuotation({ enabled, requestKey, districtCode, savedO
 
 type Props = Readonly<{
   values: OrderDeliveryFormValues;
-  onChange: (values: OrderDeliveryFormValues) => void;
+  /** `automatic` marks a change the form made itself, for an option selected by itself. */
+  onChange: (values: OrderDeliveryFormValues, automatic?: boolean) => void;
   model: DeliveryModel;
   context: DeliveryFormContext;
   errors: DeliveryErrors;
@@ -107,7 +108,7 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
     if (!selectedByItself) return;
     const next = withAutoSelection(values, model, context);
     const phone = internationalPhone && model.method !== "store" ? savedPhoneForForm(next.phone) : next.phone;
-    if (next !== values || phone !== values.phone) onChange({ ...next, phone });
+    if (next !== values || phone !== values.phone) onChange({ ...next, phone }, true);
     // Only the selection and its days trigger it: what the seller types afterwards stays.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedByItself, model.choice, offeredDays]);

@@ -285,7 +285,7 @@ function CompanyOrderScreen() {
           : translations.t(errorKey(result.error.code) ?? 'confirmOrderError'));
         if (["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED"].includes(result.error.code)) {
           // The option is chosen again at what it costs now; everything typed stays.
-          setInitialDelivery(current => current ? { ...current, choice: "", agencyId: "" } : null);
+          setInitialDelivery(current => current ? { ...current, choice: "", agencyId: "", dayChoice: model?.choice || current.dayChoice } : null);
           const latest = await deliverySettings.get();
           if (activeCompany.current !== companyId) return;
           if (latest.success) setSettings(latest.data);
@@ -477,8 +477,8 @@ function CompanyOrderScreen() {
                 <DeliveryForm key={reviewingId} values={initialDelivery} onChange={next => {
                   // Each district chosen is quoted afresh; anything else reuses its quotation.
                   if (next.districtCode !== initialDelivery.districtCode) setQuoteAttempt(value => value + 1);
-                  // The day of the form and the one of the «Despacho» row are the same value.
-                  if (next.pickedDay !== initialDelivery.pickedDay) setNotedDay(next.pickedDay ?? null);
+                  // A day picked on the form is not one noted by hand: it only removes a different noted one.
+                  if (next.pickedDay !== initialDelivery.pickedDay && next.pickedDay !== notedDay) setNotedDay(null);
                   setInitialDelivery(next);
                 }} model={model} context={context} errors={deliveryErrors} busy={!!sending} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation}
                   language={language} locale={locale} customer={draft.customer ?? null} internationalPhone showDay={!draft.deliverImmediately} freeFor={freeFor} savedFree={false} />

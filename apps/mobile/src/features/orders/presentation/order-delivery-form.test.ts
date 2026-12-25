@@ -1,5 +1,5 @@
 import type { DeliveryQuotation, QuotedRate } from "@mobile/features/delivery-settings/application/quotation";
-import { deliveryModel, deliveryRequest, deliveryValuesFromOrder, emptyDeliveryValues, withAutoSelection, withChoice, withDistrict,
+import { deliveryModel, deliveryRequest, deliveryValuesFromOrder, emptyDeliveryValues, startedDelivery, withAutoSelection, withChoice, withDistrict,
   type DeliveryFormContext, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -61,7 +61,7 @@ test("the day a chosen option got stays when it is quoted again", () => {
 
 test("choosing the same option after a refused save keeps the chosen day", () => {
   const form = context(quoted([homeRate(1, ["2026-12-29"]), homeRate(2)]));
-  const refused = { ...picked(blank(), "2026-12-31"), choice: "", refusedChoice: id(61) };
+  const refused = { ...picked(blank(), "2026-12-31"), choice: "", dayChoice: id(61) };
   expect(choose(refused, id(61), form).day).toBe("2026-12-31");
 });
 
@@ -111,4 +111,26 @@ test("with every method off only the day is saved", () => {
   const form = context(null, { settings: off, baseDay: "2026-12-31", opened: emptyDeliveryValues("Ana", "999001") });
   const values = picked(blank(), null);
   expect(deliveryRequest(values, deliveryModel(values, form), form, "PEN")).toEqual({ kind: "send", request: { scheduledDispatchDate: null } });
+});
+
+const single = (n: number, days: string, districtCode = "150122") =>
+  context(quoted([homeRate(n, [days])], districtCode), { settings: { ...settings, store: off.store } });
+const selected = (values: OrderDeliveryFormValues, form: DeliveryFormContext) => withAutoSelection(values, deliveryModel(values, form), form);
+
+test("an option selected by itself after another one selected by itself takes its own first day", () => {
+  const first = selected(blank(), single(1, "2026-12-28"));
+  expect(first.day).toBe("2026-12-28");
+  expect(selected({ ...first, districtCode: "150101" }, single(2, "2026-12-29", "150101")).day).toBe("2026-12-29");
+});
+
+test("an option selected by itself keeps its day when it is quoted again", () => {
+  const first = selected(blank(), single(1, "2026-12-28"));
+  expect(selected(first, single(1, "2026-12-29"))).toBe(first);
+});
+
+test("an option selected by itself does not start a delivery", () => {
+  const opened = blank();
+  const values = selected(opened, single(1, "2026-12-28"));
+  expect(values.choice).toBe("");
+  expect(startedDelivery(values, opened)).toBe(false);
 });

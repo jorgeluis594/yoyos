@@ -649,3 +649,21 @@ describe("Delivery of an order", () => {
     expect(save).not.toHaveBeenCalled();
   });
 });
+
+test.each([["TOTAL_CHANGED", "orderDeliveryPriceChanged"], ["RATE_UNAVAILABLE", "orderDeliveryRateUnavailable"]] as const)(
+  "a refused save keeps its message when the only option is selected by itself (%s)", async (code, message) => {
+    getSettings.mockResolvedValue(ok({ ...allMethods, store: { enabled: false, pickupPoint: null } }));
+    quote.mockResolvedValueOnce(ok({ ...quotation, rates: [firstRate] }))
+      .mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, id: "00000000-0000-4000-8000-000000000034", price: { amount: 10, currency: "PEN" } }] }));
+    save.mockResolvedValueOnce(err({ code, message: "private", currentPrice: { amount: 10, currency: "PEN" } }));
+    const screen = render(<OrderDeliveryScreen />);
+    await screen.findByLabelText("Nombre del destinatario *");
+    selectDistrict(screen);
+    await screen.findByRole("radio", { name: /^Standard.*8\.00/ });
+    fireEvent.changeText(screen.getByLabelText("Dirección de entrega *"), "Street");
+    fireEvent.press(saveButton(screen));
+    await screen.findByRole("radio", { name: /^Standard.*10\.00/ });
+    expect(screen.getByText(i18n.t(message))).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText("Dirección de entrega *"), "Other street");
+    expect(screen.queryByText(i18n.t(message))).toBeNull();
+  });

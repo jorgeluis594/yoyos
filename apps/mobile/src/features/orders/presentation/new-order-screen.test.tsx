@@ -1101,3 +1101,63 @@ test("leaving the delivery undefined does not bring back a day the seller cleare
   fireEvent.press(screen.getByRole("button", { name: "Dejar por definir" }));
   expect(screen.queryByText(/30 dic/)).toBeNull();
 });
+
+const dispatching = (...days: string[]) => ({ ...firstRate, dispatch: { days, transitDays: 2 } });
+const noteDay = (screen: ReturnType<typeof render>) => {
+  fireEvent.press(screen.getByRole("button", { name: /^Despacho: / }));
+  fireEvent(screen.getByTestId("order-despacho-picker"), "valueChange", {}, new Date(2026, 11, 30, 12));
+};
+function fillRecipient(screen: ReturnType<typeof render>, phone = "987654321") {
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), phone);
+}
+const press = (screen: ReturnType<typeof render>, name: string) => act(async () => { fireEvent.press(screen.getByRole("button", { name })); });
+
+test.each([1, 2])("choosing the same option after a refused sale keeps the picked day (%s)", async options => {
+  const rates = (...days: string[]) => [dispatching(...days), secondRate].slice(0, options);
+  mockQuotation.mockResolvedValueOnce(ok({ ...quotation, rates: rates("2026-12-29", "2026-12-31") }))
+    .mockResolvedValue(ok({ ...quotation, rates: rates("2026-12-29") }));
+  mockCompleteOrder.mockResolvedValueOnce(err({ code: "TOTAL_CHANGED", message: "Changed" }))
+    .mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  if (options > 1) choose(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fillRecipient(screen);
+  fireEvent.press(screen.getByText("jue 31 dic"));
+  await press(screen, "Guardar pedido");
+  await waitFor(() => expect(mockQuotation).toHaveBeenCalledTimes(2));
+  await chooseRate(screen, /^Standard/);
+  await press(screen, "Guardar pedido");
+  expect(mockCompleteOrder.mock.calls[1]![0].scheduledDispatchDate).toBe("2026-12-31");
+});
+
+test("an option selected by itself announces that it moves the day noted in the row", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-28")] }));
+  const screen = await review();
+  openShipping(screen);
+  noteDay(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  expect(screen.getByText("El día de despacho cambia de mié 30 dic a lun 28 dic.")).toBeTruthy();
+});
+
+test.each([["picked in the form is dropped", false, undefined], ["noted in the row stays", true, "2026-12-30"]] as const)(
+  "a day %s with store pickup", async (_name, noted, sent) => {
+    mockSettingsGet.mockResolvedValue(ok(allMethods));
+    mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+    mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+    const screen = await review();
+    openShipping(screen);
+    if (noted) noteDay(screen);
+    selectDistrict(screen);
+    await chooseRate(screen, /^Standard/);
+    if (!noted) fireEvent.press(screen.getByText("jue 31 dic"));
+    choose(screen, pickup());
+    fillRecipient(screen, "999001");
+    await press(screen, "Guardar pedido");
+    expect(mockCompleteOrder.mock.calls[0]![0].ratedDelivery.delivery.method).toBe("store");
+    expect(mockCompleteOrder.mock.calls[0]![0].scheduledDispatchDate).toBe(sent);
+  });

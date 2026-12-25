@@ -28,8 +28,8 @@ export type OrderDeliveryFormValues = Readonly<{
   phone: string;
   documentType: DocumentChoice;
   document: string;
-  /** The option chosen when a refused save emptied the choice, so choosing it again keeps the day. */
-  refusedChoice?: string;
+  /** The option the day belongs to while `choice` is empty: selected by itself, or chosen before a refused save. */
+  dayChoice?: string;
 }>;
 
 /** What the form starts from besides what is typed. */
@@ -166,7 +166,7 @@ export function deliveryModel(values: OrderDeliveryFormValues, context: Delivery
  */
 export function withChoice(values: OrderDeliveryFormValues, choice: string, method: DeliveryMethod | null, context: DeliveryFormContext): OrderDeliveryFormValues {
   const next: OrderDeliveryFormValues = { ...values, choice, method };
-  if (choice === (values.choice || values.refusedChoice)) return next;
+  if (choice === (values.choice || values.dayChoice)) return next;
   const delivery = context.saved?.delivery;
   if (choice === "saved") return { ...next, agencyId: delivery?.method === "agency" ? delivery.agency.id : "", day: undefined, pickedDay: undefined };
   if (values.day === null) return next;
@@ -178,8 +178,10 @@ export function withChoice(values: OrderDeliveryFormValues, choice: string, meth
 
 /** An option selected by itself fixes its day like a tapped one; only one that replaces another counts as chosen. */
 export function withAutoSelection(values: OrderDeliveryFormValues, model: DeliveryModel, context: DeliveryFormContext): OrderDeliveryFormValues {
-  if (values.choice || values.refusedChoice) return withChoice(values, model.choice, model.method, context);
-  return values.day === undefined && model.offeredDays.length && model.day ? { ...values, day: model.day } : values;
+  const next = withChoice(values, model.choice, model.method, context);
+  if (values.choice) return next;
+  // The choice stays empty so this neither starts a delivery nor follows to a district with other options.
+  return next.day === values.day && values.dayChoice === model.choice ? values : { ...values, day: next.day, dayChoice: model.choice };
 }
 
 /** A new district lists its options again: the chosen one stays by its option, and the saved delivery comes back in its own district. */

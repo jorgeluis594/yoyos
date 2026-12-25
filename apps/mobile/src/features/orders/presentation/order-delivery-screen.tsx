@@ -125,7 +125,7 @@ export default function OrderDeliveryScreen() {
         const latest = await deliverySettings.get();
         if (latest.success) setSettings(latest.data);
         // The option is chosen again at what it costs now; everything typed stays.
-        setValues(current => ({ ...current, choice: "", agencyId: "", refusedChoice: model?.choice }));
+        setValues(current => ({ ...current, choice: "", agencyId: "", dayChoice: model?.choice || current.dayChoice }));
         setQuoteAttempt(value => value + 1);
       }
       if (code === "DELIVERY_LOCKED" || code === "ORDER_CANCELLED" || code === "INVALID_TRANSITION") setLocked(true);
@@ -169,10 +169,12 @@ export default function OrderDeliveryScreen() {
           <ThemedText>{t(canConfigure ? "orderDeliveryDisabled" : "orderDeliveryDisabledAskAdmin")}</ThemedText>
           {canConfigure ? <Button variant="secondary" onPress={() => router.push("/settings/delivery")}>{t("configureOrderDelivery")}</Button> : null}
         </View> : null}
-        {withForm ? <DeliveryForm key={formVersion} values={values} onChange={next => {
+        {withForm ? <DeliveryForm key={formVersion} values={values} onChange={(next, automatic) => {
           // Each district chosen is quoted afresh; anything else reuses its quotation.
           if (next.districtCode !== values.districtCode) setQuoteAttempt(value => value + 1);
-          setValues(next); setError("");
+          setValues(next);
+          // The message of a refused save stays until the seller does something.
+          if (!automatic) setError("");
         }} model={model} context={context} errors={errors} busy={busy}
           quoting={quoting} quoteError={quoteError} onRetry={() => setQuoteAttempt(value => value + 1)} language={language} locale={locale} customer={buyer} internationalPhone={false}
           showDay freeFor={rate => !!freeFor(rate)} savedFree={!!savedFree} />
