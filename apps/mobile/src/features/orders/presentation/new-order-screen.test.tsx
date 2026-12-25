@@ -1187,3 +1187,73 @@ test("a sale kept by an older app asks for the branch when reviewed", async () =
   expect(screen().getByRole("header", { name: "¿En qué sucursal estás?" })).toBeTruthy();
   expect(screen().getByRole("button", { name: "Guardar otra vez" })).toBeDisabled();
 });
+
+const lostSurco = "Ya no vendes en Surco. Elige otra sucursal.";
+const refusedBranch = err({ code: "BRANCH_NOT_ALLOWED", message: "Refused" });
+
+test("changing to a branch that was lost says so and offers no retry", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  mockLoadCatalog.mockResolvedValue(refusedBranch);
+  await open();
+  await addLine();
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Surco" })); });
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+  expect(refreshPlaces).toHaveBeenCalled();
+  expect(screen().queryByText("No pudimos leer el stock de la sucursal.")).toBeNull();
+  act(() => setPlaces([gamarra]));
+  expect(screen().queryByText("Pídeselo a quien administra la tienda.")).toBeNull();
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Gamarra" })); });
+  expect(screen().queryByText(lostSurco)).toBeNull();
+});
+
+test("losing the only branch during a sale says who to ask", async () => {
+  setPlaces([surco]);
+  mockCompleteOrder.mockResolvedValue(refusedBranch);
+  await open();
+  await addAndContinue();
+  await save();
+  act(() => setPlaces([{ ...surco, sellsHere: false }]));
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+  expect(screen().getByText("Pídeselo a quien administra la tienda.")).toBeTruthy();
+});
+
+test("a kept sale whose branch core refuses while it opens asks for another in the same tap", async () => {
+  setPlaces([gamarra, surco, branchOf(63, "Miraflores")]);
+  const pending = keptSale({ branchId: surco.id }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco");
+  mockPending = ok([pending]);
+  mockLoadReview.mockResolvedValueOnce(refusedBranch).mockResolvedValue(reviewOf(pending));
+  mockLoadCatalog.mockResolvedValue(catalogWith(5));
+  mockReviewOrder.mockResolvedValue(completed);
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(mockLoadReview.mock.calls.map(call => call[2])).toEqual([surco.id, undefined]);
+  expect(refreshPlaces).toHaveBeenCalled();
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+  expect(screen().getByRole("header", { name: "¿En qué sucursal estás?" })).toBeTruthy();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Gamarra" })); });
+  expect(screen().queryByText(lostSurco)).toBeNull();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Guardar otra vez" })); });
+  expect(mockReviewOrder).toHaveBeenCalledTimes(1);
+  expect(mockReviewOrder).toHaveBeenCalledWith(mockId(1), expect.objectContaining({ id: mockId(3), branchId: gamarra.id }));
+});
+
+test("a kept sale that opens in the only branch left says why", async () => {
+  setPlaces([gamarra]);
+  const pending = keptSale({ branchId: surco.id }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco");
+  mockPending = ok([pending]);
+  mockLoadReview.mockResolvedValue(reviewOf(pending));
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(screen().getByText("Sucursal: Gamarra")).toBeTruthy();
+  expect(screen().getByText(lostSurco)).toBeTruthy();
+});
+
+test("a kept sale is not opened while the places cannot be read", async () => {
+  setPlaces({ status: "failed" });
+  mockPending = ok([keptSale({ branchId: surco.id }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco")]);
+  await open();
+  expect(screen().getByRole("button", { name: "Revisar venta" })).toBeDisabled();
+});

@@ -15,6 +15,8 @@ export type SaleBranch = Readonly<{
   options: readonly SaleBranchOption[];
   /** The branch of the sale is no longer the person's. */
   lost: boolean;
+  /** The places are read and the person has no other branch to take. */
+  stranded: boolean;
   /** Nothing can be sold until there is a branch, unless the feature is off. */
   ready: boolean;
   choose: (branchId: string) => void;
@@ -89,9 +91,10 @@ export function useSaleBranch(inSale: boolean): SaleBranch {
   const retry = () => { void refresh(); };
   const shared = { options, choose, refuse, reset, review, retry };
 
-  if (places && !enabled) return { ...shared, kind: "off", branch: null, lost: false, ready: true };
+  if (places && !enabled) return { ...shared, kind: "off", branch: null, lost: false, stranded: false, ready: true };
   const branch = current?.branch ? options.find((option) => option.id === current.branch!.id) ?? current.branch : null;
   // While the places are read again, or cannot be, a sale that already has its branch keeps it: core checks it on save.
   const kind = branch ? "branches" : !places ? (state.status === "failed" ? "unavailable" : "loading") : options.length === 0 ? "none" : "branches";
-  return { ...shared, kind, branch, lost: current?.lost ?? false, ready: branch !== null };
+  const stranded = !!places && !options.some((option) => option.id !== branch?.id);
+  return { ...shared, kind, branch, lost: current?.lost ?? false, stranded, ready: branch !== null };
 }

@@ -36,6 +36,7 @@ export function SaleBranchLine({ sale, disabled = false }: { sale: SaleBranch; d
         ? <Button variant="link" disabled={disabled} onPress={() => setOpen(true)}>{t("saleBranch.change")}</Button> : null}
     </View>
     {sale.lost ? <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t("saleBranch.noLonger", { branch: branch.name })}</ThemedText> : null}
+    {sale.lost && sale.stranded ? <ThemedText type="small" themeColor="textSecondary">{t("saleBranch.noneHint")}</ThemedText> : null}
     <PlaceSheet visible={open} title={t("saleBranch.choose")} options={options} value={branch.id} onSelect={sale.choose} onClose={() => setOpen(false)} />
   </View>;
 }

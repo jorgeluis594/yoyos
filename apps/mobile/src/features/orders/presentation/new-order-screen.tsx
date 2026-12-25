@@ -278,12 +278,13 @@ function CompanyOrderScreen() {
     let active = true;
     void orders.loadOrderCatalog(variantKey.split(","), branchId).then((result) => {
       if (!active) return;
-      if (!result.success) { setFailedStockRead(stockRead); return; }
+      // A branch that was lost is not a failed read: its line says why, and asking again would be refused again.
+      if (!result.success) { if (result.error.code === "BRANCH_NOT_ALLOWED") refuseBranch(); else setFailedStockRead(stockRead); return; }
       const units = new Map(result.data.flatMap(product => product.variants.map(variant => [variant.id, variant.stock] as const)));
       setDraft(current => ({ ...withShownStock(current, units), branchId }));
     });
     return () => { active = false; };
-  }, [stockStale, branchId, variantKey, stockRead]);
+  }, [stockStale, branchId, variantKey, stockRead, refuseBranch]);
 
   const openCompleted = (outcome: Extract<ConfirmOrderOutcome, { kind: "completed" }>, thenPrint = false) => {
     leaveAllowed.current = true;
@@ -292,6 +293,8 @@ function CompanyOrderScreen() {
     if (thenPrint) openPrint([{ id: outcome.order.id, number: outcome.order.number }]);
     router.replace(`/orders/${outcome.order.id}`);
   };
+  // What was said about the previous branch goes when another one is chosen.
+  const branchLine = { ...saleBranch, choose: (next: string) => { setError(""); saleBranch.choose(next); } };
   /** Why core refused the branch of a sale, naming the branch it was made in. */
   const branchRefusal = (name: string | undefined) => name ? translations.t('saleBranch.noLonger', { branch: name }) : translations.t('saleBranch.noLongerThere');
   const performSave = async (work: () => Promise<Result<ConfirmOrderOutcome, ConfirmOrderError>>, thenPrint = false, shipping = false) => {
@@ -364,9 +367,15 @@ function CompanyOrderScreen() {
     if (checking || sending) return;
     setChecking(true);
     const refused = sale.rejection?.code === "BRANCH_NOT_ALLOWED";
-    const reviewBranch = saleBranch.review(sale.request.branchId, refused);
-    const result = await orders.loadPendingOrderReview(companyId, sale.id, reviewBranch);
+    let reviewBranch = saleBranch.review(sale.request.branchId, refused);
+    let result = await orders.loadPendingOrderReview(companyId, sale.id, reviewBranch);
     if (activeCompany.current !== companyId) return;
+    // Lost since the places were read: opened once more without it, as a sale core had already refused for its branch.
+    if (!refused && reviewBranch && !result.success && result.error.code === "BRANCH_NOT_ALLOWED") {
+      reviewBranch = saleBranch.review(reviewBranch, true);
+      result = await orders.loadPendingOrderReview(companyId, sale.id, reviewBranch);
+      if (activeCompany.current !== companyId) return;
+    }
     setChecking(false);
     if (!result.success) { saleBranch.reset(); setError(translations.t(errorKey(result.error.code) ?? 'reviewSaleUnavailable')); return; }
     if (result.data.kind === "completed") { void refreshPending(); openCompleted(result.data); return; }
@@ -374,7 +383,8 @@ function CompanyOrderScreen() {
     setDraft({ ...result.data.draft, branchId: reviewBranch }); setQueuedNotice(false); setDiscarded(false); setReviewingId(sale.id);
     setUnavailableVariants(result.data.unavailableVariantIds); setUnavailableLabels(result.data.unavailableLabels ?? {});
     setDiscountRefused(discountCodes.includes(result.data.pending.rejection?.code ?? ""));
-    setReviewingOrder(true); setStage("review"); setError(refused ? branchRefusal(sale.branchName) : "");
+    setReviewingOrder(true); setStage("review"); // A kept sale never changes branch without saying so.
+    setError(saleBranch.kind !== "off" && sale.request.branchId && reviewBranch !== sale.request.branchId ? branchRefusal(sale.branchName) : "");
     const delivery = result.data.pending.request.delivery?.delivery;
     if (delivery) restoreDelivery(delivery, result.data.pending.shownTotal.currency);
     else setInitialDelivery(null);
@@ -456,10 +466,10 @@ function CompanyOrderScreen() {
             : translations.t(errorKey(sale.rejection?.code ?? "") ?? 'confirmOrderError')}</ThemedText>
           <View style={styles.amountRow}><ThemedText>{t('itemCount', { count: sale.request.items.reduce((count, item) => count + item.quantity, 0) })}</ThemedText>
             <ThemedText style={styles.amount}>{money(sale.shownTotal.amount, sale.shownTotal.currency, locale)}</ThemedText></View>
-          <Button variant="secondary" loading={checking} disabled={!!sending || draft.kind === "items" || saleBranch.kind === "loading"} onPress={() => void reviewSavedOrder(sale)}>{t('reviewRejectedSale')}</Button>
+          <Button variant="secondary" loading={checking} disabled={!!sending || draft.kind === "items" || saleBranch.kind === "loading" || saleBranch.kind === "unavailable"} onPress={() => void reviewSavedOrder(sale)}>{t('reviewRejectedSale')}</Button>
           {isHeldSale(sale) ? <Button variant="ghost" disabled={checking || !!sending} onPress={() => discardSale(sale.id)}>{t('discardSale')}</Button> : null}
         </View>) : null}
-      {stage === "products" ? <SaleBranchLine sale={saleBranch} disabled={!!sending} /> : null}
+      {stage === "products" ? <SaleBranchLine sale={branchLine} disabled={!!sending} /> : null}
       {stockFailed ? <View style={styles.section}>
         <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t('saleBranch.stockError')}</ThemedText>
         <Button variant="secondary" onPress={() => setStockAttempt(value => value + 1)}>{t('retry')}</Button>
@@ -555,7 +565,7 @@ function CompanyOrderScreen() {
             {balance?.success ? <View style={styles.amountRow}><ThemedText>{t('estimatedBalance')}</ThemedText><ThemedText style={styles.amount}>{money(Math.max(0, balance.data.amount), balance.data.currency, locale)}</ThemedText></View> : null}
             <ThemedText themeColor="textSecondary">{t('creationPriceHint')}</ThemedText>
             {reviewingHeld ? <ThemedText accessibilityRole="alert" style={{ color: theme.warning }}>{t('unconfirmedSaleHint')}</ThemedText> : null}
-            <SaleBranchLine sale={saleBranch} disabled={!!sending} />
+            <SaleBranchLine sale={branchLine} disabled={!!sending} />
             <Button disabled={saveBlocked || !!sending} loading={sending === "save"} onPress={() => void complete()}>{t(reviewingOrder ? 'saveReviewedOrder' : 'saveOrder')}</Button>
             {offline ? <ThemedText type="small" accessibilityRole="alert">{t('offlineEditing')}</ThemedText> : null}
             {reviewingHeld ? <Button variant="ghost" disabled={!!sending} onPress={() => discardSale(reviewingId)}>{t('discardSale')}</Button> : null}
