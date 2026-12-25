@@ -6,10 +6,11 @@ import { usePaymentMethods } from "@mobile/features/orders/presentation/use-paym
 import { paymentChoiceReady } from "@mobile/features/orders/domain/payment-method-choice";
 import { OrderPaymentCard } from "@mobile/features/orders/presentation/order-payment-card";
 import { usePendingOrders } from "@mobile/features/orders/presentation/pending-order-sync-provider";
-import { DeliveryFields, deliveryDraftFromOrder, recipientPhoneInvalid } from "@mobile/features/orders/presentation/delivery-fields";
+import { recipientPhoneInvalid } from "@mobile/features/orders/presentation/delivery-fields";
+import { DeliveryForm, useDeliveryQuotation } from "@mobile/features/orders/presentation/delivery-form/delivery-form";
 import { deliverySettings } from "@mobile/features/delivery-settings";
 import type { DeliveryQuotation } from "@mobile/features/delivery-settings";
-import { orderDeliveryFormSchema, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
+import { deliveryModel, emptyDeliveryValues, missingData, ratedAssignment, shortDispatchDay, type DeliveryErrors, type DeliveryFormContext, type OrderDeliveryFormValues } from "@mobile/features/orders/presentation/order-delivery-form";
 import type { DeliverySettingsResponse } from "@shared/contracts/delivery-settings";
 import { savedPhoneForForm } from "@shared/phone";
 import { deliveryStatusLabel, orderLanguage } from "@mobile/features/orders/presentation/order-labels";
@@ -118,7 +119,10 @@ function CompanyOrderScreen() {
   const [sending, setSending] = useState<false | "save" | "ship" | "label">(false);
   const [settings, setSettings] = useState<DeliverySettingsResponse | null>(null);
   const [initialDelivery, setInitialDelivery] = useState<OrderDeliveryFormValues | null>(null);
-  const [quoteResult, setQuoteResult] = useState<{ key: string; quotation: DeliveryQuotation | null; error: boolean } | null>(null);
+  /** The day noted by hand in the «Despacho» row; a day picked or preselected in the delivery form is not one. */
+  const [notedDay, setNotedDay] = useState<string | null>(null);
+  /** Saving was asked with the delivery incomplete: its fields say what is missing. */
+  const [deliveryAsked, setDeliveryAsked] = useState(false);
   const [quoteAttempt, setQuoteAttempt] = useState(0);
   const saving = useRef(false);
   const [error, setError] = useState("");
@@ -131,28 +135,29 @@ function CompanyOrderScreen() {
   const choices = usePaymentMethods(companyId);
   const offline = network.isConnected === false || network.isInternetReachable === false;
   const productTotal = prepareOrder({ ...draft, payments: undefined, ratedDelivery: undefined });
-  const method = initialDelivery?.method;
   const districtCode = initialDelivery?.districtCode ?? "";
+  const canQuote = !!initialDelivery && !!settings && !!districtCode && (settings.home.enabled || settings.agency.enabled);
+  const { quotation, quoting, quoteError } = useDeliveryQuotation({ enabled: canQuote, districtCode,
+    requestKey: `${companyId}/${districtCode}/${quoteAttempt}/${settings?.version}` });
+  const context: DeliveryFormContext | null = settings ? { saved: null, baseDay: notedDay, baseTransit: null, settings, quotation } : null;
+  const model = initialDelivery && context ? deliveryModel(initialDelivery, context) : null;
+  const method = model?.method ?? null;
   const deliveryEnabled = !!method && !!settings?.[method].enabled;
-  const canQuote = !!initialDelivery && deliveryEnabled && (method === "home" || method === "agency") && !!districtCode;
-  const requestKey = `${companyId}/${method}/${districtCode}/${quoteAttempt}/${settings?.version}`;
-  const quotation = canQuote && quoteResult?.key === requestKey ? quoteResult.quotation : null;
-  const quoting = canQuote && quoteResult?.key !== requestKey;
-  const quoteError = canQuote && quoteResult?.key === requestKey && quoteResult.error;
-  const rates = quotation?.districtCode === districtCode ? quotation.rates.filter(rate => rate.method === method) : [];
-  const selectedRate = rates.find(rate => rate.id === initialDelivery?.rateId);
-  const deliverySelection = initialDelivery ? orderDeliveryFormSchema.safeParse({ ...initialDelivery,
-    currency: productTotal.success ? productTotal.data.shownTotal.currency : initialDelivery.currency,
-    price: selectedRate?.price ?? null,
-  }) : null;
+  const selectedRate = model?.rate ?? null;
+  const currencyOfDelivery = productTotal.success ? productTotal.data.shownTotal.currency : "PEN";
   const freeFor = (rate: DeliveryQuotation["rates"][number]) => !!productTotal.success && !!freeDeliveryFor({ offers: quotation?.freeDeliveries ?? [], kept: null,
     products: productTotal.data.shownTotal, zoneId: rate.zoneId ?? null, cost: rate.price, payment: rate.deliveryPayment });
   const given = method !== "store" && deliveryEnabled && selectedRate && productTotal.success ? freeDeliveryFor({ offers: quotation?.freeDeliveries ?? [], kept: null,
     products: productTotal.data.shownTotal, zoneId: selectedRate.zoneId ?? null, cost: selectedRate.price, payment: selectedRate.deliveryPayment }) : null;
-  const agencyChosen = selectedRate?.method === "agency" && selectedRate.agencies.some(agency => agency.id === initialDelivery?.agencyId);
-  const ratedDelivery = deliveryEnabled && !quoting && deliverySelection?.success && !(initialDelivery && recipientPhoneInvalid(initialDelivery)) && (method === "store" || (selectedRate && (method !== "agency" || agencyChosen))) ? deliverySelection.data : undefined;
+  const phoneInvalid = !!initialDelivery && recipientPhoneInvalid({ method, phone: initialDelivery.phone });
+  const ratedDelivery = initialDelivery && model && !quoting && !phoneInvalid ? ratedAssignment(initialDelivery, model, currencyOfDelivery) ?? undefined : undefined;
+  const deliveryErrors: DeliveryErrors = deliveryAsked && initialDelivery && model && !ratedDelivery
+    ? { ...missingData(initialDelivery, model), ...(phoneInvalid ? { phone: "invalidOrderDelivery" } : {}) } : {};
+  // A sale handed over on saving has nothing to dispatch, so it shows and keeps no day.
+  const day = draft.deliverImmediately ? null : model ? model.day : notedDay;
   // Only the explicit ship action sends shipImmediately; a draft restored from a refused sale never carries it.
-  const saveDraft = { ...draft, branchId, branchName: saleBranch.branch?.name, ratedDelivery, freeDelivery: !!given, shipImmediately: undefined };
+  const { scheduledDispatchDate: _restoredDay, ...undatedDraft } = draft;
+  const saveDraft = { ...undatedDraft, branchId, branchName: saleBranch.branch?.name, ratedDelivery, freeDelivery: !!given, shipImmediately: undefined, ...(day ? { scheduledDispatchDate: day } : {}) };
   const prepared = prepareOrder(saveDraft);
   const deliveryReady = !initialDelivery || !!ratedDelivery;
   const reviewedPrice = initialDelivery && deliveryEnabled && productTotal.success
@@ -162,10 +167,7 @@ function CompanyOrderScreen() {
   const reviewedWithDelivery = productTotal.success && (!initialDelivery || reviewedPrice !== undefined)
     ? reviewedPrice !== undefined ? add(estimatedDeliveryCharge(given ? null : reviewedPrice, method === "store" ? null : selectedRate?.deliveryPayment, productTotal.data.shownTotal.currency))(productTotal.data.shownTotal) : ok(productTotal.data.shownTotal) : null;
   const reviewedTotal = reviewedWithDelivery?.success ? add(estimatedExtraFeeCharge(reviewedExtraFee, reviewedWithDelivery.data.currency))(reviewedWithDelivery.data) : reviewedWithDelivery;
-  const retryQuotation = () => {
-    setInitialDelivery(current => current ? { ...current, rateId: "", agencyId: "", price: null } : null);
-    setQuoteAttempt(value => value + 1);
-  };
+  const retryQuotation = () => setQuoteAttempt(value => value + 1);
   const paidAmount = draftPaidAmount(draft);
   const format = (value: Money) => money(value.amount, value.currency, locale);
   const summary = summarizeDraft(draft);
@@ -196,7 +198,7 @@ function CompanyOrderScreen() {
   const language = orderLanguage(state.status === "ready" ? state.company.country : "PE", i18n.language);
   const deliveryState = draft.deliverImmediately ? "delivered" : "pending";
   const shippingSummary = useShippingSummary();
-  const shippingChoice = !initialDelivery?.method ? null : initialDelivery.method === "store" ? { method: "store" as const } : { method: initialDelivery.method, districtCode: initialDelivery.districtCode };
+  const shippingChoice = !initialDelivery || !method ? null : method === "store" ? { method: "store" as const } : { method, districtCode: initialDelivery.districtCode };
   const card = { backgroundColor: theme.backgroundElement, borderColor: theme.border };
   const stockShort = exceedsShownStock(draft.items);
   const paymentNeedsStock = stockShort && !draft.deliverImmediately
@@ -210,11 +212,11 @@ function CompanyOrderScreen() {
   const variantKey = draft.items.map(item => item.variantId).join(",");
   const stockRead = `${branchId}/${variantKey}/${stockAttempt}`;
   const stockFailed = stockStale && failedStockRead === stockRead;
-  const saveBlocked = !saleBranch.ready || !prepared.success || !deliveryReady || offline || !!unavailableVariants.length || unpaidDelivery || stockBlocked
+  const saveBlocked = !saleBranch.ready || !prepared.success || (quoting && method !== "store") || offline || !!unavailableVariants.length || unpaidDelivery || stockBlocked
     // A sale with payment rows waits for the method list; without rows it never does.
     || ((draft.payments?.length ?? 0) > 0 && !paymentChoiceReady(choices.state));
   // Labels and shipping do not apply to store pickup; with home delivery or agency they wait for complete, rated shipping data.
-  const dispatchApplies = initialDelivery?.method !== "store";
+  const dispatchApplies = method !== "store";
   const dispatchable = !!ratedDelivery && ratedDelivery.delivery.method !== "store";
   const hasPayment = prepared.success && !!prepared.data.request.payments?.length;
   const shortItems = draft.items.filter(item => item.quantity > item.shownStock)
@@ -225,14 +227,6 @@ function CompanyOrderScreen() {
   useEffect(() => {
     if (error && stage === "review") scroll.current?.scrollToEnd({ animated: false });
   }, [error, stage]);
-  useEffect(() => {
-    if (!canQuote) return;
-    let active = true;
-    void deliverySettings.createQuotation(districtCode).then(result => {
-      if (active) setQuoteResult({ key: requestKey, quotation: result.success ? result.data : null, error: !result.success });
-    });
-    return () => { active = false; };
-  }, [canQuote, districtCode, requestKey]);
   useEffect(() => {
     activeCompany.current = companyId;
     let active = true;
@@ -250,7 +244,7 @@ function CompanyOrderScreen() {
     leaveAllowed.current = true;
     setDraft(emptyOrderDraft());
     setStage("products");
-    setInitialDelivery(null);
+    setInitialDelivery(null); setNotedDay(null); setDeliveryAsked(false);
     setReviewingOrder(false); setUnavailableVariants([]); resetBranch();
     setQuoteAttempt(value => value + 1);
   }, [discardVersion, resetBranch]);
@@ -323,7 +317,8 @@ function CompanyOrderScreen() {
           : shipping && result.error.code === "PAYMENT_REQUIRED" ? translations.t('shipNeedsPayment')
           : translations.t(errorKey(result.error.code) ?? 'confirmOrderError'));
         if (["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED"].includes(result.error.code)) {
-          setQuoteResult(null);
+          // The option is chosen again at what it costs now; everything typed stays.
+          setInitialDelivery(current => current ? { ...current, choice: "", agencyId: "", dayChoice: model?.choice || current.dayChoice } : null);
           const latest = await deliverySettings.get();
           if (activeCompany.current !== companyId) return;
           if (latest.success) setSettings(latest.data);
@@ -344,23 +339,24 @@ function CompanyOrderScreen() {
   // Shipping is exclusive with delivering, so it never carries the delivered flag.
   const ship = () => { if (!shipBlock && !saveBlocked) void send({ ...saveDraft, shipImmediately: true, deliverImmediately: undefined }); };
   const complete = (thenPrint = false) => {
-    if (!deliveryReady || !prepared.success || unavailableVariants.length) return;
+    if (!deliveryReady) { setDeliveryAsked(true); setShippingCollapsed(false); return; }
+    if (!prepared.success || unavailableVariants.length) return;
     return send(saveDraft, thenPrint);
   };
   const startNewSale = () => {
     leaveAllowed.current = true;
-    setDraft(emptyOrderDraft()); setStage("products"); setInitialDelivery(null); saleBranch.reset();
+    setDraft(emptyOrderDraft()); setStage("products"); setInitialDelivery(null); setNotedDay(null); setDeliveryAsked(false); saleBranch.reset();
     setReviewingOrder(false); setReviewingId(""); setDiscountRefused(false); setDiscounting(null); setUnavailableVariants([]); setUnavailableLabels({}); setError(""); setProblemVariantId(null); setProblemCode(null);
     scroll.current?.scrollTo({ y: 0, animated: true });
   };
-  const restoreDelivery = (selection: RatedDeliveryAssignment["delivery"], currency: Money["currency"]) => {
+  const restoreDelivery = (selection: RatedDeliveryAssignment["delivery"], savedDay: string | null) => {
     const recipient = selection.recipient;
-    setInitialDelivery({ method: selection.method, name: recipient.name, phone: selection.method === "store" ? recipient.phone : savedPhoneForForm(recipient.phone),
+    setInitialDelivery({ ...emptyDeliveryValues(recipient.name, selection.method === "store" ? recipient.phone : savedPhoneForForm(recipient.phone)),
+      method: selection.method, choice: selection.method === "store" ? "store" : "", day: savedDay, pickedDay: savedDay,
       documentType: recipient.identity.kind === "document" ? recipient.identity.documentType : "absent",
       document: recipient.identity.kind === "document" ? recipient.identity.document : "",
       address: selection.method === "home" ? selection.destination.address : "",
-      instructions: selection.method === "home" ? selection.destination.instructions ?? "" : "",
-      districtCode: "", rateId: "", agencyId: "", price: null, currency });
+      instructions: selection.method === "home" ? selection.destination.instructions ?? "" : "" });
     setQuoteAttempt(value => value + 1);
   };
   const reviewSavedOrder = async (sale: PendingOrderConfirmation) => {
@@ -386,7 +382,9 @@ function CompanyOrderScreen() {
     setReviewingOrder(true); setStage("review"); // A kept sale never changes branch without saying so.
     setError(saleBranch.kind !== "off" && sale.request.branchId && reviewBranch !== sale.request.branchId ? branchRefusal(sale.branchName) : "");
     const delivery = result.data.pending.request.delivery?.delivery;
-    if (delivery) restoreDelivery(delivery, result.data.pending.shownTotal.currency);
+    const savedDay = result.data.draft.scheduledDispatchDate ?? null;
+    setNotedDay(savedDay); setDeliveryAsked(false);
+    if (delivery) restoreDelivery(delivery, savedDay);
     else setInitialDelivery(null);
   };
   const addVariant = (product: Catalog[number], variant: Catalog[number]["variants"][number]) => {
@@ -406,11 +404,8 @@ function CompanyOrderScreen() {
   const backToProducts = () => { if (problemCode === "VARIANT_NOT_FOUND") setError(""); setCatalogLoading(true); setStage("products"); scroll.current?.scrollTo({ y: 0, animated: false }); };
   const showDeliveryFields = () => {
     if (!settings) return;
-    const { name, phone, documentType, document, method, address, instructions } = deliveryDraftFromOrder({ delivery: null,
-      buyer: draft.customer ? { contactId: null, name: draft.customer.name, phone: draft.customer.phone } : null,
-      deliveryCharge: { amount: 0, currency: "PEN" } }, settings);
-    setInitialDelivery({ name, phone, documentType, document, method, address, instructions, rateId: "", agencyId: "", price: null, districtCode: "",
-      currency: productTotal.success ? productTotal.data.shownTotal.currency : "PEN" });
+    setInitialDelivery(emptyDeliveryValues(draft.customer?.name ?? "", draft.customer?.phone ?? ""));
+    setDeliveryAsked(false);
     setQuoteAttempt(value => value + 1);
   };
 
@@ -514,22 +509,28 @@ function CompanyOrderScreen() {
             </View>
             <DeliveryRow symbol={deliveryRowSymbols.status} label={t('rowDeliveryStatus')} value={deliveryStatusLabel(deliveryState, language)} disabled={!!sending} onPress={() => setStatusOpen(true)} />
             <View style={[styles.divider, { borderColor: theme.border }]} />
-            <OrderDayField row label={t('rowDispatch')} value={draft.scheduledDispatchDate ?? ""}
-              onChange={day => setDraft(current => ({ ...current, scheduledDispatchDate: day || undefined }))} />
-            <View style={[styles.divider, { borderColor: theme.border }]} />
+            {draft.deliverImmediately ? null : <>
+              <OrderDayField row label={t('rowDispatch')} value={day ?? ""}
+                display={day ? model?.arrival ? t('deliveryForm.daySummary', { day: shortDispatchDay(day, locale), arrival: shortDispatchDay(model.arrival, locale) }) : shortDispatchDay(day, locale) : undefined}
+                onChange={next => { setNotedDay(next || null); setInitialDelivery(current => current ? { ...current, day: next || null, pickedDay: next || null } : null); }} />
+              <View style={[styles.divider, { borderColor: theme.border }]} />
+            </>}
             {settings && (initialDelivery || settings.home.enabled || settings.store.enabled || settings.agency.enabled) ? <>
               <DeliveryRow symbol={deliveryRowSymbols.shipping} label={t('rowShipping')} value={shippingSummary(shippingChoice)}
                 muted={!initialDelivery} disabled={!!sending} expanded={initialDelivery ? !shippingCollapsed : undefined} onPress={() => {
                   if (!initialDelivery) { setShippingCollapsed(false); showDeliveryFields(); }
                   else setShippingCollapsed(value => !value);
                 }} />
-              {initialDelivery && !shippingCollapsed ? <>
-                <DeliveryFields value={initialDelivery} onChange={next => {
-                  if (next.method !== initialDelivery.method || next.districtCode !== initialDelivery.districtCode) setQuoteAttempt(value => value + 1);
+              {initialDelivery && model && context && !shippingCollapsed ? <>
+                <DeliveryForm key={reviewingId} values={initialDelivery} onChange={next => {
+                  // Each district chosen is quoted afresh; anything else reuses its quotation.
+                  if (next.districtCode !== initialDelivery.districtCode) setQuoteAttempt(value => value + 1);
+                  // A day picked on the form is not one noted by hand: it only removes a different noted one.
+                  if (next.pickedDay !== initialDelivery.pickedDay && next.pickedDay !== notedDay) setNotedDay(null);
                   setInitialDelivery(next);
-                }} settings={settings} busy={!!sending} language={language}
-                  rates={rates} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation} freeFor={freeFor} />
-                <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setQuoteAttempt(value => value + 1); }}>{t('removeShippingDetails')}</Button>
+                }} model={model} context={context} errors={deliveryErrors} busy={!!sending} quoting={quoting} quoteError={quoteError} onRetry={retryQuotation}
+                  language={language} locale={locale} customer={draft.customer ?? null} internationalPhone showDay={!draft.deliverImmediately} freeFor={freeFor} savedFree={false} />
+                <Button variant="ghost" disabled={!!sending} onPress={() => { setInitialDelivery(null); setShippingCollapsed(false); setDeliveryAsked(false); }}>{t('removeShippingDetails')}</Button>
               </> : null}
             </> : <ThemedText themeColor="textSecondary">{t(!settings ? 'loadOrderDeliveryError' : canConfigure ? 'orderDeliveryDisabled' : 'orderDeliveryDisabledAskAdmin')}</ThemedText>}
             {dispatchApplies && Platform.OS === "android" ? <>

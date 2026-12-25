@@ -203,17 +203,20 @@ test("mobile queues a sale after a lost response and the sync confirms it after 
   expect(await mockOrders.listPendingOrders(process.env.ORDER_JOURNEY_COMPANY!)).toEqual(ok([]));
 });
 
-async function ratedReview(method: "home" | "agency" = "home", rateIndex = 0) {
+async function chooseOption(screen: ReturnType<typeof render>, name: RegExp) {
+  await screen.findByRole("radio", { name });
+  fireEvent.press(screen.getByRole("radio", { name }));
+}
+
+async function ratedReview(method: "home" | "agency" = "home", option = /^Journey home/) {
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent(screen.getByTestId("delivery-method"), "valueChange", method === "home" ? 1 : 2);
   const district = getPeruDistrict("150122")!;
   fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
   fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
   fireEvent.changeText(screen.getByLabelText("Buscar distrito"), district.code);
   fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", rateIndex);
+  await chooseOption(screen, method === "home" ? option : /^Journey agency/);
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Journey recipient");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999123456");
   if (method === "home") fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Journey street");
@@ -243,8 +246,7 @@ test("mobile creates a rated home order and payment atomically with the full sel
 
 test("mobile creates free rated agency delivery with the courier and catalog agency of the rate", async () => {
   const screen = await ratedReview("agency");
-  expect(screen.queryByTestId("delivery-courier")).toBeNull();
-  expect(screen.getByTestId("delivery-agency")).toBeTruthy();
+  expect(screen.getByRole("radio", { name: /^Journey branch/ }).props.accessibilityState.checked).toBe(true);
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
   await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
   const id = mockReplace.mock.calls[0][0].split("/").at(-1);
@@ -273,10 +275,9 @@ test("mobile price conflict leaves no order and preserves fields for explicit ra
   await screen.findByText(/La tarifa cambió/);
   expect(mockReplace).not.toHaveBeenCalled();
   expect(await mockOrders.listPendingOrders(process.env.ORDER_JOURNEY_COMPANY!)).toEqual(ok([]));
+  await screen.findByRole("radio", { name: /^Journey home.*10\.00/ });
+  await chooseOption(screen, /^Journey home/);
   expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Journey street");
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
   expect(screen.getAllByText(/S\/\s20\.00/).length).toBeGreaterThan(0);
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
   await waitFor(() => expect(mockReplace).toHaveBeenCalledTimes(1));
@@ -286,7 +287,7 @@ test("mobile price conflict leaves no order and preserves fields for explicit ra
 });
 
 test("rated mobile creation keeps the same charge through the queue after a lost response and restart", async () => {
-  const saved = await queuedAfterLostResponse(await ratedReview("home", 1));
+  const saved = await queuedAfterLostResponse(await ratedReview("home", /^Overlapping home/));
   expect(saved).toMatchObject({ version: 2, shownTotal: { amount: 22, currency: "PEN" },
     request: { delivery: { expectedPrice: { amount: 12, currency: "PEN" }, delivery: { method: "home", rateId: expect.any(String) } } } });
   const id = saved.id;
@@ -315,15 +316,14 @@ test("a refused saved sale opens on its page, reviews a current rate and saves t
   restartOperations();
   const screen = render(<NewOrderScreen />);
   fireEvent.press(await screen.findByRole("button", { name: "Revisar venta" }));
-  await screen.findByLabelText(/Dirección de entrega/);
-  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Recovery street");
+  await screen.findByTestId("delivery-department");
   const district = getPeruDistrict("150122")!;
   fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
   fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
   fireEvent.changeText(screen.getByLabelText("Buscar distrito"), district.code);
   fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
+  await chooseOption(screen, /^Overlapping home/);
+  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Recovery street");
   expect(screen.getAllByText(/S\/\s22\.00/).length).toBeGreaterThan(0);
   fireEvent.press(screen.getByRole("button", { name: "Guardar otra vez" }));
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(`/orders/${orderId}`));
@@ -354,14 +354,14 @@ test("a restarted rated attempt with a real HTTP price conflict saves a fresh ra
   expect(await mockOrders.listPendingOrders(companyId)).toEqual(ok([{ ...pending, rejection: { code: "TOTAL_CHANGED", message: expect.any(String) } }]));
   const screen = render(<NewOrderScreen />);
   fireEvent.press(await screen.findByRole("button", { name: "Revisar venta" }));
-  expect(await screen.findByLabelText(/Dirección de entrega/)).toHaveProp("value", "Restart street");
+  await screen.findByTestId("delivery-department");
   const district = getPeruDistrict("150122")!;
   fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
   fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
   fireEvent.changeText(screen.getByLabelText("Buscar distrito"), district.code);
   fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
+  await chooseOption(screen, /^Overlapping home/);
+  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Restart street");
   expect(screen.getAllByText(/S\/\s22\.00/).length).toBeGreaterThan(0);
   fireEvent.press(screen.getByRole("button", { name: "Guardar otra vez" }));
   await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(`/orders/${orderId}`), { timeout: 10000 });

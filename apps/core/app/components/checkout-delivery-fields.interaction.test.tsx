@@ -6,7 +6,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import resources from "@core/app/locales";
-import { CheckoutDeliveryFields } from "@core/app/components/checkout-delivery-fields";
+import { CheckoutDeliveryFields, type CheckoutDeliveryDraft } from "@core/app/components/checkout-delivery-fields";
 import { enterLocationMethod } from "@core/app/components/checkout-location";
 import { requestBuyerDeliveryQuotation } from "@core/src/features/delivery-settings/infrastructure/quotation-api";
 import { err, ok } from "@shared/functional";
@@ -454,7 +454,7 @@ test("the re-quotation of a recovery keeps the chosen agency and shows its new t
   requests.mockResolvedValueOnce(quotedAgencies("d1", 120)).mockResolvedValueOnce(quotedAgencies("d2", 130));
   const { render, prepared } = await mountRecovering(optionsOf(null, lima));
   await choose(input("district"), "miraflores");
-  await act(async () => document.querySelector<HTMLElement>('input[value="00000000-0000-4000-8000-0000000000b2"]')!.click());
+  await act(async () => document.querySelector<HTMLElement>('[role="radio"][value="00000000-0000-4000-8000-0000000000b2"]')!.click());
   await typed(document.querySelector<HTMLInputElement>("#delivery-document")!, "73210567");
   await render({});
   expect(prepared()).toMatchObject({ orderTotal: { amount: 130 }, delivery: { selection: { rateId: "00000000-0000-4000-8000-0000000000d2", agencyId: "00000000-0000-4000-8000-0000000000b2" } } });
@@ -462,7 +462,7 @@ test("the re-quotation of a recovery keeps the chosen agency and shows its new t
 
 test("Pasar a Entrega a domicilio is absent from the no-agencies message when home is not offered", async () => {
   await mount(optionsOf(null, places({ districtCodes: ["150122"] })));
-  expect(document.body.textContent).toContain("No hay agencias disponibles para envío a MIRAFLORES.");
+  expect(document.body.textContent).toContain("No hay agencias disponibles para envío a Miraflores.");
   expect(document.body.textContent).not.toContain("Pasar a Entrega a domicilio");
 });
 
@@ -513,7 +513,7 @@ test("without a delivery, the form starts at the agency of the customer's last a
   await mount(optionsOf(lima, lima), { ...checkout, lastDelivery: { method: "agency", districtCode: "150122", agencyId: lastAgency.id, recipientDocument: { documentType: "national_id", document: "73210567" } } });
   expect(document.querySelector<HTMLInputElement>("input[type=radio][value=agency]")!.checked).toBe(true);
   expect(values()).toEqual(["Lima", "Lima", "Miraflores"]);
-  expect(document.querySelector<HTMLInputElement>("input[name=delivery-agency]:checked")?.value).toBe(lastAgency.id);
+  expect(document.querySelector<HTMLButtonElement>('[role="radio"][data-state="checked"]')?.value).toBe(lastAgency.id);
   expect(document.querySelector<HTMLInputElement>("#delivery-document")!.value).toBe("73210567");
 });
 
@@ -606,4 +606,172 @@ test("store pickup on an order with an order discount totals the products after 
     options={{ home: { offered: false }, agency: { offered: false }, store: { enabled: true, pickupPoint: { name: "Tienda", address: "Av. Lima 1", instructions: null } } }}
     recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} /></I18nextProvider>));
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ orderTotal: { amount: 1, currency: "PEN" } }));
+});
+
+const dispatching = (days: string[] | null, suffix = "d1") => ok({ rates: [{ ...motorizado, id: `00000000-0000-4000-8000-0000000000${suffix}`, deliveryPayment: "prepaid", extraFee: null,
+  orderTotal: { amount: 120, currency: "PEN" }, dispatch: days ? { days, transitDays: 2 } : null }] } as never);
+const dayButtons = () => [...document.querySelectorAll<HTMLButtonElement>('[aria-labelledby="delivery-day-label"] button')];
+const pressedDays = () => dayButtons().filter(button => button.getAttribute("aria-checked") === "true").map(button => button.textContent);
+type DispatchProps = Readonly<{ dayRefused?: boolean; dayAsked?: boolean; recoveryVersion?: number }>;
+/** Mounts the delivery step; `render` answers a new confirmation, which quotes again when `recoveryVersion` changes. */
+async function mountStep(props: DispatchProps = {}, options = optionsOf(lima, null)) {
+  const drafts: (CheckoutDeliveryDraft | null)[] = [];
+  const onChange = (draft: CheckoutDeliveryDraft | null) => { drafts.push(draft); };
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = (next: DispatchProps) => act(async () => root.render(<I18nextProvider i18n={instances.es}><CheckoutDeliveryFields orderId="00000000-0000-4000-8000-000000000001" checkout={checkout}
+    options={options} recipient={{ name: "Ana", phone: "+51977909427" }} onChange={onChange} {...next} /></I18nextProvider>));
+  await render(props);
+  mounted.push(() => root.unmount());
+  await choose(input("district"), "miraflores");
+  return { render, prepared: () => drafts.at(-1) };
+}
+async function mountDispatch(props: DispatchProps = {}) {
+  const step = await mountStep(props);
+  await chooseRate("Motorizado");
+  await writeAddress();
+  return step;
+}
+
+test("an option with dispatch days selects the first one, says when it arrives and sends the chosen day", async () => {
+  requests.mockResolvedValue(dispatching(["2026-12-29", "2026-12-31"]));
+  const { prepared } = await mountDispatch();
+  expect(dayButtons().map(button => button.textContent)).toEqual(["mar 29 dic", "jue 31 dic"]);
+  expect(pressedDays()).toEqual(["mar 29 dic"]);
+  expect(document.body.textContent).toContain("Llega en 2 días");
+  expect(document.body.textContent).toContain("Llega aproximadamente el jue 31 dic");
+  await act(async () => dayButtons()[1]!.click());
+  expect(document.body.textContent).toContain("Llega aproximadamente el sáb 2 ene");
+  expect(prepared()).toMatchObject({ delivery: { kind: "replace", dispatchDay: "2026-12-31" } });
+  expect(prepared()!.dayMissing).toBeUndefined();
+});
+
+test("after a refused day none is selected, and confirming without one marks the field", async () => {
+  requests.mockResolvedValue(dispatching(["2026-12-29", "2026-12-31"]));
+  const { render, prepared } = await mountDispatch();
+  await act(async () => dayButtons()[1]!.click());
+  await render({ recoveryVersion: 1, dayRefused: true, dayAsked: true });
+  expect(pressedDays()).toEqual([]);
+  expect(prepared()).toMatchObject({ dayMissing: true });
+  expect(prepared()!.delivery).not.toHaveProperty("dispatchDay");
+  expect(document.body.textContent).toContain("Elige un día de despacho.");
+  // A later answer about something else does not select one either.
+  await render({ recoveryVersion: 2 });
+  expect(pressedDays()).toEqual([]);
+  expect(prepared()).toMatchObject({ dayMissing: true });
+  await act(async () => dayButtons()[1]!.click());
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: "2026-12-31" } });
+  expect(document.body.textContent).not.toContain("Elige un día de despacho.");
+});
+
+const tuesday = "2026-12-29", thursday = "2026-12-31", friday = "2027-01-01";
+const expectNoDay = (prepared: CheckoutDeliveryDraft | null | undefined) => {
+  expect(pressedDays()).toEqual([]);
+  expect(prepared).toMatchObject({ dayMissing: true });
+  expect(prepared!.delivery).not.toHaveProperty("dispatchDay");
+};
+
+test("a clicked day that a new quotation no longer offers is not replaced by another", async () => {
+  requests.mockResolvedValueOnce(dispatching([tuesday, thursday])).mockResolvedValue(dispatching([tuesday, friday], "d2"));
+  const { render, prepared } = await mountDispatch();
+  await act(async () => dayButtons()[1]!.click());
+  await render({ recoveryVersion: 1 });
+  expectNoDay(prepared());
+});
+
+test("a clicked day that a new quotation still offers stays", async () => {
+  requests.mockResolvedValueOnce(dispatching([tuesday, thursday])).mockResolvedValue(dispatching([thursday, friday], "d2"));
+  const { render, prepared } = await mountDispatch();
+  await act(async () => dayButtons()[1]!.click());
+  await render({ recoveryVersion: 1 });
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: thursday } });
+});
+
+const agencyOf = (id: string, name: string) => ({ id: `00000000-0000-4000-8000-0000000000${id}`, name, address: `${name} 229`,
+  courier: { id: "00000000-0000-4000-8000-0000000000c1", name: "Shalom" }, location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } });
+/** One agency option per entry, each with its own days. */
+const agencyQuotation = (...rates: readonly Readonly<{ suffix: string; agencies: readonly ReturnType<typeof agencyOf>[]; days: readonly string[]; level?: string }>[]) =>
+  ok({ rates: rates.map(({ suffix, agencies, days, level = "district" }) => ({ ...motorizado, id: `00000000-0000-4000-8000-0000000000${suffix}`, method: "agency", deliveryPayment: "prepaid",
+    extraFee: null, orderTotal: { amount: 120, currency: "PEN" }, level, agencies, dispatch: { days, transitDays: 2 } })) } as never);
+const uno = agencyOf("b1", "Miraflores Uno"), dos = agencyOf("b2", "Miraflores Dos");
+const pickAgency = (id: string) => act(async () => { document.querySelector<HTMLElement>(`[role="radio"][value="${id}"]`)!.click(); });
+async function mountAgency() {
+  const step = await mountStep({}, optionsOf(null, lima));
+  await typed(document.querySelector<HTMLInputElement>("#delivery-document")!, "73210567");
+  return step;
+}
+
+test("the preselected day of an agency chosen without a click is not replaced by another", async () => {
+  requests.mockResolvedValueOnce(agencyQuotation({ suffix: "d1", agencies: [uno], days: [tuesday, thursday] }))
+    .mockResolvedValue(agencyQuotation({ suffix: "d2", agencies: [uno], days: [thursday] }));
+  const { render, prepared } = await mountAgency();
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: tuesday } });
+  await render({ recoveryVersion: 1 });
+  expectNoDay(prepared());
+});
+
+test.each([["province", "Estas son las de la provincia de Lima."], ["department", "Estas son las del departamento de Lima."]])(
+  "the notice of the agencies of the %s names the places in normal case", async (level, others) => {
+    requests.mockResolvedValue(agencyQuotation({ suffix: "d1", agencies: [uno, dos], days: [], level }));
+    await mountAgency();
+    expect(document.body.textContent).toContain(`No hay agencias en Miraflores. ${others}`);
+  });
+
+test("another agency keeps the day it ships and otherwise takes its first day", async () => {
+  requests.mockResolvedValueOnce(agencyQuotation({ suffix: "d1", agencies: [uno], days: [tuesday, thursday] }, { suffix: "d2", agencies: [dos], days: [friday] }))
+    .mockResolvedValue(agencyQuotation({ suffix: "d3", agencies: [uno], days: [friday] }, { suffix: "d4", agencies: [dos], days: [tuesday] }));
+  const { render, prepared } = await mountAgency();
+  await pickAgency(uno.id);
+  await act(async () => dayButtons()[1]!.click());
+  await pickAgency(dos.id);
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: friday } });
+  await pickAgency(uno.id);
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: tuesday } });
+  await render({ recoveryVersion: 1 });
+  expectNoDay(prepared());
+});
+
+const express = { ...motorizado, id: "00000000-0000-4000-8000-0000000000f1", optionId: "00000000-0000-4000-8000-0000000000f2", name: "Express" };
+const twoOptions = (suffix: string, days: readonly string[], expressDays: readonly string[]) => ok({ rates: [
+  { ...motorizado, id: `00000000-0000-4000-8000-0000000000${suffix}`, deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: 120, currency: "PEN" }, dispatch: { days, transitDays: 2 } },
+  { ...express, id: `00000000-0000-4000-8000-000000000${suffix}f`, deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: 130, currency: "PEN" }, dispatch: { days: expressDays, transitDays: 1 } },
+] } as never);
+
+test("another option keeps the day it ships, until a new quotation withdraws it", async () => {
+  requests.mockResolvedValueOnce(twoOptions("d1", [tuesday, thursday], [friday, thursday])).mockResolvedValue(twoOptions("d2", [tuesday], [friday]));
+  const { render, prepared } = await mountDispatch();
+  await act(async () => dayButtons()[1]!.click());
+  await chooseRate("Express");
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: thursday } });
+  await render({ recoveryVersion: 1 });
+  expectNoDay(prepared());
+});
+
+test("another option that does not ship the day takes its first day", async () => {
+  requests.mockResolvedValue(twoOptions("d1", [tuesday, thursday], [friday]));
+  const { prepared } = await mountDispatch();
+  await act(async () => dayButtons()[1]!.click());
+  await chooseRate("Express");
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: friday } });
+});
+
+test("changing the method and coming back selects the first day again", async () => {
+  requests.mockResolvedValue(dispatching([tuesday, thursday]));
+  const { prepared } = await mountStep({}, optionsOf(lima, lima));
+  await chooseRate("Motorizado");
+  await writeAddress();
+  await act(async () => dayButtons()[1]!.click());
+  await pickMethod("agency");
+  await pickMethod("home");
+  await chooseRate("Motorizado");
+  expect(prepared()).toMatchObject({ delivery: { dispatchDay: tuesday } });
+});
+
+test("an option without dispatch days asks for no day", async () => {
+  requests.mockResolvedValue(dispatching(null));
+  const { prepared } = await mountDispatch();
+  expect(document.body.textContent).not.toContain("Día de despacho");
+  expect(document.body.textContent).not.toContain("Llega");
+  expect(prepared()!.delivery).not.toHaveProperty("dispatchDay");
 });

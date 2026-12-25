@@ -157,8 +157,8 @@ test("serializes the order source and defaults to manual", () => {
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid fixture");
-  expect(toOrderAggregateJson({ ...built.data, chatId: id(5) as ChatId }, null, { discounts: false }).source).toBe("whatsapp");
-  expect(toOrderAggregateJson(built.data, null, { discounts: false }).source).toBe("manual");
+  expect(toOrderAggregateJson({ ...built.data, chatId: id(5) as ChatId }, null, { discounts: false, dispatch: false }).source).toBe("whatsapp");
+  expect(toOrderAggregateJson(built.data, null, { discounts: false, dispatch: false }).source).toBe("manual");
   expect(orderSchema.shape.source.safeParse("telegram").success).toBe(false);
 });
 
@@ -168,8 +168,8 @@ test("the aggregate contract exposes the tax submission lock status only and ORD
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-01"), items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid fixture");
-  expect(toOrderAggregateJson(built.data, null, { discounts: false }).taxSubmissionLock).toBeNull();
-  const locked = toOrderAggregateJson({ ...built.data, taxSubmissionLock: { saleDocumentId: id(9), status: "in_doubt" } }, null, { discounts: false });
+  expect(toOrderAggregateJson(built.data, null, { discounts: false, dispatch: false }).taxSubmissionLock).toBeNull();
+  const locked = toOrderAggregateJson({ ...built.data, taxSubmissionLock: { saleDocumentId: id(9), status: "in_doubt" } }, null, { discounts: false, dispatch: false });
   expect(locked.taxSubmissionLock).toEqual({ status: "in_doubt" });
   expect(JSON.stringify(locked)).not.toContain(id(9));
   for (const invalid of [{ status: "x" }, { saleDocumentId: id(9), status: "issued" }, undefined])

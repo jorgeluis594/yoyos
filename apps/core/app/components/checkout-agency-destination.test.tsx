@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import resources from "@core/app/locales";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { CheckoutAgencyDestination } from "@core/app/components/checkout-agency-destination";
 import type { AgencyChoice, AgencyChoices } from "@core/app/checkout-agency-choices";
 
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "es", resources });
 
@@ -27,11 +30,11 @@ const options = (html: string) => [...host(html).querySelectorAll("[data-store-p
 test("district level shows the destination agencies as radios with name, street and district, courier and price, without a notice or a select", () => {
   const html = render({ level: "district", choices: [olva, cayma] });
   const group = host(html).querySelector("[role=radiogroup]")!;
-  expect(group.querySelector("#delivery-agency-label")?.textContent).toBe("Agencia de destino");
+  expect(host(html).querySelector("#delivery-agency-label")?.textContent).toBe("Agencia de destino");
   expect(group.getAttribute("aria-labelledby")).toBe("delivery-agency-label");
   expect(html).not.toContain("<select");
   const [first, second] = options(html);
-  expect(first.querySelector("input[type=radio][name=delivery-agency]")?.getAttribute("value")).toBe("a1");
+  expect(first.querySelector("[role=radio]")?.getAttribute("value")).toBe("a1");
   expect([...first.querySelectorAll("span")].map(span => span.children.length === 0 ? span.textContent : null).filter(Boolean).map(text => text!.replace(/\s/g, " "))).toEqual(["Olva Cayma", "Av. Test 1 · Cayma", "Shalom", "S/ 10.00"]);
   expect(second.textContent).toContain("Agencia Cayma");
   expect(html).not.toContain('role="status"');
@@ -56,13 +59,13 @@ test("an unpriced agency reads «Se paga en destino» and a priced one paid at d
 
 test("province level shows the province notice above the list with catalog names", () => {
   const html = render({ level: "province", choices: [olva, cayma] });
-  expect(html).toContain("No hay agencias en CHARACATO; te mostramos las de la provincia de AREQUIPA");
+  expect(html).toContain("No hay agencias en CHARACATO. Estas son las de la provincia de AREQUIPA.");
   expect(html.indexOf("No hay agencias en")).toBeLessThan(html.indexOf("Agencia de destino"));
 });
 
 test("department level shows the department notice naming district, province and department", () => {
   const html = render({ level: "department", choices: [olva] });
-  expect(html).toContain("No hay agencias en CHARACATO ni en la provincia de AREQUIPA; te mostramos las del departamento de AREQUIPA");
+  expect(html).toContain("No hay agencias en CHARACATO. Estas son las del departamento de AREQUIPA.");
 });
 
 test("no agencies offers Cambiar distrito and Pasar a Entrega a domicilio only when home is offered", () => {
@@ -78,5 +81,20 @@ test("no agencies offers Cambiar distrito and Pasar a Entrega a domicilio only w
 
 test("a single agency renders selected", () => {
   const html = render({ level: "district", choices: [olva] }, { value: "a1" });
-  expect(host(html).querySelector<HTMLInputElement>("input[value=a1]")?.checked).toBe(true);
+  expect(host(html).querySelector("[role=radio][value=a1]")?.getAttribute("aria-checked")).toBe("true");
+});
+
+test("Enter in the agency search does not submit the checkout around it", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const many = Array.from({ length: 9 }, (_, index) => choice(`m${index}`, `Agencia ${index}`, 10, "040103", "CAYMA"));
+  await act(async () => root.render(<I18nextProvider i18n={i18n}><form><CheckoutAgencyDestination choices={{ level: "district", choices: [many[0]!, ...many.slice(1)] }} buyerDistrict={buyerDistrict}
+    value="" homeOffered onChange={() => undefined} onChangeDistrict={() => undefined} onSwitchToHome={() => undefined} /></form></I18nextProvider>));
+  const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(async () => { container.querySelector('input[type="search"]')!.dispatchEvent(enter); });
+  expect(enter.defaultPrevented).toBe(true);
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
 });

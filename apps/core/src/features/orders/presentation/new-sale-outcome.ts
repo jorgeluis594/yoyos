@@ -65,8 +65,9 @@ export function saleOutcome(result: SaleActionResult, context: Readonly<{ t: TFu
 export function applyRateRecovery(state: OrderViewState, rate: SaleOutcome["rate"]): OrderViewState {
   if (rate === "keep" || state.draft.delivery.tab === "none") return state;
   const { delivery } = state.draft;
-  const fields: DeliveryFields = { ...delivery.fields, rateId: "", agencyId: "", ratePrice: undefined };
-  return { ...state, quoteEpoch: (state.quoteEpoch ?? 0) + 1, draft: { ...state.draft, delivery: { ...delivery, fields } } };
+  const fields: DeliveryFields = { ...delivery.fields, optionId: "", courierId: null, rateId: "", agencyId: "", ratePrice: undefined };
+  const dayOption = delivery.dayOption ?? (delivery.tab === "store" ? "store" : delivery.fields.optionId);
+  return { ...state, quoteEpoch: (state.quoteEpoch ?? 0) + 1, draft: { ...state.draft, delivery: { ...delivery, fields, dayOption } } };
 }
 
 const savedMarkKey = "order-view-saved";

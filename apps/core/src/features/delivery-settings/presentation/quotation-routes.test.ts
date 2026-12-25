@@ -4,7 +4,7 @@ import { ok, err } from "@shared/functional";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import { orders } from "@core/src/features/orders";
-import type { QuotationWithRates } from "@core/src/features/delivery-settings/domain/quotation";
+import type { CreatedQuotation } from "@core/src/features/delivery-settings/application/create-quotation";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import * as apiAuth from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -82,9 +82,9 @@ test("agency rates are answered with their eligible agencies, courier and catalo
   const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
   const base = { id: id(10), companyId, quotationId: id(11), price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 1, createdAt: new Date(0), optionId: id(12), districtCode: "150122" };
   const value = { quotation: { id: id(11), companyId, destination: { country: "PE", districtCode: "150122", address: null, instructions: null }, createdAt: new Date(0) },
-    rates: [{ rate: { ...base, method: "agency" }, name: "Agency", zoneName: "Lima", agencies: [{ agency: { id: id(20), courierId: id(30), name: "Branch", address: "Av. Test 123",
+    rates: [{ rate: { ...base, method: "agency" }, name: "Agency", zoneName: "Lima", dispatch: null, level: "district", agencies: [{ agency: { id: id(20), courierId: id(30), name: "Branch", address: "Av. Test 123",
       districtCode: "150122", enabled: true, courierEnabled: true }, courier: { id: id(31), catalogId: id(30), name: "Shalom", enabled: true, catalogEnabled: true } }] }] };
-  vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(ok(value as unknown as QuotationWithRates));
+  vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(ok(value as unknown as CreatedQuotation));
   const response = await request();
   expect(response.status).toBe(201);
   expect(response.body.rates).toEqual([{ id: id(10), method: "agency", optionId: id(12), name: "Agency", zoneName: "Lima", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, orderTotal: { amount: 15, currency: "PEN" }, deliveryCharge: { amount: 5, currency: "PEN" },
@@ -103,13 +103,13 @@ test("quotation authorization reads the checkout without looking up product phot
 
 const rateId = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 function quoted(districtCode: string, rates: readonly unknown[]) {
-  return ok({ quotation: { id: rateId(11), companyId, destination: { country: "PE", districtCode, address: null, instructions: null }, createdAt: new Date(0) }, rates } as unknown as QuotationWithRates);
+  return ok({ quotation: { id: rateId(11), companyId, destination: { country: "PE", districtCode, address: null, instructions: null }, createdAt: new Date(0) }, rates, savedOption: null } as unknown as CreatedQuotation);
 }
-const homeRate = { rate: { id: rateId(10), companyId, quotationId: rateId(11), method: "home", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 1, createdAt: new Date(0), optionId: rateId(12), districtCode: "080101" }, name: "Home", zoneName: "Zone" };
-const shalom = { rate: { ...homeRate.rate, id: rateId(13), method: "agency" }, name: "Shalom", zoneName: "Zone", agencies: [{ agency: { id: rateId(20), courierId: rateId(30), name: "Branch",
+const homeRate = { rate: { id: rateId(10), companyId, quotationId: rateId(11), method: "home", price: { amount: 5, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 1, createdAt: new Date(0), optionId: rateId(12), districtCode: "080101" }, name: "Home", zoneName: "Zone", dispatch: null };
+const shalom = { rate: { ...homeRate.rate, id: rateId(13), method: "agency" }, name: "Shalom", zoneName: "Zone", dispatch: null, level: "department", agencies: [{ agency: { id: rateId(20), courierId: rateId(30), name: "Branch",
   address: "Av. Test 123", districtCode: "040101", enabled: true, courierEnabled: true }, courier: { id: rateId(31), catalogId: rateId(30), name: "Shalom", enabled: true, catalogEnabled: true } }] };
 
-test("buyer quotation logs trigger, rate counts and agency rates in the destination department without the order id", async () => {
+test("buyer quotation logs trigger, rate counts and how near the agencies are without the order id", async () => {
   authorize();
   const info = vi.spyOn(log, "info").mockImplementation(() => undefined);
   const create = vi.spyOn(deliverySettings, "createQuotation");
@@ -121,9 +121,9 @@ test("buyer quotation logs trigger, rate counts and agency rates in the destinat
   expect((await request({ trigger: "picked" }, "080101")).status).toBe(201);
   const events = info.mock.calls.map(([fields]) => fields as Record<string, unknown>).filter(fields => fields.event === "buyer_quotation_created");
   expect(events).toEqual([
-    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 0, agencyRateCount: 0, atDestinationRateCount: 0, agencyRateInDepartmentCount: 0 },
-    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "automatic", homeRateCount: 0, agencyRateCount: 0, atDestinationRateCount: 0, agencyRateInDepartmentCount: 0 },
-    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 1, agencyRateCount: 1, atDestinationRateCount: 0, agencyRateInDepartmentCount: 0 },
+    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 0, agencyRateCount: 0, atDestinationRateCount: 0, agencyLevels: [], dispatchRateCount: 0 },
+    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "automatic", homeRateCount: 0, agencyRateCount: 0, atDestinationRateCount: 0, agencyLevels: [], dispatchRateCount: 0 },
+    { event: "buyer_quotation_created", quotationId: rateId(11), trigger: "picked", homeRateCount: 1, agencyRateCount: 1, atDestinationRateCount: 0, agencyLevels: ["department"], dispatchRateCount: 0 },
   ]);
   expect(JSON.stringify(info.mock.calls)).not.toContain(orderId);
 });
@@ -166,4 +166,34 @@ test("only a seller that reads discounts receives the zones and the active free 
   expect(offers).not.toHaveBeenCalled();
   const informed = await request({}, "080101", false, { "x-order-discounts": "1" });
   expect(informed.body).toMatchObject({ freeDeliveries: [offer], rates: [{ zoneId: rateId(41) }] });
+});
+
+const offered = { days: ["2026-12-29", "2026-12-31"], transitDays: 2 } as const;
+const withDays = () => ok({ ...(quoted("080101", [{ ...shalom, dispatch: offered }]) as { data: CreatedQuotation }).data, savedOption: { dispatch: offered } } as unknown as CreatedQuotation);
+
+test("only a client that reads dispatch days receives the level, the days and the saved option", async () => {
+  authorize();
+  vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(withDays());
+  const plain = await request({}, "080101");
+  expect(plain.body).not.toHaveProperty("savedOption");
+  expect(plain.body.rates[0]).not.toHaveProperty("dispatch");
+  expect(plain.body.rates[0]).not.toHaveProperty("level");
+  const buyer = await request({}, "080101", true, { "x-delivery-dispatch": "1" });
+  expect(buyer.body.rates).toMatchObject([{ level: "department", dispatch: offered }]);
+  expect(buyer.body).not.toHaveProperty("savedOption");
+});
+
+test("the saved option is asked for and answered for the seller only", async () => {
+  const create = vi.spyOn(deliverySettings, "createQuotation").mockResolvedValue(withDays());
+  authorize();
+  await request({ savedOptionId: rateId(12) }, "080101");
+  expect(create.mock.calls[0][0].savedOptionId).toBeUndefined();
+  vi.spyOn(apiAuth, "loadApiAccess").mockImplementation(async (_request, response, next) => {
+    response.locals.auth = { status: "ready", company: { id: companyId } } as unknown as typeof response.locals.auth;
+    next();
+  });
+  vi.spyOn(apiAuth, "requireApiCompany").mockImplementation((_request, _response, next) => next());
+  const seller = await request({ savedOptionId: rateId(12) }, "080101", false, { "x-delivery-dispatch": "1" });
+  expect(create.mock.calls[1][0].savedOptionId).toBe(rateId(12));
+  expect(seller.body.savedOption).toEqual({ dispatch: offered });
 });

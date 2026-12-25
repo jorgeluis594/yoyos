@@ -32,7 +32,7 @@ export async function resolveShippingCost(input: unknown, context: Readonly<{ co
     const snapshot = parseDeliverySnapshot({ ...selection, pickupPoint: found.data.store.pickupPoint,
       settingsVersion: found.data.version, recordedBy: context.author });
     if (!snapshot.success) return snapshot;
-    resolved = { delivery: snapshot.data, cost: { amount: 0, currency }, zoneId: null };
+    resolved = { delivery: snapshot.data, cost: { amount: 0, currency }, zoneId: null, dispatch: null };
   } else {
     const rate = await deps.resolveSelectedDeliveryRate(selection.method === "home"
       ? { companyId: context.companyId, rateId: selection.rateId, method: "home", districtCode: selection.destination.districtCode }
@@ -43,7 +43,7 @@ export async function resolveShippingCost(input: unknown, context: Readonly<{ co
     if (!price.success) return price;
     const snapshot = buildRatedDeliverySnapshot(selection, rate.data, context.author);
     if (!snapshot.success) return snapshot;
-    resolved = { delivery: snapshot.data, cost: price.data, zoneId: rate.data.zoneId };
+    resolved = { delivery: snapshot.data, cost: price.data, zoneId: rate.data.zoneId, dispatch: rate.data.dispatch };
   }
   // A price that appears or disappears is a new quote; only two different prices are a changed total.
   if ((resolved.cost === null) !== (expected.data === null)) return err({ code: "RATE_UNAVAILABLE", message: "Selected delivery rate is unavailable" });

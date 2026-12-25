@@ -23,7 +23,7 @@ function fixture() {
   if (!built.success) throw new Error(built.error.message);
   const value = { quotation: built.data.quotation, rate: built.data.rates[0].rate };
   const input = { companyId: value.rate.companyId, rateId: value.rate.id, districtCode: value.rate.districtCode, method: "home" as const };
-  const deps = { readConfigurationForShare: vi.fn(async () => ok(configuration)), findRateWithQuotation: vi.fn(async () => ok(value)) };
+  const deps = { readConfigurationForShare: vi.fn(async () => ok(configuration)), findRateWithQuotation: vi.fn(async () => ok(value)), clock: () => new Date("2026-12-24T15:00:00Z") };
   return { input, value, zone, configuration, deps, otherCompany: other.data };
 }
 
@@ -31,7 +31,7 @@ test("selected rate preserves its snapshot version across unrelated configuratio
   const f = fixture();
   f.configuration.settings = { ...f.configuration.settings, version: 9 };
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId,
-    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, method: "home", optionId: f.zone.options[0].id, zoneId: f.zone.id }));
+    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, dispatch: null, method: "home", optionId: f.zone.options[0].id, zoneId: f.zone.id }));
 });
 
 test("price changes return currentPrice without modifying the generated rate", async () => {
@@ -76,7 +76,7 @@ test("agency rates require agency delivery, an enabled courier and an eligible a
   const f = fixture();
   const agencyId = id(70);
   const catalogId = id(61) as unknown as Courier["catalogId"];
-  const option = { ...f.zone.options[0], method: "agency" as const, agencyIds: [agencyId as unknown as DeliveryAgencyId] };
+  const option = { ...f.zone.options[0], method: "agency" as const, courierId: catalogId };
   const agency = { id: agencyId as unknown as DeliveryAgencyId, courierId: catalogId, name: "Agency", address: "Street",
     districtCode: "150122" as typeof f.input.districtCode, enabled: true, courierEnabled: true };
   const courier: Courier = { id: id(60) as Courier["id"], catalogId, name: "Courier", enabled: true, catalogEnabled: true };
@@ -84,20 +84,35 @@ test("agency rates require agency delivery, an enabled courier and an eligible a
   const value = { ...f.value, rate: { ...f.value.rate, method: "agency" as const } };
   const configuration: DeliveryConfiguration = { ...f.configuration, zones: [{ ...f.zone, options: [option] }], agencies: [agency],
     settings: { ...f.configuration.settings, agency: { enabled: true }, couriers: [courier] } };
-  const deps = { readConfigurationForShare: async () => ok(configuration), findRateWithQuotation: async () => ok(value) };
+  const deps = { ...f.deps, readConfigurationForShare: async () => ok(configuration), findRateWithQuotation: async () => ok(value) };
   expect(await resolveSelectedDeliveryRate(input, deps)).toEqual(ok({ quotationId: f.value.quotation.id, rateId: f.input.rateId, optionId: option.id, zoneId: f.zone.id,
-    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, method: "agency", courier: { id: courier.id, name: "Courier" },
+    price: { amount: 8, currency: "PEN" }, deliveryPayment: "prepaid", extraFee: null, settingsVersion: 2, dispatch: null, method: "agency", courier: { id: courier.id, name: "Courier" },
     agency: { id: agency.id, name: "Agency", address: "Street", districtCode: "150122" } }));
-  // An agency outside the option's associations is unavailable, even when it exists in the catalog.
+  // An agency that is not one of the courier's is unavailable.
   expect(await resolveSelectedDeliveryRate({ ...input, agencyId: id(71) as unknown as DeliveryAgencyId }, deps)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   // A vanished agency wins over a price change: the buyer must pick again, not just accept a new total.
   expect(await resolveSelectedDeliveryRate(input, { ...deps, readConfigurationForShare: async () => ok({ ...configuration, agencies: [],
     zones: [{ ...configuration.zones[0], options: [{ ...option, price: { amount: 9, currency: "PEN" } }] }] }) })).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   for (const change of [{ settings: { ...configuration.settings, couriers: [{ ...courier, catalogEnabled: false }] } }, { agencies: [] }, { agencies: [{ ...agency, enabled: false }] }, { agencies: [{ ...agency, courierEnabled: false }] },
-    { settings: { ...configuration.settings, couriers: [{ ...courier, enabled: false }] } }, { settings: { ...configuration.settings, agency: { enabled: false } } }]) {
+    { settings: { ...configuration.settings, agency: { enabled: false } } }]) {
     expect(await resolveSelectedDeliveryRate(input, { ...deps, readConfigurationForShare: async () => ok({ ...configuration, ...change }) }))
       .toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
   }
+});
+
+test("a rate with an agency outside the nearest level is unavailable", async () => {
+  const f = fixture();
+  const catalogId = id(61) as unknown as Courier["catalogId"];
+  const agency = (value: number, districtCode: string) => ({ id: id(value) as unknown as DeliveryAgencyId, courierId: catalogId, name: "Agency", address: "Street",
+    districtCode: districtCode as typeof f.input.districtCode, enabled: true, courierEnabled: true });
+  const courier: Courier = { id: id(60) as Courier["id"], catalogId, name: "Courier", enabled: true, catalogEnabled: true };
+  const configuration: DeliveryConfiguration = { ...f.configuration, zones: [{ ...f.zone, options: [{ ...f.zone.options[0], method: "agency", courierId: catalogId }] }],
+    agencies: [agency(70, "150122"), agency(71, "150141")], settings: { ...f.configuration.settings, agency: { enabled: true }, couriers: [courier] } };
+  const deps = { ...f.deps, readConfigurationForShare: async () => ok(configuration),
+    findRateWithQuotation: async () => ok({ ...f.value, rate: { ...f.value.rate, method: "agency" as const } }) };
+  const chosen = (agencyId: number) => resolveSelectedDeliveryRate({ ...f.input, method: "agency", agencyId: id(agencyId) as unknown as DeliveryAgencyId }, deps);
+  expect(await chosen(70)).toMatchObject({ success: true });
+  expect(await chosen(71)).toMatchObject({ success: false, error: { code: "RATE_UNAVAILABLE" } });
 });
 
 test("rejects a selected rate whose fee amount or payment differs from the current option", async () => {
@@ -141,4 +156,20 @@ test("resolves a rate and an option that both have no price", async () => {
   f.value.rate = { ...f.value.rate, deliveryPayment: "at_destination", price: null };
   f.configuration.zones = [{ ...f.zone, options: [{ ...f.zone.options[0], deliveryPayment: "at_destination", price: null }] }];
   expect(await resolveSelectedDeliveryRate(f.input, f.deps)).toMatchObject({ success: true, data: { price: null, deliveryPayment: "at_destination" } });
+});
+
+test("a rate keeps its quoted transit time when the option changed it", async () => {
+  const f = fixture();
+  const withPlan = (transitDays: 2 | 5) => async () => ok({ ...f.configuration,
+    zones: [{ ...f.zone, options: [{ ...f.zone.options[0], dispatch: { weekdays: [2, 4] as const, transitDays } }] }] });
+  const quoted = { ...f.value, rate: { ...f.value.rate, transitDays: 2 as const } };
+  const days = ["2026-12-29", "2026-12-31", "2027-01-05", "2027-01-07"];
+  expect(await resolveSelectedDeliveryRate(f.input, { ...f.deps, readConfigurationForShare: withPlan(5), findRateWithQuotation: async () => ok(quoted) }))
+    .toMatchObject({ success: true, data: { dispatch: { days, transitDays: 2 } } });
+  // A rate quoted before the option had days takes the current transit time.
+  expect(await resolveSelectedDeliveryRate(f.input, { ...f.deps, readConfigurationForShare: withPlan(5) }))
+    .toMatchObject({ success: true, data: { dispatch: { days, transitDays: 5 } } });
+  // An option that stopped having days offers none, whatever was quoted.
+  expect(await resolveSelectedDeliveryRate(f.input, { ...f.deps, findRateWithQuotation: async () => ok(quoted) }))
+    .toMatchObject({ success: true, data: { dispatch: null } });
 });

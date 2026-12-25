@@ -63,5 +63,5 @@ While the business never had an order, «Primeros pasos» replaces both blocks: 
 
 ## Limits
 
-- Pending orders without a scheduled dispatch date are in no counter. The date is optional and set only in the mobile app, so a business that never schedules does not see «Por despachar», and the web neither shows nor changes the date.
+- Pending orders without a scheduled dispatch date are in no counter. The date is optional: it comes from the buyer's choice in the checkout or the seller's in the order, on web and mobile ([Delivery · Dispatch days and arrival](delivery.md#dispatch-days-and-arrival)), so a business without dispatch days that never notes one does not see «Por despachar».
 - The log events of the reused order reads (`unable_to_summarize_sales`, `unable_to_summarize_unpaid_orders`, `unable_to_count_order_aggregates`) carry no `companyId`.

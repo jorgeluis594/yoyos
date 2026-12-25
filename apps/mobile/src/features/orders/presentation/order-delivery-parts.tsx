@@ -29,7 +29,7 @@ export function DeliveryBadge({ status, language }: { status: DeliveryStatus; la
     symbol={status === "delivered" ? { ios: "checkmark.circle", android: "check_circle" } : status === "shipped" ? { ios: "shippingbox", android: "local_shipping" } : { ios: "clock", android: "schedule" }} />;
 }
 
-/** Aligned row: icon tile, small label above the current value, chevron. */
+/** Aligned row: icon tile, small label above the current value, which wraps instead of being cut, chevron. */
 export function DeliveryRow({ symbol, label, value, onPress, disabled = false, expanded, muted = false }: {
   symbol: Symbol; label: string; value: string; onPress?: () => void; disabled?: boolean; expanded?: boolean; muted?: boolean;
 }) {
@@ -40,7 +40,7 @@ export function DeliveryRow({ symbol, label, value, onPress, disabled = false, e
     </View>
     <View style={styles.flex}>
       <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>{label}</ThemedText>
-      <ThemedText themeColor={muted ? "textSecondary" : "text"} style={styles.value} numberOfLines={1}>{value}</ThemedText>
+      <ThemedText themeColor={muted ? "textSecondary" : "text"} style={styles.value}>{value}</ThemedText>
     </View>
     {onPress ? <SymbolView name={expanded ? { ios: "chevron.down", android: "expand_more" } : { ios: "chevron.right", android: "chevron_right" }} size={20} tintColor={theme.textSecondary} /> : null}
   </>;

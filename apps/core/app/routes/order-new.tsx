@@ -9,6 +9,7 @@ import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response
 import { useCallback, useEffect, useRef, useState } from "react";
 import { data, useActionData, useLoaderData, useNavigate, useNavigation, useSubmit, type ActionFunctionArgs, type ClientActionFunctionArgs, type LoaderFunctionArgs, useRouteError } from "react-router";
 import { countryCurrencies, type Country } from "@shared/country";
+import type { DispatchDate } from "@shared/dispatch-date";
 import { completeOrderSchema, newOrderLoaderSchema, orderActionErrorSchema } from "@shared/contracts/orders";
 import type { CompanyId, UserId } from "@shared/identity";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
@@ -80,6 +81,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
       deductStockIfPartial: payment.deductStockIfPartial })),
     delivery,
+    ...parsed.data.scheduledDispatchDate ? { scheduledDispatchDate: parsed.data.scheduledDispatchDate as DispatchDate } : {},
     deliverImmediately: parsed.data.deliverImmediately },
   { companyId: access.company.id, userId: access.user.id });
   if (!result.success && isPlaceRefusal(result.error.code))

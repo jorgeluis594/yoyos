@@ -1,3 +1,4 @@
+import { testBranchId } from "@core/tests/support/test-branch";
 import express from "express";
 import { afterEach, expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
@@ -5,6 +6,7 @@ import { orderReviewErrorSchema, orderReviewResponseSchema } from "@shared/contr
 import { orderLinkMessageResponseSchema } from "@shared/contracts/order-link-message";
 import { createOrderReviewRoutes, type OrderReviewRoutesDependencies } from "@core/src/features/orders/presentation/order-review-routes";
 import type { OrderReviewProjection } from "@core/src/features/orders/domain/order-review";
+import { buildPendingOrder } from "@core/src/features/orders/domain/order-state-machine";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 
 const orderId = "00000000-0000-4000-8000-000000000001";
@@ -111,4 +113,19 @@ test("without the header the removed discounts are told as what happened to the 
   expect(installed.body.doubtful[0].change.before).not.toHaveProperty("regularUnitPrice");
   const current = await call("GET", `/${orderId}/review`, dependencies({ load }), undefined, { "x-order-discounts": "1" });
   expect(reasons(current.body)).toEqual(Array(3).fill({ kind: "discounts_removed" }));
+});
+
+test("review confirmation answers the transit time only with the dispatch header", async () => {
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1042 as never, id: orderId as never, companyId: "00000000-0000-4000-8000-000000000002" as never, sellerId: "seller" as never,
+    customer: { kind: "general_public" }, createdAt: new Date("2026-10-31T12:00:00Z"), items: [{ id: itemId as never, variantId: "00000000-0000-4000-8000-000000000103" as never,
+      productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 35, currency: "PEN" } }] });
+  if (!built.success) throw new Error("Invalid test order");
+  const order = { ...built.data, deliveryTransitDays: 2 };
+  const confirm = async () => ok({ review: { id: request.id as never, origin: "link" as const, correctedItems: 1, confirmedAt: new Date("2026-10-31T13:00:00Z") },
+    order, changedMeanwhile: [], total: order.total, stockDue: null } as never);
+
+  expect(await call("POST", `/${orderId}/reviews`, dependencies({ confirm }), request, { "x-delivery-dispatch": "1" })).toMatchObject({ status: 200, body: { order: { deliveryTransitDays: 2 } } });
+  const installed = await call("POST", `/${orderId}/reviews`, dependencies({ confirm }), request);
+  expect(installed.status).toBe(200);
+  expect(installed.body.order).not.toHaveProperty("deliveryTransitDays");
 });

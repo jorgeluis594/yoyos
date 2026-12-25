@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useBlocker, useFetcher, useRevalidator } from "react-router";
-import type { DeliverySettingsResponse, DeliveryZonesResponse, SaveDeliverySettingsRequest } from "@shared/contracts/delivery-settings";
-
-export const PICKUP_SAVE_DELAY_MS = 1500;
+import { useCallback, useRef, useState } from "react";
+import { useFetcher, useRevalidator } from "react-router";
+import { useMutation } from "@tanstack/react-query";
+import { deliveryOptionsApiErrorSchema, deliveryOptionsSchema, deliverySettingsSchema, type CreateDeliveryOptionRequest, type DeliveryOptionsApiError,
+  type DeliveryOptionsResponse, type DeliverySettingsResponse, type SaveDeliveryOptionRequest, type SaveDeliverySettingsRequest,
+  type SaveDeliveryZoneRequest } from "@shared/contracts/delivery-settings";
+import { jsonBody, requestJson, RequestError } from "@core/app/lib/request";
 
 type Store = SaveDeliverySettingsRequest["store"];
 export type Confirmed = Pick<DeliverySettingsResponse, "version" | "home" | "agency" | "store">;
@@ -15,12 +17,8 @@ export type RowSaveState =
   | Readonly<{ kind: "idle" }>
   | Readonly<{ kind: "saving"; attempt: number }>
   | Readonly<{ kind: "saved" }>
-  | Readonly<{ kind: "failed"; reason: "not_sent" | "in_doubt"; retry: SaveDeliverySettingsRequest }>
+  | Readonly<{ kind: "failed"; reason: "not_sent" | "in_doubt"; retry: SaveDeliverySettingsRequest; done?: () => void }>
   | Readonly<{ kind: "conflict" }>;
-export type PickupCommit =
-  | Readonly<{ kind: "none" }>
-  | Readonly<{ kind: "save"; store: Store }>
-  | Readonly<{ kind: "invalid"; fields: readonly ("name" | "address")[] }>;
 
 /** The confirmed settings with exactly one change applied: the server replaces the whole settings, guarded by the version. */
 export function settingsRequest(confirmed: Confirmed, change: SettingsChange): SaveDeliverySettingsRequest {
@@ -30,160 +28,184 @@ export function settingsRequest(confirmed: Confirmed, change: SettingsChange): S
 
 export const pickupOf = (point: Confirmed["store"]["pickupPoint"]): PickupDraft =>
   ({ name: point?.name ?? "", address: point?.address ?? "", instructions: point?.instructions ?? "" });
-const trimmed = (draft: PickupDraft): PickupDraft => ({ name: draft.name.trim(), address: draft.address.trim(), instructions: draft.instructions.trim() });
-export const samePickup = (a: PickupDraft, b: PickupDraft) => {
-  const [x, y] = [trimmed(a), trimmed(b)];
-  return x.name === y.name && x.address === y.address && x.instructions === y.instructions;
-};
 
-/** What saving the pickup text means for the confirmed settings; an incomplete point is never sent. */
-export function pickupCommit(confirmed: Confirmed, draft: PickupDraft, activating: boolean): PickupCommit {
-  const point = trimmed(draft);
-  if (!activating && samePickup(draft, pickupOf(confirmed.store.pickupPoint))) return { kind: "none" };
-  if (point.name && point.address) {
-    return { kind: "save", store: { enabled: confirmed.store.enabled || activating, pickupPoint: { name: point.name, address: point.address, instructions: point.instructions || null } } };
-  }
-  if (!confirmed.store.enabled && !activating && !point.name && !point.address && !point.instructions) return { kind: "save", store: { enabled: false, pickupPoint: null } };
-  return { kind: "invalid", fields: (["name", "address"] as const).filter(field => !point[field]) };
+/** The store setting the pickup fields save, or the required fields still empty. */
+export function pickupStore(draft: PickupDraft, enabled: boolean): Readonly<{ store: Store } | { missing: readonly ("name" | "address")[] }> {
+  const point = { name: draft.name.trim(), address: draft.address.trim(), instructions: draft.instructions.trim() || null };
+  if (!point.name || !point.address) return { missing: (["name", "address"] as const).filter(field => !point[field]) };
+  return { store: { enabled, pickupPoint: point } };
 }
 
-/** The highest version among the loader and the saves of this screen: an older revalidation never overwrites a newer save. */
-export function latestSettings(loaded: DeliverySettingsResponse, saved: DeliverySettingsResponse | undefined, zonesSaved: DeliveryZonesResponse | undefined): DeliverySettingsResponse {
-  const full = saved && saved.version > loaded.version ? saved : loaded;
-  return zonesSaved && zonesSaved.version > full.version ? { ...full, version: zonesSaved.version, home: zonesSaved.home, agency: zonesSaved.agency } : full;
+/** The highest version wins, the first one on a tie: an older revalidation never overwrites a newer save. */
+export const newest = <State extends Readonly<{ version: number }>>(first: State, ...others: readonly (State | undefined)[]): State =>
+  others.reduce<State>((latest, other) => other && other.version > latest.version ? other : latest, first);
+
+/** A save of zones or options moves the shared version and method switches too. */
+export function latestSettings(loaded: DeliverySettingsResponse, saved: DeliverySettingsResponse | undefined,
+  options: Pick<DeliveryOptionsResponse, "version" | "home" | "agency"> | null | undefined): DeliverySettingsResponse {
+  const full = newest(loaded, saved);
+  return options && options.version > full.version ? { ...full, version: options.version, home: options.home, agency: options.agency } : full;
+}
+
+/** Where a save of one zone or option stands, shown inside its editor. */
+export type SaveStatus =
+  | Readonly<{ kind: "idle" | "saving" | "doubt" | "conflict" }>
+  | Readonly<{ kind: "refused"; error: DeliveryOptionsApiError | undefined }>;
+/** The request that saves one zone or one option. */
+export type ZoneOptionWrite = Readonly<{ url: string; method: "POST" | "PUT"; body: SaveDeliveryZoneRequest | SaveDeliveryOptionRequest | CreateDeliveryOptionRequest }>;
+export type ZoneOptionSave = ZoneOptionWrite & Readonly<{
+  /** Runs once the change is known to be stored. */
+  done: () => void;
+  /** Whether the refreshed data shows that an unanswered save of something new was stored; its retry only answers a conflict. */
+  stored?: (fresh: DeliveryOptionsResponse) => boolean;
+}>;
+
+/** The answer never arrived or cannot be trusted: the change may or may not be saved. */
+const saveInDoubt = (error: unknown) => !(error instanceof RequestError) || error.status === 0 || error.status === 429 || error.status >= 500;
+
+/**
+ * The single save lane of zones and options: one save at a time, and nothing else is saved while one is unanswered. Every save answers
+ * the new state, so nothing is read again; only a conflict reads, to show what changed elsewhere under the kept draft.
+ */
+export function useZoneOptionSaves(loaded: DeliveryOptionsResponse | null) {
+  const [answered, setAnswered] = useState<Readonly<{ options?: DeliveryOptionsResponse; settings?: DeliverySettingsResponse }>>({});
+  const [status, setStatus] = useState<SaveStatus>({ kind: "idle" });
+  const lane = useRef<"free" | "saving" | "doubt">("free");
+  const pending = useRef<ZoneOptionSave | null>(null);
+
+  // Mutations of this app never wait for a connection, so offline the editor offers its retry at once.
+  const { mutateAsync: write } = useMutation({
+    mutationFn: ({ url, method, body }: ZoneOptionWrite) => requestJson(url, deliveryOptionsSchema, jsonBody(method, body)),
+  });
+  // Only Peru has zones and options: elsewhere there are none to read.
+  const hasOptions = loaded !== null;
+  const { mutateAsync: fetchStored } = useMutation({
+    mutationFn: () => Promise.all([requestJson("/api/delivery-settings", deliverySettingsSchema),
+      hasOptions ? requestJson("/api/delivery-settings/options", deliveryOptionsSchema) : null]),
+  });
+
+  const read = useCallback(async () => {
+    try {
+      const [settings, options] = await fetchStored();
+      // A save may have answered while this was on its way: what is newer stays.
+      setAnswered(current => ({ settings: newest(settings, current.settings), options: options ? newest(options, current.options) : current.options }));
+      return options;
+    } catch {
+      // The screen keeps what it had; the next save answers a conflict again.
+      return null;
+    }
+  }, [fetchStored]);
+
+  const run = async (save: ZoneOptionSave, retrying: boolean) => {
+    lane.current = "saving";
+    pending.current = save;
+    setStatus({ kind: "saving" });
+    try {
+      const options = await write(save);
+      lane.current = "free";
+      setAnswered(current => ({ ...current, options }));
+      setStatus({ kind: "idle" });
+      save.done();
+    } catch (cause) {
+      if (saveInDoubt(cause)) { lane.current = "doubt"; setStatus({ kind: "doubt" }); return; }
+      const body = deliveryOptionsApiErrorSchema.safeParse((cause as RequestError).body);
+      const error = body.success ? body.data : undefined;
+      const gone = error?.code === "DELIVERY_SETTINGS_CONFLICT" || error?.code === "ZONE_NOT_FOUND" || error?.code === "OPTION_NOT_FOUND";
+      if (!gone) { lane.current = "free"; setStatus({ kind: "refused", error }); return; }
+      // The lane stays taken while reading, so the editor cannot be saved again over the old version.
+      const fresh = await read();
+      lane.current = "free";
+      if (retrying && fresh && save.stored?.(fresh)) { setStatus({ kind: "idle" }); save.done(); }
+      else setStatus({ kind: "conflict" });
+    }
+  };
+
+  const save = (operation: ZoneOptionSave) => { if (lane.current === "free") void run(operation, false); };
+  const retry = () => { if (lane.current === "doubt" && pending.current) void run(pending.current, true); };
+  /** Forgets the last outcome. An unanswered save is given up and the screen reads what was really stored. */
+  const dismiss = () => {
+    if (lane.current === "saving") return;
+    const unknown = lane.current === "doubt";
+    lane.current = "free";
+    setStatus({ kind: "idle" });
+    if (unknown) void read();
+  };
+
+  return { options: loaded && newest(loaded, answered.options), settings: answered.settings, status,
+    busy: status.kind === "saving" || status.kind === "doubt", save, retry, dismiss, read };
 }
 
 const idle: RowSaveState = { kind: "idle" };
-const notSent = (retry: SaveDeliverySettingsRequest): RowSaveState => ({ kind: "failed", reason: "not_sent", retry });
 
-export function useInstantDeliverySettings({ loaded, zonesSaved, zonesBusy, ready }: Readonly<{
-  loaded: DeliverySettingsResponse; zonesSaved: DeliveryZonesResponse | undefined; zonesBusy: boolean; ready: boolean;
+/** The method switches and the pickup point, saved through the page's action. */
+export function useInstantDeliverySettings({ loaded, answered, options, blocked, ready }: Readonly<{
+  loaded: DeliverySettingsResponse; answered: DeliverySettingsResponse | undefined; options: DeliveryOptionsResponse | null;
+  /** A save of a zone or option is running or unanswered. */
+  blocked: boolean; ready: boolean;
 }>) {
   const fetcher = useFetcher<SettingsActionResult>();
   const revalidator = useRevalidator();
   const saved = fetcher.data && "saved" in fetcher.data ? fetcher.data.saved : undefined;
-  const settings = latestSettings(loaded, saved, zonesSaved);
+  const settings = latestSettings(newest(loaded, answered), saved, options);
   const [rows, setRows] = useState<Readonly<Record<SaveTarget, RowSaveState>>>({ store: idle, home: idle, agency: idle });
-  const [inflight, setInflight] = useState<Readonly<{ attempt: number; target: SaveTarget; request: SaveDeliverySettingsRequest }> | null>(null);
+  const [inflight, setInflight] = useState<Readonly<{ attempt: number; target: SaveTarget; request: SaveDeliverySettingsRequest; done?: () => void }> | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [activating, setActivating] = useState(false);
-  const queued = useRef(false);
-  const recommit = useRef<number | null>(null);
-  const [draft, setDraft] = useState<PickupDraft>(() => pickupOf(settings.store.pickupPoint));
-  const [blurred, setBlurred] = useState<readonly PickupField[]>([]);
   const [attempt, setAttempt] = useState(0);
   const [handled, setHandled] = useState<unknown>(null);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const busy = inflight !== null || zonesBusy;
-  const unsaved = !samePickup(draft, pickupOf(settings.store.pickupPoint));
-  // Timers and blur handlers must see the current state, not the one of the render that created them.
-  const latest = useRef({ settings, draft, activating, busy, conflict, ready, attempt });
-  useEffect(() => { latest.current = { settings, draft, activating, busy, conflict, ready, attempt }; });
+  const inDoubt = Object.values(rows).some(row => row.kind === "failed" && row.reason === "in_doubt");
+  const busy = inflight !== null || inDoubt;
 
-  const send = useCallback((target: SaveTarget, request: SaveDeliverySettingsRequest) => {
-    if (navigator.onLine === false) { setRows(current => ({ ...current, [target]: notSent(request) })); return; }
-    const number = latest.current.attempt + 1;
+  const send = (target: SaveTarget, request: SaveDeliverySettingsRequest, done?: () => void) => {
+    if (navigator.onLine === false) { setRows(current => ({ ...current, [target]: { kind: "failed", reason: "not_sent", retry: request, done } })); return; }
+    const number = attempt + 1;
     setAttempt(number);
     setRows(current => ({ ...current, [target]: { kind: "saving", attempt: number } }));
-    setInflight({ attempt: number, target, request });
+    setInflight({ attempt: number, target, request, done });
     void fetcher.submit(request, { method: "post", encType: "application/json" });
-  }, [fetcher]);
+  };
 
   // A result only counts for the attempt on screen; anything else is a late response.
   if (fetcher.state === "idle" && fetcher.data && handled !== fetcher.data) {
     setHandled(fetcher.data);
     if (inflight && inflight.attempt === attempt) {
-      const { target, request } = inflight;
+      const { target, request, done } = inflight;
       const result = fetcher.data;
       setInflight(null);
       if ("saved" in result) {
         setRows(current => ({ ...current, [target]: { kind: "saved" } }));
-        if (result.saved.store.enabled) setActivating(false);
+        done?.();
       } else if (result.error === "conflict") {
         setConflict(true);
         setRows(current => ({ ...current, [target]: { kind: "conflict" } }));
-      } else setRows(current => ({ ...current, [target]: result.error === "in_doubt" ? { kind: "failed", reason: "in_doubt", retry: request } : notSent(request) }));
+      } else setRows(current => ({ ...current, [target]: { kind: "failed", reason: result.error === "in_doubt" ? "in_doubt" : "not_sent", retry: request, done } }));
     }
   }
 
-  // A reload replaces the confirmed point but keeps the text that differs from the previous one.
-  const point = useRef(pickupOf(settings.store.pickupPoint));
-  const pointKey = JSON.stringify(settings.store.pickupPoint);
-  useEffect(() => {
-    const next = pickupOf(settings.store.pickupPoint);
-    if (samePickup(latest.current.draft, point.current)) setDraft(next);
-    point.current = next;
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by the serialized point
-  }, [pointKey]);
-
-  const commitPickup = useCallback(() => {
-    clearTimeout(timer.current);
-    const now = latest.current;
-    if (now.conflict || !now.ready) return;
-    if (now.busy) { queued.current = true; return; }
-    const commit = pickupCommit(now.settings, now.draft, now.activating);
-    if (commit.kind === "save") send("store", settingsRequest(now.settings, { method: "store", store: commit.store }));
-  }, [send]);
-  useEffect(() => {
-    if (queued.current && !busy) { queued.current = false; commitPickup(); }
-  }, [busy, commitPickup]);
-  // Pickup text left unsaved by a conflict saves after the reload, without another blur or keystroke.
-  useEffect(() => {
-    // Only once the reloaded version is on screen: a conflict means the server version moved on.
-    if (recommit.current !== null && !conflict && settings.version !== recommit.current) { recommit.current = null; commitPickup(); }
-  }, [conflict, settings.version, commitPickup]);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  const changePickup = (field: PickupField, value: string) => {
-    setDraft(current => ({ ...current, [field]: value }));
-    latest.current = { ...latest.current, draft: { ...latest.current.draft, [field]: value } };
-    clearTimeout(timer.current);
-    timer.current = setTimeout(commitPickup, PICKUP_SAVE_DELAY_MS);
-  };
-  const blurPickup = (field: PickupField) => {
-    setBlurred(current => current.includes(field) ? current : [...current, field]);
-    commitPickup();
-  };
-
-  const toggle = (method: SaveTarget, enabled: boolean) => {
-    const now = latest.current;
-    if (now.busy || now.conflict || !now.ready) return;
-    if (method !== "store") { send(method, settingsRequest(now.settings, { method, enabled })); return; }
-    const point = now.settings.store.pickupPoint;
-    if (enabled && !point) {
-      setActivating(true);
-      // The fields render with the next commit.
-      setTimeout(() => document.getElementById(now.draft.name.trim() ? "pickup-address" : "pickup-name")?.focus());
-      return;
-    }
-    setActivating(false);
-    if (enabled && point) send("store", settingsRequest(now.settings, { method: "store", store: { enabled: true, pickupPoint: point } }));
-    else if (!enabled && now.settings.store.enabled && point) send("store", settingsRequest(now.settings, { method: "store", store: { enabled: false, pickupPoint: point } }));
+  /** Saves one change over the confirmed settings; nothing is sent while another save is running or unanswered. */
+  const change = (change: SettingsChange, done?: () => void) => {
+    if (busy || blocked || conflict || !ready) return;
+    send(change.method, settingsRequest(settings, change), done);
   };
   const retry = (target: SaveTarget) => {
     const row = rows[target];
-    if (row.kind === "failed" && !latest.current.busy) send(target, row.retry);
+    if (row.kind === "failed" && inflight === null && !blocked) send(target, row.retry, row.done);
+  };
+  /** Gives up a failed save of the pickup fields, the only one with `done`, and says whether it was unanswered. */
+  const abandonPickup = () => {
+    const row = rows.store;
+    if (row.kind !== "failed" || !row.done) return false;
+    setRows(current => ({ ...current, store: idle }));
+    return row.reason === "in_doubt";
   };
   const reload = async () => {
     await revalidator.revalidate();
-    recommit.current = latest.current.settings.version;
     setConflict(false);
     setRows({ store: idle, home: idle, agency: idle });
   };
 
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && currentLocation.pathname !== nextLocation.pathname);
-  useEffect(() => {
-    if (!unsaved) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [unsaved]);
-
   const showing = (target: SaveTarget, enabled: boolean) => inflight?.target === target ? inflight.request[target].enabled : enabled;
   return {
-    settings, rows, conflict, activating, draft, busy, blocker, unsaved, retry, reload, toggle, changePickup, blurPickup,
+    settings, rows, conflict, busy, change, retry, abandonPickup, reload,
     checked: { store: showing("store", settings.store.enabled), home: showing("home", settings.home.enabled), agency: showing("agency", settings.agency.enabled) },
-    // A required field the seller already left empty; the idle timer never marks untouched fields.
-    invalidFields: (settings.store.enabled || activating || unsaved ? (["name", "address"] as const).filter(field => blurred.includes(field) && !draft[field].trim()) : []) as readonly ("name" | "address")[],
   };
 }
