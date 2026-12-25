@@ -1,9 +1,9 @@
 import type { Result } from "@shared/result";
 import type { SealedToken, TokenSealUnavailable, ValidFiscalProfile } from "@core/src/features/invoicing/domain/fiscal-profile";
-import type { TaxDocumentKind, DocumentNumber, Series } from "@core/src/features/invoicing/domain/sale-document";
+import type { TaxDocumentKind, Series } from "@core/src/features/invoicing/domain/sale-document";
 
 export type OnboardingIssuer = ValidFiscalProfile["issuer"];
-export type OnboardingSeries = Readonly<{ kind: TaxDocumentKind; series: Series; nextNumber: DocumentNumber }>;
+export type OnboardingSeries = Readonly<{ kind: TaxDocumentKind; series: Series }>;
 
 /** `already_registered`: the provider already has a company for that tax id. `unavailable`: any other refusal, a deadline, a connection failure or a missing account credential. */
 export type OnboardingFailure = Readonly<{ code: "ONBOARDING_FAILED"; reason: "already_registered" | "unavailable"; message: string }>;

@@ -46,6 +46,7 @@ import { workplacesRoutes } from "@core/src/features/branches/presentation/workp
 import { branchesRoutes } from "@core/src/features/branches/presentation/branches-routes";
 import { teamRoutes } from "@core/src/features/team/presentation/team-routes";
 import { invitationRoutes } from "@core/src/features/team/presentation/invitation-routes";
+import { accountActivationRouter, createAccountSignupRouter } from "@core/src/composition/account-signups";
 
 export const app = express();
 // Coolify's proxy terminates HTTPS; without this React Router sees http and rejects actions as CSRF.
@@ -92,10 +93,14 @@ app.use("/api/orders", express.json({ limit: "100kb", verify: (_request, _respon
   if (hasDuplicateJsonKeys(body.toString("utf8"))) throw new Error("Duplicate JSON key");
 } }));
 app.post("/api/messages", mobileMessageParser);
+// Before the "/api" parser: without its key not even malformed JSON answers differently, and it needs no session.
+app.use("/api/account-signups", createAccountSignupRouter());
 app.use("/api", express.json({ limit: "100kb" }));
 app.use("/api/buyer/orders", brandHostBuyerOwner, buyerPaymentRoutes(images));
 app.use("/api/quotations", brandHostBuyerOwner, quotationRoutes);
 app.use("/api/push-devices", pushDeviceUnregisterRoutes);
+// The token of the link authorizes it: the person has no session yet.
+app.use("/api/account-activations", accountActivationRouter);
 app.use("/api/team", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/workplaces", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/places", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
@@ -173,7 +178,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts", "/api/team", "/api/places", "/api/invitations"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
     return apiError(response, 400, "INVALID_INPUT", "Duplicate JSON key");
   if (error instanceof SyntaxError && "body" in error) return apiError(response, 400, isFeatureRequest ? "INVALID_INPUT" : "INVALID_COMPANY", "Invalid JSON", isFeatureRequest ? [{ field: "body", reason: "INVALID_JSON" }] : undefined);

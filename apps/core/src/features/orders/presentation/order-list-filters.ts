@@ -2,13 +2,13 @@ import { z } from "zod";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { DispatchDate } from "@shared/dispatch-date";
-import { limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
-import { orderListDatePresets, orderListDeliveryOptions, orderListFiltersSchema, orderListMethodOptions, orderListPaymentOptions, orderListSourceOptions,
+import { addDays, limaMidnightUtc, nextCalendarDay } from "@shared/orders-date";
+import { orderListDatePresets, orderListDeliveryOptions, orderListDispatchOptions, orderListFiltersSchema, orderListMethodOptions, orderListPaymentOptions, orderListSourceOptions,
   type OrderListFilters } from "@shared/contracts/orders";
 import type { AggregateCriteria } from "@core/src/features/orders/application/list-order-aggregates";
 
 /** The drawer's filters, in the order the drawer and the applied labels show them. */
-export const drawerGroups = ["date", "branch", "payment", "delivery", "method", "source", "category", "customer"] as const;
+export const drawerGroups = ["date", "branch", "payment", "delivery", "dispatch", "method", "source", "category", "customer"] as const;
 export type DrawerGroup = (typeof drawerGroups)[number];
 
 /** Values come back in the drawer's order, so the same selection always gives the same address and label. */
@@ -20,6 +20,7 @@ const querySchema = z.strictObject({
   unpaid: z.literal("1").optional(), undelivered: z.literal("1").optional(),
   date: z.enum(orderListDatePresets).optional(), from: z.iso.date().optional(), to: z.iso.date().optional(),
   payment: options(orderListPaymentOptions).optional(), delivery: options(orderListDeliveryOptions).optional(),
+  dispatch: options(orderListDispatchOptions).optional(),
   method: options(orderListMethodOptions).optional(), source: options(orderListSourceOptions).optional(),
   category: z.uuid().optional(), branch: z.string().transform((value) => value.split(",")).pipe(z.array(z.uuid()).min(1)).optional(), customer: z.enum(["all", "general_public"]).default("all"),
 }).refine((query) => query.date === "range" || (!query.from && !query.to), { message: "Dates belong to a range", path: ["from"] })
@@ -35,10 +36,10 @@ export function parseOrderListQuery(params: URLSearchParams): Result<OrderListFi
   return ok(orderListFiltersSchema.parse({ ...rest, ...(trimmed ? { search: trimmed } : {}), unpaid: unpaid === "1", undelivered: undelivered === "1" }));
 }
 
-export const emptyDrawerFilters = { date: undefined, from: undefined, to: undefined, payment: undefined, delivery: undefined, method: undefined,
+export const emptyDrawerFilters = { date: undefined, from: undefined, to: undefined, payment: undefined, delivery: undefined, dispatch: undefined, method: undefined,
   source: undefined, category: undefined, branch: undefined, customer: "all" } as const satisfies Partial<OrderListFilters>;
 
-const drawerOptions = { payment: orderListPaymentOptions, delivery: orderListDeliveryOptions, method: orderListMethodOptions, source: orderListSourceOptions } as const;
+const drawerOptions = { payment: orderListPaymentOptions, delivery: orderListDeliveryOptions, dispatch: orderListDispatchOptions, method: orderListMethodOptions, source: orderListSourceOptions } as const;
 const inDrawerOrder = (key: keyof typeof drawerOptions, picked: readonly string[]) => (drawerOptions[key] as readonly string[]).filter((value) => picked.includes(value));
 
 /** The address of the list for these filters, without the defaults. */
@@ -50,7 +51,7 @@ export function orderListQuery(filters: OrderListFilters): URLSearchParams {
   if (filters.date) query.set("date", filters.date);
   if (filters.date === "range" && filters.from) query.set("from", filters.from);
   if (filters.date === "range" && filters.to) query.set("to", filters.to);
-  for (const key of ["payment", "delivery", "method", "source"] as const) {
+  for (const key of ["payment", "delivery", "dispatch", "method", "source"] as const) {
     const values = filters[key];
     if (values?.length) query.set(key, inDrawerOrder(key, values).join(","));
   }
@@ -77,12 +78,6 @@ export function withoutGroup(filters: OrderListFilters, group: DrawerGroup): Ord
   return { ...filters, page: 1, [group]: undefined };
 }
 
-export function addDays(day: string, days: number): DispatchDate {
-  const date = new Date(`${day}T00:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10) as DispatchDate;
-}
-
 /** First Lima day and the day after the last one of a date filter, relative to `today` (a Lima calendar day). */
 export function dateBounds(filters: Pick<OrderListFilters, "date" | "from" | "to">, today: DispatchDate): { from?: string; before?: string } {
   const tomorrow = nextCalendarDay(today);
@@ -97,6 +92,13 @@ export function dateBounds(filters: Pick<OrderListFilters, "date" | "from" | "to
   }
 }
 
+/** Atrasado is scheduled before today and Para hoy today; only pending orders, which leaves cancelled ones out. */
+function dispatchCriteria(picked: NonNullable<OrderListFilters["dispatch"]>, today: DispatchDate): Pick<AggregateCriteria, "scheduled" | "deliveryStatus"> {
+  const overdue = picked.includes("overdue");
+  if (overdue && picked.includes("today")) return { deliveryStatus: "pending", scheduled: { kind: "through", through: today } };
+  return { deliveryStatus: "pending", scheduled: overdue ? { kind: "through", through: addDays(today, -1) } : { kind: "between", from: today, through: today } };
+}
+
 /** The listing criteria of the filters; `today` is the Lima calendar day the list is read. */
 export function orderListCriteria(filters: OrderListFilters, today: DispatchDate): AggregateCriteria {
   const { from, before } = dateBounds(filters, today);
@@ -105,7 +107,18 @@ export function orderListCriteria(filters: OrderListFilters, today: DispatchDate
     ...(filters.unpaid ? { unpaid: true as const } : {}), ...(filters.undelivered ? { undelivered: true as const } : {}),
     ...(from ? { createdFrom: new Date(limaMidnightUtc(from)) } : {}), ...(before ? { createdBefore: new Date(limaMidnightUtc(before)) } : {}),
     ...(filters.payment ? { payments: filters.payment } : {}), ...(filters.delivery ? { deliveries: filters.delivery } : {}),
+    ...(filters.dispatch ? dispatchCriteria(filters.dispatch, today) : {}),
     ...(filters.method ? { methods: filters.method } : {}), ...(filters.source ? { sources: filters.source } : {}),
     ...(filters.category ? { categoryId: filters.category } : {}),
     ...(filters.branch ? { branchIds: filters.branch } : {}) };
 }
+
+const allSales = { page: 1, unpaid: false, undelivered: false, customer: "all" } as const satisfies OrderListFilters;
+
+/** The lists behind the pending figures of Inicio: the same filters give the criteria of each counter and the address of its link. */
+export const pendingOrderFilters = {
+  payments_to_review: { ...allSales, payment: ["to_review"] },
+  to_dispatch: { ...allSales, dispatch: ["overdue", "today"] },
+  overdue: { ...allSales, dispatch: ["overdue"] },
+  receivable: { ...allSales, unpaid: true },
+} satisfies Record<string, OrderListFilters>;

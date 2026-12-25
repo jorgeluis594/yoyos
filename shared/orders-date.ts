@@ -15,6 +15,12 @@ export function nextCalendarDay(day: string): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function addDays(day: string, days: number): DispatchDate {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10) as DispatchDate;
+}
+
 /** The calendar day it is in `salesTimeZone` at this instant. */
 export function limaCalendarDay(now: Date): DispatchDate {
   return new Intl.DateTimeFormat("en-CA", { timeZone: salesTimeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(now) as DispatchDate;

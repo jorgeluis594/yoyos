@@ -14,6 +14,7 @@ import type { AssistantReadError } from "@core/src/features/products/application
 import type { ActiveSummary, ProductSearchPage, ProductSearchQuery, SearchedProduct, SearchedVariant, SkuSummary } from "@core/src/features/products/application/search-for-assistant";
 import { stockIn } from "@core/src/features/products/infrastructure/warehouse-repository";
 import type { StockScope } from "@core/src/features/products/domain/warehouse";
+import { atStockLevel } from "@core/src/features/products/infrastructure/stock-level-condition";
 
 export type Stage = "vocabulary" | "page" | "summaries" | "matching_variants" | "sku_owner" | "categories" | "product_categories" | "category_counts";
 
@@ -65,8 +66,7 @@ function variantConditions(query: ProductSearchQuery): Prisma.Sql[] {
   const conditions: Prisma.Sql[] = [];
   if (query.priceFrom !== undefined) conditions.push(Prisma.sql`v."salePrice" >= ${query.priceFrom}::numeric / 100`);
   if (query.priceTo !== undefined) conditions.push(Prisma.sql`v."salePrice" <= ${query.priceTo}::numeric / 100`);
-  if (query.stock === "sold_out") conditions.push(Prisma.sql`s.quantity = 0`);
-  if (query.stock === "low") conditions.push(Prisma.sql`s.quantity BETWEEN 1 AND ${query.lowStockThreshold}`);
+  if (query.stock === "sold_out" || query.stock === "low") conditions.push(atStockLevel(query.stock, query.lowStockThreshold));
   if (query.stock === "in_stock") conditions.push(Prisma.sql`s.quantity > 0`);
   for (const spellings of query.valueSets)
     conditions.push(Prisma.sql`EXISTS (SELECT 1 FROM "ProductVariantOptionValue" l

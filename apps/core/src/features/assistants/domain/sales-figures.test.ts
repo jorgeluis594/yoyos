@@ -1,16 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { averageCents, centsOf, compareAverages, compareFigure, counted, roundHalfUp, sharePercent } from "@core/src/features/assistants/domain/sales-figures";
+import { compareAverages, compareFigure, counted, sharePercent } from "@core/src/features/assistants/domain/sales-figures";
 
 describe("sales figures", () => {
-  test("rounds the average ticket half up to the cent", () => {
-    expect(averageCents(10_000, 3)).toBe(3_333);
-    expect(averageCents(10_001, 2)).toBe(5_001);
-    expect(averageCents(1, 2)).toBe(1);
-    expect(averageCents(0, 0)).toBe(0);
-    expect(centsOf({ amount: 640.1 })).toBe(64_010);
-    expect(centsOf({ amount: 0.29 })).toBe(29);
-  });
-
   test("shows a share below 0.5% as menos de 1% and never adjusts shares to 100", () => {
     expect(sharePercent(1000, 3000)).toEqual({ kind: "percent", value: 33 });
     expect([1000, 1000, 1000].map((part) => sharePercent(part, 3000))).toEqual(Array(3).fill({ kind: "percent", value: 33 }));
@@ -28,9 +19,6 @@ describe("sales figures", () => {
   test("rounds half up on the magnitude for negative comparisons", () => {
     expect(compareFigure(17_100, 20_000)).toMatchObject({ kind: "less", percent: 15 });
     expect(compareFigure(22_900, 20_000)).toMatchObject({ kind: "more", percent: 15 });
-    expect(roundHalfUp(-29, 2)).toBe(-15);
-    expect(roundHalfUp(29, 2)).toBe(15);
-    expect(roundHalfUp(-1, 3)).toBe(0);
   });
 
   test("compares the two rounded average tickets so the shown figures and the difference reconcile", () => {

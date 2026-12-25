@@ -27,9 +27,10 @@ export type FactproOnboardingConfig = Readonly<{
  * document the request bodies and, for the company, the answer `{success, message, token}`; they do not document the following, which this adapter assumes:
  *  - A tax id that already has a company answers `success: false` (any status but 401/403/5xx): the company step reads it as `already_registered`.
  *  - The establishment's creation does not need to answer an id: `GET /establecimientos` is read for it, as `{success, data: [{id, codigo}]}`, and the one whose `codigo` is the issuer's is used.
- *  - `telefono` and `correo_electronico` are sent empty (Yoyos does not ask for them); `numero` of a series is sent as text, like the document's `numero` in v2.
+ *  - `telefono` and `correo_electronico` are sent empty (Yoyos does not ask for them).
  *  - A `success: false` whose message says the establishment or series «ya existe» counts as done (a series the business had before and took back).
  *  - The series answer is only read for `success`.
+ * Checked against the real API (2026-12-13): `numero` of a series is its code («B001»), not a document number, and the boleta's `tipo_documento` is «BOLETA DE VENTA ELECTRÓNICA» («BOLETA ELECTRÓNICA» answers 400).
  * Every answer is kept as data (nothing throws); the body and the tokens are never logged, only the step and the status.
  */
 export function createFactproOnboarding(config: FactproOnboardingConfig): ProviderOnboarding {
@@ -112,7 +113,7 @@ export function createFactproOnboarding(config: FactproOnboardingConfig): Provid
     }
     if (establishmentId === null) return unavailable("series", listed);
     return simpleStep("series", token.data, "POST", `/series/${encodeURIComponent(String(establishmentId))}`, {
-      tipo_documento: series.kind === "consumer" ? "BOLETA ELECTRÓNICA" : "FACTURA ELECTRÓNICA", numero: String(series.nextNumber),
+      tipo_documento: series.kind === "consumer" ? "BOLETA DE VENTA ELECTRÓNICA" : "FACTURA ELECTRÓNICA", numero: series.series,
     }, true);
   }
 

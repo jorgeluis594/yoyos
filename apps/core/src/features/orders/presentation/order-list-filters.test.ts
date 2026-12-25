@@ -51,3 +51,26 @@ test("writes the address back without defaults and removes one applied filter re
   expect(withoutDate).toMatchObject({ page: 1, date: undefined, from: undefined, search: "ana", undelivered: true });
   expect(appliedGroups(withoutGroup(withoutDate, "customer"))).toEqual(["method"]);
 });
+
+test("the payment to review and the dispatch options survive a round trip through the address and paging", () => {
+  const filters = parse("payment=to_review,none&dispatch=today,overdue&page=2");
+  expect(filters).toMatchObject({ payment: ["none", "to_review"], dispatch: ["overdue", "today"], page: 2 });
+  expect(parse(orderListQuery(filters).toString())).toEqual(filters);
+  expect(orderListQuery(filters).toString()).toBe("payment=none%2Cto_review&dispatch=overdue%2Ctoday&page=2");
+  expect(appliedGroups(filters)).toEqual(["payment", "dispatch"]);
+  expect(withoutGroup(filters, "dispatch")).toMatchObject({ page: 1, payment: ["none", "to_review"], dispatch: undefined });
+});
+
+test("Atrasado, Para hoy and both read pending orders through yesterday, of today and through today", () => {
+  const criteria = (query: string) => orderListCriteria(parse(query), today);
+  expect(criteria("dispatch=overdue")).toMatchObject({ deliveryStatus: "pending", scheduled: { kind: "through", through: "2026-12-10" } });
+  expect(criteria("dispatch=today")).toMatchObject({ deliveryStatus: "pending", scheduled: { kind: "between", from: "2026-12-11", through: "2026-12-11" } });
+  expect(criteria("dispatch=overdue,today")).toMatchObject({ deliveryStatus: "pending", scheduled: { kind: "through", through: "2026-12-11" } });
+  expect(criteria("payment=to_review")).toMatchObject({ payments: ["to_review"] });
+  expect(criteria("")).not.toHaveProperty("scheduled");
+});
+
+test("an unknown dispatch option is an invalid filter", () => {
+  for (const invalid of ["dispatch=tomorrow", "dispatch=overdue,late"])
+    expect(parseOrderListQuery(new URLSearchParams(invalid))).toMatchObject({ success: false, error: { code: "INVALID_FILTERS" } });
+});

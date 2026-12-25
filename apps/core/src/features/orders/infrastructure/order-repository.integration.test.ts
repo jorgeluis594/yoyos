@@ -13,8 +13,10 @@ import { ok, err } from "@shared/functional";
 import { orders, createConfiguredOrder, publishStockEvent, checkoutCustomerDependencies } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildPendingOrder, orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
+import { orderListCriteria, parseOrderListQuery } from "@core/src/features/orders/presentation/order-list-filters";
+import type { DispatchDate } from "@shared/dispatch-date";
 import { findOrderQuestionFacts } from "@core/src/features/orders/infrastructure/open-question-repository";
-import { findOpenChatOrderCandidate, findOrderAggregate, findOrderAggregates, findOrders, findOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, saveItemChanges, saveOrderCustomer, saveDelivery, savePendingOrder, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
+import { findDispatchCandidates, findOpenChatOrderCandidate, findOrderAggregate, findOrderAggregates, findOrders, findOrderForUpdate, findEligibleReportsBefore, findReportForMatch, findChatOrderTarget, findChatOrderTargetForUpdate, findChatOrdersOpenedSince, recordProcessedMessage, saveItemChanges, saveOrderCustomer, saveDelivery, savePendingOrder, saveStockDeductions } from "@core/src/features/orders/infrastructure/order-repository";
 import { storefrontConfig } from "@core/src/features/catalog/infrastructure/storefront-config";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import type { DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
@@ -30,7 +32,7 @@ import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CustomerId } from "@core/src/features/contacts/domain/contact";
-import { seedProduct, deleteSeededProducts, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
+import { seedProduct, deleteSeededProducts, createTestCompany, mainWarehouseId } from "@core/src/features/products/infrastructure/product-seed";
 import { removeStores, seedStore } from "@core/tests/support/sales-load-fixture";
 import { seedTransferMethod } from "@core/tests/support/payment-method-seed";
 import { withOrderTableGate } from "@core/tests/support/order-table-lock";
@@ -1472,6 +1474,88 @@ test("counts and lists mixed orders by payment, delivery, method, origin and cat
   }
 });
 
+
+/** A company with plain pending orders, to filter them as the address of the web list does. */
+async function webListFixture() {
+  const f = await fixture();
+  const context = { companyId: f.companyId as CompanyId, userId: f.sellerId as UserId };
+  const create = async () => {
+    const id = randomUUID() as OrderId;
+    expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context)).toMatchObject({ success: true });
+    return id;
+  };
+  const listed = async (query: string, today = "2026-12-24") => {
+    const filters = parseOrderListQuery(new URLSearchParams(query));
+    if (!filters.success) throw new Error(filters.error.message);
+    const criteria = orderListCriteria(filters.data, today as DispatchDate);
+    const page = await orders.listAggregates(criteria, context);
+    const count = await orders.countAggregates(criteria, context);
+    if (!page.success || !count.success) throw new Error("Unable to list orders");
+    expect(count.data).toBe(page.data.total);
+    return page.data.items.map((order) => order.id).sort();
+  };
+  const report = (orderId: OrderId) => prisma.payment.create({ data: { id: randomUUID(), orderId, status: "reported", currency: "PEN",
+    data: { receiptImageId: randomUUID(), reportedAt: new Date().toISOString() } } });
+  const pay = async (orderId: OrderId) => expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
+    amount: { amount: 0.1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context)).toMatchObject({ success: true });
+  return { ...f, context, create, listed, report, pay };
+}
+
+test("payment to review returns once an order with two reports, includes a fully paid one and leaves out a cancelled one", async () => {
+  const f = await webListFixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const [twice, paid, single, cancelled] = [await f.create(), await f.create(), await f.create(), await f.create()];
+      await f.create();
+      await f.pay(paid);
+      for (const id of [twice, twice, paid, single, cancelled]) await f.report(id);
+      await prisma.order.update({ where: { id: cancelled }, data: { cancelled: true, cancelledAt: new Date() } });
+      expect(await f.listed("payment=to_review")).toEqual([twice, paid, single].sort());
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("payment to review combined with Sin pago returns the orders of either", async () => {
+  const f = await webListFixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const [paidAndReported, unpaid] = [await f.create(), await f.create()];
+      const paid = await f.create();
+      await f.pay(paidAndReported);
+      await f.pay(paid);
+      await f.report(paidAndReported);
+      expect(await f.listed("payment=none,to_review")).toEqual([paidAndReported, unpaid].sort());
+    });
+  } finally { await f.cleanup(); }
+});
+
+test("the dispatch filter returns the same orders as the assistant's dispatch list, without shipped, undated or future ones", async () => {
+  const f = await webListFixture();
+  try {
+    await withTenantIsolation(f.companyId, async () => {
+      const schedule = async (date: string | null) => {
+        const id = await f.create();
+        await prisma.order.update({ where: { id }, data: { scheduledDispatchDate: date === null ? null : new Date(date) } });
+        return id;
+      };
+      const late = await schedule("2026-12-22");
+      const today = await schedule("2026-12-24");
+      await schedule("2026-12-26");
+      await schedule(null);
+      const shipped = await schedule("2026-12-22");
+      await prisma.order.update({ where: { id: shipped }, data: { stockDeducted: true, stockWarehouseId: await mainWarehouseId(), stockDeductedAt: new Date(), deliveryStatus: "shipped" } });
+      const cancelled = await schedule("2026-12-22");
+      await prisma.order.update({ where: { id: cancelled }, data: { cancelled: true, cancelledAt: new Date() } });
+
+      expect(await f.listed("dispatch=overdue")).toEqual([late]);
+      expect(await f.listed("dispatch=today")).toEqual([today]);
+      expect(await f.listed("dispatch=overdue,today")).toEqual([late, today].sort());
+      const assistant = await findDispatchCandidates("2026-12-24" as DispatchDate, { page: 1, customer: { kind: "all" } }, 100, f.context.companyId);
+      if (!assistant.success || assistant.data === "too_many") throw new Error("Unable to read the dispatch list");
+      expect(assistant.data.map((order) => order.id).sort()).toEqual([late, today].sort());
+    });
+  } finally { await f.cleanup(); }
+});
 
 test.each([
   { amount: null, partial: false, immediate: false, deducted: false },

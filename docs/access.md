@@ -4,6 +4,8 @@ Each person of a business enters with their own account and a role, and an admin
 
 Features and roles are separate and neither knows the other: a feature says what the business has, a role what the person can do. If an action needs both, both must allow it.
 
+Accounts that Yoyos's sales agent creates from an email, and their activation, are in [Account signup by email](account-signup.md).
+
 In other documents «seller» or «owner» may mean whoever uses Yoyos for the business. What each person may actually do is stated here.
 
 ## Vocabulary
@@ -54,6 +56,7 @@ Permissions are asked by what is being done, never by the role's name; only the 
 | `customers.manage` | Yes | Seeing and editing customers | `customers` | Customer list and detail |
 | `chats.attend` | Yes | Linking WhatsApp, [answering buyers](whatsapp.md#answering) from the phone, answering the reader's questions, chat notices | `messages`, `contacts`, `push-devices`, `seller-notices`, `whatsapp-link/qr` and its socket | Link dialog |
 | `products.view` | Yes | Products and stock movements, without cost | `GET` of `products`, variants and `stock` | Product list, product and variant pages, stock movements |
+| `dashboard.view` | No | What to resolve and today's figures on Inicio ([Dashboard](dashboard.md)) | — | Inicio's blocks; without it the page shows only the greeting |
 | `orders.cancel` | No | Cancelling an order | `orders/:id/cancel` | Cancel of an order |
 | `payments.void` | No | Voiding a confirmed payment or a register expense, and seeing earlier shifts | `orders/:id/payments/:paymentId/void` | Void of an order; **Anular gasto** and «Turnos anteriores» |
 | `products.manage` | No | Creating and editing products, variants and categories | Writes of `products` and variants | New, edit and categories; product and variant actions |
