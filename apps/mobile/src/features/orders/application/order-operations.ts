@@ -28,6 +28,8 @@ export type PendingOrderConfirmation = Readonly<{
   /** Names to register the sale by hand: product by variant and payment method by payment. */
   productNames?: Readonly<Record<string, string>>;
   paymentNames?: Readonly<Record<string, string>>;
+  /** The branch the sale was made in, to name it when the person no longer sells there. */
+  branchName?: string;
 }>;
 /** The rejection of a sale kept because its person was deactivated: it may have been registered by hand since. */
 export const heldSaleCode = "ACCESS_DEACTIVATED" satisfies TransportError["code"];
@@ -92,7 +94,7 @@ export type PendingOrderReview = Readonly<{
 }>;
 const itemLabelsOf = (draft: OrderDraft): Record<string, string> => draft.kind !== "items" ? {} : Object.fromEntries(draft.items
   .map((item) => [item.variantId, Object.values(item.variantAttributes).join(" / ")] as const).filter(([, label]) => label));
-type SaleNames = Pick<PendingOrderConfirmation, "itemLabels" | "productNames" | "paymentNames">;
+type SaleNames = Pick<PendingOrderConfirmation, "itemLabels" | "productNames" | "paymentNames" | "branchName">;
 const keptNames = (entries: readonly (readonly [string, string | undefined])[]) =>
   Object.fromEntries(entries.flatMap(([key, name]) => name ? [[key, name.slice(0, 120)] as const] : []));
 /** The names of the draft over the ones the sale already had: a restored draft no longer knows every method name. */
@@ -102,7 +104,8 @@ function saleNames(draft: OrderDraft, kept: SaleNames = {}): SaleNames {
     productNames: { ...kept.productNames, ...keptNames(draft.kind === "items" ? draft.items.map(item => [item.variantId, item.productName] as const) : []) },
     paymentNames: { ...kept.paymentNames, ...keptNames((draft.payments ?? []).map(payment => [payment.paymentId, payment.methodName] as const)) },
   };
-  return Object.fromEntries(Object.entries(names).filter(([, record]) => Object.keys(record).length));
+  return { ...Object.fromEntries(Object.entries(names).filter(([, record]) => Object.keys(record).length)),
+    ...(draft.branchName ? { branchName: draft.branchName.slice(0, 120) } : {}) };
 }
 
 export type OrderListCriteria = Readonly<{
@@ -114,6 +117,7 @@ export type OrderListCriteria = Readonly<{
   throughDay?: string;
   deliveryStatus?: "pending" | "shipped" | "delivered";
   courierId?: string;
+  branchIds?: readonly string[];
   scheduledFrom?: string;
   scheduledThrough?: string;
   unscheduled?: true;
@@ -135,8 +139,8 @@ type Api = Readonly<{
   confirmWithWalletPayment: (orderId: string, paymentId: string, walletPaymentId: string) => Promise<Result<Readonly<{ order: OrderAggregateResponse }>, OrderRequestError>>;
   updateShipping: (orderId: string, input: UpdateOrderShippingRequest) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
   create: (input: OrderSubmission) => Promise<Result<OrderAggregateResponse, OrderRequestError>>;
-  findCatalog: (variantIds: readonly string[]) => Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>>;
-  searchCatalog: (search: string) => Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>>;
+  findCatalog: (variantIds: readonly string[], branchId?: string) => Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>>;
+  searchCatalog: (search: string, branchId?: string) => Promise<Result<z.infer<typeof orderCatalogSchema>, OrderRequestError>>;
 }>;
 type PendingStore = Readonly<{
   list: (companyId: string) => Promise<Result<PendingOrderConfirmation[], PendingOrderStoreError>>;
@@ -171,6 +175,7 @@ function mixedListRequest(criteria: OrderListCriteria): Result<ListOrderAggregat
     ...(criteria.fromDay ? { createdFrom: limaMidnightUtc(criteria.fromDay) } : {}),
     ...(criteria.throughDay ? { createdBefore: limaMidnightUtc(nextCalendarDay(criteria.throughDay)) } : {}),
     ...(criteria.deliveryStatus ? { deliveryStatus: criteria.deliveryStatus } : {}), ...(criteria.courierId ? { courierId: criteria.courierId } : {}),
+    ...(criteria.branchIds?.length ? { branchIds: criteria.branchIds.join(",") } : {}),
     ...(criteria.scheduledFrom ? { scheduledFrom: criteria.scheduledFrom } : {}), ...(criteria.scheduledThrough ? { scheduledThrough: criteria.scheduledThrough } : {}),
     ...(criteria.unscheduled ? { unscheduled: "true" } : {}),
     ...(criteria.shippedFromDay ? { shippedFrom: limaMidnightUtc(criteria.shippedFromDay) } : {}),
@@ -183,7 +188,7 @@ const definitive = new Set<string>(["INVALID_INPUT", "UNSUPPORTED_MEDIA_TYPE", "
   "INVALID_ORDER", "CURRENCY_MISMATCH", "VARIANT_NOT_FOUND", "INSUFFICIENT_STOCK",
   "INVALID_PAYMENT", "PAYMENT_METHOD_NOT_FOUND", "PAYMENT_CONFLICT", "PAYMENT_REQUIRED", "INVALID_TRANSITION", "STOCK_NOT_DEDUCTED",
   "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_DISABLED", "RATE_UNAVAILABLE", "TOTAL_CHANGED", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "PAYMENT_EXCEEDS_BALANCE",
-  "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT"] satisfies OrderRequestError["code"][]);
+  "INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT", "BRANCH_NOT_ALLOWED", "BRANCH_REQUIRED"] satisfies OrderRequestError["code"][]);
 type Outcome = Promise<Result<ConfirmOrderOutcome, ConfirmOrderError>>;
 
 export function createOrderOperations(api: Api, pendingStore: PendingStore) {
@@ -312,7 +317,8 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
     },
     syncPendingOrders,
     completeOrder: (draft: OrderDraft, companyId: string) => draft.kind === "items" ? once(companyId, draft.id, () => send(draft, companyId)) : send(draft, companyId),
-    loadPendingOrderReview: async (companyId: string, id: string): Promise<Result<PendingOrderReview | ConfirmOrderOutcome, ConfirmOrderError>> => {
+    /** `branchId` is the branch whose stock the review shows; without it, a person with several sees their total. */
+    loadPendingOrderReview: async (companyId: string, id: string, branchId?: string): Promise<Result<PendingOrderReview | ConfirmOrderOutcome, ConfirmOrderError>> => {
       const pending = await pendingStore.read(companyId, id);
       if (!pending.success) return pending;
       if (!pending.data) return err({ code: "PENDING_CONFIRMATION", message: "No saved request to review" });
@@ -321,13 +327,13 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
       const found = await api.get(saved.id);
       if (found.success) return confirmed(found.data, saved);
       if (found.error.code !== "ORDER_NOT_FOUND") return found;
-      const catalog = await api.findCatalog(request.items.map(item => item.variantId));
+      const catalog = await api.findCatalog(request.items.map(item => item.variantId), branchId);
       if (!catalog.success) return catalog;
       if (request.payments?.some(payment => payment.amount.currency !== saved.shownTotal.currency))
         return err({ code: "CURRENCY_MISMATCH", message: "Saved payment currency differs" });
       let draft: OrderDraft = { ...emptyOrderDraft(), id: saved.id, customer: request.customer ? draftCustomerOf(request.customer) : undefined,
         payments: request.payments?.map((payment): DraftPayment => ({ ...payment, amount: String(payment.amount.amount) })),
-        deliverImmediately: request.deliverImmediately, scheduledDispatchDate: request.scheduledDispatchDate };
+        deliverImmediately: request.deliverImmediately, scheduledDispatchDate: request.scheduledDispatchDate, branchId: request.branchId };
       const unavailableVariantIds: string[] = [];
       for (const item of request.items) {
         const product = catalog.data.find(product => product.variants.some(variant => variant.id === item.variantId));
@@ -362,7 +368,7 @@ export function createOrderOperations(api: Api, pendingStore: PendingStore) {
         if (found.error.code !== "ORDER_NOT_FOUND") return found;
         const prepared = prepareOrder(draft);
         if (!prepared.success) return prepared;
-        const { rejection: _rejection, ...current } = pending.data;
+        const { rejection: _rejection, branchName: _branchName, ...current } = pending.data;
         const saved = await pendingStore.replace(pending.data, { ...current, shownTotal: prepared.data.shownTotal, request: prepared.data.request, ...saleNames(draft, current) });
         return saved.success ? keptWhenDeactivated(saved.data, post(saved.data, "keep")) : saved;
       }),

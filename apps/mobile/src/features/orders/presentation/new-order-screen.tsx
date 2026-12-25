@@ -43,9 +43,10 @@ import { OrderDayField } from "@mobile/features/orders/presentation/order-day-fi
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { useAccess } from "@mobile/features/users/presentation/access-provider";
 import { useCan } from "@mobile/features/users/ui-composition";
-import { addDraftItem, catalogVariantPricing, changeDraftQuantity, newDraftItem, draftPaidAmount, emptyOrderDraft, exceedsShownStock, paymentsDeductStock, prepareOrder, removeDraftItem, draftDiscountsCover, regularPriceOf, removeDraftDiscounts, summarizeDraft, withDraftDiscount, type RatedDeliveryAssignment,
+import { SaleBranchLine, useSaleBranch } from "@mobile/features/branches/sale-ui-composition";
+import { addDraftItem, catalogVariantPricing, withShownStock, changeDraftQuantity, newDraftItem, draftPaidAmount, emptyOrderDraft, exceedsShownStock, paymentsDeductStock, prepareOrder, removeDraftItem, draftDiscountsCover, regularPriceOf, removeDraftDiscounts, summarizeDraft, withDraftDiscount, type RatedDeliveryAssignment,
   type OrderDraft, type OrderDraftItem } from "@mobile/features/orders/domain/order-draft";
-import { isHeldSale, type ConfirmOrderOutcome, type ConfirmOrderError } from "@mobile/features/orders/application/order-operations";
+import { isHeldSale, type PendingOrderConfirmation, type ConfirmOrderOutcome, type ConfirmOrderError } from "@mobile/features/orders/application/order-operations";
 import { useOrderDraft } from "@mobile/features/orders/presentation/order-draft-guard";
 import { useOrderResult } from "@mobile/features/orders/presentation/order-result";
 import { useTheme } from "@mobile/hooks/use-theme";
@@ -60,13 +61,14 @@ const errorKeys: Record<string, string> = {
   INVALID_ORDER: 'invalidOrder', PAYMENT_EXCEEDS_BALANCE: 'newSalePaymentsOverTotal', INVALID_PAYMENT: 'invalidOrder', PAYMENT_METHOD_NOT_FOUND: 'paymentMethodNotFound', PAYMENT_REQUIRED: 'immediateRequirements',
   DELIVERY_UNAVAILABLE: 'orderDeliveryUnavailable', DELIVERY_METHOD_DISABLED: 'orderDeliveryDisabled', PENDING_STORAGE_UNAVAILABLE: 'pendingStorageUnavailable',
   INVALID_PENDING_DATA: 'invalidPendingData', PENDING_CONFIRMATION: 'pendingConfirmation',
+  BRANCH_REQUIRED: 'saleBranch.choose', BRANCH_NOT_ALLOWED: 'saleBranch.noLongerThere',
   INVALID_DISCOUNT: 'orderDiscounts.invalidText', DISCOUNTS_COVER_PRODUCTS: 'orderDiscounts.coverText',
 };
 const discountCodes = ["INVALID_DISCOUNT", "DISCOUNTS_COVER_PRODUCTS", "SELLER_DISCOUNT_LIMIT"];
 
 export default function NewOrderScreen() {
   const { state } = useAccess();
-  return state.status === "ready" ? <CompanyOrderScreen key={state.company.id} /> : null;
+  return state.status === "ready" ? <CompanyOrderScreen key={`${state.company.id}:${state.user.id}`} /> : null;
 }
 
 function CompanyOrderScreen() {
@@ -88,6 +90,13 @@ function CompanyOrderScreen() {
   const { open: openPrint } = useDispatchPrint();
   const [draft, setDraft] = useState<OrderDraft>(emptyOrderDraft);
   const [stage, setStage] = useState<"products" | "review">("products");
+  const [reviewingOrder, setReviewingOrder] = useState(false);
+  const saleBranch = useSaleBranch(draft.kind === "items" || reviewingOrder);
+  const branchId = saleBranch.branch?.id;
+  const { reset: resetBranch, refuse: refuseBranch } = saleBranch;
+  /** The read of the branch's units that failed, to say so and ask again. */
+  const [failedStockRead, setFailedStockRead] = useState("");
+  const [stockAttempt, setStockAttempt] = useState(0);
   const [search, setSearch] = useState("");
   const [catalog, setCatalog] = useState<Catalog>([]);
   const [catalogLoading, setCatalogLoading] = useState(true);
@@ -96,7 +105,6 @@ function CompanyOrderScreen() {
   const [statusOpen, setStatusOpen] = useState(false);
   const [shippingCollapsed, setShippingCollapsed] = useState(false);
   const { pending, refresh: refreshPending, trigger: syncPending } = usePendingOrders();
-  const [reviewingOrder, setReviewingOrder] = useState(false);
   const [reviewingId, setReviewingId] = useState("");
   /** Whose discount is being typed: a line's `variantId`, or null for the order's. */
   const [discounting, setDiscounting] = useState<Readonly<{ variantId: string | null }> | null>(null);
@@ -144,7 +152,7 @@ function CompanyOrderScreen() {
   const agencyChosen = selectedRate?.method === "agency" && selectedRate.agencies.some(agency => agency.id === initialDelivery?.agencyId);
   const ratedDelivery = deliveryEnabled && !quoting && deliverySelection?.success && !(initialDelivery && recipientPhoneInvalid(initialDelivery)) && (method === "store" || (selectedRate && (method !== "agency" || agencyChosen))) ? deliverySelection.data : undefined;
   // Only the explicit ship action sends shipImmediately; a draft restored from a refused sale never carries it.
-  const saveDraft = { ...draft, ratedDelivery, freeDelivery: !!given, shipImmediately: undefined };
+  const saveDraft = { ...draft, branchId, branchName: saleBranch.branch?.name, ratedDelivery, freeDelivery: !!given, shipImmediately: undefined };
   const prepared = prepareOrder(saveDraft);
   const deliveryReady = !initialDelivery || !!ratedDelivery;
   const reviewedPrice = initialDelivery && deliveryEnabled && productTotal.success
@@ -197,7 +205,12 @@ function CompanyOrderScreen() {
   const balance = paidAmount && reviewedTotal?.success ? subtract(paidAmount)(reviewedTotal.data) : null;
   // Delivering on save needs at least one payment, partial or full.
   const unpaidDelivery = !!draft.deliverImmediately && paidAmount?.amount === 0;
-  const saveBlocked = !prepared.success || !deliveryReady || offline || !!unavailableVariants.length || unpaidDelivery || stockBlocked
+  // `draft.branchId` is the branch whose units the lines show; another branch has its own.
+  const stockStale = draft.kind === "items" && !!branchId && draft.branchId !== branchId;
+  const variantKey = draft.items.map(item => item.variantId).join(",");
+  const stockRead = `${branchId}/${variantKey}/${stockAttempt}`;
+  const stockFailed = stockStale && failedStockRead === stockRead;
+  const saveBlocked = !saleBranch.ready || !prepared.success || !deliveryReady || offline || !!unavailableVariants.length || unpaidDelivery || stockBlocked
     // A sale with payment rows waits for the method list; without rows it never does.
     || ((draft.payments?.length ?? 0) > 0 && !paymentChoiceReady(choices.state));
   // Labels and shipping do not apply to store pickup; with home delivery or agency they wait for complete, rated shipping data.
@@ -238,9 +251,9 @@ function CompanyOrderScreen() {
     setDraft(emptyOrderDraft());
     setStage("products");
     setInitialDelivery(null);
-    setReviewingOrder(false); setUnavailableVariants([]);
+    setReviewingOrder(false); setUnavailableVariants([]); resetBranch();
     setQuoteAttempt(value => value + 1);
-  }, [discardVersion]);
+  }, [discardVersion, resetBranch]);
   usePreventRemove(dirty, ({ data }) => {
     if (leaveAllowed.current) { navigation.dispatch(data.action); return; }
     showConfirmation({ title: t('discardOrder'), description: t('discardOrderHint'),
@@ -251,14 +264,26 @@ function CompanyOrderScreen() {
   useEffect(() => {
     if (!companyId || !pickerOpen) return;
     let active = true;
-    const timer = setTimeout(() => { void orders.searchOrderCatalog(search.trim()).then((result) => {
+    const timer = setTimeout(() => { void orders.searchOrderCatalog(search.trim(), branchId).then((result) => {
       if (!active) return;
       setCatalogLoading(false);
       if (result.success) { setCatalog(result.data.filter((product) => product.variants.length)); setError(""); }
+      else if (result.error.code === "BRANCH_NOT_ALLOWED") { setPickerOpen(false); refuseBranch(); }
       else setError(translations.t('searchProductsError'));
     }); }, 250);
     return () => { active = false; clearTimeout(timer); };
-  }, [companyId, search, pickerOpen]);
+  }, [companyId, search, pickerOpen, branchId, refuseBranch]);
+  useEffect(() => {
+    if (!stockStale) return;
+    let active = true;
+    void orders.loadOrderCatalog(variantKey.split(","), branchId).then((result) => {
+      if (!active) return;
+      if (!result.success) { setFailedStockRead(stockRead); return; }
+      const units = new Map(result.data.flatMap(product => product.variants.map(variant => [variant.id, variant.stock] as const)));
+      setDraft(current => ({ ...withShownStock(current, units), branchId }));
+    });
+    return () => { active = false; };
+  }, [stockStale, branchId, variantKey, stockRead]);
 
   const openCompleted = (outcome: Extract<ConfirmOrderOutcome, { kind: "completed" }>, thenPrint = false) => {
     leaveAllowed.current = true;
@@ -267,6 +292,8 @@ function CompanyOrderScreen() {
     if (thenPrint) openPrint([{ id: outcome.order.id, number: outcome.order.number }]);
     router.replace(`/orders/${outcome.order.id}`);
   };
+  /** Why core refused the branch of a sale, naming the branch it was made in. */
+  const branchRefusal = (name: string | undefined) => name ? translations.t('saleBranch.noLonger', { branch: name }) : translations.t('saleBranch.noLongerThere');
   const performSave = async (work: () => Promise<Result<ConfirmOrderOutcome, ConfirmOrderError>>, thenPrint = false, shipping = false) => {
     if (saving.current) return;
     saving.current = true;
@@ -285,7 +312,10 @@ function CompanyOrderScreen() {
           refreshDiscountLimit();
           askDiscountRefusal(result.error.code, limit, translations.t.bind(translations), format, () => { setDraft(current => removeDraftDiscounts(current)); setDiscountRefused(false); setError(""); });
         }
-        setError(limit ? discountRefusalLine(limit, translations.t.bind(translations), format) : missing
+        if (result.error.code === "BRANCH_REQUIRED") saleBranch.retry();
+        // The line of the branch says why, beside the button that was pressed.
+        if (result.error.code === "BRANCH_NOT_ALLOWED") { saleBranch.refuse(); setError(""); }
+        else setError(limit ? discountRefusalLine(limit, translations.t.bind(translations), format) : missing
           ? translations.t('itemNoLongerAvailable', { name: Object.values(missing.variantAttributes).join(" / ") || missing.productName })
           : shipping && result.error.code === "PAYMENT_REQUIRED" ? translations.t('shipNeedsPayment')
           : translations.t(errorKey(result.error.code) ?? 'confirmOrderError'));
@@ -316,7 +346,7 @@ function CompanyOrderScreen() {
   };
   const startNewSale = () => {
     leaveAllowed.current = true;
-    setDraft(emptyOrderDraft()); setStage("products"); setInitialDelivery(null);
+    setDraft(emptyOrderDraft()); setStage("products"); setInitialDelivery(null); saleBranch.reset();
     setReviewingOrder(false); setReviewingId(""); setDiscountRefused(false); setDiscounting(null); setUnavailableVariants([]); setUnavailableLabels({}); setError(""); setProblemVariantId(null); setProblemCode(null);
     scroll.current?.scrollTo({ y: 0, animated: true });
   };
@@ -330,19 +360,21 @@ function CompanyOrderScreen() {
       districtCode: "", rateId: "", agencyId: "", price: null, currency });
     setQuoteAttempt(value => value + 1);
   };
-  const reviewSavedOrder = async (id: string) => {
+  const reviewSavedOrder = async (sale: PendingOrderConfirmation) => {
     if (checking || sending) return;
     setChecking(true);
-    const result = await orders.loadPendingOrderReview(companyId, id);
+    const refused = sale.rejection?.code === "BRANCH_NOT_ALLOWED";
+    const reviewBranch = saleBranch.review(sale.request.branchId, refused);
+    const result = await orders.loadPendingOrderReview(companyId, sale.id, reviewBranch);
     if (activeCompany.current !== companyId) return;
     setChecking(false);
-    if (!result.success) { setError(translations.t(errorKey(result.error.code) ?? 'reviewSaleUnavailable')); return; }
+    if (!result.success) { saleBranch.reset(); setError(translations.t(errorKey(result.error.code) ?? 'reviewSaleUnavailable')); return; }
     if (result.data.kind === "completed") { void refreshPending(); openCompleted(result.data); return; }
     if (result.data.kind !== "review") return;
-    setDraft(result.data.draft); setQueuedNotice(false); setDiscarded(false); setReviewingId(id);
+    setDraft({ ...result.data.draft, branchId: reviewBranch }); setQueuedNotice(false); setDiscarded(false); setReviewingId(sale.id);
     setUnavailableVariants(result.data.unavailableVariantIds); setUnavailableLabels(result.data.unavailableLabels ?? {});
     setDiscountRefused(discountCodes.includes(result.data.pending.rejection?.code ?? ""));
-    setReviewingOrder(true); setStage("review"); setError("");
+    setReviewingOrder(true); setStage("review"); setError(refused ? branchRefusal(sale.branchName) : "");
     const delivery = result.data.pending.request.delivery?.delivery;
     if (delivery) restoreDelivery(delivery, result.data.pending.shownTotal.currency);
     else setInitialDelivery(null);
@@ -351,7 +383,7 @@ function CompanyOrderScreen() {
     const result = addDraftItem(draft, newDraftItem({ variantId: variant.id, productName: product.name, variantAttributes: variant.attributes,
       sku: variant.sku, shownStock: variant.stock, quantity: 1, promotions: product.promotions }, catalogVariantPricing(product.currency, variant)),
       () => Crypto.randomUUID());
-    if (result.success) { setDraft(result.data); setDiscountRefused(false); setSelected(null); setPickerOpen(false); setError(""); setQueuedNotice(false); setDiscarded(false); }
+    if (result.success) { setDraft(draft.kind === "empty" ? { ...result.data, branchId } : result.data); setDiscountRefused(false); setSelected(null); setPickerOpen(false); setError(""); setQueuedNotice(false); setDiscarded(false); }
     else setError(variant.stock === 0 ? t('outOfStock') : t('variantAlreadyAdded'));
   };
   const changeQuantity = (variantId: string, quantity: number) => {
@@ -420,12 +452,18 @@ function CompanyOrderScreen() {
           <ThemedText type="small">{isHeldSale(sale) ? t('unconfirmedSaleHint') : sale.rejection?.code === "VARIANT_NOT_FOUND" && sale.rejection.variantId && sale.itemLabels?.[sale.rejection.variantId]
             ? translations.t('itemNoLongerAvailable', { name: sale.itemLabels[sale.rejection.variantId] })
             : sale.rejection?.code === "SELLER_DISCOUNT_LIMIT" ? discountRefusalLine(sale.rejection.discountLimit, t, format)
+            : sale.rejection?.code === "BRANCH_NOT_ALLOWED" ? branchRefusal(sale.branchName)
             : translations.t(errorKey(sale.rejection?.code ?? "") ?? 'confirmOrderError')}</ThemedText>
           <View style={styles.amountRow}><ThemedText>{t('itemCount', { count: sale.request.items.reduce((count, item) => count + item.quantity, 0) })}</ThemedText>
             <ThemedText style={styles.amount}>{money(sale.shownTotal.amount, sale.shownTotal.currency, locale)}</ThemedText></View>
-          <Button variant="secondary" loading={checking} disabled={!!sending || draft.kind === "items"} onPress={() => void reviewSavedOrder(sale.id)}>{t('reviewRejectedSale')}</Button>
+          <Button variant="secondary" loading={checking} disabled={!!sending || draft.kind === "items" || saleBranch.kind === "loading"} onPress={() => void reviewSavedOrder(sale)}>{t('reviewRejectedSale')}</Button>
           {isHeldSale(sale) ? <Button variant="ghost" disabled={checking || !!sending} onPress={() => discardSale(sale.id)}>{t('discardSale')}</Button> : null}
         </View>) : null}
+      {stage === "products" ? <SaleBranchLine sale={saleBranch} disabled={!!sending} /> : null}
+      {stockFailed ? <View style={styles.section}>
+        <ThemedText accessibilityRole="alert" style={{ color: theme.error }}>{t('saleBranch.stockError')}</ThemedText>
+        <Button variant="secondary" onPress={() => setStockAttempt(value => value + 1)}>{t('retry')}</Button>
+      </View> : null}
       <OrderCustomerCard customer={draft.customer} busy={!!sending} onChange={changeCustomer} />
       {stage === "products" ? <View style={[styles.card, card]}>
             <ThemedText type="subtitle" accessibilityRole="header">{t('items')}</ThemedText>
@@ -449,7 +487,7 @@ function CompanyOrderScreen() {
                 {canGiveDiscount || item.discount ? <Button variant="ghost" accessibilityLabel={t('orderDiscounts.lineLabel', { action: t(item.discount ? 'orderDiscounts.edit' : 'orderDiscounts.line'), name: item.productName })}
                   onPress={() => openDiscount(item.variantId)}>{t(item.discount ? 'orderDiscounts.edit' : 'orderDiscounts.line')}</Button> : null}</View>
             </View>)}
-            <Button variant="secondary" onPress={() => { setSelected(null); setCatalogLoading(true); setPickerOpen(true); }}>{t('addProducts')}</Button>
+            <Button variant="secondary" disabled={!saleBranch.ready} onPress={() => { setSelected(null); setCatalogLoading(true); setPickerOpen(true); }}>{t('addProducts')}</Button>
           </View> : null}
       {stage === "products" ? null : <View style={styles.section}>
             <OrderItemsCard items={draft.items} total={productTotal.success ? money(productTotal.data.shownTotal.amount, productTotal.data.shownTotal.currency, locale) : null}
@@ -517,6 +555,7 @@ function CompanyOrderScreen() {
             {balance?.success ? <View style={styles.amountRow}><ThemedText>{t('estimatedBalance')}</ThemedText><ThemedText style={styles.amount}>{money(Math.max(0, balance.data.amount), balance.data.currency, locale)}</ThemedText></View> : null}
             <ThemedText themeColor="textSecondary">{t('creationPriceHint')}</ThemedText>
             {reviewingHeld ? <ThemedText accessibilityRole="alert" style={{ color: theme.warning }}>{t('unconfirmedSaleHint')}</ThemedText> : null}
+            <SaleBranchLine sale={saleBranch} disabled={!!sending} />
             <Button disabled={saveBlocked || !!sending} loading={sending === "save"} onPress={() => void complete()}>{t(reviewingOrder ? 'saveReviewedOrder' : 'saveOrder')}</Button>
             {offline ? <ThemedText type="small" accessibilityRole="alert">{t('offlineEditing')}</ThemedText> : null}
             {reviewingHeld ? <Button variant="ghost" disabled={!!sending} onPress={() => discardSale(reviewingId)}>{t('discardSale')}</Button> : null}
