@@ -462,7 +462,7 @@ test("the re-quotation of a recovery keeps the chosen agency and shows its new t
 
 test("Pasar a Entrega a domicilio is absent from the no-agencies message when home is not offered", async () => {
   await mount(optionsOf(null, places({ districtCodes: ["150122"] })));
-  expect(document.body.textContent).toContain("No hay agencias disponibles para envío a MIRAFLORES.");
+  expect(document.body.textContent).toContain("No hay agencias disponibles para envío a Miraflores.");
   expect(document.body.textContent).not.toContain("Pasar a Entrega a domicilio");
 });
 
@@ -691,9 +691,9 @@ test("a clicked day that a new quotation still offers stays", async () => {
 const agencyOf = (id: string, name: string) => ({ id: `00000000-0000-4000-8000-0000000000${id}`, name, address: `${name} 229`,
   courier: { id: "00000000-0000-4000-8000-0000000000c1", name: "Shalom" }, location: { country: "PE", districtCode: "150122", district: "Miraflores", province: "Lima", department: "Lima" } });
 /** One agency option per entry, each with its own days. */
-const agencyQuotation = (...rates: readonly Readonly<{ suffix: string; agencies: readonly ReturnType<typeof agencyOf>[]; days: readonly string[] }>[]) =>
-  ok({ rates: rates.map(({ suffix, agencies, days }) => ({ ...motorizado, id: `00000000-0000-4000-8000-0000000000${suffix}`, method: "agency", deliveryPayment: "prepaid",
-    extraFee: null, orderTotal: { amount: 120, currency: "PEN" }, level: "district", agencies, dispatch: { days, transitDays: 2 } })) } as never);
+const agencyQuotation = (...rates: readonly Readonly<{ suffix: string; agencies: readonly ReturnType<typeof agencyOf>[]; days: readonly string[]; level?: string }>[]) =>
+  ok({ rates: rates.map(({ suffix, agencies, days, level = "district" }) => ({ ...motorizado, id: `00000000-0000-4000-8000-0000000000${suffix}`, method: "agency", deliveryPayment: "prepaid",
+    extraFee: null, orderTotal: { amount: 120, currency: "PEN" }, level, agencies, dispatch: { days, transitDays: 2 } })) } as never);
 const uno = agencyOf("b1", "Miraflores Uno"), dos = agencyOf("b2", "Miraflores Dos");
 const pickAgency = (id: string) => act(async () => { document.querySelector<HTMLElement>(`[role="radio"][value="${id}"]`)!.click(); });
 async function mountAgency() {
@@ -710,6 +710,13 @@ test("the preselected day of an agency chosen without a click is not replaced by
   await render({ recoveryVersion: 1 });
   expectNoDay(prepared());
 });
+
+test.each([["province", "Estas son las de la provincia de Lima."], ["department", "Estas son las del departamento de Lima."]])(
+  "the notice of the agencies of the %s names the places in normal case", async (level, others) => {
+    requests.mockResolvedValue(agencyQuotation({ suffix: "d1", agencies: [uno, dos], days: [], level }));
+    await mountAgency();
+    expect(document.body.textContent).toContain(`No hay agencias en Miraflores. ${others}`);
+  });
 
 test("another agency keeps the day it ships and otherwise takes its first day", async () => {
   requests.mockResolvedValueOnce(agencyQuotation({ suffix: "d1", agencies: [uno], days: [tuesday, thursday] }, { suffix: "d2", agencies: [dos], days: [friday] }))

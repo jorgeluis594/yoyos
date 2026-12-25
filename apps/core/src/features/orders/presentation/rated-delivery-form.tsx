@@ -14,7 +14,7 @@ import { PeruDistrictSelect } from "@core/app/components/peru-district-select";
 import { AgencyList, type ListedAgency } from "@core/app/components/agency-list";
 import { DispatchDayField, formatDispatchDay } from "@core/app/components/dispatch-day-field";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
-import { titleCase } from "@core/app/components/zone-entries";
+import { districtPlaceNames, titleCase } from "@core/app/components/zone-entries";
 import { deliveryAmountText } from "@core/app/delivery-amount";
 import { rateLabel } from "@core/app/rate-label";
 import { useClientReady } from "@core/app/use-client-ready";
@@ -182,7 +182,7 @@ export function DeliveryPlaceFields({ state, settings, disabled, invalid, idPref
     {quotation && rates.length === 0 && <Alert><AlertDescription>{places ? t("orderDelivery.noRates", { district: titleCase(places.district) }) : t("orderDelivery.noRatesHere")}</AlertDescription></Alert>}
     {agencies.length > 0 && places && <div id={`${idPrefix}-agencyId`} tabIndex={-1} className="min-w-0 outline-none" onKeyDown={preventSubmit}>
       <AgencyList key={`${fields.districtCode}-${fields.optionId}-${fields.courierId}`} id={`${idPrefix}-agencies`} agencies={agencies} value={fields.agencyId} disabled={disabled}
-        level={rate?.method === "agency" ? rate.level : undefined} buyerDistrict={{ district: titleCase(places.district), province: titleCase(places.province), department: titleCase(places.department) }}
+        level={rate?.method === "agency" ? rate.level : undefined} buyerDistrict={districtPlaceNames(places)}
         detail={savedAgency ? agency => agency.id === savedAgency.id ? t("orderDelivery.currentAgency") : null : undefined}
         error={invalid.has("agencyId") ? t("orderDelivery.chooseAgency") : undefined}
         onChange={agencyId => onChange(chooseAgency(state, agencyId, rate, { freeDeliveries: offers }))} /></div>}

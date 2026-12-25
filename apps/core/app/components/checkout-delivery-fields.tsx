@@ -8,7 +8,7 @@ import { Button } from "@core/app/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
 import { Field, FieldDescription, FieldLabel, controlClass } from "@core/app/components/ui/field";
 import { PeruLocationFields } from "@core/app/components/peru-district-select";
-import { titleCase } from "@core/app/components/zone-entries";
+import { districtPlaceNames, titleCase } from "@core/app/components/zone-entries";
 import { chooseUpperLevel, enterLocationMethod, type LocationNotice, type LocationStep } from "@core/app/components/checkout-location";
 import { formatCurrency } from "@core/app/format-currency";
 import { deliveryAmountText, isDeliveryGiven } from "@core/app/delivery-amount";
@@ -98,7 +98,8 @@ export function CheckoutDeliveryFields({ orderId, checkout, options, recipient, 
   const current = received && received.districtCode === districtCode && received.revision === revision && received.recoveryVersion === recoveryVersion ? received.result : null;
   const rates = useMemo(() => current?.success ? current.data.rates : [], [current]);
   const known = districtCode ? getPeruDistrict(districtCode) : null;
-  const buyerDistrict = known ? peruDeliveryDistrict(known.code) : null;
+  const place = known ? peruDeliveryDistrict(known.code) : null;
+  const buyerDistrict = place ? districtPlaceNames(place) : null;
   const homeRates = useMemo(() => rates.filter(item => item.method === "home"), [rates]);
   // The buyer chooses an option, not a quotation's rate: each quotation creates new rate ids, so the re-quotation after a recovery finds the choice again.
   const chosen = draft.mode === "home" && homeEnabled ? homeRates.filter(item => item.optionId === draft.optionId) : [];

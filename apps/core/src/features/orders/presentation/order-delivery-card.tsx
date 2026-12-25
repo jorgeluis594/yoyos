@@ -100,7 +100,8 @@ export function OrderDeliveryCard({ state, settings, invalid, settingsHref, onCh
             <Field data-invalid={marked.has("document")}><FieldLabel htmlFor={`${idPrefix}-documentType`}>{t(tab === "agency" ? "orderDelivery.identityRequired" : "orderDelivery.identity")}</FieldLabel>
               <Select items={documentItems} value={fields.documentType} onValueChange={value => set({ documentType: value as DocumentType, document: value === "absent" ? "" : fields.document })}>
                 <SelectTrigger id={`${idPrefix}-documentType`} aria-invalid={marked.has("document") && fields.documentType === "absent"}><SelectValue /></SelectTrigger>
-                <SelectContent>{documentItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></Field>
+                <SelectContent>{documentItems.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select>
+              {marked.has("document") && fields.documentType === "absent" && <FieldError>{t("orderDelivery.missingDocument")}</FieldError>}</Field>
             {fields.documentType !== "absent" && recipientInput("document", t("orderDelivery.document"))}
             {internalCost !== undefined && <InternalCost amount={internalCost} currency={draft.currency} atDestination={fields.ratePrice !== undefined ? fields.rateAtDestination === true : untouched && isPaidAtDestination(loaded?.order.delivery ?? null)} />}
           </>}

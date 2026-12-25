@@ -11,6 +11,10 @@ const provinceName = (code: string, name: string) => code === "1501" ? "Lima" : 
 
 export const provinceLabel = provinceName;
 
+/** The names of a district and what contains it, as the product shows them: «San Isidro», «Lima», «Lima». */
+export const districtPlaceNames = (place: Readonly<{ districtCode: string; district: string; province: string; department: string }>) =>
+  ({ district: titleCase(place.district), province: provinceLabel(place.districtCode.slice(0, 4), place.province), department: titleCase(place.department) });
+
 /** Contract and form codes are plain strings; parsing validates them against the catalog. An empty or invalid draft has no entries. */
 export const toSelection = (lists: CodeLists): PeruAreaSelection => {
   const parsed = parsePeruAreaSelection(lists);

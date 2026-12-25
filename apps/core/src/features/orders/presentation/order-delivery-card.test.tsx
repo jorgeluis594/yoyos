@@ -520,6 +520,28 @@ describe("OrderDeliveryCard", () => {
     expect(document.body.textContent).toContain("El día de despacho cambia de mié 30 dic a mar 29 dic.");
   });
 
+  test("an agency with Sin documento asks for the document of who receives", async () => {
+    quoted([homeRate(), agencyRate()]);
+    await mount(savedState());
+    await settle();
+    const message = "Escribe el documento de quien recibe.";
+    expect(document.body.textContent).not.toContain(message);
+    await choose("Shalom");
+    expect(latest.draft.delivery.fields.documentType).toBe("absent");
+    expect(document.body.textContent).toContain(message);
+    await identify();
+    expect(document.body.textContent).not.toContain(message);
+  });
+
+  test.each([["province", "Estas son las de la provincia de Lima."], ["department", "Estas son las del departamento de Lima."]])(
+    "the notice of the agencies of the %s names the places in normal case", async (level, others) => {
+      quoted([homeRate(), agencyRate({ level })]);
+      await mount(savedState());
+      await settle();
+      await choose("Shalom");
+      expect(document.body.textContent).toContain(`No hay agencias en Miraflores. ${others}`);
+    });
+
   test("Sin día saves the delivery without a day", async () => {
     quoted([homeRate(), agencyRate()]);
     await mount(savedState());
