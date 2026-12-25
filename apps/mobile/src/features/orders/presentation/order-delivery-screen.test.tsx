@@ -212,6 +212,29 @@ test("shows the fee line in the delivery assignment footer and the total with a 
   expect(screen.getByText(/Total:\sS\/\s24\.00/)).toBeTruthy();
 });
 
+test("each option shows only its amount on the right, whole, and how it is paid under its name", async () => {
+  const fee = { name: "Embalaje", amount: { amount: 5, currency: "PEN" as const }, payment: "at_destination" as const };
+  const terms = { id: mockId, name: "Gratis desde 10", minimum: { amount: 10, currency: "PEN" as const }, zones: { kind: "all" as const } };
+  quote.mockResolvedValue(ok({ ...quotation, freeDeliveries: [terms], rates: [
+    { ...firstRate, deliveryPayment: "at_destination" as const, extraFee: fee, dispatch: { days: ["2026-12-28"], transitDays: 2 } }, secondRate,
+    { ...firstRate, optionId: "00000000-0000-4000-8000-000000000063", id: "00000000-0000-4000-8000-000000000034", name: "Por cotizar", price: null, deliveryPayment: "at_destination" as const }] } as never));
+  getSettings.mockResolvedValue(ok(allMethods));
+  const screen = render(<OrderDeliveryScreen />);
+  await screen.findByLabelText("Nombre del destinatario *");
+  selectDistrict(screen);
+  const standard = within(await screen.findByRole("radio", { name: /^Standard/ }));
+  const amount = standard.getByText(/^S\/\s8\.00$/);
+  expect(amount.props.numberOfLines).toBe(1);
+  expect(StyleSheet.flatten(amount.props.style).flexShrink).toBe(0);
+  expect(standard.getByText("Pago en destino")).toBeTruthy();
+  expect(standard.getByText(/^Embalaje.*S\/\s5\.00.*destino/)).toBeTruthy();
+  expect(radio(screen, /^Standard/).props.accessibilityLabel).toMatch(/^Standard.*S\/\s8\.00.*Pago en destino.*Embalaje/);
+  const express = within(radio(screen, /^Express/));
+  expect(express.getByText("Gratis")).toBeTruthy();
+  expect(express.getByText(/^Antes S\/\s12\.00$/)).toBeTruthy();
+  expect(within(radio(screen, /^Por cotizar/)).getByText("Se paga en destino")).toBeTruthy();
+});
+
 test("seller chooses one home rate, sees products plus one charge, and editing recipient or street does not requote", async () => {
   getSettings.mockResolvedValue(ok(allMethods));
   save.mockResolvedValue(ok(pending));

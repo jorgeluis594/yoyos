@@ -5,6 +5,7 @@ import { ThemedText } from "@mobile/components/themed-text";
 import { useTheme } from "@mobile/hooks/use-theme";
 import tokens from "../../../../../../../docs/design-tokens.json";
 
+/** `price` is only the amount, which stays whole on one line; how it is paid and any other text go in `details`, under the title. */
 export type DeliveryOptionItem = Readonly<{ key: string; title: string; price: string; details: readonly string[] }>;
 
 /** Every way to ship the order as one list of radio rows, each with its price and what goes with it. */
@@ -25,7 +26,7 @@ export function DeliveryOptionList({ label, options, value, disabled = false, on
           <ThemedText>{option.title}</ThemedText>
           {option.details.map(detail => <ThemedText key={detail} type="small" themeColor="textSecondary">{detail}</ThemedText>)}
         </View>
-        {option.price ? <ThemedText style={styles.price}>{option.price}</ThemedText> : null}
+        {option.price ? <ThemedText style={styles.price} numberOfLines={1}>{option.price}</ThemedText> : null}
       </Pressable>;
     })}
   </View>;
@@ -37,5 +38,5 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["3"], minHeight: tokens.sizing.touchTargetMinSize, borderWidth: 1.5, borderRadius: tokens.radius.card, padding: tokens.spacing["3"] },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   dot: { width: 10, height: 10, borderRadius: 5 },
-  price: { fontVariant: ["tabular-nums"], textAlign: "right", flexShrink: 1 },
+  price: { fontVariant: ["tabular-nums"], textAlign: "right", flexShrink: 0 },
 });

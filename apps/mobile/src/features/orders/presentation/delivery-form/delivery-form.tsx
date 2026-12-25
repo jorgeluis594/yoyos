@@ -72,15 +72,19 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
   const department = district ? peruDepartments.find(item => item.code === district.departmentCode) : undefined;
   const districtLabel = district ? `${district.name} · ${province?.name} · ${department?.name}` : "";
   const money = (value: Money) => new Intl.NumberFormat(locale, { style: "currency", currency: value.currency }).format(value.amount);
-  const priceText = (price: Money | null, atDestination: boolean, free: boolean) => free && price ? t("orderDiscounts.freeOption", { amount: money(price) })
-    : price === null ? t("zonesUnpriced") : atDestination ? `${money(price)} · ${t("optionPaidAtDestination")}` : price.amount === 0 ? t("zonesFree") : money(price);
+  // The amount alone goes on the right of the row; how it is paid goes under the name.
+  const priceText = (price: Money | null, free: boolean) => price === null ? "" : free ? t("orderDiscounts.free") : price.amount === 0 ? t("zonesFree") : money(price);
+  const payment = (price: Money | null, atDestination: boolean, free: boolean) => price === null ? [t("zonesUnpriced")]
+    : free ? [t("orderDiscounts.freeBefore", { amount: money(price) })] : atDestination ? [t("optionPaidAtDestination")] : [];
+  const priced = (price: Money | null, atDestination: boolean, free: boolean, details: readonly string[]) =>
+    ({ price: priceText(price, free), details: [...payment(price, atDestination, free), ...details] });
   const transit = (days: number | undefined) => days === undefined ? [] : [days === 0 ? t("deliveryForm.arrivesSameDay") : t("deliveryForm.arrivesIn", { count: days })];
   const fee = (extra: Rate["extraFee"]) => extra ? [t(extra.payment === "at_destination" ? "orderDeliveryExtraFeeAtDestination" : "orderDeliveryExtraFee", { name: extra.name, amount: money(extra.amount) })] : [];
   const rates = model.rows.flatMap(row => row.kind === "rate" ? [row.rate] : []);
   const item = (row: DeliveryRow): DeliveryOptionItem => {
     if (row.kind === "store") return { key: row.key, title: t("pickupStoreTitle"), price: t("zonesFree"), details: [] };
-    if (row.kind === "rate") return { key: row.key, title: rateLabel(row.rate, rates), price: priceText(row.rate.price, row.rate.deliveryPayment === "at_destination", row.rate.price !== null && freeFor(row.rate)),
-      details: [...transit(row.rate.dispatch?.transitDays), ...fee(row.rate.extraFee)] };
+    if (row.kind === "rate") return { key: row.key, title: rateLabel(row.rate, rates), ...priced(row.rate.price, row.rate.deliveryPayment === "at_destination", row.rate.price !== null && freeFor(row.rate),
+      [...transit(row.rate.dispatch?.transitDays), ...fee(row.rate.extraFee)]) };
     const delivery = saved!.delivery;
     const gone = model.notOffered ? [t("deliveryForm.noLongerOffered")] : [];
     if (delivery.method === "store") return { key: row.key, title: t("pickupStoreTitle"), price: t("zonesFree"), details: gone };
@@ -89,10 +93,10 @@ export function DeliveryForm({ values, onChange, model, context, errors, busy, q
     // The saved delivery keeps the price agreed in the order; its name is the current one when it is still quoted.
     const current = quotation?.rates.find(rate => rate.optionId === delivery.pricing.optionId);
     const title = current?.name ?? (delivery.method === "agency" ? `${delivery.courier.name} · ${delivery.agency.name}` : t("homeDeliveryTitle"));
-    if (today) return { key: row.key, title, price: priceText(today.price, today.deliveryPayment === "at_destination", today.price !== null && freeFor(today)),
-      details: [...transit(today.dispatch?.transitDays), ...fee(today.extraFee)] };
-    return { key: row.key, title, price: priceText(saved!.cost, delivery.pricing.deliveryPayment === "at_destination", savedFree),
-      details: [...gone, ...transit(context.baseTransit ?? undefined), ...fee(delivery.pricing.extraFee)] };
+    if (today) return { key: row.key, title, ...priced(today.price, today.deliveryPayment === "at_destination", today.price !== null && freeFor(today),
+      [...transit(today.dispatch?.transitDays), ...fee(today.extraFee)]) };
+    return { key: row.key, title, ...priced(saved!.cost, delivery.pricing.deliveryPayment === "at_destination", savedFree,
+      [...gone, ...transit(context.baseTransit ?? undefined), ...fee(delivery.pricing.extraFee)]) };
   };
   const choose = (key: string) => {
     const row = model.rows.find(entry => entry.key === key);
