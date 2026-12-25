@@ -78,6 +78,9 @@ async function saved(response: Response, status: number): Promise<DeliveryOption
   return deliveryOptionsSchema.parse(await response.json());
 }
 
+/** Every company shares the courier list and other files change it in parallel, so only this file's courier is compared. */
+const withOwnCourier = (state: DeliveryOptionsResponse) => ({ ...state, couriers: state.couriers.filter(courier => courier.id === courierId) });
+
 /** A store with one zone holding a home option and an agency option, at version 3. */
 async function storeWithOptions() {
   const store = await fixture();
@@ -116,7 +119,7 @@ test("saving one option changes no other option or zone", async () => {
   const renamed = await saved(await request(`${path}/zones/${store.zoneId}`, store.cookie, { ...zoneInput(5, "Lima sur"), districtCodes: ["150130"] }, "PUT"), 200);
   expect(renamed.zones.find(zone => zone.id === store.zoneId)).toMatchObject({ name: "Lima sur", districtCodes: ["150130"] });
   expect(await storedOptions(store.companyId)).toEqual(after);
-  expect(await saved(await request(`${path}/options`, store.cookie), 200)).toEqual(renamed);
+  expect(withOwnCourier(await saved(await request(`${path}/options`, store.cookie), 200))).toEqual(withOwnCourier(renamed));
 });
 
 test("repeating a save after a lost answer conflicts and creates nothing", async () => {
@@ -165,7 +168,7 @@ test("another company's zone and option are not found", async () => {
     expect(await response.json()).toMatchObject({ code });
   }
   expect((await saved(await request(`${path}/options`, outsider.cookie), 200)).zones).toMatchObject([{ options: [] }]);
-  expect((await saved(await request(`${path}/options`, owner.cookie), 200))).toEqual(owner.state);
+  expect(withOwnCourier(await saved(await request(`${path}/options`, owner.cookie), 200))).toEqual(withOwnCourier(owner.state));
 });
 
 test("an installed app saves twenty agency options with every agency ticked", async () => {
