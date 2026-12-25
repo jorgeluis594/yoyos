@@ -32,7 +32,7 @@ const settingsData = (version = 3, point: { name: string; address: string; instr
 
 let root: Root;
 let container: HTMLDivElement;
-let loaded: ReturnType<typeof settingsData> & { options: DeliveryOptionsResponse };
+let loaded: ReturnType<typeof settingsData> & { options: DeliveryOptionsResponse | null };
 let actions: unknown[];
 let requests: Array<{ url: string; method: string; body: unknown }>;
 let answers: Array<() => Response | Promise<Response>>;
@@ -319,4 +319,60 @@ test("pressing an open option row closes it, asking first when it has changes", 
   await click("Motorizado. Domicilio");
   await click("Descartar cambios");
   expect(row().getAttribute("aria-expanded")).toBe("false");
+});
+
+/** The controls of the open editor that still take input or a press. */
+const usable = (form: HTMLFormElement) => [...form.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input, button")]
+  .filter(control => !control.disabled).map(control => control.id || nameOf(control));
+
+test("an unanswered zone save locks its fields and retries what is on screen", async () => {
+  await mount();
+  await click("Editar zona Provincias");
+  await type("Nombre de la zona", "Norte");
+  answers.push(lost);
+  await click("Guardar zona");
+  await vi.waitFor(() => expect(text()).toContain("No pudimos confirmar si se guardó."));
+  expect(usable(field("Nombre de la zona").closest("form")!)).toEqual(["Reintentar", "Cancelar"]);
+  expect(field("Nombre de la zona").value).toBe("Norte");
+  answers.push(json(optionsData([moto, shalom], { version: 4 })));
+  await click("Reintentar");
+  await vi.waitFor(() => expect(text()).toContain("Zona guardada."));
+  expect(requests[1]).toEqual(requests[0]);
+  expect(requests[1]!.body).toMatchObject({ name: "Norte" });
+});
+
+const detailed: ZoneOptionContract = { ...shalom, extraFee: { name: "Embalaje", amount: pen(2), payment: "prepaid" }, dispatch: { weekdays: [1], transitDays: 1 } };
+
+test.each([
+  { editor: "a new option", open: "Agregar envío en Provincias", typed: ["Nombre", "Bici"] as const },
+  { editor: "a saved agency option", open: "Shalom. Agencia", typed: ["Nombre del cargo", "Caja"] as const },
+])("an unanswered save of $editor locks its fields and retries what is on screen", async ({ open, typed: [label, value] }) => {
+  loaded.options = optionsData([detailed]);
+  await mount();
+  await click(open);
+  await type(label, value);
+  await type("Tarifa (S/)", "14");
+  answers.push(lost);
+  await click("Guardar envío");
+  await vi.waitFor(() => expect(text()).toContain("No pudimos confirmar si se guardó."));
+  expect(usable(field(label).closest("form")!)).toEqual(["Reintentar", "Cancelar"]);
+  expect([field(label).value, field("Tarifa (S/)").value]).toEqual([value, "14"]);
+  answers.push(json(optionsData([detailed], { version: 4 })));
+  await click("Reintentar");
+  await vi.waitFor(() => expect(text()).toContain("Envío guardado."));
+  expect(requests[1]).toEqual(requests[0]);
+});
+
+test("a business without zones reads only its settings after giving up a pickup save", async () => {
+  loaded = { ...settingsData(3, saved), options: null };
+  await mount();
+  await click("Editar recojo en tienda");
+  await type("Dirección", "Calle 2");
+  actionErrors.push("in_doubt");
+  await click("Guardar");
+  await vi.waitFor(() => expect(button("Reintentar")).toBeDefined());
+  answers.push(json(settingsData(4, { ...saved, address: "Calle 2" })));
+  await click("Cancelar");
+  await vi.waitFor(() => expect(text()).toContain("Tienda · Calle 2"));
+  expect(requests.map(request => request.url)).toEqual(["/api/delivery-settings"]);
 });

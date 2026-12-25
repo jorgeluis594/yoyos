@@ -104,7 +104,7 @@ export function DeliveryZoneEditor({ zone, zones, status, locked, onSave, onRetr
   }}>
     <Field invalid={!!errors.name} disabled={locked}>
       <FieldLabel htmlFor={`${id}-name`}>{t("deliveryZones.name")}</FieldLabel>
-      <Input id={`${id}-name`} autoFocus maxLength={120} value={draft.name} aria-invalid={!!errors.name} onChange={event => change({ name: event.target.value })} />
+      <Input id={`${id}-name`} disabled={locked} autoFocus maxLength={120} value={draft.name} aria-invalid={!!errors.name} onChange={event => change({ name: event.target.value })} />
       {errors.name && <FieldError>{t(`deliveryZones.errors.${errors.name}`)}</FieldError>}
     </Field>
     <Field invalid={!!errors.places} disabled={locked}>

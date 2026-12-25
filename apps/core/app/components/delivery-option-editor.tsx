@@ -146,7 +146,7 @@ export function DeliveryOptionEditor({ zone, option, couriers, currency, status,
       </ToggleGroup>}
     {draft.method === "home" ? <Field invalid={!!errors.name} disabled={locked}>
       <FieldLabel htmlFor={`${id}-name`}>{t("deliveryZones.optionName")}</FieldLabel>
-      <Input id={`${id}-name`} autoFocus maxLength={120} value={draft.name} aria-invalid={!!errors.name} onChange={event => change({ name: event.target.value })} />
+      <Input id={`${id}-name`} disabled={locked} autoFocus maxLength={120} value={draft.name} aria-invalid={!!errors.name} onChange={event => change({ name: event.target.value })} />
       {errorText(errors.name)}
     </Field> : <Field invalid={!!errors.courierId} disabled={locked}>
       <FieldLabel htmlFor={`${id}-courier`}>{t("deliveryZones.courier")}</FieldLabel>
@@ -160,7 +160,7 @@ export function DeliveryOptionEditor({ zone, option, couriers, currency, status,
     </Field>}
     <Field invalid={!!errors.price} disabled={locked}>
       <FieldLabel htmlFor={`${id}-price`}>{t("deliveryZones.price")}</FieldLabel>
-      <Input id={`${id}-price`} inputMode="decimal" value={draft.amount} aria-required={!draft.paidAtDestination} aria-invalid={!!errors.price}
+      <Input id={`${id}-price`} disabled={locked} inputMode="decimal" value={draft.amount} aria-required={!draft.paidAtDestination} aria-invalid={!!errors.price}
         aria-describedby={`${id}-price-hint`} onChange={event => change({ amount: event.target.value })} />
       <FieldDescription id={`${id}-price-hint`}>{t("deliveryZones.priceHint")}</FieldDescription>
       {errorText(errors.price)}
@@ -185,9 +185,9 @@ export function DeliveryOptionEditor({ zone, option, couriers, currency, status,
       <div className="flex flex-col gap-1"><h4 id={`${id}-fee-title`} className="text-sm font-semibold">{t("deliveryZones.extraFee.title")}</h4>
         <FieldDescription>{t("deliveryZones.extraFee.hint")}</FieldDescription></div>
       <Field disabled={locked}><FieldLabel htmlFor={`${id}-fee-name`}>{t("deliveryZones.extraFee.name")}</FieldLabel>
-        <Input id={`${id}-fee-name`} maxLength={40} placeholder={t("deliveryZones.extraFee.namePlaceholder")} value={draft.feeName} onChange={event => change({ feeName: event.target.value })} /></Field>
+        <Input id={`${id}-fee-name`} disabled={locked} maxLength={40} placeholder={t("deliveryZones.extraFee.namePlaceholder")} value={draft.feeName} onChange={event => change({ feeName: event.target.value })} /></Field>
       <Field invalid={!!errors.extraFee} disabled={locked}><FieldLabel htmlFor={`${id}-fee-amount`}>{t("deliveryZones.extraFee.amount")}</FieldLabel>
-        <Input id={`${id}-fee-amount`} inputMode="decimal" value={draft.feeAmount} aria-invalid={!!errors.extraFee} onChange={event => change({ feeAmount: event.target.value })} />
+        <Input id={`${id}-fee-amount`} disabled={locked} inputMode="decimal" value={draft.feeAmount} aria-invalid={!!errors.extraFee} onChange={event => change({ feeAmount: event.target.value })} />
         {errorText(errors.extraFee)}</Field>
       {switchRow("fee-destination", t("deliveryZones.paidAtDestination"), draft.feePaidAtDestination, value => change({ feePaidAtDestination: value }),
         t("deliveryZones.extraFee.paidAtDestinationHint"), t("deliveryZones.extraFee.paidAtDestinationName"))}
