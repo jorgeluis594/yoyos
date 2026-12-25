@@ -82,6 +82,45 @@ test("another option takes the picked day, the saved one or the current one, in 
   expect(choose({ ...first, day: "2026-12-28" }, id(62), form).day).toBe("2026-12-28");
 });
 
+test("«Sin día» is not remembered when another option is chosen", () => {
+  const form = savedContext(quoted([homeRate(1, ["2026-12-20", "2026-12-28"]), homeRate(2, ["2026-12-28", "2026-12-29"])]));
+  // The saved day when the option ships it, otherwise its first day.
+  expect(choose(picked(savedValues(), null), id(61), form).day).toBe("2026-12-20");
+  expect(choose(picked(savedValues(), null), id(62), form).day).toBe("2026-12-28");
+  const sale = context(quoted([homeRate(1, ["2026-12-28"]), homeRate(2, ["2026-12-29"])]));
+  expect(choose(picked(choose(blank(), id(61), sale), null), id(62), sale).day).toBe("2026-12-29");
+});
+
+test("choosing the same option again keeps «Sin día», also after a refused save", () => {
+  const form = context(quoted([homeRate(1, ["2026-12-28"]), homeRate(2, ["2026-12-29"])]));
+  const chosen = picked(choose(blank(), id(61), form), null);
+  expect(dayOf(choose(chosen, id(61), form), form)).toBeNull();
+  expect(dayOf(choose({ ...chosen, choice: "", dayChoice: id(61) }, id(61), form), form)).toBeNull();
+});
+
+test("going back to the saved delivery after «Sin día» restores its day", () => {
+  const form = savedContext(quoted([agencyRate(["2026-12-29"]), homeRate(1, ["2026-12-28"])]));
+  const away = picked(choose(savedValues(), id(61), form), null);
+  const back = withChoice(away, "saved", "agency", form);
+  expect(dayOf(back, form)).toBe("2026-12-20");
+  expect(deliveryRequest(back, deliveryModel(back, form), form, "PEN")).toEqual({ kind: "unchanged" });
+});
+
+test("after «Sin día», another option without dispatch days clears a day with an arrival date and keeps a noted one", () => {
+  const dated = savedContext(quoted([agencyRate(["2026-12-29"]), homeRate(1)]));
+  for (const choice of [id(61), "store"]) {
+    expect(dayOf(choose(picked(savedValues(), null), choice, dated), dated)).toBeNull();
+    const noted = { ...dated, baseTransit: null };
+    expect(dayOf(choose(picked(savedValues(), null), choice, noted), noted)).toBe("2026-12-20");
+  }
+});
+
+test("«Sin día» set after choosing another option saves the order without a day", () => {
+  const form = savedContext(quoted([agencyRate(["2026-12-29"]), homeRate(1, ["2026-12-28"])]));
+  const values = picked({ ...choose(savedValues(), id(61), form), address: "Street" }, null);
+  expect(deliveryRequest(values, deliveryModel(values, form), form, "PEN")).toMatchObject({ kind: "send", request: { scheduledDispatchDate: null } });
+});
+
 test("returning to the saved delivery with another agency chosen counts as no change", () => {
   const form = savedContext(quoted([agencyRate(["2026-12-29"]), homeRate(1, ["2026-12-28"])]));
   const away = choose({ ...savedValues(), agencyId: id(42) }, id(61), form);
@@ -126,6 +165,14 @@ test("an option selected by itself after another one selected by itself takes it
 test("an option selected by itself keeps its day when it is quoted again", () => {
   const first = selected(blank(), single(1, "2026-12-28"));
   expect(selected(first, single(1, "2026-12-29"))).toBe(first);
+});
+
+test("an option selected by itself keeps «Sin día»", () => {
+  expect(selected(picked(blank(), null), single(1, "2026-12-28")).day).toBeNull();
+  // Also when it replaces the one the seller had tapped.
+  const tapped = picked(choose(blank(), id(61), single(1, "2026-12-28")), null);
+  const replaced = selected({ ...tapped, districtCode: "150101" }, single(2, "2026-12-29", "150101"));
+  expect(replaced).toMatchObject({ choice: id(62), day: null });
 });
 
 test("an option selected by itself does not start a delivery", () => {

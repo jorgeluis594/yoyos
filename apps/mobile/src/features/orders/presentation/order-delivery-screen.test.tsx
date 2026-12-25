@@ -609,6 +609,16 @@ describe("Delivery of an order", () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, expect.objectContaining({ scheduledDispatchDate: null })));
   });
 
+  test("another option chosen after Sin día is saved with its first day", async () => {
+    const screen = await open(delivered);
+    await screen.findByRole("radio", { name: /^Express/ });
+    fireEvent.press(screen.getByText("Sin día"));
+    choose(screen, /^Express/);
+    expect(screen.getByRole("radio", { name: "lun 28 dic" }).props.accessibilityState.checked).toBe(true);
+    fireEvent.press(saveButton(screen));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(mockId, expect.objectContaining({ scheduledDispatchDate: "2026-12-28" })));
+  });
+
   test("an order without delivery shows its day and clears it", async () => {
     const screen = await open({ ...pending, scheduledDispatchDate: "2026-12-31" });
     expect(screen.getByText("jue 31 dic")).toBeTruthy();

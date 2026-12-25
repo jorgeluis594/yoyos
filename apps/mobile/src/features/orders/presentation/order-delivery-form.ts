@@ -162,23 +162,23 @@ export function deliveryModel(values: OrderDeliveryFormValues, context: Delivery
 
 /**
  * A chosen option. The same option keeps its day and going back to the saved delivery restores it. Another one takes
- * the first it ships among the day the seller picked, the saved one and the current one, otherwise its first day.
+ * the first it ships among the day the seller picked, the saved one and the current one, otherwise its first day:
+ * «Sin día» is not remembered.
  */
 export function withChoice(values: OrderDeliveryFormValues, choice: string, method: DeliveryMethod | null, context: DeliveryFormContext): OrderDeliveryFormValues {
   const next: OrderDeliveryFormValues = { ...values, choice, method };
   if (choice === (values.choice || values.dayChoice)) return next;
   const delivery = context.saved?.delivery;
   if (choice === "saved") return { ...next, agencyId: delivery?.method === "agency" ? delivery.agency.id : "", day: undefined, pickedDay: undefined };
-  if (values.day === null) return next;
   const unset = { ...next, day: undefined };
   const offered = deliveryModel(unset, context).offeredDays;
   const wanted = [values.pickedDay, context.baseDay, deliveryModel(values, context).day];
   return { ...unset, day: wanted.find((day): day is string => !!day && offered.includes(day)) ?? offered[0] };
 }
 
-/** An option selected by itself fixes its day like a tapped one; only one that replaces another counts as chosen. */
+/** An option selected by itself fixes its day like a tapped one, but keeps «Sin día»; only one that replaces another counts as chosen. */
 export function withAutoSelection(values: OrderDeliveryFormValues, model: DeliveryModel, context: DeliveryFormContext): OrderDeliveryFormValues {
-  const next = withChoice(values, model.choice, model.method, context);
+  const next = values.day === null ? { ...values, choice: model.choice, method: model.method } : withChoice(values, model.choice, model.method, context);
   if (values.choice) return next;
   // The choice stays empty so this neither starts a delivery nor follows to a district with other options.
   return next.day === values.day && values.dayChoice === model.choice ? values : { ...values, day: next.day, dayChoice: model.choice };

@@ -1134,6 +1134,21 @@ test.each([1, 2])("choosing the same option after a refused sale keeps the picke
   expect(mockCompleteOrder.mock.calls[1]![0].scheduledDispatchDate).toBe("2026-12-31");
 });
 
+test("another option chosen after Sin día sends the new sale with its first day", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29"), { ...secondRate, dispatch: { days: ["2026-12-28"], transitDays: 2 } }] }));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.press(screen.getByText("Sin día"));
+  choose(screen, /^Express/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fillRecipient(screen);
+  await press(screen, "Guardar pedido");
+  expect(mockCompleteOrder.mock.calls[0]![0].scheduledDispatchDate).toBe("2026-12-28");
+});
+
 test("the row of the day shows the whole day and arrival without cutting them", async () => {
   mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-28")] }));
   const screen = await review();
