@@ -62,9 +62,9 @@ Movements, the product list, how stock is deducted or reserved, permissions, tur
 | Switching with other unsaved changes | They stay, without asking: they do not belong to a warehouse. |
 | Several variants selected | In «Todos los almacenes» stock is read-only with the same help. With a warehouse chosen, the value applies to that warehouse. |
 | «Nueva» variant on a saved product | Its initial stock enters the chosen warehouse. In «Todos los almacenes» it is 0 and read-only. An initial stock typed for a warehouse counts as an unsaved count when switching. |
-| New product | The selector has no «Todos los almacenes» and no figures, and starts in the main branch's warehouse. The initial stock enters the warehouse chosen when saving; the field names it. Switching keeps the number. |
+| New product | The selector has no «Todos los almacenes» and no figures, and starts in the main branch's warehouse, or in the first of the person's when that one is not theirs. The initial stock enters the warehouse chosen when saving; the field names it. Switching keeps the number. |
 | Deactivating or deleting a variant | Its answer adds up every warehouse, so it never replaces the count shown for the chosen one. |
-| One warehouse, or branches off | No selector and no warehouse texts: the screens before branches. |
+| One warehouse, or branches off | No selector and no warehouse texts: the screens before branches. The warehouses counted are the person's: who is assigned to a single one of several edits that one, and the save names it. |
 
 ## When something fails
 
@@ -73,7 +73,7 @@ Movements, the product list, how stock is deducted or reserved, permissions, tur
 | Per-warehouse figures loading | The total is already on screen; the selector lists the warehouses with a placeholder where each figure goes, and none can be chosen yet | Wait; edit the rest |
 | Per-warehouse figures not read | «No pudimos cargar el stock por almacén.» No figure is shown as 0 and no warehouse can be chosen | **Reintentar**; edit and save the rest |
 | Save rejected or uncertain | The messages of today; the typed counts and the chosen warehouse stay | As today |
-| Access to the chosen warehouse was lost | «Ya no tienes acceso a este almacén.» | Choose another |
+| Access to the chosen warehouse was lost | «Ya no tienes acceso a este almacén.» The typed count stays on screen: it is not sent to another warehouse | Choose another, which first asks to discard that count |
 
 ## Who sees and does what
 
@@ -104,9 +104,9 @@ Movements, the product list, how stock is deducted or reserved, permissions, tur
 9. A failed read of the figures shows the message with **Reintentar**, never a 0, and prices can still be saved.
 10. Deactivating a variant with Miraflores chosen leaves its 5 on screen.
 
-## Questions decided by the implementer
+## Questions decided by the review gate
 
-The coordinator did not answer, so the implementing agent took the first option of each. They remain to be confirmed in the pull request.
+The coordinator decided them on 2026-12-25 with option 1 in all nine, for Jorge to confirm in the pull request.
 
 1. Switching warehouse with unsaved counts: (1) ask, then discard only the counts, recommended; (2) block the selector until saving or discarding, as today; (3) keep counts per warehouse and save them all, which needs a server change.
 2. Switching with other unsaved changes: (1) keep them without asking, recommended; (2) ask to discard everything.
