@@ -1,6 +1,6 @@
 # Stock per warehouse with a selector: product definition
 
-**Status:** draft with open questions. Complements [products.md](../products.md) («Stock per warehouse») and [branches.md](../branches.md), which describe today's select and list. Todoist `id:6jG7f4cf44qJW363`.
+**Status:** definition ready to implement. Complements [products.md](../products.md) («Stock per warehouse») and [branches.md](../branches.md), which describe today's select and list. Todoist `id:6jG7f4cf44qJW363`.
 
 ## Problem and situation
 
@@ -104,7 +104,9 @@ Movements, the product list, how stock is deducted or reserved, permissions, tur
 9. A failed read of the figures shows the message with **Reintentar**, never a 0, and prices can still be saved.
 10. Deactivating a variant with Miraflores chosen leaves its 5 on screen.
 
-## Open items and questions
+## Questions decided by the implementer
+
+The coordinator did not answer, so the implementing agent took the first option of each. They remain to be confirmed in the pull request.
 
 1. Switching warehouse with unsaved counts: (1) ask, then discard only the counts, recommended; (2) block the selector until saving or discarding, as today; (3) keep counts per warehouse and save them all, which needs a server change.
 2. Switching with other unsaved changes: (1) keep them without asking, recommended; (2) ask to discard everything.
