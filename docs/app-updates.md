@@ -1,31 +1,99 @@
 # App updates without another APK
 
 A change of the app's JavaScript or assets reaches the installed Android APKs through Expo's update
-service (EAS Update). The app downloads it in the background and uses it the next time it is opened;
-it never restarts while a screen is in use. Settings shows the version in use.
+service (EAS Update), without installing another APK. The app downloads it in the background and
+uses it on a later opening; it never restarts in the middle of a sale, a payment or a chat. Updates
+are Android only.
+
+## Decisions
+
+- **EAS Update hosts the updates, not core.** Hosting, the update protocol and rollback would
+  otherwise be written and maintained here, and waiting for `GET /version` already keeps the server
+  first. Its free plan covers the current number of phones.
+- **The runtime is a fingerprint of the native part, never a typed value.** An update reaches only an
+  APK with the same runtime, without depending on someone remembering to change a number.
+- **The fingerprint adds the Go sources, the WhatsApp patches and the Go build script.** The library
+  they produce is not in Git and the default fingerprint does not see the Go code.
+- **It ignores the version code, app name, application id, Expo project id, Google services file,
+  package scripts, `.gitignore` and native tests.** They differ between machines without changing
+  what the JavaScript can call. The exact rule is `apps/mobile/fingerprint.config.js`.
+- **The installed APK's runtime is the repository variable `MOBILE_APK_RUNTIME`, not a file.** A
+  commit to `main` would redeploy production. A missing or old value publishes nothing.
+- **The Expo project id is versioned in `apps/mobile/app.json`.** It is public, and an APK built
+  without it would never receive an update without anybody noticing.
+- **Updates are not signed with our own certificate.** Expo offers it only on an expensive plan. They
+  travel over HTTPS and publishing needs the token, so whoever holds the token can send code to the
+  phones.
+- **A test app has its own channel.** It can never receive or publish production updates.
+
+## When the app applies an update
+
+The app looks for a newer version on a cold start, when its first screen mounts and when it returns
+to the foreground, at most every 15 minutes after a look that answered. It never restarts to
+download.
+
+With WhatsApp linked or the payment reader on, closing the app does not end its process. So an
+opening is either a cold start or opening the app again while the process stayed alive.
+
+- **The first opening of a process never restarts.** A cold start already runs the newest version
+  downloaded before, and restarting there could loop on an update that crashed.
+- **From the second opening of the same process, a pending update is applied**, before anything of
+  the app is drawn. The restart does not stop the WhatsApp connection, which lives in the native
+  service.
+- **An update that finishes downloading while the app is open waits for the next opening**, so a half
+  written order is never lost. Sending the app to the background and back downloads but does not
+  apply.
+- **Opening the app from a notice postpones the update**, because the restart would lose the tap.
+- **The latest 50 opened notices are remembered on the phone**, so a restart does not open one again:
+  the system hands the last tap over again after it.
+- **Preparing an update has a 5 s limit.** If the app does not become active or restart in time, or
+  the restart fails, the current version is drawn, so the splash screen never stays.
+
+Without network, or when a download fails or is cut, the app opens with the version it had and shows
+no error; a later look tries again. An update that crashes before drawing is marked as failed by the
+library, which returns to the previous version, and the app does not download it again.
+
+The last line of Settings shows the version in use: the APK's version code alone for the version
+inside the APK, and also the update's short id and date for an update.
 
 ## How a change is published
 
-Every push to `main` that touches the app runs `.github/workflows/mobile-update.yml`. It compares the
-runtime of the commit (a hash of its native part, `apps/mobile/fingerprint.config.js`) with the
-repository variable `MOBILE_APK_RUNTIME`, waits until `GET /version` answers that commit, and
-publishes to the `production` channel. A newer app change on `main` supersedes the run. With another
-runtime, or without the variable, nothing is published: the run fails and the merged pull request
-gets a comment.
+Every push to `main` that touches the app (`apps/mobile`, `shared`, `patches`,
+`docs/design-tokens.json` or the workflow) runs `.github/workflows/mobile-update.yml`, which can also
+be started by hand. It decides in this order:
 
-The workflow needs the secret `EXPO_TOKEN` (robot user with the Developer role) and the Expo project
-id in `expo.extra.eas.projectId` of `apps/mobile/app.json`. An APK built without the id never
-receives updates, so build one only after the id is there.
+1. A newer app change is on `main`: the run ends; that change has its own run, which contains this
+   one. An old run repeated by hand therefore never publishes older code.
+2. The runtime of the commit differs from `MOBILE_APK_RUNTIME`, or the variable is missing: nothing
+   is published, the run fails saying a new APK is needed and the merged pull request gets a comment.
+3. Otherwise it waits until `GET /version` of production core answers that commit, or a later one of
+   `main`, three times in a row, and publishes to the `production` channel. Three answers are needed
+   because the old and new containers overlap during a deployment.
 
-A test app (`ANDROID_APPLICATION_ID`) uses the `test` channel, has its own runtime and accepts a
-core at `http://localhost`. To build it, set `EXPO_PUBLIC_CORE_URL` in the environment, which wins
-over `apps/mobile/.env.production`.
+It fails without publishing if the server does not get there in 40 minutes. Runs go one at a time and
+a running one is not cancelled.
+
+`GET /version` answers `{ "commit": "<40 hex>" | null }` without a session, from the `SOURCE_COMMIT`
+that Coolify sets. It is separate from `/health`, whose text the uptime monitor validates.
+
+`EXPO_TOKEN` reaches only the publishing step, so dependency install scripts cannot read it.
+
+## Setting up the Expo project
+
+1. Choose or create the Expo project, with the slug `mobile` of `app.json`. If push notices already
+   use a project, use that one.
+2. Write its id in `expo.extra.eas.projectId` of `apps/mobile/app.json`. While it holds no project
+   id, an APK asks for no updates and nothing is published.
+3. Create a robot user with the Developer role and save its token as the GitHub secret `EXPO_TOKEN`.
+4. Build and install an APK as below.
 
 ## When an update is enough
 
 *An update is enough* for TypeScript, texts, styles, images and fonts loaded by the app. *An APK is
 needed* for Kotlin, Go, a printer library, permissions, the icon or splash screen, a new or updated
 package with native code, or a new Expo version. The run decides; the list only helps to foresee it.
+It errs on the safe side: a change of a build package can ask for an APK that was not strictly
+needed.
 
 ## Installing an APK
 
@@ -39,6 +107,16 @@ gh workflow run mobile-update.yml
 
 The second command publishes what entered `main` meanwhile. If it answers «needs a new APK», that
 APK was not built from the same native part, for example with another `NODE_ENV`.
+
+## Trying an update on a test app
+
+Setting `ANDROID_APPLICATION_ID` builds an app that installs beside the real one. It uses the `test`
+channel, has its own runtime and accepts a core at `http://localhost`. To build it, set
+`EXPO_PUBLIC_CORE_URL` in the environment, which wins over `apps/mobile/.env.production`.
+
+To publish to it, run `node scripts/publish-update/publish.ts` from `apps/mobile` with the same two
+variables, `EXPO_TOKEN`, and the test APK's runtime in `MOBILE_APK_RUNTIME`. Without
+`ANDROID_APPLICATION_ID` that script publishes to `production`.
 
 ## Rolling back
 
