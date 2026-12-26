@@ -5,8 +5,9 @@
  * load the module is NOT demonstrated here (no native build was run).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative } from "node:path";
 
 const moduleDir = __dirname;
 const appDir = join(moduleDir, "../..");
@@ -69,13 +70,99 @@ describe("IT-BLD-08 generated artifacts and tool output stay out of Git", () => 
   });
 });
 
-describe("IT-BLD-07 a native change always ships with a rebuilt app", () => {
-  test("the app cannot receive native code over the air: no expo-updates dependency or configuration", () => {
-    const manifest = JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
-    expect(Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })).not.toContain("expo-updates");
-    const config = `${readFileSync(join(appDir, "app.json"), "utf8")}${readFileSync(join(appDir, "app.config.js"), "utf8")}`;
-    expect(config).not.toMatch(/expo-updates|"updates"|\bupdates\s*:/);
+describe("IT-BLD-07 an update never reaches an APK with another native part", () => {
+  // A copy of the app that the tests can change; its packages are the installed ones.
+  let copy = "";
+  let baseline: Runtime;
+  type Runtime = { runtimeVersion: string; fingerprintSources: { type: string; filePath?: string; id?: string; contents?: string }[] };
+
+  const runtime = (env: Record<string, string> = {}): Runtime => {
+    const out = execFileSync(join(copy, "node_modules/.bin/expo-updates"), ["runtimeversion:resolve", "--platform", "android"], {
+      cwd: copy, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, NODE_ENV: "production", ANDROID_APPLICATION_ID: "", GOOGLE_SERVICES_JSON: "", ...env },
+    });
+    return JSON.parse(out) as Runtime;
+  };
+  /** The runtime with one file replaced or added; the copy is left as it was. */
+  const runtimeWith = (path: string, change: (content: string) => string, env?: Record<string, string>) => {
+    const file = join(copy, path);
+    const before = existsSync(file) ? readFileSync(file, "utf8") : null;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, change(before ?? ""));
+    try {
+      return runtime(env).runtimeVersion;
+    } finally {
+      if (before === null) rmSync(file);
+      else writeFileSync(file, before);
+    }
+  };
+  const appended = (content: string) => `${content}\n// changed\n`;
+  const appJson = (change: (expo: Record<string, any>) => void) => (content: string) => {
+    const parsed = JSON.parse(content) as { expo: Record<string, any> };
+    change(parsed.expo);
+    return JSON.stringify(parsed);
+  };
+
+  beforeAll(() => {
+    copy = mkdtempSync(join(tmpdir(), "yoyos-runtime-"));
+    const left = new Set(["node_modules", "android", "ios", ".expo", ".env"]);
+    cpSync(appDir, copy, {
+      recursive: true,
+      filter: (source) => !left.has(relative(appDir, source)) && relative(appDir, source) !== "modules/whatsapp/android/libs/WhatsAppGo.aar",
+    });
+    symlinkSync(join(appDir, "node_modules"), join(copy, "node_modules"));
+    baseline = runtime();
+  }, 120_000);
+  afterAll(() => { rmSync(copy, { recursive: true, force: true }); });
+
+  test("the runtime version comes from the native fingerprint, never from a typed value", () => {
+    const { expo } = JSON.parse(readFileSync(join(appDir, "app.json"), "utf8")) as { expo: { runtimeVersion: unknown } };
+    expect(expo.runtimeVersion).toEqual({ policy: "fingerprint" });
+    expect(readFileSync(join(appDir, "app.config.js"), "utf8")).not.toMatch(/runtimeVersion/);
+    expect(baseline.runtimeVersion).toMatch(/^[0-9a-f]{40}$/);
   });
+
+  test("the runtime covers the Go sources, the WhatsApp patches and the Go build script", () => {
+    const goSource = execFileSync("git", ["ls-files", "go/*.go", ":!*_test.go"], { cwd: moduleDir, encoding: "utf8" }).split("\n")[0];
+    const patch = readdirSync(join(moduleDir, "patches"))[0];
+    for (const path of [goSource, "go/go.mod", `patches/${patch}`, "scripts/build-go.sh", "android/build.gradle"]) {
+      expect([path, runtimeWith(`modules/whatsapp/${path}`, appended)]).not.toEqual([path, baseline.runtimeVersion]);
+    }
+  }, 120_000);
+
+  test("the runtime covers every local native module and the resolved version of every native package", () => {
+    const covered = baseline.fingerprintSources.map((source) => source.filePath);
+    for (const name of readdirSync(join(appDir, "modules"))) expect(covered).toContain(`modules/${name}/android`);
+    const autolinked = baseline.fingerprintSources.filter((source) => /autolinking/i.test(source.id ?? "")).map((source) => source.contents).join();
+    for (const resolved of [/expo-updates@\d+\.\d+\.\d+/, /expo-sqlite@\d+\.\d+\.\d+/, /react-native-reanimated@\d+\.\d+\.\d+/]) expect(autolinked).toMatch(resolved);
+  });
+
+  test("the runtime changes with a permission or a native module setting", () => {
+    expect(runtimeWith("app.json", appJson((expo) => { expo.android.permissions = ["android.permission.ACCESS_FINE_LOCATION"]; }))).not.toBe(baseline.runtimeVersion);
+    expect(runtimeWith("modules/whatsapp/android/src/main/AndroidManifest.xml", (content) => `${content}<!-- changed -->`)).not.toBe(baseline.runtimeVersion);
+    expect(runtimeWith("modules/whatsapp/expo-module.config.json", (content) => JSON.stringify({ ...JSON.parse(content), coreFeatures: ["changed"] }))).not.toBe(baseline.runtimeVersion);
+  }, 120_000);
+
+  test("the runtime ignores the version code, the Google services file, the project id and the generated Go library", () => {
+    const same = baseline.runtimeVersion;
+    expect(runtimeWith("app.json", appJson((expo) => { expo.android.versionCode = 11; }))).toBe(same);
+    expect(runtimeWith("app.json", appJson((expo) => { expo.extra.eas.projectId = "0f8fad5b-d9cb-469f-a165-70867728950e"; }))).toBe(same);
+    expect(runtimeWith("google-services.json", () => "{}", { GOOGLE_SERVICES_JSON: "./google-services.json" })).toBe(same);
+    expect(runtimeWith("modules/whatsapp/android/libs/WhatsAppGo.aar", () => "generated")).toBe(same);
+    const goTest = execFileSync("git", ["ls-files", "go/*_test.go"], { cwd: moduleDir, encoding: "utf8" }).split("\n")[0];
+    expect(runtimeWith(`modules/whatsapp/${goTest}`, appended)).toBe(same);
+    expect(runtimeWith("package.json", (content) => content.replace('"start": "expo start"', '"start": "expo start --clear"'))).toBe(same);
+  }, 120_000);
+
+  test("a test application uses its own update channel", () => {
+    expect(runtime({ ANDROID_APPLICATION_ID: "com.yoyos.prueba" }).runtimeVersion).not.toBe(baseline.runtimeVersion);
+    const channel = (testId: string) => execFileSync(process.execPath, ["-p", "require('./app.config.js').updates.requestHeaders['expo-channel-name']"], {
+      cwd: appDir, encoding: "utf8", env: { ...process.env, ANDROID_APPLICATION_ID: testId },
+    }).trim();
+    expect(channel("")).toBe("production");
+    expect(channel("com.yoyos.prueba")).toBe("test");
+  }, 120_000);
+
   test("the build record carries a hash of the Go sources, patches and script", () => {
     expect(read("scripts/build-go.sh")).toContain('echo "inputs-sha256: $(input_hash)"');
   });

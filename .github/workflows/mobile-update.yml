@@ -1,0 +1,59 @@
+name: Mobile update
+
+# Publishes the app's JavaScript to the installed APKs once core serves the commit; see docs/app-updates.md.
+on:
+  push:
+    branches: [main]
+    # Also listed in apps/mobile/scripts/publish-update/publish.ts.
+    paths:
+      - apps/mobile/**
+      - shared/**
+      - patches/**
+      - docs/design-tokens.json
+      - .github/workflows/mobile-update.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+# One publication at a time, without cancelling the running one.
+concurrency:
+  group: mobile-update
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12.15.0
+      - run: pnpm --dir shared install --frozen-lockfile
+      - run: pnpm --dir apps/mobile install --frozen-lockfile
+      # Downloaded here so that no dependency install runs with the Expo token.
+      - run: pnpm dlx eas-cli@28.5.0 --version
+      - id: publish
+        run: node scripts/publish-update/publish.ts
+        working-directory: apps/mobile
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          MOBILE_APK_RUNTIME: ${{ vars.MOBILE_APK_RUNTIME }}
+      - if: failure() && github.event_name == 'push' && steps.publish.outputs.outcome == 'needs_apk'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DOCS_URL: ${{ github.server_url }}/${{ github.repository }}/blob/main/docs/app-updates.md#installing-an-apk
+        run: |
+          set -euo pipefail
+          number="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')"
+          [ -n "$number" ] || { echo "No pull request for $GITHUB_SHA"; exit 0; }
+          gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "\`main\` necesita un APK nuevo, por este cambio de la app o por uno anterior: no se publicó como actualización. [Cómo instalarlo]($DOCS_URL) · [ejecución]($RUN_URL)"

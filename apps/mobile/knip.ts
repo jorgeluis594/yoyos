@@ -16,8 +16,6 @@ const config: KnipConfig = {
     // Tests resolve these from the package that ships them, not from mobile.
     "canvaskit-wasm",
     "@better-fetch/fetch",
-    // The Expo plugin assumes it from app.json; the app does not use updates.
-    "expo-updates",
     // Native module of expo-router, listed so Expo autolinking includes it.
     "expo-glass-effect",
     // babel-preset-expo loads it by name; listed so pnpm can resolve it.
