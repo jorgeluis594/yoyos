@@ -111,10 +111,23 @@ function difference(left: number, right: number, currency: Money["currency"]): n
 
 /** The last row nobody typed takes what the others leave. */
 export function withRemainder(rows: readonly PaymentRow[], total: Money): readonly PaymentRow[] {
-  const taker = rows.findLastIndex((row) => !row.typed);
+  return remainderIn(rows, rows.findLastIndex((row) => !row.typed), total);
+}
+
+function remainderIn(rows: readonly PaymentRow[], taker: number, total: Money): readonly PaymentRow[] {
   if (taker < 0) return rows;
   const left = difference(total.amount, sum(rows.flatMap((row, index) => index === taker ? [] : typedAmount(row.amount) ?? []), total.currency).amount, total.currency);
   return rows.map((row, index) => index === taker ? { ...row, amount: left > 0 ? left.toFixed(2) : "" } : row);
+}
+
+/** The payment rows once touched, with the total they were last fitted to. */
+export type EditedRows = Readonly<{ rows: readonly PaymentRow[]; total: Money }>;
+
+/** The rows for the total of now. A changed one goes to the row that already had the rest, so no old amount nobody typed is charged; typed ones stay. */
+export function rowsFor({ rows, total: fitted }: EditedRows, total: Money): readonly PaymentRow[] {
+  if (fitted.amount === total.amount) return rows;
+  const taker = rows.findLastIndex((row) => !row.typed && row.amount !== "");
+  return taker < 0 ? withRemainder(rows, total) : remainderIn(rows, taker, total);
 }
 
 export type RowsCheck = Readonly<{

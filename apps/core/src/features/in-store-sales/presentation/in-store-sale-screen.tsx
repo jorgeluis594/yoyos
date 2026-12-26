@@ -21,7 +21,7 @@ import { cn } from "@core/app/lib/utils";
 import { SaleBranch, type SaleBranchChoice, type SaleBranchOption } from "@core/src/features/branches/client-composition";
 import { ChargeView } from "@core/src/features/in-store-sales/presentation/charge-view";
 import { ChargedView } from "@core/src/features/in-store-sales/presentation/charged-view";
-import { chargeReducer, checkRows, firstRows, initialCharge, isCashRow, newAttempt, typedAmount, type Attempt, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
+import { chargeReducer, checkRows, firstRows, initialCharge, isCashRow, newAttempt, rowsFor, typedAmount, type Attempt, type EditedRows, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
 import { chargeFailure, chargeMutation, codeQuery, lineStockQuery, saleVerificationQuery, staleCatalog, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { issueVoucher } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
@@ -93,8 +93,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const [charge, dispatch] = useReducer(chargeReducer, initialCharge);
   /** **Cobrar** was tapped: the charge opens once no scan is left to resolve. */
   const [chargeRequested, setChargeRequested] = useState(false);
-  /** The payment rows once touched; before that, one row for the current total. */
-  const [editedRows, setRows] = useState<readonly PaymentRow[] | null>(null);
+  /** The payment rows once touched, kept until the sale ends or is emptied; before that, one row for the current total. */
+  const [editedRows, setEditedRows] = useState<EditedRows | null>(null);
   const [pending, setPending] = useState(0);
   /** What the scans that added nothing have to say; one does not replace another. */
   const [scanSaid, setScanSaid] = useState<readonly string[]>([]);
@@ -155,7 +155,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const settled = charge.step === "charged" || charge.step === "issuing";
   // A branch the person lost takes the form away, so the choice of another one is within reach.
   const formOverSale = closed && lines.length > 0 && !lostBranch;
-  const rows = chargeRequested && pending === 0 && lines.length > 0 ? editedRows ?? firstRows(methods, total) : null;
+  const rows = chargeRequested && pending === 0 && lines.length > 0 ? editedRows ? rowsFor(editedRows, total) : firstRows(methods, total) : null;
+  const setRows = (next: readonly PaymentRow[]) => setEditedRows({ rows: next, total });
   // A sale recorded while the leave question waited is shown: there is nothing left to discard.
   const leaving = guard.blocked && !settled;
   useEffect(() => { if (guard.blocked && settled) guard.stay(); }, [guard, settled]);
@@ -176,8 +177,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     if (action.type === "quantity" && typed?.variantId === action.variantId)
       typed.before ??= current.current.find((line) => line.variant.variantId === action.variantId)?.quantity ?? null;
     dispatchSale(action);
-    // With no products left there is nothing to charge: a **Cobrar** still waiting for a scan is forgotten.
-    if (current.current.length === 0) setChargeRequested(false);
+    // With no products left there is nothing to charge: a **Cobrar** still waiting for a scan is forgotten, and so are the payments.
+    if (current.current.length === 0) { setChargeRequested(false); setEditedRows(null); }
   };
   const addVariant = (variant: SaleVariantJson) => {
     setProduct(null);
@@ -257,7 +258,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     return () => {
       burst.current = null;
       if (typed && typed.before !== null) dispatchSale({ type: "quantity", variantId: typed.variantId, quantity: typed.before });
-      setRows(before);
+      setEditedRows(before);
       setChosenSeller(sellerBefore);
       setVoucher(voucherBefore);
       setIssues(issuesBefore);
@@ -275,12 +276,11 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     ticket.reset();
     setBlockedScan(false);
     dispatch({ type: "open", attempt: newAttempt() });
-    setRows(null);
     setProduct(null);
     setSaleOpen(false);
     setChargeRequested(true);
   };
-  const closeCharge = () => { setChargeRequested(false); setRows(null); };
+  const closeCharge = () => setChargeRequested(false);
   const dismissCharge = () => { closeCharge(); setNotice(null); setBlockedScan(false); setIssues([]); };
 
   /** The next sale starts empty, for «Público general» and the person charging. */
@@ -289,6 +289,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     setCustomer(noCustomer);
     setChosenSeller(null);
     setVoucher(untouchedVoucher);
+    setEditedRows(null);
     dismissCharge();
   };
 
@@ -337,7 +338,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
         return close(null);
       case "PAYMENT_METHOD_NOT_FOUND":
         reloadMethods();
-        setRows(rows?.map((row) => row.paymentMethodId === error.paymentMethodId ? { ...row, paymentMethodId: null } : row) ?? null);
+        if (rows) setRows(rows.map((row) => row.paymentMethodId === error.paymentMethodId ? { ...row, paymentMethodId: null } : row));
         return setNotice(t("inStoreSale.refused.method"));
       case "BRANCH_NOT_ALLOWED":
         setLostBranch(saleBranch.branch?.name ?? null);

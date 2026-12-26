@@ -642,12 +642,99 @@ test("a product with options opens its combinations and one tap adds one", async
   expect(document.querySelector("[data-variant-cell]")).toBeNull();
 });
 
+const amounts = () => [...document.body.querySelectorAll<HTMLInputElement>('input[name="amount"]')].map((input) => input.value);
+const chosenMethods = () => [...document.body.querySelectorAll('[data-row] [role="radio"][aria-checked="true"]')].map((element) => element.textContent);
+const backToSale = () => click(button("Volver a la venta"));
+
 test("Volver a la venta loses nothing", async () => {
   await mount();
   await openCharge();
-  await click(button("Volver a la venta"));
+  await type("received", "100");
+  await backToSale();
   expect(button("Confirmar cobro")).toBeUndefined();
   expect(quantity()).toBe("1");
+  await click(button("Cobrar"));
+  expect(field("received").value).toBe("100");
+  expect(text()).toContain("Vuelto S/ 41.00");
+
+  await click(button("Agregar otro medio"));
+  await type("amount", "20");
+  await backToSale();
+  await click(button("Cobrar"));
+  expect(amounts()).toEqual(["20", "39.00"]);
+  expect(chosenMethods()).toEqual(["Efectivo", "Tarjeta"]);
+  expect(field("received").value).toBe("100");
+  expect(button("Confirmar cobro")!.disabled).toBe(false);
+});
+
+test("a single payment follows the total changed in the sale, and what was received stays", async () => {
+  await mount();
+  await openCharge();
+  await click(document.body.querySelectorAll('[role="radio"]')[1]);
+  await backToSale();
+  await scan("GORRA");
+  await vi.waitFor(() => expect(lineIds()).toHaveLength(2));
+  await click(button("Cobrar"));
+  expect(chosenMethods()).toEqual(["Tarjeta"]);
+  expect(button("Confirmar cobro")!.disabled).toBe(false);
+
+  await click(document.body.querySelectorAll('[role="radio"]')[0]);
+  expect(field("received").placeholder).toBe("89.00");
+  await type("received", "100");
+  await backToSale();
+  await scan("GORRA");
+  await vi.waitFor(() => expect(document.body.querySelector<HTMLInputElement>('input[aria-label="Cantidad de Gorra"]')?.value).toBe("2"));
+  await click(button("Cobrar"));
+  expect(field("received").value).toBe("100");
+  expect(field("received").placeholder).toBe("119.00");
+  expect(button("Confirmar cobro")!.disabled).toBe(true);
+});
+
+test("a split typed by hand stays when the total changes, and says what is missing", async () => {
+  await mount();
+  await openCharge();
+  await click(button("Agregar otro medio"));
+  await type("amount", "20");
+  await act(async () => {
+    const second = document.body.querySelectorAll<HTMLInputElement>('input[name="amount"]')[1]!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(second, "39");
+    second.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await backToSale();
+  await scan("GORRA");
+  await vi.waitFor(() => expect(lineIds()).toHaveLength(2));
+  await click(button("Cobrar"));
+  expect(amounts()).toEqual(["20", "39"]);
+  expect(text()).toContain("Faltan S/ 30.00");
+  expect(button("Confirmar cobro")!.disabled).toBe(true);
+});
+
+test("the payments of a sale never reach the next one", async () => {
+  await mount({ charge: charged });
+  const typeSplit = async () => {
+    await type("received", "100");
+    await click(button("Agregar otro medio"));
+    await type("amount", "20");
+  };
+  const expectClean = () => {
+    expect(amounts()).toEqual([]);
+    expect(field("received").value).toBe("");
+    expect(field("received").placeholder).toBe("59.00");
+  };
+  await openCharge();
+  await typeSplit();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada"));
+  await openCharge();
+  expectClean();
+
+  // The same with a sale that was emptied by hand.
+  await typeSplit();
+  await backToSale();
+  await click(document.body.querySelector('button[aria-label^="Quitar"]')!);
+  expect(lineIds()).toEqual([]);
+  await openCharge();
+  expectClean();
 });
 
 test("a quick amount fills what was received and shows the change", async () => {

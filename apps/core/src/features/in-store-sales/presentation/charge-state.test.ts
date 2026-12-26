@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { chargeReducer, checkRows, initialCharge, newAttempt, withoutRow, withRemainder, type ChargeState, type PaymentRow, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
+import { chargeReducer, checkRows, initialCharge, newAttempt, rowsFor, withoutRow, withRemainder, type ChargeState, type PaymentRow, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
 
 let ids = 0;
 const attempt = () => newAttempt(() => `id-${++ids}`);
@@ -35,6 +35,18 @@ test("the last row takes what is left", () => {
   const short = [row("cash", "50", true), row("card", "30", true)];
   expect(withRemainder(short, total)).toEqual(short);
   expect(checkRows(short, total, () => false)).toMatchObject({ missing: 9, valid: false });
+});
+
+test("a changed total goes to the row nobody typed that had the rest", () => {
+  const more = { amount: 119, currency: "PEN" as const };
+  const fit = (...rows: PaymentRow[]) => rowsFor({ rows, total }, more).map((item) => item.amount);
+  expect(fit(row("cash", "89.00", false, "100"))).toEqual(["119.00"]);
+  expect(fit(row("cash", "20", true), row("card", "69.00"))).toEqual(["20", "99.00"]);
+  expect(fit(row("cash", "20", true), row("card", "69", true))).toEqual(["20", "69"]);
+  // The second was added and left empty: the old total of the first is not completed with it.
+  expect(fit(row("cash", "89.00"), row("card", ""))).toEqual(["119.00", ""]);
+  const same = [row("cash", "89.00"), row("card", "")];
+  expect(rowsFor({ rows: same, total }, total)).toBe(same);
 });
 
 test("received below the row's amount is an error", () => {

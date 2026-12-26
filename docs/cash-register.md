@@ -70,9 +70,10 @@ The scanner reads the SKU. A variant without SKU is found only by name, and the 
 
 ### Charging
 
-**Cobrar** puts the voucher and the payments in place of the catalog; the sale stays on the right and cannot be changed (on a phone, it opens with **Ver venta**). **Volver a la venta** returns to it with nothing lost.
+**Cobrar** puts the voucher and the payments in place of the catalog; the sale stays on the right and cannot be changed (on a phone, it opens with **Ver venta**). **Volver a la venta** returns to it with nothing lost: the payments are still there on charging again. They start clean when the sale ends or is emptied.
 
-- It always opens with one payment for the whole total: the first cash method, or the first of the list without cash. Each method is a button. **Agregar otro medio** adds a payment with what is left. While they do not add up, it says «Faltan …» or «Sobran …», and while one is empty because the others already cover the total, «Escribe el monto de cada pago.»; until then **Confirmar cobro** is disabled.
+- A new sale opens with one payment for the whole total: the first cash method, or the first of the list without cash. Each method is a button. **Agregar otro medio** adds a payment with what is left. While they do not add up, it says «Faltan …» or «Sobran …», and while one is empty because the others already cover the total, «Escribe el monto de cada pago.»; until then **Confirmar cobro** is disabled.
+- When the total changed since the payments were typed, what the seller typed stays and the payment nobody typed takes the difference. Without one, it says what is missing or over.
 - A cash payment adds «Recibido», typed or with one tap, and shows «Vuelto» in large figures. The buttons are **Exacto** and up to three amounts above it that a customer would hand over, from the bills of the business's currency.
 - Without a cash method, a notice beside the methods says «Para cobrar en efectivo, agrega Efectivo en Medios de cobro.», with the same way to configure them as when there are none. It appears here and not in the sale, because a store that does not take cash would see it all day.
 
