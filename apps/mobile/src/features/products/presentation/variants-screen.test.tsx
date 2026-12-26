@@ -27,9 +27,13 @@ let mockOpen: (route: string | null) => void = () => {};
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const productId = id(900);
 
-// Branches off: every screen is the one of a business with one warehouse.
+// Branches off unless a test turns them on: every screen is the one of a business with one warehouse.
+const branchesOff = { enabled: false, warehouses: [{ id: "w1", name: "Principal" }] };
+const branchesOn = { enabled: true, warehouses: [{ id: "w1", name: "Principal" }, { id: "w2", name: "Surco" }] };
+let mockPlaces = branchesOff;
+const mockStockRead = jest.fn();
 jest.mock("@mobile/features/branches/presentation/use-workplaces", () => ({ useWorkplaces: () => ({
-  state: { status: "ready", workplaces: { enabled: false, branches: [], warehouses: [{ id: "w1", name: "Principal" }] } }, refresh: jest.fn(),
+  state: { status: "ready", workplaces: { ...mockPlaces, branches: [] } }, refresh: jest.fn(),
 }) }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ replace: mockReplace, push: (path: unknown) => { mockPush(path); mockOpen("push"); }, canGoBack: () => false, back: () => { mockBack(); mockOpen(null); } }),
@@ -53,6 +57,7 @@ jest.mock("@mobile/features/products/composition", () => ({
   variants: {
     updateVariant: (...args: unknown[]) => mockUpdate(...args), changeStatus: (...args: unknown[]) => mockStatus(...args), deleteVariant: (...args: unknown[]) => mockDelete(...args),
   },
+  stock: { readProductStock: (...args: unknown[]) => mockStockRead(...args) },
   productPrinting: {},
 }));
 jest.mock("@mobile/features/printing/presentation/print-provider", () => ({ usePrint: () => ({ startAttempt: jest.fn(), showPrinterPicker: jest.fn(), printerName: null }) }));
@@ -81,7 +86,7 @@ function Seed({ draft, children }: { draft: EditorDraft; children: ReactNode }) 
 const renderVariants = (draft: EditorDraft) => render(<ProductEditorProvider upload={jest.fn() as never}><Seed draft={draft}><VariantsScreen /></Seed></ProductEditorProvider>);
 const checked = (name: string) => screen.getByRole("checkbox", { name: `Seleccionar ${name}` }).props.accessibilityState.checked;
 
-beforeEach(() => { jest.clearAllMocks(); mockOpen = () => {}; mockProductDirty = false; mockOnline = true; });
+beforeEach(() => { jest.clearAllMocks(); mockPlaces = branchesOff; mockOpen = () => {}; mockProductDirty = false; mockOnline = true; });
 
 /** A new product that holds a draft with options, as if edited on the Opciones screen. */
 function SeededCreate({ draft }: { draft: EditorDraft }) {
@@ -937,18 +942,100 @@ test("Guardar variante does not save a pending chosen photo and blocks Eliminar 
   expect(mockEditor.draft!.rows[0].original?.photoId).toBeNull();
 });
 
+/** The variants of a business with two warehouses: 4 units of each variant in «Principal» and 1 in «Surco». */
+async function renderInWarehouses(draft: EditorDraft) {
+  mockPlaces = branchesOn;
+  mockStockRead.mockResolvedValue(ok({ warehouses: branchesOn.warehouses, variants: draft.rows.map((row) => ({ variantId: row.id, units: [{ warehouseId: "w1", quantity: 4 }, { warehouseId: "w2", quantity: 1 }] })) }));
+  renderSaved(draft);
+  await act(async () => {});
+}
+const summed = () => { const draft = savedProduct(); return { ...draft, rows: draft.rows.map((row) => ({ ...row, stock: 5, original: { ...row.original!, stock: 5 } })) }; };
+const pick = (name: string) => {
+  fireEvent.press(screen.getByTestId("warehouse-picker"));
+  fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${name}: \\d+$`) }));
+};
+
+test("«Todos los almacenes» sums the variants and writes no stock", async () => {
+  await renderInWarehouses(summed());
+  expect(screen.getByText("Stock total")).toBeTruthy();
+  expect(screen.getByText("30")).toBeTruthy();
+  open("S / Negro");
+  expect(screen.getByLabelText("Stock total").props.editable).toBe(false);
+  expect(screen.getByText("Elige un almacén para cambiarlo")).toBeTruthy();
+  fireEvent.press(screen.getByRole("checkbox", { name: "Seleccionar S / Negro" }));
+  expect(screen.getByRole("button", { name: "Editar stock" }).props.accessibilityState.disabled).toBe(true);
+  fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "50");
+  mockUpdate.mockResolvedValue(answered(summed(), 0, { salePrice: { amount: 50, currency: "PEN" } }));
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(mockUpdate).toHaveBeenCalledWith(productId, id(100), { salePrice: 50 });
+});
+
+test("the chosen warehouse scopes the list, the total and the count that is saved", async () => {
+  await renderInWarehouses(summed());
+  pick("Surco");
+  expect(screen.getByText("Stock en Surco")).toBeTruthy();
+  expect(screen.getByText("6")).toBeTruthy();
+  open("S / Negro");
+  expect(screen.getByText("5 en todos los almacenes")).toBeTruthy();
+  fireEvent.changeText(screen.getByLabelText("Stock en Surco"), "8");
+  mockUpdate.mockResolvedValue(ok(detailOf(summed(), (index) => ({ stock: index === 0 ? 8 : 1 }))));
+  await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+  expect(mockUpdate).toHaveBeenCalledWith(productId, id(100), { stock: 8, warehouseId: "w2" });
+});
+
+test("a count typed in an open row is discarded only after asking, and never moves to the other warehouse", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  const answer = (text: string) => act(() => (alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[]).find((button) => button.text === text)!.onPress?.());
+  try {
+    await renderInWarehouses(summed());
+    pick("Surco");
+    open("S / Negro");
+    fireEvent.changeText(screen.getByLabelText(/Precio de venta/), "50");
+    fireEvent.changeText(screen.getByLabelText("Stock en Surco"), "8");
+    pick("Principal");
+    answer("Seguir editando");
+    expect(screen.getByLabelText("Stock en Surco").props.value).toBe("8");
+    pick("Principal");
+    answer("Descartar y cambiar");
+    expect(screen.getByLabelText("Stock en Principal").props.value).toBe("4");
+    expect(screen.getByLabelText(/Precio de venta/).props.value).toBe("50");
+    // Core answers a save without stock with the units of every warehouse.
+    mockUpdate.mockResolvedValue(answered(summed(), 0, { salePrice: { amount: 50, currency: "PEN" } }));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Guardar variante" })));
+    expect(mockUpdate).toHaveBeenCalledWith(productId, id(100), { salePrice: 50, warehouseId: "w1" });
+    expect(mockEditor.draft!.rows.map((row) => row.stock)).toEqual([4, 4, 4, 4, 4, 4]);
+  } finally { alert.mockRestore(); }
+});
+
 test("a status change keeps the counts of the chosen warehouse", async () => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
     const draft = savedProduct();
     // Core answers a status change with the units of every warehouse.
     mockStatus.mockResolvedValue(ok(detailOf(draft, (index) => ({ stock: 99, ...(index === 0 ? { status: "inactive" } : {}) }))));
-    renderSaved(draft);
-    act(() => mockEditor.setWarehouseId("w1"));
+    await renderInWarehouses(draft);
+    act(() => mockEditor.setWarehouse({ id: "w1", name: "Principal" }));
     open("S / Negro");
     fireEvent.press(screen.getByRole("button", { name: "Desactivar variante" }));
     await act(async () => { (alert.mock.calls[0][2] as { text: string; onPress?: () => void }[]).find((button) => button.text === "Desactivar")!.onPress!(); });
     expect(mockEditor.draft!.rows[0]).toMatchObject({ status: "inactive", stock: 4 });
     expect(mockEditor.detail!.variants.map((variant) => variant.stock)).toEqual(draft.rows.map((row) => row.stock));
+  } finally { alert.mockRestore(); }
+});
+
+test("deleting a variant keeps the counts of the chosen warehouse", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    const draft = summed();
+    await renderInWarehouses(draft);
+    act(() => mockEditor.recount((variantId) => variantId === id(100) ? 0 : 1, false));
+    act(() => mockEditor.setWarehouse({ id: "w2", name: "Surco" }));
+    open("S / Negro");
+    // Core answers a deletion with the units of every warehouse.
+    const after = detailOf(draft);
+    mockDelete.mockResolvedValue(ok({ ...after, variants: after.variants.slice(1) }));
+    fireEvent.press(screen.getByRole("button", { name: "Eliminar variante" }));
+    await act(async () => { (alert.mock.calls[0][2] as { text: string; onPress?: () => void }[]).find((button) => button.text === "Eliminar variante")!.onPress!(); });
+    expect(mockEditor.draft!.rows.map((row) => row.stock)).toEqual([1, 1, 1, 1, 1]);
   } finally { alert.mockRestore(); }
 });

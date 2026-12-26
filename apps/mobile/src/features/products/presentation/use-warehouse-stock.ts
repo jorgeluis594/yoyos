@@ -28,6 +28,14 @@ export function useWarehouseStock(productId: string | null, revision: unknown): 
   return { data: answer?.data ?? null, failed: answer !== null && answer.data === null, retry };
 }
 
-/** One variant's units in one warehouse; a warehouse without a row holds 0. */
-export const unitsIn = (data: ProductWarehouseStock, variantId: string, warehouseId: string): number =>
-  data.variants.find((variant) => variant.variantId === variantId)?.units.find((unit) => unit.warehouseId === warehouseId)?.quantity ?? 0;
+/** One variant's units in a warehouse, or in all of the person's (`null`); `undefined` while unknown, never a 0 that was not read. */
+export function unitsIn(data: ProductWarehouseStock | null, variantId: string, warehouseId: string | null): number | undefined {
+  const units = data?.variants.find((variant) => variant.variantId === variantId)?.units;
+  return warehouseId === null ? units?.reduce((sum, unit) => sum + unit.quantity, 0) : units?.find((unit) => unit.warehouseId === warehouseId)?.quantity;
+}
+
+/** What these variants add up to in a warehouse, or in all of the person's (`null`); `undefined` when one of them is unknown. */
+export function unitsOf(data: ProductWarehouseStock | null, variantIds: readonly string[], warehouseId: string | null): number | undefined {
+  if (!data) return undefined;
+  return variantIds.map((variantId) => unitsIn(data, variantId, warehouseId)).reduce<number | undefined>((sum, units) => sum === undefined || units === undefined ? undefined : sum + units, 0);
+}

@@ -1,3 +1,4 @@
+import { Alert } from "react-native";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import { ToastProvider } from "@mobile/components/ui/toast";
@@ -87,6 +88,13 @@ async function addPolo() {
   await act(async () => { jest.advanceTimersByTime(350); });
   await fireEvent.press(await screen.findByRole("button", { name: /Polo ·/ }));
 }
+/** The selector of the product screens: opens it and presses the row of a warehouse, or of all. */
+const pick = async (name: string) => {
+  await fireEvent.press(screen.getByTestId("warehouse-picker"));
+  await fireEvent.press(screen.getByRole("button", { name: new RegExp(`^${name}: \\d+$`) }));
+  await act(async () => {});
+};
+const picked = () => screen.getByTestId("warehouse-picker").props.accessibilityLabel;
 const save = async () => { await fireEvent.press(screen.getByRole("button", { name: "Guardar ajuste" })); await act(async () => {}); };
 
 test("an adjustment keeps its rows when the warehouse changes", async () => {
@@ -104,10 +112,11 @@ test("an adjustment keeps its rows when the warehouse changes", async () => {
   expect(mockRecord).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: surco.id, lines: [{ variantId, quantity: 5 }] }));
 });
 
-test("the only warehouse comes chosen", async () => {
+test("the only warehouse comes chosen and is not asked", async () => {
   mockWarehouses = [principal];
   mockRecord.mockResolvedValue({ status: "saved", variants: 1 });
   await openAdjustment();
+  expect(screen.queryByText("Almacén")).toBeNull();
   await addPolo();
   await fireEvent.changeText(screen.getByLabelText("Cantidad para Polo"), "5");
   await save();
@@ -140,12 +149,25 @@ test("the stock by warehouse that fails to load shows a retry and no zero", asyn
   await render(<ProductReadOnlyScreen />);
   await act(async () => {});
   expect(screen.getByText("No pudimos cargar el stock por almacén.")).toBeTruthy();
-  expect(screen.getByText("Stock: 23")).toBeTruthy();
+  expect(screen.getByText("Stock total: 23")).toBeTruthy();
   expect(screen.queryByText("0")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Reintentar" }));
   await act(async () => {});
-  expect(screen.getByText("Surco")).toBeTruthy();
-  expect(screen.getByText("3")).toBeTruthy();
+  await pick("Surco");
+  expect(screen.getByText("Stock en Surco: 3")).toBeTruthy();
+  expect(screen.getByText("23 en todos los almacenes")).toBeTruthy();
+});
+
+test.each([["one warehouse", true], ["branches off", false]])("with %s the product reads as before branches", async (_name, enabled) => {
+  mockPermissions = sellerPermissions;
+  mockEnabled = enabled;
+  if (enabled) mockWarehouses = [principal];
+  mockLoad.mockResolvedValue(ok(product));
+  await render(<ProductReadOnlyScreen />);
+  await act(async () => {});
+  expect(screen.getByText("Stock: 23")).toBeTruthy();
+  expect(screen.queryByTestId("warehouse-picker")).toBeNull();
+  expect(mockStockRead).not.toHaveBeenCalled();
 });
 
 test("without a warehouse no stock is shown", async () => {
@@ -177,26 +199,128 @@ test("the history names each warehouse, filters by one, and an order is text wit
   expect(mockList).toHaveBeenLastCalledWith({ page: 1, warehouseId: surco.id });
 });
 
-test("a count goes to the chosen warehouse and keeps what else was typed", async () => {
-  mockPermissions = adminPermissions;
-  mockLoad.mockResolvedValue(ok({ ...product, variants: [{ ...product.variants[0]!, stock: 20 }] }));
-  mockSave.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "offline" }));
-  await render(<ProductEditorProvider upload={jest.fn()}><ProductManagementScreen /></ProductEditorProvider>);
-  await act(async () => {});
-  expect(mockLoad).toHaveBeenCalledWith("p1", principal.id);
-  await fireEvent.changeText(screen.getByLabelText("Nombre *"), "Polo nuevo");
-  await choose("Surco");
-  expect(screen.getByLabelText("Stock").props.value).toBe("3");
-  await fireEvent.changeText(screen.getByLabelText("Stock"), "4");
-  expect(screen.getByText("Guarda o descarta los cambios primero.")).toBeTruthy();
-  expect(screen.queryByRole("menuitem", { name: "Principal" })).toBeNull();
-  await fireEvent.press(screen.getByRole("button", { name: "Guardar" }));
-  await act(async () => {});
-  expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: surco.id, name: "Polo nuevo" }));
-});
-
 const productScreen = () => <ProductEditorProvider upload={jest.fn()}><ProductManagementScreen /></ProductEditorProvider>;
 const saveProduct = async () => { await fireEvent.press(screen.getByRole("button", { name: "Guardar" })); await act(async () => {}); };
+
+/** The body of the last save, as the draft of the operation: which count it carries and for which warehouse. */
+const sent = () => { const { warehouseId, draft } = mockSave.mock.calls.at(-1)![0]; return { warehouseId, stock: draft.rows[0].stock, original: draft.rows[0].original.stock }; };
+const openProduct = async () => {
+  mockPermissions = adminPermissions;
+  mockLoad.mockResolvedValue(ok(product));
+  mockSave.mockResolvedValue(err({ code: "NETWORK_ERROR", message: "offline" }));
+  const view = await render(productScreen());
+  await act(async () => {});
+  return view;
+};
+const dialog = async (alert: jest.SpyInstance, answer: string) => {
+  const buttons = alert.mock.calls.at(-1)![2] as { text: string; onPress?: () => void }[];
+  await act(async () => buttons.find((button) => button.text === answer)!.onPress?.());
+};
+
+test("the product opens in the sum of all the warehouses, which writes no count", async () => {
+  await openProduct();
+  expect(mockLoad).toHaveBeenCalledWith("p1", undefined);
+  expect(picked()).toBe("Almacén: Todos los almacenes");
+  expect(screen.getByLabelText("Stock total").props.value).toBe("23");
+  expect(screen.getByLabelText("Stock total").props.editable).toBe(false);
+  expect(screen.getByText("Elige un almacén para cambiarlo")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Nombre *"), "Polo nuevo");
+  await saveProduct();
+  expect(sent()).toEqual({ warehouseId: undefined, stock: 23, original: 23 });
+});
+
+test("a count goes to the chosen warehouse and keeps what else was typed", async () => {
+  await openProduct();
+  await fireEvent.changeText(screen.getByLabelText("Nombre *"), "Polo nuevo");
+  await pick("Surco");
+  expect(screen.getByLabelText("Stock en Surco").props.value).toBe("3");
+  expect(screen.getByText("23 en todos los almacenes")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Stock en Surco"), "4");
+  await saveProduct();
+  expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ name: "Polo nuevo" }));
+  expect(sent()).toEqual({ warehouseId: surco.id, stock: 4, original: 3 });
+});
+
+test("another warehouse with an unsaved count asks: it stays with its warehouse or is discarded, never carried over", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    await openProduct();
+    await pick("Surco");
+    await fireEvent.changeText(screen.getByLabelText("Nombre *"), "Polo nuevo");
+    await fireEvent.changeText(screen.getByLabelText("Stock en Surco"), "4");
+    await pick("Principal");
+    expect(alert.mock.calls[0]!.slice(0, 2)).toEqual(["¿Descartar el stock sin guardar?", "El stock que escribiste para Surco no se guardó y se va a descartar. Lo demás que cambiaste se conserva."]);
+    await dialog(alert, "Seguir editando");
+    expect(screen.getByLabelText("Stock en Surco").props.value).toBe("4");
+    await pick("Principal");
+    await dialog(alert, "Descartar y cambiar");
+    expect(screen.getByLabelText("Stock en Principal").props.value).toBe("20");
+    expect(screen.getByLabelText("Nombre *").props.value).toBe("Polo nuevo");
+    await saveProduct();
+    expect(sent()).toEqual({ warehouseId: principal.id, stock: 20, original: 20 });
+  } finally { alert.mockRestore(); }
+});
+
+test("a save that writes no stock keeps the counts of the chosen warehouse", async () => {
+  await openProduct();
+  await pick("Surco");
+  await fireEvent.changeText(screen.getByLabelText("Nombre *"), "Polo nuevo");
+  // Core answers with the units of every warehouse.
+  mockSave.mockResolvedValue(ok({ product: { ...product, name: "Polo nuevo" }, catalogEmptied: false }));
+  await saveProduct();
+  expect(picked()).toBe("Almacén: Surco");
+  expect(screen.getByLabelText("Stock en Surco").props.value).toBe("3");
+});
+
+test("a warehouse lost while editing keeps its count, says why and sends it nowhere else", async () => {
+  const view = await openProduct();
+  await pick("Surco");
+  await fireEvent.changeText(screen.getByLabelText("Stock en Surco"), "4");
+  mockSave.mockResolvedValue(err({ code: "WAREHOUSE_NOT_ALLOWED", message: "x" }));
+  await saveProduct();
+  expect(screen.getByText("Ya no tienes acceso a este almacén.")).toBeTruthy();
+  expect(mockRefresh).toHaveBeenCalled();
+  mockWarehouses = [principal];
+  await view.rerender(productScreen());
+  await act(async () => {});
+  expect(picked()).toBe("Almacén: Surco");
+  expect(screen.getByLabelText("Stock en Surco").props.value).toBe("4");
+  await saveProduct();
+  expect(sent()).toMatchObject({ warehouseId: surco.id, stock: 4 });
+});
+
+test("someone with one of the warehouses sees no selector and the save names it", async () => {
+  mockWarehouses = [surco];
+  await openProduct();
+  expect(mockLoad).toHaveBeenCalledWith("p1", surco.id);
+  expect(screen.queryByTestId("warehouse-picker")).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText("Stock"), "9");
+  await saveProduct();
+  expect(sent()).toMatchObject({ warehouseId: surco.id, stock: 9 });
+});
+
+test("the open selector searches the warehouses ignoring accents and case", async () => {
+  mockWarehouses = [principal, { ...surco, name: "Almacén Júpiter" }];
+  await openProduct();
+  await fireEvent.press(screen.getByTestId("warehouse-picker"));
+  expect(screen.getByRole("button", { name: "Todos los almacenes: 23" })).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Buscar almacén"), "jupi");
+  expect(screen.getByRole("button", { name: "Almacén Júpiter: 3" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Principal: 20" })).toBeNull();
+  await fireEvent.changeText(screen.getByLabelText("Buscar almacén"), "zzz");
+  expect(screen.getByText("Ningún almacén con ese nombre")).toBeTruthy();
+});
+
+test("figures that fail to load show a retry, and no warehouse can be chosen as if it had 0", async () => {
+  mockStockRead.mockResolvedValueOnce(err({ code: "NETWORK_ERROR", message: "offline" }));
+  await openProduct();
+  expect(screen.getByText("No pudimos cargar el stock por almacén.")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("warehouse-picker"));
+  expect(screen.getByRole("button", { name: "Surco" }).props.accessibilityState.disabled).toBe(true);
+  await fireEvent.press(screen.getAllByRole("button", { name: "Reintentar" })[0]!);
+  await act(async () => {});
+  expect(screen.getByRole("button", { name: "Surco: 3" })).toBeTruthy();
+});
 
 test.each([true, false])("reading the places again after a failure keeps what was typed in the product (branches %s)", async (enabled) => {
   mockPermissions = adminPermissions;
@@ -226,8 +350,8 @@ test("a count typed before the places were known is saved in the warehouse chose
   mockStatus = "ready";
   await view.rerender(productScreen());
   await act(async () => {});
-  await choose("Surco");
-  expect(screen.getByLabelText("Stock").props.value).toBe("7");
+  await pick("Surco");
+  expect(screen.getByLabelText("Stock en Surco").props.value).toBe("7");
   await saveProduct();
   expect(mockSave).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: surco.id }));
   expect(mockSave.mock.calls[0]![0].draft.rows[0]).toMatchObject({ stock: 7, original: { stock: 3 } });
