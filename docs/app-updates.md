@@ -106,8 +106,10 @@ needed.
 
 ## Installing an APK
 
-Build from `origin/main` as usual, sign it and install it over the existing app. Then, with that same
-file:
+Build from `origin/main` as usual, but from a clean directory or with
+`./gradlew :app:createReleaseUpdatesResources --rerun assembleRelease`: an incremental build keeps the
+old `assets/fingerprint` when only native module sources changed, because Gradle does not see them as
+inputs of that task. Sign it and install it over the existing app. Then, with that same file:
 
 ```sh
 gh variable set MOBILE_APK_RUNTIME --body "$(unzip -p <apk> assets/fingerprint)"
@@ -115,7 +117,8 @@ gh workflow run mobile-update.yml
 ```
 
 The second command publishes what entered `main` meanwhile. If it answers «needs a new APK», that
-APK was not built from the same native part, for example with another `NODE_ENV`.
+APK was not built from the same native part, for example with another `NODE_ENV`, or it carries the
+old fingerprint of an incremental build.
 
 ## Trying an update on a test app
 
