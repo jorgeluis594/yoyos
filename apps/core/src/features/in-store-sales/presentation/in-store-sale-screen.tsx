@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Currency } from "@shared/money";
@@ -12,27 +12,29 @@ import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@core/app/components/ui/dialog";
 import { ErrorState } from "@core/app/components/ui/error-state";
-import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@core/app/components/ui/select";
-import { PageContainer } from "@core/app/components/ui/page-container";
-import { PageHeader } from "@core/app/components/ui/page-header";
+import { Sheet, SheetContent } from "@core/app/components/ui/sheet";
 import { TextLink } from "@core/app/components/ui/text-link";
 import { formatCurrency } from "@core/app/format-currency";
 import { accessRefusalKeys, refusalOf, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { RequestError } from "@core/app/lib/request";
+import { cn } from "@core/app/lib/utils";
 import { SaleBranch, type SaleBranchChoice, type SaleBranchOption } from "@core/src/features/branches/client-composition";
-import { ChargeDialog, firstRows, isCashRow } from "@core/src/features/in-store-sales/presentation/charge-dialog";
-import { chargeReducer, checkRows, initialCharge, newAttempt, typedAmount, type Attempt, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
-import { chargeFailure, chargeMutation, codeQuery, lineStockQuery, saleVerificationQuery, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
+import { ChargeView } from "@core/src/features/in-store-sales/presentation/charge-view";
+import { ChargedView } from "@core/src/features/in-store-sales/presentation/charged-view";
+import { chargeReducer, checkRows, firstRows, initialCharge, isCashRow, newAttempt, typedAmount, type Attempt, type PaymentRow, type SaleMethodsState, type Sent } from "@core/src/features/in-store-sales/presentation/charge-state";
+import { chargeFailure, chargeMutation, codeQuery, lineStockQuery, saleVerificationQuery, staleCatalog, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { issueVoucher } from "@core/src/features/in-store-sales/presentation/issue-voucher";
 import { openTicket, printTicketMutation } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { VoucherFields } from "@core/src/features/in-store-sales/presentation/voucher-fields";
 import { prefilled, rememberedVoucherKind, rememberVoucherKind, untouchedVoucher, voucherKindOf, voucherRequestOf } from "@core/src/features/in-store-sales/presentation/voucher-state";
-import { SaleLines } from "@core/src/features/in-store-sales/presentation/sale-lines";
-import { limitReached, saleReducer, totalOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
-import type { ChargedSaleJson, ChargeErrorJson, ChargeRequest, CodeMatchJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
+import { ProductOptions, type OpenProduct } from "@core/src/features/in-store-sales/presentation/product-options";
+import { SaleCatalog } from "@core/src/features/in-store-sales/presentation/sale-catalog";
+import { SalePanel } from "@core/src/features/in-store-sales/presentation/sale-panel";
+import { RegisterLink, SaleSearch, SaleTopBar, SellerSelect } from "@core/src/features/in-store-sales/presentation/sale-top-bar";
+import { limitReached, saleReducer, totalOf, unitsOf, type SaleAction, type SaleLine } from "@core/src/features/in-store-sales/presentation/sale-state";
+import type { ChargedSaleJson, ChargeErrorJson, CatalogProductJson, ChargeRequest, CodeMatchJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 import { createScanQueue, useScanner } from "@core/src/features/in-store-sales/presentation/use-scanner";
-import { VariantSearch } from "@core/src/features/in-store-sales/presentation/variant-search";
+import { usePhone } from "@core/src/features/in-store-sales/presentation/use-phone";
 import { canPreviewPdfInline } from "@core/src/shared/presentation/can-preview-pdf-inline";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 
@@ -54,7 +56,7 @@ export type InStoreSaleScreenProps = Readonly<{
   currency: Currency;
   /** Whether the person may configure the payment methods; otherwise the notice says whom to ask. */
   canConfigure: boolean;
-  links: Readonly<{ paymentSettings: string; invoicingSettings: string; orders: string }>;
+  links: Readonly<{ paymentSettings: string; invoicingSettings: string; orders: string; home: string; cashRegister: string }>;
   /** The register's opening form and the company's method list belong to other features: the route connects them. */
   openRegisterForm: (handlers: OpeningHandlers) => ReactNode;
   /** Reads the register again without ever taking the sale off the screen; `true` when it could be read. */
@@ -74,6 +76,10 @@ export type OpeningHandlers = Readonly<{ onOpened: () => void; onAlreadyOpen: (d
   /** The opening was refused for the branch. */
   onBranchRefused: () => void }>;
 const clock = () => Date.now();
+/** How long the last product added stays marked. */
+const addedMarkMs = 1500;
+/** Enter never confirms a charge: only a tap or a click on **Confirmar cobro** does, so a reader can never charge. */
+const holdEnter = (event: KeyboardEvent) => { if (event.key === "Enter" && (event.target instanceof HTMLInputElement || (event.target as HTMLElement).dataset.confirm)) event.preventDefault(); };
 const noBranches: NonNullable<InStoreSaleScreenProps["saleBranch"]> = { choice: { kind: "off" }, branch: null, choose: () => {} };
 
 export function InStoreSaleScreen({ register, person, people, voucherOptions, reloadOptions, currency, canConfigure, links, openRegisterForm, reloadRegister, methods, reloadMethods, saleBranch = noBranches }: InStoreSaleScreenProps) {
@@ -85,7 +91,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   /** The quantity field focused when a burst began, and what its line had before the burst's keys changed it. */
   const burst = useRef<{ variantId: string; before: number | null } | null>(null);
   const [charge, dispatch] = useReducer(chargeReducer, initialCharge);
-  /** **Cobrar** was tapped: the dialog opens once no scan is left to resolve. */
+  /** **Cobrar** was tapped: the charge opens once no scan is left to resolve. */
   const [chargeRequested, setChargeRequested] = useState(false);
   /** The payment rows once touched; before that, one row for the current total. */
   const [editedRows, setRows] = useState<readonly PaymentRow[] | null>(null);
@@ -114,6 +120,17 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   const issueDocument = useMutation(issueSaleDocumentMutation);
   const issueNote = useMutation(issueSalesNoteMutation);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  const [product, setProduct] = useState<OpenProduct | null>(null);
+  const [added, setAdded] = useState<Readonly<{ variantId: string }> | null>(null);
+  useEffect(() => {
+    if (!added) return;
+    const timer = setTimeout(() => setAdded(null), addedMarkMs);
+    return () => clearTimeout(timer);
+  }, [added]);
+  const phone = usePhone();
+  /** On a phone the sale opens over the catalog with **Ver venta**. */
+  const [saleOpen, setSaleOpen] = useState(false);
 
   // The fiscal data is completed and the payment methods are configured in another tab.
   useEffect(() => {
@@ -163,6 +180,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     if (current.current.length === 0) setChargeRequested(false);
   };
   const addVariant = (variant: SaleVariantJson) => {
+    setProduct(null);
+    setAdded({ variantId: variant.variantId });
     // The first product of the next sale takes the last one's number and change away.
     dispatch({ type: "new_sale_started" });
     editSale({ type: "add", variant });
@@ -171,6 +190,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
 
   /** A product that did not get in: a **Cobrar** that was waiting for it does not open, so it cannot leave uncharged unseen. */
   const addedNothing = (said: string) => {
+    setProduct(null);
+    setSaleOpen(false);
     setScanSaid((all) => [...all, said]);
     setChargeRequested(false);
     focusSearch();
@@ -201,6 +222,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     setRefusedSellerId(null);
     setLostBranch(null);
     setNotice(null);
+    setProduct(null);
     if (first || current.current.length === 0) return;
     void queryClient.fetchQuery(lineStockQuery(current.current.map((line) => line.variant.variantId), branchId))
       .then(({ lines: stock }) => { if (readFor.current === branchId) dispatchSale({ type: "short", lines: stock }); })
@@ -221,8 +243,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
   };
 
   useScanner((code) => {
-    // With a window over the sale a scan adds nothing; the screen says which one to close.
-    if (dialogOpen || closed) { setBlockedScan(true); return; }
+    // While charging, or with a window over the sale, a scan adds nothing; the screen says what to do first.
+    if (dialogOpen || closed) { setBlockedScan(true); setSaleOpen(false); return; }
     if (!placed) return;
     if (hasSale) enqueue(code);
   }, () => {
@@ -254,6 +276,8 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     setBlockedScan(false);
     dispatch({ type: "open", attempt: newAttempt() });
     setRows(null);
+    setProduct(null);
+    setSaleOpen(false);
     setChargeRequested(true);
   };
   const closeCharge = () => { setChargeRequested(false); setRows(null); };
@@ -282,23 +306,30 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       printable = outcome === "issued";
     }
     emptySale();
+    setText("");
+    void queryClient.invalidateQueries(staleCatalog);
     // Where a hidden frame cannot print, the ticket opens from the **Imprimir ticket** tap.
     if (printable && canPreviewPdfInline()) ticket.mutate(sale.orderId);
   };
 
-  /** Nothing was recorded: what each refusal does to the sale and to the dialog. */
+  /** Nothing was recorded: what each refusal does to the sale and to the charge. */
   const refused = (error: ChargeErrorJson) => {
     dispatch({ type: "not_recorded" });
     const close = (said: string | null) => { closeCharge(); setNotice(said); };
+    // The catalog showed older units or prices than the ones that refused the charge.
+    if (error.code === "TOTAL_CHANGED" || error.code === "INSUFFICIENT_STOCK" || error.code === "VARIANT_NOT_FOUND") void queryClient.invalidateQueries(staleCatalog);
     switch (error.code) {
       case "TOTAL_CHANGED":
         dispatchSale({ type: "repriced", lines: error.lines });
         return close(t("inStoreSale.refused.totalChanged", { total: money(error.total.amount) }));
       case "INSUFFICIENT_STOCK":
         dispatchSale({ type: "short", lines: error.lines });
+        // On a phone the lines that say so are in the sale.
+        setSaleOpen(true);
         return close(error.lines.length > 0 ? null : t("inStoreSale.refused.stock"));
       case "VARIANT_NOT_FOUND":
         dispatchSale({ type: "unavailable", variantId: error.variantId });
+        setSaleOpen(true);
         return close(t("inStoreSale.refused.variant"));
       case "REGISTER_CLOSED":
         setRefusedShift(shiftId);
@@ -364,6 +395,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     const sentAt = clock();
     setNotice(null);
     setBlockedScan(false);
+    setSaleOpen(false);
     setIssues([]);
     const sent: Sent = { total, change: check.change, at: sentAt, voucher: request.voucher, customerName: buyer?.name ?? "",
       voucherOffered: voucherOptions !== "unavailable" };
@@ -373,7 +405,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     catch (error) {
       const failure = chargeFailure(error);
       if (failure.kind === "not_sent") { dispatch({ type: "not_recorded" }); setNotice(t("inStoreSale.charge.notSent")); return; }
-      // The sale and the dialog stay: it can be charged once the person is back in.
+      // The sale and the charge stay: it can be charged once the person is back in.
       if (failure.kind === "refused_access") { dispatch({ type: "not_recorded" }); setNotice(t(accessRefusalKeys[failure.reason])); return; }
       // An order id already used means an earlier attempt was recorded: read it.
       if (failure.kind === "refused" && failure.error.code !== "ORDER_ALREADY_EXISTS") return refused(failure.error);
@@ -385,6 +417,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
 
   const checkAgain = () => {
     if (charge.step !== "unverified") return;
+    setSaleOpen(false);
     setNotice(null);
     dispatch({ type: "check_again" });
     void verify(charge.attempt, charge.sent);
@@ -403,89 +436,114 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
       amount: formatCurrency(details.openingAmount.amount, details.openingAmount.currency, i18n.language) }));
     void reloadRegister();
   };
-  const openForm = openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
+  // The form is the one of «Caja»; only here its controls measure 44 px at every width.
+  const openForm = <div className="[&_[data-slot=button]]:min-h-touch [&_[data-slot=input]]:min-h-touch">{openRegisterForm({ onOpened: () => opened(null), onAlreadyOpen: opened, 
     onInDoubt: reloadRegister, onBranchRefused: () => {
       setLostBranch(saleBranch.branch?.name ?? null);
       // The options read again bring the branches the person has now.
       reloadOptions();
-    } });
-  const branchLine = <>
-    {lostBranch && <Alert variant="destructive"><AlertDescription>{t("saleBranch.noLonger", { branch: lostBranch })}</AlertDescription></Alert>}
-    <SaleBranch choice={saleBranch.choice} branch={saleBranch.branch} onChoose={saleBranch.choose} disabled={inDoubt || charge.step === "issuing"} />
-  </>;
-  const scanBlockedNotice = blockedScan ? t(rows !== null ? "inStoreSale.scan.closeCharge" : "inStoreSale.scan.closeWindow") : null;
+    } })}</div>;
+
+  /** A product with one variant goes in with the tap; the others open their combinations, or close them with a second tap. */
+  const tapProduct = (tapped: CatalogProductJson, card: HTMLElement) => {
+    const [only, ...others] = tapped.variants;
+    if (only && others.length === 0) return pick(only);
+    setProduct((open) => open?.product.productId === tapped.productId ? null : { product: tapped, card });
+  };
+  const newSale = () => {
+    dispatch({ type: "new_sale_started" });
+    setText("");
+    ticket.reset();
+    focusSearch();
+  };
+  const units = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const { variant, quantity } of lines) count.set(variant.productId, (count.get(variant.productId) ?? 0) + quantity);
+    return count;
+  }, [lines]);
 
   const noMethods = methods.kind === "ready" && methods.methods.length === 0;
   const noCash = methods.kind === "ready" && !noMethods && !methods.methods.some((method) => method.kind === "cash");
   const methodsNotice = noMethods || noCash ? <Alert><AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
     <span>{t(noMethods ? "inStoreSale.methods.empty" : "inStoreSale.methods.noCash")}</span>
-    {canConfigure ? <TextLink href={links.paymentSettings} target="_blank" rel="noopener noreferrer">{t("inStoreSale.methods.configure")}</TextLink>
+    {canConfigure ? <TextLink className="inline-flex min-h-touch items-center" href={links.paymentSettings} target="_blank" rel="noopener noreferrer">{t("inStoreSale.methods.configure")}</TextLink>
       : <span>{t("inStoreSale.methods.askAdmin")}</span>}
   </AlertDescription></Alert> : null;
 
   const registerSaid = t(register.kind === "unavailable" && register.reason ? accessRefusalKeys[register.reason] : "inStoreSale.register.unavailable");
-  const retryRegister = <Button type="button" variant="outline" onClick={() => void reloadRegister()}>{t("inStoreSale.register.retry")}</Button>;
-  let content;
-  if (!placed) content = null;
-  else if (!hasSale) content = <ErrorState title={registerSaid} action={retryRegister} />;
-  else if (!hasSearch) content = <div className="mx-auto w-full max-w-sm">
-    {blockedScan && <Alert className="mb-4"><AlertDescription>{t("inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
-    {!lostBranch && openForm}
-  </div>;
-  else content = <div className="flex flex-col gap-4">
-    {registerUnread && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3"><span>{registerSaid}</span>{retryRegister}</AlertDescription></Alert>}
-    {methodsNotice}
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="min-w-0">
-        <VariantSearch inputRef={searchRef} onPick={pick} onCode={enqueue} branchId={branchId} />
-        {scanSaid.length > 0 && <Alert className="mt-2"><AlertDescription>{scanSaid.map((said, index) => <p key={index}>{said}</p>)}</AlertDescription></Alert>}
-      </div>
-      <div className="flex min-w-0 flex-col gap-3">
-        {charge.step === "charged" && <Alert><AlertDescription className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <span>{[t("inStoreSale.done.sale", { number: charge.sale.number }), charge.change && t("inStoreSale.done.change", { amount: money(charge.change.amount) })].filter(Boolean).join(" ")}</span>
-          {charge.voucher.kind !== "none" && (charge.voucher.outcome === "failed" || charge.voucher.outcome === "unknown") && <span className="text-destructive">
-            {t(`inStoreSale.voucher.${charge.voucher.outcome === "failed" ? "issueFailed" : "issueUnknown"}.${charge.voucher.kind}`)} {t("inStoreSale.voucher.check")}</span>}
-          <Button type="button" variant="outline" onClick={() => canPreviewPdfInline() ? ticket.mutate(charge.sale.orderId) : openTicket(charge.sale.orderId)}>{t("inStoreSale.done.print")}</Button>
-          <TextLink href={`${links.orders}/${charge.sale.orderId}`}>{t("inStoreSale.done.view")}</TextLink>
-        </AlertDescription></Alert>}
-        {ticket.isError && <Alert variant="destructive"><AlertDescription>{t("inStoreSale.done.printFailed")}</AlertDescription></Alert>}
-        {notice && rows === null && <Alert><AlertDescription>{notice}</AlertDescription></Alert>}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <p className="min-w-0 break-words"><span className="text-muted-foreground">{t("inStoreSale.customer.label")}: </span>
-            {customer.kind === "none" ? t("inStoreSale.customer.general") : customer.name}</p>
-          <Button type="button" variant="link" size="inline" onClick={() => { setBlockedScan(false); setCustomerOpen(true); }}>
-            {t(customer.kind === "none" ? "inStoreSale.customer.add" : "inStoreSale.customer.change")}</Button>
-        </div>
-        <Field invalid={refusedSellerId === seller.id}>
-          <FieldLabel>{t("inStoreSale.seller.label")}</FieldLabel>
-          <Select items={sellers.map((item) => ({ value: item.id, label: item.name }))} value={seller.id} onValueChange={(value) => { setChosenSeller(sellers.find((item) => item.id === value) ?? null); }}>
-            <SelectTrigger className="w-full" aria-label={t("inStoreSale.seller.label")}><SelectValue /></SelectTrigger>
-            <SelectContent>{sellers.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
-          </Select>
-          {refusedSellerId === seller.id && <FieldError>{t("saleBranch.sellerRefused", { name: seller.name })}</FieldError>}
-        </Field>
-        <SaleLines lines={lines} dispatch={editSale} />
-        {lines.length > 0 && <div className="sticky bottom-0 flex flex-col gap-3 border-t bg-background py-3">
-          <div className="flex items-baseline justify-between text-xl font-semibold"><span>{t("inStoreSale.lines.total")}</span><span className="tabular-nums">{money(total.amount)}</span></div>
-          {pending > 0 && <p role="status" className="text-sm text-muted-foreground">{t("inStoreSale.lines.resolving")}</p>}
-          <Button type="button" className="min-h-control" disabled={noMethods || !shiftId || chargeRequested} onClick={openCharge}>
-            {t("inStoreSale.lines.charge", { total: money(total.amount) })}</Button>
-        </div>}
-      </div>
-    </div>
-  </div>;
+  const retryRegister = <Button type="button" variant="outline" className="min-h-touch" onClick={() => void reloadRegister()}>{t("inStoreSale.register.retry")}</Button>;
+  const selling = placed && hasSale && hasSearch;
+  const busy = inDoubt || charge.step === "issuing";
+  /** Typing after a sale looks for the next one's first product. */
+  const charged = charge.step === "charged" && !text.trim() ? charge : null;
+  const check = rows && checkRows(rows, total, isCashRow(methods));
 
-  return <PageContainer>
-    <PageHeader title={t("inStoreSale.title")} />
-    {saleBranch.choice.kind !== "off" && <div className="mb-4 flex flex-col gap-3">{branchLine}</div>}
-    {content}
-    {rows !== null && !leaving && <ChargeDialog branchName={saleBranch.branch?.name ?? null} total={total} rows={rows} onRows={setRows} methods={methods} step={charge.step}
-      notice={notice} scanNotice={scanBlockedNotice} blocked={voucherOptions === null}
-      voucher={<VoucherFields options={voucherOptions} kind={voucherKind} consumer={voucher.consumer ?? voucherFields.consumer} business={voucher.business ?? voucherFields.business}
-        issues={issues} disabled={charge.step !== "selling"} canConfigure={canConfigure} invoicingHref={links.invoicingSettings}
-        onKind={(kind) => { setIssues([]); setNotice(null); setVoucher({ ...voucher, kind }); }} onConsumer={(consumer) => { clearCorrected(voucher.consumer ?? voucherFields.consumer, consumer); setVoucher({ ...voucher, consumer }); }}
-        onBusiness={(business) => { clearCorrected(voucher.business ?? voucherFields.business, business); setVoucher({ ...voucher, business }); }} onRetry={reloadOptions} />}
-      onConfirm={() => void confirm()} onCheckAgain={checkAgain} onClose={dismissCharge} />}
+  const action = charge.step === "unverified"
+    ? <Button type="button" className="h-16 w-full text-lg font-semibold" onClick={checkAgain}>{t("inStoreSale.charge.checkAgain")}</Button>
+    : rows !== null
+      ? <Button type="button" data-confirm="true" className="h-16 w-full text-lg font-semibold" disabled={busy || voucherOptions === null || methods.kind !== "ready" || !check?.valid} onClick={() => void confirm()}>
+        {t(charge.step === "charging" ? "inStoreSale.charge.charging" : charge.step === "issuing" ? "inStoreSale.charge.issuing" : "inStoreSale.charge.confirm")}</Button>
+      : <Button type="button" className="h-16 w-full text-lg font-semibold" disabled={lines.length === 0 || noMethods || !shiftId || chargeRequested} onClick={openCharge}>
+        {phone && !saleOpen ? t("inStoreSale.lines.charge", { total: money(total.amount) }) : t("inStoreSale.lines.chargeSale")}</Button>;
+  const panel = <SalePanel customerName={customer.kind === "none" ? null : customer.name} customerDisabled={busy} onCustomer={() => { setBlockedScan(false); setCustomerOpen(true); }}
+    lines={lines} added={added} dispatch={rows === null ? editSale : null} total={total} resolving={pending > 0} action={action} />;
+  const registerAndSeller = <>
+    <RegisterLink state={shiftId ? "open" : closed ? "closed" : "unknown"} href={links.cashRegister} />
+    <SellerSelect seller={seller} sellers={sellers} invalid={refusedSellerId === seller.id} disabled={busy} onSeller={(id) => setChosenSeller(sellers.find((item) => item.id === id) ?? null)} />
+  </>;
+
+  return <>
+    <div className="flex h-dvh flex-col bg-background" onKeyDown={rows !== null ? holdEnter : undefined}>
+      <h1 className="sr-only">{t("inStoreSale.title")}</h1>
+      <SaleTopBar home={links.home} back={rows !== null ? { onBack: dismissCharge, disabled: busy } : null}
+        search={selling && rows === null && <SaleSearch phone={phone} inputRef={searchRef} text={text} onText={setText} onCode={enqueue}
+          onDown={() => document.querySelector<HTMLElement>("[data-product]:not(:disabled)")?.focus()} />}
+        branch={placed && saleBranch.choice.kind !== "off" && <SaleBranch touch choice={saleBranch.choice} branch={saleBranch.branch} onChoose={saleBranch.choose} disabled={busy || rows !== null} />}>
+        {!phone && <div className="flex min-w-0 items-center gap-1 max-md:hidden">{registerAndSeller}</div>}
+      </SaleTopBar>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex max-h-1/2 shrink-0 flex-col gap-2 overflow-y-auto px-3 pt-3 empty:hidden md:px-4 md:pt-4">
+            {lostBranch && <Alert variant="destructive"><AlertDescription>{t("saleBranch.noLonger", { branch: lostBranch })}</AlertDescription></Alert>}
+            {selling && registerUnread && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3"><span>{registerSaid}</span>{retryRegister}</AlertDescription></Alert>}
+            {selling && noMethods && methodsNotice}
+            {ticket.isError && !charged && <Alert variant="destructive"><AlertDescription>{t("inStoreSale.done.printFailed")}</AlertDescription></Alert>}
+            {refusedSellerId === seller.id && <Alert variant="destructive"><AlertDescription>{t("saleBranch.sellerRefused", { name: seller.name })}</AlertDescription></Alert>}
+            {notice && <Alert variant={rows !== null ? "destructive" : "default"}><AlertDescription>{notice}</AlertDescription></Alert>}
+            {scanSaid.length > 0 && <Alert><AlertDescription>{scanSaid.map((said, index) => <p key={index}>{said}</p>)}</AlertDescription></Alert>}
+            {blockedScan && !customerOpen && !formOverSale && <Alert><AlertDescription>{t(rows !== null ? "inStoreSale.scan.closeCharge" : "inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
+          </div>
+          {!placed && <div className="p-4"><SaleBranch touch choice={saleBranch.choice} branch={null} onChoose={saleBranch.choose} /></div>}
+          {placed && !hasSale && <div className="p-4"><ErrorState title={registerSaid} action={retryRegister} /></div>}
+          {placed && hasSale && !hasSearch && !lostBranch && <div className="mx-auto w-full max-w-sm overflow-y-auto p-4 md:py-10">{openForm}</div>}
+          {/* It stays under the charge, so coming back finds the same products in the same place. */}
+          {selling && <div className={cn("flex min-h-0 flex-1 flex-col", (rows !== null || charged) && "hidden")}>
+            <SaleCatalog key={branchId ?? ""} text={text} branchId={branchId} units={units} openProductId={product?.product.productId ?? null} onProduct={tapProduct} />
+          </div>}
+          {rows !== null && check && <ChargeView branchName={saleBranch.branch?.name ?? null} total={total} rows={rows} check={check} onRows={setRows} methods={methods} methodsNotice={noCash && methodsNotice} step={charge.step}
+            voucher={<VoucherFields options={voucherOptions} kind={voucherKind} consumer={voucher.consumer ?? voucherFields.consumer} business={voucher.business ?? voucherFields.business}
+              issues={issues} disabled={charge.step !== "selling"} canConfigure={canConfigure} invoicingHref={links.invoicingSettings}
+              onKind={(kind) => { setIssues([]); setNotice(null); setVoucher({ ...voucher, kind }); }} onConsumer={(consumer) => { clearCorrected(voucher.consumer ?? voucherFields.consumer, consumer); setVoucher({ ...voucher, consumer }); }}
+              onBusiness={(business) => { clearCorrected(voucher.business ?? voucherFields.business, business); setVoucher({ ...voucher, business }); }} onRetry={reloadOptions} />} />}
+          {selling && charged && <ChargedView charge={charged} orderHref={`${links.orders}/${charged.sale.orderId}`} printFailed={ticket.isError} onNewSale={newSale}
+            onPrint={() => canPreviewPdfInline() ? ticket.mutate(charged.sale.orderId) : openTicket(charged.sale.orderId)} />}
+        </div>
+        {selling && !charged && !phone && <aside aria-label={t("inStoreSale.lines.sale")} className="flex w-88 shrink-0 flex-col border-l max-md:hidden xl:w-104">{panel}</aside>}
+      </div>
+      {selling && !charged && phone && <div className="flex shrink-0 items-center gap-3 border-t bg-card px-4 py-3">
+        <Button type="button" variant="ghost" className="-ml-2 h-auto min-h-touch min-w-0 flex-col items-start gap-0 px-2 text-base" onClick={() => setSaleOpen(true)}>
+          <span className="font-semibold">{t("inStoreSale.lines.products", { count: unitsOf(lines) })}</span>
+          <span className="text-sm text-primary">{t("inStoreSale.lines.view")}</span></Button>
+        <div className="ml-auto w-3/5">{!saleOpen && action}</div>
+      </div>}
+      {phone && selling && !charged && <Sheet open={saleOpen} onOpenChange={setSaleOpen}>
+        <SheetContent side="bottom" title={t("inStoreSale.lines.sale")} description="">
+          <div className="flex shrink-0 flex-wrap items-center border-b bg-card px-2">{registerAndSeller}</div>
+          {panel}
+        </SheetContent>
+      </Sheet>}
+      {product && selling && rows === null && <ProductOptions key={product.product.productId} open={product} phone={phone} onAdd={pick} onClose={() => setProduct(null)} />}
+    </div>
     {customerOpen && <EditCustomerDialog removable={customer.kind !== "none"} markText={null}
       title={customer.kind === "none" ? t("inStoreSale.customer.add") : undefined}
       notice={blockedScan && <Alert><AlertDescription>{t("inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
@@ -495,7 +553,7 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
     {formOverSale && placed && !leaving && <Dialog open>
       <DialogContent aria-describedby={undefined}>
         <DialogHeader><DialogTitle>{t("inStoreSale.register.closed")}</DialogTitle></DialogHeader>
-        {scanBlockedNotice && <Alert><AlertDescription>{scanBlockedNotice}</AlertDescription></Alert>}
+        {blockedScan && <Alert><AlertDescription>{t("inStoreSale.scan.closeWindow")}</AlertDescription></Alert>}
         {openForm}
       </DialogContent>
     </Dialog>}
@@ -506,10 +564,10 @@ export function InStoreSaleScreen({ register, person, people, voucherOptions, re
           <DialogDescription>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtDescription" : "inStoreSale.leave.description")}</DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-2 sm:flex-row-reverse">
-          <Button type="button" variant="destructive" onClick={guard.mode === "doubt" ? guard.leave : discard}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtLeave" : "inStoreSale.leave.discard")}</Button>
-          <Button type="button" variant="outline" onClick={guard.stay}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtStay" : "inStoreSale.leave.stay")}</Button>
+          <Button type="button" variant="destructive" className="min-h-touch" onClick={guard.mode === "doubt" ? guard.leave : discard}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtLeave" : "inStoreSale.leave.discard")}</Button>
+          <Button type="button" variant="outline" className="min-h-touch" onClick={guard.stay}>{t(guard.mode === "doubt" ? "inStoreSale.leave.doubtStay" : "inStoreSale.leave.stay")}</Button>
         </div>
       </DialogContent>
     </Dialog>}
-  </PageContainer>;
+  </>;
 }

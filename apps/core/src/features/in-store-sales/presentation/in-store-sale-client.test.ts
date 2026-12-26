@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
-import { chargeFailure, chargeMutation, codeQuery, saleVerificationQuery, variantSearchQuery, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
+import { chargeFailure, chargeMutation, codeQuery, catalogQuery, saleVerificationQuery, voucherApi } from "@core/src/features/in-store-sales/presentation/in-store-sale-client";
 import { printTicketMutation, ticketUrl } from "@core/src/features/in-store-sales/presentation/print-ticket";
 import { createQueryClient } from "@core/app/lib/query-client";
 import { RequestError } from "@core/app/lib/request";
@@ -19,7 +19,7 @@ test("every request of the sale goes under the page's locale", async () => {
 
   await chargeMutation.mutationFn({} as ChargeRequest).catch(() => {});
   await saleVerificationQuery("order", Date.now()).queryFn({ signal }).catch(() => {});
-  await variantSearchQuery("polo").queryFn({ signal }).catch(() => {});
+  await createQueryClient().fetchInfiniteQuery(catalogQuery({ text: "polo", categoryId: null, branchId: null })).catch(() => {});
   await codeQuery("7501").queryFn({ signal }).catch(() => {});
 
   expect(fetchStub.mock.calls.map((call) => String((call as unknown[])[0]))).toEqual([

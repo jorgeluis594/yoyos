@@ -26,9 +26,12 @@ afterEach(() => { act(() => root?.unmount()); root = undefined; container?.remov
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" });
-const variant = (n: number, productName: string, price: number) => ({ variantId: uuid(n), productName, variantAttributes: {}, sku: productName.toUpperCase(),
+const variant = (n: number, productName: string, price: number) => ({ variantId: uuid(n), productId: uuid(100 + n), productName, imageUrl: null, variantAttributes: {}, sku: productName.toUpperCase(),
   unitPrice: money(price), available: 20, volumePrices: [] });
 const catalog = [variant(1, "Polo", 59), variant(2, "Gorra", 30), { ...variant(3, "Media", 30), sku: "7501234567890" }];
+/** A part of the catalog with these products, each with a single variant. */
+const catalogOf = (...variants: typeof catalog) => ({ next: null, categories: [],
+  products: variants.map((item) => ({ productId: item.productId, name: item.productName, imageUrl: null, options: [], variants: [item] })) });
 const cashMethod = { id: uuid(10), kind: "cash", name: "Efectivo", version: 1 };
 const walletless = { id: uuid(11), kind: "card", name: "Tarjeta", version: 1 };
 
@@ -50,7 +53,7 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
     if (url.startsWith("/api/company/payment-methods")) return stubs.methodsDown?.() ? new Response("{}", { status: 503 }) : json({ methods: stubs.methods ?? [cashMethod, walletless], limit: 20 });
     if (url.startsWith("/es-PE/in-store-sale/variants")) {
       const asked = new URL(url, "http://test").searchParams;
-      if (asked.has("text")) return stubs.search!(asked.get("text")!);
+      if (asked.has("text")) return stubs.search?.(asked.get("text")!) ?? json(catalogOf());
       const code = asked.get("code");
       const answer = stubs.lookup?.(code!);
       if (answer) return answer;
@@ -76,7 +79,7 @@ async function mount(stubs: Stubs = {}, canConfigure = true) {
     const reloadMethods = useCallback(() => void queryClient.refetchQueries({ queryKey: ["payment-methods"] }), [queryClient]);
     const reload = useCallback(() => { if (stubs.laterPeople) setTeam(stubs.laterPeople); stubs.reloadOptions?.(); }, []);
     return <InStoreSaleScreen register={{ kind: "open", shiftId: uuid(20) }} person={{ id: "ana", name: "Ana" }} currency="PEN"
-      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders" }}
+      canConfigure={canConfigure} links={{ paymentSettings: "/settings/payments", invoicingSettings: "/settings/invoicing", orders: "/orders", home: "/dashboard", cashRegister: "/cash-register" }}
       people={team} voucherOptions={stubs.voucherOptions ?? "unavailable"} reloadOptions={reload}
       openRegisterForm={(handlers) => <OpenRegisterForm {...handlers} />} reloadRegister={async () => true} methods={methods} reloadMethods={reloadMethods} />;
   }
@@ -106,11 +109,11 @@ async function type(name: string, value: string) {
 }
 async function addPolo() {
   await scan("POLO");
-  await vi.waitFor(() => expect(button("Cobrar S/")).toBeDefined());
+  await vi.waitFor(() => expect(quantity()).toBeDefined());
 }
 async function openCharge() {
   await addPolo();
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
 }
 const quantity = () => document.body.querySelector<HTMLInputElement>('input[aria-label="Cantidad de Polo"]')?.value;
@@ -119,9 +122,9 @@ test("a scan with Cobrar open adds nothing and says why", async () => {
   await mount();
   await openCharge();
   await scan("GORRA");
-  expect(text()).toContain("Cierra el cobro para agregar productos.");
+  expect(text()).toContain("Vuelve a la venta para agregar productos.");
   expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(1);
-  expect(document.body.querySelector<HTMLInputElement>('input[name="amount"]')!.value).toBe("59.00");
+  expect(field("received").placeholder).toBe("59.00");
 });
 
 test("Enter does not confirm the charge", async () => {
@@ -138,6 +141,7 @@ test("Enter does not confirm the charge", async () => {
 
 test("the notice of missing cash tells a seller whom to ask", async () => {
   await mount({ methods: [walletless] }, false);
+  await openCharge();
   await vi.waitFor(() => expect(text()).toContain("Para cobrar en efectivo, agrega Efectivo en Medios de cobro."));
   expect(text()).toContain("Pídeselo a quien administra la tienda.");
   expect(text()).not.toContain("Configurar medios de cobro");
@@ -147,9 +151,9 @@ test("a sale recorded by an earlier attempt shows its own number and no wrong ch
   await mount({ charge: async () => json({ error: { code: "ORDER_ALREADY_EXISTS" } }, 409), sale: () => json({ sale: { orderId: uuid(30), number: 1041, total: money(30) } }) });
   await openCharge();
   await type("received", "100");
-  expect(text()).toContain("Vuelto: S/ 41.00");
+  expect(text()).toContain("Vuelto S/ 41.00");
   await click(button("Confirmar cobro"));
-  await vi.waitFor(() => expect(text()).toContain("Venta #1041 cobrada."));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1041 cobrada"));
   expect(text()).not.toContain("Vuelto");
 });
 
@@ -158,7 +162,8 @@ test("the change stays on screen until the next product", async () => {
   await openCharge();
   await type("received", "70");
   await click(button("Confirmar cobro"));
-  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada. Vuelto: S/ 11.00"));
+  await vi.waitFor(() => expect(text()).toContain("Vuelto S/ 11.00"));
+  expect(text()).toContain("Venta #1042 cobrada");
   expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(0);
   await addPolo();
   expect(text()).not.toContain("Venta #1042");
@@ -181,8 +186,8 @@ test("a changed total takes the new price and is charged again from one row", as
   await openCharge();
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("El total cambió a S/ 65.00. Revisa y cobra de nuevo."));
-  await click(button("Cobrar S/ 65.00"));
-  expect(document.body.querySelector<HTMLInputElement>('input[name="amount"]')!.value).toBe("65.00");
+  await click(button("Cobrar"));
+  expect(field("received").placeholder).toBe("65.00");
 });
 
 test("leaving with products asks first", async () => {
@@ -209,11 +214,11 @@ test("a scan leaves the focused quantity as it was, and Cobrar waits for every s
       for (const key of code) { press(key); set.call(input, input.value + key); input.dispatchEvent(new Event("input", { bubbles: true })); }
       press("Enter");
     }
-    button("Cobrar S/")!.click();
+    button("Cobrar")!.click();
   });
-  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 267.00"));
-  await vi.waitFor(() => expect(document.body.querySelector<HTMLInputElement>('input[name="amount"]')?.value).toBe("267.00"));
-  expect(quantity()).toBe("3");
+  await vi.waitFor(() => expect(text()).toContain("Total S/ 267.00"));
+  await vi.waitFor(() => expect(document.body.querySelector<HTMLInputElement>('input[name="received"]')?.placeholder).toBe("267.00"));
+  expect(document.body.querySelector("li[data-variant]:last-child")!.textContent).toContain("3 unidades");
 });
 
 test("a register closed meanwhile shows the opening form over the intact sale", async () => {
@@ -230,7 +235,7 @@ test.each(["", "0"])("a numeric scan leaves an empty or invalid quantity as it w
   await addPolo();
   await scan("POLO");
   await scan("POLO");
-  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 177.00"));
+  await vi.waitFor(() => expect(text()).toContain("Total S/ 177.00"));
   const input = document.body.querySelector<HTMLInputElement>('input[aria-label="Cantidad de Polo"]')!;
   const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   const put = (value: string) => { set.call(input, value); input.dispatchEvent(new Event("input", { bubbles: true })); };
@@ -243,14 +248,14 @@ test.each(["", "0"])("a numeric scan leaves an empty or invalid quantity as it w
 
   await typedScan("7509999999999");
   await vi.waitFor(() => expect(text()).toContain("No existe un producto con el código 7509999999999."));
-  expect(text()).toContain("Cobrar S/ 177.00");
+  expect(text()).toContain("Total S/ 177.00");
   await act(async () => input.blur());
   expect(input.value).toBe("3");
 
   input.focus();
   await act(async () => put(left));
   await typedScan("7501234567890");
-  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 207.00"));
+  await vi.waitFor(() => expect(text()).toContain("Total S/ 207.00"));
   expect(input.value).toBe("3");
 });
 
@@ -264,18 +269,18 @@ test.each([
   await mount({ lookup: (code) => code === "XXXX1" ? held.then(answer) : undefined });
   await addPolo();
   await scan("XXXX1");
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await act(async () => release());
   await vi.waitFor(() => expect(text()).toContain(said));
   expect(text()).not.toContain("Confirmar cobro");
-  expect(button("Cobrar S/")!.disabled).toBe(false);
+  expect(button("Cobrar")!.disabled).toBe(false);
 });
 
 test("a scan that failed is still said after a good one that followed", async () => {
   await mount();
   await addPolo();
   await act(async () => { for (const key of [..."XXXX1", "Enter", ..."GORRA", "Enter"]) press(key); });
-  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 89.00"));
+  await vi.waitFor(() => expect(text()).toContain("Total S/ 89.00"));
   expect(text()).toContain("No existe un producto con el código XXXX1.");
 });
 
@@ -288,7 +293,7 @@ test("a sale recorded while leaving is shown and never offered for discard", asy
   await act(async () => { void router.navigate("/orders"); });
   expect(text()).toContain("Si sales, revísalo en Ventas.");
   await act(async () => answer());
-  await vi.waitFor(() => expect(text()).toContain("Venta #1043 cobrada."));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1043 cobrada"));
   expect(text()).not.toContain("Descartar");
   expect(text()).not.toContain("Si sales, revísalo en Ventas.");
   expect(router.state.location.pathname).toBe("/es-PE/in-store-sale");
@@ -300,10 +305,10 @@ test("removing every product forgets a Cobrar that was waiting for a scan", asyn
   await mount({ lookup: (code) => code === "GORRA" ? held.then(() => json({ match: { status: "sellable", variant: catalog[1] } })) : undefined });
   await addPolo();
   await scan("GORRA");
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await click(document.body.querySelector('button[aria-label="Quitar Polo"]')!);
   await act(async () => release());
-  await vi.waitFor(() => expect(text()).toContain("Cobrar S/ 30.00"));
+  await vi.waitFor(() => expect(text()).toContain("Total S/ 30.00"));
   expect(text()).not.toContain("Confirmar cobro");
 });
 
@@ -335,16 +340,19 @@ async function pick(label: string, option: string) {
   await click(document.body.querySelector(`[aria-label="${label}"]`)!);
   await click([...document.body.querySelectorAll('[role="option"]')].find((element) => element.textContent === option));
 }
+async function choose(label: string, option: string) {
+  await click([...document.body.querySelectorAll(`[aria-label="${label}"] button`)].find((element) => element.textContent === option));
+}
 const field = (name: string) => document.body.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
 
 test("the seller returns to the person charging after a sale", async () => {
   const { fetchStub } = await mount({ charge: charged });
   await addPolo();
   await pick("Vendedor", "Luis");
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
   await click(button("Confirmar cobro"));
-  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada"));
   expect(JSON.parse(String(requested(fetchStub, "/in-store-sale/charge")[0]![1].body))).toMatchObject({ sellerId: "luis", voucher: { kind: "none" } });
   await vi.waitFor(() => expect(requested(fetchStub, `/es-PE/orders/${uuid(30)}/ticket`)).toHaveLength(1));
   expect(document.body.querySelector('[aria-label="Vendedor"]')!.textContent).toContain("Ana");
@@ -375,8 +383,8 @@ test("the voucher starts with the customer's billing data", async () => {
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "977"); search.dispatchEvent(new Event("input", { bubbles: true })); });
   await vi.waitFor(() => expect(document.body.querySelector('[role="option"]')).not.toBeNull());
   await click(document.body.querySelector('[role="option"]')!);
-  await click(button("Cobrar S/"));
-  await pick("Comprobante", "Boleta");
+  await click(button("Cobrar"));
+  await choose("Comprobante", "Boleta");
   expect([field("documentNumber").value, field("name").value]).toEqual(["45678912", "Carla Ríos Soto"]);
 });
 
@@ -392,7 +400,7 @@ test("a failed voucher keeps the sale and prints nothing", async () => {
   await openCharge();
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("No se pudo emitir la nota de venta. Revísala en el pedido."));
-  expect(text()).toContain("Venta #1042 cobrada.");
+  expect(text()).toContain("Venta #1042 cobrada");
   expect(document.body.querySelector(`a[href="/orders/${uuid(30)}"]`)).not.toBeNull();
   expect(requested(fetchStub, "/sales-note")).toHaveLength(2);
   expect(requested(fetchStub, "/ticket")).toHaveLength(0);
@@ -401,18 +409,18 @@ test("a failed voucher keeps the sale and prints nothing", async () => {
 test("the voucher and its data stay when the total changed", async () => {
   await mount({ voucherOptions: "all", charge: async () => json({ error: { code: "TOTAL_CHANGED", total: money(65), lines: [{ variantId: uuid(1), quantity: 1, unitPrice: money(65), subtotal: money(65) }] } }, 409) });
   await openCharge();
-  await pick("Comprobante", "Factura");
+  await choose("Comprobante", "Factura");
   await type("taxId", "20601234567");
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("El total cambió a S/ 65.00."));
-  await click(button("Cobrar S/ 65.00"));
+  await click(button("Cobrar"));
   expect(field("taxId").value).toBe("20601234567");
 });
 
-test("an invalid buyer marks the fields and keeps the dialog open", async () => {
+test("an invalid buyer marks the fields and keeps the charge open", async () => {
   await mount({ voucherOptions: "all", charge: async () => json({ error: { code: "INVALID_BUYER", issues: [{ field: "taxId", rule: "required" }] } }, 422) });
   await openCharge();
-  await pick("Comprobante", "Factura");
+  await choose("Comprobante", "Factura");
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("Completa este campo."));
   expect(field("taxId").getAttribute("aria-invalid")).toBe("true");
@@ -425,12 +433,12 @@ test("a sale charged with invoicing off does not decide the voucher proposed lat
   await mount({ charge: charged });
   await openCharge();
   await click(button("Confirmar cobro"));
-  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada"));
   act(() => root!.unmount());
   container.remove();
   await mount({ voucherOptions: "all" });
   await openCharge();
-  expect(document.body.querySelector('[aria-label="Comprobante"]')!.textContent).toContain("Nota de venta");
+  expect(document.body.querySelector('[aria-label="Comprobante"] [data-state="on"]')!.textContent).toContain("Nota de venta");
 });
 
 const sellerSelect = () => document.body.querySelector('[aria-label="Vendedor"]')!;
@@ -441,7 +449,7 @@ test("a seller who is no longer active is named and another can be chosen", asyn
   const { fetchStub } = await mount({ people: [...people, { id: "eva", name: "Eva" }], charge: () => answers.shift()!() });
   await addPolo();
   await pick("Vendedor", "Luis");
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("Luis ya no está activo. Elige otro vendedor."));
@@ -449,10 +457,10 @@ test("a seller who is no longer active is named and another can be chosen", asyn
   expect(quantity()).toBe("1");
   expect(sellerSelect().textContent).toContain("Ana");
   await pick("Vendedor", "Eva");
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
   await click(button("Confirmar cobro"));
-  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada"));
   expect(JSON.parse(String(requested(fetchStub, "/in-store-sale/charge")[1]![1].body))).toMatchObject({ sellerId: "eva" });
 });
 
@@ -462,7 +470,7 @@ test("a chosen seller missing from a later read keeps their name until the charg
   await pick("Vendedor", "Luis");
   await act(async () => { window.dispatchEvent(new Event("focus")); });
   expect(sellerSelect().textContent).toContain("Luis");
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await vi.waitFor(() => expect(button("Confirmar cobro")?.disabled).toBe(false));
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("Luis ya no está activo. Elige otro vendedor."));
@@ -482,7 +490,7 @@ test("a charge refused by the session keeps the sale and says why", async () => 
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("Tu sesión venció."));
   expect(button("Confirmar cobro")?.disabled).toBe(false);
-  expect(quantity()).toBe("1");
+  expect(document.body.querySelector("li[data-variant]:last-child")!.textContent).toContain("1 unidad");
 });
 
 const chargedSale = (number: number) => json({ sale: { orderId: uuid(30), number, total: money(59) } }, 201);
@@ -498,7 +506,7 @@ test("a charge without an answer is sent once and verified with its id", async (
   await click(button("Confirmar cobro"));
   expect(text()).toContain("Verificando…");
   await act(async () => { await vi.advanceTimersByTimeAsync(2_500); });
-  expect(text()).toContain("Venta #1042 cobrada.");
+  expect(text()).toContain("Venta #1042 cobrada");
   const [sent] = sentCharges(fetchStub);
   expect(sentCharges(fetchStub)).toHaveLength(1);
   expect(requestsTo(fetchStub, `/in-store-sale/sales/${sent!.orderId}`)).toHaveLength(2);
@@ -516,9 +524,9 @@ test("a charge that is missing until the time ends is not recorded and can be ch
   expect(text()).toContain("La venta no se registró. Cobra de nuevo.");
   expect(requestsTo(fetchStub, "/in-store-sale/sales/")).toHaveLength(6);
   vi.useRealTimers();
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await click(button("Confirmar cobro"));
-  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada."));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada"));
   const [first, second] = sentCharges(fetchStub);
   expect(second).toEqual(first);
 });
@@ -529,7 +537,7 @@ test("a verification refused by the session stops at once and says why", async (
   await click(button("Confirmar cobro"));
   await vi.waitFor(() => expect(text()).toContain("Tu sesión venció."));
   expect(requestsTo(fetchStub, "/in-store-sale/sales/")).toHaveLength(1);
-  expect(quantity()).toBe("1");
+  expect(document.body.querySelector("li[data-variant]:last-child")!.textContent).toContain("1 unidad");
 });
 
 test("pressing Cobrar twice sends one charge", async () => {
@@ -566,7 +574,7 @@ test("a failed re-read on focus keeps the payment methods that were there", asyn
 
 test("typing fast leaves the results of the last text in the in-store search", async () => {
   const answers = new Map<string, (name: string) => void>();
-  await mount({ search: (query) => new Promise<Response>((resolve) => answers.set(query, (name) => resolve(json({ variants: [variant(4, name, 10)], hasMore: false })))) });
+  await mount({ search: (query) => query === "" ? Promise.resolve(json(catalogOf())) : new Promise<Response>((resolve) => answers.set(query, (name) => resolve(json(catalogOf(variant(4, name, 10)))))) });
   await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
   const search = document.body.querySelector<HTMLInputElement>("#in-store-search")!;
   const write = (value: string) => act(async () => { search.focus();
@@ -581,7 +589,7 @@ test("typing fast leaves the results of the last text in the in-store search", a
   expect(text()).not.toContain("Polo viejo");
 });
 
-test("two codes scanned one after the other enter in that order", async () => {
+test("two codes scanned one after the other enter in that order, the last one on top", async () => {
   let release: () => void = () => {};
   await mount({ lookup: (code) => code === "POLO" ? new Promise<Response>((resolve) => { release = () => resolve(json({ match: { status: "sellable", variant: catalog[0] } })); }) : undefined });
   await vi.waitFor(() => expect(text()).toContain("Escanea un producto"));
@@ -590,14 +598,14 @@ test("two codes scanned one after the other enter in that order", async () => {
   expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(0);
   await act(async () => release());
   await vi.waitFor(() => expect(document.body.querySelectorAll("li[data-variant]")).toHaveLength(2));
-  expect([...document.body.querySelectorAll<HTMLElement>("li[data-variant]")].map((line) => line.dataset.variant)).toEqual([uuid(1), uuid(2)]);
+  expect([...document.body.querySelectorAll<HTMLElement>("li[data-variant]")].map((line) => line.dataset.variant)).toEqual([uuid(2), uuid(1)]);
 });
 
 test("Reintentar reads payment methods that never loaded", async () => {
   let down = true;
   await mount({ methodsDown: () => down });
   await addPolo();
-  await click(button("Cobrar S/"));
+  await click(button("Cobrar"));
   await vi.waitFor(() => expect(text()).toContain("No pudimos cargar"));
   expect(button("Confirmar cobro")!.disabled).toBe(true);
   down = false;
@@ -605,3 +613,131 @@ test("Reintentar reads payment methods that never loaded", async () => {
   await vi.waitFor(() => expect(button("Confirmar cobro")!.disabled).toBe(false));
 });
 
+
+const card = (n: number) => document.body.querySelector<HTMLButtonElement>(`[data-product="${uuid(100 + n)}"]`)!;
+
+test("a tap on a product without options adds it, and its card counts the units of the sale", async () => {
+  await mount({ search: async () => json(catalogOf(catalog[0]!, { ...catalog[1]!, available: 0 })) });
+  await vi.waitFor(() => expect(card(1)).not.toBeNull());
+  expect(card(2).disabled).toBe(true);
+  expect(card(2).textContent).toContain("Agotado");
+  await click(card(1));
+  await click(card(1));
+  expect(quantity()).toBe("2");
+  expect(card(1).textContent).toContain("2 en la venta");
+});
+
+test("a product with options opens its combinations and one tap adds one", async () => {
+  const size = (n: number, Talla: string, available: number) => ({ ...variant(n, "Polo", 59), productId: uuid(101), variantAttributes: { Talla }, available });
+  await mount({ search: async () => json({ next: null, categories: [], products: [{ productId: uuid(101), name: "Polo", imageUrl: null,
+    options: [{ name: "Talla", values: ["S", "M"] }], variants: [size(1, "S", 0), size(2, "M", 4)] }] }) });
+  await vi.waitFor(() => expect(card(1)).not.toBeNull());
+  await click(card(1));
+  const cell = (name: string) => document.body.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);
+  await vi.waitFor(() => expect(cell("M: 4 en stock")).not.toBeNull());
+  expect(cell("S: Agotado")!.disabled).toBe(true);
+  await click(cell("M: 4 en stock")!);
+  expect([...document.body.querySelectorAll<HTMLElement>("li[data-variant]")].map((line) => line.dataset.variant)).toEqual([uuid(2)]);
+  expect(document.querySelector("[data-variant-cell]")).toBeNull();
+});
+
+test("Volver a la venta loses nothing", async () => {
+  await mount();
+  await openCharge();
+  await click(button("Volver a la venta"));
+  expect(button("Confirmar cobro")).toBeUndefined();
+  expect(quantity()).toBe("1");
+});
+
+test("a quick amount fills what was received and shows the change", async () => {
+  await mount();
+  await openCharge();
+  expect(button("Exacto")!.getAttribute("aria-pressed")).toBe("true");
+  await click(button("S/ 100"));
+  expect(field("received").value).toBe("100.00");
+  expect(text()).toContain("Vuelto S/ 41.00");
+});
+
+test("a sale split in two takes the rest in the second payment, and going back to one pays the whole total", async () => {
+  await mount();
+  await openCharge();
+  await click(button("Agregar otro medio"));
+  await type("amount", "20");
+  expect([...document.body.querySelectorAll<HTMLInputElement>('input[name="amount"]')].map((input) => input.value)).toEqual(["20", "39.00"]);
+  await click(document.body.querySelector('[data-row="1"] button[aria-label="Quitar este pago"]')!);
+  expect(document.body.querySelector('input[name="amount"]')).toBeNull();
+  expect(button("Confirmar cobro")!.disabled).toBe(false);
+});
+
+test("without any payment method the sale says so and cannot be charged", async () => {
+  await mount({ methods: [] });
+  await addPolo();
+  await vi.waitFor(() => expect(text()).toContain("Agrega tus medios de cobro para vender en tienda."));
+  expect(button("Cobrar")!.disabled).toBe(true);
+});
+
+test("Nueva venta goes back to the catalog", async () => {
+  await mount({ charge: charged, search: async () => json(catalogOf(catalog[0]!)) });
+  await openCharge();
+  await click(button("Confirmar cobro"));
+  await vi.waitFor(() => expect(text()).toContain("Venta #1042 cobrada"));
+  await click(button("Nueva venta"));
+  expect(text()).not.toContain("Venta #1042 cobrada");
+  await vi.waitFor(() => expect(card(1)).not.toBeNull());
+});
+
+test("a second payment left empty by the first says what is missing to confirm", async () => {
+  await mount();
+  await openCharge();
+  await click(button("Agregar otro medio"));
+  expect(button("Confirmar cobro")!.disabled).toBe(true);
+  expect(text()).toContain("Escribe el monto de cada pago.");
+  await type("amount", "20");
+  expect(text()).not.toContain("Escribe el monto de cada pago.");
+  expect(button("Confirmar cobro")!.disabled).toBe(false);
+});
+
+test("in Portuguese the amounts are written with a comma, and a typed comma counts", async () => {
+  await mount();
+  await openCharge();
+  await act(async () => { await i18n.changeLanguage("pt"); });
+  try {
+    expect(field("received").placeholder).toBe("59,00");
+    await type("received", "100,50");
+    expect(text()).toContain("Troco PEN 41,50");
+    await click(button("PEN 100"));
+    expect(field("received").value).toBe("100,00");
+    await click(button("Adicionar outro meio"));
+    await type("amount", "20,5");
+    expect([...document.body.querySelectorAll<HTMLInputElement>('input[name="amount"]')].map((input) => input.value)).toEqual(["20,5", "38,50"]);
+  } finally { await act(async () => { await i18n.changeLanguage("es"); }); }
+});
+
+const lineIds = () => [...document.body.querySelectorAll<HTMLElement>("li[data-variant]")].map((line) => line.dataset.variant);
+
+test("a scan with the options box open adds its product and closes the box", async () => {
+  const size = (n: number, Talla: string) => ({ ...variant(n, "Polo", 59), productId: uuid(101), variantAttributes: { Talla } });
+  await mount({ search: async () => json({ next: null, categories: [], products: [{ productId: uuid(101), name: "Polo", imageUrl: null,
+    options: [{ name: "Talla", values: ["S", "M"] }], variants: [size(1, "S"), size(4, "M")] }] }) });
+  await vi.waitFor(() => expect(card(1)).not.toBeNull());
+  await click(card(1));
+  await vi.waitFor(() => expect(document.querySelector("[data-variant-cell]")).not.toBeNull());
+  await scan("GORRA");
+  await vi.waitFor(() => expect(lineIds()).toEqual([uuid(2)]));
+  expect(document.querySelector("[data-variant-cell]")).toBeNull();
+});
+
+test("a scan with the sale opened on a phone adds its product on top and leaves the sale open", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: !query.includes("min-width"), media: query, addEventListener: () => {}, removeEventListener: () => {} }));
+  await mount();
+  await scan("POLO");
+  await vi.waitFor(() => expect(text()).toContain("1 producto"));
+  await click(button("1 producto"));
+  await vi.waitFor(() => expect(lineIds()).toEqual([uuid(1)]));
+  await scan("GORRA");
+  await vi.waitFor(() => expect(lineIds()).toEqual([uuid(2), uuid(1)]));
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  await scan("XXXX1");
+  await vi.waitFor(() => expect(text()).toContain("No existe un producto con el código XXXX1."));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

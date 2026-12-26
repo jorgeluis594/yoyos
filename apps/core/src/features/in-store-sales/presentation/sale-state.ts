@@ -3,13 +3,13 @@ import { maxOrderLineQuantity, maxOrderLines } from "@shared/orders-edit";
 import { resolveUnitPrice } from "@shared/volume-prices";
 import type { ChargeErrorJson, SaleVariantJson } from "@core/src/features/in-store-sales/presentation/schemas";
 
-/** The availability the search caps at: 99 means «99 or more». */
+/** The availability the catalog caps at: 99 means «99 or more». */
 const cappedAt = 99;
 
 export type SaleLine = Readonly<{
   variant: SaleVariantJson;
   quantity: number;
-  /** The real figure the server refused with; `null` while only the capped one of the search is known. */
+  /** The real figure the server refused with; `null` while only the capped one of the catalog is known. */
   short: number | null;
   unavailable: boolean;
 }>;
@@ -29,6 +29,8 @@ export function amountOf(line: SaleLine): Money {
   const amount = multiply(unitPriceOf(line))(line.quantity);
   return amount.success ? amount.data : unitPriceOf(line);
 }
+
+export const unitsOf = (lines: readonly SaleLine[]): number => lines.reduce((units, line) => units + line.quantity, 0);
 
 export function totalOf(lines: readonly SaleLine[], currency: Money["currency"]): Money {
   return lines.reduce<Money>((total, line) => {
@@ -64,10 +66,12 @@ export function saleReducer(lines: readonly SaleLine[], action: SaleAction): rea
   const change = (variantId: string, apply: (line: SaleLine) => SaleLine) => lines.map((line) => line.variant.variantId === variantId ? apply(line) : line);
   switch (action.type) {
     case "add": {
+      // The last product added goes on top, where it is seen.
       const { variantId } = action.variant;
-      if (lines.some((line) => line.variant.variantId === variantId))
-        return change(variantId, (line) => ({ variant: action.variant, quantity: bounded(line.quantity + 1), short: null, unavailable: false }));
-      return lines.length >= maxOrderLines ? lines : [...lines, { variant: action.variant, quantity: 1, short: null, unavailable: false }];
+      const line = lines.find((item) => item.variant.variantId === variantId);
+      if (!line && lines.length >= maxOrderLines) return lines;
+      return [{ variant: action.variant, quantity: bounded((line?.quantity ?? 0) + 1), short: null, unavailable: false },
+        ...lines.filter((item) => item !== line)];
     }
     case "quantity": return change(action.variantId, (line) => ({ ...line, quantity: bounded(action.quantity) }));
     case "remove": return lines.filter((line) => line.variant.variantId !== action.variantId);

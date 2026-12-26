@@ -193,14 +193,25 @@ function AccountLayout() {
   const assistantsPath = home.replace(/\/dashboard$/, "/settings/assistants");
   const active: "sale" | "register" | "team" | "branches" | "home" | "products" | "new" | "detail" | "orders" | "discounts" | "customers" | "publications" | "settings" | "payments" | "invoicing" | "appearance" | "catalog" | "assistants" = location.pathname.includes("/in-store-sale") ? "sale" : location.pathname.includes("/cash-register") ? "register" : location.pathname.endsWith("/team") ? "team" : location.pathname.endsWith("/branches") ? "branches" : location.pathname.includes("/social-publications") ? "publications" : location.pathname.includes("/settings/assistants") ? "assistants" : location.pathname.includes("/settings/catalog") ? "catalog" : location.pathname.includes("/settings/store-appearance") ? "appearance" : location.pathname.includes("/settings/payments") ? "payments" : location.pathname.includes("/settings/invoicing") ? "invoicing" : location.pathname.includes("/settings/delivery") ? "settings" : location.pathname.includes("/discounts") ? "discounts" : location.pathname.includes("/orders") ? "orders" : location.pathname.includes("/customers") ? "customers" : location.pathname.endsWith("/products") ? "products" : location.pathname.endsWith("/products/new") ? "new" : location.pathname.includes("/products/") ? "detail" : "home";
   const customerPage = /\/customers\/[^/]+$/.test(location.pathname);
-  const crumb = pageCrumb(useMatches(), t);
+  const matches = useMatches();
+  const crumb = pageCrumb(matches, t);
   const section = active === "sale" ? t("nav.inStoreSale") : active === "register" ? t("nav.cashRegister") : active === "team" ? t("nav.team") : active === "branches" ? t("nav.branches") : active === "settings" ? t("deliverySettings.title") : active === "payments" ? t("nav.paymentSettings") : active === "invoicing" ? t("invoicingSettings.nav") : active === "appearance" ? t("nav.storeAppearance") : active === "catalog" ? t("nav.catalogSettings") : active === "assistants" ? t("nav.assistants") : active === "home" ? t("nav.home") : active === "products" ? t("nav.products") : active === "new" ? t("nav.newProduct") : active === "orders" ? t("nav.orders") : active === "discounts" ? t("discounts.nav") : active === "customers" ? t("customersSection.list.title") : active === "publications" ? t("nav.socialPublications") : t("nav.product");
   const navigation = { permissions, managesBranches, branchesPath, sellsInStore, inStorePath, registerPath, name, home, productPath, orderPath, discountsPath, customersPath, publicationsPath, settingsPath, paymentPath, invoicingPath, invoicing, appearancePath, catalogPath, teamPath, assistantsPath, active, dark, pending, error, onTheme: toggleTheme, onSignOut: signOut };
+
+  const skipLink = <TextLink href="#main-content" className="sr-only no-underline focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-sm focus:bg-primary focus:px-4 focus:py-3 focus:text-primary-foreground">{t("nav.skipContent")}</TextLink>;
+  const refused = <SuccessToast tone="error" open={notice.open} onOpenChange={(open) => setNotice({ denied, open })}>{t("nav.roleRefused")}</SuccessToast>;
+  if (fillsTheScreen(matches)) return <QueryClientProvider client={queryClient}>
+    <PageTitle>{crumb ?? section}</PageTitle>
+    {skipLink}
+    <main id="main-content" tabIndex={-1} className="outline-none"><Outlet /></main>
+    <LinkQrDialog />
+    {refused}
+  </QueryClientProvider>;
 
   return (
     <QueryClientProvider client={queryClient}><div className="flex min-h-dvh flex-col md:flex-row">
       <PageTitle>{crumb ?? section}</PageTitle>
-      <TextLink href="#main-content" className="sr-only no-underline focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-sm focus:bg-primary focus:px-4 focus:py-3 focus:text-primary-foreground">{t("nav.skipContent")}</TextLink>
+      {skipLink}
       <aside className="hidden md:sticky md:top-0 md:block md:h-dvh md:w-sidebar md:shrink-0 md:overflow-y-auto">
         <Navigation {...navigation} />
       </aside>
@@ -229,7 +240,7 @@ function AccountLayout() {
         </header>
         <main id="main-content" tabIndex={-1} className="px-page-mobile py-section outline-none sm:px-page-desktop"><PageContainer className="max-w-content"><Outlet /></PageContainer></main>
         <LinkQrDialog />
-        <SuccessToast tone="error" open={notice.open} onOpenChange={(open) => setNotice({ denied, open })}>{t("nav.roleRefused")}</SuccessToast>
+        {refused}
       </div>
     </div></QueryClientProvider>
   );
@@ -244,3 +255,7 @@ function pageCrumb(matches: ReturnType<typeof useMatches>, t: TFunction): string
   }
   return null;
 }
+
+/** A route with `handle.fullScreen` takes the place of the menu and the top bar; one that was refused or failed keeps them. */
+const fillsTheScreen = (matches: ReturnType<typeof useMatches>) =>
+  matches.some((match) => (match.handle as { fullScreen?: boolean } | undefined)?.fullScreen === true && match.loaderData !== undefined);

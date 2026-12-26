@@ -45,14 +45,22 @@ export const chargeErrorSchema = z.strictObject({ error: z.discriminatedUnion("c
 export type ChargeErrorJson = z.infer<typeof chargeErrorSchema>["error"];
 
 const variant = z.strictObject({
-  variantId: z.uuid(), productName: z.string(), variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), unitPrice: moneySchema,
+  variantId: z.uuid(), productId: z.uuid(), productName: z.string(), variantAttributes: z.record(z.string(), z.string()), sku: z.string().nullable(), unitPrice: moneySchema,
   /** Capped at 99: 99 means «99 or more». */
   available: z.number().int(),
   volumePrices: z.array(z.strictObject({ minQuantity: z.number().int(), unitPrice: moneySchema })),
+  /** The variant's own photo, or the product's first one. */
+  imageUrl: z.string().nullable(),
 });
 export type SaleVariantJson = z.infer<typeof variant>;
-export const searchResponseSchema = z.strictObject({ variants: z.array(variant), hasMore: z.boolean() });
-export type SearchJson = z.infer<typeof searchResponseSchema>;
+/** A product of the catalog with its options in saved order and every variant that can be sold. */
+const catalogProduct = z.strictObject({ productId: z.uuid(), name: z.string(), imageUrl: z.string().nullable(),
+  options: z.array(z.strictObject({ name: z.string(), values: z.array(z.string()) })), variants: z.array(variant).min(1) });
+export type CatalogProductJson = z.infer<typeof catalogProduct>;
+/** One part of the catalog. `next` asks for the following one; the categories come only with the first. */
+export const catalogResponseSchema = z.strictObject({ products: z.array(catalogProduct), next: z.uuid().nullable(),
+  categories: z.array(z.strictObject({ id: z.uuid(), name: z.string() })).nullable() });
+export type CatalogJson = z.infer<typeof catalogResponseSchema>;
 /** The units today of these variants in the warehouse of a branch. */
 export const stockResponseSchema = z.strictObject({ lines: z.array(z.strictObject({ variantId: z.uuid(), available: z.number().int() })) });
 export const codeResponseSchema = z.strictObject({ match: z.discriminatedUnion("status", [
