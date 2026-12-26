@@ -395,6 +395,8 @@ Tests: core unit and core integration of section 14.
 
 **Files:** modifies `shared/contracts/whatsapp-messages.ts`, `apps/core/prisma/schema.prisma`, `business-features/domain/feature.ts` and `business-features/composition.ts`; in `chats`: `domain/mobile-message.ts`, `application/{register,store}-mobile-message.ts`, `register-mobile-message.ts`, `infrastructure/{mobile-message,chat}-repository.ts`, `presentation/mobile-message-{routes,schemas}.ts`; in `orders`: `application/apply-chat-message.ts` (only the type passed to the snapshot), `application/reader/{load-reading-context,build-check-snapshot}.ts`; and their tests. Creates the generated migration. Pattern to follow: `sentFromApp`, from the contract to the column.
 
+**Implementation notes:** `ChatMessage` receives messages all the time, so the migration bounds its wait for the table lock with `SET LOCAL lock_timeout = '5s'`, as `20261223212406_add_message_sent_from_app` does.
+
 **Review:** own — web–mobile contract, idempotency of the event, company isolation and access by feature.
 **Depends on:** nothing.
 
@@ -442,6 +444,8 @@ Tests: Go and Kotlin of section 14, and the inbox contract tests.
 Tests: app unit and app integration of section 14.
 
 **Files:** under `apps/mobile/src/features/whatsapp/`, modifies the files of section 10 and their tests. Pattern to follow: `whatsapp_link_messages` for the schema upgrade, and `recordTakenLinks` for a second queue in the worker.
+
+**Implementation notes:** a refused taken link (401 or 403) stays due without a wait, so repeating step 2 of section 5.3 before every history message would send the same refused request up to thousands of times in a run. Once the links step stops because of a refusal or a connection failure, it is not repeated in that run.
 
 **Review:** own — web–mobile contract and concurrency between upload and reception.
 **Depends on:** T1 and T2.
