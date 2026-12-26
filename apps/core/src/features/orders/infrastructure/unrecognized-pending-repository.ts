@@ -35,7 +35,7 @@ function parseRows(rows: readonly unknown[], chatId: ChatId): Result<readonly Ch
   return err({ code: "INVALID_STORED_DATA", message: "Invalid stored unrecognized pending" });
 }
 
-function unavailable(event: string, chatId: ChatId, cause: unknown, message: string): Result<never, PersistenceError> {
+function unavailable(event: string, chatId: ChatId | null, cause: unknown, message: string): Result<never, PersistenceError> {
   if (!isPersistenceFailure(cause)) throw cause;
   log.error({ event, companyId: getCompanyId(), chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, event);
   return err({ code: "PERSISTENCE_UNAVAILABLE", message });
@@ -60,6 +60,17 @@ export const findUnrecognizedPendings = (chatId: ChatId) => read(chatId, false, 
 export const findUnrecognizedPendingsForUpdate = (chatId: ChatId) => read(chatId, false, true);
 /** The ones a later message took the place of, kept while their life lasts. Part of the message transaction. */
 export const findAnsweredUnrecognizedForUpdate = (chatId: ChatId) => read(chatId, true, true);
+
+/** The messages among these that left an unrecognized product still to be resolved. */
+export async function findUnrecognizedMessageIds(chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]): Promise<Result<ReadonlySet<ChatMessageId>, PersistenceError>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.unrecognizedPending.findMany({ where: { companyId, chatId: { in: [...chatIds] }, messageId: { in: [...messageIds] }, answeredByMessageId: null }, select: { messageId: true } });
+    return ok(new Set(rows.map((row) => row.messageId as ChatMessageId)));
+  } catch (cause) {
+    return unavailable("unable_to_read_unrecognized_pendings", null, cause, "Unable to read chat pendings");
+  }
+}
 
 /** Part of the undo of a message: the ones that message took the place of, locked by id. */
 export async function findAnsweredUnrecognizedByMessage(chatId: ChatId, messageId: ChatMessageId): Promise<Result<readonly ChatPending[], PersistenceError | InvalidStoredData>> {

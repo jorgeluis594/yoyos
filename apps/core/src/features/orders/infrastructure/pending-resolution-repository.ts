@@ -6,6 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import { resolutionPendingsSchema } from "@core/src/features/orders/domain/chat-pendings";
+import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import { discountsBeforeSchema } from "@core/src/features/orders/domain/message-discounts";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderId } from "@core/src/features/orders/domain/order";
@@ -78,6 +79,17 @@ export async function findLiveResolutions(chatId: ChatId, openOrderId: OrderId |
       resolutions.push({ ...base, undoneAt: null, kind, item: added.data, repeatedAt });
     }
     return ok(resolutions);
+  } catch (cause) {
+    return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
+  }
+}
+
+/** The messages among these with a choice that is not undone. */
+export async function findResolvedMessageIds(chatIds: readonly ChatId[], messageIds: readonly ChatMessageId[]): Promise<Result<ReadonlySet<ChatMessageId>, PersistenceError>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.pendingResolution.findMany({ where: { companyId, chatId: { in: [...chatIds] }, messageId: { in: [...messageIds] }, undoneAt: null }, select: { messageId: true } });
+    return ok(new Set(rows.map((row) => row.messageId as ChatMessageId)));
   } catch (cause) {
     return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
   }
