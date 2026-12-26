@@ -59,7 +59,7 @@ export function OrderDetailProductsCard({ order, format, reasonContext, doubts, 
       const mark = discounted ? lineMark({ ...discounted, unitPrice: item.unitPrice }, t, format) : null;
       const plainLabel = [[item.productName, variant, item.sku ? `SKU ${item.sku}` : null, t("orderItemDetailLabel", { quantity: item.quantity, unit: format(item.unitPrice), subtotal: format(item.subtotal) })].filter(Boolean).join(", "), mark, noteText].filter(Boolean).join(". ");
       const label = doubtReason ? t("orderReview.doubtOf", { item: plainLabel, reason: doubtReason }) : plainLabel;
-      return <View key={item.id} accessible accessibilityLabel={label} style={[styles.product, index > 0 ? { borderTopWidth: tokens.sizing.borderWidth, borderColor: theme.border } : !lockedText && !notice && styles.first, index === order.items.length - 1 && styles.last]}>
+      return <View key={item.id} accessible accessibilityLabel={label} style={[styles.product, index > 0 ? { borderTopWidth: tokens.sizing.borderWidth, borderColor: theme.border } : !lockedText && !notice && styles.first, index === order.items.length - 1 && !add && styles.last]}>
         <ProductTile name={item.productName} url={photos.get(item.variantId)} />
         <View style={styles.identity}>
           <ThemedText style={styles.name}>{item.productName}</ThemedText>
@@ -75,7 +75,9 @@ export function OrderDetailProductsCard({ order, format, reasonContext, doubts, 
       </View>;
     })}
     {addStatus}
-    {add ? <Button variant="ghost" icon={{ ios: "plus", android: "add" }} disabled={add.disabled} onPress={add.onPress}>{t("productSearch.addProduct")}</Button> : null}
+    {add ? <View style={[styles.add, { borderColor: theme.border }]}>
+      <Button variant="link" icon={{ ios: "plus", android: "add" }} disabled={add.disabled} onPress={add.onPress}>{t("productSearch.addProduct")}</Button>
+    </View> : null}
     {foot}
   </DetailCard>;
 }
@@ -87,4 +89,6 @@ const styles = StyleSheet.create({
   identity: { flex: 1, gap: 2 },
   amount: { fontWeight: "600", fontVariant: ["tabular-nums"], textAlign: "right", flexShrink: 0 },
   name: { fontWeight: "500" },
+  // The last row of «Productos»: under a rule, at the start like the lines above it.
+  add: { alignItems: "flex-start", borderTopWidth: tokens.sizing.borderWidth },
 });

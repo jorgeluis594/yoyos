@@ -1,5 +1,5 @@
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react-native";
-import { DeviceEventEmitter } from "react-native";
+import { act, cleanup, fireEvent, render, waitFor, within } from "@testing-library/react-native";
+import { DeviceEventEmitter, FlatList, ScrollView, StyleSheet } from "react-native";
 import { err, ok } from "@shared/functional";
 import { afterFailedWrite, repeatWhileInDoubt } from "@mobile/features/orders/in-doubt-composition";
 import { loadChatPendings } from "@mobile/features/whatsapp/application/load-chat-pendings";
@@ -433,4 +433,22 @@ test("what the buyer wrote is no longer said once the seller presses again", asy
   fireEvent.press(screen.getByRole("button", { name: /^Agregar/ }));
   expect(await screen.findByText(/ya no está disponible/)).toBeTruthy();
   expect(screen.queryByText("El cliente escribió mientras elegías. Revisa y agrega de nuevo.")).toBeNull();
+});
+
+test("while the seller writes, the messages give their room to the text box", async () => {
+  const screen = render(<ConversationScreen />);
+  await screen.findByTestId("pending-action");
+  const minHeight = () => StyleSheet.flatten(screen.UNSAFE_getByType(FlatList).props.style).minHeight;
+  expect(minHeight()).toBeGreaterThan(0);
+  fireEvent(screen.getByLabelText("Escribe un mensaje"), "focus");
+  expect(minHeight()).toBe(0);
+});
+
+test("with the keyboard open the title of the expanded action scrolls with its content", async () => {
+  const screen = render(<ConversationScreen />);
+  await screen.findByTestId("pending-action");
+  const scrolls = () => screen.UNSAFE_getAllByType(ScrollView).some((scroll) => within(scroll).queryByRole("header", { name: "¿Cuál de estos quiere?" }) !== null);
+  expect(scrolls()).toBe(false);
+  act(() => { DeviceEventEmitter.emit("keyboardDidShow", {}); });
+  expect(scrolls()).toBe(true);
 });

@@ -402,8 +402,8 @@ export default function ConversationScreen() {
           data={messages}
           extraData={listState}
           onViewableItemsChanged={onViewableItemsChanged}
-          // The action shrinks before the messages disappear.
-          style={styles.list}
+          // The action shrinks before the messages disappear. While the seller writes, a short screen with the keyboard needs their room for the text box.
+          style={[styles.list, writing && styles.listWriting]}
           // With the keyboard open, a tap on Reintentar or Usar pregunta acts at once.
           keyboardShouldPersistTaps="handled"
           keyExtractor={(item) => item.id}
@@ -507,6 +507,7 @@ export default function ConversationScreen() {
 const styles = StyleSheet.create({
   root: { flex: 1 },
   list: { flex: 1, minHeight: tokens.sizing.touchTargetMinSize },
+  listWriting: { minHeight: 0 },
   content: { paddingVertical: 12 },
   searching: { alignItems: "center", gap: 8, padding: 16 },
   gone: { paddingHorizontal: 16, paddingVertical: 8 },

@@ -155,6 +155,14 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   // With the keyboard open there is room only for the title, the messages and the row that adds; the rest scrolls with the values.
   const showMessage = onShowMessage ? <View style={styles.showMessage}><Button variant="link" onPress={onShowMessage}>{t("pending.showMessage")}</Button></View> : null;
 
+  // With the keyboard open on a short screen the action is barely taller than a button, so the title scrolls with the rest.
+  const header = <View style={styles.header}>
+    <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{heading}</ThemedText>
+    <Pressable accessibilityRole="button" accessibilityLabel={t("pending.shrink")} onPress={toggle} style={styles.arrow}>
+      <ScaledSymbol name={{ ios: "chevron.down", android: "keyboard_arrow_down" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
+    </Pressable>
+  </View>;
+
   let body: ReactNode;
   if (choice.product !== null) {
     const product = choice.product;
@@ -168,6 +176,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
       headerAction={<Button variant="link" disabled={blocked} onPress={change}>{t("pending.change")}</Button>}
       layout={({ values, quantity, button }) => <>
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {keyboard ? header : null}
           {keyboard ? showMessage : null}
           {values}
           {keyboard ? linkRow : null}
@@ -188,6 +197,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
     </View>;
     body = <>
       <ScrollView style={[styles.scroll, styles.bleed]} contentContainerStyle={[styles.content, styles.bled]} keyboardShouldPersistTaps="handled">
+        {keyboard ? header : null}
         {keyboard ? showMessage : null}
         {choice.pending.name ? <ThemedText>{choice.pending.name}</ThemedText> : null}
         {choice.pending.kind === "product" ? <PendingOptions products={choice.pending.options} disabled={blocked} format={format} onSelect={action.pick} /> : null}
@@ -202,12 +212,7 @@ export function PendingAction({ runtime, companyId, current, unread, writing, bu
   return <>
     {closed}
     {shrunk ? line : <View testID="pending-action" style={[styles.action, { maxHeight: height * maxHeightShare, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
-      <View style={styles.header}>
-        <ThemedText type="subtitle" accessibilityRole="header" style={styles.flex}>{heading}</ThemedText>
-        <Pressable accessibilityRole="button" accessibilityLabel={t("pending.shrink")} onPress={toggle} style={styles.arrow}>
-          <ScaledSymbol name={{ ios: "chevron.down", android: "keyboard_arrow_down" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
-        </Pressable>
-      </View>
+      {keyboard ? null : header}
       {keyboard ? null : showMessage}
       {body}
     </View>}
