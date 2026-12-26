@@ -51,7 +51,7 @@ export function BranchesScreen({ adjustmentPath }: { adjustmentPath: string }) {
       <section aria-labelledby="places-branches" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 id="places-branches" className="text-lg font-semibold">{t("places.branches")}</h2>
-          <Button type="button" className="min-h-touch" disabled={fullBranches} onClick={() => setOpen({ kind: "branch", branch: null })}>{t("places.newBranch")}</Button>
+          <Button type="button" variant="outline" className="min-h-touch" disabled={fullBranches} onClick={() => setOpen({ kind: "branch", branch: null })}>{t("places.newBranch")}</Button>
         </div>
         {fullBranches && <p className="text-sm text-muted-foreground">{t("places.branchLimit", { max: maxBranches })}</p>}
         <Card className="overflow-hidden"><ul aria-labelledby="places-branches" className="divide-y divide-border">
