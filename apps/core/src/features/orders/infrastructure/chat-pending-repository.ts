@@ -4,9 +4,10 @@ import { Prisma } from "@prisma/client";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
-import { chatPendingsSchema, lastIncomingPhotoSchema, type ChatPendings, type LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
+import { chatPendingsSchema, isRecognized, lastIncomingPhotoSchema, recognizedPendings, type ChatPending, type ChatPendings, type LastIncomingPhoto } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
+import { findUnrecognizedPendings, findUnrecognizedPendingsForUpdate, saveUnrecognizedPendings } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
 
 type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
 type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
@@ -45,12 +46,17 @@ export async function findChatMemory(chatId: ChatId): Promise<Result<ChatMemory,
   }
 }
 
-/** The chat's pendings; a chat with no row has none. */
+const joined = (stored: ChatPendings, unrecognized: readonly ChatPending[]): ChatPendings => ({ ...stored, pendings: [...stored.pendings, ...unrecognized] });
+
+/** The chat's pendings, the `ChatPendings` row joined with the unrecognized products; a chat with neither has none. */
 export async function findChatPendings(chatId: ChatId): Promise<Result<ChatPendings, PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
   try {
     const row = await prisma.chatPendings.findFirst({ where: { companyId, chatId }, select: { pendings: true, readyRemembered: true } });
-    return parseRow(row ?? undefined, chatId);
+    const parsed = parseRow(row ?? undefined, chatId);
+    if (!parsed.success) return parsed;
+    const unrecognized = await findUnrecognizedPendings(chatId);
+    return unrecognized.success ? ok(joined(parsed.data, unrecognized.data)) : unrecognized;
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_read_chat_pendings", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_pendings");
@@ -58,14 +64,17 @@ export async function findChatPendings(chatId: ChatId): Promise<Result<ChatPendi
   }
 }
 
-/** Part of the message transaction: locks the chat's row, if it has one. */
+/** Part of the message transaction: locks the chat's row, if it has one, and then the unrecognized products by id. */
 export async function findChatPendingsForUpdate(chatId: ChatId): Promise<Result<ChatPendings, PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
   try {
     const [row] = await prisma.$queryRaw<StoredRow[]>`SELECT "pendings", "readyRemembered" FROM "ChatPendings"
       WHERE "companyId" = ${companyId}::uuid AND "chatId" = ${chatId}::uuid FOR UPDATE`;
-    return parseRow(row, chatId);
+    const parsed = parseRow(row, chatId);
+    if (!parsed.success) return parsed;
+    const unrecognized = await findUnrecognizedPendingsForUpdate(chatId);
+    return unrecognized.success ? ok(joined(parsed.data, unrecognized.data)) : unrecognized;
   } catch (cause) {
     if (!isPersistenceFailure(cause)) throw cause;
     log.error({ event: "unable_to_read_chat_pendings", companyId, chatId, errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, "unable_to_read_chat_pendings");
@@ -74,16 +83,20 @@ export async function findChatPendingsForUpdate(chatId: ChatId): Promise<Result<
 }
 
 /**
- * Part of the message transaction. A set with no pending, no remembered ready and no memory leaves no row. With `memory`, the photo memory and
+ * Part of the message transaction. Each pending is written in its place: the unrecognized ones in their own table, so the row keeps the shape
+ * every core version reads. A set with no pending, no remembered ready and no memory leaves no row. With `memory`, the photo memory and
  * `lastRequestAt` are written with the pendings; without it they stay as they are.
  */
 export async function saveChatPendings(chatId: ChatId, set: ChatPendings, memory?: ChatMemory): Promise<Result<null, PersistenceError | InvalidStoredData>> {
   const companyId = getCompanyId();
   requireActiveTransaction(companyId);
-  const stored = JSON.parse(JSON.stringify(set)) as unknown;
+  const recognized = recognizedPendings(set.pendings);
+  const stored = JSON.parse(JSON.stringify({ ...set, pendings: recognized })) as unknown;
   if (!chatPendingsSchema.safeParse(stored).success) return err({ code: "INVALID_STORED_DATA", message: "Invalid chat pendings" });
+  const unrecognized = await saveUnrecognizedPendings(chatId, set.pendings.filter((pending) => !isRecognized(pending)));
+  if (!unrecognized.success) return unrecognized;
   try {
-    if (set.pendings.length === 0 && !set.readyRemembered && (memory === undefined || (memory.lastIncomingPhoto === null && memory.lastRequestAt === null))) {
+    if (recognized.length === 0 && !set.readyRemembered && (memory === undefined || (memory.lastIncomingPhoto === null && memory.lastRequestAt === null))) {
       await prisma.chatPendings.deleteMany({ where: { companyId, chatId } });
       return ok(null);
     }

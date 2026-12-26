@@ -6,7 +6,7 @@ import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
-import { pendingsSnapshotSchema, type ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import { pendingsSnapshotSchema, type StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { ChangeSeq, OrderItemChange, OrderItemChangeId, OrderReviewId } from "@core/src/features/orders/domain/message-changes";
 import type { OrderId, UserId } from "@core/src/features/orders/domain/order";
@@ -43,7 +43,7 @@ function parseChanges(rows: readonly ChangeRow[]): Result<readonly OrderItemChan
   return ok(changes);
 }
 
-const pendingsOf = (value: unknown, messageId: string): Result<readonly ChatPending[], InvalidStoredData> => {
+const pendingsOf = (value: unknown, messageId: string): Result<readonly StoredChatPending[], InvalidStoredData> => {
   if (value === null || value === undefined) return ok([]);
   const parsed = pendingsSnapshotSchema.safeParse(value);
   if (parsed.success) return ok(parsed.data);
@@ -220,7 +220,7 @@ export async function findLinkNoticeArming(orderId: OrderId): Promise<Result<boo
   }
 }
 
-export type ReviewListFacts = Readonly<{ unreviewed: ReadonlyMap<OrderId, readonly OrderItemChange[]>; pendings: ReadonlyMap<ChatId, readonly ChatPending[]>; latestByChat: ReadonlyMap<ChatId, OrderId>;
+export type ReviewListFacts = Readonly<{ unreviewed: ReadonlyMap<OrderId, readonly OrderItemChange[]>; pendings: ReadonlyMap<ChatId, readonly StoredChatPending[]>; latestByChat: ReadonlyMap<ChatId, OrderId>;
   reviewed: ReadonlySet<OrderId> }>;
 
 /**
@@ -238,7 +238,7 @@ export async function findReviewListFacts(orderIds: readonly OrderId[], chatIds:
     const unreviewed = new Map<OrderId, OrderItemChange[]>();
     for (const change of changes.data) unreviewed.set(change.orderId, [...(unreviewed.get(change.orderId) ?? []), change]);
     const stored = chatIds.length === 0 ? [] : await prisma.chatPendings.findMany({ where: { companyId, chatId: { in: [...chatIds] } }, select: { chatId: true, pendings: true } });
-    const pendings = new Map<ChatId, readonly ChatPending[]>();
+    const pendings = new Map<ChatId, readonly StoredChatPending[]>();
     for (const row of stored) {
       const parsed = pendingsSnapshotSchema.safeParse(row.pendings);
       if (!parsed.success) {

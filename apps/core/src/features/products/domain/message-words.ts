@@ -17,13 +17,17 @@ export const defaultTextMatchLimits: TextMatchLimits = { candidates: 8, unavaila
 
 const minWordLength = 3;
 
+/** Every word of a text, one-letter ones included, without accents or case, split on anything that is not a letter or digit. No word lists, no morphology. */
+export function messageWords(text: string): readonly string[] {
+  return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((word) => word.length > 0);
+}
+
 /**
  * The distinct words of a message, longest first, ties by first appearance.
  * Character-level work only (no accents, no case, split on non-alphanumerics), never morphology or word lists.
  */
 export function searchedWords(text: string): readonly string[] {
-  const words = text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => [...word].length >= minWordLength);
+  const words = messageWords(text).filter((word) => [...word].length >= minWordLength);
   return [...new Set(words)].sort((left, right) => [...right].length - [...left].length);
 }
 

@@ -6,7 +6,7 @@ import type { ReaderUsage, ReadChatMessage } from "@core/src/features/orders/app
 import { buildReadingContext, listedItems, selectReadingProducts } from "@core/src/features/orders/application/reading-context";
 import type { LegacyShadowReader } from "@core/src/features/orders/application/reader/trace-ports";
 import type { ChatOrderTarget } from "@core/src/features/orders/domain/chat-order-target";
-import { pendingLife, type ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import { pendingLife, recognizedPendings, type ChatPendings, type StoredChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatReadingContext, ReaderAnswer } from "@core/src/features/orders/domain/chat-reading";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
@@ -33,7 +33,7 @@ export type LegacyShadowReaderDependencies = Readonly<{
   limits: Readonly<{ pendingTtlMs: number; maxReaderProducts: number; maxReaderItems: number; maxReaderTextChars: number }>;
 }>;
 
-type ChatState = Readonly<{ target: ChatOrderTarget; pendings: ChatPendings }>;
+type ChatState = Readonly<{ target: ChatOrderTarget; pendings: StoredChatPendings }>;
 type Failure = Readonly<{ code: string; message: string }>;
 
 /** The chat's order and its alive pendings as the reader sees them, read without locks. */
@@ -47,7 +47,7 @@ async function loadChatState(chatId: ChatId, deps: LegacyShadowReaderDependencie
     ? await deps.findChatOrdersOpenedSince(chatId, new Date(Math.min(...orderless.map((pending) => pending.lastChangedAt.getTime())))) : ok<readonly OrderAggregate[]>([]);
   if (!opened.success) return opened;
   const life = pendingLife(stored.data, { target: target.data, openedSince: opened.data }, deps.clock(), deps.limits.pendingTtlMs);
-  return ok({ target: target.data, pendings: { ...stored.data, pendings: life.alive } });
+  return ok({ target: target.data, pendings: { ...stored.data, pendings: recognizedPendings(life.alive) } });
 }
 
 /** The context of one text reading: the products wanted by the message, its pendings and its order, within the ceilings. */

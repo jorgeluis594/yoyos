@@ -1,0 +1,96 @@
+import { z } from "zod";
+import { Prisma } from "@prisma/client";
+import { err, ok } from "@shared/functional";
+import type { Result } from "@shared/result";
+import { log } from "@core/src/shared/infrastructure/logger";
+import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
+import { isPersistenceFailure } from "@core/src/shared/infrastructure/persistence-error";
+import { resolutionPendingsSchema } from "@core/src/features/orders/domain/chat-pendings";
+import { discountsBeforeSchema } from "@core/src/features/orders/domain/message-discounts";
+import type { ChatId } from "@core/src/features/orders/domain/message-order";
+import type { OrderId } from "@core/src/features/orders/domain/order";
+import { resolvedItemSchema, type LiveResolution, type PendingResolution, type PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
+import type { ProductId } from "@core/src/features/products/domain/product";
+
+type PersistenceError = Readonly<{ code: "PERSISTENCE_UNAVAILABLE"; message: string }>;
+type InvalidStoredData = Readonly<{ code: "INVALID_STORED_DATA"; message: string }>;
+
+function unavailable(event: string, cause: unknown, message: string): Result<never, PersistenceError> {
+  if (!isPersistenceFailure(cause)) throw cause;
+  log.error({ event, companyId: getCompanyId(), errorCode: "PERSISTENCE_UNAVAILABLE", err: cause }, event);
+  return err({ code: "PERSISTENCE_UNAVAILABLE", message });
+}
+
+function invalid(resolutionId: string): Result<never, InvalidStoredData> {
+  log.error({ event: "invalid_stored_pending_resolution", companyId: getCompanyId(), resolutionId }, "invalid_stored_pending_resolution");
+  return err({ code: "INVALID_STORED_DATA", message: "Invalid stored pending resolution" });
+}
+
+const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+
+/** Part of the transaction of a seller's choice. */
+export async function insertPendingResolution(resolution: PendingResolution): Promise<Result<null, PersistenceError | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  const { result } = resolution;
+  const before = json(resolution.pendingsBefore);
+  const after = json(resolution.pendingsAfter);
+  if (!resolutionPendingsSchema.safeParse(before).success || !resolutionPendingsSchema.safeParse(after).success) return invalid(resolution.id);
+  if (result.kind === "added" && !resolvedItemSchema.safeParse(result.item).success) return invalid(resolution.id);
+  const discounts = result.kind === "added" && result.discountsBefore ? json(result.discountsBefore) : null;
+  if (discounts !== null && !discountsBeforeSchema.safeParse(discounts).success) return invalid(resolution.id);
+  try {
+    await prisma.pendingResolution.create({ data: { companyId, id: resolution.id, chatId: resolution.chatId, messageId: resolution.messageId, pendingId: resolution.pendingId,
+      kind: result.kind, orderId: result.orderId, createdOrder: result.kind === "added" && result.createdOrder, item: result.kind === "added" ? json(result.item) : Prisma.DbNull,
+      productIds: result.kind === "declined" ? [...result.productIds] : [], pendingsBefore: before, pendingsAfter: after, readyBefore: resolution.readyBefore,
+      discountsBefore: discounts ?? Prisma.DbNull, userId: resolution.userId, createdAt: resolution.createdAt, repeatedAt: result.kind === "added" ? result.repeatedAt : null,
+      undoneAt: resolution.undoneAt } });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_pending_resolution", cause, "Unable to save the choice");
+  }
+}
+
+const id = z.uuid();
+const liveRowSchema = z.strictObject({
+  id: id.transform((value) => value as PendingResolutionId), kind: z.enum(["added", "declined"]), orderId: id.transform((value) => value as OrderId).nullable(),
+  createdAt: z.date(), item: z.unknown(), productIds: z.array(id.transform((value) => value as ProductId)), repeatedAt: z.date().nullable(),
+});
+
+/**
+ * The chat's resolutions that are not undone and belong to the open order, or to none and were made after `since`; led by (companyId, chatId, createdAt)
+ * and without the pending snapshots. Part of the message transaction.
+ */
+export async function findLiveResolutions(chatId: ChatId, openOrderId: OrderId | null, since: Date): Promise<Result<readonly LiveResolution[], PersistenceError | InvalidStoredData>> {
+  const companyId = getCompanyId();
+  try {
+    const rows = await prisma.pendingResolution.findMany({ where: { companyId, chatId, undoneAt: null,
+      OR: [...(openOrderId ? [{ orderId: openOrderId }] : []), { orderId: null, createdAt: { gt: since } }] },
+      orderBy: { createdAt: "asc" }, select: { id: true, kind: true, orderId: true, createdAt: true, item: true, productIds: true, repeatedAt: true } });
+    const resolutions: LiveResolution[] = [];
+    for (const row of rows) {
+      const parsed = liveRowSchema.safeParse(row);
+      if (!parsed.success) return invalid(row.id);
+      const { kind, item, productIds, repeatedAt, ...base } = parsed.data;
+      if (kind === "declined") { resolutions.push({ ...base, undoneAt: null, kind, productIds }); continue; }
+      const added = resolvedItemSchema.safeParse(item);
+      if (!added.success) return invalid(row.id);
+      resolutions.push({ ...base, undoneAt: null, kind, item: added.data, repeatedAt });
+    }
+    return ok(resolutions);
+  } catch (cause) {
+    return unavailable("unable_to_read_pending_resolutions", cause, "Unable to read the choices of the chat");
+  }
+}
+
+/** Part of the message transaction: the buyer's repeat of the added product was taken once. */
+export async function markResolutionRepeated(resolutionId: PendingResolutionId, at: Date): Promise<Result<null, PersistenceError>> {
+  const companyId = getCompanyId();
+  requireActiveTransaction(companyId);
+  try {
+    await prisma.pendingResolution.updateMany({ where: { companyId, id: resolutionId, repeatedAt: null }, data: { repeatedAt: at } });
+    return ok(null);
+  } catch (cause) {
+    return unavailable("unable_to_save_pending_resolution", cause, "Unable to save the choice");
+  }
+}

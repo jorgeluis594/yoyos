@@ -28,7 +28,7 @@ const pending = (n: number, productId = productPolo): ChatPending => ({ id: id(n
   lastChangedAt: new Date("2026-10-22T11:00:00Z"), sourceMessageId: id(900) as ChatMessageId, requestId: id(n) as ChatPendingId,
   doubt: null, pointSince: new Date("2026-10-22T11:00:00Z"), acknowledgedAt: null });
 const applied = (outcomes: ChatMessageOutcome[], over: Partial<AppliedChatActions> = {}): AppliedChatActions => ({ target: { kind: "none" }, createdOrder: null,
-  changes: { added: [], updated: [], removedItemIds: [] }, pendings: { pendings: [], readyRemembered: false }, outcomes: outcomes as unknown as AppliedChatActions["outcomes"], ...over });
+  changes: { added: [], updated: [], removedItemIds: [] }, pendings: { pendings: [], readyRemembered: false }, outcomes: outcomes as unknown as AppliedChatActions["outcomes"], unrecognizedId: null, answered: null, ...over });
 const withPendings = (...list: ChatPending[]): ChatPendings => ({ pendings: list, readyRemembered: false });
 const next = (over: Partial<Parameters<typeof nextLastIncomingPhoto>[0]>, result: AppliedChatActions) =>
   nextLastIncomingPhoto({ kind: "photo", previous: null, shownProductIds: [productPolo], applied: result, ...over });

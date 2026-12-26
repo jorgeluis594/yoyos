@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { ok } from "@shared/functional";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import type { ChatPending, ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending, ChatPendingId } from "@core/src/features/orders/domain/chat-pendings";
 import { snapshotOf, type ChangeSeq, type OrderItemChange, type OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -24,7 +24,7 @@ const order = { number: 1023 as OrderNumber, id: orderId, companyId: access.comp
   stockDeducted: false, taxSubmissionLock: null, billing: null, stockDeductedAt: null, itemsTotal: money(40), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(40) } as unknown as OrderAggregate;
 const doubtfulChange: OrderItemChange = { id: id(900) as OrderItemChangeId, orderId, messageId: id(201) as ChatMessageId, position: 0, seq: 1 as ChangeSeq, kind: "added", before: null, after: snapshotOf(polo, 0),
   decision: { kind: "doubtful", reason: { kind: "added_by_reference", quantity: 2 as PositiveInteger, quote: 4 as QuoteId } }, quoteId: 4 as QuoteId, supersededBy: null, reviewId: null, verdict: null, createdAt: at };
-const pending: ChatPending = { id: id(300) as ChatPendingId, subject: { kind: "variant", productId: id(400) as ProductId }, known: { talla: "M" }, quantity: 1 as PositiveInteger, price: null, order: null,
+const pending: StoredChatPending = { id: id(300) as ChatPendingId, subject: { kind: "variant", productId: id(400) as ProductId }, known: { talla: "M" }, quantity: 1 as PositiveInteger, price: null, order: null,
   lastChangedAt: new Date(at.getTime() - 60_000), sourceMessageId: id(500) as ChatMessageId, requestId: id(300) as ChatPendingId, doubt: null, pointSince: at, acknowledgedAt: null };
 
 const deps = (overrides: Partial<LoadOrderReviewDependencies> = {}): LoadOrderReviewDependencies => ({ inSnapshot: (read) => read(), findOrder: async () => ok(order),
@@ -55,13 +55,13 @@ test("answers not found for an order the company does not have", async () => {
 });
 
 test("asks which product when a pending has several candidates", () => {
-  const several: ChatPending = { ...pending, subject: { kind: "product", candidates: [id(400) as ProductId, id(401) as ProductId] } };
+  const several: StoredChatPending = { ...pending, subject: { kind: "product", candidates: [id(400) as ProductId, id(401) as ProductId] } };
   const names = new Map([[id(400) as ProductId, { name: "Polo", attributeNames: [] }], [id(401) as ProductId, { name: "Gorra", attributeNames: [] }]]);
   expect(questionOfPending(several, names)).toMatchObject({ question: { kind: "which_product", products: ["Polo", "Gorra"] } });
 });
 
 test("names the product of a pending the message resolved, which is no longer live", async () => {
-  const resolved: ChatPending = { ...pending, id: id(301) as ChatPendingId, subject: { kind: "variant", productId: id(401) as ProductId } };
+  const resolved: StoredChatPending = { ...pending, id: id(301) as ChatPendingId, subject: { kind: "variant", productId: id(401) as ProductId } };
   const row = { messageId: id(201) as ChatMessageId, at, undoneAt: null, changes: [doubtfulChange], pendingsBefore: [resolved], pendingsAfter: [] };
   const asked: ProductId[][] = [];
   const names = new Map([[id(400) as ProductId, { name: "Polo", attributeNames: [] }], [id(401) as ProductId, { name: "Gorra", attributeNames: [] }]]);

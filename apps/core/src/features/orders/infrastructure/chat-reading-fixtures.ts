@@ -1,5 +1,5 @@
 import type { ChatReadingContext, ReadingProduct } from "@core/src/features/orders/domain/chat-reading";
-import type { ChatPending } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChatPendingId } from "@core/src/features/orders/domain/chat-message-outcome";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { PositiveInteger } from "@core/src/features/orders/domain/order";
@@ -24,7 +24,7 @@ export const readingProduct = (n: number, name: string, combinations: [Record<st
   variants: combinations.map(([attributes, amount], index) => variant(n * 100 + index, name, attributes, amount)),
   ...over,
 });
-export const pending = (n: number, over: Partial<ChatPending>): ChatPending => ({
+export const pending = (n: number, over: Partial<StoredChatPending>): StoredChatPending => ({
   id: id(5000 + n) as ChatPendingId, subject: { kind: "variant", productId: productId(1) }, known: {}, quantity: 1 as PositiveInteger, price: null,
   order: null, lastChangedAt: new Date("2026-10-28T10:00:00Z"), sourceMessageId: id(9) as ChatMessageId, requestId: id(5000 + n) as ChatPendingId,
   doubt: null, pointSince: new Date("2026-10-28T10:00:00Z"), acknowledgedAt: null, ...over,

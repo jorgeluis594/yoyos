@@ -3,7 +3,7 @@ import { err, ok } from "@shared/functional";
 import type { ChatMessageId } from "@core/src/features/chats/domain/mobile-message";
 import type { SellableVariant } from "@core/src/features/orders/domain/catalog-order";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import type { ChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
+import type { StoredChatPending, ChatPendingId, ChatPendings } from "@core/src/features/orders/domain/chat-pendings";
 import type { ChangeSeq, OrderItemChange, OrderItemChangeId } from "@core/src/features/orders/domain/message-changes";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -31,7 +31,7 @@ const snapshotOf = (entry: OrderItem, position: number) => ({ itemId: entry.id, 
   quantity: entry.quantity, unitPrice: entry.unitPrice, mentionedPrice: null, position });
 const change = (overrides: Partial<OrderItemChange> & Pick<OrderItemChange, "kind" | "before" | "after">): OrderItemChange => ({ id: id(900) as OrderItemChangeId, orderId: id(1) as OrderId, messageId,
   position: 0, seq: 1 as ChangeSeq, decision: { kind: "applied" }, quoteId: null, supersededBy: null, reviewId: null, verdict: null, createdAt: at, ...overrides });
-const pendingOf = (n: number, minutes: number): ChatPending => ({ id: id(300 + n) as ChatPendingId, subject: { kind: "variant", productId: id(400 + n) as ProductId }, known: {}, quantity: 1 as PositiveInteger,
+const pendingOf = (n: number, minutes: number): StoredChatPending => ({ id: id(300 + n) as ChatPendingId, subject: { kind: "variant", productId: id(400 + n) as ProductId }, known: {}, quantity: 1 as PositiveInteger,
   price: null, order: null, lastChangedAt: new Date(at.getTime() + minutes * 60_000), sourceMessageId: id(500 + n) as ChatMessageId, requestId: id(300 + n) as ChatPendingId, doubt: null,
   pointSince: new Date(at.getTime() + minutes * 60_000), acknowledgedAt: null });
 
