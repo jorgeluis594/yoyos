@@ -1,6 +1,6 @@
 # WhatsApp history, last month on linking: technical design
 
-**Status:** design closed, pending implementation. 2026-12-26. Based on [historial-de-whatsapp-ultimo-mes-al-vinc.md](historial-de-whatsapp-ultimo-mes-al-vinc.md). Base: branch `historial-de-whatsapp-ultimo-mes-al-vinc`, commit `3e9ba0220`.
+**Status:** design closed, pending implementation; the architecture review gate approved it in round 1 with no blockers, and its notes and suggestions are applied (the founder confirms in the pull request). 2026-12-26. Based on [historial-de-whatsapp-ultimo-mes-al-vinc.md](historial-de-whatsapp-ultimo-mes-al-vinc.md). Base: branch `historial-de-whatsapp-ultimo-mes-al-vinc`, commit `3e9ba0220`.
 
 ## 1. Technical goal
 
@@ -33,7 +33,7 @@ core: history ─▶ ChatMessage.fromHistory = true, no event          new ─�
 | Feature off on the server | 403 `FEATURE_OFF`, checked in the route like the other features. The app stops history for that run and continues with new messages. |
 | History photo not read | The reading context reports it as a photo without a result, and the checks treat it as `not_identified`. No outcome row is written: that would say that Yoyos read it. |
 | Upload order | New messages, then taken links, then one history message, and the loop starts again. |
-| iPhone | No change. Its module never sends the mark, so its messages are new, as today. |
+| iPhone | No change. Its module never sends the mark, so its messages are new, as today. Pending for whoever moves iPhone to the current storage API: `ios/Storage/NativeStateStore.swift` validates its own closed list of records, which must gain `history-link`, because the Go code is shared. |
 
 ## 3. Verified current state
 
@@ -115,7 +115,7 @@ historyAllowed: () => boolean;
 One run repeats these steps:
 
 1. Send every due new message, in pages of 20, as today.
-2. Record the taken links, as today.
+2. Record the taken links, as today. If this step stops, it is not repeated in the run (T3).
 3. If `historyAllowed()` and history has not stopped in this run, send **one** due history message, then return to step 1. Without any, the run ends.
 
 Taken links move ahead of history; otherwise they would wait for a month of messages.
@@ -191,7 +191,7 @@ history: z.literal(true).optional(),
 | 403 `FEATURE_OFF` | History stops for this run; the message stays pending |
 | 400 with `UNKNOWN_FIELD` | Same: the server does not know the mark |
 | 400, 413 or 415 | `rejected`, not tried again; the next one continues |
-| Any other | As a new message today |
+| Any other | Table of section 10 |
 
 **`GET /api/me`** does not change: `features` is already a list of strings, and an old app ignores the new value.
 
@@ -228,12 +228,14 @@ No text, screen or translation changes.
 
 | Situation of a history message | Decision |
 | --- | --- |
-| No connection, or 429 | The run stops with today's wait; a new message wakes it earlier, as today |
-| Server error | One more attempt with today's wait; the next history message continues |
+| No connection, 429 or a 5xx from core, for the message or its photo | One attempt is counted with today's wait, and history stops for that run. The next run continues, after that wait or when a new message wakes the sync. A failing server gets one history attempt per run |
+| The photo cannot be downloaded from WhatsApp now, but may be later | One attempt is counted with today's wait, and the next history message continues |
 | WhatsApp no longer has the photo | `rejected` with `IMAGE_UNAVAILABLE`; the chat keeps it |
 | Session refused, or role without permission | The run ends, as today |
 | `HISTORY_REFUSED` | No attempt is counted and no timer is set for history. It continues on the next wake, if the access allows it |
 | History not allowed | It is not read or downloaded, and it does not schedule a retry |
+
+New messages keep today's rules for every failure.
 
 ## 11. Transactions and concurrency
 
@@ -306,6 +308,8 @@ Text, phone numbers, names, WhatsApp identifiers and the link moment are never l
 
 - `an inbox entry without the mark is new`
 - `a refused history message stops history and not new messages`
+- `a 5xx or a network failure on a history message stops history for that run and the next run continues`
+- `a 5xx on a new message still lets the next new message be tried`
 - `with 500 history messages waiting, a new one goes up after at most one`
 - `taken links are recorded before history`
 - `history is not read, downloaded or scheduled while it is not allowed`
@@ -346,7 +350,9 @@ Text, phone numbers, names, WhatsApp identifiers and the link moment are never l
 - `another company with the same WhatsApp message id keeps its history`
 - `an unmarked message with an old date creates its order, as today`
 - `a history message lowers the first incoming time of the chat to its send date`
+- `the seller's «¿En qué talla?» stored as history reaches the reader of the answer «M»`
 - `a history reply does not count as the seller having written`
+- `registering, refusing and turning history into new logs no text, phone number or name`
 - `«en L» after a history photo of another product does not change the open order and asks the seller`
 - `«en L» after a history photo completes a live pending that L fits`
 
@@ -355,7 +361,8 @@ No new E2E test: there is no screen.
 ## 15. Limits and checks during implementation
 
 - **Link moment.** It is a few seconds later than the scan, because the pinned library does not expose the pairing time. A message from the first seconds of the thirtieth day can be dropped.
-- **Photo in the last upload.** If the feature is switched off, or the server rolled back, while the app has not read its access, one history photo can reach Yoyos without its message. Closing it needs the mark in `POST /api/images` as well; one unlinked photo does not justify it.
+- **Photo in the last upload (the founder must see this in the pull request).** If the feature is switched off, or the server rolled back, while the app has not read its access, at most one history photo per switch-off can reach Yoyos without its message, and it stays stored. Closing it needs the mark in `POST /api/images` as well; one unlinked photo does not justify it.
+- **Repeated server error.** A history message that core always answers with a 5xx delays the rest of the history by its wait, at most 5 minutes each time it is tried. New messages are not delayed.
 - **Conversations limit.** A batch with more than 2,048 conversations is refused, as today, even if most are old.
 - **New message inside the native inbox.** It waits for the history stored before it, up to the inbox size. The product accepts it.
 - **Check in T2:** that the pairing payload, which the library builds from the global `store.DeviceProps`, carries the 30 days.
@@ -434,7 +441,7 @@ Tests: Go and Kotlin of section 14, and the inbox contract tests.
 1. 500 history messages are waiting and a new one is stored: it goes up after at most one history message.
 2. Feature off: the history appears in the chat on its date, no request carries it, no photo is downloaded and nothing says «Sin sincronizar».
 3. The feature is switched off halfway: history stops and new messages continue. Switched on again, the rest goes up without relinking once the app reads its access.
-4. An old server: new messages are registered and history stays pending, without attempts.
+4. An old server: new messages are registered and history stays pending, without attempts. A server that answers 5xx gets one history attempt per run, and history continues when it recovers.
 5. A history message already `synced` or `rejected` arrives as new: it goes up once more, without the mark.
 6. One of three history photos is no longer available: the other two and the texts go up.
 7. An unidentified history message never shows the notice about a recent message, and is history when it is identified.
@@ -458,3 +465,33 @@ Tests: app unit and app integration of section 14.
 4. Logs of the previous steps, without text, numbers or names.
 5. The permanent documents listed in the product draft are updated, and both drafts are promoted and deleted, following the documentation policy.
 6. The pull request states what was not checked with a real phone, and the delivery order: server, APK, feature, link.
+7. The pull request shows the founder, as a visible limit, that at most one history photo per switch-off can reach Yoyos without its message and stays stored (section 15).
+
+## 17. Questions decided by the review gate
+
+The design had no open questions. The architecture gate (round 1, 2026-12-26) accepted the ten decisions below without objections. The founder can change any of them in the pull request.
+
+| # | Question | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- | --- |
+| 1 | From which moment do the 30 days count? | From the server time of the first history notification. | Reviewer | It is WhatsApp's time, and the pinned library does not expose the pairing time. The difference is a few seconds. | The phone's clock, which can be wrong; patching the library to read the pairing time. |
+| 2 | Where is the 30-day cut made? | In Go, inside `history.Decode`. | Reviewer | It must run before the limits are measured. | `drainInbox`: by then the batch was already refused. |
+| 3 | What does an account linked before this version use? | Its next history notification fixes the link moment. Captures already waiting use their own server time. | Reviewer | Nothing else on the phone records the link in WhatsApp's time. | Leaving those batches without a cut; forcing a relink. |
+| 4 | How is the mark stored and sent? | An optional field in the current contract and a boolean column in each database. | Reviewer | A history message is an ordinary message that can become new. | A separate history table; a second version of the contract. |
+| 5 | How does the app avoid sending history to an old server? | It sends it only when the access lists `whatsapp_history`; a 400 `UNKNOWN_FIELD` is the second safeguard. | Reviewer | The server that declares the feature is the one that knows the mark. | A server version check: another contract for the same answer. |
+| 6 | Is it acceptable that one history photo reaches Yoyos without its message when the feature is switched off? | Yes, at most one per switch-off. The founder must see it in the pull request. | Reviewer; the coordinator asked for it to be visible | The product applies the change when the app next reads its access, and the refusal stops the next photo. | Adding the mark to `POST /api/images`: another contract change. |
+| 7 | What goes up first, the order links the seller sent or the history? | The links. | Reviewer | They would otherwise wait for a month of messages. | Keeping links after all the messages. |
+| 8 | Which reception time and session does history keep when it becomes new? | Those of the new delivery. | Reviewer | The reader looks for the seller's reply by that time, and the notice goes to that session. | Those of the history registration. |
+| 9 | How does the reader treat a history photo nobody read? | As not identified, without storing an outcome. | Reviewer | The product asks the seller in that case, and an outcome row would say that Yoyos read the photo. | Writing a false outcome; reading the photo with AI. |
+| 10 | Are new E2E tests needed, and how are 6,000 messages measured? | No E2E test. The measurement uses a synthetic gateway that is not committed. | Reviewer | No screen changes, and no real number is linked. | A permanent test mode inside the app. |
+
+Changes the gate added:
+
+| Topic | Answer | Decided by | Reason | Discarded |
+| --- | --- | --- | --- | --- |
+| Lock of the migration | The wait is bounded to 5 seconds (T1). | Reviewer | `ChatMessage` receives messages all the time. | An unbounded wait. |
+| Refused taken link | Its step is not repeated in a run after it stops (T3). | Reviewer | The same request would be repeated thousands of times. | Repeating it before each history message. |
+| Server or network failure on history | It stops history for that run (section 10). | Reviewer proposed, coordinator accepted | A failing server must not get thousands of attempts. | Trying every waiting message, as with new ones. |
+| Missing tests | The seller's stored question and the logs have test titles (section 14). | Reviewer proposed, coordinator accepted | Two acceptance criteria had none. | Checking them only by hand. |
+| iPhone | The missing `history-link` record is noted (section 2). | Reviewer proposed, coordinator accepted | The Go code is shared, and it does no harm today. | Changing the iPhone module now. |
+
+Deferred with real risk, for the founder to decide whether it needs a task: the photo of question 6. The product risks are in the [product draft](historial-de-whatsapp-ultimo-mes-al-vinc.md#out-of-this-version).
