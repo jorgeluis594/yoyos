@@ -28,7 +28,10 @@ export async function download(): Promise<Result<"downloaded" | "none", AppUpdat
   if (!enabled()) return ok("none");
   try {
     const check = await Updates.checkForUpdateAsync();
-    // Always fetched: it is what records an order to return to the version inside the APK.
+    // The check rejects an update that already crashed on this phone and the fetch does not: fetching
+    // without it would mark that update as pending again. The fetch is also what records an order to
+    // return to the version inside the APK.
+    if (!check.isAvailable && !check.isRollBackToEmbedded) return ok("none");
     const fetched = await Updates.fetchUpdateAsync();
     return ok(fetched.isNew || fetched.isRollBackToEmbedded || check.isRollBackToEmbedded ? "downloaded" : "none");
   } catch {

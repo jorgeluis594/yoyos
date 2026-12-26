@@ -18,3 +18,9 @@ test("downloads the return to the version inside the APK although no update is a
   expect(await download()).toEqual({ success: true, data: "downloaded" });
   expect(fetchUpdate).toHaveBeenCalledTimes(1);
 });
+
+test("does not fetch when the check offers nothing, as for an update that already crashed", async () => {
+  check.mockResolvedValue({ isAvailable: false, isRollBackToEmbedded: false, manifest: undefined, reason: "updatePreviouslyFailed" as Updates.UpdateCheckResultNotAvailableReason });
+  expect(await download()).toEqual({ success: true, data: "none" });
+  expect(fetchUpdate).not.toHaveBeenCalled();
+});
