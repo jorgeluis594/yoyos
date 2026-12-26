@@ -1,4 +1,5 @@
 [
   { "code": "shalom", "name": "Shalom", "enabled": true },
-  { "code": "olva", "name": "Olva Courier", "enabled": true }
+  { "code": "olva", "name": "Olva Courier", "enabled": true },
+  { "code": "lobato", "name": "Expreso Lobato", "enabled": true }
 ]

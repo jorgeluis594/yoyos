@@ -43,7 +43,7 @@ test("catalog load upserts couriers and agencies by id, idempotently and all or 
       { id: cayma, courier: "olva", name: "CAYMA", address: "AV. EJERCITO 1020", districtCode: "040103", enabled: true },
       { id: miraflores, courier: "shalom", name: "MIRAFLORES", address: "AV. LARCO 1301, MIRAFLORES", districtCode: "150122", enabled: true },
     ]);
-    expect((await db.query('SELECT code FROM "Courier" ORDER BY code')).rows).toEqual([{ code: "olva" }, { code: "shalom" }]);
+    expect((await db.query('SELECT code FROM "Courier" ORDER BY code')).rows).toEqual([{ code: "lobato" }, { code: "olva" }, { code: "shalom" }]);
 
     const again = await load(`${header}\n${miraflores},shalom,2,MIRAFLORES,"AV. LARCO 1301, MIRAFLORES",150122,true\n${cayma},olva,9,CAYMA,AV. EJERCITO 1020,040103,true\n`);
     expect(again.stdout).toContain('"inserted":0,"updated":0');

@@ -30,6 +30,7 @@ test("courier catalog seed is idempotent by code and fails loudly on invalid fil
     expect(first.status, first.stderr).toBe(0);
     const seeded = await read();
     expect(seeded.map(({ code, name, enabled }) => ({ code, name, enabled }))).toEqual([
+      { code: "lobato", name: "Expreso Lobato", enabled: true },
       { code: "olva", name: "Olva Courier", enabled: true },
       { code: "shalom", name: "Shalom", enabled: true },
     ]);
@@ -59,7 +60,7 @@ test("courier catalog seed is idempotent by code and fails loudly on invalid fil
       expect(failed.status, name).toBe(1);
       expect(failed.stdout).toContain('"event":"courier_catalog_seed_failed"');
     }
-    expect((await read()).map((row) => row.code)).toEqual(["olva", "shalom"]);
+    expect((await read()).map((row) => row.code)).toEqual(["lobato", "olva", "shalom"]);
   } finally {
     await db.end();
     await admin.query(`DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`);
