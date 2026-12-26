@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { ok } from "@shared/functional";
 import type { CompanyId, UserId } from "@shared/identity";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { administratorDashboard } from "@core/src/composition/administrator-dashboard";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { removeStores, salesLoadEnabled, seedStore, type SeededStore } from "@core/tests/support/sales-load-fixture";
 
 // Opt-in: `SALES_LOAD=1 sh scripts/run-tests.sh integration src/composition/administrator-dashboard-load.integration.test.ts`.
@@ -46,11 +48,12 @@ describe.skipIf(!salesLoadEnabled)("the dashboard on a large store", () => {
 
   test("with 10,000 orders and 3,000 products of 4 variants the dashboard is read in under one second", async () => {
     expect([store.orders, store.variants]).toEqual([10_000, 12_000]);
+    const scope = (await admin.query<{ id: WarehouseId }>(`SELECT id FROM "Warehouse" WHERE "companyId" = $1`, [store.companyId])).rows.map((row) => row.id);
     const times: number[] = [];
     let dashboard;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const started = performance.now();
-      const read = await withTenantIsolation(store.companyId, () => administratorDashboard.read({ companyId: store.companyId as CompanyId, userId: store.sellerId as UserId }));
+      const read = await withTenantIsolation(store.companyId, () => administratorDashboard.read({ companyId: store.companyId as CompanyId, userId: store.sellerId as UserId }, async () => ok(scope)));
       times.push(performance.now() - started);
       if (!read.success) throw new Error(read.error.message);
       dashboard = read.data;

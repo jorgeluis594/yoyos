@@ -13,7 +13,7 @@ const request = (extra: Partial<AssistantCreateRequest> = {}): AssistantCreateRe
 
 function setup(options: Readonly<{ owners?: Map<string, VariantId> }> = {}) {
   let counter = 0;
-  const created: CreateInput[] = [];
+  const created: Omit<CreateInput, "warehouseId">[] = [];
   const deps: AssistantCreateDependencies = {
     listCategories: async () => ok(store),
     findSkuOwners: async () => ok(options.owners ?? new Map()),

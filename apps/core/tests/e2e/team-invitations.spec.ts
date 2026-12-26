@@ -71,7 +71,7 @@ test("an administrator invites a seller, who registers, joins and sees the store
     await sellerContext.close();
     if (companyId) await withTenantIsolation(companyId, async () => { await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await deleteSeededProducts(); await prisma.teamInvitation.deleteMany(); });
     await systemPrisma.user.deleteMany({ where: { email: { in: [adminEmail, sellerEmail] } } });
-    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
+    if (companyId) await withTenantIsolation(companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: companyId } }); });
   }
 });
 

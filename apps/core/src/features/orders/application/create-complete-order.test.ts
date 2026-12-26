@@ -11,10 +11,11 @@ import type { DeductionOutcome } from "@core/src/features/orders/application/ded
 import type { PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import type { PaymentMethodSnapshotSource } from "@core/src/features/orders/domain/payment-method-snapshot";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const context = { companyId: id(1) as CompanyId, userId: "seller" as UserId };
-const input: CreateCompleteOrderInput = { pricing: "automatic_discounts", id: id(2) as OrderId, 
+const input: CreateCompleteOrderInput = { place: { kind: "main" }, pricing: "automatic_discounts", id: id(2) as OrderId, 
   items: [{ variantId: id(3) as VariantId, quantity: 1 as PositiveInteger }] };
 const payment = { paymentId: id(4) as PaymentId, amount: { amount: 10, currency: "PEN" as const }, choice: { kind: "catalog" as const, method: "digital_wallet" as const }, deductStockIfPartial: false };
 
@@ -22,13 +23,13 @@ const known: PaymentMethodSnapshotSource = { id: id(901) as PaymentMethodId, nam
 const listedPayment = (n: number, methodId: string = known.id) => ({ ...payment, paymentId: id(40 + n) as PaymentId, choice: { kind: "listed" as const, paymentMethodId: methodId as PaymentMethodId } });
 
 function fixture() {
-  const built = buildPendingOrder({ ...input, number: 1001 as OrderNumber, companyId: context.companyId, sellerId: context.userId,
+  const built = buildPendingOrder({ branchId: testBranchId, ...input, number: 1001 as OrderNumber, companyId: context.companyId, sellerId: context.userId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-06T12:00:00Z"),
     items: [{ ...input.items[0], id: id(5) as OrderItemId, productName: "Product", sku: null, variantAttributes: {}, unitPrice: payment.amount }] });
   if (!built.success) throw new Error("Invalid fixture");
   const order = built.data;
   const create = vi.fn(async (selection: Parameters<typeof createOrder>[0]) => createOrder(selection, context, {
-    transaction: async (_companyId, work) => work(), orderExists: async () => ok(false), 
+    transaction: async (_companyId, work) => work(), orderExists: async () => ok(false), resolveSaleBranch: async () => ok(testBranchId),
     findVariants: async () => ok([{ ...order.items[0], volumePrices: [], productId: id(6) }]), allocateNumber: async () => ok(order.number), activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {},
     findCustomerForOrder: async () => ok(null), settleTypedCustomer: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "Unused" }),
     rememberOrderDetails: async () => ok(null), reportCustomer: () => undefined,

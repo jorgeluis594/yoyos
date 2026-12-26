@@ -4,7 +4,7 @@ import { refusalOf, type AccessRefusal } from "@core/app/lib/access-refusal";
 import { jsonBody, RequestError, requestJson } from "@core/app/lib/request";
 import { saleDocumentPreviewQuery, salesNotePreviewQuery, type issueSaleDocumentMutation, type issueSalesNoteMutation } from "@core/src/features/invoicing/client-composition";
 import type { VoucherApi } from "@core/src/features/in-store-sales/presentation/issue-voucher";
-import { chargeErrorSchema, codeResponseSchema, saleResponseSchema, searchResponseSchema, type ChargeErrorJson, type ChargeRequest, type VoucherRequest } from "@core/src/features/in-store-sales/presentation/schemas";
+import { chargeErrorSchema, codeResponseSchema, saleResponseSchema, searchResponseSchema, stockResponseSchema, type ChargeErrorJson, type ChargeRequest, type VoucherRequest } from "@core/src/features/in-store-sales/presentation/schemas";
 
 /** Initial values, adjustable: how a charge without an answer is looked for. */
 export const verifyEveryMs = 2_000;
@@ -40,13 +40,21 @@ export const saleVerificationQuery = (orderId: string, sentAt: number) => ({
   retryDelay: verifyEveryMs,
 });
 
-export const variantSearchQuery = (text: string) => ({
-  queryKey: ["in-store-sale", "variants", text],
-  queryFn: ({ signal }: Signal) => requestJson(localized(`/in-store-sale/variants?${new URLSearchParams({ text })}`), searchResponseSchema, { signal }),
+/** The variants route for the warehouse of the branch of the sale; `null` while the business has no branches. */
+const variantsPath = (query: Readonly<Record<string, string>>, branchId: string | null) =>
+  localized(`/in-store-sale/variants?${new URLSearchParams({ ...query, ...branchId ? { branch: branchId } : {} })}`);
+export const variantSearchQuery = (text: string, branchId: string | null = null) => ({
+  queryKey: ["in-store-sale", "variants", branchId, text],
+  queryFn: ({ signal }: Signal) => requestJson(variantsPath({ text }, branchId), searchResponseSchema, { signal }),
 });
-export const codeQuery = (code: string) => ({
-  queryKey: ["in-store-sale", "code", code],
-  queryFn: ({ signal }: Signal) => requestJson(localized(`/in-store-sale/variants?${new URLSearchParams({ code })}`), codeResponseSchema, { signal }),
+export const codeQuery = (code: string, branchId: string | null = null) => ({
+  queryKey: ["in-store-sale", "code", branchId, code],
+  queryFn: ({ signal }: Signal) => requestJson(variantsPath({ code }, branchId), codeResponseSchema, { signal }),
+});
+/** The units the lines of the sale have in another branch. */
+export const lineStockQuery = (variantIds: readonly string[], branchId: string) => ({
+  queryKey: ["in-store-sale", "line-stock", branchId, ...variantIds], staleTime: 0,
+  queryFn: ({ signal }: Signal) => requestJson(variantsPath({ ids: variantIds.join(",") }, branchId), stockResponseSchema, { signal }),
 });
 
 /** The sale documents' requests as the screen runs them. */

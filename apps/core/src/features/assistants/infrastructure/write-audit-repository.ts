@@ -10,7 +10,10 @@ import { getCompanyId, prisma, requireActiveTransaction } from "@core/src/shared
 export type WriteAuditError = Readonly<{ code: "INVALID_AUDIT_ENTRY" | "INVALID_STORED_DATA"; message: string }>;
 
 const auditValue = z.union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.string())]);
-const changesSchema = z.array(z.strictObject({ field: z.enum(auditFields), before: auditValue, after: auditValue })).min(1);
+const changeSchema = z.strictObject({ field: z.enum(auditFields), before: auditValue, after: auditValue, warehouse: z.strictObject({ id: z.uuid(), name: z.string().min(1) }).optional() })
+  .refine((change) => change.warehouse === undefined || change.field === "stock")
+  .transform(({ warehouse, ...change }) => (warehouse === undefined ? change : { ...change, warehouse }));
+const changesSchema = z.array(changeSchema).min(1);
 const photoSourcesSchema = z.array(z.strictObject({ imageId: z.uuid(), link: z.string().min(1) }));
 
 /** The stored shape, shared by the insert (validated before the statement) and the read (validated after it). */

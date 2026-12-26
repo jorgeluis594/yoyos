@@ -5,13 +5,14 @@ import type { UserId } from "@shared/identity";
 import type { Currency, Money } from "@shared/money";
 import type { RegisterShiftId } from "@core/src/features/orders/domain/order";
 import type { ShiftSummary, SignedMoney } from "@core/src/features/cash-register/domain/shift-summary";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 
 export type { RegisterShiftId };
 export type CashRegisterId = string & { readonly __brand: "CashRegisterId" };
 
 /** A shift in which sales are charged. `currency` of `openingAmount` is the company's at opening time. */
 export type OpenShift = Readonly<{
-  status: "open"; id: RegisterShiftId; registerId: CashRegisterId; openingAmount: Money; openedAt: Date; openedByUserId: UserId;
+  status: "open"; id: RegisterShiftId; registerId: CashRegisterId; branchId: BranchId; openingAmount: Money; openedAt: Date; openedByUserId: UserId;
 }>;
 
 export type InvalidAmount = Readonly<{ code: "INVALID_AMOUNT"; message: string }>;

@@ -6,6 +6,7 @@ import { buildPendingOrder, type OrderAggregate } from "@core/src/features/order
 import type { ImageId } from "@core/src/features/orders/domain/payment";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const companyId = id(1) as CompanyId;
@@ -15,7 +16,7 @@ const context = { companyId, userId: "seller" as UserId };
 const reportedAt = new Date("2026-09-29T13:00:00Z");
 
 function orderWithReport(): OrderAggregate {
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: orderId, companyId, sellerId: context.userId, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: orderId, companyId, sellerId: context.userId, customer: { kind: "general_public" },
     createdAt: new Date("2026-09-29T12:00:00Z"), items: [{ id: id(4) as OrderItemId, variantId: id(5) as VariantId,
       productName: "Item", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });
   if (!built.success) throw new Error("Invalid test order");

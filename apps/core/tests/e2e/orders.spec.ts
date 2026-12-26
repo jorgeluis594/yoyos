@@ -2,7 +2,6 @@ import { formatCurrency } from "@core/app/format-currency";
 import { browserExpect, chooseOption, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { orders } from "@core/src/features/orders/composition";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
@@ -11,6 +10,7 @@ import { chooseDistrict, chooseDistrictInProvince } from "@core/tests/e2e/distri
 import { seedProduct } from "@core/src/features/products/infrastructure/product-seed";
 import { addPayment, addToOrder, editDelivery, goToSales, orderLabels, orderTotal, chosenDeliveryOption, deliveryOptions } from "@core/tests/e2e/order-view-helpers";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("seller completes a wallet sale and sees backend totals and stock", async ({ page, request }) => {
   // The browser's own leave warning on reload and close is accepted: this test reloads and navigates with a sale started.
@@ -134,7 +134,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
       await prisma.warehouseStock.updateMany({ where: { variantId: stock.variantId }, data: { quantity: 25n } });
       const sellerId = (await systemPrisma.user.findUniqueOrThrow({ where: { email } })).id;
       for (let index = 0; index < 21; index++) {
-        expect(await orders.registerImmediateSale({ pricing: "automatic_discounts", id: crypto.randomUUID() as OrderId, 
+        expect(await orders.registerImmediateSale({ place: { kind: "main" }, pricing: "automatic_discounts", id: crypto.randomUUID() as OrderId, 
           items: [{ variantId: stock.variantId as VariantId, quantity: 1 as PositiveInteger }] },
         { companyId: tenantId as CompanyId, userId: sellerId as UserId })).toMatchObject({ success: true });
       }
@@ -180,7 +180,7 @@ test("seller completes a wallet sale and sees backend totals and stock", async (
         await prisma.product.deleteMany();
       });
       await systemPrisma.user.deleteMany({ where: { email: accountEmail } });
-      if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+      if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
     }
   }
 });
@@ -234,7 +234,7 @@ test("pending order remains active when paid before delivery", async ({ page }) 
       await prisma.product.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
   }
 });
 
@@ -332,6 +332,6 @@ test("new order saves partial payments, paid pending delivery and configured del
       await prisma.companyDeliverySettings.deleteMany();
     });
     await systemPrisma.user.deleteMany({ where: { email } });
-    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
+    if (user?.companyId) await withTenantIsolation(user.companyId, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: user.companyId! } }); });
   }
 });

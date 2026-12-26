@@ -49,7 +49,7 @@ afterAll(async () => {
     await deleteSeededProducts();
     await prisma.image.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
   await systemPrisma.user.deleteMany({ where: { id: userId } });
@@ -139,4 +139,19 @@ test("Image.sourceUrl accepts https links and refuses other schemes", async () =
   await expect(create("http://cdn.example.test/a.jpg")).rejects.toThrow(/Image_source_url_valid/);
   await expect(create(`https://x.test/${"a".repeat(2048)}`)).rejects.toThrow(/Image_source_url_valid/);
   expect(b.companyId).toBe(companyB);
+});
+
+test("reads back a stock change with its warehouse next to rows written without one", async () => {
+  const [a] = stores;
+  const warehouse = { id: randomUUID(), name: "Surco" };
+  const change = { field: "stock" as const, before: 5, after: 12 };
+  const saved = await withTenantIsolation(companyA, () => withinTransaction(async () => {
+    const first = await insertWriteAudit(entryFor(a!, { changes: [change], at: new Date(at.getTime() + 1000) }));
+    if (!first.success) return first;
+    const second = await insertWriteAudit(entryFor(a!, { changes: [{ ...change, warehouse }], at: new Date(at.getTime() + 2000) }));
+    return second.success ? ok(undefined) : second;
+  }));
+  expect(saved.success).toBe(true);
+  const read = await withTenantIsolation(companyA, () => readWriteAudits(a!.productId));
+  expect(read.success ? read.data.slice(-2).map((row) => row.changes) : read).toEqual([[change], [{ ...change, warehouse }]]);
 });

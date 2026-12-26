@@ -40,7 +40,7 @@ async function openOrder() {
   cleanups.push(async () => {
     await withTenantIsolation(companyId, async () => {
       await prisma.taxSubmission.deleteMany(); await prisma.saleDocument.deleteMany(); await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await prisma.order.deleteMany(); await deleteSeededProducts();
-      await systemPrisma.user.delete({ where: { id: userId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.delete({ where: { id: userId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   });
   const orderId = randomUUID();

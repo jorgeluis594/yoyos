@@ -31,6 +31,7 @@ import { announceFocus, formOf, NewVariantEditor, sameForm, VariantRowEditor, ty
 import { useProductDraft } from "./draft-guard";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
+import { useStockPlaces } from "./use-stock-places";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Bulk = "salePrice" | "stock" | "purchasePrice";
@@ -50,6 +51,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
+  const warehouseName = useStockPlaces().warehouses.find((warehouse) => warehouse.id === editor.warehouseId)?.name;
   const [bulk, setBulk] = useState<Bulk | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [listing, setListing] = useState(false);
@@ -186,7 +188,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   </View>;
 
   const footer = <View style={styles.footer}>
-    <View style={styles.total}><ThemedText type="smallBold">{t("stockTotal")}</ThemedText><ThemedText type="smallBold">{editorSummary(draft).stock}</ThemedText></View>
+    <View style={styles.total}><ThemedText type="smallBold">{warehouseName && draft.saved ? t("stockTotalIn", { name: warehouseName }) : t("stockTotal")}</ThemedText><ThemedText type="smallBold">{editorSummary(draft).stock}</ThemedText></View>
     {draft.saved && missing > 0 ? <View style={[styles.notice, { backgroundColor: theme.secondary }]}>
       {missing === 1 && uncreated.items[0] ? <>
         <ThemedText type="small">{t("uncreatedOne", { label: uncreated.items[0].label })}</ThemedText>

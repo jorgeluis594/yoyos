@@ -11,8 +11,9 @@ import { prisma, requireActiveTransaction } from "@core/src/shared/infrastructur
 import type { ClosedShift, CashRegisterId, OpenShift, RegisterShift, RegisterShiftId } from "@core/src/features/cash-register/domain/register-shift";
 import type { RegisterFailure } from "@core/src/features/cash-register/application/open-register";
 import type { ClosedShiftRow } from "@core/src/features/cash-register/application/read-shifts";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 
-const openShiftRow = z.object({ id: z.uuid(), registerId: z.uuid(), currency: z.enum(currencies), openingAmount: z.string().regex(/^\d{1,13}(\.\d{1,2})?$/),
+const openShiftRow = z.object({ id: z.uuid(), registerId: z.uuid(), branchId: z.uuid(), currency: z.enum(currencies), openingAmount: z.string().regex(/^\d{1,13}(\.\d{1,2})?$/),
   openedAt: z.date(), openedByUserId: z.string().min(1) });
 
 const amountText = z.string().regex(/^-?\d{1,13}(\.\d{1,2})?$/);
@@ -33,19 +34,26 @@ export function unavailable(companyId: CompanyId, operation: string, cause: unkn
 function openShift(companyId: CompanyId, row: unknown): Result<OpenShift, RegisterFailure> {
   const parsed = openShiftRow.safeParse(row);
   if (!parsed.success) return invalid(companyId, typeof row === "object" && row !== null && "id" in row ? row.id : null);
-  const { id, registerId, currency, openingAmount, openedAt, openedByUserId } = parsed.data;
-  return ok({ status: "open", id: id as RegisterShiftId, registerId: registerId as CashRegisterId,
+  const { id, registerId, branchId, currency, openingAmount, openedAt, openedByUserId } = parsed.data;
+  return ok({ status: "open", id: id as RegisterShiftId, registerId: registerId as CashRegisterId, branchId: branchId as BranchId,
     openingAmount: { amount: Number(openingAmount), currency }, openedAt, openedByUserId: openedByUserId as OpenShift["openedByUserId"] });
 }
 
-/** A concurrent first opening waits on the unique main register and then reads the winner's row. */
-export async function ensureMainRegister(id: CashRegisterId, createdAt: Date, companyId: CompanyId): Promise<Result<CashRegisterId, RegisterFailure>> {
+/**
+ * The register of a branch, created at its first opening. A concurrent first opening waits on the unique register of the branch and then
+ * reads the winner's row.
+ */
+export async function ensureBranchRegister(id: CashRegisterId, createdAt: Date, companyId: CompanyId, branchId: BranchId): Promise<Result<CashRegisterId, RegisterFailure>> {
   requireActiveTransaction(companyId);
   try {
-    await prisma.$executeRaw`INSERT INTO "CashRegister" (id, "isMain", "createdAt") VALUES (${id}::uuid, true, ${createdAt}) ON CONFLICT DO NOTHING`;
-    const main = await prisma.cashRegister.findFirstOrThrow({ where: { companyId, isMain: true }, select: { id: true } });
-    return ok(main.id as CashRegisterId);
-  } catch (cause) { return unavailable(companyId, "ensure_main_register", cause); }
+    await prisma.$executeRaw`INSERT INTO "CashRegister" (id, "branchId", "createdAt")
+      SELECT ${id}::uuid, b.id, ${createdAt} FROM "Branch" b WHERE b."companyId" = ${companyId}::uuid AND b.id = ${branchId}::uuid ON CONFLICT DO NOTHING`;
+    const register = await prisma.cashRegister.findFirst({ where: { companyId, branchId }, select: { id: true } });
+    if (register) return ok(register.id as CashRegisterId);
+    // Branches are never deleted, so only a business left without its main one reaches this.
+    log.error({ event: "main_branch_missing", companyId, stage: "ensure_register" }, "main_branch_missing");
+    return err({ code: "INVALID_STORED_DATA", message: "The branch of the register does not exist" });
+  } catch (cause) { return unavailable(companyId, "ensure_branch_register", cause); }
 }
 
 /** `ON CONFLICT DO NOTHING` covers both the open-shift index and the id, and leaves the transaction usable. */
@@ -59,13 +67,16 @@ export async function insertShift(shift: OpenShift, companyId: CompanyId): Promi
   } catch (cause) { return unavailable(companyId, "insert_shift", cause); }
 }
 
-const columns = { id: true, registerId: true, currency: true, openingAmount: true, openedAt: true, openedByUserId: true } as const;
+const columns = { id: true, registerId: true, currency: true, openingAmount: true, openedAt: true, openedByUserId: true,
+  register: { select: { branchId: true } } } as const;
 
-/** The open shift of the company's main register, or null when the register is closed. */
-export async function findOpenShift(companyId: CompanyId): Promise<Result<OpenShift | null, RegisterFailure>> {
+/** The open shift of a branch's register, or null when that register is closed. */
+export async function findOpenShift(companyId: CompanyId, branchId: BranchId): Promise<Result<OpenShift | null, RegisterFailure>> {
   try {
-    const row = await prisma.registerShift.findFirst({ where: { companyId, closedAt: null, register: { isMain: true } }, select: columns });
-    return row ? openShift(companyId, { ...row, openingAmount: row.openingAmount.toString() }) : ok(null);
+    const found = await prisma.registerShift.findFirst({ where: { companyId, closedAt: null, register: { branchId } }, select: columns });
+    if (!found) return ok(null);
+    const { register, ...row } = found;
+    return openShift(companyId, { ...row, branchId: register.branchId, openingAmount: row.openingAmount.toString() });
   } catch (cause) { return unavailable(companyId, "find_open_shift", cause); }
 }
 
@@ -76,8 +87,9 @@ export async function findOpenShift(companyId: CompanyId): Promise<Result<OpenSh
 export async function lockOpenShift(shiftId: RegisterShiftId, companyId: CompanyId): Promise<Result<OpenShift | null, RegisterFailure>> {
   requireActiveTransaction(companyId);
   try {
-    const rows = await prisma.$queryRaw<unknown[]>`SELECT id, "registerId", currency, "openingAmount"::text AS "openingAmount", "openedAt", "openedByUserId"
-      FROM "RegisterShift" WHERE "companyId" = ${companyId}::uuid AND id = ${shiftId}::uuid AND "closedAt" IS NULL FOR SHARE`;
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT s.id, s."registerId", r."branchId", s.currency, s."openingAmount"::text AS "openingAmount", s."openedAt", s."openedByUserId"
+      FROM "RegisterShift" s JOIN "CashRegister" r ON r.id = s."registerId" AND r."companyId" = s."companyId"
+      WHERE s."companyId" = ${companyId}::uuid AND s.id = ${shiftId}::uuid AND s."closedAt" IS NULL FOR SHARE OF s`;
     return rows.length === 0 ? ok(null) : openShift(companyId, rows[0]);
   } catch (cause) { return unavailable(companyId, "lock_open_shift", cause); }
 }
@@ -99,9 +111,10 @@ function registerShift(companyId: CompanyId, row: unknown): Result<RegisterShift
 /** Any shift of the company, open or closed. `lock` takes its row alone until the caller's transaction ends. */
 async function readRegisterShift(shiftId: RegisterShiftId, companyId: CompanyId, lock: Prisma.Sql, operation: string): Promise<Result<RegisterShift | null, RegisterFailure>> {
   try {
-    const rows = await prisma.$queryRaw<unknown[]>`SELECT id, "registerId", currency, "openingAmount"::text AS "openingAmount", "openedAt", "openedByUserId", "closedAt", "closedByUserId",
-      "countedAmount"::text AS "countedAmount", "expectedCash"::text AS "expectedCash", difference::text AS difference, summary
-      FROM "RegisterShift" WHERE "companyId" = ${companyId}::uuid AND id = ${shiftId}::uuid ${lock}`;
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT s.id, s."registerId", r."branchId", s.currency, s."openingAmount"::text AS "openingAmount", s."openedAt", s."openedByUserId",
+      s."closedAt", s."closedByUserId", s."countedAmount"::text AS "countedAmount", s."expectedCash"::text AS "expectedCash", s.difference::text AS difference, s.summary
+      FROM "RegisterShift" s JOIN "CashRegister" r ON r.id = s."registerId" AND r."companyId" = s."companyId"
+      WHERE s."companyId" = ${companyId}::uuid AND s.id = ${shiftId}::uuid ${lock}`;
     return rows.length === 0 ? ok(null) : registerShift(companyId, rows[0]);
   } catch (cause) { return unavailable(companyId, operation, cause); }
 }
@@ -111,7 +124,7 @@ export const findShift = (shiftId: RegisterShiftId, companyId: CompanyId) => rea
 /** Takes the shift's row alone: it waits for every charge and expense sharing it, and later ones wait and find it closed. */
 export function lockShift(shiftId: RegisterShiftId, companyId: CompanyId) {
   requireActiveTransaction(companyId);
-  return readRegisterShift(shiftId, companyId, Prisma.sql`FOR NO KEY UPDATE`, "lock_shift");
+  return readRegisterShift(shiftId, companyId, Prisma.sql`FOR NO KEY UPDATE OF s`, "lock_shift");
 }
 
 export async function shiftExists(shiftId: RegisterShiftId, companyId: CompanyId): Promise<Result<boolean, RegisterFailure>> {
@@ -133,19 +146,24 @@ export async function storeClosure(shift: ClosedShift, companyId: CompanyId): Pr
   } catch (cause) { return unavailable(companyId, "store_closure", cause); }
 }
 
-const closedRow = z.object({ id: z.uuid(), currency: z.enum(currencies), openedAt: z.date(), openedByUserId: z.string().min(1), closedAt: z.date(), closedByUserId: z.string().min(1),
+const closedRow = z.object({ id: z.uuid(), branchId: z.uuid(), branchName: z.string(), currency: z.enum(currencies), openedAt: z.date(), openedByUserId: z.string().min(1), closedAt: z.date(), closedByUserId: z.string().min(1),
   difference: amountText, sold: amountText });
 
-/** The columns the list shows, without the summaries of the whole page. */
-export async function listClosedShifts(page: Readonly<{ offset: number; limit: number }>, companyId: CompanyId): Promise<Result<Readonly<{ rows: readonly ClosedShiftRow[]; total: number }>, RegisterFailure>> {
+/** The columns the list shows, without the summaries of the whole page. `branchId` null lists every branch. */
+export async function listClosedShifts(page: Readonly<{ offset: number; limit: number }>, companyId: CompanyId, branchId: BranchId | null):
+  Promise<Result<Readonly<{ rows: readonly ClosedShiftRow[]; total: number }>, RegisterFailure>> {
   try {
-    const rows = await prisma.$queryRaw<unknown[]>`SELECT id, currency, "openedAt", "openedByUserId", "closedAt", "closedByUserId", difference::text AS difference,
-        summary #>> '{summary,soldAmount,amount}' AS sold
-      FROM "RegisterShift" WHERE "companyId" = ${companyId}::uuid AND "closedAt" IS NOT NULL ORDER BY "closedAt" DESC, id LIMIT ${page.limit} OFFSET ${page.offset}`;
-    const total = await prisma.registerShift.count({ where: { companyId, closedAt: { not: null } } });
+    const ofBranch = branchId ? Prisma.sql`AND r."branchId" = ${branchId}::uuid` : Prisma.empty;
+    const rows = await prisma.$queryRaw<unknown[]>`SELECT s.id, r."branchId", b.name AS "branchName", s.currency, s."openedAt", s."openedByUserId", s."closedAt", s."closedByUserId",
+        s.difference::text AS difference, s.summary #>> '{summary,soldAmount,amount}' AS sold
+      FROM "RegisterShift" s JOIN "CashRegister" r ON r.id = s."registerId" AND r."companyId" = s."companyId"
+      JOIN "Branch" b ON b.id = r."branchId" AND b."companyId" = r."companyId"
+      WHERE s."companyId" = ${companyId}::uuid AND s."closedAt" IS NOT NULL ${ofBranch} ORDER BY s."closedAt" DESC, s.id LIMIT ${page.limit} OFFSET ${page.offset}`;
+    const total = await prisma.registerShift.count({ where: { companyId, closedAt: { not: null }, ...branchId ? { register: { branchId } } : {} } });
     const parsed = z.array(closedRow).safeParse(rows);
     if (!parsed.success) return invalid(companyId, null);
-    return ok({ total, rows: parsed.data.map(({ currency, difference, sold, ...row }) => ({ id: row.id as RegisterShiftId, openedAt: row.openedAt,
+    return ok({ total, rows: parsed.data.map(({ currency, difference, sold, branchId: id, branchName, ...row }) => ({ id: row.id as RegisterShiftId,
+      branch: { id: id as BranchId, name: branchName }, openedAt: row.openedAt,
       openedByUserId: row.openedByUserId as UserId, closedAt: row.closedAt, closedByUserId: row.closedByUserId as UserId,
       soldAmount: { amount: Number(sold), currency }, difference: { amount: Number(difference), currency } })) });
   } catch (cause) { return unavailable(companyId, "list_closed_shifts", cause); }

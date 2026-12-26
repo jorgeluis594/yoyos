@@ -1,6 +1,5 @@
 import { browserExpect, chooseOption, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
-import { productEditing } from "@core/src/features/products/product-editing";
 import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
@@ -9,6 +8,7 @@ import { chooseDeliveryOption, chosenDeliveryOption, deliveryAgencies, deliveryO
 import { deleteAgencies, insertAgency, seededCourier } from "@core/src/features/delivery-settings/infrastructure/courier-catalog-fixture";
 import { deliveryOptionsSchema } from "@shared/contracts/delivery-settings";
 import { signedUpSeller } from "@core/tests/support/test-seller";
+import { productEditing } from "@core/tests/support/main-stock";
 
 test("save_changes rejects an obsolete price without writes, answers the saved order and replaces a pickup from the open card", async ({ page }) => {
   const email = `rated-web-${crypto.randomUUID()}@example.test`;
@@ -22,7 +22,7 @@ test("save_changes rejects an obsolete price without writes, answers the saved o
       const product = await productEditing.create({ name: "Rated product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } });
-      expect(await orders.create({ pricing: "automatic_discounts", id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },
+      expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },
         { companyId: tenantId as CompanyId, userId: userId as UserId })).toMatchObject({ success: true });
     });
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: 0, agency: { enabled: false }, home: { enabled: false },
@@ -110,7 +110,7 @@ test("save_changes rejects an obsolete price without writes, answers the saved o
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyDeliverySettings.deleteMany();
       await systemPrisma.user.deleteMany({ where: { email } });
-      await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
   }
 });
@@ -128,7 +128,7 @@ test("a seller moves an order from home delivery to an agency without choosing t
       const product = await productEditing.create({ name: "Moved product", currency: "PEN", options: [], variants: [{ values: [], salePrice: 10, initialStock: 3 }] }, await signedUpSeller());
       if (!product.success) throw new Error("Expected product");
       const variant = await prisma.productVariant.findFirstOrThrow({ where: { productId: product.data } });
-      expect(await orders.create({ pricing: "automatic_discounts", id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },
+      expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId as OrderId, items: [{ variantId: variant.id as VariantId, quantity: 1 as PositiveInteger }] },
         { companyId: tenantId as CompanyId, userId: userId as UserId })).toMatchObject({ success: true });
     });
     const shalom = await seededCourier("shalom");
@@ -196,7 +196,7 @@ test("a seller moves an order from home delivery to an agency without choosing t
       await prisma.deliveryRate.deleteMany(); await prisma.quotation.deleteMany();
       await prisma.deliveryZoneDistrict.deleteMany(); await prisma.deliveryOptionAgency.deleteMany(); await prisma.deliveryOption.deleteMany(); await prisma.deliveryZone.deleteMany();
       await prisma.companyCourier.deleteMany(); await prisma.companyDeliverySettings.deleteMany();
-      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+      await systemPrisma.user.deleteMany({ where: { email } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
     });
     await deleteAgencies(agencyIds);
   }

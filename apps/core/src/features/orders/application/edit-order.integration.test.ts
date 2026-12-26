@@ -11,12 +11,17 @@ import { findOrderAggregate, findOrderForUpdate, saveDelivery, saveDispatchSched
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import { orderStateMachine, parseRatedDeliverySelection } from "@core/src/features/orders/domain/order-state-machine";
 import type { DeliveryEdit, OrderLineQuantity, OrderLineRequest, OrderPart } from "@core/src/features/orders/domain/order-edit";
-import { findProductIdsOfVariants, findSellableVariants, findVariantPricing, findVariantStock } from "@core/src/features/products";
+import { findProductIdsOfVariants, findVariantPricing } from "@core/src/features/products";
 import { deliverySettings } from "@core/src/features/delivery-settings/composition";
 import { prisma, systemPrisma, withLockedForUpdate, withinTransaction, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { findSellableVariants, mainStock } from "@core/tests/support/main-stock";
+import { findVariantStock as findWarehouseStock } from "@core/src/features/products";
+import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
+
+const readOrderStock = orderStockReader(findWarehouseStock);
 
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
 const ana = { name: "Ana", phone: "999", identity: { kind: "absent" as const } };
@@ -43,7 +48,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
   const create = (items: [VariantId, number][] = [[trajeS, 1], [trajeM, 1], [deadpool, 1]]) => run(async () => {
     const id = randomUUID() as OrderId;
     const [first, ...rest] = items.map(([variantId, quantity]) => ({ variantId, quantity: q(quantity) }));
-    const created = await orders.create({ pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id, items: [first!, ...rest] }, context);
     if (!created.success) throw new Error(created.error.message);
     return id;
   });
@@ -76,7 +81,7 @@ async function shop(stocks = { traje: 5, deadpool: 4 }) {
     const { deleteSeededProducts } = await import("@core/src/features/products/infrastructure/product-seed");
     await deleteSeededProducts();
     await systemPrisma.user.delete({ where: { id: sellerId } });
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
   return { companyId, sellerId, context, trajeS, trajeM, deadpool, run, create, pay, load, stock, edit, lines, cleanup };
@@ -161,7 +166,7 @@ test("edits the items of an order a restock already served and settles only the 
     expect(unwrap(await s.edit(id, { items: s.lines([s.deadpool, 1]) }, stale.revisions)).stockDue).toMatchObject({ kind: "waiting" });
     const restocked = await s.run(() => withinTransaction(async () => {
       await prisma.warehouseStock.updateMany({ where: { variantId: s.deadpool }, data: { quantity: { increment: 5n } } });
-      const published = await publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds: [s.deadpool] });
+      const published = await publishStockEvent("product_stock_increased", { companyId: s.companyId, warehouseId: (await mainStock()).warehouseId, variantIds: [s.deadpool] });
       return published.success ? ok(published.data) : published;
     }));
     expect(restocked).toMatchObject({ success: true, data: { deducted: 1 } });
@@ -188,7 +193,7 @@ const deducted = (s: Shop, orderId: OrderId) => s.run(async () => (await prisma.
   .map((item) => [item.variantId, Number(item.quantity), Number(item.stockDeductedQuantity)] as const));
 const restock = (s: Shop, variantId: VariantId, units: bigint) => s.run(() => withinTransaction(async () => {
   await prisma.warehouseStock.updateMany({ where: { variantId }, data: { quantity: { increment: units } } });
-  const published = await publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds: [variantId] });
+  const published = await publishStockEvent("product_stock_increased", { companyId: s.companyId, warehouseId: (await mainStock()).warehouseId, variantIds: [variantId] });
   return published.success ? ok(published.data) : published;
 }));
 
@@ -462,8 +467,8 @@ test("answers VARIANT_NOT_FOUND when a new variant is deleted between the lookup
       findVariantPricing: async (ids) => { const found = await findVariantPricing(ids); return found.success ? found : err({ code: "PERSISTENCE_UNAVAILABLE", message: found.error.message }); },
       resolveRatedDelivery: async () => err({ code: "PERSISTENCE_UNAVAILABLE", message: "unused" }),
       saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch: async () => ok(null), publishStockEvent: (payload) => publishStockEvent("order_edited", payload),
-      publishStockIncreased: (variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, variantIds }),
-      findVariantStock, newItemId: () => randomUUID() as OrderItemId,
+      publishStockIncreased: (warehouseId, variantIds) => publishStockEvent("product_stock_increased", { companyId: s.companyId, warehouseId, variantIds }),
+      findVariantStock: readOrderStock, newItemId: () => randomUUID() as OrderItemId,
       ...orderDiscountDependencies, findProductIdsOfVariants };
     const result = await s.run(() => editOrder({ orderId: id, items: { base: revisions.items, lines: s.lines([s.deadpool, 1], [variantId, 1]).lines as never } }, s.context, deps));
     expect(result).toMatchObject({ success: false, error: { code: "VARIANT_NOT_FOUND", variantId } });
@@ -564,7 +569,7 @@ test("rolls back items and customer when the transaction ends during stock deduc
       saveItemChanges, saveOrderCustomer, ...editCustomerDependencies, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch: async () => ok(null),
       publishStockEvent: async () => err({ code: "PERSISTENCE_UNAVAILABLE" as const, message: "closed", transactionEnding: true as const }),
       publishStockIncreased: async () => ok(null),
-      findVariantStock, newItemId: () => randomUUID() as OrderItemId,
+      findVariantStock: readOrderStock, newItemId: () => randomUUID() as OrderItemId,
       ...orderDiscountDependencies, findProductIdsOfVariants };
     const result = await s.run(() => editOrder({ orderId: id, items: { base: revisions.items, lines: s.lines([s.deadpool, 1]).lines as never },
       customer: { base: revisions.customer, value: { name: "Marta", phone: "+51999000111" } as never } }, s.context, deps));

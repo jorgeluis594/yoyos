@@ -5,6 +5,9 @@ import { data, redirect, type ActionFunctionArgs, type ClientActionFunctionArgs,
 import { privateUserContext } from "@/private-user-context";
 import { lostResponse, lostResponseStatus } from "@core/app/routes/lost-response";
 import { productEditing } from "@core/src/features/products/product-editing";
+import { requireStockPlaces } from "@core/app/stock-places";
+import { variantStockWhere } from "@core/src/composition/stock-places";
+import type { StockScope, WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { productVariantActions } from "@core/src/features/products/product-variant-actions";
 import { toProductDetailResponse } from "@core/src/features/products/presentation/product-presenter";
 import { saveErrors } from "@core/src/features/products/presentation/messages";
@@ -34,9 +37,9 @@ function namedIntent(body: string): VariantIntent {
 }
 
 /** The product as it is now, for the rejections whose text names a stock or a price; `null` when it cannot be read. */
-async function currentProduct(productId: ProductId, canSeeCost: boolean) {
+async function currentProduct(productId: ProductId, canSeeCost: boolean, scope: StockScope) {
   try {
-    const result = await productEditing.get(productId);
+    const result = await productEditing.get(productId, scope);
     return result.success && result.data ? toProductDetailResponse(result.data, canSeeCost).product : null;
   } catch { return null; }
 }
@@ -54,15 +57,21 @@ export async function action({ request, params, context }: ActionFunctionArgs): 
   const userId = user.id as UserId;
   const canSeeCost = permissions.includes("products.view_cost");
   try {
-    const result = parsed.data.intent === "update" ? await productVariantActions.update({ ...ids, ...parsed.data.request }, userId)
-      : parsed.data.intent === "status" ? await productVariantActions.changeStatus({ ...ids, status: parsed.data.request.status }, userId)
-      : await productVariantActions.delete(ids, userId);
+    const request = parsed.data;
+    const places = await requireStockPlaces(context);
+    // These actions type no count: what they answer adds up every warehouse of the person.
+    const scope = places.warehouses.map(({ id }) => id as WarehouseId);
+    const result = request.intent === "update"
+      ? await productVariantActions.update({ ...ids, ...request.request, warehouseId: null }, userId, scope)
+      : request.intent === "status" ? await productVariantActions.changeStatus({ ...ids, status: request.request.status }, userId, scope)
+      : await productVariantActions.delete(ids, userId, scope);
     // A deleted variant answers no detail: the page reloads the product itself.
     if (result.success && intent === "delete") return { intent: "delete", deleted: true };
     const needsProduct = !result.success && (result.error.code === "VARIANT_HAS_STOCK"
       || (result.error.code === "VALIDATION_ERROR" && "issues" in result.error && (result.error.issues as readonly { reason: string }[]).some((issue) => issue.reason === "SALE_PRICE_NOT_ABOVE_VOLUME_PRICE")));
     const outcome = outcomeFor(intent, result, {
-      product: needsProduct ? await currentProduct(ids.productId, canSeeCost) : null, variantId: ids.variantId,
+      product: needsProduct ? await currentProduct(ids.productId, canSeeCost, scope) : null, variantId: ids.variantId,
+      where: !result.success && result.error.code === "VARIANT_HAS_STOCK" ? await variantStockWhere([ids.variantId], places) : undefined,
       ...(parsed.data.intent === "status" ? { status: parsed.data.request.status } : {}),
     }, language);
     return result.success && "saved" in outcome ? { ...outcome, product: toProductDetailResponse(result.data, canSeeCost).product } : outcome;

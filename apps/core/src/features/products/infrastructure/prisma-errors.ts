@@ -21,6 +21,7 @@ export const isDuplicateCombination = (error: unknown) => violates(error, "Produ
 export const isDuplicateOptionId = (error: unknown) => violates(error, "ProductOption_pkey", "ProductOptionValue_pkey");
 export const isDuplicateProductId = (error: unknown) => ["Product_pkey", "Product_id_key"].includes(violatedIndex(error) ?? "");
 export const isForeignKeyOfOrders = (error: unknown) => mentions(error, "OrderItem_companyId_variantId_fkey");
+export const isForeignKeyOfStock = (error: unknown) => mentions(error, "WarehouseStock_companyId_variantId_fkey");
 export const isForeignKeyViolation = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2003";
 export const isMissingRow = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025";
 export const isDuplicateCategoryName = (error: unknown) => violates(error, "ProductCategory_companyId_normalizedName_key");

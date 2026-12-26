@@ -1,3 +1,4 @@
+import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { err, ok } from "@shared/functional";
 import type { Result } from "@shared/result";
 import { buildPendingOrder, orderStateMachine, type OrderAggregate, type OrderDomainError } from "@core/src/features/orders/domain/order-state-machine";
@@ -78,7 +79,7 @@ export function chatOrderBuyerCopy(customer: Readonly<{ name: string | null; pho
 }
 
 /** Everything a new chat order needs besides its items. The use case allocates `number` only when `needsNewChatOrder` says so. */
-export type NewChatOrderSeed = Readonly<{ number: OrderNumber; companyId: CompanyId; sellerId: UserId; chatId: ChatId; contactId: ContactId;
+export type NewChatOrderSeed = Readonly<{ number: OrderNumber; companyId: CompanyId; branchId: BranchId; sellerId: UserId; chatId: ChatId; contactId: ContactId;
   /** The contact customer's name and phone the new order starts with. */
   buyer: ChatOrderBuyerCopy;
   /** The message being applied: the source of the pendings it creates. */
@@ -117,7 +118,7 @@ export function needsNewChatOrder(target: ChatOrderTarget, pendings: ChatPending
   let counter = 0;
   const unique = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
   const dryRun = applyChatActions(target, pendings, actions, { newOrderId: () => zero as OrderId, newItemId: () => unique() as OrderItemId, newPendingId: () => unique() as ChatPendingId }, new Date(0), limits,
-    { number: 1001 as OrderNumber, companyId: zero as CompanyId, sellerId: "dry-run" as UserId, chatId: zero as ChatId, contactId: zero as ContactId, buyer: { kind: "none" }, messageId: zero as ChatMessageId });
+    { number: 1001 as OrderNumber, companyId: zero as CompanyId, branchId: zero as BranchId, sellerId: "dry-run" as UserId, chatId: zero as ChatId, contactId: zero as ContactId, buyer: { kind: "none" }, messageId: zero as ChatMessageId });
   return dryRun.success && dryRun.data.createdOrder !== null;
 }
 
@@ -215,7 +216,7 @@ function addItem(state: State, action: Extract<ResolvedChatAction, { kind: "add"
     return done;
   }
   const previous = state.target.kind === "closed" ? state.target : null;
-  const order = buildPendingOrder({ number: seed.number, id: ids.newOrderId(), companyId: seed.companyId, sellerId: seed.sellerId,
+  const order = buildPendingOrder({ number: seed.number, id: ids.newOrderId(), companyId: seed.companyId, branchId: seed.branchId, sellerId: seed.sellerId,
     customer: { kind: "contact", contactId: seed.contactId, name: seed.buyer.kind === "copy" ? seed.buyer.name : null, phone: seed.buyer.kind === "copy" ? seed.buyer.phone : null }, createdAt: now,
     items: [{ id: ids.newItemId(), ...item, quantity, mentionedPrice }] });
   if (!order.success) return order;

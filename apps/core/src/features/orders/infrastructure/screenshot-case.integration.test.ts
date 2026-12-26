@@ -50,7 +50,7 @@ async function shop() {
   });
   const order = (variantId: VariantId = trajeS) => run(async () => {
     const id = randomUUID() as OrderId;
-    const created = await orders.create({ pricing: "automatic_discounts", id, items: [{ variantId, quantity: 1 as PositiveInteger }] }, context);
+    const created = await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id, items: [{ variantId, quantity: 1 as PositiveInteger }] }, context);
     if (!created.success) throw new Error(created.error.message);
     const itemId = (await prisma.orderItem.findFirstOrThrow({ where: { orderId: id } })).id as OrderItemId;
     return { id, itemId };
@@ -90,7 +90,7 @@ async function shop() {
     await prisma.customer.deleteMany();
     await deleteSeededProducts();
     await systemPrisma.user.deleteMany({ where: { companyId } });
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.delete({ where: { id: companyId } });
   });
   return { companyId, sellerId, chatId: seeded.chatId, run, products, variants: { trajeS, deadpoolM, gorraN }, message, order, addedChange, keep, chosen, caseOf, edit, cleanup };

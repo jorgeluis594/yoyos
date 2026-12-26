@@ -94,10 +94,10 @@ const summarySchema = z.strictObject({
 const searchOutput = z.strictObject({ catalogo: text, pagina: z.number(), total: z.number(), hay_mas: text.optional(), mensaje: text.optional(), productos: z.array(summarySchema).readonly() });
 const productOutput = z.strictObject({
   catalogo: text, id: text, nombre: text, descripcion: text.optional(), opciones: z.array(z.strictObject({ nombre: text, valores: z.array(text).readonly() })).readonly(),
-  en_catalogo: inCatalog, stock: text.optional(), categorias: text.optional(), enlace: text, enlace_cliente: text.optional(),
+  en_catalogo: inCatalog, stock: text.optional(), almacenes: z.array(text).readonly().optional(), categorias: text.optional(), enlace: text, enlace_cliente: text.optional(),
   fotos: z.array(z.strictObject({ id: text, lugar: text, direccion: text.nullable() })).readonly().optional(), sin_fotos: z.literal(noPhotosLine).optional(),
   variantes: z.array(z.strictObject({
-    combinacion: text, sku: text, precio: text, precio_compra: text, stock: z.number(), nivel: level.optional(), estado: z.enum(["Activa", "Desactivada"]), buscada_por_sku: z.literal(true).optional(),
+    combinacion: text, sku: text, precio: text, precio_compra: text, stock: z.number(), stock_por_almacen: text.optional(), nivel: level.optional(), estado: z.enum(["Activa", "Desactivada"]), buscada_por_sku: z.literal(true).optional(),
   })).readonly(),
 }) satisfies z.ZodType<AssistantProduct>;
 

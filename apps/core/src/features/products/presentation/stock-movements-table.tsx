@@ -13,20 +13,24 @@ import { TextLink } from "@core/app/components/ui/text-link";
 import { variantTitle } from "@core/src/features/products/presentation/stock-adjustment-model";
 import type { StockToastState } from "@core/src/features/products/presentation/stock-adjustment-form";
 import { kindFilterOptions, movementDate, movementKindText, signedQuantity } from "@core/src/features/products/presentation/stock-texts";
+import type { WarehouseOption } from "@core/src/features/products/presentation/warehouse-select";
 import { StockVariantCombobox } from "@core/src/features/products/presentation/stock-variant-combobox";
 
 type Item = StockMovementListResponse["items"][number];
 
-export type HistoryFilters = Readonly<{ variantId: string | null; kind: string | null; page: number }>;
+export type HistoryFilters = Readonly<{ variantId: string | null; kind: string | null; page: number; warehouseId?: string | null }>;
 
 /** The history's address for a filter and page; only what is set travels, so the clean history has no query. */
-export function historyUrl(base: string, { variantId, kind, page }: HistoryFilters): string {
-  const query = new URLSearchParams({ ...(variantId ? { variantId } : {}), ...(kind ? { kind } : {}), ...(page > 1 ? { page: String(page) } : {}) });
+export function historyUrl(base: string, { variantId, kind, page, warehouseId }: HistoryFilters): string {
+  const query = new URLSearchParams({ ...(warehouseId ? { warehouseId } : {}), ...(variantId ? { variantId } : {}), ...(kind ? { kind } : {}), ...(page > 1 ? { page: String(page) } : {}) });
   return query.size > 0 ? `${base}?${query}` : base;
 }
 
 /** The address of the form, with the filtered variant already added. */
-export const newAdjustmentUrl = (base: string, variantId: string | null): string => `${base}/new${variantId ? `?${new URLSearchParams({ variantId })}` : ""}`;
+export function newAdjustmentUrl(base: string, variantId: string | null, warehouseId?: string | null): string {
+  const query = new URLSearchParams({ ...(variantId ? { variantId } : {}), ...(warehouseId ? { warehouseId } : {}) });
+  return `${base}/new${query.size > 0 ? `?${query}` : ""}`;
+}
 
 /** `/es-PE/products/stock-movements` → `/es-PE/orders`. */
 export const ordersPath = (base: string): string => base.replace(/\/products\/stock-movements$/, "/orders");
@@ -41,10 +45,14 @@ type Props = Readonly<{
   filters: HistoryFilters;
   /** False for a person who cannot adjust the stock: no «Nuevo ajuste». */
   canAdjust?: boolean;
+  /** The warehouses of the person, for the filter and the column; `null` with the feature off, when none is named. */
+  warehouses?: readonly WarehouseOption[] | null;
+  /** Without them the order of a movement is text, not a link. */
+  canViewOrders?: boolean;
 }>;
 
 /** «Movimientos de stock»: filters in the address, one row per movement and variant, numbered pages. */
-export function StockMovementsTable({ list, base, filters, canAdjust = true }: Props) {
+export function StockMovementsTable({ list, base, filters, canAdjust = true, warehouses = null, canViewOrders = true }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -58,7 +66,9 @@ export function StockMovementsTable({ list, base, filters, canAdjust = true }: P
     try { window.history.replaceState({ ...window.history.state, usr: null }, ""); } catch { /* the toast was shown; nothing else depends on the state */ }
   }, [passed]);
 
-  const filtered = filters.variantId !== null || filters.kind !== null;
+  const warehouseId = filters.warehouseId ?? null;
+  const filtered = filters.variantId !== null || filters.kind !== null || warehouseId !== null;
+  const warehouseItems = warehouses && [{ value: "all", label: t("warehouseStock.all") }, ...warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))];
   const go = (next: HistoryFilters) => void navigate(historyUrl(base, next));
   const kindItems = kindFilterOptions(t);
   const pages = Math.ceil(list.total / list.pageSize);
@@ -75,17 +85,19 @@ export function StockMovementsTable({ list, base, filters, canAdjust = true }: P
     { id: "quantity", header: t("stock.columnQuantity"), mobile: "value", align: "right",
       cell: (item) => <span className={item.quantity > 0 ? "font-medium text-[var(--success)]" : "font-medium"}>{signedQuantity(item.quantity)}</span> },
     { id: "stock", header: t("stock.columnStock"), mobile: "description", align: "right", cell: (item) => item.resultingStock },
+    ...(warehouses ? [{ id: "warehouse", header: t("warehouseStock.warehouse"), mobile: "description", cell: (item: Item) => item.warehouse?.name ?? "—" } as const] : []),
     { id: "note", header: t("stock.columnNote"), mobile: "description", className: "min-w-40 whitespace-normal break-words", cell: (item) => item.note ?? "—" },
     { id: "user", header: t("stock.columnUser"), mobile: "description", cell: (item) => item.actor.kind === "user" ? item.actor.name ?? "—" : item.actor.kind === "customer" ? t("stock.customer") : "—" },
     { id: "reference", header: t("stock.columnReference"), mobile: "description", cell: (item) => item.order
-      ? <TextLink asChild><Link to={`${orders}/${item.order.id}`}>{t("stock.orderLink", { number: item.order.number })}</Link></TextLink> : "" },
+      ? canViewOrders ? <TextLink asChild><Link to={`${orders}/${item.order.id}`}>{t("stock.orderLink", { number: item.order.number })}</Link></TextLink> : t("stock.orderLink", { number: item.order.number })
+      : "" },
   ];
 
-  const addAdjustment = canAdjust && <Button asChild><Link to={newAdjustmentUrl(base, filters.variantId)}>{t("stock.newAdjustment")}</Link></Button>;
+  const addAdjustment = canAdjust && <Button asChild><Link to={newAdjustmentUrl(base, filters.variantId, warehouseId)}>{t("stock.newAdjustment")}</Link></Button>;
   const clearFilters = <Button asChild variant="outline"><Link to={base}>{t("stock.clearFilters")}</Link></Button>;
   const emptyMessage = !filtered
     ? <div className="grid justify-items-center gap-3"><p>{t("stock.emptyAll")}</p>{addAdjustment}</div>
-    : filters.variantId !== null && filters.kind === null
+    : filters.variantId !== null && filters.kind === null && warehouseId === null
       ? <div className="grid justify-items-center gap-3"><p>{t("stock.emptyVariant")}</p>{addAdjustment}</div>
       : <div className="grid justify-items-center gap-3"><p>{t("stock.emptyFiltered")}</p>{clearFilters}</div>;
 
@@ -99,7 +111,7 @@ export function StockMovementsTable({ list, base, filters, canAdjust = true }: P
     </PageHeader>
     <div className="mt-6 flex flex-wrap items-end gap-4">
       <div className="w-full sm:w-80">
-        <StockVariantCombobox id="stock-variant-filter" label={t("stock.variantFilter")} mode="filter"
+        <StockVariantCombobox id="stock-variant-filter" label={t("stock.variantFilter")} mode="filter" warehouseId={warehouseId}
           onPick={(entry) => go({ ...filters, variantId: entry.variant.id, page: 1 })} />
       </div>
       <Field className="sm:w-56">
@@ -109,6 +121,13 @@ export function StockMovementsTable({ list, base, filters, canAdjust = true }: P
           <SelectContent>{kindItems.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
         </Select>
       </Field>
+      {warehouseItems && warehouses.length > 0 && <Field className="sm:w-56">
+        <FieldLabel htmlFor="stock-warehouse-filter">{t("warehouseStock.warehouse")}</FieldLabel>
+        <Select items={warehouseItems} value={warehouseId ?? "all"} onValueChange={(value) => go({ ...filters, warehouseId: typeof value === "string" && value !== "all" ? value : null, page: 1 })}>
+          <SelectTrigger id="stock-warehouse-filter"><SelectValue /></SelectTrigger>
+          <SelectContent>{warehouseItems.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
+        </Select>
+      </Field>}
       {filtered && clearFilters}
     </div>
     {filters.variantId !== null && list.variant && <p className="mt-3 flex flex-wrap items-center gap-2 text-sm" data-testid="variant-filter">

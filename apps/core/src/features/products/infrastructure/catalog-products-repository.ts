@@ -10,7 +10,8 @@ import type { StoredCatalogCard, StoredCatalogProduct } from "@core/src/features
 import { categoryLimits, type CategoryId } from "@core/src/features/products/domain/category";
 import { volumePriceRowSchema } from "@core/src/features/products/infrastructure/volume-price-row";
 import type { ImageId, ProductId, VariantId } from "@core/src/features/products/domain/product";
-import { mainWarehouseStock } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { stockIn } from "@core/src/features/products/infrastructure/warehouse-repository";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 
 /** Counts code points like the domain parser and the database check, not UTF-16 units: a name with an emoji must still read. */
 const categoryNameSchema = z.string().min(1).refine((name) => [...name].length <= categoryLimits.nameLength);
@@ -37,16 +38,21 @@ type CardRow = Readonly<{ id: string; name: string; imageId: string | null; curr
 const offeredSql = (currency: string) => Prisma.sql`p.status = 'active' AND NOT p.hidden AND p.currency = ${currency}
   AND EXISTS (SELECT 1 FROM "ProductVariant" v WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active')`;
 const offered = { status: "active", hidden: false, variants: { some: { status: "active" } } } as const;
-const include = {
-  variants: { where: { status: "active" }, include: { stocks: { where: { warehouse: { isMain: true } } }, volumePrices: { orderBy: { minQuantity: "asc" } } }, orderBy: { id: "asc" } },
-  photos: { orderBy: { position: "asc" }, select: { imageId: true } },
-} as const;
-type Row = Prisma.ProductGetPayload<{ include: typeof include }>;
+const includeIn = (scope: StockScope) => ({
+  variants: { where: { status: "active" as const }, include: { stocks: { where: { warehouseId: { in: [...scope] } } }, volumePrices: { orderBy: { minQuantity: "asc" as const } } }, orderBy: { id: "asc" as const } },
+  photos: { orderBy: { position: "asc" as const }, select: { imageId: true } },
+});
+type Row = Prisma.ProductGetPayload<{ include: ReturnType<typeof includeIn> }>;
+/** The units a variant has in the scope, or null when they are out of the supported range. */
+function unitsOf(stocks: readonly Readonly<{ quantity: bigint }>[]): number | null {
+  const units = stocks.reduce((total, stock) => total + stock.quantity, 0n);
+  return units <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(units) : null;
+}
 type Option = Prisma.ProductOptionGetPayload<{ include: { values: true } }>;
 
 function parseRow(row: Row, attributes: VariantAttributes, options: readonly Option[], categories: unknown): StoredCatalogProduct | null {
   const parsed = storedSchema.safeParse({ ...row, categories, photoIds: row.photos.map((photo) => photo.imageId), options: options.map(({ name, values }) => ({ name, values: values.map((value) => value.name) })), variants: row.variants.map((variant) => ({ id: variant.id, attributes: attributes.get(variant.id) ?? {},
-    salePrice: variant.salePrice.toNumber(), stock: variant.stocks[0] && variant.stocks[0].quantity <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(variant.stocks[0].quantity) : null,
+    salePrice: variant.salePrice.toNumber(), stock: unitsOf(variant.stocks),
     photoId: variant.photoId, volumePrices: variant.volumePrices.map((tier) => ({ minQuantity: tier.minQuantity, unitPrice: tier.unitPrice.toNumber() })) })) });
   return parsed.success ? parsed.data : null;
 }
@@ -60,7 +66,8 @@ const invalid = (operation: string) => {
   return err({ code: "INVALID_STORED_DATA" as const, message: "Stored catalog data is invalid" });
 };
 
-export const catalogProductRepository: CatalogProductRepository = {
+/** The catalog reads whose «Agotado» and stock figures add up the warehouses of `scope`. */
+export const catalogProductRepositoryIn = (scope: StockScope): CatalogProductRepository => ({
   async list({ currency, search, categoryId, offset, limit }) {
     const companyId = getCompanyId();
     const pattern = search === null ? null : `%${search.replace(/[\\%_]/g, "\\$&")}%`;
@@ -78,7 +85,7 @@ export const catalogProductRepository: CatalogProductRepository = {
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${limit + 1} OFFSET ${offset}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
         CROSS JOIN LATERAL (SELECT array_agg(DISTINCT v."salePrice"::float8) AS prices, bool_or(s.quantity > 0) AS "inStock"
-          FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
+          FROM "ProductVariant" v CROSS JOIN ${stockIn(scope)}
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY p."createdAt" DESC, p.id ASC`);
     } catch (cause) {
@@ -106,7 +113,7 @@ export const catalogProductRepository: CatalogProductRepository = {
           ORDER BY p."createdAt" DESC, p.id ASC LIMIT ${perCategory}) p
         LEFT JOIN "ProductPhoto" pp ON pp."companyId" = p."companyId" AND pp."productId" = p.id AND pp.position = 0
         CROSS JOIN LATERAL (SELECT array_agg(DISTINCT v."salePrice"::float8) AS prices, bool_or(s.quantity > 0) AS "inStock"
-          FROM "ProductVariant" v LEFT JOIN ${mainWarehouseStock} ON s."companyId" = v."companyId" AND s."variantId" = v.id
+          FROM "ProductVariant" v CROSS JOIN ${stockIn(scope)}
           WHERE v."companyId" = p."companyId" AND v."productId" = p.id AND v.status = 'active') a
         ORDER BY s.ord, p."createdAt" DESC, p.id ASC`);
     } catch (cause) {
@@ -152,7 +159,7 @@ export const catalogProductRepository: CatalogProductRepository = {
     let options: Option[];
     try {
       ({ row, attributes, options, categories } = await withinReadSnapshot(async () => {
-        const row = await prisma.product.findFirst({ where: { id, currency, ...offered }, include });
+        const row = await prisma.product.findFirst({ where: { id, currency, ...offered }, include: includeIn(scope) });
         if (!row) return { row, attributes: new Map<string, Record<string, string>>(), options: [], categories: [] };
         const options = await prisma.productOption.findMany({ where: { productId: row.id }, orderBy: { position: "asc" },
           include: { values: { orderBy: { position: "asc" } } } });
@@ -169,4 +176,4 @@ export const catalogProductRepository: CatalogProductRepository = {
     const parsed = parseRow(row, attributes, options, categories);
     return parsed ? ok(parsed) : invalid("find_catalog_product");
   },
-};
+});

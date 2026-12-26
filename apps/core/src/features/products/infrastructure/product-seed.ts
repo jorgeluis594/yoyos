@@ -4,12 +4,12 @@ import { ok } from "@shared/functional";
 import { getCompanyId, prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
-import { mainWarehouseName } from "@core/src/features/products/domain/warehouse";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import type { NonZeroInteger } from "@core/src/features/products/domain/stock-movement";
 import { applyStockMovements, insertStockRows } from "@core/src/features/products/stock-writer";
 import { resetCompanyStock } from "@core/tests/support/admin-sql";
-import { insertMainWarehouse, newWarehouseId } from "@core/src/features/products/infrastructure/warehouse-repository";
+import { seedMainPlaces } from "@core/tests/support/main-places";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 
 /** Test and seed helper. Writes directly through Prisma, so call it inside withTenantIsolation. */
 export type SeedOption = Readonly<{ name: string; values: readonly string[] }>;
@@ -54,27 +54,33 @@ export type SeededProduct = Readonly<{
   valueIds: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }>;
 
-/** Test helper: gives the current company its main warehouse, as the `create-main-warehouse` job does; running it twice changes nothing. Call it inside withTenantIsolation. */
+/** Test helper: gives the current company its main warehouse and branch, as the `company_created` job does. Call it inside withTenantIsolation. */
 export async function seedMainWarehouse(): Promise<void> {
-  const inserted = await insertMainWarehouse({ id: newWarehouseId(), name: mainWarehouseName });
-  if (!inserted.success) throw new Error("Unable to seed the main warehouse");
+  await seedMainPlaces();
 }
 
 function orFail(result: { success: boolean }): void {
   if (!result.success) throw new Error("Unable to seed stock");
 }
 
+/** Test helper: the warehouse of the current company's main branch, the one selling uses while no one chooses another. */
+export async function mainWarehouseId(): Promise<WarehouseId> {
+  const { warehouseId } = await prisma.branch.findFirstOrThrow({ where: { isMain: true }, select: { warehouseId: true } });
+  return warehouseId as WarehouseId;
+}
+
 /** Test helper: sets a variant's quantity in the current company's main warehouse (creating the warehouse and the row when missing). Call it inside withTenantIsolation. */
 export async function setTestStock(variantId: string, quantity: number): Promise<void> {
   await seedMainWarehouse();
-  const current = await prisma.warehouseStock.findFirst({ where: { variantId, warehouse: { isMain: true } } });
-  if (!current) { orFail(await withinTransaction(() => insertStockRows([{ variantId: variantId as VariantId, quantity }], null))); return; }
+  const warehouseId = await mainWarehouseId();
+  const current = await prisma.warehouseStock.findFirst({ where: { variantId, warehouseId } });
+  if (!current) { orFail(await withinTransaction(() => insertStockRows(warehouseId, [{ variantId: variantId as VariantId, quantity }], null))); return; }
   const difference = quantity - Number(current.quantity);
   // A seed has no acting seller: the difference is recorded as initial stock, the one cause that needs no user.
-  if (difference !== 0) orFail(await withinTransaction(async () => applyStockMovements([{ variantId: variantId as VariantId, quantity: difference as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }])));
+  if (difference !== 0) orFail(await withinTransaction(async () => applyStockMovements(warehouseId, [{ variantId: variantId as VariantId, quantity: difference as NonZeroInteger, cause: { kind: "initial_stock", userId: null } }])));
 }
 
-/** Test helper: creates the company and its main warehouse, as registration and the `create-main-warehouse` job do. Call it inside withTenantIsolation of that company. */
+/** Test helper: creates the company and its main warehouse and branch, as registration and the `create-main-warehouse` job do. Call it inside withTenantIsolation of that company. */
 export async function createTestCompany(args: Parameters<typeof prisma.company.create>[0]) {
   const company = await prisma.company.create(args);
   await seedMainWarehouse();
@@ -136,7 +142,7 @@ export async function seedProduct(input: SeedProduct = {}): Promise<SeededProduc
     });
     await prisma.productVariant.createMany({ data: rows });
     await seedMainWarehouse();
-    orFail(await insertStockRows(variants.map((variant, index) => ({ variantId: variantIds[index] as VariantId, quantity: Number(variant.stock ?? 0) })), null));
+    orFail(await insertStockRows(await mainWarehouseId(), variants.map((variant, index) => ({ variantId: variantIds[index] as VariantId, quantity: Number(variant.stock ?? 0) })), null));
     if (links.length) await prisma.productVariantOptionValue.createMany({ data: links });
     const tiers = variants.flatMap((variant, index) => (variant.volumePrices ?? []).map((tier) => ({
       productId, variantId: variantIds[index], minQuantity: tier.minQuantity, unitPrice: decimal(tier.unitPrice) })));

@@ -11,6 +11,12 @@ import { data, useActionData, useLoaderData, useNavigate, useNavigation, useSubm
 import { countryCurrencies, type Country } from "@shared/country";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { completeOrderSchema, newOrderLoaderSchema, orderActionErrorSchema } from "@shared/contracts/orders";
+import type { CompanyId, UserId } from "@shared/identity";
+import type { BranchId } from "@core/src/features/branches/domain/branch";
+import { isPlaceRefusal, reportPlaceRefused } from "@core/src/features/branches/presentation/place-refused";
+import { readSaleBranch } from "@core/src/features/branches/presentation/read-sale-branch";
+import { SaleBranch, useSaleBranch } from "@core/src/features/branches/presentation/sale-branch";
+import { branchStockQuery } from "@core/src/features/orders/presentation/use-catalog-search";
 import { privateUserContext } from "@core/app/private-user-context";
 import { createConfiguredOrder } from "@core/src/features/orders/composition";
 import { toOrderCustomerInput } from "@core/src/features/orders/presentation/order-customer-input";
@@ -18,11 +24,12 @@ import type { OrderId, PaymentId, PositiveInteger } from "@core/src/features/ord
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { Button } from "@core/app/components/ui/button";
 import { ErrorState } from "@core/app/components/ui/error-state";
+import { PageHeader } from "@core/app/components/ui/page-header";
 import { OrderView, type ViewNotice } from "@core/src/features/orders/presentation/order-view";
 import { readOrderCheck } from "@core/src/features/orders/presentation/cancellation-client";
 import { toPaymentChoice } from "@core/src/features/orders/presentation/payment-choice";
 import { applyRateRecovery, clearSaleSaved, markSaleSaved, saleOutcome, type SaleActionResult, type SaleOutcome } from "@core/src/features/orders/presentation/new-sale-outcome";
-import { buildCreateRequest, estimate, initialDraft, invalidFields, isEmptyDraft, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { buildCreateRequest, estimate, initialDraft, invalidFields, isEmptyDraft, withLineStock, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 import { usePaymentMethods } from "@core/src/features/orders/presentation/use-payment-methods";
 import { useUnsavedChangesGuard } from "@core/src/shared/presentation/use-unsaved-changes-guard";
 import type { PageCrumb } from "@core/app/routes/private-layout";
@@ -39,7 +46,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const access = context.get(privateUserContext);
   const settings = await deliverySettings.get({ companyId: access.company.id, userId: access.user.id });
   const base = companyPath(new URL(request.url).pathname, access.company.country, "/orders");
-  return { ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
+  const saleBranch = await readSaleBranch({ companyId: access.company.id as CompanyId, userId: access.user.id as UserId, permissions: access.permissions, features: access.features }, request);
+  return { saleBranch, ...newOrderLoaderSchema.parse({ base, orderId: crypto.randomUUID(), currency: countryCurrencies[access.company.country as Country] }),
     settings: settings.success ? toDeliverySettingsResponse(settings.data) : null,
     userName: access.user.name,
     discountLimit: await discountLimitOf(access),
@@ -67,7 +75,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
     if (!selected.success) return orderActionErrorSchema.parse({ code: "INVALID_ORDER", error: "Revisa la entrega." });
     delivery = { delivery: selected.data, expectedPrice: input.expectedPrice };
   }
-  const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale", pricing: "automatic_discounts",
+  const result = await createConfiguredOrder({ id: parsed.data.id as OrderId, ...parsed.data.customer ? { customer: toOrderCustomerInput(parsed.data.customer) } : {}, source: "seller_sale",
+    place: { kind: "person", branchId: parsed.data.branchId as BranchId | undefined ?? null, permissions: access.permissions, features: access.features }, pricing: "automatic_discounts",
     items: [item(first), ...rest.map(item)], ...discounts ? { discounts } : {},
     payments: parsed.data.payments?.map(payment => ({ paymentId: payment.paymentId as PaymentId, amount: payment.amount, choice: toPaymentChoice(payment),
       deductStockIfPartial: payment.deductStockIfPartial })),
@@ -75,6 +84,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
     ...parsed.data.scheduledDispatchDate ? { scheduledDispatchDate: parsed.data.scheduledDispatchDate as DispatchDate } : {},
     deliverImmediately: parsed.data.deliverImmediately },
   { companyId: access.company.id, userId: access.user.id });
+  if (!result.success && isPlaceRefusal(result.error.code))
+    reportPlaceRefused({ companyId: access.company.id, userId: access.user.id, operation: "create_order", code: result.error.code, readsBranches: true });
   if (!result.success) return orderActionErrorSchema.parse({ code: result.error.code,
     ...(result.error.code === "TOTAL_CHANGED" && "currentPrice" in result.error ? { currentPrice: result.error.currentPrice } : {}),
     ...(result.error.code === "VARIANT_NOT_FOUND" && "variantId" in result.error ? { variantId: result.error.variantId } : {}),
@@ -82,6 +93,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
     result.error.code === "ORDER_ALREADY_EXISTS" ? "Esta venta ya se registró. Revisa el historial antes de intentar otra." :
     result.error.code === "VARIANT_NOT_FOUND" ? "Uno de los productos ya no está disponible." :
     result.error.code === "CURRENCY_MISMATCH" ? "Los productos deben tener la misma moneda." :
+    isPlaceRefusal(result.error.code) ? "Elige la sucursal de la venta." :
     result.error.code === "PAYMENT_EXCEEDS_BALANCE" ? "Los pagos suman más que el total de la venta. Revisa los montos de los pagos." :
     result.error.code === "PERSISTENCE_UNAVAILABLE" ? "No se pudo completar la venta. Inténtalo de nuevo." : "Revisa los datos de la venta." });
   return Response.redirect(new URL(companyPath(new URL(request.url).pathname, access.company.country, `/orders/${result.data.order.id}`), request.url));
@@ -105,6 +117,8 @@ export default function OrderNew() {
   const result = useActionData() as SaleActionResult | undefined;
   const submit = useSubmit();
   const paymentMethods = usePaymentMethods();
+  const { branch, choose, ready } = useSaleBranch(loaded.saleBranch);
+  const branchId = branch?.id ?? null;
   const navigate = useNavigate();
   const navigation = useNavigation();
   const [state, setState] = useState<OrderViewState>(() => initialDraft({ kind: "new", orderId: loaded.orderId, currency: loaded.currency }));
@@ -143,7 +157,7 @@ export default function OrderNew() {
   // Each answer of the action is read once, when it arrives: the outcome belongs to the answer that produced it.
   const [answered, setAnswered] = useState<SaleActionResult | undefined>(undefined);
   if (result !== undefined && result !== answered) {
-    const next = saleOutcome(result, { t, formatMoney: money, orderPath });
+    const next = saleOutcome(result, { t, formatMoney: money, orderPath, branchName: branch?.name });
     setAnswered(result);
     setOutcome(next);
     setState(applyRateRecovery(state, next.rate));
@@ -151,13 +165,26 @@ export default function OrderNew() {
   }
 
   function save() {
-    const request = buildCreateRequest(state);
+    const request = buildCreateRequest(state, branchId);
     setOutcome(null);
     if (invalidFields(state).length > 0 || !request.success) { setAttempts((count) => count + 1); return; }
     setOutcome(null);
     const shown = estimate(state);
     markSaleSaved(orderId, shown.success ? shown.data.total : null);
     submit({ order: JSON.stringify(request.data) }, { method: "post", replace: true });
+  }
+
+  // Another branch has other units: the lines stay, and the picker and their warnings read the new ones.
+  function changeBranch(next: string) {
+    choose(next);
+    setOutcome(null);
+    setCatalogEpoch((epoch) => epoch + 1);
+    const variantIds = state.draft.items.map((line) => line.variantId);
+    if (variantIds.length === 0) return;
+    void queryClient.fetchQuery(branchStockQuery(variantIds, next))
+      .then((products) => setState((current) => withLineStock(current, new Map(products.flatMap((product) => product.variants.map((variant) => [variant.id, variant.stock] as const))))))
+      // The save checks the stock again, so an unread figure never lets a short sale through.
+      .catch(() => setState((current) => withLineStock(current, new Map())));
   }
 
   function discard() {
@@ -167,15 +194,22 @@ export default function OrderNew() {
   }
 
   const notice: ViewNotice | null = doubt ? { kind: "doubt", checking: doubt === "checking" } : outcome?.notice ?? null;
-  return <OrderView state={state} onStateChange={setState} settings={loaded.settings} paymentMethods={paymentMethods}
+  const branchLine = <SaleBranch choice={loaded.saleBranch} branch={branch} onChoose={changeBranch} disabled={saving || doubt !== null} />;
+  // Without a branch there is nothing to sell from; the draft stays for when there is one.
+  if (!ready) return <div className="flex flex-col gap-6">
+    <PageHeader><PageHeader.Heading><PageHeader.Title>{t("orderView.header.newSale")}</PageHeader.Title></PageHeader.Heading></PageHeader>
+    {branchLine}
+  </div>;
+  const view = <OrderView state={state} onStateChange={setState} settings={loaded.settings} paymentMethods={paymentMethods}
     links={{ sales: loaded.base, deliverySettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/delivery") : null,
       paymentSettings: loaded.canConfigure ? loaded.base.replace(/\/orders$/, "/settings/payments") : null,
       createProduct: loaded.canCreateProducts ? loaded.base.replace(/\/orders$/, "/products") + "/new" : null }}
-    catalogEpoch={catalogEpoch} guard={guard} saving={saving} notice={notice} attempts={attempts}
+    catalogEpoch={catalogEpoch} catalogScope={branchId ? { branchId } : null} guard={guard} saving={saving} notice={notice} attempts={attempts}
     unavailableVariantId={outcome?.unavailableVariantId ?? null} coverRequired={outcome?.coverRequired ?? false}
     format={{ amount: money, date: (iso) => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }).format(new Date(iso)) }}
     userName={loaded.userName} discountLimit={loaded.discountLimit} onDismissNotice={() => setOutcome((current) => current && { ...current, notice: null })}
     newPaymentId={() => crypto.randomUUID()} onSave={save} onCheckAgain={() => setDoubt("checking")} onDiscard={discard} />;
+  return loaded.saleBranch.kind === "off" ? view : <div className="flex flex-col gap-3">{branchLine}{view}</div>;
 }
 
 export function ErrorBoundary() {

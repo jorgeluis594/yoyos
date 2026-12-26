@@ -13,7 +13,7 @@ test("every write and read of the register keeps the page's locale prefix", asyn
   window.history.replaceState(null, "", "/pt-BR/in-store-sale");
   const signal = new AbortController().signal;
   await openRegisterMutation.mutationFn({ intent: "open", shiftId: id, openingAmount: 1 }).catch(() => {});
-  await registerQuery.queryFn({ signal }).catch(() => {});
+  await registerQuery(null).queryFn({ signal }).catch(() => {});
   await closedShiftQuery(id).queryFn({ signal }).catch(() => {});
   expect(fetchStub.mock.calls.map(([path]) => path)).toEqual(["/pt-BR/cash-register/data", "/pt-BR/cash-register/data", `/pt-BR/cash-register/data?shiftId=${id}`]);
 });

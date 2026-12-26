@@ -43,6 +43,8 @@ import { pushDeviceRoutes, pushDeviceUnregisterRoutes } from "@core/src/features
 import { log, requestLogging } from "@core/src/shared/infrastructure/logger";
 import { linkQrHub } from "@core/src/features/whatsapp-link/link-qr-hub";
 import { linkQrRoutes } from "@core/src/features/whatsapp-link/link-qr-routes";
+import { workplacesRoutes } from "@core/src/features/branches/presentation/workplaces-routes";
+import { branchesRoutes } from "@core/src/features/branches/presentation/branches-routes";
 import { teamRoutes } from "@core/src/features/team/presentation/team-routes";
 import { invitationRoutes } from "@core/src/features/team/presentation/invitation-routes";
 import { accountActivationRouter, createAccountSignupRouter } from "@core/src/composition/account-signups";
@@ -103,6 +105,8 @@ app.use("/api/push-devices", pushDeviceUnregisterRoutes);
 // The token of the link authorizes it: the person has no session yet.
 app.use("/api/account-activations", accountActivationRouter);
 app.use("/api/team", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/workplaces", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
+app.use("/api/places", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api/invitations", (_request, response, next) => { response.set("Cache-Control", "no-store"); next(); });
 app.use("/api", loadApiAccess);
 
@@ -141,6 +145,8 @@ app.use("/api/invitations", invitationRoutes);
 
 app.use("/api", requireApiCompany);
 app.use("/api/team", teamRoutes);
+app.use("/api/workplaces", workplacesRoutes);
+app.use("/api/places", branchesRoutes);
 app.use("/api/messages", mobileMessageRoutes(registerMobileMessage));
 app.use("/api/messages", messageQuestionRoutes);
 app.use("/api/messages", messageOrderRoutes);
@@ -176,7 +182,7 @@ app.use("/api", (_request, response: Response<unknown, PrivateLocals>) => {
 app.use("/api", (error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
   void _next;
   const pathname = _request.originalUrl.split("?", 1)[0];
-  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts", "/api/team", "/api/invitations", "/api/account-signups", "/api/account-activations"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
+  const isFeatureRequest = ["/api/products", "/api/stock", "/api/orders", "/api/delivery-settings", "/api/quotations", "/api/catalog", "/api/store-appearance", "/api/push-devices", "/api/seller-notices", "/api/wallet-payments", "/api/messages/questions", "/api/messages/orders", "/api/contacts", "/api/team", "/api/places", "/api/invitations", "/api/account-signups", "/api/account-activations"].some((base) => pathname === base || pathname.startsWith(`${base}/`));
   if (pathname.startsWith("/api/orders") && typeof error === "object" && error !== null && "type" in error && error.type === "entity.verify.failed")
     return apiError(response, 400, "INVALID_INPUT", "Duplicate JSON key");
   if (error instanceof SyntaxError && "body" in error) return apiError(response, 400, isFeatureRequest ? "INVALID_INPUT" : "INVALID_COMPANY", "Invalid JSON", isFeatureRequest ? [{ field: "body", reason: "INVALID_JSON" }] : undefined);

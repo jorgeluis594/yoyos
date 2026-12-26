@@ -26,13 +26,13 @@ export type EditVariantForAssistantDependencies = Readonly<{
   /** The product that owns a normalized SKU, `null` when none does. */
   findSkuProduct: (normalizedSku: string) => Promise<Result<ProductId | null, ProductReadError>>;
   /** The form's variant actions bound to the caller's transaction; each locks and loads again. */
-  updateVariant: (input: UpdateVariantInput) => Promise<Result<ProductId, Failure>>;
+  updateVariant: (input: Omit<UpdateVariantInput, "warehouseId">) => Promise<Result<ProductId, Failure>>;
   changeVariantStatus: (input: ChangeVariantStatusInput) => Promise<Result<ProductId, Failure>>;
 }>;
 
 const cents = (value: number) => value / 100;
 
-function updateInput(productId: ProductId, variantId: VariantId, changes: AssistantVariantChanges): UpdateVariantInput | null {
+function updateInput(productId: ProductId, variantId: VariantId, changes: AssistantVariantChanges): Omit<UpdateVariantInput, "warehouseId"> | null {
   const { priceCents, purchasePriceCents, sku, stock } = changes;
   if (priceCents === undefined && purchasePriceCents === undefined && sku === undefined && stock === undefined) return null;
   return { productId, variantId, ...sku === undefined ? {} : { sku }, ...priceCents === undefined ? {} : { salePrice: cents(priceCents) },

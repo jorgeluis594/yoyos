@@ -8,8 +8,9 @@ import { cashRegisterErrorSchema, closedShiftResponseSchema, expenseResponseSche
 /** The data route under the page's own locale: without the prefix, the access guard redirects and the browser repeats a POST as a GET. */
 const dataPath = (query = "") => localizedPath(window.location.pathname, `/cash-register/data${query}`);
 
-export const registerQuery = { queryKey: ["cash-register"],
-  queryFn: ({ signal }: { signal: AbortSignal }) => requestJson(dataPath(), registerStateSchema, { signal }) };
+/** The register of a branch; `null` while the business has no branches. */
+export const registerQuery = (branchId: string | null) => ({ queryKey: ["cash-register", "register", branchId],
+  queryFn: ({ signal }: { signal: AbortSignal }) => requestJson(dataPath(branchId ? `?${new URLSearchParams({ branch: branchId })}` : ""), registerStateSchema, { signal }) });
 /** One closed shift; `404` while it is still open or unknown. */
 export const closedShiftQuery = (shiftId: string) => ({ queryKey: ["cash-register", "shift", shiftId],
   queryFn: ({ signal }: { signal: AbortSignal }) => requestJson(dataPath(`?${new URLSearchParams({ shiftId })}`), closedShiftResponseSchema, { signal }) });

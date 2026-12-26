@@ -30,6 +30,7 @@ import { createFakeStructuredModel } from "@core/src/features/orders/infrastruct
 import { promptRegistry } from "@core/src/features/orders/infrastructure/reader/runtime/prompt-registry";
 import type { StructuredModel } from "@core/src/features/orders/infrastructure/reader/runtime/structured-model";
 import { withAbort } from "@core/src/features/orders/infrastructure/reader/runtime/reading-deadline";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const companyId = id(1) as CompanyId;
@@ -65,9 +66,10 @@ const visual = (productId: ProductId, confidence = 0.92): ImageIdentification =>
 
 const existingOrder = (items: OrderAggregate["items"] = [{ id: id(60) as OrderItemId, variantId: cap.variantId, productName: "Gorra", variantAttributes: {}, sku: null,
   quantity: 1 as PositiveInteger, unitPrice: money(25), subtotal: money(25), mentionedPrice: null, stockDeductedQuantity: 0 }]): OrderAggregate => ({
+  branchId: testBranchId,
   number: 1007 as OrderNumber, id: id(9) as OrderId, companyId, sellerId, chatId, buyerContact: null, buyer: { contactId, name: null, phone: null },
   fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: hourBefore, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
-  items, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null,
+  items, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(25), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(25), taxSubmissionLock: null, billing: null });
 
 
@@ -154,6 +156,7 @@ function harness(options: Options = {}) {
   const catalog = options.catalog ?? [polo, gorra];
   const message = options.message === undefined ? photoMessage() : options.message;
   const deps: ApplyChatMessageDependencies = {
+    mainBranchId: async () => ok(testBranchId),
     findOutcome: async (key) => called("findOutcome", ok(options.stored && key === messageId ? options.stored : store.outcomes.has(key) ? { outcomes: store.outcomes.get(key)!, noticeSentAt: null } : null)),
     findSourceMessage: async () => called("findSourceMessage", ok(message)),
     findChatOrderTarget: async () => called("findChatOrderTarget", ok(target.kind === "open" ? { ...target, order: store.orders.get(target.order.id)! } : target)),

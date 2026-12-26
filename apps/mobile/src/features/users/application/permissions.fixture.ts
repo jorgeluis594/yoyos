@@ -3,3 +3,4 @@ export const sellerPermissions = ["orders.view", "orders.sell", "orders.dispatch
   "customers.manage", "chats.attend", "products.view"];
 export const adminPermissions = [...sellerPermissions, "orders.cancel", "payments.void", "products.manage", "products.view_cost",
   "stock.adjust", "settings.manage", "publications.manage", "payment_reader.use", "assistants.manage", "team.manage", "discounts.manage", "discounts.unlimited", "dashboard.view"];
+export const warehouseKeeperPermissions = ["products.view", "stock.adjust"];

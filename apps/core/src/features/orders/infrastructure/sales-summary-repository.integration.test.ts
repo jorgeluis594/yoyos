@@ -7,6 +7,7 @@ import type { CompanyId, UserId } from "@core/src/features/orders/domain/order";
 import type { SalesFigures, SalesSummary, SummarizeSalesInput } from "@core/src/features/orders/application/summarize-sales";
 import { readSalesFigures } from "@core/src/features/orders/infrastructure/sales-summary-repository";
 import { createSalesStore, lima, seedOctoberExample, type SalesStore } from "../../../../tests/support/sales-summary-seed";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 const stores: SalesStore[] = [];
 const newStore = async (name: string) => { const store = await createSalesStore(name); stores.push(store); return store; };
@@ -33,7 +34,7 @@ describe("the sales summary read", () => {
     const id = randomUUID();
     // 2 polos at S/ 50.00 with 20 %, 10 % on the order and S/ 10.00 of delivery.
     await withTenantIsolation(store.companyId, async () => {
-      await prisma.order.create({ data: { id, number: 1001n, currency: "PEN", total: new Prisma.Decimal(82), itemsTotal: new Prisma.Decimal(80),
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: 1001n, currency: "PEN", total: new Prisma.Decimal(82), itemsTotal: new Prisma.Decimal(80),
         discount: { value: { kind: "percent", percent: 10 }, reason: null, givenBy: { userId: store.sellerId, name: "Seller" } }, discountAmount: new Prisma.Decimal(8),
         deliveryCost: new Prisma.Decimal(10), deliveryCharge: new Prisma.Decimal(10), createdAt, sellerId: store.sellerId } });
       await prisma.orderItem.create({ data: { orderId: id, orderCreatedAt: createdAt, variantId: store.variantId, productName: "Polo", variantAttributes: { Talla: "M" }, quantity: 2n,

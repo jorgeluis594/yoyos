@@ -8,7 +8,7 @@ import type { FeatureKey } from "@core/src/features/business-features/domain/fea
 import { log } from "@core/src/shared/infrastructure/logger";
 
 /** Why a private page is not shown; `private-section.tsx` renders it with the menu still on screen. */
-export type SectionRefusal = "section_forbidden" | "feature_off";
+export type SectionRefusal = "section_forbidden" | "feature_off" | "warehouse_forbidden";
 
 type Context = LoaderFunctionArgs["context"];
 const refuse = (reason: SectionRefusal) => data({ reason }, { status: 403 });
@@ -23,6 +23,9 @@ function hasPermission(context: Context, permission: Permission): boolean {
 export function requirePagePermission(context: Context, permission: Permission): void {
   if (!hasPermission(context, permission)) throw refuse("section_forbidden");
 }
+
+/** A page whose address names a warehouse the person does not see: no units of it are shown. */
+export const refusedWarehouse = () => refuse("warehouse_forbidden");
 
 /** An action of an old screen changes nothing and returns to the page, which loads with the person's new access. */
 export function requireActionPermission(context: Context, request: Request, permission: Permission): void {

@@ -18,6 +18,8 @@ import { useCan } from "@mobile/features/users/ui-composition";
 import { usePrint } from "@mobile/features/printing/presentation/print-provider";
 import type { ProductListItem, StockFilter } from "@mobile/features/products/domain/product";
 import translations from "@mobile/i18n";
+import { InlineNotice } from "./inline-notice";
+import { useStockPlaces } from "./use-stock-places";
 
 const PAGE_SIZE = 20;
 const STOCK_FILTERS = ["all", "in_stock", "sold_out"] as const;
@@ -38,6 +40,7 @@ export default function CatalogScreen() {
   const locale = i18n.language === 'pt-BR' ? 'pt-BR' : 'es-PE';
   const { state } = useAccess();
   const canManage = useCan("products.manage");
+  const places = useStockPlaces();
   const { showPrinterPicker } = usePrint();
   const [search, setSearch] = useState("");
   const [stock, setStock] = useState<Filter>("all");
@@ -158,6 +161,7 @@ export default function CatalogScreen() {
         </Pressable> : null}
       </View>
     </View>
+    {places.noWarehouse ? <InlineNotice tone="warning">{[t('stockWarehouseNone'), t('stockWarehouseAsk')]}</InlineNotice> : null}
     <View>
       <Input value={search} onChangeText={setSearch} accessibilityLabel={t('searchProducts')} placeholder={t('nameOrSku')}
         returnKeyType="search" autoCapitalize="none" autoCorrect={false} style={styles.searchInput} />
@@ -211,8 +215,10 @@ export default function CatalogScreen() {
           <View style={styles.productText}>
             <ThemedText style={styles.productName}>{item.name}</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              {item.stock === 0 ? <ThemedText type="small" style={{ color: theme.error, fontWeight: "600" }}>{t('catalogSoldOut')}</ThemedText> : t('catalogStock', { count: item.stock })}
-              {` · ${detail(item)}`}
+              {places.noWarehouse ? detail(item) : <>
+                {item.stock === 0 ? <ThemedText type="small" style={{ color: theme.error, fontWeight: "600" }}>{t('catalogSoldOut')}</ThemedText> : t(places.enabled ? 'stockTotalCount' : 'catalogStock', { count: item.stock })}
+                {` · ${detail(item)}`}
+              </>}
             </ThemedText>
             {item.hidden ? <View style={styles.hiddenMark}>
               <SymbolView name={{ ios: "eye.slash", android: "visibility_off" }} size={14} tintColor={theme.textSecondary} />

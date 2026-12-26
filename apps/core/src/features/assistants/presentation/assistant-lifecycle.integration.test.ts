@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mainStock } from "@core/tests/support/main-stock";
 import { Prisma } from "@prisma/client";
 import { afterAll, expect, test, vi } from "vitest";
 import { log } from "@core/src/shared/infrastructure/logger";
@@ -11,6 +12,7 @@ import { assistantConnections, authorizationFor } from "@core/src/features/assis
 import type { AssistantConnectionId } from "@core/src/features/assistants/domain/assistant-connection";
 import type { SignedAuthorizationRequest } from "@core/src/features/assistants/application/authorize-assistant";
 import { toolModules } from "@core/src/composition/assistant-tools";
+import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 
 // The seven order and product tools plus whatever the sales module registers; the ten names are pinned by the sales acceptance test.
 const expectedToolNames = [...["buscar_pedidos", "buscar_productos", "ver_categorias", "ver_pedido", "ver_producto"],
@@ -144,9 +146,9 @@ async function seedStore(owner: Owner, orders: readonly SeedOrder[], stock = 10)
       const quantity = order.quantity ?? 1;
       const catalog = order.fromCatalog ?? false;
       const confirmed = order.confirmed ?? true;
-      await prisma.order.create({ data: { id, number: BigInt(order.number), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
+      await prisma.order.create({ data: { branchId: getCompanyId(), id, number: BigInt(order.number), currency: "PEN", total: new Prisma.Decimal(order.total), itemsTotal: new Prisma.Decimal(order.total),
         createdAt: new Date("2026-10-20T15:00:00Z"), cancelled: order.cancelled ?? false, cancelledAt: order.cancelled ? new Date("2026-10-21T15:00:00Z") : null,
-        deliveryStatus: order.shipped ? "shipped" : "pending", stockDeducted: order.shipped ?? false, stockDeductedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null,
+        deliveryStatus: order.shipped ? "shipped" : "pending", stockDeducted: order.shipped ?? false, stockWarehouseId: order.shipped ? (await mainStock()).warehouseId : null, stockDeductedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null,
         shippedAt: order.shipped ? new Date("2026-10-21T15:00:00Z") : null, fromCatalog: catalog, checkoutEnabledAt: catalog ? new Date("2026-10-20T15:00:00Z") : null,
         checkoutConfirmedAt: catalog && confirmed ? new Date("2026-10-20T15:00:00Z") : null,
         scheduledDispatchDate: order.date ? new Date(`${order.date}T00:00:00Z`) : null, delivery: (order.delivery ?? Prisma.JsonNull) as never, ...(order.deliveryCost === null ? { deliveryCost: null } : {}), sellerId: catalog ? null : owner.userId } });
@@ -174,7 +176,7 @@ afterAll(async () => {
   });
   await systemPrisma.oauthClient.deleteMany({ where: { clientId: { in: clientIds } } });
   await systemPrisma.user.deleteMany({ where: { id: { in: userIds } } });
-  for (const id of companyIds) await withTenantIsolation(id, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id } }); });
+  for (const id of companyIds) await withTenantIsolation(id, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id } }); });
   await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   await systemPrisma.$disconnect();
 });

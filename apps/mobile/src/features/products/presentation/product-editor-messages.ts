@@ -4,6 +4,7 @@ import { noEditorErrors, type EditorErrors } from "./product-editor-state";
 import i18n from "@mobile/i18n";
 import type { Currency } from "@shared/money";
 import { moneyText } from "./volume-price-texts";
+import { heldText } from "./stock-held-text";
 
 /** «tallas», «colores», «mangas»: the option name in lower case, plural enough for the limit message. */
 function plural(name: string) {
@@ -76,7 +77,8 @@ function rowMessage(issue: Issue, currency: Currency): string {
   return i18n.t("reviewVariant");
 }
 
-function valueMessage(issue: Issue, name: string): string {
+function valueMessage(issue: Issue, name: string, held: string | null): string {
+  if (issue.reason === "VARIANT_HAS_STOCK" && held) return held;
   if (["VALUE_IN_USE", "VARIANT_HAS_ORDERS", "VARIANT_HAS_STOCK"].includes(issue.reason)) return i18n.t("cannotDeleteValueNow", { name });
   if (issue.reason === "DUPLICATE_VALUE") return i18n.t("valueDuplicated", { name });
   if (issue.reason === "TOO_LONG") return i18n.t("maxCharacters", { count: issue.maxLength ?? 30 });
@@ -104,6 +106,8 @@ export function editorErrorsOf(error: Rejection, draft: EditorDraft, currency: C
   const values: Record<string, string> = {};
   const rowFor = (id: string | undefined, index: number | undefined): EditorRow | undefined =>
     id !== undefined ? draft.rows.find((row) => row.id === id) : index !== undefined ? created[index] : undefined;
+  // Where the units are that refuse a deletion; core says it only for a client that knows branches.
+  const held = error.where ? heldText(i18n.t.bind(i18n), error.where) : null;
   for (const issue of error.issues ?? []) {
     if (issue.scope === "variant" || issue.scope === "newVariant") {
       const row = rowFor(issue.scope === "variant" ? issue.variantId : undefined, issue.scope === "newVariant" ? issue.index : undefined);
@@ -113,13 +117,14 @@ export function editorErrorsOf(error: Rejection, draft: EditorDraft, currency: C
       // A refused deletion belongs to the value or option the seller marked, where Deshacer is.
       const marked = blocked && removal === "value" ? markedValueOf(draft, row) : undefined;
       const markedOption = blocked && removal === "option" ? markedOptionOf(draft, row) : undefined;
-      if (marked) values[marked.id] ??= i18n.t("cannotDeleteValueNow", { name: marked.name });
-      else if (markedOption) optionErrors[markedOption.id] ??= i18n.t("cannotDeleteValueNow", { name: markedOption.name });
-      else rows[row.ref] ??= rowMessage(issue, currency);
+      const units = issue.reason === "VARIANT_HAS_STOCK" ? held : null;
+      if (marked) values[marked.id] ??= units ?? i18n.t("cannotDeleteValueNow", { name: marked.name });
+      else if (markedOption) optionErrors[markedOption.id] ??= units ?? i18n.t("cannotDeleteValueNow", { name: markedOption.name });
+      else rows[row.ref] ??= units ?? rowMessage(issue, currency);
     } else if (issue.scope === "value") {
       const option = options[issue.optionIndex ?? -1];
       const value = option?.values.find((candidate) => candidate.id === issue.valueId) ?? option?.values[issue.valueIndex ?? -1];
-      if (value) values[value.id] ??= valueMessage(issue, value.name);
+      if (value) values[value.id] ??= valueMessage(issue, value.name, held);
     } else if (issue.scope === "option") {
       const option = options.find((candidate) => candidate.option.id === issue.optionId) ?? options[issue.optionIndex ?? -1];
       if (option) optionErrors[option.option.id] ??= optionMessage(issue, option.option.name);

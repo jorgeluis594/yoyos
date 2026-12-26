@@ -32,6 +32,7 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 import type { ActiveDiscountsError } from "@core/src/features/discounts/reads-composition";
 import type { OrderEdited } from "@core/src/features/orders/application/events";
 import type { DeductionOutcome } from "@core/src/features/orders/application/deduct-due-stock";
+import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import { describeOrderStockDue, type StockEventResult, type StockReader } from "@core/src/features/orders/application/describe-order-stock-due";
 import { planItemsEdit, settleEditStock, writeItemsEdit, type EditVerdicts, type ItemsEditRecords, type PlannedItemsEdit } from "@core/src/features/orders/application/apply-items-edit";
 
@@ -98,7 +99,7 @@ export type EditOrderDependencies = Readonly<{
   /** In-transaction event: the orders listener deducts the stock when the edit made the order due and it fits, or settles the difference of an order that is already deducted. */
   publishStockEvent: (payload: OrderEdited) => Promise<Result<DeductionOutcome, TransactionEndingError>>;
   /** In-transaction event after units went back to the stock: waiting orders that now fit are served. Contained failures come back inside the outcome and are ignored. */
-  publishStockIncreased: (variantIds: readonly [VariantId, ...VariantId[]]) => Promise<Result<unknown, TransactionEndingError>>;
+  publishStockIncreased: (warehouseId: WarehouseId, variantIds: readonly [VariantId, ...VariantId[]]) => Promise<Result<unknown, TransactionEndingError>>;
   findVariantStock: StockReader;
   newItemId: () => OrderItemId;
   /** Products capability and the discounts capabilities, joined to this transaction. */

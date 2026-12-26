@@ -32,8 +32,8 @@ const rateGone = ["RATE_UNAVAILABLE", "DELIVERY_UNAVAILABLE", "DELIVERY_METHOD_D
 const outcome = (patch: Partial<SaleOutcome>): SaleOutcome => ({ notice: null, unavailableVariantId: null, coverRequired: false, rate: "keep", check: false, ...patch });
 
 /** Maps the action's answer to the status line, the marks and the rate recovery. */
-export function saleOutcome(result: SaleActionResult, context: Readonly<{ t: TFunction; formatMoney: (money: Money) => string; orderPath: string }>): SaleOutcome {
-  const { t, formatMoney, orderPath } = context;
+export function saleOutcome(result: SaleActionResult, context: Readonly<{ t: TFunction; formatMoney: (money: Money) => string; orderPath: string; branchName?: string }>): SaleOutcome {
+  const { t, formatMoney, orderPath, branchName = "" } = context;
   const alert = (text: string, focus?: string, link?: Readonly<{ to: string; label: string }>): ViewNotice => ({ kind: "alert", text, focus, link });
   if ("lost" in result) return result.lost === "offline"
     ? outcome({ notice: alert(t("orderView.failure.saleOffline")) })
@@ -50,6 +50,8 @@ export function saleOutcome(result: SaleActionResult, context: Readonly<{ t: TFu
     case result.code === "ORDER_ALREADY_EXISTS": return outcome({ notice: alert(t("orders.alreadyExists"), undefined, { to: orderPath, label: t("orderView.header.viewSale") }) });
     case result.code === "PAYMENT_EXCEEDS_BALANCE": return outcome({ notice: alert(t("orders.saleExceedsTotal"), "order-payments") });
     case result.code === "PAYMENT_METHOD_NOT_FOUND": return outcome({ notice: alert(t("paymentChoice.notFound"), "order-payments") });
+    case result.code === "BRANCH_NOT_ALLOWED": return outcome({ notice: alert(t("saleBranch.noLonger", { branch: branchName })) });
+    case result.code === "BRANCH_REQUIRED": return outcome({ notice: alert(t("saleBranch.choose")) });
     case result.code === "CURRENCY_MISMATCH": return outcome({ notice: alert(t("orders.currencyMismatch")) });
     case result.code === "PERSISTENCE_UNAVAILABLE": return outcome({ notice: alert(t("orders.saveError")) });
     default: return outcome({ notice: alert(t("orders.invalidOrder")) });

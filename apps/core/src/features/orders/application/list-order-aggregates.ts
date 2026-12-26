@@ -41,7 +41,7 @@ export type AggregateCriteria = Readonly<{ page: number; customer: { kind: "all"
   search?: string; view?: "all" | "unpaid" | "paid" | "undelivered"; cancelled?: "exclude"; searchPhone?: "exclude"; createdFrom?: Date; createdBefore?: Date;
   deliveryStatus?: "pending" | "shipped" | "delivered"; courierId?: string; scheduled?: ScheduledDispatchFilter; shippedFrom?: Date; shippedBefore?: Date;
   unpaid?: true; undelivered?: true; payments?: readonly PaymentStateFilter[]; deliveries?: readonly DeliveryStateFilter[];
-  methods?: readonly DeliveryMethodFilter[]; sources?: readonly OrderSourceFilter[]; categoryId?: string }>;
+  methods?: readonly DeliveryMethodFilter[]; sources?: readonly OrderSourceFilter[]; categoryId?: string; branchIds?: readonly string[] }>;
 export type AggregatePage = Readonly<{ items: readonly OrderAggregate[]; page: number; pageSize: 20; total: number }>;
 type ListError = Readonly<{ code: "INVALID_ORDER" | "PERSISTENCE_UNAVAILABLE"; message: string }>;
 
@@ -54,6 +54,7 @@ function invalidCriteria(criteria: AggregateCriteria) {
     !subsetOf(criteria.methods, deliveryMethods) || !subsetOf(criteria.sources, orderSources) ||
     (criteria.unpaid !== undefined && criteria.unpaid !== true) || (criteria.undelivered !== undefined && criteria.undelivered !== true) ||
     (criteria.categoryId !== undefined && !z.uuid().safeParse(criteria.categoryId).success) ||
+    (criteria.branchIds !== undefined && (!criteria.branchIds.length || !criteria.branchIds.every((id) => z.uuid().safeParse(id).success))) ||
     (criteria.search !== undefined && (typeof criteria.search !== "string" || criteria.search.length > 120)) ||
     (criteria.view !== undefined && !["all", "unpaid", "paid", "undelivered"].includes(criteria.view)) ||
     (criteria.cancelled !== undefined && criteria.cancelled !== "exclude") || (criteria.searchPhone !== undefined && criteria.searchPhone !== "exclude") ||

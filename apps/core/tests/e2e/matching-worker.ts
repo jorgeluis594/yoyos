@@ -1,11 +1,11 @@
 import { createEventBusRuntime } from "@core/src/composition/event-bus";
-import { bootstrapEventHandlers, createMainWarehouse, matchReceivedWalletPayment, matchReportedPayment, sendTaxSubmission } from "@core/src/composition/event-handlers";
+import { bootstrapEventHandlers, createMainPlaces, matchReceivedWalletPayment, matchReportedPayment, sendTaxSubmission } from "@core/src/composition/event-handlers";
 
 // The E2E journeys that confirm payments by themselves need the two matching consumers, and the ones that issue a receipt need the consumer that sends it to the provider, and every company registered through the API needs the consumer that creates its main warehouse, and nothing else: no scheduled job and no other
 // handler runs, so the other journeys keep their behavior without a worker. `server-setup.ts` starts and stops this process next to the server.
 const { provider } = createEventBusRuntime(true);
 await provider.start();
-const registered = await bootstrapEventHandlers(provider, [matchReportedPayment, matchReceivedWalletPayment, sendTaxSubmission, createMainWarehouse])();
+const registered = await bootstrapEventHandlers(provider, [matchReportedPayment, matchReceivedWalletPayment, sendTaxSubmission, createMainPlaces])();
 if (!registered.success) {
   await provider.stop();
   throw new Error(registered.error.message);

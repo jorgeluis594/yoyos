@@ -3,9 +3,9 @@ import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { prisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import { deleteSeededProducts, seedProduct, createTestCompany } from "@core/src/features/products/infrastructure/product-seed";
-import { productRepository } from "@core/src/features/products/infrastructure/repository";
-import { findOfferedVariants, findSellableVariants, findVariantPricing, searchSaleCatalog } from "@core/src/features/products/infrastructure/order-stock";
+import { findVariantPricing } from "@core/src/features/products/infrastructure/order-stock";
 import type { ProductId, VariantId } from "@core/src/features/products/domain/product";
+import { findOfferedVariants, findSellableVariants, productRepository, searchSaleCatalog } from "@core/tests/support/main-stock";
 
 const companyA = randomUUID();
 const companyB = randomUUID();
@@ -38,7 +38,7 @@ beforeAll(async () => {
 afterAll(async () => {
   for (const id of [companyA, companyB]) await withTenantIsolation(id, async () => {
     await deleteSeededProducts();
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await prisma.company.deleteMany({ where: { id } });
   });
 });

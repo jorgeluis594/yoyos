@@ -77,6 +77,8 @@ export const draftCustomerOf = (input: OrderCustomerInputJson): DraftCustomer =>
   ? { kind: "picked", customerId: input.customerId, name: input.name, phone: input.phone, document: null, lastBilling: null }
   : { kind: "new", name: input.name, phone: input.phone, document: input.document ?? null };
 type DraftOptions = Readonly<{ orderDiscount?: ManualDiscountInput;
+  /** The branch of the sale, when the business uses branches, and its name to show if the sale is refused. */
+  branchId?: string; branchName?: string;
   /** The chosen delivery option is given by a free delivery, so it adds nothing to the total. */
   freeDelivery?: boolean; customer?: DraftCustomer; payments?: readonly DraftPayment[]; ratedDelivery?: RatedDeliveryAssignment; deliverImmediately?: boolean; shipImmediately?: boolean; scheduledDispatchDate?: string }>;
 const identity = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("absent") }),
@@ -109,7 +111,7 @@ const submissionDiscount = (maxPercent: number) => z.strictObject({
   ]),
   reason: z.string().trim().max(200).nullable().transform((reason) => reason || null),
 }).nullable();
-const submissionSchema = z.strictObject({ id: z.uuid(), customer: orderCustomerInputSchema.optional(),
+const submissionSchema = z.strictObject({ id: z.uuid(), branchId: z.uuid().optional(), customer: orderCustomerInputSchema.optional(),
   items: z.array(z.strictObject({ variantId: z.uuid(), quantity: z.number().int().positive().safe(), discount: submissionDiscount(100).optional() })).min(1),
   orderDiscount: submissionDiscount(99).optional(),
   payments: z.array(submissionPayment).optional(),
@@ -233,6 +235,7 @@ function prepareUnchecked(draft: OrderDraft): Result<{ request: OrderSubmission;
   }
   if (new Set(draft.payments?.map(payment => payment.paymentId)).size !== (draft.payments?.length ?? 0)) return invalid();
   const parsed = submissionSchema.safeParse({ id: draft.id,
+    ...(draft.branchId ? { branchId: draft.branchId } : {}),
     ...(draft.customer ? { customer: customerInputOf(draft.customer) } : {}),
     ...(draft.payments ? { payments: draft.payments.map(({ methodName: _name, ...payment }) => ({ ...payment, amount: { amount: Number(normalizeDecimalInput(payment.amount)), currency: total.currency } })) } : {}),
     ...(ratedDelivery?.success ? { delivery: ratedDelivery.data } : {}),
@@ -289,4 +292,8 @@ export function paymentsDeductStock(payments: readonly DraftPayment[], total: Mo
 }
 
 export const exceedsShownStock = (items: readonly OrderDraftItem[]) => items.some(item => item.quantity > item.shownStock);
-
+/** The lines with the units another branch has; a variant without a figure keeps the one it had. */
+export const withShownStock = (draft: OrderDraft, stock: ReadonlyMap<string, number>): OrderDraft => draft.kind !== "items" ? draft : (() => {
+  const [first, ...rest] = draft.items.map(item => ({ ...item, shownStock: Math.max(0, stock.get(item.variantId) ?? item.shownStock) }));
+  return { ...draft, items: [first!, ...rest] };
+})();

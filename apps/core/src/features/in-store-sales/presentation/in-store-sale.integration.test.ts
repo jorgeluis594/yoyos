@@ -43,14 +43,14 @@ async function createStore() {
     const at = new Date();
     for (const [position, id, kind, name] of [[0, cash, "cash", "Efectivo"], [1, card, "card", "Tarjeta"]] as const)
       await prisma.companyPaymentMethod.create({ data: { id, kind, name, nameKey: name.toLowerCase(), visibleToBuyers: false, position, details: {}, createdAt: at, updatedAt: at } });
-    const opened = await cashRegister.openRegister({ shiftId, openingAmount: 50 }, { companyId, userId: ana, currency: "PEN" });
+    const opened = await cashRegister.openRegister({ shiftId, openingAmount: 50, branchId: null }, { companyId, userId: ana, currency: "PEN", permissions: permissionsOf("admin"), features: [] });
     if (!opened.success) throw new Error(opened.error.message);
   });
   cleanups.push(() => withTenantIsolation(companyId, async () => {
     await prisma.payment.deleteMany(); await prisma.orderItem.deleteMany(); await deleteSeededProducts(); await prisma.order.deleteMany();
     await prisma.registerShift.deleteMany(); await prisma.cashRegister.deleteMany(); await prisma.companyPaymentMethod.deleteMany();
     await prisma.productPromotion.deleteMany(); await prisma.freeDelivery.deleteMany(); await prisma.customer.deleteMany();
-    await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
+    await systemPrisma.user.deleteMany({ where: { companyId } }); await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id: companyId } });
   }));
   return { companyId, ana, luis, cash, card, shiftId, polo: polo!, add };
 }

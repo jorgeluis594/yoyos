@@ -6,6 +6,7 @@ import { buildPendingOrder, orderStateMachine, type DeliverySnapshot, type Order
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
 import type { CompanyId, ManualDiscount, OrderId, OrderItem, OrderItemId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const pen = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -21,7 +22,7 @@ const rebuild = (order: OrderAggregate, items: readonly OrderItem[]) => {
 
 type Line = Readonly<{ n: number; quantity?: number; price: number; manual?: DiscountValue; promotion?: Promotion }>;
 const order = (lines: readonly Line[], orderDiscount?: DiscountValue): OrderAggregate => {
-  const built = buildPendingOrder({ number: 1023 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1023 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
     createdAt: new Date("2026-12-23T12:00:00Z"), items: lines.map(({ n, quantity = 1, price }) => ({ id: id(n) as OrderItemId, variantId: id(100 + n) as VariantId, productName: `P${n}`,
       variantAttributes: {}, sku: null, quantity: quantity as PositiveInteger, unitPrice: pen(price) })) });
   if (!built.success) throw new Error(built.error.message);

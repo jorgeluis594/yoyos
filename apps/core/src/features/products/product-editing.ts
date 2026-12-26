@@ -13,12 +13,13 @@ import { setVariantStockDependencies } from "@core/src/features/products/stock-w
 import { saveProduct, type SaveProductDependencies, type SaveProductError, type SaveProductInput } from "@core/src/features/products/application/save-product";
 import { listProducts, type ListInput } from "@core/src/features/products/application/list";
 import { countVariantsByStockLevel, listVariantsByStockLevel, type ListVariantsByStockLevelInput } from "@core/src/features/products/application/list-variants-by-stock-level";
-import { variantStockRepository } from "@core/src/features/products/infrastructure/variant-stock-levels";
+import { variantStockRepositoryIn } from "@core/src/features/products/infrastructure/variant-stock-levels";
 import { findImages, listImages, publishProductAppearanceChanged, publishProductPhotosAdded } from "@core/src/features/products/composition";
 import { readAssistantCategories } from "@core/src/features/products/infrastructure/assistant-categories";
 import type { StoreCategory } from "@core/src/features/products/application/store-categories";
 import type { ProductReadError } from "@core/src/features/products/application/repository";
-import { applyStructureChange, findForeignOptionIds, findSkuOwners, insertProduct, hasOtherOfferedProduct, lockProduct, productExists, productRepository } from "@core/src/features/products/infrastructure/repository";
+import { applyStructureChange, findForeignOptionIds, findSkuOwners, insertProduct, hasOtherOfferedProduct, lockProduct, productExists, productRepositoryIn } from "@core/src/features/products/infrastructure/repository";
+import type { StockScope } from "@core/src/features/products/domain/warehouse";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
 import { insertCategories } from "@core/src/features/products/infrastructure/category-repository";
 import { findCategoriesForAssignment, insertProductCategories, readProductCategories, replaceProductCategories } from "@core/src/features/products/infrastructure/product-category-assignments";
@@ -78,18 +79,22 @@ export function productCreateDependencies(companyId: string, started = performan
   };
 }
 
-/** The detail read wiring, exported for the same reason. */
-export const productGetDependencies: GetDependencies = { repository: productRepository, findOrderedVariantIds, snapshot: withinReadSnapshot, resolveImages: listImages.resolve, readProductCategories };
+/** The detail read wiring, exported for the same reason; the stock figures add up the warehouses of `scope`. */
+export const productGetDependencies = (scope: StockScope): GetDependencies =>
+  ({ repository: productRepositoryIn(scope), findOrderedVariantIds, snapshot: withinReadSnapshot, resolveImages: listImages.resolve, readProductCategories });
 
 const saveRejections: readonly SaveProductError["code"][] = ["VALIDATION_ERROR", "PRODUCT_CHANGED", "DUPLICATE_SKU", "DUPLICATE_COMBINATION", "ID_CONFLICT", "VARIANT_HAS_ORDERS"];
 
-/** The save wiring, exported so integration tests can replace single dependencies (images, ids, clock). */
-export function productSaveDependencies(companyId: string, productId: string, started = performance.now()): SaveProductDependencies {
+/**
+ * The save wiring, exported so integration tests can replace single dependencies (images, ids, clock). `scope` is what the answer's stock adds up;
+ * the locked product reads `countScope`, the warehouse whose counts the request replaces.
+ */
+export function productSaveDependencies(companyId: string, productId: string, scope: StockScope, countScope: StockScope = scope, started = performance.now()): SaveProductDependencies {
   return {
     transaction: (id, work) => productTransaction(id, work, { productId }),
-    lockProduct, hasOtherOfferedProduct, findOrderedVariantIds, findSkuOwners, findForeignOptionIds, findImages, applyStructureChange, findCategoriesForAssignment, insertCategories, replaceProductCategories,
+    lockProduct: (id) => lockProduct(id, countScope), hasOtherOfferedProduct, findOrderedVariantIds, findSkuOwners, findForeignOptionIds, findImages, applyStructureChange, findCategoriesForAssignment, insertCategories, replaceProductCategories,
     setVariantStock: (input, access) => setVariantStock(input, access, setVariantStockDependencies),
-    reload: (id) => getProduct(id, productGetDependencies),
+    reload: (id) => getProduct(id, productGetDependencies(scope)),
     newId: randomUUID, clock: () => new Date(), publishProductPhotosAdded, publishProductAppearanceChanged,
     observe: {
       saved: (summary) => afterTransactionCommit(() => log.info({ event: "product_saved", companyId, ...summary, durationMs: Math.round(performance.now() - started) }, "product_saved")),
@@ -108,19 +113,20 @@ export const productEditing = {
     const companyId = getCompanyId();
     return createProduct(input, { companyId: companyId as CompanyId, userId }, productCreateDependencies(companyId));
   },
-  get: (id: ProductId) => getProduct(id, productGetDependencies),
-  save: (input: SaveProductInput, userId: UserId) => {
+  get: (id: ProductId, scope: StockScope) => getProduct(id, productGetDependencies(scope)),
+  save: (input: SaveProductInput, userId: UserId, scope: StockScope) => {
     const companyId = getCompanyId();
-    return saveProduct(input, { companyId: companyId as CompanyId, userId }, productSaveDependencies(companyId, input.productId));
+    const countScope = input.warehouseId ? [input.warehouseId] : scope;
+    return saveProduct(input, { companyId: companyId as CompanyId, userId }, productSaveDependencies(companyId, input.productId, scope, countScope));
   },
-  list: (input: ListInput, options: Readonly<{ includeImages?: boolean }> = {}) =>
-    listProducts(input, { repository: productRepository, ...(options.includeImages ? { images: listImages } : {}) }),
+  list: (input: ListInput, scope: StockScope, options: Readonly<{ includeImages?: boolean }> = {}) =>
+    listProducts(input, { repository: productRepositoryIn(scope), ...(options.includeImages ? { images: listImages } : {}) }),
 };
 
 /** The variants sold out or low on stock of the current tenant: the list of Productos and its counters. */
 export const productStockLevels = {
-  list: (input: ListVariantsByStockLevelInput) => listVariantsByStockLevel(input, { repository: variantStockRepository }),
-  count: () => countVariantsByStockLevel({ repository: variantStockRepository }),
+  list: (input: ListVariantsByStockLevelInput, scope: StockScope) => listVariantsByStockLevel(input, { repository: variantStockRepositoryIn(scope) }),
+  count: (scope: StockScope) => countVariantsByStockLevel({ repository: variantStockRepositoryIn(scope) }),
 };
 
 /** Every category of the store, for the assistant writes that resolve category names. */

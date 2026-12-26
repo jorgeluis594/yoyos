@@ -15,6 +15,13 @@ import type { ProductId } from "@core/src/features/products/domain/product";
 import { withQueries } from "@core/tests/render-with-queries";
 
 const uploaded = vi.hoisted(() => ({ count: 0 }));
+// The person's places are not what these tests are about: the feature is off, so stock is the main warehouse's.
+vi.mock("@core/src/features/branches/composition", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@core/src/features/branches/composition")>();
+  const main = { id: "b", warehouse: { id: "w", name: "Principal" } };
+  const loadWorkplaces = async () => ({ success: true, data: { enabled: false, everyBranch: true, main, branches: [main], sellsIn: [main], warehouses: [main.warehouse] } });
+  return { ...actual, branches: { ...actual.branches, loadWorkplaces } };
+});
 vi.mock("@core/src/shared/images/presentation/client", () => ({
   imageUpload: { mutationFn: vi.fn(async () => { uploaded.count += 1; return { id: `00000000-0000-4000-8000-0000000002${String(uploaded.count).padStart(2, "0")}`, url: `https://img.test/${uploaded.count}.png` }; }) },
 }));

@@ -3,7 +3,7 @@ import { ok } from "@shared/functional";
 import { prisma, withinTransaction } from "@core/src/shared/infrastructure/persistance";
 import { combinationKey } from "@core/src/features/products/domain/product-structure";
 import type { OptionId, OptionValueId } from "@core/src/features/products/domain/product";
-import { seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
+import { mainWarehouseId, seedMainWarehouse } from "@core/src/features/products/infrastructure/product-seed";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { insertStockRows } from "@core/src/features/products/stock-writer";
 
@@ -74,7 +74,7 @@ async function insertRows(rows: Rows) {
     await prisma.productOption.createMany({ data: rows.options as never });
     await prisma.productOptionValue.createMany({ data: rows.values as never });
     await prisma.productVariant.createMany({ data: rows.variants as never });
-    const stocked = await insertStockRows(rows.stocks.map((stock) => ({ variantId: stock.variantId as VariantId, quantity: Number(stock.quantity) })), null);
+    const stocked = await insertStockRows(await mainWarehouseId(), rows.stocks.map((stock) => ({ variantId: stock.variantId as VariantId, quantity: Number(stock.quantity) })), null);
     if (!stocked.success) throw new Error("Unable to seed stock");
     await prisma.productVariantOptionValue.createMany({ data: rows.links as never });
     return ok(null);

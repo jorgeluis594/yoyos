@@ -9,13 +9,19 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { removalOf, orderedRows, setRow } from "@shared/product-variants";
 import { categoriesChanged, chipsOf, type CategoryChip } from "@shared/product-categories";
 import { ScreenState } from "@/components/ui/screen-state";
+import { Button } from "@mobile/components/ui/button";
 import { ThemedView } from "@/components/themed-view";
+import { ThemedText } from "@mobile/components/themed-text";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { products } from "@mobile/features/products/composition";
 import { useAccess } from "@/features/users/presentation/access-provider";
 import type { Product, ProductId, VariantId } from "../domain/product";
-import { editorDraftOf } from "../domain/product-editor";
+import { editorDraftOf, withProductStock } from "../domain/product-editor";
+import { StockByWarehouse } from "./stock-by-warehouse";
+import { useStockPlaces } from "./use-stock-places";
+import { unitsIn, useWarehouseStock } from "./use-warehouse-stock";
+import { WarehouseField } from "./warehouse-field";
 import { formEdges, ProductForm } from "./product-form";
 import { InlineNotice } from "./inline-notice";
 import { ProductTopBar } from "@mobile/features/products/presentation/product-top-bar";
@@ -45,6 +51,10 @@ export default function ProductManagementScreen() {
   const { state } = useAccess();
   const { startAttempt } = usePrint();
   const editor = useProductEditor();
+  const places = useStockPlaces();
+  /** The warehouse picked on this screen; until then the main branch's. */
+  const chosen = useRef<string | null>(null);
+  const targetWarehouse = () => places.enabled ? chosen.current ?? places.mainWarehouseId : null;
   const [product, setProduct] = useState<Product | null>(null);
   const [values, setValues] = useState<ProductFormValues | null>(null);
   const [chips, setChips] = useState<readonly CategoryChip[]>([]);
@@ -62,6 +72,8 @@ export default function ProductManagementScreen() {
   const [printing, setPrinting] = useState(false);
   /** The save that just succeeded, or the creation that opened this screen; it goes away with the next edit. */
   const [saved, setSaved] = useState<{ catalogEmptied: boolean } | null>(created === "1" ? { catalogEmptied: false } : null);
+  // Only the first load waits for the places: reading them again never reloads a product on screen, which would drop what was typed.
+  const placesKnown = product !== null || places.status !== "loading";
   const { discardVersion } = useProductDraft();
   const discardVersionRef = useRef(discardVersion);
   const requestKey = `${productId}:${reloadKey}`;
@@ -75,6 +87,10 @@ export default function ProductManagementScreen() {
     categoriesChanged(product.categories, chips) || photos.unsaved || editor.dirty
   );
   const setDirty = useProductNavigationGuard(dirty);
+  const byWarehouse = useWarehouseStock(places.enabled && product ? product.id : null, editor.stockRevision);
+  // A count typed for one warehouse cannot be shown as another's: it is saved or discarded first.
+  const unsavedCounts = !!draft && (draft.rows.some((row) => row.id !== null && row.original !== null && row.stock !== row.original.stock)
+    || (simple && draft.options.length === 0 && !!values && !!original && values.stock !== original.stock));
 
   // The first edit after a save ends its confirmation for good; going clean again (typing back, discarding) does not bring it back.
   useEffect(() => {
@@ -112,8 +128,11 @@ export default function ProductManagementScreen() {
   }, [editor.reloadRequests]);
 
   useEffect(() => {
+    // The counts on screen are of one warehouse: it is known before they are read.
+    if (!placesKnown) return;
     let active = true;
-    void products.loadProduct(productId as ProductId).then((result) => {
+    const warehouseId = targetWarehouse();
+    void products.loadProduct(productId as ProductId, warehouseId ?? undefined).then((result) => {
       if (!active) return;
       setLoadedKey(requestKey);
       if (!result.success) {
@@ -121,6 +140,7 @@ export default function ProductManagementScreen() {
         return;
       }
       setLoadError(null);
+      editor.setWarehouseId(warehouseId);
       setProduct(result.data);
       editor.publish(result.data);
       setValues(valuesForProduct(result.data));
@@ -131,7 +151,7 @@ export default function ProductManagementScreen() {
     return () => { active = false; };
   // The editor session restarts with each load; its identity changes with its own state.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productId, reloadKey, requestKey]);
+  }, [productId, reloadKey, requestKey, placesKnown]);
 
   // The review marks stay while the seller only looks at the tiers; confirming new ones with Listo is what clears them.
   const rowTiers = editor.draft?.rows[0]?.volumePrices;
@@ -204,12 +224,13 @@ export default function ProductManagementScreen() {
       setErrors({ form: t('saveProductError') });
       return;
     }
-    const result = await products.saveProduct({ current: product, name: values.name, description: values.description || null, photos: photos.toSave(), hidden: values.hidden, categories: chips, draft: next });
+    const result = await products.saveProduct({ warehouseId: editor.warehouseId ?? undefined, current: product, name: values.name, description: values.description || null, photos: photos.toSave(), hidden: values.hidden, categories: chips, draft: next });
     setSaving(false);
     if (!result.success) {
       if (result.error.code === "PRODUCT_NOT_FOUND") { setProduct(null); setValues(null); setLoadError(t('productNotFound')); return; }
       const mapped = editorErrorsOf(result.error, next, product.currency);
       editor.setErrors(mapped);
+      if (result.error.code === "WAREHOUSE_NOT_ALLOWED" || result.error.code === "WAREHOUSE_REQUIRED") void places.refresh();
       const summary = errorSummary(mapped);
       const isUncertain = uncertainCodes.includes(result.error.code);
       const photoError = photoFormError(result.error, rejectedPhotoIndexes(result.error));
@@ -239,12 +260,14 @@ export default function ProductManagementScreen() {
   };
   const reload = () => {
     const run = async () => {
-      const result = await products.loadProduct(product.id);
+      const warehouseId = targetWarehouse();
+      const result = await products.loadProduct(product.id, warehouseId ?? undefined);
       if (!result.success) {
         if (result.error.code === "PRODUCT_NOT_FOUND") { setProduct(null); setValues(null); setLoadError(t('productNotFound')); }
         else setErrors({ form: t('checkProductError') });
         return;
       }
+      editor.setWarehouseId(warehouseId);
       setProduct(result.data);
       editor.publish(result.data);
       setValues(valuesForProduct(result.data));
@@ -264,6 +287,20 @@ export default function ProductManagementScreen() {
     startAttempt(productPrintWork({ kind: "saved-product", product, variantId }, copies));
     setPrinting(false);
   };
+
+  /** The saved counts shown become those of the warehouse chosen; nothing typed changes. */
+  const chooseWarehouse = (next: string) => {
+    const data = byWarehouse.data;
+    if (!data) return;
+    const stockOf = (variantId: string) => unitsIn(data, variantId, next);
+    chosen.current = next;
+    editor.setWarehouseId(next);
+    editor.recount(stockOf);
+    setProduct(withProductStock(product, stockOf));
+    const single = simple ? product.variants[0] : undefined;
+    if (single) setValues((current) => current && current.stock === String(single.stock) ? { ...current, stock: String(stockOf(single.id)) } : current);
+  };
+  const single = simple && draft.options.length === 0 ? product.variants[0] : undefined;
 
   return <ThemedView style={styles.page}><SafeAreaView edges={formEdges} style={styles.safe}>
     <ProductForm
@@ -298,6 +335,17 @@ export default function ProductManagementScreen() {
       onOpenVariants={() => openEditor("variants")}
       volumeCount={loneTiers.length}
       onOpenVolumePrices={openVolumePrices}
+      warehouseField={places.enabled ? <>
+        <WarehouseField warehouses={places.warehouses} value={editor.warehouseId} onChange={chooseWarehouse}
+          disabled={saving || uncertain || (editor.warehouseId !== null && unsavedCounts) || !byWarehouse.data}
+          help={editor.warehouseId !== null && unsavedCounts ? t('stockWarehouseSaveFirst') : undefined} />
+        {/* A product with options shows its figures on each variant; here only why the warehouse cannot be changed. */}
+        {!single && byWarehouse.failed ? <>
+          <ThemedText type="small" accessibilityRole="alert">{t('stockByWarehouseError')}</ThemedText>
+          <Button variant="secondary" onPress={byWarehouse.retry}>{t('stockRetry')}</Button>
+        </> : null}
+      </> : undefined}
+      stockByWarehouse={places.enabled && single ? <StockByWarehouse stock={byWarehouse} variantId={single.id} /> : undefined}
       saving={saving}
       uncertain={uncertain}
       changed={changed}

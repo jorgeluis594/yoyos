@@ -7,7 +7,7 @@ import { walletProviderSchema } from "@shared/wallet-providers";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId, inActiveTransaction, prisma } from "@core/src/shared/infrastructure/persistance";
 import { transactionFailureStage } from "@core/src/shared/infrastructure/persistence-error";
-import { visibleOrder } from "@core/src/features/orders/infrastructure/order-visibility";
+import { ofBranch, visibleOrder } from "@core/src/features/orders/infrastructure/order-visibility";
 import { orderBalance } from "@core/src/features/orders/infrastructure/order-balance";
 import { centsText, moneyOfCents } from "@core/src/features/orders/infrastructure/sales-cents";
 import type { SalesFigures, SalesSummary, SummarizeSalesInput } from "@core/src/features/orders/application/summarize-sales";
@@ -47,7 +47,7 @@ export function salesFiguresStatement(input: SummarizeSalesInput, companyId: Com
       WITH win AS (
         SELECT o.id, o.currency, o.total, o."itemsTotal", o."discountAmount", o."deliveryCharge", o."extraFeeCharge", o.cancelled, (o."createdAt" >= ${current.from} AND o."createdAt" < ${current.before}) AS "isCurrent"
         FROM "Order" o
-        WHERE o."companyId" = ${companyId}::uuid AND ${visibleOrder}
+        WHERE o."companyId" = ${companyId}::uuid AND ${visibleOrder} ${ofBranch(input.branchId)}
           AND ((o."createdAt" >= ${current.from} AND o."createdAt" < ${current.before}) OR (o."createdAt" >= ${previous.from} AND o."createdAt" < ${previous.before}))
       ), pay AS (
         SELECT p."orderId", p.status, p.amount, p.method, p."walletProvider", CASE WHEN p.status = 'confirmed' THEN p."paymentMethodName" END AS "paymentMethodName"

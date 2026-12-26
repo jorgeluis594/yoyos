@@ -7,11 +7,12 @@ import type { VariantId } from "@core/src/features/products/domain/product";
 import type { BuyerName, PhoneNumber as BuyerPhone } from "@core/src/features/orders/domain/checkout";
 import type { Customer, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import type { OrderBilling } from "@shared/orders-billing";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const companyId = id(1) as CompanyId;
 const context: OrderAccess = { companyId, userId: "seller" as UserId };
-const input: CreateOrderInput = { pricing: "automatic_discounts", id: id(2) as OrderId, 
+const input: CreateOrderInput = { place: { kind: "main" }, pricing: "automatic_discounts", id: id(2) as OrderId, 
   items: [{ variantId: id(3) as VariantId, quantity: 2 as PositiveInteger }] };
 
 const carlaId = id(50) as CustomerId;
@@ -31,7 +32,7 @@ function dependencies() {
   const rememberOrderDetails = vi.fn<CreateOrderDependencies["rememberOrderDetails"]>(async () => ok(null));
   const reportCustomer = vi.fn<CreateOrderDependencies["reportCustomer"]>();
   const deps: CreateOrderDependencies = { allocateNumber: async () => ok(1001 as OrderNumber), transaction, orderExists: async () => ok(false), 
-    findVariants, activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {}, saveOrder, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer,
+    findVariants, resolveSaleBranch: async () => ok(testBranchId), activePromotions: async () => ok(new Map()), sellerDiscountCap: async () => ok(null), reportDiscountRefused: () => {}, saveOrder, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer,
     newItemId: () => id(4) as OrderItemId, clock: () => new Date("2026-09-29T12:00:00Z") };
   return { deps, saveOrder, findVariants, scopedCompanies, findCustomerForOrder, settleTypedCustomer, rememberOrderDetails, reportCustomer };
 }

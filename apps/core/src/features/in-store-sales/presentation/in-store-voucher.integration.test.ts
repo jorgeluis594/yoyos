@@ -42,7 +42,7 @@ async function createStore(withProfile = true) {
   await withTenantIsolation(company.id, async () => {
     const at = new Date();
     await prisma.companyPaymentMethod.create({ data: { id: cash, kind: "cash", name: "Efectivo", nameKey: "efectivo", visibleToBuyers: false, position: 0, details: {}, createdAt: at, updatedAt: at } });
-    const opened = await cashRegister.openRegister({ shiftId, openingAmount: 0 }, { companyId: company.id as CompanyId, userId: company.sellerId as UserId, currency: "PEN" });
+    const opened = await cashRegister.openRegister({ shiftId, openingAmount: 0, branchId: null }, { companyId: company.id as CompanyId, userId: company.sellerId as UserId, currency: "PEN", permissions: permissionsOf("admin"), features: [] });
     if (!opened.success) throw new Error(opened.error.message);
   });
   stores.push(company.id);
@@ -161,7 +161,7 @@ test("the page is as tall as its content", async () => {
     document: { header: { tradeName: null, legalName: "Kira Store", taxIdLine: null, address: null, title: "Venta #1", documentId: "" }, meta: [], hasOrderDiscount: false, inWords: "", stamp: null, footer: "Pie",
       columns: { quantity: "", unit: null, description: "", unitPrice: "", amount: "" }, totals: [{ label: "Total", value: "S/ 89.00", strong: true }],
       rows: Array.from({ length: rows }, () => ({ quantity: "1", unit: null, description: name, unitPrice: "89.00", amount: "89.00" })) },
-    payments: { title: "Pagos", lines: [] }, attendedBy: null,
+    branchLines: [], payments: { title: "Pagos", lines: [] }, attendedBy: null,
   });
   const page = async (name: string, rows: number) => {
     const drawn = await drawTicketPdf(content(name, rows), new Date("2026-12-23T12:00:00Z"));

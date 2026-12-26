@@ -53,7 +53,7 @@ afterAll(async () => {
     await prisma.productPhoto.deleteMany({});
     await prisma.image.deleteMany({});
     await prisma.assistantConnection.deleteMany({});
-    await prisma.warehouse.deleteMany();
+    await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
     await systemPrisma.user.deleteMany({ where: { id: userId } });
     await prisma.company.deleteMany({ where: { id: companyId } });
   });
@@ -135,7 +135,7 @@ test("answers another store's product exactly as an unknown one", async () => {
     await createTestCompany({ data: { id: other, name: "Otra", country: "PE" } });
     return editProductByAssistant({ productId: seeded.productId, name: "x" }, { ...access, companyId: other as CompanyId }, editProductDependencies(() => other, { importLinks }));
   });
-  await withTenantIsolation(other, async () => { await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: other } }); });
+  await withTenantIsolation(other, async () => { await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.deleteMany({ where: { id: other } }); });
   expect(unknown).toEqual(foreign);
   expect(!unknown.success && unknown.error.code).toBe("PRODUCT_NOT_FOUND");
 });

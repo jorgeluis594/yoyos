@@ -92,6 +92,8 @@ export function OrderDetailDeliveryCard({ order, locale, language, format, onEdi
       ? <OrderDayField row="summary" label={t("orderDetail.delivery.dispatch")} value={day ?? ""} display={shortDay} onChange={onReschedule} />
       : <LabelValue row={{ label: t("orderDetail.delivery.dispatch"), value: shortDay ?? t("noScheduledDispatch") }} /> : null}
     {order.shippedAt ? <DetailNote>{t("shippedOn", { date: longDate(order.shippedAt) })}</DetailNote> : null}
+    {/* Where the goods are picked up, or will be; a cancelled order names no warehouse. */}
+    {order.place?.warehouse && !order.cancelled ? <DetailNote>{t(order.stockDeducted ? "orderDetail.delivery.deductedFrom" : "orderDetail.delivery.leavesFrom", { warehouse: order.place.warehouse.name })}</DetailNote> : null}
     {blockedReason ? <DetailNote>{blockedReason}</DetailNote> : null}
     {status}
   </DetailCard>;

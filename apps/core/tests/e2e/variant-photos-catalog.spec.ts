@@ -67,7 +67,7 @@ test("buyer picks Rojo, sees its photo large and the cart line shows it", async 
           await prisma.productOption.deleteMany({ where: { companyId: id } });
           await prisma.product.deleteMany({ where: { companyId: id } });
           await prisma.image.deleteMany({ where: { companyId: id } });
-          await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id } });
+          await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany(); await prisma.company.delete({ where: { id } });
         });
       }
     }

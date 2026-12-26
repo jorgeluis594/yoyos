@@ -25,6 +25,7 @@ import type { OrderRevision } from "@core/src/features/orders/domain/order-revis
 import type { CustomerDocument, CustomerId, CustomerName, PhoneNumber } from "@core/src/features/customers/domain/customer";
 import { saleDocuments } from "@core/src/features/invoicing/sale-document-composition";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 vi.mock("@core/src/shared/images", async (importOriginal) => ({ ...await importOriginal<typeof import("@core/src/shared/images")>(), resolvePublicImages: vi.fn() }));
 
@@ -32,7 +33,7 @@ const testRevisions = { items: "A".repeat(43), customer: "B".repeat(43), deliver
 const companyId = "00000000-0000-4000-8000-000000000001";
 const orderId = "00000000-0000-4000-8000-000000000002";
 const args = (fields: Record<string, string> = {}) => ({ params: { orderId },
-  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin") }) },
+  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin"), features: [] }) },
   request: new Request(`http://localhost/es-PE/orders/${orderId}`, { method: "POST", body: new URLSearchParams(fields) }),
 }) as unknown as ActionFunctionArgs;
 afterEach(() => vi.restoreAllMocks());
@@ -58,12 +59,12 @@ beforeEach(() => {
   vi.mocked(resolvePublicImages).mockReset().mockResolvedValue(ok({ images: [], failures: [] }));
 });
 const loaderArgs = (company: Record<string, unknown> = { id: companyId, country: "PE" }) => ({ params: { orderId },
-  context: { get: () => ({ company, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin") }) },
+  context: { get: () => ({ company, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin"), features: [] }) },
   request: new Request(`http://localhost/es-PE/orders/${orderId}`),
 }) as unknown as LoaderFunctionArgs;
 const aggregate = (patch: Partial<OrderAggregate> = {}) => {
   const items = [{ id: orderId as OrderItemId, variantId: orderId as VariantId, productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 45, currency: "PEN" as const } }];
-  const built = buildPendingOrder({ id: orderId as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, id: orderId as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, customer: { kind: "general_public" },
     createdAt: new Date("2026-10-17T12:00:00Z"), items, sellerId: "authenticated-seller" as UserId });
   if (!built.success) throw new Error("expected order");
   return { ...built.data, ...patch };
@@ -231,7 +232,7 @@ test("order detail names the origin in the line under the title and never prints
   const seller = id(9);
   const items = [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Polo", variantAttributes: {}, sku: null,
     quantity: 1, unitPrice: { amount: 45, currency: "PEN" as const } }];
-  const common = { id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, customer: { kind: "general_public" } as const,
+  const common = { branchId: testBranchId, id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, customer: { kind: "general_public" } as const,
     createdAt: new Date("2026-10-17T12:00:00Z"), items };
   const catalog = buildPendingCatalogOrder(common);
   const manual = buildPendingOrder({ ...common, sellerId: seller as UserId });
@@ -256,7 +257,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
   const i18n = createInstance();
   await i18n.init({ lng: "es", resources });
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  const built = buildPendingOrder({ id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, customer: { kind: "general_public" },
     createdAt: new Date("2026-10-17T12:00:00Z"), sellerId: id(9) as UserId,
     items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 45, currency: "PEN" as const } }] });
   if (!built.success) throw new Error("expected order");
@@ -273,7 +274,7 @@ test("order detail offers «Imprimir rótulo» for any order, cancelled included
 
 test("loader resolves receipt urls for rejected payments with one image lookup", async () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  const built = buildPendingOrder({ id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, sellerId: "authenticated-seller" as UserId,
+  const built = buildPendingOrder({ branchId: testBranchId, id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, sellerId: "authenticated-seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-17T12:00:00Z"),
     items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 45, currency: "PEN" } }] });
   if (!built.success) throw new Error("expected order");
@@ -296,7 +297,7 @@ test("order detail labels a rejected payment as Pago rechazado and never as conf
   const i18n = createInstance();
   await i18n.init({ lng: "es", resources });
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  const built = buildPendingOrder({ id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, sellerId: "seller" as UserId,
+  const built = buildPendingOrder({ branchId: testBranchId, id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-17T12:00:00Z"),
     items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 45, currency: "PEN" } }] });
   if (!built.success) throw new Error("expected order");
@@ -315,7 +316,7 @@ test("order detail labels a rejected payment as Pago rechazado and never as conf
 
 const builtOrder = () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
-  const built = buildPendingOrder({ id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, sellerId: "seller" as UserId,
+  const built = buildPendingOrder({ branchId: testBranchId, id: id(2) as OrderId, companyId: companyId as CompanyId, number: 1042 as OrderNumber, sellerId: "seller" as UserId,
     customer: { kind: "general_public" }, createdAt: new Date("2026-10-17T12:00:00Z"),
     items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Polo", variantAttributes: {}, sku: null, quantity: 1, unitPrice: { amount: 45, currency: "PEN" } }] });
   if (!built.success) throw new Error("expected order");
@@ -390,7 +391,7 @@ async function renderStockDetail(patch: { stockDue: StockDueJson; stockDeducted?
     { id: stockId(43) as OrderItemId, variantId: camisa as VariantId, productName: "Camisa", variantAttributes: { Talla: "M", Color: "Azul" } as Record<string, string>, sku: null, quantity: 4, unitPrice: { amount: 30, currency: "PEN" as const } },
     { id: stockId(44) as OrderItemId, variantId: polo as VariantId, productName: "Polo", variantAttributes: { Talla: "L" } as Record<string, string>, sku: null, quantity: 2, unitPrice: { amount: 20, currency: "PEN" as const } },
   ];
-  const common = { id: stockId(2) as OrderId, companyId: companyId as CompanyId, number: 1012 as OrderNumber, customer: { kind: "general_public" } as const, createdAt: new Date("2026-10-17T12:00:00Z"), items };
+  const common = { branchId: testBranchId, id: stockId(2) as OrderId, companyId: companyId as CompanyId, number: 1012 as OrderNumber, customer: { kind: "general_public" } as const, createdAt: new Date("2026-10-17T12:00:00Z"), items };
   const built = patch.catalog ? buildPendingCatalogOrder(common) : buildPendingOrder({ ...common, sellerId: "seller" as UserId });
   if (!built.success) throw new Error("expected order");
   const json = toOrderAggregateJson(built.data, null, { discounts: false, dispatch: false });
@@ -502,7 +503,7 @@ test("a payment never fails for stock and the dialog no longer has a stock rejec
 
 const revisionOf = (letter: string) => letter.repeat(43);
 const jsonArgs = (body: unknown) => ({ params: { orderId },
-  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin") }) },
+  context: { get: () => ({ company: { id: companyId }, user: { id: "authenticated-seller" }, permissions: permissionsOf("admin"), features: [] }) },
   request: new Request(`http://localhost/es-PE/orders/${orderId}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
 }) as unknown as ActionFunctionArgs;
 const customerBody = { operation: "save_changes", customer: { base: revisionOf("B"), value: { name: "Ana Pérez", phone: "+51977909427" } } };

@@ -26,12 +26,12 @@ vi.mock("@core/src/shared/images/application/images", async (importOriginal) => 
 import { createPublishEvent } from "@core/src/composition/event-bus";
 import { tagProductOnAppearanceChange } from "@core/src/composition/event-handlers";
 import { createFakeProductTagger } from "@core/src/features/products/infrastructure/product-tagging/fake-product-tagger";
-import { productEditing, productSaveDependencies } from "@core/src/features/products/product-editing";
+import { productSaveDependencies } from "@core/src/features/products/product-editing";
 import { saveProduct } from "@core/src/features/products/application/save-product";
-import { productRepository } from "@core/src/features/products/infrastructure/repository";
 import { deleteSeededProducts } from "@core/src/features/products/infrastructure/product-seed";
 import { createTestCompanyWithSeller, deleteTestSeller, testSeller, testSellerOf } from "@core/tests/support/test-seller";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { mainStock, productEditing, productRepository } from "@core/tests/support/main-stock";
 
 const dress = ["aa", "aa-1", "aa-1-4"];
 const values = (color: string) => [{ attributeId: "a1", valueIds: [color] }, { attributeId: "a15", valueIds: ["v174"] }, { attributeId: "a1190", valueIds: ["v250131"] }];
@@ -58,8 +58,9 @@ test("the tag-product handler tags a saved product end to end with the fake tagg
     const loaded = await productRepository.get(productId);
     if (!loaded.success || !loaded.data) throw new Error("product not found");
     const product = loaded.data;
-    const deps = { ...productSaveDependencies(companyId, productId), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
-    return await saveProduct({ productId, structureVersion: product.structureVersion, name: change.name ?? product.name, description: product.description ?? null, photoIds: change.photoIds ?? [...product.photoIds],
+    const { warehouseId, scope } = await mainStock();
+    const deps = { ...productSaveDependencies(companyId, productId, scope), reload: async () => ok({ product, orderedVariantIds: new Set<VariantId>(), categories: [], photos: [] }) };
+    return await saveProduct({ productId, warehouseId, structureVersion: product.structureVersion, name: change.name ?? product.name, description: product.description ?? null, photoIds: change.photoIds ?? [...product.photoIds],
       options: [], variants: product.variants.map((variant) => ({ id: variant.id, sku: variant.sku ?? null, salePrice: change.price ?? variant.salePrice.amount, purchasePrice: variant.purchasePrice?.amount ?? null })),
       newVariants: [], deletedVariantIds: [] }, { companyId: companyId as CompanyId, userId: testSellerOf(companyId) }, deps);
   });
@@ -112,7 +113,7 @@ test("the tag-product handler tags a saved product end to end with the fake tagg
     await withTenantIsolation(companyId, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await deleteTestSeller();
       await prisma.company.deleteMany({ where: { id: companyId } });
     });

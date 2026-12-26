@@ -25,7 +25,8 @@ afterEach(() => { sessionStorage.clear(); act(() => root?.unmount()); root = und
 
 type Answer = (body: { id: string }) => unknown;
 /** «Nueva venta» in a data router with a sales list behind it, so the history entry that Guardar venta leaves can be checked. */
-async function mount(action: Answer, fetchOrder: () => Promise<Response> = async () => new Response("{}", { status: 404 })) {
+async function mount(action: Answer, fetchOrder: () => Promise<Response> = async () => new Response("{}", { status: 404 }),
+  saleBranch: () => object = () => ({ kind: "off" })) {
   const submitted: { id: string }[] = [];
   const fetchStub = vi.fn(async (input: RequestInfo | URL) => String(input).startsWith("/api/orders/catalog") ? new Response(JSON.stringify([crown]))
     : String(input) === "/api/company/payment-methods?include=card" ? new Response(JSON.stringify({ methods: [], limit: 20 }))
@@ -34,7 +35,7 @@ async function mount(action: Answer, fetchOrder: () => Promise<Response> = async
   vi.stubGlobal("fetch", fetchStub);
   const router = createMemoryRouter([
     { path: "/orders", element: <p>Lista de ventas</p> },
-    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null }),
+    { path: "/orders/new", Component: OrderNew, loader: () => ({ base: "/orders", orderId, currency: "PEN", settings: null, saleBranch: saleBranch() }),
       action: async ({ request }) => { const body = JSON.parse(String((await request.formData()).get("order"))); submitted.push(body); return action(body); } },
     { path: "/orders/:id", element: <p>Pedido guardado</p> },
   ], { initialEntries: ["/orders", "/orders/new"], initialIndex: 1 });
@@ -191,4 +192,27 @@ test("each opening of Editar cliente starts with no search text nor half-typed N
   expect(document.body.querySelector("form")).toBeNull();
   expect(document.body.querySelector<HTMLInputElement>("#customer-search")!.value).toBe("");
   expect(document.body.textContent).toContain("Busca por documento o celular.");
+});
+
+test("a save refused for the branch keeps the products and the notice, and another branch reads the stock again", async () => {
+  const miraflores = { id: "00000000-0000-4000-8000-000000000040", name: "Miraflores" };
+  const surco = { id: "00000000-0000-4000-8000-000000000041", name: "Surco" };
+  const saleBranch = vi.fn().mockReturnValueOnce({ kind: "branches", userId: "seller", options: [miraflores, surco], chosenId: miraflores.id })
+    .mockReturnValue({ kind: "branches", userId: "seller", options: [surco], chosenId: surco.id });
+  const { router, fetchStub } = await mount(() => ({ code: "BRANCH_NOT_ALLOWED", error: "Elige la sucursal de la venta." }), undefined, saleBranch);
+  await addCrown();
+  await click(button("Guardar venta"));
+  await vi.waitFor(() => expect(container.textContent).toContain("Ya no vendes en Miraflores. Elige otra sucursal."));
+  await vi.waitFor(() => expect(saleBranch).toHaveBeenCalledTimes(2));
+  expect(container.textContent).toContain("Sucursal: Miraflores");
+  expect(container.textContent).toContain("Corona de Príncipe");
+  await act(async () => { void router.navigate("/orders"); });
+  await vi.waitFor(() => expect(document.querySelector('[role="alertdialog"], [role="dialog"]')).not.toBeNull());
+  expect(router.state.location.pathname).toBe("/orders/new");
+  await click(button("Seguir editando"));
+  await click(button("Cambiar"));
+  await click(button("Surco"));
+  await vi.waitFor(() => expect(container.textContent).toContain("Sucursal: Surco"));
+  expect(container.textContent).not.toContain("Ya no vendes en Miraflores");
+  await vi.waitFor(() => expect(fetchStub.mock.calls.some(([input]) => String(input).includes(`branchId=${surco.id}`) && String(input).includes("variantIds="))).toBe(true));
 });

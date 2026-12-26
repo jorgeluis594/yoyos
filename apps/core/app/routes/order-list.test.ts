@@ -18,6 +18,7 @@ import { productCategories } from "@core/src/features/products/product-categorie
 import { parseOrderListQuery } from "@core/src/features/orders/presentation/order-list-filters";
 import { permissionsOf } from "@core/src/features/users/domain/role-permissions";
 import { withQueries } from "@core/tests/render-with-queries";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const context = { get: () => ({ company: { country: "PE", id: "company" }, user: { id: "seller" }, permissions: permissionsOf("admin"), features: [] }) } as unknown as LoaderFunctionArgs["context"];
 const args = (url: string) => ({ request: new Request(url), context }) as LoaderFunctionArgs;
@@ -45,7 +46,7 @@ function listHtml(i18n: Awaited<ReturnType<typeof i18nFor>>, items: object[], qu
   if (!parsed.success) throw new Error("invalid query");
   const router = createMemoryRouter([{ id: "orders", path: "/", element: createElement(OrderList), loader: () => null }], {
     hydrationData: { loaderData: { orders: { list: { items, page: 1, pageSize: 20, total: items.length }, filters: parsed.data, base: "/es-PE/orders",
-      counts: { unpaid: 23, undelivered: 32 }, categories: [{ id: category, name: "Polos" }], today: "2026-12-11", courierUploadFormats: [] } } },
+      counts: { unpaid: 23, undelivered: 32 }, categories: [{ id: category, name: "Polos" }], branches: [], today: "2026-12-11", courierUploadFormats: [] } } },
   });
   try { return renderToStaticMarkup(withQueries(createElement(I18nextProvider, { i18n }, createElement(RouterProvider, { router })))); }
   finally { router.dispose(); }
@@ -140,7 +141,7 @@ test("date labels name a preset, a range or one open end", async () => {
 test("web list counts units across product lines and shows the remaining balance after a partial payment", async () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const money = (amount: number) => ({ amount, currency: "PEN" as const });
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
     sellerId: "seller" as UserId, customer: { kind: "general_public" }, createdAt: new Date("2026-09-28T12:00:00Z"),
     items: [3, 2].map((quantity, index) => ({ id: id(index + 3) as OrderItemId, variantId: id(index + 5) as VariantId,
       productName: "Producto", variantAttributes: {}, sku: null, quantity, unitPrice: money(10) })) });
@@ -161,7 +162,7 @@ test("web list counts units across product lines and shows the remaining balance
 test("web list loader returns the delivery method and district of each stored snapshot without extra reads", async () => {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const built = (n: number) => {
-    const result = buildPendingOrder({ number: (1000 + n) as OrderNumber, id: id(n) as OrderId, companyId: id(2) as CompanyId,
+    const result = buildPendingOrder({ branchId: testBranchId, number: (1000 + n) as OrderNumber, id: id(n) as OrderId, companyId: id(2) as CompanyId,
       sellerId: "seller" as UserId, customer: { kind: "general_public" }, createdAt: new Date("2026-09-28T12:00:00Z"),
       items: [{ id: id(n + 20) as OrderItemId, variantId: id(n + 30) as VariantId, productName: "Producto", variantAttributes: {}, sku: null,
         quantity: 1, unitPrice: { amount: 10, currency: "PEN" } }] });

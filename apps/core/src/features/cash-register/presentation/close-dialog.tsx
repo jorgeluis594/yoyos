@@ -17,13 +17,14 @@ type Said = Readonly<{ kind: "not_sent" | "in_doubt" | "unverified" }> | Readonl
   | Readonly<{ kind: "refused_access"; reason: AccessRefusal }> | null;
 
 /** **Cerrar caja**. The counted amount stays when closing is refused; after a lost answer the shift is read before anything else is offered. */
-export function CloseDialog({ shiftId, expected: shown, verify, onClosed, onClosedByOther, onClose }: Readonly<{
+export function CloseDialog({ shiftId, expected: shown, verify, onClosed, onClosedByOther, onBranchRefused, onClose }: Readonly<{
   shiftId: string; expected: MoneyJson;
   /** Reads the register again, which also refreshes the screen; `null` when it could not be read. */
   verify: () => Promise<RegisterStateJson | null>;
   onClosed: (shift: ClosedShiftJson) => void;
   /** `null` when who closed it is not known. */
   onClosedByOther: (name: string | null) => void;
+  onBranchRefused: () => void;
   onClose: () => void;
 }>) {
   const { t, i18n } = useTranslation();
@@ -75,7 +76,8 @@ export function CloseDialog({ shiftId, expected: shown, verify, onClosed, onClos
       if (refusal.kind === "not_sent") { setSaid({ kind: "not_sent" }); return; }
       if (refusal.kind === "refused_access") { setSaid({ kind: "refused_access", reason: refusal.reason }); return; }
       const { error } = refusal;
-      if (error.code === "EXPECTED_CASH_CHANGED") {
+      if (error.code === "BRANCH_NOT_ALLOWED") onBranchRefused();
+      else if (error.code === "EXPECTED_CASH_CHANGED") {
         setExpected(error.expectedCash);
         setSaid({ kind: "changed", expected: error.expectedCash });
         // The register read again may find that someone else closed it meanwhile.

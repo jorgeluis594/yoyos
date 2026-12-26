@@ -6,6 +6,7 @@ import { buildPendingOrder, orderStateMachine, type OrderAggregate } from "@core
 import { confirmPayment } from "@core/src/features/orders/domain/payment";
 import type { CompanyId, OrderId, OrderItemId, PaymentId, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const at = new Date("2026-10-14T15:00:00Z");
@@ -15,7 +16,7 @@ const variantB = id(6) as VariantId;
 /** An order of 3 × A and 2 × B whose stock was deducted, except for the units given as already taken out. */
 function deductedOrder(deducted: readonly [number, number]): OrderAggregate {
   const line = (n: number, variantId: VariantId, quantity: number) => ({ id: id(n) as OrderItemId, variantId, productName: "Item", variantAttributes: {}, sku: null, quantity, unitPrice: { amount: 10, currency: "PEN" as const } });
-  const built = buildPendingOrder({ number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
+  const built = buildPendingOrder({ branchId: testBranchId, number: 1001 as OrderNumber, id: id(2) as OrderId, companyId: id(1) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" },
     createdAt: new Date("2026-09-29T12:00:00Z"), items: [line(3, variantA, 3), line(4, variantB, 2)] });
   if (!built.success) throw new Error("Invalid test order");
   const [first, second] = built.data.items;
@@ -25,8 +26,9 @@ function deductedOrder(deducted: readonly [number, number]): OrderAggregate {
 function setup(stock: ReadonlyMap<VariantId, number>, bulkResult?: number) {
   const calls = { lock: vi.fn(), deduct: vi.fn(), save: vi.fn(), settle: vi.fn() };
   const deps = {
-    lockVariantStock: async (variantIds: readonly VariantId[]) => { calls.lock(variantIds); return ok(new Map([...stock].filter(([variant]) => variantIds.includes(variant)))); },
-    deductStockBulk: async (lines: readonly unknown[]) => { calls.deduct(lines); return ok(bulkResult ?? lines.length); },
+    findOrderWarehouse: async () => ok("w" as never),
+    lockVariantStock: async (_warehouse: unknown, variantIds: readonly VariantId[]) => { calls.lock(variantIds); return ok(new Map([...stock].filter(([variant]) => variantIds.includes(variant)))); },
+    deductStockBulk: async (_warehouse: unknown, lines: readonly unknown[]) => { calls.deduct(lines); return ok(bulkResult ?? lines.length); },
     saveStockDeduction: async () => { calls.save(); return ok(null); },
     settleUnreviewedChanges: async (orderId: OrderId, settledAt: Date) => { calls.settle(orderId, settledAt); return ok(null); },
   } as unknown as FulfillOrderDependencies;
@@ -41,7 +43,7 @@ test("pendingStockLines lists only what each line still lacks", () => {
 
 test("deductPendingStock takes only the pending part when it fits", async () => {
   const f = setup(new Map([[variantA, 2], [variantB, 0]]));
-  expect(await deductPendingStock(deductedOrder([1, 2]), at, f.deps)).toEqual(ok(null));
+  expect(await deductPendingStock(deductedOrder([1, 2]), at, f.deps)).toEqual(ok(expect.anything()));
   expect(f.calls.deduct).toHaveBeenCalledWith([{ variantId: variantA, quantity: 2, orderId: id(2) as OrderId }]);
   expect(f.calls.save).toHaveBeenCalledTimes(1);
 });

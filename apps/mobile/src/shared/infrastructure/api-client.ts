@@ -1,3 +1,4 @@
+import { branchesHeader } from "@shared/contracts/branches";
 import { err, ok } from "@shared/functional";
 import { z } from "zod";
 import type { Result } from "@shared/result";
@@ -21,7 +22,8 @@ export function createApiClient(session: SessionTransport, fetcher: typeof fetch
       try {
         const response = await fetcher(`${coreUrl}${path}`, {
           ...init,
-          headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: `Bearer ${token}` },
+          // Core takes a request without it for an installed app.
+          headers: { ...Object.fromEntries(new Headers(init.headers)), [branchesHeader]: "1", authorization: `Bearer ${token}` },
         });
         if (__DEV__ && path === "/api/me") console.info(`[api] ${init.method ?? "GET"} ${coreUrl}${path} -> ${response.status}`);
         return response;

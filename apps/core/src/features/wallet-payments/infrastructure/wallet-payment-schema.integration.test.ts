@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { insertMainPlaces } from "@core/tests/support/main-places-sql";
 
 const adminUrl = process.env.MIGRATION_TEST_DATABASE_URL;
 if (!adminUrl) throw new Error("Schema tests require administrative test credentials");
@@ -15,12 +16,15 @@ beforeAll(async () => {
   await app.connect();
   for (const company of [companyA, companyB, bulkCompany])
     await admin.query(`INSERT INTO "Company" (id, name, country) VALUES ($1, 'Wallet payment schema', 'PE')`, [company]);
+  await insertMainPlaces(admin, bulkCompany);
 });
 
 afterAll(async () => {
   await admin.query(`DELETE FROM "Payment" WHERE "companyId" = $1`, [bulkCompany]);
   await admin.query(`DELETE FROM "Order" WHERE "companyId" = $1`, [bulkCompany]);
   await admin.query(`DELETE FROM "WalletPaymentEvent" WHERE "companyId" IN ($1, $2)`, [companyA, companyB]);
+  await admin.query(`DELETE FROM "Branch" WHERE "companyId" = $1`, [bulkCompany]);
+  await admin.query(`DELETE FROM "Warehouse" WHERE "companyId" = $1`, [bulkCompany]);
   await admin.query(`DELETE FROM "Company" WHERE id IN ($1, $2, $3)`, [companyA, companyB, bulkCompany]);
   await admin.end();
   await app.end();
@@ -105,7 +109,7 @@ test("a repeated id is refused and the expired companies function returns only c
 
 test("the reported payments of a company with many confirmed payments are read through Payment_companyId_reported_idx", async () => {
   const orderId = randomUUID();
-  await admin.query(`INSERT INTO "Order" (id, "companyId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, 1001, 'PEN', 10, 10, now(), true)`, [orderId, bulkCompany]);
+  await admin.query(`INSERT INTO "Order" (id, "companyId", "branchId", number, currency, total, "itemsTotal", "createdAt", "fromCatalog") VALUES ($1, $2, $2, 1001, 'PEN', 10, 10, now(), true)`, [orderId, bulkCompany]);
   await admin.query(`INSERT INTO "Payment" (id, "companyId", "orderId", status, amount, currency, method, "walletProvider", data)
     SELECT gen_random_uuid(), $1, $2, 'confirmed', 10, 'PEN', 'digital_wallet', 'yape', '{}'::jsonb FROM generate_series(1, 10000)`, [bulkCompany, orderId]);
   await admin.query(`INSERT INTO "Payment" (id, "companyId", "orderId", status, currency, data)

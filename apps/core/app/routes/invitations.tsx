@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Link, redirect, useLoaderData, useLocation, useNavigate, useRevalidator, type LoaderFunctionArgs } from "react-router";
 import type { UserId } from "@shared/identity";
 import { joinCompanyResponseSchema } from "@shared/contracts/invitations";
+import type { TeamRole } from "@shared/contracts/team";
 import { apiErrorResponseSchema, type ApiErrorCode } from "@shared/contracts/registration";
 import { AuthForm } from "@core/app/components/auth-form";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
@@ -14,7 +15,7 @@ import { authClient } from "@core/src/shared/infrastructure/auth-client";
 import { resolveCurrentAccess } from "@core/src/shared/infrastructure/current-user";
 import { myInvitations } from "@core/src/features/team/composition";
 
-type Offer = Readonly<{ companyId: string; companyName: string; role: "admin" | "seller" }>;
+type Offer = Readonly<{ companyId: string; companyName: string; role: TeamRole }>;
 type Screen =
   | Readonly<{ state: "offered"; invitations: readonly Offer[] }>
   | Readonly<{ state: "empty"; email: string; fromEmail: boolean }>

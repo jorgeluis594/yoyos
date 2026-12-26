@@ -39,7 +39,7 @@ test("returns the product image of each variant", async () => {
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -60,7 +60,7 @@ test("returns the new image after the product image is replaced", async () => {
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }
@@ -77,7 +77,7 @@ test("does not return variants of another company", async () => {
     for (const id of [mine, other]) await withTenantIsolation(id, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id } });
     });
   }
@@ -101,7 +101,7 @@ test("returns the variant's chosen photo, else the product primary, whatever the
     await withTenantIsolation(company, async () => {
       await deleteSeededProducts();
       await prisma.image.deleteMany({});
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: company } });
     });
   }

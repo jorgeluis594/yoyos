@@ -17,7 +17,7 @@ async function withProduct(variants: readonly Record<string, string>[], check: (
   } finally {
     await withTenantIsolation(companyId, async () => {
       await deleteSeededProducts();
-      await prisma.warehouse.deleteMany();
+      await prisma.branch.deleteMany(); await prisma.warehouse.deleteMany();
       await prisma.company.delete({ where: { id: companyId } });
     });
   }

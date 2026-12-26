@@ -16,6 +16,7 @@ import { loadedItemsRevision } from "@core/src/features/orders/domain/order-revi
 import { orderRevisions } from "@core/src/features/orders/domain/order-revisions";
 import { buildPendingOrder, type DeliverySnapshot, orderStateMachine } from "@core/src/features/orders/domain/order-state-machine";
 import type { DiscountValue } from "@shared/discounts";
+import { testBranchId } from "@core/tests/support/test-branch";
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const money = (amount: number) => ({ amount, currency: "PEN" as const });
@@ -279,7 +280,7 @@ describe("undoing a message over discounts", () => {
     rebuild({ ...order, discounts: { order: { value, reason: null, givenBy, amount: money(0) }, freeDelivery: null } }, order.items);
   /** Polo 50.00 and «Gorra» 20.00, as a chat order. */
   const base = () => {
-    const built = must(buildPendingOrder({ number: 1042 as OrderNumber, id: orderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" }, createdAt: at,
+    const built = must(buildPendingOrder({ branchId: testBranchId, number: 1042 as OrderNumber, id: orderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId, customer: { kind: "general_public" }, createdAt: at,
       items: [polo(1, 50), gorra(1)].map(({ id: itemId, variantId, productName, variantAttributes, sku, quantity, unitPrice }) => ({ id: itemId, variantId, productName, variantAttributes, sku, quantity, unitPrice })) }));
     return { ...built, chatId };
   };
