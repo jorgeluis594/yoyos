@@ -40,12 +40,13 @@ function ComboboxSearch({ className, ...props }: React.ComponentProps<typeof Com
   );
 }
 
-function ComboboxContent({ className, children, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Popup>) {
+/** `align="start"` keeps a popup wider than its control on the control's left edge. */
+function ComboboxContent({ className, children, align, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Popup> & Pick<React.ComponentProps<typeof ComboboxPrimitive.Positioner>, "align">) {
   const container = React.useContext(SelectPortalContainer);
   return (
     <ComboboxPrimitive.Portal container={container ?? undefined}>
       {/* A modal dialog sets `pointer-events: none` on the body: a popup portaled to the body takes the pointer back. */}
-      <ComboboxPrimitive.Positioner sideOffset={4} className="pointer-events-auto z-50">
+      <ComboboxPrimitive.Positioner sideOffset={4} align={align} className="pointer-events-auto z-50">
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
           className={cn("w-(--anchor-width) max-w-(--available-width) rounded-md border border-border bg-popover text-popover-foreground shadow-md outline-none", className)}

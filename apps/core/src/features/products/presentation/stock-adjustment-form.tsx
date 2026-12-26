@@ -187,7 +187,7 @@ export function StockAdjustmentForm({ base, initialRows = [], warehouses = null,
     </PageHeader>
     {inDoubt && <Alert ref={alert} tabIndex={-1} variant="warning" className="mt-4 outline-none"><AlertDescription>{t("stock.inDoubtAlert")}</AlertDescription></Alert>}
     <div className="mt-6 grid max-w-3xl gap-6">
-      <div className={choosesWarehouse ? "grid items-start gap-6 sm:grid-cols-[15rem_minmax(0,1fr)] sm:gap-4" : "grid"}>
+      <div className={choosesWarehouse ? "grid items-start gap-6 sm:grid-cols-[15rem_minmax(0,1fr)]" : "grid"}>
         {choosesWarehouse && <WarehouseSelect id="stock-warehouse" options={options ?? []} value={warehouseId} disabled={locked} onChange={(next) => void choose(next)} />}
         <StockVariantCombobox key={warehouseId ?? "none"} id="stock-add-variant" label={t("stock.addVariant")} mode="adjust" pickedIds={pickedIds} disabled={locked || limit || unchosen || reading !== "idle"}
           warehouseId={options ? warehouseId : null}

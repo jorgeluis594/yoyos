@@ -41,7 +41,7 @@ export function WarehousePicker({ id, options, value, onChange, countedIds, disa
       onValueChange={(choice) => { if (choice && choice.id !== value) onChange(choice.id); }}>
       <ComboboxTrigger id={id} aria-label={`${t("warehouseStock.warehouse")}: ${chosen?.name ?? t("warehouseStock.choose")}`} aria-describedby={failed ? errorId : undefined}>
         {chosen?.name ?? t("warehouseStock.choose")}</ComboboxTrigger>
-      <ComboboxContent className="w-max max-w-[min(20rem,var(--available-width))] min-w-(--anchor-width) overflow-hidden">
+      <ComboboxContent align="start" className="w-max max-w-[min(20rem,var(--available-width))] min-w-(--anchor-width) overflow-hidden">
         <ComboboxSearch aria-label={t("warehouseStock.search")} placeholder={t("warehouseStock.search")} />
         {failed && <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-sm">{failure}</div>}
         <ComboboxEmpty>{t("warehouseStock.noMatch")}</ComboboxEmpty>
