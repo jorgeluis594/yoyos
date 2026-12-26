@@ -56,4 +56,4 @@ jobs:
           set -euo pipefail
           number="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty')"
           [ -n "$number" ] || { echo "No pull request for $GITHUB_SHA"; exit 0; }
-          gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "Este cambio de la app necesita un APK nuevo: no se publicó como actualización. [Cómo instalarlo]($DOCS_URL) · [ejecución]($RUN_URL)"
+          gh pr comment "$number" --repo "$GITHUB_REPOSITORY" --body "\`main\` necesita un APK nuevo, por este cambio de la app o por uno anterior: no se publicó como actualización. [Cómo instalarlo]($DOCS_URL) · [ejecución]($RUN_URL)"
