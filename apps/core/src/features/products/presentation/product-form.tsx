@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Alert, AlertDescription } from "@core/app/components/ui/alert";
 import { Button } from "@core/app/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { Input } from "@core/app/components/ui/input";
 import { Switch } from "@core/app/components/ui/switch";
 import { Textarea } from "@core/app/components/ui/textarea";
@@ -17,15 +17,16 @@ import type { Edit } from "@shared/product-variants";
 import type { FormErrors, SaveFeedback } from "@core/src/features/products/presentation/messages";
 import type { OptionBuffer } from "@core/src/features/products/presentation/option-buffer";
 import { applyOptionBuffer } from "@core/src/features/products/presentation/option-buffer";
-import { categoriesToSend, chipsOf, draftSnapshot, feedbackTargets, hasOptions, salePriceOf, tableConflicts, tierConflict, tiersAtOrAbove, withWarehouseStock, type CategoryChip, type FeedbackTargets, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
+import { categoriesToSend, chipsOf, draftSnapshot, feedbackTargets, hasOptions, hasUnsavedCounts, rowViews, salePriceOf, tableConflicts, tierConflict, tiersAtOrAbove, withoutCounts, withWarehouseStock, type CategoryChip, type FeedbackTargets, type StockField, type TierConflict } from "@core/src/features/products/presentation/product-editor-model";
 import { useDiscardGuard } from "@core/src/features/products/presentation/use-discard-guard";
 import { ConfirmDialog } from "@core/src/shared/presentation/confirm-dialog";
 import { salePriceBelowTierText, VolumePricesField } from "@core/src/features/products/presentation/volume-prices-panel";
 import { ProductCategoriesCard, useCategoryFetcher } from "@core/src/features/products/presentation/product-categories-card";
 import { adoptVariantStatus } from "@core/src/features/products/presentation/variant-modal-model";
 import { PriceStockCard } from "@core/src/features/products/presentation/price-stock-card";
-import { StockByWarehouse, useWarehouseStock } from "@core/src/features/products/presentation/warehouse-stock";
-import { WarehouseSelect, type WarehouseOption } from "@core/src/features/products/presentation/warehouse-select";
+import { unitsIn, useWarehouseStock } from "@core/src/features/products/presentation/warehouse-stock";
+import { WarehousePicker } from "@core/src/features/products/presentation/warehouse-picker";
+import type { WarehouseOption } from "@core/src/features/products/presentation/warehouse-select";
 
 export type ProductFormValues = Readonly<{ name: string; description: string; sku: string; salePrice: string; purchasePrice: string; initialStock: string }>;
 export const emptyProductFormValues: ProductFormValues = { name: "", description: "", sku: "", salePrice: "", purchasePrice: "", initialStock: "" };
@@ -89,7 +90,7 @@ export type ProductFormProps = {
   categories?: readonly Readonly<{ id: string; name: string }>[];
   /** The Categorías route that lists the seller's categories; without it the form has no categories card. */
   categoriesHref?: string;
-  /** The person's warehouses and the one whose counts the form opens with; absent with the feature off. */
+  /** The person's warehouses and the one whose counts the form opens with, `null` for the sum of all; absent with the feature off. */
   warehouses?: Readonly<{ options: readonly WarehouseOption[]; initial: string | null }>;
 };
 
@@ -112,6 +113,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const [stops, setStops] = useState(0);
   // The open panel holds text that was not applied to the draft: saving would send a different value than the field shows.
   const [panelInvalid, setPanelInvalid] = useState(false);
+  // The stock is among that text: a count typed and not saved, though the draft does not hold it.
+  const [stockInvalid, setStockInvalid] = useState(false);
   // A save stopped by invalid panel text keeps the general notice until the text is fixed.
   const [invalidStop, setInvalidStop] = useState(false);
   if (invalidStop && !panelInvalid) setInvalidStop(false);
@@ -123,6 +126,11 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const opened = useMemo(() => draftSnapshot([openedValues, openedDraft, "keep", storedHidden, chipsOf(storedCategories)]), [openedValues, openedDraft, storedHidden, storedCategories]);
   const stockByWarehouse = useWarehouseStock();
   const [warehouseId, setWarehouseId] = useState(warehouses?.initial ?? null);
+  // The warehouse to change to while the person decides about the counts they have not saved.
+  const [askedWarehouse, setAskedWarehouse] = useState<Readonly<{ id: string | null }> | null>(null);
+  // With one warehouse there is nothing to choose: its counts are edited and the save names it.
+  const choosesWarehouse = warehouses !== undefined && warehouses.options.length > 1;
+  const everyWarehouse = choosesWarehouse && warehouseId === null;
   // The form submits only through React, so a click before hydration would navigate with a native GET.
   const ready = useClientReady();
   const withOptions = hasOptions(draft);
@@ -155,7 +163,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (editingOption) return;
-    const final = withOptions ? draft : syncValues(draft, values);
+    const typed = withOptions ? draft : syncValues(draft, values);
+    const final = everyWarehouse ? withoutCounts(typed) : typed;
     if (withOptions && panelInvalid) {
       setInvalidStop(true);
       setStops((current) => current + 1);
@@ -183,16 +192,15 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     onSave({ values, photos: toSave, draft: final, hidden, ...(warehouses && warehouseId ? { warehouseId } : {}), ...categories === undefined ? {} : { categories } });
   }
 
-  // A count typed for one warehouse cannot be shown as another's: it is saved or discarded first.
-  const unsavedCounts = saved && (draft.rows.some((row) => row.id !== null && row.original !== null && row.stock !== row.original.stock)
-    || (!withOptions && values.initialStock !== openedValues.initialStock));
-  const unread = saved && warehouses !== undefined && !stockByWarehouse?.data;
+  const warehouseName = warehouses?.options.find((option) => option.id === warehouseId)?.name ?? "";
+  const unsavedCounts = saved && !everyWarehouse && (stockInvalid || hasUnsavedCounts(draft) || (!withOptions && values.initialStock !== openedValues.initialStock));
 
-  /** The saved counts shown become those of the warehouse chosen; nothing else typed changes. */
-  function chooseWarehouse(next: string) {
+  /** The saved counts shown become those of the warehouse chosen, or the sum of all; nothing else typed changes. A new product keeps its initial stock. */
+  function showWarehouse(next: string | null) {
+    setAskedWarehouse(null);
     setWarehouseId(next);
     if (!saved) return;
-    const stockOf = (variantId: string) => stockByWarehouse?.data?.variants.find((variant) => variant.variantId === variantId)?.units.find((unit) => unit.warehouseId === next)?.quantity ?? 0;
+    const stockOf = (variantId: string) => unitsIn(stockByWarehouse?.data, variantId, next) ?? 0;
     setDraft((current) => withWarehouseStock(current, stockOf));
     setOpenedDraft((current) => withWarehouseStock(current, stockOf));
     const single = withOptions ? undefined : draft.rows[0]?.id;
@@ -201,6 +209,20 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
     setValues((current) => ({ ...current, initialStock }));
     setOpenedValues((current) => ({ ...current, initialStock }));
   }
+  // A count typed for one warehouse is never shown as another's: it is discarded only if the person says so.
+  const chooseWarehouse = (next: string | null) => unsavedCounts ? setAskedWarehouse({ id: next }) : showWarehouse(next);
+
+  const stockField: StockField | undefined = choosesWarehouse ? {
+    label: everyWarehouse ? t("productEditor.stockTotal") : t("warehouseStock.stockIn", { name: warehouseName }),
+    readOnly: everyWarehouse,
+    help: (variantId) => {
+      if (everyWarehouse) return t("warehouseStock.chooseToEdit");
+      const units = variantId === null ? undefined : unitsIn(stockByWarehouse?.data, variantId, null);
+      return units === undefined ? undefined : t("warehouseStock.inAll", { count: units });
+    },
+  } : undefined;
+  const countedIds = rowViews(draft).flatMap(({ row, removal }) => row.id !== null && removal === null && row.status === "active" ? [row.id] : []);
+  const warehousePicker = choosesWarehouse && <WarehousePicker id="product-warehouse" options={warehouses.options} value={warehouseId} onChange={chooseWarehouse} countedIds={saved ? countedIds : undefined} disabled={pending} />;
 
   const commitOption = (buffer: OptionBuffer): Edit => applyOptionBuffer(withOptions ? draft : syncValues(draft, values), buffer);
 
@@ -214,18 +236,19 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
   const reviewed = Object.keys(targets.rows).length;
   const notice = errors.changed ?? errors.inDoubt;
   const fieldError = (key: keyof ProductFormValues) => key === "salePrice" ? salePriceText : errors[key];
-  const labels: Readonly<Record<keyof ProductFormValues, string>> = { name: t("products.name"), description: t("products.description"), sku: "SKU", salePrice: `${t("products.salePrice")} (${currency})`, purchasePrice: `${t("products.purchasePrice")} (${currency})`, initialStock: t("products.stock") };
+  const labels: Readonly<Record<keyof ProductFormValues, string>> = { name: t("products.name"), description: t("products.description"), sku: "SKU", salePrice: `${t("products.salePrice")} (${currency})`, purchasePrice: `${t("products.purchasePrice")} (${currency})`, initialStock: stockField?.label ?? t("products.stock") };
   const field = (key: keyof ProductFormValues) => {
     const error = fieldError(key);
-    const shared = { id: key, name: key, "aria-invalid": Boolean(error) || undefined, "aria-describedby": error ? `${key}-error` : undefined, value: values[key], onChange: (event: { target: { value: string } }) => setValues({ ...values, [key]: event.target.value }) };
+    const stockHelp = key === "initialStock" && saved ? stockField?.help(draft.rows[0]?.id ?? null) : undefined;
+    const shared = { id: key, name: key, "aria-invalid": Boolean(error) || undefined, "aria-describedby": [error && `${key}-error`, stockHelp && `${key}-help`].filter(Boolean).join(" ") || undefined, value: values[key], onChange: (event: { target: { value: string } }) => setValues({ ...values, [key]: event.target.value }) };
     const numeric = key === "salePrice" || key === "purchasePrice" || key === "initialStock";
     return <Field data-invalid={Boolean(error)}>
       <FieldLabel htmlFor={key}>{labels[key]}{key === "name" || key === "salePrice" ? " *" : ""}</FieldLabel>
       {key === "description" ? <Textarea {...shared} maxLength={5000} rows={4} />
-        : <Input ref={key === "salePrice" ? salePriceField : undefined} {...shared} type={numeric ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : numeric ? "decimal" : undefined}
+        : <Input ref={key === "salePrice" ? salePriceField : undefined} {...shared} disabled={key === "initialStock" && stockField?.readOnly} type={numeric ? "number" : "text"} inputMode={key === "initialStock" ? "numeric" : numeric ? "decimal" : undefined}
           step={key === "initialStock" ? "1" : numeric ? "0.01" : undefined} min={key === "salePrice" ? "0.01" : numeric ? "0" : undefined} maxLength={key === "name" ? 200 : key === "sku" ? 100 : undefined} />}
       {error && <FieldError id={`${key}-error`}>{error}</FieldError>}
-      {key === "initialStock" && saved && !withOptions && draft.rows[0]?.id && <StockByWarehouse variantId={draft.rows[0].id} />}
+      {stockHelp && <FieldDescription id={`${key}-help`}>{stockHelp}</FieldDescription>}
       {key === "salePrice" && <VolumePricesField tiers={tiers} salePrice={salePrice} currency={currency} review={mark?.count} onChange={setTiers} />}
     </Field>;
   };
@@ -249,15 +272,13 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
         {field("description")}
       </section>
       <div className="order-2 grid min-w-0 gap-4 lg:order-none lg:col-start-1 lg:row-start-3">
-        {warehouses && warehouses.options.length > 0 && <WarehouseSelect id="product-warehouse" options={warehouses.options} value={warehouseId} onChange={chooseWarehouse}
-          disabled={pending || unsavedCounts || unread} help={unsavedCounts ? t("warehouseStock.saveFirst") : undefined} />}
-        {warehouses && saved && stockByWarehouse?.failed && <Alert variant="destructive"><AlertDescription className="flex flex-wrap items-center gap-3">{t("warehouseStock.loadError")}
-          <Button type="button" variant="outline" size="sm" onClick={stockByWarehouse.retry}>{t("warehouseStock.retry")}</Button></AlertDescription></Alert>}
         <PriceStockCard warehouseId={warehouseId} draft={draft} setDraft={setDraft} photoField={photos.field} onReload={onReload && reload} actions={variantActions && { ...variantActions, pendingEdits: dirty, onReload: reload, onAnswered: adoptAnswered }}
-          currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={setPanelInvalid} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
+          currency={currency} originalNames={originalNames} targets={targets} tableMarks={tableMarks} focusMarks={stops} onPanelInvalid={(invalid, stock) => { setPanelInvalid(invalid); setStockInvalid(stock); }} commitOption={commitOption} onEditingChange={setEditingKind} disabled={pending}
           onClearOptions={() => setDraft((current) => clearOptions(current))}
-          stockTotalLabel={warehouses && t("warehouseStock.totalIn", { name: warehouses.options.find((option) => option.id === warehouseId)?.name ?? "" })}
-          simpleFields={<div className="grid gap-4 @[36rem]:grid-cols-2">{field("salePrice")}{field("purchasePrice")}{field("initialStock")}{field("sku")}</div>} />
+          warehousePicker={warehousePicker} stockField={stockField}
+          simpleFields={<div className="grid gap-4 @[36rem]:grid-cols-2">{field("salePrice")}{field("purchasePrice")}
+            {warehousePicker && <div className="@[36rem]:col-start-1">{warehousePicker}</div>}
+            <div className="@[36rem]:col-start-1">{field("initialStock")}</div>{field("sku")}</div>} />
       </div>
     </div>
     {(localMark || markedCells > 0 || invalidStop) && <Alert variant="destructive"><AlertDescription>{t("volumePrices.reviewFields", { count: localMark ? 1 : markedCells + (invalidStop ? 1 : 0) })}</AlertDescription></Alert>}
@@ -269,6 +290,8 @@ export function ProductForm({ currency, cancelTo, feedback = noFeedback, pending
       {editingOption && <p id="save-blocked" className="basis-full text-sm text-muted-foreground">{t(editingKind === "new" ? "productEditor.finishNewOption" : "productEditor.finishOption")}</p>}
     </div>
     {guard.dialog}
+    {askedWarehouse && <ConfirmDialog title={t("warehouseStock.discardTitle")} description={t("warehouseStock.discardDescription", { name: warehouseName })} confirm={t("warehouseStock.discard")} cancel={t("productEditor.keepEditing")}
+      onConfirm={() => showWarehouse(askedWarehouse.id)} onCancel={() => setAskedWarehouse(null)} />}
     {confirmReload && <ConfirmDialog title={t("productEditor.discardTitle")} description={t("productEditor.discardDescription")} confirm={t("productEditor.discard")} cancel={t("productEditor.keepEditing")}
       onConfirm={() => { setConfirmReload(false); guard.allowLeaving(); onReload?.(); }} onCancel={() => setConfirmReload(false)} />}
   </form>;

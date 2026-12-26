@@ -10,7 +10,7 @@ export function WarehouseSelect({ id, options, value, onChange, disabled, help }
 }>) {
   const { t } = useTranslation();
   const items = options.map((option) => ({ value: option.id, label: option.name }));
-  return <Field className="sm:w-72">
+  return <Field>
     <FieldLabel htmlFor={id}>{t("warehouseStock.warehouse")}</FieldLabel>
     <Select items={items} value={value} disabled={disabled} onValueChange={(next) => { if (typeof next === "string") onChange(next); }}>
       <SelectTrigger id={id}><SelectValue placeholder={t("warehouseStock.choose")} /></SelectTrigger>

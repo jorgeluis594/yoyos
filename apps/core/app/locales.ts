@@ -364,11 +364,13 @@ const es = {
     readonlyVariants: "Puedes editar los datos generales y la foto. Las variantes son de solo lectura.", data: "Datos del producto", description: "Descripción", saving: "Guardando…", save: "Guardar producto", cancel: "Cancelar",
   },
   warehouseStock: {
-    title: "Stock por almacén", loadError: "No pudimos cargar el stock por almacén.", retry: "Reintentar", warehouse: "Almacén", all: "Todos los almacenes",
-    saveFirst: "Guarda o descarta los cambios primero.", noWarehouse: "No tienes un almacén asignado.", askAdministrator: "Pídeselo a quien administra la tienda.",
+    loadError: "No pudimos cargar el stock por almacén.", retry: "Reintentar", warehouse: "Almacén", all: "Todos los almacenes",
+    search: "Buscar almacén", noMatch: "Ningún almacén con ese nombre", stockIn: "Stock en {{name}}", inAll: "{{count}} en todos los almacenes", chooseToEdit: "Elige un almacén para cambiarlo",
+    discardTitle: "¿Descartar el stock sin guardar?", discardDescription: "El stock que escribiste para {{name}} no se guardó y se va a descartar. Lo demás que cambiaste se conserva.", discard: "Descartar y cambiar",
+    noWarehouse: "No tienes un almacén asignado.", askAdministrator: "Pídeselo a quien administra la tienda.",
     lost: "Ya no tienes acceso a este almacén.", choose: "Elige un almacén", chooseFirst: "Elige el almacén para agregar variantes.", readError: "No pudimos leer el stock de ese almacén.",
     units_one: "{{count}} unidad en {{name}}", units_other: "{{count}} unidades en {{name}}", held: "Tiene {{places}}.", heldDeactivate: "Tiene {{places}}. Puedes desactivarla.",
-    heldElsewhere: "Tiene unidades en otro almacén.", heldElsewhereDeactivate: "Tiene unidades en otro almacén. Puedes desactivarla.", totalIn: "Stock total en {{name}}",
+    heldElsewhere: "Tiene unidades en otro almacén.", heldElsewhereDeactivate: "Tiene unidades en otro almacén. Puedes desactivarla.",
     belowStock: "En {{warehouse}} quedan {{stock}}. No puedes restar {{quantity}}.", rejectedShortOne: "En {{warehouse}} quedan {{available}} de {{name}}. No puedes restar {{quantity}}.",
   },
   stock: {
@@ -1274,11 +1276,13 @@ const pt = {
     readonlyVariants: "Você pode editar os dados gerais e a foto. As variantes são somente leitura.", data: "Dados do produto", description: "Descrição", saving: "Salvando…", save: "Salvar produto", cancel: "Cancelar",
   },
   warehouseStock: {
-    title: "Estoque por depósito", loadError: "Não foi possível carregar o estoque por depósito.", retry: "Tentar novamente", warehouse: "Depósito", all: "Todos os depósitos",
-    saveFirst: "Salve ou descarte as alterações primeiro.", noWarehouse: "Você não tem um depósito atribuído.", askAdministrator: "Peça a quem administra a loja.",
+    loadError: "Não foi possível carregar o estoque por depósito.", retry: "Tentar novamente", warehouse: "Depósito", all: "Todos os depósitos",
+    search: "Buscar depósito", noMatch: "Nenhum depósito com esse nome", stockIn: "Estoque em {{name}}", inAll: "{{count}} em todos os depósitos", chooseToEdit: "Escolha um depósito para alterá-lo",
+    discardTitle: "Descartar o estoque não salvo?", discardDescription: "O estoque que você digitou para {{name}} não foi salvo e será descartado. O restante das alterações será mantido.", discard: "Descartar e trocar",
+    noWarehouse: "Você não tem um depósito atribuído.", askAdministrator: "Peça a quem administra a loja.",
     lost: "Você não tem mais acesso a este depósito.", choose: "Escolha um depósito", chooseFirst: "Escolha o depósito para adicionar variantes.", readError: "Não foi possível ler o estoque desse depósito.",
     units_one: "{{count}} unidade em {{name}}", units_other: "{{count}} unidades em {{name}}", held: "Tem {{places}}.", heldDeactivate: "Tem {{places}}. Você pode desativá-la.",
-    heldElsewhere: "Tem unidades em outro depósito.", heldElsewhereDeactivate: "Tem unidades em outro depósito. Você pode desativá-la.", totalIn: "Estoque total em {{name}}",
+    heldElsewhere: "Tem unidades em outro depósito.", heldElsewhereDeactivate: "Tem unidades em outro depósito. Você pode desativá-la.",
     belowStock: "Em {{warehouse}} restam {{stock}}. Você não pode subtrair {{quantity}}.", rejectedShortOne: "Em {{warehouse}} restam {{available}} de {{name}}. Você não pode subtrair {{quantity}}.",
   },
   stock: {

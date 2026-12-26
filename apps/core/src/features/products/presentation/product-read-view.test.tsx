@@ -7,7 +7,9 @@ import { createRoutesStub } from "react-router";
 import { expect, test, vi } from "vitest";
 import type { ProductDetailResponse } from "@shared/contracts/products";
 import resources from "@core/app/locales";
+import { renderWithQueries } from "@core/tests/render-with-queries";
 import { ProductReadView } from "./product-read-view";
+import { WarehouseStockProvider } from "./warehouse-stock";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const i18n = createInstance();
@@ -44,4 +46,24 @@ test("a person with no warehouse sees the product without any stock", async () =
   expect(container.textContent).not.toContain("Stock");
   act(() => root.unmount());
   container.remove();
+});
+
+test("a person who only reads chooses whose units the product shows", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const options = [{ id: "00000000-0000-4000-8000-000000000011", name: "Principal" }, { id: "00000000-0000-4000-8000-000000000012", name: "Surco" }];
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ warehouses: options, variants: [{ variantId: variant.id, units: [{ warehouseId: options[0]!.id, quantity: 3 }, { warehouseId: options[1]!.id, quantity: 1 }] }] })));
+  const Stub = createRoutesStub([{ path: "/es-PE/products/:productId", Component: () => <WarehouseStockProvider productId={product.id} revision="1">
+    <ProductReadView product={product} categories={[]} catalog="/es-PE/products" warehouses={{ options, initial: null }} /></WarehouseStockProvider> }]);
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  await renderWithQueries(root, <I18nextProvider i18n={i18n}><Stub initialEntries={["/es-PE/products/1"]} /></I18nextProvider>);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(container.textContent).toContain("Stock total4");
+  await act(async () => container.querySelector<HTMLElement>("#product-warehouse")!.click());
+  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent!.startsWith("Surco"))!.click());
+  expect(container.textContent).toContain("Stock en Surco1");
+  expect(container.textContent).toContain("4 en todos los almacenes");
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
 });

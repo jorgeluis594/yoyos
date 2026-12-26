@@ -21,9 +21,9 @@ import { ProductPrintSheet } from "./product-print-sheet";
 import { productPrintWork } from "./product-print-work";
 import { ProductTopBar } from "./product-top-bar";
 import { InlineNotice } from "./inline-notice";
-import { StockByWarehouse } from "./stock-by-warehouse";
 import { useStockPlaces } from "./use-stock-places";
-import { useWarehouseStock } from "./use-warehouse-stock";
+import { unitsIn, useWarehouseStock } from "./use-warehouse-stock";
+import { WarehousePicker } from "./warehouse-picker";
 import { StockMovementsLink } from "./stock-movements-link";
 import { moneyText } from "./volume-price-texts";
 import tokens from "../../../../../../docs/design-tokens.json";
@@ -59,7 +59,18 @@ export default function ProductReadOnlyScreen() {
   const close = () => router.canGoBack() ? router.back() : router.replace("/products");
   const current = load?.id === productId ? load : null;
   const product = current?.product ?? null;
-  const byWarehouse = useWarehouseStock(places.enabled && !places.noWarehouse && product ? product.id : null, product);
+  const several = places.warehouses.length > 1;
+  const [chosen, setChosen] = useState<string | null>(null);
+  /** `null` is «Todos los almacenes», also when the access to the chosen one was lost. */
+  const warehouse = several ? places.warehouses.find((candidate) => candidate.id === chosen) ?? null : null;
+  const byWarehouse = useWarehouseStock(several && product ? product.id : null, product);
+  const stockText = (variantId: string, total: number) => {
+    if (!several) return t("variantStockLabel", { count: total });
+    if (warehouse === null) return t("stockTotalCount", { count: total });
+    const units = unitsIn(byWarehouse.data, variantId, warehouse.id);
+    // While the figures are read again the units are unknown, not 0.
+    return t("stockInCount", { name: warehouse.name, count: units ?? "…" });
+  };
   const card = [styles.card, { backgroundColor: theme.backgroundElement, borderColor: theme.border }];
   const printVariant = (variantId: VariantId, copies: CopyCount) => {
     if (product) startAttempt(productPrintWork({ kind: "saved-product", product, variantId }, copies));
@@ -93,6 +104,8 @@ export default function ProductReadOnlyScreen() {
           <ThemedText>{product.categories.map((category) => category.name).join(", ")}</ThemedText>
         </View> : null}
         {places.noWarehouse ? <InlineNotice tone="warning">{[t("stockWarehouseNone"), t("stockWarehouseAsk")]}</InlineNotice> : null}
+        {several ? <WarehousePicker warehouses={places.warehouses} value={warehouse} all onChange={setChosen}
+          figures={{ stock: byWarehouse, variantIds: product.variants.filter((variant) => variant.status === "active").map((variant) => variant.id) }} /> : null}
         {product.variants.map((variant, index) => <View key={variant.id} style={card}>
           {product.variants.length > 1 ? <ThemedText accessibilityRole="header" style={styles.heading}>
             {combinationLabel(product.options, variant.combination) || t("numberedVariant", { count: index + 1 })}
@@ -104,8 +117,8 @@ export default function ProductReadOnlyScreen() {
           {variant.volumePrices.map((tier) => <ThemedText key={tier.minQuantity} type="small">
             {t("variantVolumeTier", { min: tier.minQuantity, price: moneyText(tier.unitPrice.amount, product.currency, i18n.language) })}
           </ThemedText>)}
-          {places.noWarehouse ? null : <ThemedText type="small">{t("variantStockLabel", { count: variant.stock })}</ThemedText>}
-          {places.enabled && !places.noWarehouse ? <StockByWarehouse stock={byWarehouse} variantId={variant.id} /> : null}
+          {places.noWarehouse ? null : <ThemedText type="small">{stockText(variant.id, variant.stock)}</ThemedText>}
+          {warehouse ? <ThemedText type="small" themeColor="textSecondary">{t("stockInAll", { count: variant.stock })}</ThemedText> : null}
           <ThemedText type="small" themeColor="textSecondary">{variant.sku ? `SKU ${variant.sku}` : t("noSku")}</ThemedText>
           {variant.status === "inactive" ? <ThemedText type="small" themeColor="textSecondary">{t("rowInactive")}</ThemedText> : null}
           <StockMovementsLink variantId={variant.id} />

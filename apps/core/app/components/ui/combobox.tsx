@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, Search } from "lucide-react";
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import * as React from "react";
 import { cn } from "@/lib/utils";
@@ -20,12 +20,33 @@ function ComboboxInput({ className, showTrigger = true, ...props }: React.Compon
   );
 }
 
-function ComboboxContent({ className, children, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Popup>) {
+/** Looks like a select: the chosen option closed, and a popup that opens with `ComboboxSearch` over the list. */
+function ComboboxTrigger({ className, children, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Trigger>) {
+  return (
+    <ComboboxPrimitive.Trigger data-slot="combobox-trigger" className={cn(controlClass, "flex items-center justify-between gap-2 text-left", className)} {...props}>
+      <span className="min-w-0 truncate">{children}</span>
+      <ChevronDown aria-hidden="true" className="size-4 shrink-0 opacity-50" />
+    </ComboboxPrimitive.Trigger>
+  );
+}
+
+/** The search of a popup opened by `ComboboxTrigger`. */
+function ComboboxSearch({ className, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Input>) {
+  return (
+    <div data-slot="combobox-search" className="relative border-b border-border">
+      <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+      <ComboboxPrimitive.Input className={cn("min-h-control w-full bg-transparent pr-3 pl-9 text-base outline-none placeholder:text-muted-foreground", className)} {...props} />
+    </div>
+  );
+}
+
+/** `align="start"` keeps a popup wider than its control on the control's left edge. */
+function ComboboxContent({ className, children, align, ...props }: React.ComponentProps<typeof ComboboxPrimitive.Popup> & Pick<React.ComponentProps<typeof ComboboxPrimitive.Positioner>, "align">) {
   const container = React.useContext(SelectPortalContainer);
   return (
     <ComboboxPrimitive.Portal container={container ?? undefined}>
       {/* A modal dialog sets `pointer-events: none` on the body: a popup portaled to the body takes the pointer back. */}
-      <ComboboxPrimitive.Positioner sideOffset={4} className="pointer-events-auto z-50">
+      <ComboboxPrimitive.Positioner sideOffset={4} align={align} className="pointer-events-auto z-50">
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
           className={cn("w-(--anchor-width) max-w-(--available-width) rounded-md border border-border bg-popover text-popover-foreground shadow-md outline-none", className)}
@@ -72,4 +93,4 @@ function ComboboxCheckboxItem({ className, children, ...props }: React.Component
   );
 }
 
-export { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxEmpty, ComboboxItem, ComboboxCheckboxItem };
+export { Combobox, ComboboxInput, ComboboxTrigger, ComboboxSearch, ComboboxContent, ComboboxList, ComboboxEmpty, ComboboxItem, ComboboxCheckboxItem };

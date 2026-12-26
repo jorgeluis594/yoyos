@@ -141,11 +141,27 @@ export function tableConflicts(draft: EditorDraft): Readonly<Record<string, Tier
 export { categoriesChanged, categoriesToSend, chipsOf, searchCategories } from "@shared/product-categories";
 export type { CategoryChip, CategoryOption, CategorySearch } from "@shared/product-categories";
 
-/** The saved rows with the units another warehouse holds; typed «Nueva» rows keep theirs. */
+/** A saved product with the units another warehouse holds, or all of them. What was typed for the previous one goes, also a «Nueva» row's initial stock. */
 export function withWarehouseStock(draft: EditorDraft, stockOf: (variantId: string) => number): EditorDraft {
   return { ...draft, rows: draft.rows.map((row) => {
-    if (row.id === null) return row;
+    if (row.id === null) return { ...row, stock: 0 };
     const stock = stockOf(row.id);
     return { ...row, stock, original: row.original && { ...row.original, stock } };
   }) };
 }
+
+/** Whether a saved product holds a count, or a «Nueva» row's initial stock, that belongs to the warehouse shown and is not saved. */
+export const hasUnsavedCounts = (draft: EditorDraft): boolean => draft.rows.some((row) => row.stock !== (row.original?.stock ?? 0));
+
+/** The draft with no count to save: what «Todos los almacenes» sends, as a sum belongs to no warehouse. */
+export const withoutCounts = (draft: EditorDraft): EditorDraft => ({ ...draft, rows: draft.rows.map((row) => ({ ...row, stock: row.original?.stock ?? 0 })) });
+
+/** How the stock fields read while the person has several warehouses; without it they are those of a business with one. */
+export type StockField = Readonly<{
+  /** «Stock total» or «Stock en Miraflores», on the field and on the total of the list. */
+  label: string;
+  /** «Todos los almacenes»: the sum is shown and not edited. */
+  readOnly: boolean;
+  /** Under the field: how to change the sum, or what the variant adds up to in every warehouse. `null` for several variants at once. */
+  help: (variantId: string | null) => string | undefined;
+}>;

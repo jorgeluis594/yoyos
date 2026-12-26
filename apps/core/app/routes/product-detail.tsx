@@ -72,12 +72,13 @@ export async function loader({ context, params, request }: LoaderFunctionArgs) {
 }
 
 /**
- * Whose units the page shows. Who changes products edits one warehouse's counts: the one in the address, or the main branch's; anyone else reads the named
- * one or all of theirs.
+ * Whose units the page shows: the warehouse in the address, or all of the person's added up. Who changes products and has only one edits that one's counts,
+ * so the page opens on it.
  */
 function pageStock(context: LoaderFunctionArgs["context"], places: Workplaces, named: string | null, canManage: boolean) {
-  if (!canManage || !places.enabled) return { scope: requireStockScope(context, places, named, "read_product"), selected: null };
-  const warehouse = adjustableWarehouse((named ?? places.main.warehouse.id) as WarehouseId, places);
+  if (!places.enabled) return { scope: requireStockScope(context, places, named, "read_product"), selected: null };
+  if (!canManage || (named === null && places.warehouses.length > 1)) return { scope: requireStockScope(context, places, named, "read_product"), selected: named };
+  const warehouse = adjustableWarehouse((named ?? places.warehouses[0]?.id ?? places.main.warehouse.id) as WarehouseId, places);
   if (warehouse.success) return { scope: [warehouse.data.id as WarehouseId], selected: warehouse.data.id as string };
   logPageRefusal(context, "read_product", warehouse.error);
   throw refusedWarehouse();
@@ -157,7 +158,7 @@ export default function ProductDetail() {
   // Every run of the loader reads the stock per warehouse again: a save can leave the figures on screen equal and change another warehouse's.
   const [run, setRun] = useState({ loaded, count: 0 });
   if (run.loaded !== loaded) setRun({ loaded, count: run.count + 1 });
-  const page = loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} noStock={loaded.noWarehouse} />;
+  const page = loaded.canManage ? <ProductEditor {...loaded} /> : <ProductReadView product={loaded.product} categories={loaded.categories} catalog={loaded.catalog} noStock={loaded.noWarehouse} warehouses={loaded.warehouses ? { options: loaded.warehouses, initial: loaded.selected } : undefined} />;
   const notice = loaded.noWarehouse && <PageContainer><NoWarehouseNotice /></PageContainer>;
   // With the feature off nothing about warehouses shows.
   if (!loaded.warehouses || loaded.noWarehouse) return <>{notice}{page}</>;

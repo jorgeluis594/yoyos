@@ -66,6 +66,7 @@ function type(input: HTMLInputElement, value: string) {
 const press = (element: Element, key: string) => act(() => { element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
 const rowButton = (label: string) => [...container.querySelectorAll<HTMLButtonElement>("li button[aria-label]")].find((candidate) => candidate.getAttribute("aria-label")!.startsWith(`Editar ${label},`))!;
 const openRow = (label: string) => click(rowButton(label));
+const descriptionOf = (field: HTMLElement) => (field.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent).join(" ");
 const panelField = (key: string) => container.querySelector<HTMLInputElement>(`#panel-${key}`)!;
 const fieldOf = (input: HTMLInputElement) => input.closest("[data-slot=field]")!;
 const stockTotalText = () => [...container.querySelectorAll("div")].find((element) => element.firstElementChild?.textContent === "Stock total")?.lastElementChild?.textContent;
@@ -727,32 +728,146 @@ test("marks the row with the reload message when the save rejects its chosen pho
   });
 });
 
-/** A saved product of «Principal» (3 of each) that can show «Surco» (5 of each), and what the form sends. */
-async function mountWarehouses() {
-  const saved = product(false);
-  const principal = { ...saved, variants: saved.variants.map((variant) => ({ ...variant, stock: 3 })) };
-  const warehouses = [{ id: id(1001), name: "Principal" }, { id: id(1002), name: "Surco" }];
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ warehouses, variants: principal.variants.map((variant) => ({ variantId: variant.id,
-    units: [{ warehouseId: warehouses[0]!.id, quantity: 3 }, { warehouseId: warehouses[1]!.id, quantity: 5 }] })) })));
+const principalId = id(1001);
+const surcoId = id(1002);
+/** A saved product of «Principal» (3 of each) and «Surco» (5 of each), opened on `initial`, and what the form sends. */
+async function mountWarehouses({ initial = principalId, names = ["Principal", "Surco"], simple = false, failing = false }: { initial?: string | null; names?: readonly string[]; simple?: boolean; failing?: boolean } = {}) {
+  const base = simple ? { ...product(false), options: [], variants: [{ ...product(false).variants[0]!, combination: [] }] } : product(false);
+  const warehouses = names.map((name, index) => ({ id: id(1001 + index), name }));
+  const held = [3, 5];
+  const shown = initial === null ? 8 : held[warehouses.findIndex((warehouse) => warehouse.id === initial)]!;
+  const saved = { ...base, variants: base.variants.map((variant) => ({ ...variant, stock: shown })) };
+  const server = { failing };
+  vi.stubGlobal("fetch", vi.fn(async () => server.failing ? new Response("{}", { status: 500 }) : Response.json({ warehouses, variants: saved.variants.map((variant) => ({ variantId: variant.id,
+    units: warehouses.map((warehouse, index) => ({ warehouseId: warehouse.id, quantity: held[index] ?? 0 })) })) })));
   const sent: ProductFormSubmission[] = [];
-  const router = createMemoryRouter([{ path: "/", element: <WarehouseStockProvider productId={principal.id} revision="1">
-    <ProductForm currency="PEN" cancelTo="/" pending={false} draft={draftFromProduct(principal)} warehouses={{ options: warehouses, initial: warehouses[0]!.id }} onSave={(submission) => sent.push(submission)} />
+  const router = createMemoryRouter([{ path: "/", element: <WarehouseStockProvider productId={saved.id} revision="1">
+    <ProductForm currency="PEN" cancelTo="/" pending={false} draft={draftFromProduct(saved)} values={simple ? { name: "Polo", description: "", sku: "", salePrice: "12", purchasePrice: "", initialStock: String(shown) } : undefined} warehouses={{ options: warehouses, initial }} onSave={(submission) => sent.push(submission)} />
   </WarehouseStockProvider> }]);
   await act(async () => root.render(withQueries(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>)));
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  return { sent };
+  return { sent, server };
 }
-async function chooseSurco() {
-  await act(async () => container.querySelector<HTMLElement>("#product-warehouse")!.click());
-  await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent === "Surco")!.click());
+const warehouseOptions = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
+const openWarehouses = () => act(async () => container.querySelector<HTMLElement>("#product-warehouse")!.click());
+async function choose(name: string) {
+  await openWarehouses();
+  await act(async () => warehouseOptions().find((option) => option.textContent!.startsWith(name))!.click());
 }
+const chosenWarehouse = () => container.querySelector("#product-warehouse")?.textContent;
 const stocksOf = (submission: ProductFormSubmission) => submission.draft.rows.map((row) => row.stock);
+/** The counts a save writes: the ones that differ from the saved. */
+const countsToWrite = (submission: ProductFormSubmission) => submission.draft.rows.filter((row) => row.stock !== (row.original?.stock ?? 0)).map((row) => row.stock);
+
+test("«Todos los almacenes» shows each sum read-only and says how to change it", async () => {
+  await mountWarehouses({ initial: null });
+  expect(chosenWarehouse()).toBe("Todos los almacenes");
+  openRow("Negro");
+  expect(panelField("stock").value).toBe("8");
+  expect(panelField("stock").disabled).toBe(true);
+  expect(container.textContent).toContain("Elige un almacén para cambiarlo");
+  expect(descriptionOf(panelField("stock"))).toBe("Elige un almacén para cambiarlo");
+});
+
+test("saving from «Todos los almacenes» writes no count and names no warehouse", async () => {
+  const { sent } = await mountWarehouses({ initial: null });
+  type(panelField("salePrice"), "12");
+  submit();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).not.toHaveProperty("warehouseId");
+  expect(countsToWrite(sent[0]!)).toEqual([]);
+});
+
+test("choosing a warehouse shows its counts, editable, with what every warehouse adds up to", async () => {
+  await mountWarehouses({ initial: null });
+  await choose("Surco");
+  openRow("Negro");
+  expect(panelField("stock").value).toBe("5");
+  expect(panelField("stock").disabled).toBe(false);
+  expect(container.textContent).toContain("Stock en Surco");
+  expect(container.textContent).toContain("8 en todos los almacenes");
+});
+
+test("the open selector shows the product's units in each warehouse and finds one by name", async () => {
+  await mountWarehouses({ initial: null });
+  await openWarehouses();
+  expect(warehouseOptions().map((option) => option.textContent)).toEqual(["Todos los almacenes16", "Principal6", "Surco10"]);
+  type(document.querySelector<HTMLInputElement>('input[placeholder="Buscar almacén"]')!, "sur");
+  expect(warehouseOptions().map((option) => option.textContent)).toEqual(["Surco10"]);
+});
+
+test("a warehouse whose units could not be read is not shown as 0 and cannot be chosen until they are read again", async () => {
+  const { server } = await mountWarehouses({ initial: null, failing: true });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(container.textContent).toContain("No pudimos cargar el stock por almacén.");
+  await openWarehouses();
+  expect(warehouseOptions().map((option) => option.textContent)).toEqual(["Todos los almacenes", "Principal", "Surco"]);
+  expect(warehouseOptions().map((option) => option.getAttribute("aria-disabled"))).toEqual(["true", "true", "true"]);
+  await openWarehouses();
+  expect(warehouseOptions()).toEqual([]);
+  server.failing = false;
+  await act(async () => { button("Reintentar").click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await choose("Surco");
+  expect(chosenWarehouse()).toBe("Surco");
+});
+
+test("a person with one warehouse sees no selector and the save names it", async () => {
+  const { sent } = await mountWarehouses({ names: ["Principal"] });
+  expect(container.querySelector("#product-warehouse")).toBeNull();
+  expect(container.textContent).not.toContain("Stock en Principal");
+  openRow("Negro");
+  type(panelField("stock"), "4");
+  submit();
+  expect(sent[0]!.warehouseId).toBe(principalId);
+  expect(stocksOf(sent[0]!)).toEqual([4, 3]);
+});
+
+test("changing the warehouse with a typed count asks first, and keeping it saves it to its own warehouse", async () => {
+  const { sent } = await mountWarehouses();
+  openRow("Negro");
+  type(panelField("stock"), "9");
+  await choose("Surco");
+  expect(document.body.textContent).toContain("El stock que escribiste para Principal no se guardó");
+  click(button("Seguir editando"));
+  expect(chosenWarehouse()).toBe("Principal");
+  expect(panelField("stock").value).toBe("9");
+  submit();
+  expect(sent[0]!.warehouseId).toBe(principalId);
+  expect(stocksOf(sent[0]!)).toEqual([9, 3]);
+});
+
+test("discarding a typed count never sends it to the warehouse chosen next", async () => {
+  const { sent } = await mountWarehouses();
+  openRow("Negro");
+  type(panelField("salePrice"), "15");
+  type(panelField("stock"), "9");
+  await choose("Surco");
+  click(button("Descartar y cambiar"));
+  expect(panelField("stock").value).toBe("5");
+  expect(panelField("salePrice").value).toBe("15");
+  submit();
+  expect(sent[0]!.warehouseId).toBe(surcoId);
+  expect(countsToWrite(sent[0]!)).toEqual([]);
+  expect(sent[0]!.draft.rows[0]!.salePrice).toBe(15);
+});
+
+test("a count of a product without variants is asked about too, and is not saved from «Todos los almacenes»", async () => {
+  const { sent } = await mountWarehouses({ simple: true });
+  const stock = () => container.querySelector<HTMLInputElement>("#initialStock")!;
+  type(stock(), "9");
+  await choose("Todos");
+  click(button("Descartar y cambiar"));
+  expect([stock().value, stock().disabled]).toEqual(["8", true]);
+  submit();
+  expect(sent[0]).not.toHaveProperty("warehouseId");
+  expect(countsToWrite(sent[0]!)).toEqual([]);
+});
 
 test("choosing another warehouse shows its count in the open variant panel", async () => {
   await mountWarehouses();
   openRow("Negro");
   expect(panelField("stock").value).toBe("3");
-  await chooseSurco();
+  await choose("Surco");
   expect(panelField("stock").value).toBe("5");
 });
 
@@ -760,11 +875,11 @@ test("a bulk count typed and cleared after choosing another warehouse saves that
   const { sent } = await mountWarehouses();
   type(panelField("stock"), "8");
   type(panelField("stock"), "");
-  await chooseSurco();
+  await choose("Surco");
   type(panelField("stock"), "9");
   type(panelField("stock"), "");
   submit();
-  expect(sent[0]!.warehouseId).toBe(id(1002));
+  expect(sent[0]!.warehouseId).toBe(surcoId);
   expect(stocksOf(sent[0]!)).toEqual([5, 5]);
 });
 
@@ -772,7 +887,7 @@ test("choosing another warehouse keeps an invalid price in the panel and the sav
   const { sent } = await mountWarehouses();
   openRow("Negro");
   type(panelField("salePrice"), "-1");
-  await chooseSurco();
+  await choose("Surco");
   expect(panelField("salePrice").value).toBe("-1");
   submit();
   expect(sent).toEqual([]);
@@ -781,12 +896,12 @@ test("choosing another warehouse keeps an invalid price in the panel and the sav
 test("choosing another warehouse keeps the bulk price and its undo", async () => {
   await mountWarehouses();
   type(panelField("salePrice"), "12");
-  await chooseSurco();
+  await choose("Surco");
   expect(panelField("salePrice").value).toBe("12");
   expect(panelField("stock").value).toBe("5");
 });
 
-test("choosing another warehouse replaces an invalid count of a saved variant and keeps the initial stock of a new one", async () => {
+test("discarding for another warehouse drops an invalid count and the initial stock of a new variant", async () => {
   const { sent } = await mountWarehouses();
   click(button("Editar Color"));
   type(byLabel("Agregar otro valor"), "Rojo");
@@ -795,11 +910,12 @@ test("choosing another warehouse replaces an invalid count of a saved variant an
   type(panelField("stock"), "7");
   openRow("Negro");
   type(panelField("stock"), "-1");
-  await chooseSurco();
+  await choose("Surco");
+  click(button("Descartar y cambiar"));
   expect(panelField("stock").value).toBe("5");
   openRow("Rojo");
-  expect(panelField("stock").value).toBe("7");
+  expect(panelField("stock").value).toBe("0");
   submit();
   expect(sent).toHaveLength(1);
-  expect(stocksOf(sent[0]!)).toEqual([5, 5, 7]);
+  expect(stocksOf(sent[0]!)).toEqual([5, 5, 0]);
 });

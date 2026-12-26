@@ -9,19 +9,16 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { removalOf, orderedRows, setRow } from "@shared/product-variants";
 import { categoriesChanged, chipsOf, type CategoryChip } from "@shared/product-categories";
 import { ScreenState } from "@/components/ui/screen-state";
-import { Button } from "@mobile/components/ui/button";
 import { ThemedView } from "@/components/themed-view";
-import { ThemedText } from "@mobile/components/themed-text";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { useTheme } from "@mobile/hooks/use-theme";
 import { products } from "@mobile/features/products/composition";
 import { useAccess } from "@/features/users/presentation/access-provider";
 import type { Product, ProductId, VariantId } from "../domain/product";
-import { editorDraftOf, withProductStock } from "../domain/product-editor";
-import { StockByWarehouse } from "./stock-by-warehouse";
+import { editorDraftOf, hasUnsavedCounts, withProductStock } from "../domain/product-editor";
 import { useStockPlaces } from "./use-stock-places";
-import { unitsIn, useWarehouseStock } from "./use-warehouse-stock";
-import { WarehouseField } from "./warehouse-field";
+import { useStockScope } from "./use-stock-scope";
+import { WarehousePicker } from "./warehouse-picker";
 import { formEdges, ProductForm } from "./product-form";
 import { InlineNotice } from "./inline-notice";
 import { ProductTopBar } from "@mobile/features/products/presentation/product-top-bar";
@@ -52,10 +49,11 @@ export default function ProductManagementScreen() {
   const { startAttempt } = usePrint();
   const editor = useProductEditor();
   const places = useStockPlaces();
-  /** The warehouse picked on this screen; until then the main branch's. */
-  const chosen = useRef<string | null>(null);
-  const targetWarehouse = () => places.enabled ? chosen.current ?? places.mainWarehouseId : null;
+  const scope = useStockScope();
   const [product, setProduct] = useState<Product | null>(null);
+  /** What a load reads: the only warehouse, the one already chosen for this product, or the sum of all. */
+  const targetWarehouse = () => places.warehouses.length === 1 ? places.warehouses[0]!
+    : (product?.id === productId && places.warehouses.find((warehouse) => warehouse.id === editor.warehouse?.id)) || null;
   const [values, setValues] = useState<ProductFormValues | null>(null);
   const [chips, setChips] = useState<readonly CategoryChip[]>([]);
   const categorySource = useCategorySource(products.loadCategories);
@@ -87,9 +85,7 @@ export default function ProductManagementScreen() {
     categoriesChanged(product.categories, chips) || photos.unsaved || editor.dirty
   );
   const setDirty = useProductNavigationGuard(dirty);
-  const byWarehouse = useWarehouseStock(places.enabled && product ? product.id : null, editor.stockRevision);
-  // A count typed for one warehouse cannot be shown as another's: it is saved or discarded first.
-  const unsavedCounts = !!draft && (draft.rows.some((row) => row.id !== null && row.original !== null && row.stock !== row.original.stock)
+  const unsavedCounts = !!draft && (hasUnsavedCounts(draft)
     || (simple && draft.options.length === 0 && !!values && !!original && values.stock !== original.stock));
 
   // The first edit after a save ends its confirmation for good; going clean again (typing back, discarding) does not bring it back.
@@ -110,11 +106,20 @@ export default function ProductManagementScreen() {
   }, [discardVersion, product, editor]);
 
   // A saved variant's action answers the refreshed detail; the product screen takes it for its structure version and saved values, and keeps the pending edits.
+  // Choosing a warehouse, here or there, publishes its counts too: the form's stock belongs to the one shown before, so it takes the new count.
   const published = editor.detail;
+  const countsOf = useRef<string | null>(null);
   useEffect(() => {
+    const from = countsOf.current;
+    countsOf.current = editor.warehouse?.id ?? null;
     if (!published || published.id !== productId || !product || published === product) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the variants screen publishes outside this component's render.
     setProduct(published);
+    const before = product.variants[0];
+    const after = published.variants[0];
+    if (from === countsOf.current || product.options.length > 0 || !before || !after) return;
+    // A count typed while no warehouse was named goes to the first one chosen.
+    setValues((current) => current && (from !== null || current.stock === String(before.stock)) ? { ...current, stock: String(after.stock) } : current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [published]);
 
@@ -131,16 +136,18 @@ export default function ProductManagementScreen() {
     // The counts on screen are of one warehouse: it is known before they are read.
     if (!placesKnown) return;
     let active = true;
-    const warehouseId = targetWarehouse();
-    void products.loadProduct(productId as ProductId, warehouseId ?? undefined).then((result) => {
+    const warehouse = targetWarehouse();
+    void products.loadProduct(productId as ProductId, warehouse?.id).then((result) => {
       if (!active) return;
       setLoadedKey(requestKey);
       if (!result.success) {
+        // The refusal of a warehouse reads as any other failure: retrying asks with the places the person has now.
+        if (warehouse) void places.refresh();
         setLoadError(result.error.code === "PRODUCT_NOT_FOUND" ? translations.t('productNotFound') : translations.t('loadProductError'));
         return;
       }
       setLoadError(null);
-      editor.setWarehouseId(warehouseId);
+      editor.setWarehouse(warehouse);
       setProduct(result.data);
       editor.publish(result.data);
       setValues(valuesForProduct(result.data));
@@ -211,6 +218,8 @@ export default function ProductManagementScreen() {
     if (blocker) { setErrors({ form: blocker }); return; }
     photos.reject([]);
     const next = withFormVariant();
+    // «Todos los almacenes» is a sum: a count is written only once its warehouse is chosen.
+    if (scope.readOnly && hasUnsavedCounts(next)) { setErrors({ form: t('stockWarehouseChoose') }); return; }
     const rows = draft.options.length > 0 ? rowErrors(next, product.currency) : {};
     if (draft.options.length > 0 && !lone()) { setErrors({ form: t('noVariantsToSave') }); return; }
     if (Object.keys(rows).length) {
@@ -224,7 +233,7 @@ export default function ProductManagementScreen() {
       setErrors({ form: t('saveProductError') });
       return;
     }
-    const result = await products.saveProduct({ warehouseId: editor.warehouseId ?? undefined, current: product, name: values.name, description: values.description || null, photos: photos.toSave(), hidden: values.hidden, categories: chips, draft: next });
+    const result = await products.saveProduct({ warehouseId: scope.warehouse?.id, current: product, name: values.name, description: values.description || null, photos: photos.toSave(), hidden: values.hidden, categories: chips, draft: next });
     setSaving(false);
     if (!result.success) {
       if (result.error.code === "PRODUCT_NOT_FOUND") { setProduct(null); setValues(null); setLoadError(t('productNotFound')); return; }
@@ -243,7 +252,9 @@ export default function ProductManagementScreen() {
       return;
     }
     // The response is the saved detail: the screen takes it as is, with no follow-up read.
-    const saved = result.data.product;
+    // A save that wrote no stock answers the units of every warehouse: the counts on screen, of the chosen one, stay.
+    const saved = scope.warehouse && !hasUnsavedCounts(next)
+      ? withProductStock(result.data.product, (id) => product.variants.find((variant) => variant.id === id)?.stock ?? 0) : result.data.product;
     setProduct(saved);
     editor.publish(saved);
     setValues(valuesForProduct(saved));
@@ -260,14 +271,14 @@ export default function ProductManagementScreen() {
   };
   const reload = () => {
     const run = async () => {
-      const warehouseId = targetWarehouse();
-      const result = await products.loadProduct(product.id, warehouseId ?? undefined);
+      const warehouse = targetWarehouse();
+      const result = await products.loadProduct(product.id, warehouse?.id);
       if (!result.success) {
         if (result.error.code === "PRODUCT_NOT_FOUND") { setProduct(null); setValues(null); setLoadError(t('productNotFound')); }
         else setErrors({ form: t('checkProductError') });
         return;
       }
-      editor.setWarehouseId(warehouseId);
+      editor.setWarehouse(warehouse);
       setProduct(result.data);
       editor.publish(result.data);
       setValues(valuesForProduct(result.data));
@@ -287,20 +298,6 @@ export default function ProductManagementScreen() {
     startAttempt(productPrintWork({ kind: "saved-product", product, variantId }, copies));
     setPrinting(false);
   };
-
-  /** The saved counts shown become those of the warehouse chosen; nothing typed changes. */
-  const chooseWarehouse = (next: string) => {
-    const data = byWarehouse.data;
-    if (!data) return;
-    const stockOf = (variantId: string) => unitsIn(data, variantId, next);
-    chosen.current = next;
-    editor.setWarehouseId(next);
-    editor.recount(stockOf);
-    setProduct(withProductStock(product, stockOf));
-    const single = simple ? product.variants[0] : undefined;
-    if (single) setValues((current) => current && current.stock === String(single.stock) ? { ...current, stock: String(stockOf(single.id)) } : current);
-  };
-  const single = simple && draft.options.length === 0 ? product.variants[0] : undefined;
 
   return <ThemedView style={styles.page}><SafeAreaView edges={formEdges} style={styles.safe}>
     <ProductForm
@@ -335,17 +332,8 @@ export default function ProductManagementScreen() {
       onOpenVariants={() => openEditor("variants")}
       volumeCount={loneTiers.length}
       onOpenVolumePrices={openVolumePrices}
-      warehouseField={places.enabled ? <>
-        <WarehouseField warehouses={places.warehouses} value={editor.warehouseId} onChange={chooseWarehouse}
-          disabled={saving || uncertain || (editor.warehouseId !== null && unsavedCounts) || !byWarehouse.data}
-          help={editor.warehouseId !== null && unsavedCounts ? t('stockWarehouseSaveFirst') : undefined} />
-        {/* A product with options shows its figures on each variant; here only why the warehouse cannot be changed. */}
-        {!single && byWarehouse.failed ? <>
-          <ThemedText type="small" accessibilityRole="alert">{t('stockByWarehouseError')}</ThemedText>
-          <Button variant="secondary" onPress={byWarehouse.retry}>{t('stockRetry')}</Button>
-        </> : null}
-      </> : undefined}
-      stockByWarehouse={places.enabled && single ? <StockByWarehouse stock={byWarehouse} variantId={single.id} /> : undefined}
+      warehouseField={scope.picker ? <WarehousePicker {...scope.picker} onChange={(next) => scope.choose(next, unsavedCounts)} disabled={saving || uncertain} /> : undefined}
+      stockField={scope.field}
       saving={saving}
       uncertain={uncertain}
       changed={changed}

@@ -31,7 +31,9 @@ import { announceFocus, formOf, NewVariantEditor, sameForm, VariantRowEditor, ty
 import { useProductDraft } from "./draft-guard";
 import { showConfirmation } from "@mobile/components/ui/show-confirmation";
 import { QuantityStepper } from "@mobile/components/ui/quantity-stepper";
-import { useStockPlaces } from "./use-stock-places";
+import { useStockScope } from "./use-stock-scope";
+import { WarehousePicker } from "./warehouse-picker";
+import { hasUnsavedCounts, withDraftStock } from "../domain/product-editor";
 import tokens from "../../../../../../docs/design-tokens.json";
 
 type Bulk = "salePrice" | "stock" | "purchasePrice";
@@ -51,7 +53,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   const { t, i18n } = useTranslation();
   const theme = useTheme();
   const editor = useProductEditor();
-  const warehouseName = useStockPlaces().warehouses.find((warehouse) => warehouse.id === editor.warehouseId)?.name;
+  const scope = useStockScope();
   const [bulk, setBulk] = useState<Bulk | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [listing, setListing] = useState(false);
@@ -102,6 +104,17 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     if (ref !== null) { dropTyped(ref); setTimeout(() => announceFocus(buttons.current[ref]), 0); }
   };
   usePreventRemove(inlineDirty, ({ data }) => discardAsk(() => { if (expanded !== null) dropTyped(expanded); navigation.dispatch(data.action); }));
+
+  const typedCount = rows.some((row) => typed[row.ref] !== undefined && typed[row.ref].stock !== String(row.stock));
+  /** The other fields typed in an open row stay; its count follows the one its row takes. */
+  const chooseWarehouse = (next: string | null) => scope.choose(next, typedCount || hasUnsavedCounts(draft), ({ stockOf, keepTyped }) => {
+    const counted = withDraftStock(draft, stockOf, keepTyped);
+    setTyped((current) => Object.fromEntries(Object.entries(current).map(([ref, form]) => {
+      const before = draft.rows.find((row) => row.ref === ref);
+      const after = counted.rows.find((row) => row.ref === ref);
+      return [ref, !before || !after || (keepTyped && form.stock !== String(before.stock)) ? form : { ...form, stock: String(after.stock) }];
+    })));
+  });
 
   const toggle = (row: EditorRow) => {
     if (busy) return;
@@ -165,10 +178,11 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
       {row.id === null ? <NewVariantEditor row={row} form={typed[row.ref] ?? formOf(row)} tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)} onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))}
         onApply={(values) => { set(setRow(draft, row.ref, values)); collapse(); }}
         onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }}
-        onRemove={() => removeNew(row)} /> : null}
+        onRemove={() => removeNew(row)} stockField={scope.field} /> : null}
       {open && row.id !== null && row.original !== null && product !== null ? <VariantRowEditor product={product} row={{ ...row, id: row.id, original: row.original }} form={typed[row.ref] ?? formOf(row)}
         tiers={tiersOf(row)} onOpenTiers={() => openTiers(row)}
         onChange={(form) => setTyped((current) => ({ ...current, [row.ref]: form }))} typed={typedFor(row) || tiersPending(row)} pendingEdits={editor.dirty || productDirty}
+        warehouse={scope.warehouse} stockField={scope.field} onWarehouseRefused={() => void scope.refresh()}
         onBusy={setBusy} onCancel={() => { if (typedFor(row) || tiersPending(row)) discardAsk(collapse); else collapse(); }} onSaved={() => dropTyped(row.ref)}
         onDeleted={() => { dropTyped(row.ref); setExpanded(null); setDeleted(true); editor.setSelection(selection.filter((ref) => ref !== row.ref)); }} onReload={() => { editor.requestReload(); router.back(); }} /> : null}
       </> : null}
@@ -176,6 +190,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   };
 
   const header = <View style={styles.header}>
+    {scope.picker ? <WarehousePicker {...scope.picker} onChange={chooseWarehouse} disabled={busy} /> : null}
     {fromInactive > 0 ? <View style={[styles.notice, { backgroundColor: theme.warningSurface }]}><ThemedText type="small" style={{ color: theme.warning }}>{t("copiedFromInactiveNotice", { count: fromInactive })}</ThemedText></View> : null}
     <ThemedText type="small" style={styles.heading}>{t("selectHeading")}</ThemedText>
     <View style={styles.chips}>
@@ -188,7 +203,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
   </View>;
 
   const footer = <View style={styles.footer}>
-    <View style={styles.total}><ThemedText type="smallBold">{warehouseName && draft.saved ? t("stockTotalIn", { name: warehouseName }) : t("stockTotal")}</ThemedText><ThemedText type="smallBold">{editorSummary(draft).stock}</ThemedText></View>
+    <View style={styles.total}><ThemedText type="smallBold">{scope.field?.label ?? t("stockTotal")}</ThemedText><ThemedText type="smallBold">{editorSummary(draft).stock}</ThemedText></View>
     {draft.saved && missing > 0 ? <View style={[styles.notice, { backgroundColor: theme.secondary }]}>
       {missing === 1 && uncreated.items[0] ? <>
         <ThemedText type="small">{t("uncreatedOne", { label: uncreated.items[0].label })}</ThemedText>
@@ -211,7 +226,7 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
     <ProductTopBar title={t("variants")} onClose={() => router.back()} back />
     {deleted ? <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.pinned}>{t("variantDeleted")}</ThemedText> : null}
     <KeyboardAvoidingView style={styles.safe} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-    <FlatList ref={list} data={rows} onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: true }), 100)} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, editor.rowTiers, busy, selection, editor.errors, editor.dirty, productDirty, rowPhotos]}
+    <FlatList ref={list} data={rows} onScrollToIndexFailed={({ index }) => setTimeout(() => list.current?.scrollToIndex({ index, animated: true }), 100)} keyExtractor={(row) => row.ref} renderItem={renderRow} extraData={[expanded, typed, editor.rowTiers, busy, selection, editor.errors, editor.dirty, productDirty, rowPhotos, scope.field]}
       ListHeaderComponent={header} ListFooterComponent={footer} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" />
     </KeyboardAvoidingView>
     {selection.length > 0 ? <View style={[styles.bar, { backgroundColor: theme.backgroundElement, borderTopColor: theme.border }]}>
@@ -220,9 +235,10 @@ function Variants({ draft, productId }: { draft: EditorDraft; productId?: string
         {selected.some((row) => row.id === null) ? <Button variant="ghost" onPress={removeSelected}>{t("removeSelected")}</Button> : null}
         <Button variant="ghost" onPress={() => editor.setSelection([])}>{t("clearSelection")}</Button>
       </View>
+      {scope.readOnly ? <ThemedText type="small" themeColor="textSecondary">{t("stockChooseToEdit")}</ThemedText> : null}
       <View style={styles.actions}>
         <View style={styles.grow}><Button onPress={() => setBulk("salePrice")}>{t("editPrice")}</Button></View>
-        <View style={styles.grow}><Button variant="secondary" onPress={() => setBulk("stock")}>{t("editStock")}</Button></View>
+        <View style={styles.grow}><Button variant="secondary" disabled={scope.readOnly} onPress={() => setBulk("stock")}>{t("editStock")}</Button></View>
         <ActionMenu actions={[
           { id: "photo", label: t("choosePhoto"), onSelect: () => setChoosing(true) },
           { id: "purchase", label: t("editPurchasePrice"), onSelect: () => setBulk("purchasePrice") },

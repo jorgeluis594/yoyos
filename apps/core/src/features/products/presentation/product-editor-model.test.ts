@@ -115,9 +115,9 @@ test("the web card search behaves as before after moving its rules to shared", (
   expect(categoriesChanged([], [{ id: null, name: "Nueva" }])).toBe(true);
 });
 
-test("showing another warehouse changes the saved counts and keeps what was typed for new rows", () => {
+test("showing another warehouse changes the saved counts and drops the initial stock typed for new rows", () => {
   const row = (id: string | null, stock: number) => ({ id, stock, original: id === null ? null : { stock } });
   const draft = { rows: [row("m", 5), row(null, 2), row("l", 1)] } as unknown as EditorDraft;
   const shown = withWarehouseStock(draft, (variantId) => variantId === "m" ? 30 : 0);
-  expect(shown.rows.map((entry) => [entry.stock, entry.original?.stock])).toEqual([[30, 30], [2, undefined], [0, 0]]);
+  expect(shown.rows.map((entry) => [entry.stock, entry.original?.stock])).toEqual([[30, 30], [0, undefined], [0, 0]]);
 });

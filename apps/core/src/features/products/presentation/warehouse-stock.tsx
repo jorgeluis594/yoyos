@@ -1,10 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
 import { productStockByWarehouseResponseSchema, type ProductStockByWarehouseResponse } from "@shared/contracts/products";
 import { requestJson } from "@core/app/lib/request";
-import { Button } from "@core/app/components/ui/button";
-import { Skeleton } from "@core/app/components/ui/skeleton";
 
 type Value = Readonly<{
   /** Every variant of the product in every warehouse the person sees; absent while it loads or when it failed. */
@@ -45,19 +42,14 @@ export function heldUnits(data: ProductStockByWarehouseResponse | undefined, var
     .flatMap(({ warehouseId, quantity }) => quantity > 0 ? [{ name: names.get(warehouseId) ?? "", quantity }] : []) ?? [];
 }
 
-/** «Stock por almacén»: one line per warehouse with the variant's units. A failed read shows a retry, never a 0. */
-export function StockByWarehouse({ variantId }: Readonly<{ variantId: string }>) {
-  const { t } = useTranslation();
-  const stock = useWarehouseStock();
-  if (!stock) return null;
-  const units = stock.data?.variants.find((variant) => variant.variantId === variantId)?.units;
-  const names = new Map(stock.data?.warehouses.map((warehouse) => [warehouse.id, warehouse.name]));
-  return <div className="grid gap-1 text-sm">
-    <p className="font-medium">{t("warehouseStock.title")}</p>
-    {stock.failed ? <div className="flex flex-wrap items-center gap-2"><p>{t("warehouseStock.loadError")}</p>
-      <Button type="button" variant="outline" size="sm" onClick={stock.retry}>{t("warehouseStock.retry")}</Button></div>
-      : !units ? <Skeleton className="h-10 w-40" />
-      : <ul className="grid gap-0.5">{units.map(({ warehouseId, quantity }) => <li key={warehouseId} className="flex justify-between gap-4">
-        <span className="min-w-0 break-words text-muted-foreground">{names.get(warehouseId)}</span><span className="tabular-nums">{quantity}</span></li>)}</ul>}
-  </div>;
+/** One variant's units in a warehouse, or in all of the person's (`null`); `undefined` while unknown, never a 0 that was not read. */
+export function unitsIn(data: ProductStockByWarehouseResponse | undefined, variantId: string, warehouseId: string | null): number | undefined {
+  const units = data?.variants.find((variant) => variant.variantId === variantId)?.units;
+  return warehouseId === null ? units?.reduce((sum, unit) => sum + unit.quantity, 0) : units?.find((unit) => unit.warehouseId === warehouseId)?.quantity;
+}
+
+/** What these variants add up to in a warehouse, or in all of the person's (`null`); `undefined` when one of them is unknown. */
+export function unitsOf(data: ProductStockByWarehouseResponse | undefined, variantIds: readonly string[], warehouseId: string | null): number | undefined {
+  if (!data) return undefined;
+  return variantIds.map((variantId) => unitsIn(data, variantId, warehouseId)).reduce<number | undefined>((sum, units) => sum === undefined || units === undefined ? undefined : sum + units, 0);
 }
