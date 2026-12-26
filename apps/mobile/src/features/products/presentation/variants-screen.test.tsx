@@ -1023,6 +1023,23 @@ test("a status change keeps the counts of the chosen warehouse", async () => {
   } finally { alert.mockRestore(); }
 });
 
+test("deactivating a variant with a warehouse chosen keeps that warehouse's count on screen, not the sum", async () => {
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    // Core answers a status change with the units of every warehouse: 5, of which «Surco» has 1.
+    mockStatus.mockResolvedValue(answered(summed(), 0, { status: "inactive" }));
+    await renderInWarehouses(summed());
+    pick("Surco");
+    open("S / Negro");
+    fireEvent.press(screen.getByRole("button", { name: "Desactivar variante" }));
+    await act(async () => { (alert.mock.calls[0][2] as { text: string; onPress?: () => void }[]).find((button) => button.text === "Desactivar")!.onPress!(); });
+    expect(await screen.findByText("Variante desactivada.")).toBeTruthy();
+    expect(mockEditor.draft!.rows[0]).toMatchObject({ status: "inactive", stock: 1 });
+    expect(mockEditor.detail!.variants[0]!.stock).toBe(1);
+    expect(screen.queryByText("5 en stock")).toBeNull();
+  } finally { alert.mockRestore(); }
+});
+
 test("deleting a variant keeps the counts of the chosen warehouse", async () => {
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
   try {
