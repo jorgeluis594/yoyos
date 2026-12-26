@@ -2,24 +2,18 @@ import { z } from "zod";
 import type { Money } from "@shared/money";
 import type { OrderPart } from "@core/src/features/orders/domain/order-edit";
 import { moneySchema } from "@shared/contracts/money";
-import { agencyRecipientSchema, newOrderCustomerSchema, orderAggregateSchema, ratedDeliverySelectionSchema, recipientSchema } from "@shared/contracts/orders";
+import { deliveryAmendmentSchema, newOrderCustomerSchema, orderAggregateSchema, ratedDeliverySelectionSchema } from "@shared/contracts/orders";
+import { dispatchDateSchema } from "@shared/contracts/delivery-dispatch";
 import { orderBillingSchema } from "@shared/orders-billing";
 import { orderLinesSchema } from "@shared/contracts/order-items-edit";
 import { orderRevisionSchema, orderRevisionsSchema } from "@shared/contracts/order-revisions";
 import { customerDocumentSchema } from "@shared/contracts/customers";
 import { freeDeliveryLossSchema, orderDiscountRequestSchema } from "@shared/contracts/order-discounts";
 
-const reference = z.string().trim().max(1000).nullable().transform((value) => value || null);
 /** What Editar cliente does with the customer link: pick or Cambiar a (`existing`), or Nuevo cliente with its optional personal document (`new`). Absent corrects the current customer. */
 export const editCustomerTargetSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("existing"), customerId: z.uuid() }),
   z.strictObject({ kind: z.literal("new"), document: customerDocumentSchema.nullable() }),
-]);
-
-const amendmentSchema = z.discriminatedUnion("method", [
-  z.strictObject({ method: z.literal("home"), recipient: recipientSchema, address: z.string().trim().min(1).max(500), instructions: reference }),
-  z.strictObject({ method: z.literal("agency"), recipient: agencyRecipientSchema }),
-  z.strictObject({ method: z.literal("store"), recipient: recipientSchema }),
 ]);
 
 export const editOrderRequestSchema = z.strictObject({
@@ -29,10 +23,12 @@ export const editOrderRequestSchema = z.strictObject({
   customer: z.strictObject({ base: orderRevisionSchema, value: newOrderCustomerSchema.nullable(), billing: orderBillingSchema.nullable().optional(), target: editCustomerTargetSchema.optional(),
     favoritePaymentMethodId: z.uuid().nullable().optional() })
     .refine((customer) => customer.value !== null || (customer.target === undefined && customer.favoritePaymentMethodId === undefined)).optional(),
+  /** `change` replaces or corrects the delivery and `dispatch` states the day; a day alone comes without `change`. */
   delivery: z.strictObject({ base: orderRevisionSchema, change: z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("replace"), selection: ratedDeliverySelectionSchema, expectedPrice: moneySchema.nullable() }),
-    z.strictObject({ kind: z.literal("amend"), amendment: amendmentSchema }),
-  ]) }).optional(),
+    z.strictObject({ kind: z.literal("amend"), amendment: deliveryAmendmentSchema }),
+  ]).optional(), dispatch: z.strictObject({ day: dispatchDateSchema.nullable() }).optional() })
+    .refine((delivery) => delivery.change !== undefined || delivery.dispatch !== undefined).optional(),
   freeDeliveryLoss: freeDeliveryLossSchema.optional(),
 }).refine((body) => body.items || body.customer || body.delivery);
 export type EditOrderRequest = z.infer<typeof editOrderRequestSchema>;

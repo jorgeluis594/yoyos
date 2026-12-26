@@ -1,3 +1,4 @@
+import type { DispatchDate } from "@shared/dispatch-date";
 import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
@@ -31,7 +32,7 @@ const payment: Payment = { id: id(60) as PaymentId, orderId: id(1) as OrderId, a
 const order = (overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({
   branchId: testBranchId, number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: access.companyId, sellerId: "seller" as UserId, fromCatalog: false,
   buyerContact: null, buyer: { contactId: id(50) as ContactId, name: "Luis", phone: "+51999111222" }, checkoutEnabledAt: null, checkoutConfirmedAt: null,
-  createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
+  createdAt: at, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
   items: [item(3, "Traje", { Talla: "S" }, 1, 89), item(4, "Traje", { Talla: "M" }, 1, 89), item(5, "Deadpool", { Talla: "M" }, 1, 120)] as never,
   payments: [payment], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(298), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(298), taxSubmissionLock: null, billing: null, ...overrides,
@@ -91,6 +92,8 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
   const saveItemChanges = vi.fn<EditOrderDependencies["saveItemChanges"]>(async () => { writes.push("items"); return ok(null); });
   const saveOrderCustomer = vi.fn<EditOrderDependencies["saveOrderCustomer"]>(async () => { writes.push("customer"); return ok(null); });
   const saveDelivery = vi.fn<EditOrderDependencies["saveDelivery"]>(async () => { writes.push("delivery"); return ok(null); });
+  const saveDispatchSchedule = vi.fn<EditOrderDependencies["saveDispatchSchedule"]>(async () => { writes.push("day"); return ok(null); });
+  const readOptionDispatch = vi.fn<EditOrderDependencies["readOptionDispatch"]>(async () => ok(null));
   const saveOrderBilling = vi.fn<EditOrderDependencies["saveOrderBilling"]>(async () => { writes.push("billing"); return ok(null); });
   const publishStockEvent = vi.fn<EditOrderDependencies["publishStockEvent"]>(async () => ok({ kind: "not_due" }));
   const publishStockIncreased = vi.fn<EditOrderDependencies["publishStockIncreased"]>(async () => ok(null));
@@ -98,7 +101,7 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
   const resolveRatedDelivery = vi.fn<EditOrderDependencies["resolveRatedDelivery"]>(async (_selection, _access, _currency, expectedPrice) => {
     const snapshot = parseDeliverySnapshot({ ...home, recordedBy: { kind: "seller", userId: access.userId } });
     if (!snapshot.success) throw new Error(snapshot.error.message);
-    return ok({ delivery: snapshot.data, cost: expectedPrice });
+    return ok({ delivery: snapshot.data, cost: expectedPrice, dispatch: null });
   });
   const customerDependencies: Pick<EditOrderDependencies, "findOrderContact" | "lockContact" | "ensureCustomerForContact" | "setOrderCustomer" | "moveContactToCustomer" | "rememberOrderDetails" | "findCustomerForOrder" | "settleTypedCustomer" | "correctCustomer" | "setFavoritePaymentMethod"> = { findOrderContact, lockContact, ensureCustomerForContact, setOrderCustomer, moveContactToCustomer, rememberOrderDetails,
     findCustomerForOrder: async ({ customerId }) => ok(store.rows.get(customerId) ?? null),
@@ -108,9 +111,9 @@ function dependencies(stored: Stored, overrides: Partial<EditOrderDependencies> 
     ...customerDependencies,
     findSellableVariants, findVariantPricing: async () => ok(new Map()), resolveRatedDelivery,
     findProductIdsOfVariants: async () => ok(new Map()), activePromotions: async () => ok(new Map()), activeFreeDeliveries: async () => ok([]), sellerDiscountCap: async () => ok(null),
-    reportDiscountRefused: () => {}, reportFreeDeliveryLossRefused: () => {}, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased,
+    reportDiscountRefused: () => {}, reportFreeDeliveryLossRefused: () => {}, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch, publishStockEvent, publishStockIncreased,
     findVariantStock: async (due) => ok(new Map(due.map((order) => [order.id, new Map([[variantOf(3), 5n], [variantOf(4), 5n], [variantOf(5), 5n]])]))), newItemId: () => id(900) as OrderItemId, ...overrides };
-  return { deps, writes, calls, store, setOrderCustomer, moveContactToCustomer, rememberOrderDetails, ensureCustomerForContact, findOrderContact, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
+  return { deps, writes, calls, store, setOrderCustomer, moveContactToCustomer, rememberOrderDetails, ensureCustomerForContact, findOrderContact, saveItemChanges, saveOrderCustomer, saveOrderBilling, saveDelivery, saveDispatchSchedule, readOptionDispatch, publishStockEvent, publishStockIncreased, findSellableVariants, resolveRatedDelivery };
 }
 const revisionsOf = (stored: OrderAggregate) => orderRevisions(stored);
 const request = (stored: OrderAggregate, parts: Partial<Record<OrderPart, unknown>>): EditOrderInput => {
@@ -715,4 +718,53 @@ test("an edit that loses the free delivery is refused with the reason and the am
     .toMatchObject(refusedFor("FREE_DELIVERY_LOST", { reason: "minimum", minimum: money(100), products: money(96), deliveryCharge: money(12), total: money(108) }));
   expect(writes).toEqual([]);
   expect(await editOrder({ ...removal, freeDeliveryLoss: "accept" }, access, deps)).toMatchObject({ success: true, data: { order: { deliveryCharge: money(12), total: money(108) } } });
+});
+
+const day = (value: string) => value as DispatchDate;
+const stated = (value: string | null) => ({ kind: "stated" as const, day: value === null ? null : day(value) });
+
+test("moving the day keeps the delivery, its author, the price and the total, and publishes nothing", async () => {
+  const stored = withHome({ scheduledDispatchDate: day("2026-12-29"), deliveryTransitDays: 2 });
+  const f = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { delivery: { dispatch: stated("2027-01-05") } }), access, f.deps);
+  expect(result).toMatchObject({ success: true, data: { applied: ["delivery"], order: { scheduledDispatchDate: "2027-01-05", deliveryTransitDays: 2,
+    delivery: home, deliveryCost: money(10), total: money(308) } } });
+  expect(f.writes).toEqual(["day"]);
+  expect(f.publishStockEvent).not.toHaveBeenCalled();
+  expect(f.readOptionDispatch).not.toHaveBeenCalled();
+  expect(f.rememberOrderDetails).not.toHaveBeenCalled();
+});
+
+test("the day of an order without delivery is set, moved and cleared and the delivery stays undefined", async () => {
+  for (const [before, after] of [[null, "2026-12-29"], ["2026-12-29", "2026-12-31"], ["2026-12-31", null]] as const) {
+    const stored = order({ scheduledDispatchDate: before === null ? null : day(before), deliveryTransitDays: null });
+    const f = dependencies({ current: stored });
+    const result = await editOrder(request(stored, { delivery: { dispatch: stated(after) } }), access, f.deps);
+    expect(result).toMatchObject({ success: true, data: { order: { scheduledDispatchDate: after, deliveryTransitDays: null, delivery: null } } });
+    expect(f.writes).toEqual(["day"]);
+  }
+});
+
+test("a day added to a delivery without transit time stores the copied one", async () => {
+  const stored = withHome();
+  const f = dependencies({ current: stored });
+  f.readOptionDispatch.mockResolvedValue(ok({ days: [day("2026-12-29")], transitDays: 3 }));
+  const result = await editOrder(request(stored, { delivery: { dispatch: stated("2026-12-29") } }), access, f.deps);
+  expect(result).toMatchObject({ success: true, data: { order: { scheduledDispatchDate: "2026-12-29", deliveryTransitDays: 3 } } });
+  expect(f.readOptionDispatch).toHaveBeenCalledWith(stored.companyId, home.method === "home" ? home.pricing.optionId : "");
+});
+
+test("stating the saved day alone changes nothing", async () => {
+  const stored = order({ scheduledDispatchDate: day("2026-12-29") });
+  const f = dependencies({ current: stored });
+  const result = await editOrder(request(stored, { delivery: { dispatch: stated("2026-12-29") } }), access, f.deps);
+  expect(result).toMatchObject({ success: true, data: { applied: [] } });
+  expect(f.writes).toEqual([]);
+});
+
+test("a delivery part without a change or a day is refused", async () => {
+  const stored = withHome();
+  const f = dependencies({ current: stored });
+  expect(await editOrder(request(stored, { delivery: {} }), access, f.deps)).toMatchObject({ success: false, error: { code: "INVALID_INPUT" } });
+  expect(f.writes).toEqual([]);
 });

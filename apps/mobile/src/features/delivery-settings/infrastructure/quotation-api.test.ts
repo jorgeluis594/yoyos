@@ -13,9 +13,9 @@ test("seller lookup sends only a district and preserves every option, equal pric
     { ...rate, id: "00000000-0000-4000-8000-000000000004", method: "agency", name: "Agency", price: { amount: 0, currency: "PEN" }, agencies: [agency] }];
   const request = jest.fn(async () => ok({ ...quotation, rates }));
   expect(await createQuotationApi(request)("150122")).toEqual(ok({ id, districtCode: "150122",
-    rates: rates.map(({ optionId: _optionId, ...value }) => value) }));
+    rates }));
   expect(request).toHaveBeenCalledTimes(1);
-  expect(request).toHaveBeenCalledWith("/api/quotations", { method: "POST", headers: { "content-type": "application/json", "x-order-discounts": "1" },
+  expect(request).toHaveBeenCalledWith("/api/quotations", { method: "POST", headers: { "content-type": "application/json", "x-order-discounts": "1", "x-delivery-dispatch": "1" },
     body: JSON.stringify({ destination: { country: "PE", districtCode: "150122" } }) });
   expect(await createQuotationApi(async () => ok({ ...quotation, rates: [] }))("150122"))
     .toEqual(ok({ id, districtCode: "150122", rates: [] }));

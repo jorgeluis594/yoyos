@@ -2,16 +2,16 @@ import { expect, test } from "vitest";
 import { initialDeliverySettings, type Courier, type DeliverySettings } from "@core/src/features/delivery-settings/domain/delivery-settings";
 import type { DeliveryAgency } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import { parseDeliveryZone, type DeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
-import { applicableDeliveryOptions, buildQuotationWithRates, checkoutCoverage, parseQuotationDestination, parseRateWithQuotation, type DeliveryConfiguration } from "@core/src/features/delivery-settings/domain/quotation";
+import { applicableDeliveryOptions, buildQuotationWithRates, checkoutCoverage, parseQuotationDestination, offeredZones, parseRateWithQuotation, type CoverageConfiguration, type DeliveryConfiguration } from "@core/src/features/delivery-settings/domain/quotation";
 import type { PeruDistrictCode } from "@shared/peru-geography";
 
 const id = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const settings: DeliverySettings = { ...initialDeliverySettings(), version: 3, home: { enabled: true } };
-type OptionSpec = Readonly<{ id: number; amount: number | null; method?: "home" | "agency"; enabled?: boolean; name?: string; agencyIds?: string[]; deliveryPayment?: "prepaid" | "at_destination"; extraFee?: unknown }>;
+type OptionSpec = Readonly<{ id: number; amount: number | null; method?: "home" | "agency"; enabled?: boolean; name?: string; courierId?: string | null; deliveryPayment?: "prepaid" | "at_destination"; extraFee?: unknown }>;
 const zone = (value: number, options: readonly OptionSpec[], districtCode = "150122", enabled = true, name = "Zone"): DeliveryZone => {
   const parsed = parseDeliveryZone({ id: id(value), name, enabled, districtCodes: [districtCode], options: options.map(option => ({
     id: id(option.id), method: option.method ?? "home", name: option.name ?? `Option ${option.id}`, enabled: option.enabled ?? true,
-    price: option.amount === null ? null : { amount: option.amount, currency: "PEN" }, deliveryPayment: option.deliveryPayment ?? "prepaid", extraFee: option.extraFee ?? null, ...(option.method === "agency" ? { agencyIds: option.agencyIds ?? [] } : {}) })) }, "PEN");
+    price: option.amount === null ? null : { amount: option.amount, currency: "PEN" }, deliveryPayment: option.deliveryPayment ?? "prepaid", extraFee: option.extraFee ?? null, ...(option.method === "agency" ? { courierId: option.courierId === undefined ? id(51) : option.courierId } : {}) })) }, "PEN");
   if (!parsed.success) throw new Error(parsed.error.message);
   return parsed.data;
 };
@@ -55,19 +55,41 @@ test("home options apply only when home delivery, the zone, the option and the d
   expect(applicableDeliveryOptions(configuration(zones, { settings: { ...settings, home: { enabled: false } } }), district)).toEqual([]);
 });
 
-test("agency options require agency delivery and at least one eligible agency whose courier is enabled in the catalog and the company", () => {
+test("agency options require agency delivery, a courier of the company that the catalog offers and an active agency", () => {
   const district = "150122" as PeruDistrictCode;
-  const zones = [zone(1, [{ id: 11, amount: 5, method: "agency", agencyIds: [id(60)] }, { id: 12, amount: 8 }])];
+  const zones = [zone(1, [{ id: 11, amount: 5, method: "agency" }, { id: 12, amount: 8 }])];
   const base = { settings: agencySettings(), agencies: [catalogAgency()] };
   const options = applicableDeliveryOptions(configuration(zones, base), district);
   expect(options.map(value => [value.option.method, value.option.id])).toEqual([["home", id(12)], ["agency", id(11)]]);
-  expect(options[1]).toMatchObject({ agencies: [{ agency: { id: id(60) }, courier: { id: id(50) } }] });
+  expect(options[1]).toMatchObject({ level: "district", agencies: [{ agency: { id: id(60) }, courier: { id: id(50) } }] });
   for (const change of [{ settings: { ...agencySettings(), agency: { enabled: false } } }, { agencies: [] }, { agencies: [catalogAgency(false)] },
-    { agencies: [catalogAgency(true, false)] }, { settings: agencySettings({ enabled: false }) }, { settings: agencySettings({ catalogEnabled: false }) },
+    { agencies: [catalogAgency(true, false)] }, { settings: agencySettings({ catalogEnabled: false }) },
     { settings: { ...settings, agency: { enabled: true }, couriers: [{ ...courier, catalogId: id(99) } as unknown as Courier] } }]) {
     expect(applicableDeliveryOptions(configuration(zones, { ...base, ...change }), district).map(value => value.option.method)).toEqual(["home"]);
   }
-  expect(applicableDeliveryOptions(configuration([zone(1, [{ id: 11, amount: 5, method: "agency", agencyIds: [] }])], base), district)).toEqual([]);
+  expect(applicableDeliveryOptions(configuration([zone(1, [{ id: 11, amount: 5, method: "agency", courierId: null }])], base), district)).toEqual([]);
+});
+
+test("an option whose company courier is off is still offered", () => {
+  const zones = [zone(1, [{ id: 11, amount: 5, method: "agency" }])];
+  expect(applicableDeliveryOptions(configuration(zones, { settings: agencySettings({ enabled: false }), agencies: [catalogAgency()] }), "150122" as PeruDistrictCode))
+    .toHaveLength(1);
+});
+
+test("an option whose courier has no agency in the department is not offered", () => {
+  const zones = [zone(1, [{ id: 11, amount: 5, method: "agency" }], "080101")];
+  const offered = { settings: agencySettings(), agencies: [catalogAgency()] };
+  expect(applicableDeliveryOptions(configuration(zones, offered), "080101" as PeruDistrictCode)).toEqual([]);
+});
+
+test("each rate offers the days of its option from the day it was quoted, and an agency rate says how near its agencies are", () => {
+  const zones = [zone(1, [{ id: 11, amount: 5, method: "agency" }, { id: 12, amount: 8 }], "150101")];
+  const planned = [{ ...zones[0], options: zones[0].options.map(option => option.method === "agency"
+    ? { ...option, dispatch: { weekdays: [2, 4] as const, transitDays: 2 as const } } : option) }];
+  const result = buildQuotationWithRates({ ...input(planned, [id(30), id(31)], { settings: agencySettings(), agencies: [catalogAgency()] }),
+    createdAt: new Date("2026-12-24T15:00:00.000Z"), destination: { country: "PE", districtCode: "150101" } });
+  expect(result).toMatchObject({ success: true, data: { rates: [{ dispatch: null }, { level: "province", rate: { transitDays: 2 },
+    dispatch: { days: ["2026-12-29", "2026-12-31", "2027-01-05", "2027-01-07"], transitDays: 2 } }] } });
 });
 
 test("valid uncovered destination creates a quotation with no rates rather than a zero rate", () => {
@@ -145,41 +167,44 @@ test("applicableDeliveryOptions yields one rate per zone when a whole department
   expect(applicableIds(zones, "040103")).toEqual([id(101), id(102)]);
 });
 
-const agencyOption = (amount = 5, enabled = true): OptionSpec => ({ id: 11, amount, method: "agency", agencyIds: [id(60)], enabled });
-const covered = { settings: agencySettings(), agencies: [catalogAgency()] };
-
-const homeOnly = { settings: settings, agencies: [] };
+const agencyOption = (amount = 5, enabled = true): OptionSpec => ({ id: 11, amount, method: "agency", enabled });
+const reaching = (...departmentCodes: string[]) => [{ courierId: courier.catalogId, departmentCodes }];
+const coverage = (zones: readonly DeliveryZone[], overrides: Partial<CoverageConfiguration> = {}): CoverageConfiguration =>
+  ({ country: "PE", currency: "PEN", settings: agencySettings(), zones, courierDepartments: reaching("15"), ...overrides });
 const empty = { departmentCodes: [], provinceCodes: [], districtCodes: [] };
 
 test("checkout coverage is null for a method whose switch is off even with covered zones", () => {
   const zones = [zone(1, [{ id: 12, amount: 8 }, agencyOption()])];
-  expect(checkoutCoverage(configuration(zones, { settings: { ...agencySettings(), home: { enabled: false } }, agencies: [catalogAgency()] })))
+  expect(checkoutCoverage(coverage(zones, { settings: { ...agencySettings(), home: { enabled: false } } })))
     .toEqual({ home: null, agency: { ...empty, districtCodes: ["150122"] } });
-  expect(checkoutCoverage(configuration(zones, { settings: { ...agencySettings(), home: { enabled: true }, agency: { enabled: false } }, agencies: [catalogAgency()] })))
+  expect(checkoutCoverage(coverage(zones, { settings: { ...agencySettings(), agency: { enabled: false } } })))
     .toEqual({ home: { ...empty, districtCodes: ["150122"] }, agency: null });
 });
 
 test("checkout coverage returns the districts of enabled zones for each enabled method", () => {
-  const config = configuration([zone(1, [{ id: 12, amount: 8 }]), zone(2, [agencyOption()], "040103")], { settings: { ...agencySettings(), home: { enabled: true } }, agencies: [catalogAgency()] });
-  expect(checkoutCoverage(config)).toEqual({ home: { ...empty, districtCodes: ["150122"] }, agency: null });
-  expect(checkoutCoverage(configuration([zone(1, [agencyOption()], "150101")], covered))).toEqual({ home: null, agency: { ...empty, districtCodes: ["150101"] } });
+  expect(checkoutCoverage(coverage([zone(1, [{ id: 12, amount: 8 }]), zone(2, [agencyOption()], "040103")])))
+    .toEqual({ home: { ...empty, districtCodes: ["150122"] }, agency: null });
+  expect(checkoutCoverage(coverage([zone(1, [agencyOption()], "150101")]))).toEqual({ home: null, agency: { ...empty, districtCodes: ["150101"] } });
 });
 
-test("checkout coverage excludes agencies disabled in the catalog, retired catalog couriers and disabled company couriers", () => {
-  for (const config of [configuration([zone(1, [agencyOption()])], { ...covered, agencies: [catalogAgency(false)] }),
-    configuration([zone(1, [agencyOption()])], { ...covered, agencies: [catalogAgency(true, false)] }),
-    configuration([zone(1, [agencyOption()])], { ...covered, settings: agencySettings({ enabled: false }) }),
-    configuration([zone(1, [agencyOption()])], { ...covered, settings: agencySettings({ catalogEnabled: false }) }),
-    configuration([zone(1, [agencyOption(5, false)])], covered), configuration([zone(1, [agencyOption()], "150122", false)], covered),
-    configuration([zone(1, [{ id: 11, amount: 5, method: "agency", agencyIds: [] }])], covered)]) expect(checkoutCoverage(config).agency).toBeNull();
+test("checkout coverage excludes couriers without active agencies, retired couriers and options turned off, but not a company courier that is off", () => {
+  for (const config of [coverage([zone(1, [agencyOption()])], { courierDepartments: [] }),
+    coverage([zone(1, [agencyOption()])], { settings: agencySettings({ catalogEnabled: false }) }),
+    coverage([zone(1, [agencyOption(5, false)])]), coverage([zone(1, [agencyOption()], "150122", false)]),
+    coverage([zone(1, [{ id: 11, amount: 5, method: "agency", courierId: null }])])]) expect(checkoutCoverage(config).agency).toBeNull();
+  expect(checkoutCoverage(coverage([zone(1, [agencyOption()])], { settings: agencySettings({ enabled: false }) })).agency).not.toBeNull();
 });
 
-test("checkout coverage bounds agency to the departments of the eligible agencies", () => {
+test("agency coverage is the zone within the departments of the option's courier", () => {
   const cusco = zone(1, [agencyOption()], "080101");
-  expect(checkoutCoverage(configuration([cusco], covered)).agency).toBeNull();
-  const near = { ...catalogAgency(), districtCode: "080101" as PeruDistrictCode };
-  expect(checkoutCoverage(configuration([cusco], { ...covered, agencies: [near] })).agency).toEqual({ ...empty, districtCodes: ["080101"] });
-  expect(checkoutCoverage(configuration([], homeOnly)).home).toBeNull();
+  expect(checkoutCoverage(coverage([cusco])).agency).toBeNull();
+  expect(checkoutCoverage(coverage([cusco], { courierDepartments: reaching("08", "15") })).agency).toEqual({ ...empty, districtCodes: ["080101"] });
+  expect(checkoutCoverage(coverage([], { settings })).home).toBeNull();
+});
+
+test("the offered zones leave out the agency options that reach none of their places", () => {
+  const zones = [zone(1, [{ id: 12, amount: 8 }, agencyOption()], "080101"), zone(2, [{ ...agencyOption(), id: 13 }])];
+  expect(offeredZones(coverage(zones)).map(value => value.options.map(option => option.id))).toEqual([[id(12)], [id(13)]]);
 });
 
 test("copies the option's extra fee into each quoted rate", () => {

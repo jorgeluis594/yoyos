@@ -1,5 +1,5 @@
 import { SymbolView } from "expo-symbols";
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native";
 import { err, ok } from "@shared/functional";
 import NewOrderScreen from "@mobile/features/orders/presentation/new-order-screen";
 import { getPeruDistrict, getPeruProvinces, peruDepartments } from "@shared/peru-geography";
@@ -94,20 +94,34 @@ jest.mock("@mobile/features/orders/presentation/order-result", () => ({ useOrder
 jest.mock("react-native-screens/experimental", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 jest.mock("react-native-safe-area-context", () => ({ SafeAreaView: jest.requireActual("react-native").View }));
 
-const firstRate = { id: mockId(30), method: "home" as const, name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" as const } };
-const secondRate = { ...firstRate, id: mockId(31), price: { amount: 12, currency: "PEN" as const } };
+const firstRate = { optionId: "00000000-0000-4000-8000-000000000060", id: mockId(30), method: "home" as const, name: "Standard", zoneName: "Lima", price: { amount: 8, currency: "PEN" as const } };
+const secondRate = { ...firstRate, optionId: "00000000-0000-4000-8000-000000000061", name: "Express", id: mockId(31), price: { amount: 12, currency: "PEN" as const } };
 const branch = { id: mockId(40), name: "Branch", address: "Av. Test 123", courier: { id: mockId(41), name: "Shalom" },
   location: { country: "PE" as const, districtCode: "150122", district: "MIRAFLORES", province: "LIMA METROPOLITANA", department: "LIMA" } };
-const freeAgency = { ...firstRate, id: mockId(32), method: "agency" as const, price: { amount: 0, currency: "PEN" as const }, agencies: [branch] };
+const freeAgency = { ...firstRate, optionId: "00000000-0000-4000-8000-000000000062", name: "Courier", id: mockId(32), method: "agency" as const, price: { amount: 0, currency: "PEN" as const }, agencies: [branch] };
 const quotation = { id: mockId(33), districtCode: "150122", rates: [firstRate, secondRate, freeAgency] };
 const allMethods: DeliverySettingsResponse = { version: 1, home: { enabled: true }, agency: { enabled: true }, couriers: [],
   store: { enabled: true, pickupPoint: { name: "Pickup", address: "Current pickup", instructions: null } } };
 function selectDistrict(screen: ReturnType<typeof render>, code = "150122") {
+  const edit = screen.queryByRole("button", { name: /^Distrito:/ });
+  if (edit) fireEvent.press(edit);
   const district = getPeruDistrict(code)!;
   fireEvent(screen.getByTestId("delivery-department"), "valueChange", peruDepartments.findIndex(value => value.code === district.departmentCode));
   fireEvent(screen.getByTestId("delivery-province"), "valueChange", getPeruProvinces(district.departmentCode).findIndex(value => value.code === district.provinceCode));
   fireEvent.changeText(screen.getByLabelText("Buscar distrito"), code);
   fireEvent(screen.getByTestId("delivery-district"), "valueChange", 0);
+}
+const radio = (screen: ReturnType<typeof render>, name: RegExp) => screen.getByRole("radio", { name });
+const choose = (screen: ReturnType<typeof render>, name: RegExp) => fireEvent.press(radio(screen, name));
+async function chooseRate(screen: ReturnType<typeof render>, name: RegExp) {
+  await screen.findByRole("radio", { name });
+  choose(screen, name);
+}
+const pickup = () => new RegExp(`^${i18n.t("pickupStoreTitle")}`);
+/** Pressing save with an incomplete delivery asks for what is missing and sends nothing. */
+function expectNotSaved(screen: ReturnType<typeof render>, button = "Guardar pedido") {
+  fireEvent.press(screen.getByRole("button", { name: button }));
+  expect(mockCompleteOrder.mock.calls.length + mockReviewOrder.mock.calls.length).toBe(0);
 }
 function openPayment(screen: ReturnType<typeof render>) {
   fireEvent.press(screen.getByRole("button", { name: /^(Registrar pago|Cobrar saldo)/ }));
@@ -182,6 +196,8 @@ test("products stay read-only on the form and returning preserves entered data",
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
   expect(screen.getByRole("button", { name: "Estado de entrega: Entrega pendiente" })).toBeTruthy();
   markDelivered(screen);
+  selectDistrict(screen);
+  await chooseRate(screen, /^Standard/);
   fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Calle 1");
   fireEvent.press(screen.getByRole("button", { name: "Editar productos" }));
   expect(screen.getByRole("button", { name: "+" })).toBeTruthy();
@@ -456,14 +472,14 @@ test("one save retains editable payments and delivery on rejection and prevents 
   fireEvent.press(screen.getByRole("button", { name: "Agregar" }));
   fireEvent.press(screen.getByRole("button", { name: "Continuar" }));
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
+  await screen.findByRole("radio", { name: /^Standard/ });
   // The buyer's payment includes the shipping, and the rate is not chosen yet: the total is not final, so nothing is refused.
   advance(screen, "5");
   advance(screen, "13");
   expect(screen.queryByText(/Este pago supera/)).toBeNull();
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  choose(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
   markDelivered(screen);
@@ -508,15 +524,14 @@ test("new order selects one overlapping home rate and reviews the full charge wi
   mockCompleteOrder.mockResolvedValue(ok({ kind: "completed", shownTotal: { amount: 22, currency: "PEN" }, order: { id: mockId(3) } }));
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
+  expectNotSaved(screen);
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
+  await chooseRate(screen, /^Express/);
   expect(screen.getAllByText(/S\/\s10\.00/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/S\/\s12\.00/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/S\/\s22\.00/).length).toBeGreaterThan(0);
   expect(screen.getByText("Saldo referencial")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
+  expectNotSaved(screen);
   fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Calle nueva");
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Recipient");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
@@ -540,13 +555,12 @@ test("the review summary marks a delivery paid at destination and the fee row, w
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Standard/);
   expect(screen.getByText("Entrega · Pago en destino")).toBeTruthy();
   expect(screen.getByText("Embalaje · Pago en destino")).toBeTruthy();
   expect(screen.getAllByText(/S\/\s8\.00/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/S\/\s5\.00/).length).toBeGreaterThan(0);
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
+  choose(screen, /^Express/);
   expect(screen.queryByText("Entrega · Pago en destino")).toBeNull();
 });
 
@@ -555,8 +569,7 @@ test("new order rate list shows Se paga en destino and the estimate adds nothing
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Standard/);
   expect(screen.getAllByText(/Se paga en destino/).length).toBeGreaterThan(0);
 });
 
@@ -564,27 +577,28 @@ test("price conflict preserves creation fields and requires explicit selection o
   mockCompleteOrder.mockResolvedValue(err({ code: "TOTAL_CHANGED", message: "Private", currentPrice: { amount: 10, currency: "PEN" } }));
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Preserved street");
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Preserved street");
   let finishSettings: ((result: ReturnType<typeof ok<DeliverySettingsResponse>>) => void) | undefined;
   mockSettingsGet.mockImplementationOnce(() => new Promise(resolve => { finishSettings = resolve; }));
   // Two rates: a single one would be selected without a click.
-  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, id: mockId(35), price: { amount: 10, currency: "PEN" } }, { ...firstRate, id: mockId(36), price: { amount: 11, currency: "PEN" } }] }));
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, id: mockId(35), price: { amount: 10, currency: "PEN" } }, { ...secondRate, id: mockId(36), price: { amount: 11, currency: "PEN" } }] }));
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
   await screen.findByText(/La tarifa cambió/);
-  expect(screen.queryByTestId("delivery-rate")).toBeNull();
+  expect(radio(screen, /^Standard/).props.accessibilityState.checked).toBe(false);
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
   await act(async () => { finishSettings?.(ok({ ...allMethods, store: { enabled: false, pickupPoint: null }, version: 2 })); });
   await waitFor(() => expect(mockQuotation).toHaveBeenCalledTimes(2));
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
-  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Preserved street");
+  await screen.findByRole("radio", { name: /^Standard.*10\.00/ });
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  expect(mockCompleteOrder).toHaveBeenCalledTimes(1);
   expect(screen.getByLabelText(/Nombre del destinatario/)).toHaveProp("value", "Ana");
   expect(screen.queryByText("Private")).toBeNull();
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  choose(screen, /^Standard/);
+  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Preserved street");
   expect(screen.getAllByText(/S\/\s20\.00/).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
 });
@@ -594,15 +608,12 @@ test("agency creation uses an explicit zero rate and requires identity without o
   mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent(screen.getByTestId("delivery-method"), "valueChange", 2);
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Courier/);
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
-  expect(screen.queryByTestId("delivery-courier")).toBeNull();
-  expect(screen.getByTestId("delivery-agency")).toBeTruthy();
+  expectNotSaved(screen);
+  expect(radio(screen, /^Branch/).props.accessibilityState.checked).toBe(true);
   fireEvent(screen.getByTestId("delivery-document-type"), "valueChange", 0);
   fireEvent.changeText(screen.getByLabelText(/Número de documento/), "00123456");
   expect(screen.getAllByText(/S\/\s10\.00/).length).toBeGreaterThan(0);
@@ -622,21 +633,16 @@ test("quotation failure and empty coverage block creation while pickup remains e
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
-  fireEvent(screen.getByTestId("delivery-method"), "valueChange", 1);
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Keep street");
   selectDistrict(screen);
-  await screen.findByText(/No se pudieron consultar las tarifas/);
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
-  fireEvent.press(screen.getByRole("button", { name: "Consultar tarifas nuevamente" }));
-  await screen.findByText(/No hay cobertura/);
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
-  expect(screen.queryByText("Total")).toBeNull();
-  fireEvent(screen.getByTestId("delivery-method"), "valueChange", 0);
+  await screen.findByText("No pudimos consultar los envíos.");
+  fireEvent.press(screen.getByRole("button", { name: "Reintentar" }));
+  await screen.findByText(/No hay envíos para/);
+  // Store pickup is the only option left, so it is selected by itself.
   expect(screen.getByText("Current pickup")).toBeTruthy();
   expect(screen.getAllByText(/S\/\s0\.00/).length).toBeGreaterThan(0);
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
   await waitFor(() => expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({ ratedDelivery: {
-    expectedPrice: { amount: 0, currency: "PEN" }, delivery: { method: "store", recipient: { name: "Ana", phone: "+51999001", identity: { kind: "absent" } } },
+    expectedPrice: { amount: 0, currency: "PEN" }, delivery: { method: "store", recipient: { name: "Ana", phone: "999001", identity: { kind: "absent" } } },
   } }), mockId(1)));
   expect(mockQuotation).toHaveBeenCalledTimes(2);
 });
@@ -649,17 +655,14 @@ test("late destination quotations cannot restore another district or a shipping 
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
-  fireEvent(screen.getByTestId("delivery-method"), "valueChange", 1);
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Street");
   selectDistrict(screen);
   await waitFor(() => expect(mockQuotation).toHaveBeenCalledTimes(1));
   selectDistrict(screen, "040110");
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Express/);
   expect(screen.getAllByText(/S\/\s22\.00/).length).toBeGreaterThan(0);
-  fireEvent(screen.getByTestId("delivery-method"), "valueChange", 0);
+  choose(screen, pickup());
   await act(async () => { finish?.(ok(quotation)); });
-  expect(screen.queryByTestId("delivery-rate")).toBeNull();
+  expect(radio(screen, pickup()).props.accessibilityState.checked).toBe(true);
   expect(screen.getAllByText(/S\/\s10\.00/).length).toBeGreaterThan(0);
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
 });
@@ -667,44 +670,43 @@ test("late destination quotations cannot restore another district or a shipping 
 test("reselecting the same district generates new options and cannot revive an earlier selection", async () => {
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Street");
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Street");
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
   let finish: ((result: ReturnType<typeof ok<typeof quotation>>) => void) | undefined;
   mockQuotation.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   selectDistrict(screen);
   await waitFor(() => expect(mockQuotation).toHaveBeenCalledTimes(2));
-  expect(screen.queryByTestId("delivery-rate")).toBeNull();
+  expect(screen.queryByRole("radio", { name: /^Standard/ })).toBeNull();
   expect(screen.queryByText("Total")).toBeNull();
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
-  await act(async () => { finish?.(ok({ ...quotation, rates: [{ ...firstRate, id: mockId(39) }, { ...firstRate, id: mockId(40) }] })); });
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled();
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
-  expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
+  await act(async () => { finish?.(ok({ ...quotation, rates: [{ ...firstRate, id: mockId(39) }, secondRate] })); });
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" })); });
+  expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({ ratedDelivery: expect.objectContaining({
+    delivery: expect.objectContaining({ rateId: mockId(39) }) }) }), mockId(1));
 });
 
 test("disabled delivery after a rejection preserves the form and can be explicitly removed", async () => {
   mockCompleteOrder.mockResolvedValue(err({ code: "DELIVERY_METHOD_DISABLED", message: "Disabled" }));
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Preserved street");
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Preserved street");
   mockSettingsGet.mockResolvedValue(ok({ ...allMethods, version: 2, home: { enabled: false }, agency: { enabled: false }, store: { enabled: false, pickupPoint: null } }));
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeDisabled());
-  await waitFor(() => expect(screen.queryByTestId("delivery-rate")).toBeNull());
-  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Preserved street");
-  fireEvent.press(screen.getByRole("button", { name: "Quitar datos de envío" }));
+  await screen.findAllByText(/no está habilitada/);
+  await waitFor(() => expect(screen.queryByRole("radio", { name: /^Standard/ })).toBeNull());
+  fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
+  expect(mockCompleteOrder).toHaveBeenCalledTimes(1);
+  fireEvent.press(screen.getByRole("button", { name: "Dejar por definir" }));
   expect(screen.getByRole("button", { name: "Guardar pedido" })).toBeEnabled();
-  expect(screen.queryByTestId("delivery-rate")).toBeNull();
 });
 
 test("a seller is told to ask the administrator when the delivery mode is disabled", async () => {
@@ -714,16 +716,15 @@ test("a seller is told to ask the administrator when the delivery mode is disabl
   mockCompleteOrder.mockResolvedValue(err({ code: "TOTAL_CHANGED", message: "Changed" }));
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Street");
   fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
   fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Street");
   mockSettingsGet.mockResolvedValue(ok(noMethods));
   fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" }));
   expect(await screen.findByText(askAdministrator)).toBeTruthy();
-  fireEvent.press(screen.getByRole("button", { name: "Quitar datos de envío" }));
+  fireEvent.press(screen.getByRole("button", { name: "Dejar por definir" }));
   expect(screen.getByText(askAdministrator)).toBeTruthy();
   expect(screen.queryByText(/Revisa la configuración/)).toBeNull();
 });
@@ -789,11 +790,10 @@ test("a refused sale is reviewed on its page with its delivery and saved again u
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Revisar venta" })); });
   expect(mockLoadReview).toHaveBeenLastCalledWith(mockId(1), mockId(3), undefined);
   expect(screen.queryByText("Venta no guardada")).toBeNull();
-  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Original street");
-  expect(screen.getByRole("button", { name: "Guardar otra vez" })).toBeDisabled();
+  expectNotSaved(screen, "Guardar otra vez");
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 1);
+  await chooseRate(screen, /^Express/);
+  expect(screen.getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Original street");
   await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar otra vez" })); });
   expect(mockReviewOrder).toHaveBeenCalledWith(mockId(1), expect.objectContaining({ id: pending.id,
     ratedDelivery: expect.objectContaining({ expectedPrice: secondRate.price }) }));
@@ -861,10 +861,8 @@ test("a sale refused for exceeding the total says the payments add up to more th
 test("a sale paid in full with shipping keeps the initial paid and estimated balance rows", async () => {
   const screen = await review();
   fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
-  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
   selectDistrict(screen);
-  await screen.findByTestId("delivery-rate");
-  fireEvent(screen.getByTestId("delivery-rate"), "valueChange", 0);
+  await chooseRate(screen, /^Standard/);
   advance(screen, "5");
   advance(screen, "13");
   expect(screen.getByText("Pagos ingresados")).toBeTruthy();
@@ -1256,4 +1254,214 @@ test("a kept sale is not opened while the places cannot be read", async () => {
   mockPending = ok([keptSale({ branchId: surco.id }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco")]);
   await open();
   expect(screen().getByRole("button", { name: "Revisar venta" })).toBeDisabled();
+});
+
+test("store pickup is chosen without a district and a sale is saved with the delivery undefined", async () => {
+  mockSettingsGet.mockResolvedValue(ok(allMethods));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" })); });
+  expect(mockCompleteOrder.mock.calls[0][0].ratedDelivery).toBeUndefined();
+  fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+  choose(screen, pickup());
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "999001");
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" })); });
+  expect(mockCompleteOrder.mock.calls[1][0]).toMatchObject({ ratedDelivery: { delivery: { method: "store" } } });
+  expect(mockQuotation).not.toHaveBeenCalled();
+});
+
+test("a sale delivered on saving hides the day", async () => {
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: /^Despacho: / }));
+  fireEvent(screen.getByTestId("order-despacho-picker"), "valueChange", {}, new Date(2026, 9, 20, 12));
+  payFull(screen);
+  fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+  markDelivered(screen);
+  expect(screen.queryByRole("button", { name: /^Despacho: / })).toBeNull();
+  expect(screen.queryByText("Día de despacho")).toBeNull();
+});
+
+const openShipping = (screen: ReturnType<typeof render>) => fireEvent.press(screen.getByRole("button", { name: /^Envío: / }));
+
+test("a new sale with an empty recipient phone says so when saving", async () => {
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  expectNotSaved(screen);
+  expect(screen.getByText("Escribe un celular válido con su código de país.")).toBeTruthy();
+});
+
+test("an option selected by itself takes the phone with its country", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [firstRate] }));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  openShipping(screen);
+  // Typed before any option, so without a country.
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), "987654321");
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  await act(async () => { fireEvent.press(screen.getByRole("button", { name: "Guardar pedido" })); });
+  expect(mockCompleteOrder.mock.calls[0]![0].ratedDelivery.delivery.recipient.phone).toBe("+51987654321");
+});
+
+test("leaving the delivery undefined does not bring back a day the seller cleared on the form", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [{ ...firstRate, dispatch: { days: ["2026-12-28"], transitDays: 2 } }] }));
+  const screen = await review();
+  fireEvent.press(screen.getByRole("button", { name: /^Despacho: / }));
+  fireEvent(screen.getByTestId("order-despacho-picker"), "valueChange", {}, new Date(2026, 11, 30, 12));
+  openShipping(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  fireEvent.press(screen.getByText("Sin día"));
+  fireEvent.press(screen.getByRole("button", { name: "Dejar por definir" }));
+  expect(screen.queryByText(/30 dic/)).toBeNull();
+});
+
+const dispatching = (...days: string[]) => ({ ...firstRate, dispatch: { days, transitDays: 2 } });
+const noteDay = (screen: ReturnType<typeof render>) => {
+  fireEvent.press(screen.getByRole("button", { name: /^Despacho: / }));
+  fireEvent(screen.getByTestId("order-despacho-picker"), "valueChange", {}, new Date(2026, 11, 30, 12));
+};
+function fillRecipient(screen: ReturnType<typeof render>, phone = "987654321") {
+  fireEvent.changeText(screen.getByLabelText(/Nombre del destinatario/), "Ana");
+  fireEvent.changeText(screen.getByLabelText(/Teléfono del destinatario/), phone);
+}
+const press = (screen: ReturnType<typeof render>, name: string) => act(async () => { fireEvent.press(screen.getByRole("button", { name })); });
+
+test.each([1, 2])("choosing the same option after a refused sale keeps the picked day (%s)", async options => {
+  const rates = (...days: string[]) => [dispatching(...days), secondRate].slice(0, options);
+  mockQuotation.mockResolvedValueOnce(ok({ ...quotation, rates: rates("2026-12-29", "2026-12-31") }))
+    .mockResolvedValue(ok({ ...quotation, rates: rates("2026-12-29") }));
+  mockCompleteOrder.mockResolvedValueOnce(err({ code: "TOTAL_CHANGED", message: "Changed" }))
+    .mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  if (options > 1) choose(screen, /^Standard/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fillRecipient(screen);
+  fireEvent.press(screen.getByText("jue 31 dic"));
+  await press(screen, "Guardar pedido");
+  await waitFor(() => expect(mockQuotation).toHaveBeenCalledTimes(2));
+  await chooseRate(screen, /^Standard/);
+  await press(screen, "Guardar pedido");
+  expect(mockCompleteOrder.mock.calls[1]![0].scheduledDispatchDate).toBe("2026-12-31");
+});
+
+test("another option chosen after Sin día sends the new sale with its first day", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29"), { ...secondRate, dispatch: { days: ["2026-12-28"], transitDays: 2 } }] }));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await chooseRate(screen, /^Standard/);
+  fireEvent.press(screen.getByText("Sin día"));
+  choose(screen, /^Express/);
+  fireEvent.changeText(screen.getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fillRecipient(screen);
+  await press(screen, "Guardar pedido");
+  expect(mockCompleteOrder.mock.calls[0]![0].scheduledDispatchDate).toBe("2026-12-28");
+});
+
+test("the row of the day shows the whole day and arrival without cutting them", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-28")] }));
+  const screen = await review();
+  openShipping(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  const value = within(screen.getByRole("button", { name: /^Despacho: / })).getByText("lun 28 dic · llega aprox. mié 30 dic");
+  expect(value.props.numberOfLines).toBeUndefined();
+});
+
+test("an option selected by itself announces that it moves the day noted in the row", async () => {
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-28")] }));
+  const screen = await review();
+  openShipping(screen);
+  noteDay(screen);
+  selectDistrict(screen);
+  await screen.findByRole("radio", { name: /^Standard/ });
+  expect(screen.getByText("El día de despacho cambia de mié 30 dic a lun 28 dic.")).toBeTruthy();
+});
+
+test.each([["picked in the form is dropped", false, undefined], ["noted in the row stays", true, "2026-12-30"]] as const)(
+  "a day %s with store pickup", async (_name, noted, sent) => {
+    mockSettingsGet.mockResolvedValue(ok(allMethods));
+    mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+    mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+    const screen = await review();
+    openShipping(screen);
+    if (noted) noteDay(screen);
+    selectDistrict(screen);
+    await chooseRate(screen, /^Standard/);
+    if (!noted) fireEvent.press(screen.getByText("jue 31 dic"));
+    choose(screen, pickup());
+    fillRecipient(screen, "999001");
+    await press(screen, "Guardar pedido");
+    expect(mockCompleteOrder.mock.calls[0]![0].ratedDelivery.delivery.method).toBe("store");
+    expect(mockCompleteOrder.mock.calls[0]![0].scheduledDispatchDate).toBe(sent);
+  });
+
+const dayRow = () => within(screen().getByRole("button", { name: /^Despacho: / }));
+const changeBranch = async (name: string) => {
+  fireEvent.press(screen().getByRole("button", { name: "Cambiar" }));
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name })); });
+};
+
+test("the branch and the delivery with its day are chosen without moving each other", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+  mockLoadCatalog.mockResolvedValue(catalogWith(5));
+  mockCompleteOrder.mockResolvedValue(err({ code: "INVALID_ORDER", message: "Rejected" }));
+  await open();
+  await addAndContinue();
+  openShipping(screen());
+  selectDistrict(screen());
+  await chooseRate(screen(), /^Standard/);
+  fireEvent.changeText(screen().getByLabelText(/Dirección de entrega/), "Av. Lima 123");
+  fillRecipient(screen());
+  fireEvent.press(screen().getByText("jue 31 dic"));
+  expect(screen().getByText("Sucursal: Gamarra")).toBeTruthy();
+
+  await changeBranch("Surco");
+
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  expect(screen().getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Av. Lima 123");
+  expect(radio(screen(), /^Standard/).props.accessibilityState.checked).toBe(true);
+  expect(dayRow().getByText(/jue 31 dic/)).toBeTruthy();
+  expect(mockQuotation).toHaveBeenCalledTimes(1);
+  await save();
+  expect(mockCompleteOrder).toHaveBeenCalledWith(expect.objectContaining({ branchId: surco.id, scheduledDispatchDate: "2026-12-31",
+    ratedDelivery: expect.objectContaining({ delivery: expect.objectContaining({ method: "home" }) }) }), mockId(1));
+});
+
+test("a refused sale comes back with its branch, its delivery and its day", async () => {
+  setPlaces([gamarra, surco]);
+  remembered.set(account, gamarra.id);
+  const pending = keptSale({ branchId: surco.id, scheduledDispatchDate: "2026-12-31", delivery: { expectedPrice: firstRate.price,
+    delivery: { method: "home", rateId: firstRate.id, recipient: { name: "Ana", phone: "+51987654321", identity: { kind: "absent" } },
+      destination: { country: "PE", districtCode: "150122", address: "Original street" } } } }, { code: "INSUFFICIENT_STOCK", message: "No stock" }, "Surco");
+  mockPending = ok([pending]);
+  const opened = reviewOf(pending);
+  mockLoadReview.mockResolvedValue(ok({ ...opened.data, draft: { ...opened.data.draft, scheduledDispatchDate: "2026-12-31" } }));
+  mockQuotation.mockResolvedValue(ok({ ...quotation, rates: [dispatching("2026-12-29", "2026-12-31"), secondRate] }));
+  mockReviewOrder.mockResolvedValue(completed);
+  await open();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Revisar venta" })); });
+  expect(screen().getByText("Sucursal: Surco")).toBeTruthy();
+  selectDistrict(screen());
+  await chooseRate(screen(), /^Standard/);
+  expect(screen().getByLabelText(/Dirección de entrega/)).toHaveProp("value", "Original street");
+  expect(dayRow().getByText(/jue 31 dic/)).toBeTruthy();
+  await act(async () => { fireEvent.press(screen().getByRole("button", { name: "Guardar otra vez" })); });
+  expect(mockReviewOrder).toHaveBeenCalledWith(mockId(1), expect.objectContaining({ branchId: surco.id, scheduledDispatchDate: "2026-12-31",
+    ratedDelivery: expect.objectContaining({ delivery: expect.objectContaining({ method: "home" }) }) }));
 });

@@ -35,6 +35,17 @@ export async function readAgencies(ids: readonly string[]): Promise<Result<reado
   } catch (cause) { return persistenceError(cause, "delivery_agencies_read_failed"); }
 }
 
+/** The active agencies of these couriers, in one query; with a department, only the ones there. */
+export async function readCourierAgencies(courierIds: readonly CourierCatalogId[], departmentCode?: string)
+  : Promise<Result<readonly DeliveryAgency[], DeliverySettingsReadError>> {
+  if (courierIds.length === 0) return ok([]);
+  try {
+    const rows = await prisma.deliveryAgency.findMany({ where: { courierId: { in: [...courierIds] }, enabled: true,
+      ...(departmentCode ? { districtCode: { startsWith: departmentCode } } : {}) }, orderBy: { id: "asc" }, include: { courier: { select: { enabled: true } } } });
+    return parseRows(rows, "delivery_agencies_stored_data_invalid");
+  } catch (cause) { return persistenceError(cause, "delivery_agencies_read_failed"); }
+}
+
 // Sorted in memory: department and district order is by catalog name, not by the numeric code the database sorts by.
 const byLocation = (a: DeliveryAgency, b: DeliveryAgency) => {
   const left = peruDeliveryDistrict(a.districtCode), right = peruDeliveryDistrict(b.districtCode);
@@ -48,4 +59,21 @@ export async function readAgencyCatalog(courierId: CourierCatalogId): Promise<Re
     const parsed = parseRows(rows, "agency_catalog_stored_data_invalid");
     return parsed.success ? ok([...parsed.data].sort(byLocation)) : parsed;
   } catch (cause) { return persistenceError(cause, "agency_catalog_read_failed"); }
+}
+
+export type CourierDepartments = Readonly<{ courierId: CourierCatalogId; departmentCodes: readonly string[] }>;
+
+/** The departments where each active courier has active agencies, without reading the agencies. A courier with none is absent. */
+export async function readCourierDepartments(): Promise<Result<readonly CourierDepartments[], DeliverySettingsReadError>> {
+  try {
+    const rows = await prisma.$queryRaw<{ courierId: string; departmentCode: string }[]>`
+      SELECT DISTINCT a."courierId", left(a."districtCode", 2) AS "departmentCode" FROM "DeliveryAgency" a
+      JOIN "Courier" c ON c.id = a."courierId" WHERE a.enabled AND c.enabled ORDER BY 1, 2`;
+    const departments = new Map<CourierCatalogId, string[]>();
+    for (const { courierId, departmentCode } of rows) {
+      const id = courierId as CourierCatalogId;
+      departments.set(id, [...departments.get(id) ?? [], departmentCode]);
+    }
+    return ok([...departments].map(([courierId, departmentCodes]) => ({ courierId, departmentCodes })));
+  } catch (cause) { return persistenceError(cause, "courier_departments_read_failed"); }
 }

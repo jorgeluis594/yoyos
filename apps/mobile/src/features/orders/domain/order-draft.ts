@@ -241,7 +241,8 @@ function prepareUnchecked(draft: OrderDraft): Result<{ request: OrderSubmission;
     ...(ratedDelivery?.success ? { delivery: ratedDelivery.data } : {}),
     ...(draft.deliverImmediately !== undefined ? { deliverImmediately: draft.deliverImmediately } : {}),
     ...(draft.shipImmediately !== undefined ? { shipImmediately: draft.shipImmediately } : {}),
-    ...(draft.scheduledDispatchDate ? { scheduledDispatchDate: draft.scheduledDispatchDate } : {}),
+    // A sale delivered or shipped on saving leaves nothing to dispatch, so it keeps no day.
+    ...(draft.scheduledDispatchDate && !draft.deliverImmediately && !draft.shipImmediately ? { scheduledDispatchDate: draft.scheduledDispatchDate } : {}),
     ...(draft.orderDiscount ? { orderDiscount: draft.orderDiscount } : {}),
     items: draft.items.map(({ variantId, quantity, discount }) => ({ variantId, quantity, ...(discount ? { discount } : {}) })) });
   return parsed.success ? ok({ request: parsed.data, shownTotal: total }) : invalid();

@@ -1,5 +1,5 @@
 import type { OrderNumber } from "@core/src/features/orders/domain/checkout";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { err, ok } from "@shared/functional";
 import type { DispatchDate } from "@shared/dispatch-date";
 import { updateOrderShipping, type UpdateOrderShippingDependencies } from "@core/src/features/orders/application/update-order-shipping";
@@ -50,6 +50,13 @@ test("reschedules and clears the date while pending", async () => {
   const f = setup(pendingOrder());
   expect(await updateOrderShipping({ orderId, scheduledDispatchDate: date("2020-01-01") }, context, f.deps)).toMatchObject({ success: true, data: { scheduledDispatchDate: "2020-01-01" } });
   expect(await updateOrderShipping({ orderId, scheduledDispatchDate: null }, context, f.deps)).toMatchObject({ success: true, data: { scheduledDispatchDate: null } });
+});
+
+test("moving the day through shipping keeps the stored transit time", async () => {
+  const f = setup({ ...pendingOrder(), scheduledDispatchDate: date("2026-10-15"), deliveryTransitDays: 2 });
+  const saveDispatchSchedule = vi.fn(f.deps.saveDispatchSchedule);
+  await updateOrderShipping({ orderId, scheduledDispatchDate: date("2026-10-20") }, context, { ...f.deps, saveDispatchSchedule });
+  expect(saveDispatchSchedule).toHaveBeenCalledWith(orderId, companyId, expect.objectContaining({ scheduledDispatchDate: "2026-10-20", deliveryTransitDays: 2 }));
 });
 
 test("rejects scheduling a cancelled order", async () => {

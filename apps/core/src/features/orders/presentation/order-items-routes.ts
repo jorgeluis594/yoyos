@@ -3,6 +3,7 @@ import { z } from "zod";
 import { editOrderItemsErrorSchema, editOrderItemsRequestSchema, editOrderItemsResponseSchema } from "@shared/contracts/order-items-edit";
 import { apiError, type PrivateLocals, requireApiPermission } from "@core/src/shared/infrastructure/api-auth-middleware";
 import { log } from "@core/src/shared/infrastructure/logger";
+import { readsDispatch } from "@core/src/shared/presentation/reads-dispatch";
 import { orders } from "@core/src/features/orders/composition";
 import { requestOrderPlace } from "@core/src/features/orders/presentation/order-place-json";
 import type { EditOrderInput } from "@core/src/features/orders/application/edit-order";
@@ -66,7 +67,7 @@ orderItemsRoutes.patch("/:orderId/items", requireApiPermission("orders.sell"), a
       }
     }
     const { order, stockDue } = result.data;
-    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), place: await requestOrderPlace(order.id, response) });
+    const json = toOrderAggregateJson(order, stockDue, { discounts: readsDiscounts(request), dispatch: readsDispatch(request), place: await requestOrderPlace(order.id, response) });
     return response.json(editOrderItemsResponseSchema.parse({ order: json, revisions: orders.revisions(order), applied: result.data.applied.filter((part) => part === "items"), stockDue: json.stockDue }));
   } catch (cause) {
     log.error({ event: "order_items_edit_failed", operation: "edit_order_items", entryPoint: "mobile_api", orderId: id.data, userId: auth.user.id, errorCode: "INTERNAL_ERROR", err: cause }, "Unable to edit the order items");

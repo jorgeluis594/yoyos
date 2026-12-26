@@ -1,6 +1,7 @@
 import type { WarehouseId } from "@core/src/features/products/domain/warehouse";
 import type { BranchId } from "@core/src/features/branches/domain/branch";
 import { z } from "zod";
+import { transitDaysSchema } from "@shared/dispatch-days";
 import { checkoutState, parseOrderNumber, type OrderBuyer, type OrderNumber, type PhoneNumber } from "@core/src/features/orders/domain/checkout";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { isPersistenceFailure, persistenceFailureResult } from "@core/src/shared/infrastructure/persistence-error";
@@ -19,6 +20,7 @@ import { customerDocumentTypes } from "@shared/customer-identity";
 import { parseDispatchDate, type DispatchDate } from "@shared/dispatch-date";
 import { getCompanyId, inActiveTransaction, prisma, systemPrisma, requireActiveTransaction } from "@core/src/shared/infrastructure/persistance";
 import { buildOrder, type OrderItem, type OrderItemId, type OrderId, type ContactId, type CompanyId, type UserId, type PositiveInteger, type PaymentId, type RegisterShiftId } from "@core/src/features/orders/domain/order";
+import type { DeliveryWrite } from "@core/src/features/orders/application/set-delivery";
 import { orderForSaleDocumentOf, orderSource, orderStateMachine, parseDeliverySnapshot, parseTaxSubmissionLock, type OrderForSaleDocument, type TaxSubmissionLock, type DispatchScheduleChange, type FulfillmentChange, type OrderAggregate, type Payment } from "@core/src/features/orders/domain/order-state-machine";
 import type { PaymentKind, PaymentMethodId } from "@core/src/features/orders/domain/payment";
 import { jsonColumn, lineDiscountColumns, lineDiscountsFromRow, orderDiscountColumns, orderDiscountsFromRow } from "@core/src/features/orders/infrastructure/order-discounts-row";
@@ -147,13 +149,15 @@ function mapAggregate(row: DbAggregate, operation = "get_order_aggregate"): Orde
   const buyerContact = mapBuyerContact(row);
   const orderDiscounts = orderDiscountsFromRow(row, row.currency);
   if (!orderDiscounts) throw new InvalidStoredOrderError("Invalid stored order discounts");
+  const transitDays = transitDaysSchema.nullable().safeParse(row.deliveryTransitDays);
+  if (!transitDays.success) throw new InvalidStoredOrderError("Invalid stored delivery transit time");
   const order: OrderAggregate = { number: number.data, id: row.id as OrderId, companyId: row.companyId as CompanyId, branchId: row.branchId as BranchId, sellerId: row.sellerId as UserId | null, fromCatalog: row.fromCatalog,
     buyer: row.buyer ? { contactId: row.buyer.contactId as ContactId | null, name: row.buyer.name, phone: row.buyer.phone } : null, buyerContact,
     ...(row.chatId ? { chatId: row.chatId as ChatId } : {}),
     ...(row.customerId ? { customerId: row.customerId as CustomerId } : {}),
     ...(row.registerShiftId && row.cashierId ? { inStore: { shiftId: row.registerShiftId as RegisterShiftId, cashierId: row.cashierId as UserId } } : {}),
     checkoutEnabledAt: row.checkoutEnabledAt, checkoutConfirmedAt: row.checkoutConfirmedAt,
-    createdAt: row.createdAt, scheduledDispatchDate, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
+    createdAt: row.createdAt, scheduledDispatchDate, deliveryTransitDays: transitDays.data, shippedAt: row.shippedAt, deliveredAt: row.deliveredAt, completedAt: row.completedAt, cancelled: row.cancelled, cancelledAt: row.cancelledAt, items, payments,
     delivery: delivery === null ? null : delivery.data, deliveryStatus: row.deliveryStatus, stockDeducted: row.stockDeducted, stockDeductedAt: row.stockDeductedAt,
     stockWarehouseId: row.stockWarehouseId as WarehouseId | null,
     itemsTotal: { amount: row.itemsTotal.toNumber(), currency: row.currency },
@@ -452,11 +456,14 @@ export async function saveCompletion(id: OrderId, companyId: CompanyId, complete
   }
 }
 
+const dispatchColumns = ({ scheduledDispatchDate, deliveryTransitDays }: DispatchScheduleChange) =>
+  ({ scheduledDispatchDate: scheduledDispatchDate && new Date(scheduledDispatchDate), deliveryTransitDays });
+
 export async function saveDispatchSchedule(id: OrderId, companyId: CompanyId, change: DispatchScheduleChange) {
   requireActiveTransaction(companyId);
   try {
     const updated = await prisma.order.updateMany({ where: { id, companyId, cancelled: false, deliveryStatus: "pending" },
-      data: { scheduledDispatchDate: change.scheduledDispatchDate && new Date(change.scheduledDispatchDate) } });
+      data: dispatchColumns(change) });
     if (updated.count !== 1) throw new Error("Locked order was not available for scheduling");
     return ok<null>(null);
   } catch (cause) {
@@ -509,7 +516,7 @@ export async function saveStockRestoration(id: OrderId, companyId: CompanyId) {
   }
 }
 
-export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pick<OrderAggregate, "delivery" | "deliveryCost" | "deliveryCharge" | "extraFeeCharge" | "total" | "discounts" | "deliveryZoneId">) {
+export async function saveDelivery(id: OrderId, companyId: CompanyId, change: DeliveryWrite) {
   requireActiveTransaction(companyId);
   if (change.delivery === null || !parseDeliverySnapshot(change.delivery).success) throw new Error("Invalid delivery snapshot");
   try {
@@ -520,6 +527,7 @@ export async function saveDelivery(id: OrderId, companyId: CompanyId, change: Pi
         extraFeeCharge: new Prisma.Decimal(change.extraFeeCharge.amount.toString()),
         total: new Prisma.Decimal(change.total.amount.toString()),
         freeDelivery: jsonColumn(orderDiscountColumns(change).freeDelivery),
+        ...dispatchColumns(change),
         ...change.deliveryZoneId !== undefined ? { deliveryZoneId: change.deliveryZoneId } : {} } });
     if (updated.count !== 1) throw new Error("Locked order was not available for delivery update");
     return ok<null>(null);

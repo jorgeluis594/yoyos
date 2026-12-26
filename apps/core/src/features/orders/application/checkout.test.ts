@@ -216,7 +216,7 @@ test("technical failures propagate without a false success or subsequent writes"
 
 
 function deliveryFixture(customers = customersFixture()) {
-  const order = { ...base, branchId: testBranchId, items: [base.items[0]] as const, sellerId: seller.userId, fromCatalog: false, buyerContact: null, createdAt: now, scheduledDispatchDate: null, shippedAt: null,
+  const order = { ...base, branchId: testBranchId, items: [base.items[0]] as const, sellerId: seller.userId, fromCatalog: false, buyerContact: null, createdAt: now, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null,
     completedAt: null, deliveredAt: null, deliveryStatus: "pending" as const, stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null, cancelledAt: null, payments: [],
     delivery: null, deliveryCost: { amount: 0, currency: "PEN" as const }, deliveryCharge: { amount: 0, currency: "PEN" as const }, extraFeeCharge: { amount: 0, currency: "PEN" as const }, total: base.itemsTotal, billing: null };
   const deps: ConfirmCheckoutDeliveryDependencies = {
@@ -230,7 +230,7 @@ function deliveryFixture(customers = customersFixture()) {
   };
   const input = { buyer, expectedTotal: order.total, delivery: { kind: "replace" as const,
     selection: { method: "store" as const, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" as const } } },
-    expectedPrice: { amount: 0, currency: "PEN" as const } } };
+    expectedPrice: { amount: 0, currency: "PEN" as const }, dispatchDay: null } };
   return { order, deps, input, customers };
 }
 
@@ -563,12 +563,57 @@ test("a free delivery that ended before confirming answers the new total and rec
   const f = deliveryFixture();
   const offer = { id: uuid(50), name: "Free", minimum: { amount: 50, currency: "PEN" as const }, zones: { kind: "all" as const } };
   const deps = { ...f.deps, resolveSelectedDeliveryRate: async () => ok({ method: "home" as const, quotationId: uuid(20), rateId: uuid(21), optionId: uuid(22), settingsVersion: 1,
-    price: { amount: 12, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, zoneId: uuid(23) } as never) };
-  const input = { ...f.input, expectedTotal: { amount: 100, currency: "PEN" as const }, delivery: { kind: "replace" as const, expectedPrice: { amount: 12, currency: "PEN" as const },
+    price: { amount: 12, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, zoneId: uuid(23), dispatch: null } as never) };
+  const input = { ...f.input, expectedTotal: { amount: 100, currency: "PEN" as const }, delivery: { kind: "replace" as const, dispatchDay: null, expectedPrice: { amount: 12, currency: "PEN" as const },
     selection: { method: "home" as const, rateId: uuid(21), recipient: f.input.delivery.selection.recipient, destination: { districtCode: "150122", address: "Street", instructions: null } } } } as unknown as Parameters<typeof confirmCheckoutDelivery>[0];
   expect(await confirmCheckoutDelivery(input, access, now, deps)).toMatchObject({ error: { code: "TOTAL_CHANGED" } });
   expect(f.deps.saveDelivery).not.toHaveBeenCalled();
   expect(f.deps.saveConfirmed).not.toHaveBeenCalled();
   expect(await confirmCheckoutDelivery(input, access, now, { ...deps, activeFreeDeliveries: async () => ok([offer]) }))
     .toMatchObject({ data: { checkout: { total: { amount: 100 }, deliveryCharge: { amount: 0 } } } });
+});
+
+const offeredDays = { days: ["2026-10-06", "2026-10-08"], transitDays: 2 as const };
+function dispatchFixture(dispatch: typeof offeredDays | null, saved: Readonly<{ day: string | null; transit: 2 | null }> = { day: null, transit: null }) {
+  const f = deliveryFixture();
+  const order = { ...f.order, scheduledDispatchDate: saved.day as typeof f.order.scheduledDispatchDate, deliveryTransitDays: saved.transit };
+  const deps = { ...f.deps, findOrderForUpdate: async () => ok(order), resolveSelectedDeliveryRate: async () => ok({ method: "home" as const, quotationId: uuid(20), rateId: uuid(21),
+    optionId: uuid(22), settingsVersion: 1, price: { amount: 12, currency: "PEN" as const }, deliveryPayment: "prepaid" as const, extraFee: null, zoneId: uuid(23), dispatch } as never) };
+  const confirm = (dispatchDay: string | null) => confirmCheckoutDelivery({ ...f.input, expectedTotal: { amount: 112, currency: "PEN" as const },
+    delivery: { kind: "replace" as const, dispatchDay, expectedPrice: { amount: 12, currency: "PEN" as const }, selection: { method: "home" as const, rateId: uuid(21),
+      recipient: f.input.delivery.selection.recipient, destination: { districtCode: "150122", address: "Street", instructions: null } } } } as never, access, now, deps);
+  return { ...f, confirm };
+}
+
+test("the buyer's day is saved with the delivery and its transit time, and answered with the arrival date", async () => {
+  const f = dispatchFixture(offeredDays);
+  expect(await f.confirm("2026-10-08")).toMatchObject({ data: { checkout: { dispatch: { day: "2026-10-08", arrival: "2026-10-10" } } } });
+  expect(f.deps.saveDelivery).toHaveBeenCalledWith(access.orderId, access.companyId, expect.objectContaining({ scheduledDispatchDate: "2026-10-08", deliveryTransitDays: 2 }));
+});
+
+test("a confirmation with a removed day saves nothing", async () => {
+  for (const [dispatch, day, code] of [[null, "2026-10-08", "DISPATCH_DAY_REMOVED"], [offeredDays, "2026-10-07", "DISPATCH_DAY_UNAVAILABLE"], [offeredDays, null, "DISPATCH_DAY_REQUIRED"]] as const) {
+    const f = dispatchFixture(dispatch);
+    expect(await f.confirm(day)).toMatchObject({ error: { code, refusal: { orderNumber: 1001, optionId: uuid(22) } } });
+    for (const write of [f.deps.saveDelivery, f.deps.saveBuyer, f.deps.saveConfirmed]) expect(write).not.toHaveBeenCalled();
+    expect(f.customers.calls).toEqual([]);
+  }
+});
+
+test("a buyer who replaces the delivery by one without days loses the old transit time, and a day with arrival with it", async () => {
+  const arrival = dispatchFixture(null, { day: "2026-10-08", transit: 2 });
+  await arrival.confirm(null);
+  expect(arrival.deps.saveDelivery).toHaveBeenCalledWith(access.orderId, access.companyId, expect.objectContaining({ scheduledDispatchDate: null, deliveryTransitDays: null }));
+  const noted = dispatchFixture(null, { day: "2026-10-08", transit: null });
+  await noted.confirm(null);
+  expect(noted.deps.saveDelivery).toHaveBeenCalledWith(access.orderId, access.companyId, expect.objectContaining({ scheduledDispatchDate: "2026-10-08", deliveryTransitDays: null }));
+});
+
+test("a day without transit time is never in the buyer's view of the order", async () => {
+  const noted = { ...base, scheduledDispatchDate: "2026-10-08" as never, deliveryTransitDays: null };
+  const page = await getOrderCheckout(access, { findOrder: async () => ok(noted), findItemPhotos: async () => ok(new Map()) });
+  expect(page).toMatchObject({ success: true });
+  expect(page.success && "dispatch" in page.data.checkout).toBe(false);
+  const agreed = await getOrderCheckout(access, { findOrder: async () => ok({ ...noted, deliveryTransitDays: 2 as const }), findItemPhotos: async () => ok(new Map()) });
+  expect(agreed).toMatchObject({ data: { checkout: { dispatch: { day: "2026-10-08", arrival: "2026-10-10" } } } });
 });

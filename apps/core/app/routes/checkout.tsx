@@ -22,6 +22,7 @@ import type { CheckoutDeliveryChange, CheckoutPage } from "@core/src/features/or
 import type { Money } from "@shared/money";
 import type { FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
 import { deliverySettings } from "@core/src/features/delivery-settings";
+import type { DispatchDate } from "@shared/dispatch-date";
 import { withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
 import type { DeliveryCoverage } from "@shared/delivery-coverage";
 import { bindCompanyToRequest, bindRequestOperation, log } from "@core/src/shared/infrastructure/logger";
@@ -153,6 +154,8 @@ const formSchema = z.strictObject({ name: z.string(), phone: z.string(), expecte
   documentType: z.string().optional(), documentNumber: z.string().optional(), needInvoice: z.string().optional(), taxId: z.string().optional(), invoiceName: z.string().optional(), invoiceAddress: z.string().optional(),
   favoritePaymentMethodId: z.string().optional() });
 const lookupIntent = "lookup_customer";
+const dispatchDayRefusals = ["DISPATCH_DAY_REQUIRED", "DISPATCH_DAY_UNAVAILABLE", "DISPATCH_DAY_REMOVED"] as const;
+const isDispatchDayRefusal = (code: string | undefined): code is typeof dispatchDayRefusals[number] => dispatchDayRefusals.some(refusal => refusal === code);
 /** The lookup's answer is exactly `checkoutLookupResponseSchema`: the page's `PageData` type describes the confirmation, so it is read as that for the action's union. */
 const lookupResponse = (match: { name: string; phone?: string | null } | null, status = 200) => data({ match } as unknown as PageData, { status, headers: privacyHeaders });
 
@@ -240,7 +243,7 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
       if (!recipient.success) return response({ checkout: null, message: "Revisa los datos de quien recibe.", fieldErrors: recipientFieldErrors(parsed.data.delivery.selection.recipient) }, 422);
       const selection = parseRatedDeliverySelection(recipient.data);
       if (!selection.success) return response({ checkout: null, message: "Revisa el destino y los datos de entrega.", code: selection.error.code }, 422);
-      delivery = { kind: "replace", selection: selection.data, expectedPrice: parsed.data.delivery.expectedPrice };
+      delivery = { kind: "replace", selection: selection.data, expectedPrice: parsed.data.delivery.expectedPrice, dispatchDay: (parsed.data.delivery.dispatchDay ?? null) as DispatchDate | null };
     }
     const result = await orders.confirmCheckoutDelivery({ buyer: confirmedBuyer, ...invoice.data ? { invoice: invoice.data } : {}, expectedTotal: parsed.data.expectedTotal, delivery,
       ...parsed.data.favoritePaymentMethodId ? { favoritePaymentMethodId: parsed.data.favoritePaymentMethodId as FavoritePaymentMethodId } : {} }, access);
@@ -259,6 +262,8 @@ export async function action({ request, params, context }: ActionFunctionArgs) {
         ? "El total cambió. Revisa el nuevo importe y vuelve a confirmar." : null }, 409);
     }
     if (result.error.code === "INVALID_BUYER" && "field" in result.error) return response({ checkout: null, message: "Revisa los datos del formulario.", fieldErrors: checkoutFieldErrors(result.error.field) }, 422);
+    // The page writes the text of a refused day and quotes again, to show the current days.
+    if (isDispatchDayRefusal(result.error.code)) return response({ checkout: null, code: result.error.code, message: null }, 422);
     if (["RATE_UNAVAILABLE", "INVALID_DELIVERY_RATE", "INVALID_DISTRICT", "DELIVERY_METHOD_DISABLED", "INVALID_CHECKOUT", "INVALID_ORDER", "DELIVERY_LOCKED"].includes(result.error.code))
       return response({ checkout: null, code: result.error.code, message: "Revisa la entrega y vuelve a confirmar." }, 422);
     return response({ checkout: null, message: retry }, 503);
@@ -350,7 +355,11 @@ export default function Checkout() {
   const [deliveryDraft, setDeliveryDraft] = useState<CheckoutDeliveryDraft | null>(null);
   const recipient = other.field.value ? { name: recipientName.field.value, phone: recipientPhone.field.value } : { name: name.field.value, phone: phone.field.value };
   const total = checkoutTotal(checkout, deliveryDraft);
-  const recoveryVersion = fetcher.data?.code && ["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "DELIVERY_METHOD_DISABLED"].includes(fetcher.data.code) ? fetcher.data : undefined;
+  const dayRefusal = isDispatchDayRefusal(fetcher.data?.code) ? fetcher.data.code : null;
+  const recoveryVersion = fetcher.data?.code && (dayRefusal || ["TOTAL_CHANGED", "RATE_UNAVAILABLE", "INVALID_DISTRICT", "INVALID_DELIVERY_RATE", "DELIVERY_METHOD_DISABLED"].includes(fetcher.data.code)) ? fetcher.data : undefined;
+  /** The buyer tried to confirm without the day the delivery needs; a new answer starts over. */
+  const [askedDay, setAskedDay] = useState<Readonly<{ answer: typeof fetcher.data }> | null>(null);
+  const dayAsked = askedDay !== null && askedDay.answer === fetcher.data;
   const pending = fetcher.state !== "idle";
   const lookup = useCustomerLookup(buyerForm, pending);
   const serverErrors = fetcher.data?.fieldErrors;
@@ -371,16 +380,21 @@ export default function Checkout() {
       action={<CheckoutConfirmAction form="checkout-form" type="submit" disabled={pending || !deliveryDraft || !total} pending={pending} />} />}>
     <fetcher.Form id="checkout-form" method="post" noValidate className="flex flex-col gap-4" onSubmit={buyerForm.handleSubmit(form => {
       if (pending || !deliveryDraft || !total) return;
+      if (deliveryDraft.dayMissing) {
+        setAskedDay({ answer: fetcher.data });
+        document.querySelector<HTMLElement>('[aria-labelledby="delivery-day-label"] button')?.focus();
+        return;
+      }
       const { delivery } = deliveryDraft;
       const kept = delivery.kind === "keep" && form.otherRecipient ? { kind: "keep" as const, recipient: { name: form.recipientName, phone: form.recipientPhone } } : delivery;
       const number = normalizeDocumentNumber(form.documentNumber);
-      const document = number ? { type: form.documentType, number } : null;
+      const identity = number ? { type: form.documentType, number } : null;
       const invoice = form.needInvoice ? { taxId: normalizeDocumentNumber(form.taxId), name: form.invoiceName.trim(), address: form.invoiceAddress.trim() || null } : null;
-      fetcher.submit({ buyer: { name: form.name, phone: form.phone, document }, invoice, delivery: kept, expectedTotal: total, otherRecipient: form.otherRecipient,
+      fetcher.submit({ buyer: { name: form.name, phone: form.phone, document: identity }, invoice, delivery: kept, expectedTotal: total, otherRecipient: form.otherRecipient,
         ...initialData.favoritePaymentMethodId ? { favoritePaymentMethodId: initialData.favoritePaymentMethodId } : {} }, { method: "post", encType: "application/json" });
     })}>
       {initialData.favoritePaymentMethodId && <input type="hidden" name="favoritePaymentMethodId" value={initialData.favoritePaymentMethodId} />}
-      <CheckoutReviewFields message={fetcher.data?.message ?? null}
+      <CheckoutReviewFields message={dayRefusal ? t(`checkoutDelivery.dayRefused.${dayRefusal}`) : fetcher.data?.message ?? null}
         document={<CheckoutDocumentField
           type={{ name: "documentType", value: documentType.field.value, onChange: documentType.field.onChange, onBlur: documentType.field.onBlur }}
           number={{ ...documentNumber.field, onChange: revalidating("documentNumber", documentNumber.field.onChange, Boolean(documentError)),
@@ -394,7 +408,7 @@ export default function Checkout() {
           address={invoiceAddress.field} />}
         recipient={{ other: other.field.value, onOtherChange: other.field.onChange, name: { ...recipientName.field }, nameError: errors.recipientName,
           phone: recipientPhone.field, phoneError: errors.recipientPhone }}
-        delivery={<CheckoutDeliveryFields orderId={orderId} checkout={checkout} options={initialData.deliveryOptions!} recipient={recipient} onChange={setDeliveryDraft} recoveryVersion={recoveryVersion} disabled={pending} />} />
+        delivery={<CheckoutDeliveryFields orderId={orderId} checkout={checkout} options={initialData.deliveryOptions!} recipient={recipient} onChange={setDeliveryDraft} recoveryVersion={recoveryVersion} dayRefused={dayRefusal !== null} dayAsked={dayAsked} disabled={pending} />} />
     </fetcher.Form>
   </CheckoutShell>;
 }

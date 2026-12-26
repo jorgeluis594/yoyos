@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { browserExpect, chooseOption, expect, openOptions, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
+import { browserExpect, chooseOption, expect, prepareVerifiedCompany, test } from "@core/tests/e2e/fixtures";
 import { deliverySettingsSchema } from "@shared/contracts/delivery-settings";
 import { orderAggregateSchema } from "@shared/contracts/orders";
 import { prisma, systemPrisma, withTenantIsolation } from "@core/src/shared/infrastructure/persistance";
@@ -8,7 +8,7 @@ import { orders } from "@core/src/features/orders/composition";
 import type { CompanyId, OrderId, PositiveInteger, UserId } from "@core/src/features/orders/domain/order";
 import type { VariantId } from "@core/src/features/products/domain/product";
 import { chooseDistrict } from "@core/tests/e2e/district-combobox";
-import { editDelivery, orderLabels } from "@core/tests/e2e/order-view-helpers";
+import { chooseDeliveryOption, deliveryAgencies, deliveryOptions, editDelivery, orderLabels } from "@core/tests/e2e/order-view-helpers";
 import { signedUpSeller } from "@core/tests/support/test-seller";
 import { productEditing } from "@core/tests/support/main-stock";
 
@@ -47,19 +47,13 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     await page.goto(`/es-PE/orders/${orderId}`);
     await editDelivery(page);
     await browserExpect(page.getByText("Entrega por definir. Puedes guardar sin entrega y elegirla después.")).toBeVisible();
-    await page.getByRole("tab", { name: "Agencia" }).click();
+    await chooseDistrict(page, "040110");
+    // The only option of the district is chosen by itself.
+    await browserExpect(deliveryOptions(page)).toHaveCount(1);
     await browserExpect(page.getByLabel("Courier", { exact: true })).toHaveCount(0);
     await page.getByLabel("Nombre del destinatario").fill("Destinataria");
     await page.getByLabel("Teléfono del destinatario").fill("00123");
-    await chooseDistrict(page, "040110");
-    const chooseRate = async () => {
-      const rates = await openOptions(page, "Tarifa de entrega");
-      await browserExpect(rates).toHaveCount(1);
-      await rates.first().click();
-    };
-    await chooseRate();
-    await browserExpect(await openOptions(page, "Agencia de destino")).toHaveCount(2);
-    await page.keyboard.press("Escape");
+    await browserExpect(deliveryAgencies(page)).toHaveCount(2);
     // The agency needs a document: saving is not disabled, it sends nothing and marks the field.
     const saveButton = page.getByRole("button", { name: "Guardar cambios" }).first();
     await saveButton.click();
@@ -68,7 +62,7 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     expect((await (await page.request.get(`/api/orders/${orderId}/aggregate`)).json()).delivery).toBeNull();
     await chooseOption(page, "Documento de identidad (obligatorio)", "Pasaporte");
     await page.getByLabel("Número de documento").fill("00-A-001");
-    await chooseOption(page, "Agencia de destino", "Sucursal Arequipa");
+    await deliveryAgencies(page).filter({ hasText: "Sucursal Arequipa" }).click();
     const save = async () => {
       const response = page.waitForResponse(value => value.request().method() === "POST" && new URL(value.url()).pathname.includes(`/orders/${orderId}`));
       await page.getByRole("button", { name: "Guardar cambios" }).first().click();
@@ -80,12 +74,12 @@ test("rated agency requires a document and a catalog agency, preserves its snaps
     expect(assigned).toMatchObject({ delivery: { method: "agency", courier: { name: "Shalom" }, agency: { id: agencyIds[0], name: "Sucursal Arequipa", location: { districtCode: "040110" } }, destination: { districtCode: "040110" },
       recipient: { name: "Destinataria", phone: "+5100123", identity: { documentType: "passport", document: "00-A-001" } }, recordedBy: { kind: "seller", userId: sellerId } },
       deliveryCost: { amount: 3 }, deliveryCharge: { amount: 3 }, total: { amount: 13 }, stockDeducted: false });
-    // The saved agency is shown as stored; quoting again starts by choosing the district.
+    // The saved option stays chosen when the district changes and comes back.
     await editDelivery(page);
     await chooseDistrict(page, "040103");
     await chooseDistrict(page, "040110");
-    await chooseRate();
-    await chooseOption(page, "Agencia de destino", "Sucursal Cercado");
+    await chooseDeliveryOption(page, "Agency");
+    await deliveryAgencies(page).filter({ hasText: "Sucursal Cercado" }).click();
     await page.getByLabel("Nombre del destinatario").fill("Preserved recipient");
     expect((await page.request.put("/api/delivery-settings", { data: { expectedVersion: config.version, home: config.home, store: config.store, agency: { enabled: false } } })).ok()).toBe(true);
     await withCatalogAdmin(query => query('UPDATE "DeliveryAgency" SET enabled = false WHERE id = $1', [agencyIds[1]]));

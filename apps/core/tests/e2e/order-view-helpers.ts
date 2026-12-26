@@ -55,6 +55,17 @@ export async function editDelivery(page: Page) {
   }).toPass({ timeout: 30_000 });
 }
 
+/** The rows of «Envío» in the open delivery card: each option with its price, and store pickup. */
+export const deliveryOptions = (page: Page) => page.locator("#order-delivery-rateId label");
+/** The rows of the destination agencies in the open delivery card. */
+export const deliveryAgencies = (page: Page) => page.locator("#order-delivery-agencyId label");
+
+export async function chooseDeliveryOption(page: Page, name: string | RegExp) {
+  await deliveryOptions(page).filter({ hasText: name }).click();
+}
+
+export const chosenDeliveryOption = (page: Page) => page.locator("#order-delivery-rateId [role=radio][aria-checked=true]");
+
 /** «Ventas» in the breadcrumb above a saved order: the way back to the sales list. */
 export async function goToSales(page: Page) {
   await page.getByRole("navigation", { name: "Ruta de navegación" }).getByRole("link", { name: "Ventas", exact: true }).click();

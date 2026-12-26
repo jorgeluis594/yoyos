@@ -16,6 +16,7 @@ import type { PickupPoint } from "@core/src/features/delivery-settings";
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CustomerId } from "@core/src/features/customers/domain/customer";
 import type { ContactDetails } from "@core/src/features/contacts";
+import type { OfferedDispatch, TransitDays } from "@shared/dispatch-days";
 
 export type OrderStatus = "active" | "cancelled" | "completed";
 export type PaymentStatus = "pending" | "paid";
@@ -76,6 +77,8 @@ export type OrderAggregate = Readonly<{
   checkoutConfirmedAt: Date | null;
   createdAt: Date;
   scheduledDispatchDate: DispatchDate | null;
+  /** The transit time agreed for the delivery: with the day, it gives the arrival date. Null without one. */
+  deliveryTransitDays: TransitDays | null;
   shippedAt: Date | null;
   deliveredAt: Date | null;
   completedAt: Date | null;
@@ -119,7 +122,9 @@ export type OrderDomainError =
   /** Money above the pending balance is settled with the buyer outside Yoyos; the client needs the balance to say how much is left. */
   | Readonly<{ code: "PAYMENT_EXCEEDS_BALANCE"; message: string; balanceDue: Money }>;
 /** `cost` is null when the courier charges the receiver an amount nobody agreed on: never zero. `zoneId` is that of the chosen option. */
-export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money | null; zoneId?: string | null }>;
+export type ResolvedDelivery = Readonly<{ delivery: DeliverySnapshot; cost: Money | null; zoneId?: string | null;
+  /** The days of the chosen option and their transit time; null without dispatch days or at store pickup. */
+  dispatch: OfferedDispatch | null }>;
 export type SetDeliveryChange = Readonly<{ resolved: ResolvedDelivery }>;
 export type StockDeductionPlan =
   | Readonly<{ kind: "none"; reason: "already_deducted" | "not_requested"; nextOrder: OrderAggregate }>
@@ -130,7 +135,7 @@ export type CancellationDomainError = AggregateValidationError | Readonly<{ code
 export type CancellationPlan = Readonly<{ nextOrder: CancelledOrder; emitOrderCancelled: boolean }>;
 export type BuildPendingOrderInput = Omit<BuildOrderInput, "sellerId"> & Readonly<{ sellerId: UserId; number: OrderNumber; branchId: BranchId; scheduledDispatchDate?: DispatchDate }>;
 export type BuildPendingCatalogOrderInput = Omit<BuildPendingOrderInput, "sellerId">;
-export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate">;
+export type DispatchScheduleChange = Pick<OrderAggregate, "scheduledDispatchDate" | "deliveryTransitDays">;
 export type FulfillmentChange = Pick<OrderAggregate, "deliveryStatus" | "shippedAt" | "deliveredAt" | "completedAt">;
 
 /** Derived, never stored: an order with a register shift comes from the store. A stored row says it with `registerShiftId`. */
@@ -160,7 +165,7 @@ function newPendingOrder(input: BuildOrderInput & Pick<BuildPendingOrderInput, "
     buyer: snapshot.customer.kind === "contact" ? { contactId: snapshot.customer.contactId, name: snapshot.customer.name, phone: snapshot.customer.phone }
       : snapshot.customer.kind === "buyer" ? { contactId: null, name: snapshot.customer.name, phone: snapshot.customer.phone } : null,
     fromCatalog, checkoutEnabledAt: new Date(input.createdAt), checkoutConfirmedAt: null, items: snapshot.items, total: snapshot.total,
-    createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
+    createdAt: new Date(input.createdAt), scheduledDispatchDate: input.scheduledDispatchDate ?? null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null,
     payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
     itemsTotal: snapshot.total, deliveryCost: zero, deliveryCharge: zero, extraFeeCharge: zero, taxSubmissionLock: null, billing: null, buyerContact: null });
 }

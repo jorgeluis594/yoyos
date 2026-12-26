@@ -6,6 +6,7 @@ import { buildQuotationWithRates } from "@core/src/features/delivery-settings/do
 import { validateSelectedDeliveryRate } from "@core/src/features/delivery-settings/domain/selected-delivery-rate";
 import { parseDeliveryZone } from "@core/src/features/delivery-settings/domain/delivery-zone";
 import type { UserId } from "@shared/identity";
+import type { DispatchDate } from "@shared/dispatch-date";
 import type { PeruDistrictCode } from "@shared/peru-geography";
 import type { DeliveryAgencyId } from "@core/src/features/delivery-settings/domain/delivery-agency";
 import type { CourierId } from "@core/src/features/delivery-settings";
@@ -15,7 +16,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 function fixture(method: "home" | "agency" = "home") {
   const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
   const zone = parseDeliveryZone({ id: id(1), name: "Zone", enabled: true, districtCodes: ["150122"], options: [{ id: id(7), method, name: "Option",
-    enabled: true, price: money(8), deliveryPayment: "prepaid", extraFee: null, ...(method === "agency" ? { agencyIds: [id(8)] } : {}) }] }, "PEN");
+    enabled: true, price: money(8), deliveryPayment: "prepaid", extraFee: null, ...(method === "agency" ? { courierId: id(6) } : {}) }] }, "PEN");
   if (!zone.success) throw new Error(zone.error.message);
   const settings = { ...initialDeliverySettings(), version: 2, home: { enabled: true }, agency: { enabled: method === "agency" },
     couriers: method === "agency" ? [{ id: id(5) as CourierId, catalogId: id(6) as CourierCatalogId, name: "Courier", enabled: true, catalogEnabled: true }] : [],
@@ -29,7 +30,7 @@ function fixture(method: "home" | "agency" = "home") {
   const saved = built.data.rates[0].rate;
   const rate = validateSelectedDeliveryRate((method === "home" ? { companyId: saved.companyId, rateId: saved.id, method, districtCode: saved.districtCode }
       : { companyId: saved.companyId, rateId: saved.id, method, districtCode: saved.districtCode, agencyId: id(8) as DeliveryAgencyId }),
-    { quotation: built.data.quotation, rate: saved }, configuration);
+    { quotation: built.data.quotation, rate: saved }, configuration, "2026-12-24" as DispatchDate);
   if (!rate.success) throw new Error(rate.error.message);
   const recipient = { name: "Ana", phone: "999", identity: { kind: "document", documentType: "national_id", document: "12345678" } };
   const input = method === "home" ? { method, recipient, rateId: saved.id, destination: { districtCode: "150122", address: " Street ", instructions: " " } }
@@ -63,7 +64,7 @@ test("shipping uses the chosen rate's price and references and obtains geographi
 test("pickup uses the enabled point and explicit zero without resolving a quotation or accepting shipping references", async () => {
   const f = fixture();
   const input = { method: "store", recipient: f.recipient };
-  expect(await resolveShippingCost(input, f.context, "PEN", money(0), f.deps)).toEqual(ok({ cost: money(0), zoneId: null,
+  expect(await resolveShippingCost(input, f.context, "PEN", money(0), f.deps)).toEqual(ok({ cost: money(0), zoneId: null, dispatch: null,
     delivery: { ...input, recordedBy: f.context.author, pickupPoint: f.settings.store.pickupPoint, settingsVersion: 2 } }));
   expect(f.deps.resolveSelectedDeliveryRate).not.toHaveBeenCalled();
   expect(await resolveShippingCost(input, f.context, "PEN", money(8), f.deps)).toMatchObject({ success: false,

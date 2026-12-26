@@ -13,9 +13,10 @@ import { z } from "zod";
 import { sameOptionalMoney, type Money } from "@shared/money";
 import { discountLimitSchema, freeDeliveryLostDetails, orderDiscountsHeader, sellerDiscountLimitDetails, type DiscountLimitResponse } from "@shared/contracts/order-discounts";
 import { createOrderSchema, listOrderAggregatesResponseSchema, listOrderAggregatesSchema, listOrdersResponseSchema, listOrdersSchema, orderAggregateSchema, orderApiErrorSchema,
-  orderCatalogSchema, variantPricesResponseSchema, updateOrderDeliveryRequestSchema, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
+  orderCatalogSchema, variantPricesResponseSchema, changeOrderDeliveryRequestSchema, type ChangeOrderDeliveryRequest, registerPaymentResponseSchema, registerPaymentSchema, type CreateRatedOrderRequest, type CreateOrderRequest, type UpdateOrderShippingRequest, updateOrderShippingSchema, type ListOrderAggregatesRequest, type ListOrdersRequest, type RegisterPaymentRequest,
   rejectPaymentSchema, orderPaymentMethodsResponseSchema, type OrderPaymentMethodsResponse, type OrderAggregateResponse, type OrderApiError } from "@shared/contracts/orders";
 import { err, ok } from "@shared/functional";
+import { deliveryDispatchHeader } from "@shared/contracts/delivery-dispatch";
 import { imageResponseSchema } from "@shared/contracts/images";
 import { confirmWithWalletPaymentSchema, walletCandidatesResponseSchema } from "@shared/contracts/wallet-payments";
 import { dispatchSenderResponseSchema } from "@shared/contracts/dispatch-sender";
@@ -28,7 +29,6 @@ import type { TransportError } from "@mobile/shared/application/transport-error"
 import type { PaymentNames } from "@mobile/features/orders/application/load-order-detail";
 import type { OrderRequestError, WalletCandidate, ReviewRequestError, UndoRequestError } from "@mobile/features/orders/application/order-operations";
 
-export type UpdateOrderDeliveryRequest = z.infer<typeof updateOrderDeliveryRequestSchema>;
 /** The final lines of the order and the items revision they were edited from. */
 export type EditOrderItemsInput = Omit<EditOrderItemsRequest, "version">;
 export type ConfirmOrderReviewInput = Omit<ConfirmOrderReviewRequest, "version">;
@@ -193,8 +193,8 @@ function cancellationProjection(order: OrderAggregateResponse): Result<Cancellat
 }
 
 export function createOrderApi(send: Request) {
-  // Says that this app reads discounts: without it core answers the shapes of the apps before them.
-  const request: Request = (path, init) => send(path, { ...init, headers: { ...init?.headers as Record<string, string> | undefined, [orderDiscountsHeader]: "1" } });
+  // Says that this app reads discounts and dispatch days: without them core answers the shapes of the apps before them.
+  const request: Request = (path, init) => send(path, { ...init, headers: { ...init?.headers as Record<string, string> | undefined, [orderDiscountsHeader]: "1", [deliveryDispatchHeader]: "1" } });
   const fulfill = async (orderId: string, operation: "ship" | "deliver"): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
     if (!z.uuid().safeParse(orderId).success) return err({ code: "INVALID_INPUT", message: "Invalid order ID" });
     const result = response(await request(`/api/orders/${orderId}/${operation}`, { method: "POST" }), orderAggregateSchema, operation === "ship" ? "fulfillment" : "deliverFulfillment");
@@ -222,15 +222,21 @@ export function createOrderApi(send: Request) {
     deliver: (orderId: string) => fulfill(orderId, "deliver"),
     discountLimit: async (): Promise<Result<DiscountLimitResponse, OrderRequestError>> =>
       response(await request("/api/orders/discount-limit"), discountLimitSchema, "catalog"),
-    setDelivery: async (orderId: string, input: UpdateOrderDeliveryRequest): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
-      const parsed = updateOrderDeliveryRequestSchema.safeParse(input);
+    setDelivery: async (orderId: string, input: ChangeOrderDeliveryRequest): Promise<Result<OrderAggregateResponse, OrderRequestError>> => {
+      const parsed = changeOrderDeliveryRequestSchema.safeParse(input);
       if (!z.uuid().safeParse(orderId).success || !parsed.success) return err({ code: "INVALID_INPUT", message: "Invalid delivery request" });
       const result = response(await request(`/api/orders/${orderId}/delivery`, { method: "PUT", headers: { "content-type": "application/json" },
         body: JSON.stringify(parsed.data) }), orderAggregateSchema, "delivery");
       if (!result.success) return result;
       const assigned = result.data.delivery;
       const invalid = () => err({ code: "INVALID_RESPONSE" as const, message: "Unexpected assigned order delivery" });
-      if (result.data.id !== orderId || !assigned || assigned.method !== parsed.data.delivery.method) return invalid();
+      const day = parsed.data.scheduledDispatchDate;
+      if (result.data.id !== orderId || (day !== undefined && result.data.scheduledDispatchDate !== day)) return invalid();
+      // Only the day: the delivery stays as it was, also when there is none.
+      if (!("delivery" in parsed.data) && !("amendment" in parsed.data)) return result;
+      if ("amendment" in parsed.data) return assigned?.method === parsed.data.amendment.method && assigned.recipient.name === parsed.data.amendment.recipient.name
+        && assigned.recipient.phone === parsed.data.amendment.recipient.phone ? result : invalid();
+      if (!assigned || assigned.method !== parsed.data.delivery.method) return invalid();
       const expected = parsed.data.expectedPrice;
       const sameAsExpected = (price: Money | null) => sameOptionalMoney(price, expected);
       // The price is the cost; a rate paid at destination is not charged by the business.

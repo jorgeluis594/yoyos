@@ -17,7 +17,7 @@ const variantOf = (n: number) => id(n + 100) as VariantId;
 const item = (n: number, quantity: number, deducted = 0): OrderItem => ({ id: id(n) as OrderItemId, variantId: variantOf(n), productName: `P${n}`, variantAttributes: {}, sku: null,
   quantity: quantity as PositiveInteger, unitPrice: money(10), subtotal: money(10 * quantity), mentionedPrice: null, stockDeductedQuantity: deducted });
 const order = (items: readonly OrderItem[], overrides: Partial<OrderAggregate> = {}): OrderAggregate => ({ branchId: testBranchId, number: 1042 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId,
-  sellerId: "seller" as UserId, fromCatalog: false, buyerContact: null, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null,
+  sellerId: "seller" as UserId, fromCatalog: false, buyerContact: null, buyer: null, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt: at, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null,
   completedAt: null, cancelled: false, cancelledAt: null, items: items as never, payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false, stockDeductedAt: null, stockWarehouseId: null,
   itemsTotal: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0),
   total: money(items.reduce((sum, entry) => sum + entry.subtotal.amount, 0)), taxSubmissionLock: null, billing: null, ...overrides });

@@ -45,6 +45,7 @@ import { findVariantStock as findWarehouseStock } from "@core/src/features/produ
 import { orderStockReader } from "@core/src/features/orders/infrastructure/order-stock-reader";
 
 const readOrderStock = orderStockReader(findWarehouseStock);
+import { replacementOf } from "@core/src/features/orders/application/set-delivery";
 
 
 async function fixture() {
@@ -455,13 +456,13 @@ test.each([2, 4])("replaces a paid delivery with a free rate atomically for quan
       };
       expect(await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, 
         items: [{ variantId: f.variantIds[0] as VariantId, quantity: quantity as PositiveInteger }] }, context)).toMatchObject({ success: true });
-      expect(await orders.setDelivery({ orderId, delivery: selection(0.1, "Original"), expectedPrice: { amount: 0.1, currency: "PEN" } }, context))
+      expect(await orders.setDelivery(replacementOf({ orderId, delivery: selection(0.1, "Original"), expectedPrice: { amount: 0.1, currency: "PEN" } }), context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false, deliveryCost: { amount: 0.1 }, deliveryCharge: { amount: 0.1 } } } });
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
         amount: { amount: quantity === 2 ? 0.2 : 0.4, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false } } });
       const before = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } });
-      const replacement = await orders.setDelivery({ orderId, delivery: selection(0, "Changed"), expectedPrice: { amount: 0, currency: "PEN" } }, context);
+      const replacement = await orders.setDelivery(replacementOf({ orderId, delivery: selection(0, "Changed"), expectedPrice: { amount: 0, currency: "PEN" } }), context);
       const saved = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { payments: true } });
       if (quantity === 2) {
         expect(replacement).toMatchObject({ success: true, data: { order: { total: { amount: 0.2 }, deliveryCost: { amount: 0 }, deliveryCharge: { amount: 0 }, stockDeducted: true } } });
@@ -701,18 +702,18 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
         { variantId: first as VariantId, quantity: 2 as PositiveInteger },
         { variantId: second as VariantId, quantity: 4 as PositiveInteger },
       ] }, context)).toMatchObject({ success: true });
-      expect(await orders.setDelivery({ orderId, delivery: home.data, expectedPrice: { amount: 1, currency: "PEN" } }, context))
+      expect(await orders.setDelivery(replacementOf({ orderId, delivery: home.data, expectedPrice: { amount: 1, currency: "PEN" } }), context))
         .toMatchObject({ success: true, data: { order: { deliveryCost: { amount: 1 }, deliveryCharge: { amount: 1 } } } });
       const input = { orderId, delivery: store.data, expectedPrice: { amount: 0, currency: "PEN" as const } };
       const before = await orderDetail(orderId, f);
       if (!before.success) throw new Error("Expected order");
       expect(await orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId,
         amount: before.data.itemsTotal, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context)).toMatchObject({ success: true });
-      expect(await orders.setDelivery(input, context))
+      expect(await orders.setDelivery(replacementOf(input), context))
         .toMatchObject({ success: true, data: { order: { stockDeducted: false }, stockDue: { kind: "waiting", shortItems: [{ variantId: second, available: 3 }] } } });
       expect((await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 3n]);
       // Back to the paid home delivery, so the next step starts from the same order the failed write must leave untouched.
-      expect(await orders.setDelivery({ orderId, delivery: home.data, expectedPrice: { amount: 1, currency: "PEN" } }, context)).toMatchObject({ success: true });
+      expect(await orders.setDelivery(replacementOf({ orderId, delivery: home.data, expectedPrice: { amount: 1, currency: "PEN" } }), context)).toMatchObject({ success: true });
       const paid = await orderDetail(orderId, f);
       await prisma.warehouseStock.updateMany({ where: { variantId: second }, data: { quantity: 5n } });
       const adminUrl = new URL(process.env.DATABASE_URL!);
@@ -723,7 +724,7 @@ test("rolls back earlier stock deductions and the configured snapshot when a lat
       try {
         await admin.$executeRawUnsafe(`CREATE FUNCTION public.${name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD."companyId" = '${f.companyId}'::uuid THEN RAISE EXCEPTION 'delivery write rejected by test'; END IF; RETURN NEW; END $$`);
         await admin.$executeRawUnsafe(`CREATE TRIGGER ${name} BEFORE UPDATE OF "delivery" ON "Order" FOR EACH ROW EXECUTE FUNCTION public.${name}()`);
-        expect(await orders.setDelivery(input, context))
+        expect(await orders.setDelivery(replacementOf(input), context))
           .toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
         expect(await orderDetail(orderId, f)).toEqual(paid);
         expect((await prisma.warehouseStock.findMany({ orderBy: { variantId: "asc" } })).map(row => row.quantity)).toEqual([3n, 5n]);
@@ -768,7 +769,7 @@ test("store assignment and disabling configuration serialize in both orders", as
     const held = new Promise<void>(resolve => { release = resolve; });
     const protectedConfiguration = new Promise<void>(resolve => { arrived = resolve; });
     const assignment = run(() => withinTransaction(async () => {
-      const result = await orders.setDelivery(input, context);
+      const result = await orders.setDelivery(replacementOf(input), context);
       arrived(); await held; return result;
     }));
     await protectedConfiguration;
@@ -778,7 +779,7 @@ test("store assignment and disabling configuration serialize in both orders", as
     expect(await assignment).toMatchObject({ success: true, data: { order: { delivery: { pickupPoint: { address: "Original address" } } } } });
     expect(await disable).toMatchObject({ success: true, data: { version: 2 } });
     const before = await run(() => orderDetail(orderId, f));
-    expect(await run(() => orders.setDelivery(input, context))).toMatchObject({ success: false, error: { code: "DELIVERY_METHOD_DISABLED" } });
+    expect(await run(() => orders.setDelivery(replacementOf(input), context))).toMatchObject({ success: false, error: { code: "DELIVERY_METHOD_DISABLED" } });
     expect(await run(() => orderDetail(orderId, f))).toEqual(before);
     // Reactivate, then hold the disabling transaction before starting the second assignment.
     expect(await run(() => deliverySettings.save({ ...disableInput, expectedVersion: 2, store: configured.data.store, agency: { enabled: true } }, context))).toMatchObject({ success: true });
@@ -791,7 +792,7 @@ test("store assignment and disabling configuration serialize in both orders", as
       disabled(); await holdDisable; return result;
     }));
     await disabling;
-    const second = run(() => orders.setDelivery(input, context));
+    const second = run(() => orders.setDelivery(replacementOf(input), context));
     try { await waitForDeliveryLock(); } finally { unblock(); }
     expect(await first).toMatchObject({ success: true });
     expect(await second).toMatchObject({ success: false, error: { code: "DELIVERY_METHOD_DISABLED" } });
@@ -818,7 +819,7 @@ test.each(["ship", "cancel"] as const)("delivery editing and %s serialize withou
       expect(await run(() => orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 1 as PositiveInteger }] }, context))).toMatchObject({ success: true });
       expect(await run(() => orders.registerPayment({ orderId, paymentId: randomUUID() as PaymentId, amount: { amount: 0.1, currency: "PEN" }, choice: { kind: "catalog" as const, method: "digital_wallet" }, deductStockIfPartial: false }, context))).toMatchObject({ success: true });
       const input = { orderId, delivery: parsed.data, expectedPrice: { amount: 0, currency: "PEN" as const } };
-      const assign = () => orders.setDelivery(input, context);
+      const assign = () => orders.setDelivery(replacementOf(input), context);
       const finish = () => orders[close](orderId, context);
       if (close === "cancel" && !assignmentFirst) {
         expect(await run(finish)).toMatchObject({ success: true });
@@ -1029,7 +1030,7 @@ test("concurrent delivery assignment and stock deduction consume stock once", as
     const store = parseRatedDeliverySelection({ method: "store", recipient: { name: "Recipient", phone: "00123", identity: { kind: "absent" } } });
     if (!store.success) throw new Error(store.error.message);
     const assign = run(() => withinTransaction(async () => {
-      const result = await orders.setDelivery({ orderId, delivery: store.data, expectedPrice: { amount: 0, currency: "PEN" } }, context);
+      const result = await orders.setDelivery(replacementOf({ orderId, delivery: store.data, expectedPrice: { amount: 0, currency: "PEN" } }), context);
       arrived(); await hold; return result;
     }));
     await protectedOrder;
@@ -1079,11 +1080,11 @@ test("two delivery edits serialize complete snapshots, authors and amounts", asy
     const firstSelection = selection("First", 3);
     const secondSelection = selection("Second", 4);
     const first = run(() => withinTransaction(async () => {
-      const result = await orders.setDelivery({ orderId, delivery: firstSelection, expectedPrice: { amount: 3, currency: "PEN" } }, context);
+      const result = await orders.setDelivery(replacementOf({ orderId, delivery: firstSelection, expectedPrice: { amount: 3, currency: "PEN" } }), context);
       arrived(); await hold; return result;
     }));
     await resolving;
-    const second = run(() => orders.setDelivery({ orderId, delivery: secondSelection, expectedPrice: { amount: 4, currency: "PEN" } }, { ...context, userId: nextAuthor }));
+    const second = run(() => orders.setDelivery(replacementOf({ orderId, delivery: secondSelection, expectedPrice: { amount: 4, currency: "PEN" } }), { ...context, userId: nextAuthor }));
     try { await waitForDeliveryLock(); } finally { release(); }
     expect(await first).toMatchObject({ success: true, data: { order: { delivery: { pricing: { quotationId: quote.data.quotation.id }, recipient: { name: "First" }, recordedBy: { userId: f.sellerId } }, total: { amount: 3.1 }, deliveryCharge: { amount: 3 } } } });
     const confirmed = await second;
@@ -1115,7 +1116,7 @@ test.each(["CompanyDeliverySettings", "Order"] as const)("a deferred %s commit f
       summary.mockClear(); failure.mockClear();
       const operation = () => table === "CompanyDeliverySettings"
         ? deliverySettings.save({ expectedVersion: 1, agency: { enabled: false }, home: { enabled: false }, store: { enabled: false, pickupPoint: null } }, context)
-        : orders.setDelivery({ orderId, delivery: store.data, expectedPrice: { amount: 0, currency: "PEN" } }, context);
+        : orders.setDelivery(replacementOf({ orderId, delivery: store.data, expectedPrice: { amount: 0, currency: "PEN" } }), context);
       expect(await operation()).toMatchObject({ success: false, error: { code: "PERSISTENCE_UNAVAILABLE" } });
       expect(summary).not.toHaveBeenCalled();
       expect(failure).toHaveBeenCalledOnce();
@@ -1701,13 +1702,13 @@ test("rated assignment and initial creation persist prices atomically and deduct
       expect((await orders.create({ place: { kind: "main" }, pricing: "automatic_discounts", id: orderId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }] }, context)).success).toBe(true);
       await prisma.payment.create({ data: { id: randomUUID(), orderId, status: "confirmed", currency: "PEN", amount: 0.2, method: "digital_wallet",
         data: { confirmedAt: new Date().toISOString(), confirmedBy: { kind: "seller", userId: f.sellerId }, evidence: { kind: "manual" } } } });
-      expect(await orders.setDelivery({ orderId, delivery: selection(8), expectedPrice: { amount: 8, currency: "PEN" } }, context))
+      expect(await orders.setDelivery(replacementOf({ orderId, delivery: selection(8), expectedPrice: { amount: 8, currency: "PEN" } }), context))
         .toMatchObject({ success: true, data: { order: { total: { amount: 8.2 }, deliveryCost: { amount: 8 }, deliveryCharge: { amount: 8 }, stockDeducted: false,
           delivery: { pricing: { quotationId: quote.data.quotation.id, settingsVersion: 2, deliveryPayment: "prepaid" as const, extraFee: null }, recordedBy: { kind: "seller", userId: f.sellerId } } } } });
       const before = await orderDetail(orderId, f);
       const changed = await deliverySettings.saveZones({ expectedVersion: 2, zones: saved.data.zones.map(zone => existingZone(zone, { amount: zone.options[0].price!.amount === 8 ? 10 : 0 })) }, context);
       expect(changed.success).toBe(true);
-      expect(await orders.setDelivery({ orderId, delivery: selection(8), expectedPrice: { amount: 8, currency: "PEN" } }, context))
+      expect(await orders.setDelivery(replacementOf({ orderId, delivery: selection(8), expectedPrice: { amount: 8, currency: "PEN" } }), context))
         .toMatchObject({ success: false, error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10 } } });
       expect(await orderDetail(orderId, f)).toEqual(before);
       expect((await prisma.warehouseStock.findFirst({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(3n);
@@ -1717,10 +1718,10 @@ test("rated assignment and initial creation persist prices atomically and deduct
         .toMatchObject({ success: false, error: { code: "TOTAL_CHANGED" } });
       expect(await prisma.order.findUnique({ where: { id: rejectedId } })).toBeNull();
       const free = { orderId, delivery: selection(0), expectedPrice: { amount: 0, currency: "PEN" as const } };
-      expect(await orders.setDelivery(free, context)).toMatchObject({ success: true, data: { order: { total: { amount: 0.2 }, deliveryCost: { amount: 0 },
+      expect(await orders.setDelivery(replacementOf(free), context)).toMatchObject({ success: true, data: { order: { total: { amount: 0.2 }, deliveryCost: { amount: 0 },
         deliveryCharge: { amount: 0 }, stockDeducted: true } } });
       expect((await prisma.warehouseStock.findFirst({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(1n);
-      expect((await orders.setDelivery(free, context)).success).toBe(true);
+      expect((await orders.setDelivery(replacementOf(free), context)).success).toBe(true);
       expect((await prisma.warehouseStock.findFirst({ where: { variantId: f.variantIds[0] } }))?.quantity).toBe(1n);
       const failedId = randomUUID() as OrderId;
       expect(await createConfiguredOrder({ place: { kind: "main" }, pricing: "automatic_discounts", id: failedId, items: [{ variantId: f.variantIds[0] as VariantId, quantity: 2 as PositiveInteger }],
@@ -1750,7 +1751,7 @@ test("checkout delivery, buyer, confirmation and covered stock commit together a
     const parsed = parseRatedDeliverySelection({ method: "store", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } });
     if (!parsed.success) throw new Error("Invalid pickup");
     const input = { buyer: buyer.data, expectedTotal: { amount: 0.2, currency: "PEN" as const },
-      delivery: { kind: "replace" as const, selection: parsed.data, expectedPrice: { amount: 0, currency: "PEN" as const } } };
+      delivery: { kind: "replace" as const, selection: parsed.data, expectedPrice: { amount: 0, currency: "PEN" as const }, dispatchDay: null } };
     await withTenantIsolation(f.companyId, async () => {
       expect((await deliverySettings.save({ expectedVersion: 0, home: { enabled: false }, agency: { enabled: false }, store: { enabled: true, pickupPoint: { name: "Shop", address: "Street", instructions: null } } }, context)).success).toBe(true);
     });
@@ -1826,7 +1827,7 @@ test("a checkout confirmation sets the hidden favorite method on a customer with
       if (!buyer.success) throw new Error("Invalid buyer");
       const access = await create();
       expect(await orders.confirmCheckoutDelivery({ buyer: buyer.data, expectedTotal: { amount: 0.1, currency: "PEN" },
-        delivery: { kind: "replace", selection: pickup.data, expectedPrice: { amount: 0, currency: "PEN" } }, favoritePaymentMethodId: favoritePaymentMethodId as FavoritePaymentMethodId }, access)).toMatchObject({ success: true });
+        delivery: { kind: "replace", selection: pickup.data, expectedPrice: { amount: 0, currency: "PEN" }, dispatchDay: null }, favoritePaymentMethodId: favoritePaymentMethodId as FavoritePaymentMethodId }, access)).toMatchObject({ success: true });
       return withTenantIsolation(f.companyId, async () => (await prisma.customer.findFirstOrThrow({ where: { phone } })).favoritePaymentMethodId);
     };
     expect(await confirm("+51987654321", randomUUID())).toBeNull();
@@ -1858,7 +1859,7 @@ test("checkout validates immutable home rate and current price before total and 
       expect((await deliverySettings.saveZones({ expectedVersion: 2, zones: [existingZone(zone, { amount: 10 })] }, context)).success).toBe(true);
       return { selection: selection.data, zone };
     });
-    const input = { buyer: buyer.data, delivery: { kind: "replace" as const, selection: prepare.selection, expectedPrice: { amount: 8, currency: "PEN" as const } }, expectedTotal: { amount: 10.2, currency: "PEN" as const } };
+    const input = { buyer: buyer.data, delivery: { kind: "replace" as const, selection: prepare.selection, expectedPrice: { amount: 8, currency: "PEN" as const }, dispatchDay: null }, expectedTotal: { amount: 10.2, currency: "PEN" as const } };
     expect(await orders.confirmCheckoutDelivery(input, access)).toMatchObject({ error: { code: "TOTAL_CHANGED", currentPrice: { amount: 10 } } });
     await withTenantIsolation(f.companyId, async () => {
       expect(await prisma.orderBuyer.findUnique({ where: { orderId: access.orderId } })).toBeNull();
@@ -2285,7 +2286,7 @@ test("derives source whatsapp for chat orders and manual otherwise", async () =>
       for (const id of [chatOrder, manualOrder])
         expect(await findOrderAggregate(id as OrderId, context.companyId)).toMatchObject({ success: true, data: { id } });
       const stored = await Promise.all([chatOrder, manualOrder].map((id) => findOrderAggregate(id as OrderId, context.companyId)));
-      expect(stored.map((found) => found.success && found.data && toOrderAggregateJson(found.data, null, { discounts: false }).source)).toEqual(["whatsapp", "manual"]);
+      expect(stored.map((found) => found.success && found.data && toOrderAggregateJson(found.data, null, { discounts: false, dispatch: false }).source)).toEqual(["whatsapp", "manual"]);
       const aggregates = await findOrderAggregates({ page: 1, customer: { kind: "all" } }, context.companyId);
       const summaries = await findOrders({ page: 1, customer: { kind: "all" } });
       if (!aggregates.success || !summaries.success) throw new Error("Unable to list orders");

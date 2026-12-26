@@ -209,3 +209,15 @@ test("a total different from the expected one refuses the order", async () => {
   expect(f.deliver).not.toHaveBeenCalled();
   expect(await createCompleteOrder({ ...input, inStore: { ...inStore, expectedTotal: { amount: 10, currency: "PEN" } } }, context, f.deps)).toMatchObject({ success: true });
 });
+
+test("a sale delivered or shipped on saving is created without its day and a pending one keeps it", async () => {
+  const scheduledDispatchDate = "2026-12-31" as DispatchDate;
+  const home = { method: "home", rateId: "00000000-0000-4000-8000-000000000009", recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } },
+    destination: { districtCode: "150122", address: "Street", instructions: null } };
+  for (const [flags, expected] of [[{ deliverImmediately: true }, undefined], [{ shipImmediately: true, delivery: { delivery: home, expectedPrice: { amount: 3, currency: "PEN" } } }, undefined],
+    [{}, scheduledDispatchDate]] as const) {
+    const f = fixture();
+    await createCompleteOrder({ ...input, ...flags, scheduledDispatchDate } as unknown as CreateCompleteOrderInput, context, f.deps);
+    expect(f.create.mock.calls[0][0].scheduledDispatchDate).toBe(expected);
+  }
+});

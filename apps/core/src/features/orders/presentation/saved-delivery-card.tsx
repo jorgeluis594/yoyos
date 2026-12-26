@@ -7,18 +7,22 @@ import { orderFulfillmentBlock } from "@shared/orders-fulfillment";
 import { salesTimeZone as timeZone } from "@shared/orders-date";
 import { getPeruDistrict } from "@shared/peru-geography";
 import { deliveryAreaText } from "@core/app/components/delivery-area";
+import { titleCase } from "@core/app/components/zone-entries";
 import { Button } from "@core/app/components/ui/button";
 import { cn } from "@core/app/lib/utils";
 import { Card, CardContent, CardHeader, CardTitle } from "@core/app/components/ui/card";
 import { Checkbox } from "@core/app/components/ui/checkbox";
 import { Field, FieldError, FieldLabel } from "@core/app/components/ui/field";
 import { formatCurrency } from "@core/app/format-currency";
-import { OrderDeliveryCard, placeIsSaved } from "@core/src/features/orders/presentation/order-delivery-card";
+import { OrderDeliveryCard } from "@core/src/features/orders/presentation/order-delivery-card";
 import { StateLabel } from "@core/src/features/orders/presentation/order-view-saved";
 import { spacedPhone } from "@core/src/shared/presentation/spaced-phone";
 import { fulfillmentReason } from "@core/src/features/orders/presentation/stock-due";
 import { PaidAtDestinationMark } from "@core/app/components/paid-at-destination";
-import { invalidFields, isPaidAtDestination, screenLocks, type DeliveryDraft, type InvalidField, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
+import { formatDispatchDay } from "@core/app/components/dispatch-day-field";
+import { arrivalDate } from "@shared/dispatch-days";
+import { DispatchNoticeText } from "@core/src/features/orders/presentation/rated-delivery-form";
+import { draftTransitDays, invalidFields, isPaidAtDestination, keepsSavedDelivery, screenLocks, type DeliveryDraft, type InvalidField, type OrderViewState } from "@core/src/features/orders/presentation/order-view-state";
 
 type Order = OrderAggregateResponse;
 export type FulfillmentOperation = "ship" | "deliver";
@@ -48,10 +52,15 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
   const { t, i18n } = useTranslation();
   const order = state.loaded?.order ?? null;
   const { delivery } = state.draft;
-  const { fields, tab } = delivery;
-  if (tab === "none") return [];
+  const { fields, tab, day } = delivery;
+  // A sale delivered on saving keeps no day.
+  const transit = draftTransitDays(state);
+  const dayText = (value: typeof day & string) => formatDispatchDay(value, i18n.language);
+  const dispatch: Row[] = day === null || (state.base === null && state.draft.deliverImmediately) ? [] : [{ label: t("orderSaved.delivery.dispatch"),
+    value: transit === null ? dayText(day) : t("orderSaved.delivery.dispatchArrival", { day: dayText(day), arrival: dayText(arrivalDate(day, transit)) }) }];
+  if (tab === "none") return dispatch;
   const saved = order?.delivery ?? null;
-  const untouched = placeIsSaved(delivery, state.base?.delivery.saved ?? null) && saved !== null && saved.method === tab;
+  const untouched = keepsSavedDelivery(state) && saved !== null && saved.method === tab;
   const district = fields.districtCode === null ? null : getPeruDistrict(fields.districtCode);
   const area = district ? deliveryAreaText(district) : null;
   const money = (amount: number) => amount === 0 ? t("deliveryZones.free") : formatCurrency(amount, state.draft.currency, i18n.language);
@@ -71,16 +80,18 @@ function useSummaryRows(state: OrderViewState, settings: DeliverySettingsRespons
       value: atDestination ? formatCurrency(cost, state.draft.currency, i18n.language) : money(cost) }];
   if (tab === "store") {
     const point = untouched && saved?.method === "store" ? saved.pickupPoint : settings?.store.pickupPoint ?? null;
-    return [modality, ...(point ? [{ label: t("orderSaved.delivery.pickupPoint"), value: point.name, detail: point.address }] : []), receives];
+    return [modality, ...(point ? [{ label: t("orderSaved.delivery.pickupPoint"), value: point.name, detail: point.address }] : []), ...dispatch, receives];
   }
   if (tab === "agency") {
     const agency = untouched && saved?.method === "agency" ? saved : null;
+    const chosen = fields.agencyLabel?.agencyId === fields.agencyId ? fields.agencyLabel : undefined;
     const agencyRow: Row[] = agency ? [{ label: t("orderSaved.delivery.agency"), value: `${agency.courier.name} · ${agency.agency.name}`, detail: `${agency.agency.address}, ${agency.agency.location.district}` }]
+      : chosen ? [{ label: t("orderSaved.delivery.agency"), value: chosen.name, detail: `${chosen.address}, ${titleCase(chosen.district)}` }]
       : area ? [{ label: t("orderSaved.delivery.agency"), value: area }] : [];
-    return [modality, ...agencyRow, receives, ...internalCost];
+    return [modality, ...agencyRow, ...dispatch, receives, ...internalCost];
   }
   return [modality, { label: t("orderSaved.delivery.address"), value: fields.address, detail: area ?? undefined },
-    ...(fields.instructions.trim() ? [{ label: t("orderSaved.delivery.instructions"), value: fields.instructions }] : []), receives, ...internalCost];
+    ...(fields.instructions.trim() ? [{ label: t("orderSaved.delivery.instructions"), value: fields.instructions }] : []), ...dispatch, receives, ...internalCost];
 }
 
 /** The fulfillment foot: the next step and its one reason when blocked, or what already happened. */
@@ -182,12 +193,13 @@ export function SavedDeliveryCard({ state, settings, invalid, settingsHref, onCh
       {editable && <Button type="button" variant="link" size="inline" className="ml-1" onClick={edit}>{t("orderSaved.delivery.edit")}</Button>}
     </CardHeader>
     <CardContent className="flex flex-col gap-4">
-      {rows.length === 0 ? inStore && !order?.cancelled ? <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.inStore")}</p>
-        : pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>
-        : <dl className="grid gap-3 border-t pt-3.5 text-sm">{rows.map(row => <div key={row.label} className="flex justify-between gap-4">
+      {state.draft.delivery.tab === "none" && (inStore && !order?.cancelled ? <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.inStore")}</p>
+        : pending && <p className="border-t pt-3.5 text-sm text-muted-foreground">{t("orderSaved.delivery.undefined")}</p>)}
+      {rows.length > 0 && <dl className="grid gap-3 border-t pt-3.5 text-sm">{rows.map(row => <div key={row.label} className="flex justify-between gap-4">
           <dt className="shrink-0 text-muted-foreground">{row.label}{row.labelDetail}</dt>
           <dd className="min-w-0 text-right break-words">{row.value}{row.detail && <span className="block text-muted-foreground">{row.detail}</span>}</dd>
         </div>)}</dl>}
+      <DispatchNoticeText state={state} />
       {/* Where the goods are picked up, or will be; a cancelled order names no warehouse. */}
       {order?.place?.warehouse && !order.cancelled && <p className="border-t pt-3.5 text-sm">
         {t(order.stockDeducted ? "orderSaved.delivery.deductedFrom" : "orderSaved.delivery.leavesFrom", { warehouse: order.place.warehouse.name })}</p>}

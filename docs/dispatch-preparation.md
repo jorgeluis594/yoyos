@@ -9,7 +9,7 @@ An order's delivery status is `pending`, `shipped` or `delivered`. It carries th
 | Date | Meaning |
 | --- | --- |
 | Sale date | When the order was created. |
-| Scheduled dispatch date | Calendar day the order is planned to ship. Optional at creation; can be set, changed or cleared while the order is pending dispatch and not cancelled. |
+| Scheduled dispatch date | Calendar day the order is planned to ship. Optional; chosen by the buyer in the checkout or set, changed or cleared by the seller, on web and mobile, while the order is pending dispatch and not cancelled. With an agreed transit time it also gives the [arrival date](delivery.md#dispatch-days-and-arrival). |
 | Real dispatch date (`shippedAt`) | Recorded by the server clock when the order is marked shipped. |
 
 - A scheduled date earlier than today is accepted, at creation and when rescheduling, to represent overdue orders. An overdue order keeps its date until the seller reschedules it.
@@ -30,7 +30,7 @@ An order's delivery status is `pending`, `shipped` or `delivered`. It carries th
 Sales keeps its customer and sale-date filters and adds:
 
 - delivery status (cancelled orders never count as pending);
-- courier, including disabled couriers of existing orders;
+- courier, including couriers that only existing orders use;
 - scheduled date range, or **Unscheduled** (cannot be combined with a scheduled range);
 - real dispatch date range (upper bound exclusive).
 

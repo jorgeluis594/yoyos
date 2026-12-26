@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { DispatchDate } from "@shared/dispatch-date";
 import { ok, err } from "@shared/functional";
 import type { Result } from "@shared/result";
 import type { Money } from "@shared/money";
@@ -11,6 +12,7 @@ import type { OrderAccess } from "@core/src/features/orders/application/create-o
 import { checkoutState, checkoutView, checkExpectedTotal, maxCustomerNameLength, parseBuyer, parseCheckoutDocument, parseCheckoutInvoice,
   type BuyerData, type CheckoutAccess, type CheckoutBuyer, type CheckoutError, type CheckoutOrder, type CheckoutView, type ConfirmedBuyer, type CustomerWriteStep, type OrderNumber,
 } from "@core/src/features/orders/domain/checkout";
+import { buyerDispatch, type DispatchDayError } from "@core/src/features/orders/domain/delivery-dispatch";
 import { decideCheckoutBilling } from "@core/src/features/orders/domain/checkout-billing";
 import type { CheckoutInvoice } from "@core/src/features/orders/domain/order-customer";
 import type { CustomerDocument, CustomerId, CustomerName, FavoritePaymentMethodId } from "@core/src/features/customers/domain/customer";
@@ -23,9 +25,9 @@ import type { ContactId } from "@core/src/features/orders/domain/order";
 /** `buyer.document` and `invoice` are missing (read as null) in a page opened before the deploy. `favoritePaymentMethodId` becomes the customer's «Pago favorito» only when they have none. */
 export type ConfirmOrderCheckoutInput = Readonly<{ buyer: CheckoutBuyer; invoice?: CheckoutInvoice | null; expectedTotal: Money; favoritePaymentMethodId?: FavoritePaymentMethodId }>;
 /** `recipient` names who receives the delivery that is kept; without it the kept delivery is untouched. */
-export type CheckoutDeliveryChange = Readonly<{ kind: "keep"; recipient?: Readonly<{ name: string; phone: string }> }> | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money | null }>;
+export type CheckoutDeliveryChange = Readonly<{ kind: "keep"; recipient?: Readonly<{ name: string; phone: string }> }> | Readonly<{ kind: "replace"; selection: RatedDeliverySelection; expectedPrice: Money | null; dispatchDay: DispatchDate | null }>;
 export type ConfirmCheckoutDeliveryInput = ConfirmOrderCheckoutInput & Readonly<{ delivery: CheckoutDeliveryChange }>;
-export type ConfirmCheckoutDeliveryError = CheckoutError | SetDeliveryError;
+export type ConfirmCheckoutDeliveryError = CheckoutError | SetDeliveryError | DispatchDayError;
 export type ConfirmCheckoutDeliveryDependencies = Pick<CheckoutDependencies, "saveBuyer" | "saveConfirmed"> & CheckoutCustomerDependencies &
   Pick<SetDeliveryDependencies, "saveDelivery" | "publishStockEvent" | "findVariantStock" | "activeFreeDeliveries"> & ResolveShippingDependencies & Readonly<{
     transaction: <T>(companyId: CompanyId, work: () => Promise<Result<T, ConfirmCheckoutDeliveryError>>) => Promise<Result<T, ConfirmCheckoutDeliveryError>>;
@@ -67,7 +69,7 @@ export type CheckoutPage = Readonly<{ checkout: CheckoutView; photos: ReadonlyMa
 
 const accessSchema = z.strictObject({ companyId: z.uuid(), orderId: z.uuid() });
 const deliveryChangeSchema = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("keep"), recipient: z.strictObject({ name: z.string().trim().min(1), phone: z.string().trim().min(1) }).optional() }),
-  z.strictObject({ kind: z.literal("replace"), selection: z.unknown(), expectedPrice: z.unknown() })]);
+  z.strictObject({ kind: z.literal("replace"), selection: z.unknown(), expectedPrice: z.unknown(), dispatchDay: z.unknown() })]);
 const unavailable = () => err({ code: "CHECKOUT_UNAVAILABLE" as const, message: "Checkout is unavailable" });
 function matches(order: CheckoutOrder | null, access: CheckoutAccess): order is CheckoutOrder {
   return order !== null && order.id === access.orderId && order.companyId === access.companyId;
@@ -241,7 +243,10 @@ export async function confirmCheckoutDelivery(input: ConfirmCheckoutDeliveryInpu
       // The buyer is never asked about a lost free delivery: the total they compare already charges it.
       const settled = orderStateMachine.settleFreeDelivery(changed.data, offers.data);
       if (!settled.success) return settled;
-      next = { ...settled.data, companyName: order.companyName };
+      const dispatch = buyerDispatch(order, resolved.data.dispatch, input.delivery.dispatchDay);
+      if (!dispatch.success) return err({ ...dispatch.error, refusal: { orderNumber: order.number,
+        optionId: resolved.data.delivery.method === "store" ? null : resolved.data.delivery.pricing.optionId } });
+      next = { ...settled.data, ...dispatch.data, companyName: order.companyName };
     }
     const total = checkExpectedTotal(input.expectedTotal, next.total);
     if (!total.success) return total;

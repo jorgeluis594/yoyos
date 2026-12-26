@@ -5,7 +5,7 @@ import type { Currency } from "@shared/money";
 import { log } from "@core/src/shared/infrastructure/logger";
 import { getCompanyId } from "@core/src/shared/infrastructure/persistance";
 import { findPricedProducts, searchPricedProducts } from "@core/src/features/products";
-import { deliverySettings } from "@core/src/features/delivery-settings/composition";
+import { deliveryOptions, type ZoneName } from "@core/src/features/delivery-settings/delivery-options-composition";
 import type { DeliverySettingsAccess } from "@core/src/features/delivery-settings/application/delivery-settings";
 import type { DiscountError, DiscountKind } from "@core/src/features/discounts/domain/discount";
 import type { SellerCap } from "@core/src/features/discounts/domain/seller-cap";
@@ -28,12 +28,10 @@ const today = () => limaCalendarDay(new Date());
 const now = () => new Date();
 const readProducts = (ids: readonly string[]) => discountQuery("read_products", () => findPricedProducts(ids));
 
-/** The store's delivery zones; a store whose country has none has an empty list. */
-async function readZones(access: DeliverySettingsAccess): Promise<Result<readonly Readonly<{ id: string; name: string; enabled: boolean }>[], DiscountError>> {
-  const read = await deliverySettings.getZones(access);
-  if (read.success) return ok(read.data.zones.map((zone) => ({ id: zone.id as string, name: zone.name as string, enabled: zone.enabled })));
-  if (read.error.code === "UNSUPPORTED_COUNTRY") return ok([]);
-  return { success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read delivery zones" } };
+/** The store's delivery zones by name; a store whose country has none has an empty list. */
+async function readZones(access: DeliverySettingsAccess): Promise<Result<readonly ZoneName[], DiscountError>> {
+  const read = await deliveryOptions.readZoneNames(access);
+  return read.success ? read : { success: false, error: { code: "PERSISTENCE_UNAVAILABLE", message: "Unable to read delivery zones" } };
 }
 
 const saved = (userId: string, discountId: string, kind: DiscountKind, created: boolean, productCount: number, zoneCount: number) =>

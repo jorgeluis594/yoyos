@@ -15,7 +15,7 @@ const money = (amount: number) => ({ amount, currency: "PEN" as const });
 const order = (): OrderAggregate => ({
   branchId: testBranchId,
   number: 1001 as OrderNumber, id: id(1) as OrderId, companyId: id(2) as CompanyId, sellerId: "seller" as UserId,
-  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, stockWarehouseId: null, taxSubmissionLock: null, billing: null,
+  buyerContact: null, buyer: null, fromCatalog: false, checkoutEnabledAt: null, checkoutConfirmedAt: null, createdAt, scheduledDispatchDate: null, deliveryTransitDays: null, shippedAt: null, deliveredAt: null, completedAt: null, cancelled: false, cancelledAt: null, stockDeductedAt: null, stockWarehouseId: null, taxSubmissionLock: null, billing: null,
   items: [{ id: id(3) as OrderItemId, variantId: id(4) as VariantId, productName: "Item", variantAttributes: {}, sku: null,
     quantity: 1 as PositiveInteger, unitPrice: money(10), subtotal: money(10), stockDeductedQuantity: 0 }],
   payments: [], delivery: null, deliveryStatus: "pending", stockDeducted: false,
@@ -183,10 +183,10 @@ describe("delivery and stock transitions", () => {
   test("replaces delivery cost and charge while retaining payments and item prices", () => {
     const initial = orderStateMachine.registerPayment(order(), payment(5, 10));
     if (!initial.success) throw new Error("Expected payment");
-    const free = orderStateMachine.setDelivery(initial.data, { resolved: { delivery: home, cost: money(0) } });
+    const free = orderStateMachine.setDelivery(initial.data, { resolved: { delivery: home, cost: money(0), dispatch: null } });
     expect(free).toMatchObject({ success: true, data: { deliveryCost: money(0), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) } });
     if (!free.success) return;
-    const charged = orderStateMachine.setDelivery(free.data, { resolved: { delivery: home, cost: money(2) } });
+    const charged = orderStateMachine.setDelivery(free.data, { resolved: { delivery: home, cost: money(2), dispatch: null } });
     expect(charged).toMatchObject({ success: true, data: { deliveryCost: money(2), deliveryCharge: money(2), extraFeeCharge: money(0), total: money(12) } });
     if (!charged.success) return;
     expect(orderStateMachine.getPaymentSummary(charged.data)).toMatchObject({ success: true, data: { status: "pending", balanceDue: money(2) } });
@@ -197,14 +197,14 @@ describe("delivery and stock transitions", () => {
   test("requires documented agency recipient and validates identity at runtime", () => {
     const pending = { method: "agency", destination: limaDistrict, pricing, courier: { id: id(8), name: "Courier" }, agency: catalogAgency, recordedBy: { kind: "seller", userId: "seller" as UserId } };
     const invalid = { ...pending, recipient: { name: "Ana", phone: "999", identity: { kind: "absent" } } };
-    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: invalid as unknown as DeliverySnapshot, cost: money(1) } }))
+    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: invalid as unknown as DeliverySnapshot, cost: money(1), dispatch: null } }))
       .toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
     const agency: DeliverySnapshot = { method: "agency", destination: limaDistrict, pricing, courier: { id: id(8) as CourierId, name: "Courier" }, agency: catalogAgency, recipient: { name: "Ana", phone: "999", identity: {
       kind: "document", documentType: "passport", document: "A-001" } }, recordedBy: { kind: "seller", userId: "seller" as UserId } };
-    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: agency, cost: money(0) } }))
+    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: agency, cost: money(0), dispatch: null } }))
       .toMatchObject({ success: true, data: { delivery: agency } });
     for (const change of [{ agency: "Lima" }, { courier: null }, { agency: null }, { agency: { ...catalogAgency, location: undefined } }]) {
-      expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: { ...agency, ...change } as unknown as DeliverySnapshot, cost: money(0) } }))
+      expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: { ...agency, ...change } as unknown as DeliverySnapshot, cost: money(0), dispatch: null } }))
         .toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
     }
   });
@@ -234,7 +234,7 @@ describe("delivery and stock transitions", () => {
     expect(shipped).toMatchObject({ success: true, data: { deliveryStatus: "shipped", shippedAt: new Date("2026-10-14T15:00:00Z"), completedAt: null } });
     if (!shipped.success) return;
     expect(shipped.data.payments).toEqual(deducted.data.nextOrder.payments);
-    expect(orderStateMachine.setDelivery(shipped.data, { resolved: { delivery: home, cost: money(1) } }))
+    expect(orderStateMachine.setDelivery(shipped.data, { resolved: { delivery: home, cost: money(1), dispatch: null } }))
       .toMatchObject({ success: false, error: { code: "DELIVERY_LOCKED" } });
     const delivered = orderStateMachine.registerDelivery(shipped.data, paymentAt);
     expect(delivered).toMatchObject({ success: true, data: { deliveryStatus: "delivered", deliveredAt: paymentAt, completedAt: paymentAt } });
@@ -526,12 +526,12 @@ describe("delivery paid at destination", () => {
   const atDestination: DeliverySnapshot = { ...home, pricing: { ...pricing, deliveryPayment: "at_destination", extraFee: null } } as DeliverySnapshot;
 
   test("charges nothing and keeps the cost when the assigned rate is paid at destination", () => {
-    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12) } });
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12), dispatch: null } });
     expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) } });
   });
 
   test("charges the full cost when the assigned rate is prepaid", () => {
-    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: home, cost: money(12) } });
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: home, cost: money(12), dispatch: null } });
     expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(12), extraFeeCharge: money(0), total: money(22) } });
   });
 
@@ -543,22 +543,22 @@ describe("delivery paid at destination", () => {
   });
 
   test("replacing a paid-at-destination delivery with a prepaid one adds the cost to the total", () => {
-    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12) } });
+    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: money(12), dispatch: null } });
     if (!first.success) throw new Error(first.error.message);
-    const replaced = orderStateMachine.setDelivery(first.data, { resolved: { delivery: home, cost: money(10) } });
+    const replaced = orderStateMachine.setDelivery(first.data, { resolved: { delivery: home, cost: money(10), dispatch: null } });
     expect(replaced).toMatchObject({ success: true, data: { deliveryCost: money(10), deliveryCharge: money(10), extraFeeCharge: money(0), total: money(20) } });
   });
 
   test("assigns a delivery without price with null cost, zero charge and total of items plus prepaid extra fee", () => {
-    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: null } });
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: atDestination, cost: null, dispatch: null } });
     expect(result).toMatchObject({ success: true, data: { deliveryCost: null, deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) } });
     const prepaidFee = { ...atDestination, pricing: { ...pricing, deliveryPayment: "at_destination", extraFee: { name: "Embalaje", amount: money(5), payment: "prepaid" } } } as DeliverySnapshot;
-    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: prepaidFee, cost: null } }))
+    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: prepaidFee, cost: null, dispatch: null } }))
       .toMatchObject({ success: true, data: { deliveryCost: null, deliveryCharge: money(0), extraFeeCharge: money(5), total: money(15) } });
   });
 
   test("rejects a null cost on a prepaid delivery as INVALID_ORDER", () => {
-    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: home, cost: null } })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
+    expect(orderStateMachine.setDelivery(order(), { resolved: { delivery: home, cost: null, dispatch: null } })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });
   });
 
   test("rejects an order with null cost and a non-zero delivery charge", () => {
@@ -590,29 +590,29 @@ describe("extra fee on the delivery", () => {
     pickupPoint: { name: "Tienda", address: "Av. 1", instructions: null }, settingsVersion: 1, recordedBy: { kind: "seller", userId: "seller" as UserId } } as unknown as DeliverySnapshot;
 
   test("stores the fee amount as extraFeeCharge and adds it to the total when the fee is prepaid", () => {
-    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12), dispatch: null } });
     expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(12), extraFeeCharge: money(5), total: money(27) } });
   });
 
   test("keeps extraFeeCharge at zero and the total without the fee when the fee is paid at destination", () => {
-    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("at_destination"), cost: money(12) } });
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("at_destination"), cost: money(12), dispatch: null } });
     expect(result).toMatchObject({ success: true, data: { deliveryCharge: money(12), extraFeeCharge: money(0), total: money(22) } });
   });
 
   test("charges only the fee when the price is paid at destination and the fee is prepaid", () => {
-    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid", "at_destination"), cost: money(12) } });
+    const result = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid", "at_destination"), cost: money(12), dispatch: null } });
     expect(result).toMatchObject({ success: true, data: { deliveryCost: money(12), deliveryCharge: money(0), extraFeeCharge: money(5), total: money(15) } });
   });
 
   test("resets extraFeeCharge to zero when the delivery becomes store pickup", () => {
-    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12), dispatch: null } });
     if (!first.success) throw new Error(first.error.message);
-    const replaced = orderStateMachine.setDelivery(first.data, { resolved: { delivery: store, cost: money(0) } });
+    const replaced = orderStateMachine.setDelivery(first.data, { resolved: { delivery: store, cost: money(0), dispatch: null } });
     expect(replaced).toMatchObject({ success: true, data: { deliveryCharge: money(0), extraFeeCharge: money(0), total: money(10) } });
   });
 
   test("keeps the fee in the total when the order items change", () => {
-    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    const first = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12), dispatch: null } });
     if (!first.success) throw new Error(first.error.message);
     expect(orderStateMachine.setItemQuantity(first.data, id(3) as OrderItemId, 3))
       .toMatchObject({ success: true, data: { itemsTotal: money(30), extraFeeCharge: money(5), total: money(47) } });
@@ -625,7 +625,7 @@ describe("extra fee on the delivery", () => {
   });
 
   test("rejects an order whose extraFeeCharge does not match its snapshot fee", () => {
-    const valid = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12) } });
+    const valid = orderStateMachine.setDelivery(order(), { resolved: { delivery: withFee("prepaid"), cost: money(12), dispatch: null } });
     if (!valid.success) throw new Error(valid.error.message);
     expect(orderStateMachine.getPaymentSummary(valid.data)).toMatchObject({ success: true });
     expect(orderStateMachine.getPaymentSummary({ ...valid.data, extraFeeCharge: money(0), total: money(22) })).toMatchObject({ success: false, error: { code: "INVALID_ORDER" } });

@@ -88,7 +88,7 @@ The stock is distributed, not added again, because the main warehouse still hold
 
 - «Venta en tienda», «Caja» and «Nueva venta» on web, and «Nueva venta» on mobile, show «Sucursal: Miraflores», with **Cambiar** only when the person has several.
 - The choice is remembered on that device for that account (web: a cookie, so the page opens in it; app: secure storage) and is not kept on the server. An administrator starts in the main branch; a seller with several is asked once: «¿En qué sucursal estás?».
-- Products, stock and stock warnings are those of the branch's warehouse. Changing branch keeps the products of the sale and reads their stock again; it cannot be changed while a charge or a save is unanswered.
+- Products, stock and stock warnings are those of the branch's warehouse. Changing branch keeps the products of the sale and reads their stock again; it cannot be changed while a charge or a save is unanswered. In «Nueva venta» it also keeps the delivery, its day and its quotation, and choosing a delivery keeps the branch: delivery options are the whole business's ([Delivery](delivery.md)).
 - The action that records the sale names the branch («Cobrar en Miraflores»; «Sucursal: Miraflores» in the app's review). Reason: the branch is remembered and a delivered sale cannot be moved.
 - If the branches cannot be read, the sale does not start in an assumed one: «No pudimos cargar tus sucursales.» with **Reintentar**.
 - A seller who lost the branch records nothing, keeps the sale and reads «Ya no vendes en Miraflores. Elige otra sucursal.».
