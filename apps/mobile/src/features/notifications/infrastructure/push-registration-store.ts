@@ -9,8 +9,9 @@ export type SecureValueStorage = Readonly<{
 const registrationKey = "yoyos_notice_registration";
 const pendingKey = "yoyos_notice_pending_unregister";
 const promptedKey = "yoyos_notice_prompted";
+const handledKey = "yoyos_notice_handled";
 
-/** Secure storage of the last registration, the pending unregister token and the once-per-installation prompt flag. */
+/** Secure storage of the last registration, the pending unregister token, the once-per-installation prompt flag and the last opened tap. */
 export function createNoticeStore(storage: SecureValueStorage): NoticeStore {
   const read = async (key: string) => { try { return await storage.getItemAsync(key); } catch { return null; } };
   const write = async (key: string, value: string) => { try { await storage.setItemAsync(key, value); } catch { /* the next check registers again */ } };
@@ -31,5 +32,7 @@ export function createNoticeStore(storage: SecureValueStorage): NoticeStore {
     clearPendingUnregister: () => remove(pendingKey),
     wasPrompted: async () => (await read(promptedKey)) === "1",
     markPrompted: () => write(promptedKey, "1"),
+    readHandledResponse: () => read(handledKey),
+    writeHandledResponse: (id) => write(handledKey, id),
   };
 }

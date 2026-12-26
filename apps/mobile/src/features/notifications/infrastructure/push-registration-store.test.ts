@@ -17,6 +17,8 @@ test("keeps the registration, the pending unregister and the prompt flag apart",
   await store.writeRegistration({ fingerprint: "f", token: "t" });
   await store.writePendingUnregister("old");
   await store.markPrompted();
+  await store.writeHandledResponse("n1");
+  expect(await store.readHandledResponse()).toBe("n1");
   expect(await store.readRegistration()).toEqual({ fingerprint: "f", token: "t" });
   expect(await store.readPendingUnregister()).toBe("old");
   expect(await store.wasPrompted()).toBe(true);

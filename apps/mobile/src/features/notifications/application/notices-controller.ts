@@ -40,6 +40,9 @@ export function createNoticesController(dependencies: NoticesDependencies): Noti
   const { gateway, store, api, platform } = dependencies;
   let session: NoticeSession = null;
   const handled = new Set<string>();
+  // Read once, before this run opens any: what an earlier run of the JavaScript opened.
+  let openedEarlier: Promise<string | null> | undefined;
+  const readOpenedEarlier = () => openedEarlier ??= store.readHandledResponse();
   return {
     session: () => session,
     setSession: (next) => { session = next; },
@@ -57,11 +60,14 @@ export function createNoticesController(dependencies: NoticesDependencies): Noti
     watchResponses: (listener) => {
       let active = true;
       const handle = (response: { id: string; data: unknown }) => {
-        if (!active || handled.has(response.id)) return;
-        const destination = parseNoticeDestination(response.data);
-        if (destination === null) return;
-        handled.add(response.id);
-        listener(destination);
+        void readOpenedEarlier().then((earlier) => {
+          if (!active || response.id === earlier || handled.has(response.id)) return;
+          const destination = parseNoticeDestination(response.data);
+          if (destination === null) return;
+          handled.add(response.id);
+          void store.writeHandledResponse(response.id);
+          listener(destination);
+        });
       };
       const unsubscribe = gateway.onResponse(handle);
       void gateway.lastResponse().then((response) => { if (response !== null) handle(response); }).catch(() => undefined);
@@ -71,7 +77,8 @@ export function createNoticesController(dependencies: NoticesDependencies): Noti
       // The library keeps the last tap while the process lives, so one already opened does not count,
       // and neither does a notice that opens nothing.
       const response = await gateway.lastResponse().catch(() => null);
-      return response !== null && !handled.has(response.id) && parseNoticeDestination(response.data) !== null;
+      if (response === null || parseNoticeDestination(response.data) === null) return false;
+      return response.id !== await readOpenedEarlier() && !handled.has(response.id);
     },
     watchArrivals: (listener) => gateway.onReceived((data) => {
       const destination = parseNoticeDestination(data);
