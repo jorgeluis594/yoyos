@@ -9,7 +9,6 @@ import { undoability, type OrderItemChange, type UndoRefusal } from "@core/src/f
 import type { ChatId } from "@core/src/features/orders/domain/message-order";
 import type { CompanyId, OrderId } from "@core/src/features/orders/domain/order";
 import type { OrderAggregate } from "@core/src/features/orders/domain/order-state-machine";
-import type { MessageRowSource } from "@core/src/features/orders/domain/order-review";
 import type { PendingResolution, PendingResolutionId } from "@core/src/features/orders/domain/pending-resolution";
 import type { BuyerLanguage } from "@core/src/features/orders/domain/reader/refs";
 import type { SuggestedQuestion } from "@core/src/features/orders/domain/suggested-question";
@@ -59,7 +58,8 @@ export type LoadChatPendingsDependencies<Product extends OfferedProduct> = Reado
   /** The choices of these messages that are not undone, oldest first. */
   findResolutions: (chatId: ChatId, messageIds: readonly ChatMessageId[]) => Promise<Result<readonly PendingResolution[], PersistenceError | InvalidStoredData>>;
   findUnverdictedChanges: (orderId: OrderId) => Promise<Result<Readonly<{ lastSeq: number }>, PersistenceError | InvalidStoredData>>;
-  findMessageChanges: (orderId: OrderId, sourceId: PendingResolutionId) => Promise<Result<MessageRowSource | null, PersistenceError | InvalidStoredData>>;
+  /** The changes these choices made to the order, each under its choice's id. */
+  findResolutionChanges: (orderId: OrderId, resolutionIds: readonly PendingResolutionId[]) => Promise<Result<readonly OrderItemChange[], PersistenceError | InvalidStoredData>>;
   findLaterChanges: (orderId: OrderId, afterSeq: number) => Promise<Result<readonly OrderItemChange[], PersistenceError | InvalidStoredData>>;
   findSellableVariants: (ids: readonly VariantId[]) => Promise<Result<readonly SellableVariant[], PersistenceError | InvalidStoredData>>;
   findOrderNumbers: (ids: readonly OrderId[]) => Promise<Result<ReadonlyMap<OrderId, number>, PersistenceError>>;
@@ -161,12 +161,12 @@ async function shownResolutions<Product extends OfferedProduct>(state: ChatState
   if (!numbers.success) return numbers;
   const names = await deps.findProductNames([...new Set(added.map((result) => result.item.productId))]);
   if (!names.success) return names;
+  const facts = await readUndoFacts(state, deps);
+  if (!facts.success) return facts;
   const shown: ShownResolution[] = [];
   for (const resolution of state.resolutions) {
-    const undo = await undoOf(resolution, state, deps);
-    if (!undo.success) return undo;
     const { result } = resolution;
-    const base = { id: resolution.id, messageId: resolution.messageId, byMe: resolution.userId === access.userId, undo: undo.data };
+    const base = { id: resolution.id, messageId: resolution.messageId, byMe: resolution.userId === access.userId, undo: undoOf(resolution, state, facts.data, deps.pendingTtlMs) };
     if (result.kind === "declined") { shown.push({ ...base, added: null }); continue; }
     const attributes = names.data.get(result.item.productId)?.attributeNames ?? [];
     const position = (name: string) => attributes.indexOf(name.toLowerCase());
@@ -178,23 +178,35 @@ async function shownResolutions<Product extends OfferedProduct>(state: ChatState
   return ok(shown);
 }
 
-/** An added one is undone as a message is, while its order is the open one; a declined one while its pending would still be alive. */
-async function undoOf<Product extends OfferedProduct>(resolution: PendingResolution, state: ChatState, deps: LoadChatPendingsDependencies<Product>):
-  Promise<Result<ShownResolution["undo"], PersistenceError | InvalidStoredData>> {
-  const { result } = resolution;
-  if (result.kind === "declined") {
-    const { ended } = pendingLife({ pendings: resolution.pendingsBefore }, { target: state.target, openedSince: state.openedSince }, state.now, deps.pendingTtlMs);
-    return ok({ kind: ended.length === 0 ? "available" : "none" });
-  }
-  if (state.target.kind !== "open" || state.target.order.id !== result.orderId) return ok({ kind: "none" });
-  const source = await deps.findMessageChanges(result.orderId, resolution.id);
-  if (!source.success) return source;
-  if (!source.data) return ok({ kind: "none" });
-  const later = await deps.findLaterChanges(result.orderId, Math.max(0, ...source.data.changes.map((change) => change.seq)));
+type UndoFacts = Readonly<{ changes: readonly OrderItemChange[]; later: readonly OrderItemChange[]; sellable: readonly SellableVariant[] }>;
+
+/** What the undo of the choices of the open order reads: one read of each kind for all of them, however many there are. */
+async function readUndoFacts<Product extends OfferedProduct>(state: ChatState, deps: LoadChatPendingsDependencies<Product>):
+  Promise<Result<UndoFacts, PersistenceError | InvalidStoredData>> {
+  const orderId = state.target.kind === "open" ? state.target.order.id : null;
+  const ids = state.resolutions.flatMap((resolution) => (resolution.result.kind === "added" && resolution.result.orderId === orderId ? [resolution.id] : []));
+  if (!orderId || ids.length === 0) return ok({ changes: [], later: [], sellable: [] });
+  const changes = await deps.findResolutionChanges(orderId, ids);
+  if (!changes.success) return changes;
+  // From the oldest change on: each undo only looks at the other sources' changes after its own.
+  const later = await deps.findLaterChanges(orderId, changes.data.length > 0 ? Math.min(...changes.data.map((change) => change.seq)) : 0);
   if (!later.success) return later;
-  const variants = source.data.changes.flatMap((change) => (change.before ? [change.before.variantId] : []));
+  const variants = [...new Set(changes.data.flatMap((change) => (change.before ? [change.before.variantId] : [])))];
   const sellable = variants.length > 0 ? await deps.findSellableVariants(variants) : ok<readonly SellableVariant[]>([]);
   if (!sellable.success) return sellable;
-  const verdict = undoability({ order: state.target.order, message: source.data, pendings: state.stored.pendings, laterChanges: later.data, sellable: sellable.data });
-  return ok(verdict.kind === "refused" ? { kind: "refused", reason: verdict.reason } : { kind: "available" });
+  return ok({ changes: changes.data, later: later.data, sellable: sellable.data });
+}
+
+/** An added one is undone as a message is, while its order is the open one; a declined one while its pending would still be alive. */
+function undoOf(resolution: PendingResolution, state: ChatState, facts: UndoFacts, pendingTtlMs: number): ShownResolution["undo"] {
+  const { result } = resolution;
+  if (result.kind === "declined") {
+    const { ended } = pendingLife({ pendings: resolution.pendingsBefore }, { target: state.target, openedSince: state.openedSince }, state.now, pendingTtlMs);
+    return { kind: ended.length === 0 ? "available" : "none" };
+  }
+  if (state.target.kind !== "open" || state.target.order.id !== result.orderId) return { kind: "none" };
+  const message = { messageId: resolution.id, changes: facts.changes.filter((change) => change.messageId === resolution.id),
+    pendingsBefore: resolution.pendingsBefore, pendingsAfter: resolution.pendingsAfter, discountsBefore: result.discountsBefore };
+  const verdict = undoability({ order: state.target.order, message, pendings: state.stored.pendings, laterChanges: facts.later, sellable: facts.sellable });
+  return verdict.kind === "refused" ? { kind: "refused", reason: verdict.reason } : { kind: "available" };
 }

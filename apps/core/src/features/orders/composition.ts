@@ -127,7 +127,7 @@ import { recordLinkAction, type RecordLinkActionInput } from "@core/src/features
 import { loadOrderLinkMessage, type LoadOrderLinkMessageInput } from "@core/src/features/orders/application/load-order-link-message";
 import { findChangesAfter, findChangesByIds, findLinkNoticeArming, findLatestChatOrder, findOrderChanges, findReview, findReviewListFacts, markChangesReviewed, saveLinkAction, saveReview, settleUnreviewedChanges } from "@core/src/features/orders/infrastructure/order-review-repository";
 import { pointsOfOrder, reviewStatus } from "@core/src/features/orders/domain/order-review";
-import { findLaterChanges, findLaterMessageChanges, findMessageChanges, findNextChangePosition, saveResolutionChanges, findUnverdictedChanges, markMessageUndone, releaseSupersededChanges, saveMessageChanges, saveSellerActedAt, setUndoneVerdicts, setVerdictsForEdit } from "@core/src/features/orders/infrastructure/message-change-repository";
+import { findLaterChanges, findLaterMessageChanges, findMessageChanges, findNextChangePosition, findResolutionChanges, saveResolutionChanges, findUnverdictedChanges, markMessageUndone, releaseSupersededChanges, saveMessageChanges, saveSellerActedAt, setUndoneVerdicts, setVerdictsForEdit } from "@core/src/features/orders/infrastructure/message-change-repository";
 import { clearUnrecognizedAnswered, findAnsweredUnrecognizedByMessage, findUnrecognizedMessageIds } from "@core/src/features/orders/infrastructure/unrecognized-pending-repository";
 import { findPendingResolution, findResolutionsOfMessages, findResolvedMessageIds, insertPendingResolution, markResolutionUndone } from "@core/src/features/orders/infrastructure/pending-resolution-repository";
 import { loadChatPendings } from "@core/src/features/orders/application/load-chat-pendings";
@@ -1112,7 +1112,7 @@ async function findOfferedPendingProducts(orderId: OrderId | null, productIds: r
 
 function loadConfiguredChatPendings(messageIds: readonly ChatMessageId[], access: OrderAccess) {
   return loadChatPendings(messageIds, access, { inSnapshot: withinReadSnapshot, findMessageChats, findChatOrderTarget: chatMessageDependencies.findChatOrderTarget, findChatPendings,
-    findChatOrdersOpenedSince, findResolutions: findResolutionsOfMessages, findUnverdictedChanges, findMessageChanges, findLaterChanges, findSellableVariants: findMainSellableVariants,
+    findChatOrdersOpenedSince, findResolutions: findResolutionsOfMessages, findUnverdictedChanges, findResolutionChanges, findLaterChanges, findSellableVariants: findMainSellableVariants,
     findOrderNumbers, findMessageTimes, findOfferedProducts: findOfferedPendingProducts, findProductNames: findProductNoticeNames, findOutcome, findBuyerLanguage,
     clock: () => new Date(), pendingTtlMs: chatMessageDependencies.limits.pendingTtlMs });
 }
