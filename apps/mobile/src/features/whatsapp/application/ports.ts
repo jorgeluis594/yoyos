@@ -4,6 +4,7 @@ import type { Result } from "@shared/result";
 import type { CompanyId, CoreMessageId, LinkId, MessageDraft, NativeMessageId, PhoneId, ProtocolMessageId, UserId, WhatsAppAccountId, WhatsAppChatId } from "@mobile/features/whatsapp/domain/ids";
 import type { OrderLinkMessage } from "@mobile/features/whatsapp/domain/order-link";
 import type { ChatOrders } from "@mobile/features/whatsapp/domain/chat-orders";
+import type { ChatPendings, SeenChanges, UndoRefusal } from "@mobile/features/whatsapp/domain/chat-pendings";
 import type { ContactProfile, IdentityMapping } from "@mobile/features/whatsapp/domain/identity";
 import type { InboundMessage, UnresolvedInboundMessage } from "@mobile/features/whatsapp/domain/inbound-message";
 import type { SendState } from "@mobile/features/whatsapp/domain/outgoing-message";
@@ -163,6 +164,21 @@ export type ContactNamesApi = Readonly<{
 export type ChatOrdersApi = Readonly<{
   /** Core accepts 1 to 100 ids of one chat per call. */
   findChatOrders(messageIds: readonly string[]): Promise<Result<ChatOrders, TransportError>>;
+}>;
+
+export type PendingsApiError = Readonly<{
+  /** A code of the pendings endpoints, or how the request itself failed. */
+  code: string; message: string;
+  orderNumber?: number; reason?: UndoRefusal; variantId?: string;
+}>;
+
+export type ChatPendingsApi = Readonly<{
+  /** Core accepts 1 to 100 ids of one chat per call. */
+  read(messageIds: readonly string[]): Promise<Result<ChatPendings, TransportError>>;
+  add(input: Readonly<{ messageId: string; pendingId: string; resolutionId: string; revision: string; variantId: string; quantity: number; seen: SeenChanges | null }>): Promise<Result<void, PendingsApiError>>;
+  decline(input: Readonly<{ messageId: string; pendingId: string; resolutionId: string; revision: string }>): Promise<Result<void, PendingsApiError>>;
+  ask(input: Readonly<{ messageId: string; pendingId: string; askId: string; revision: string; productId: string | null }>): Promise<Result<Readonly<{ question: string }>, PendingsApiError>>;
+  undo(resolutionId: string): Promise<Result<void, PendingsApiError>>;
 }>;
 
 /** What sending an order's link needs from core, supplied by composition from the orders feature. */

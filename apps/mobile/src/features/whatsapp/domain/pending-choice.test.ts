@@ -1,0 +1,50 @@
+import { chooseValues, initialValues } from "@mobile/features/orders/domain/variant-choice";
+import { askToSave, editChoice, ownChange, pickProduct, refreshChoice, startChoice } from "@mobile/features/whatsapp/domain/pending-choice";
+import { currentPending, polo, polos } from "@mobile/features/whatsapp/testing/pending-fixtures";
+
+test("marks what the buyer said and an attribute with one value, and nothing else", () => {
+  const choice = startChoice(currentPending({ kind: "variant", options: [polo], known: { Color: "negro" }, quantity: 2 }), initialValues);
+  expect(choice.values).toEqual({ Color: "Negro", Material: "Algodón" });
+  expect(choice.quantity).toBe("2");
+});
+
+test("a new revision keeps the seller's choices that still apply and says the buyer wrote only after a touch", () => {
+  const first = currentPending({ kind: "variant", options: [polo] });
+  const untouched = refreshChoice(startChoice(first, initialValues), { ...first, revision: "2026-12-26T10:01:00.000Z" }, initialValues, chooseValues);
+  expect(untouched.conflict).toBe(false);
+
+  const touched = editChoice(startChoice(first, initialValues), { values: { Color: "Blanco", Talla: "M" }, quantity: "2" });
+  const next = refreshChoice(touched, { ...first, revision: "2026-12-26T10:01:00.000Z", known: { Color: "Negro" }, quantity: 3 }, initialValues, chooseValues);
+  expect(next).toMatchObject({ conflict: true, values: { Color: "Negro", Talla: "M" }, quantity: "3", revision: "2026-12-26T10:01:00.000Z" });
+});
+
+test("keeps the revision and what was seen from the first touch until a conflict", () => {
+  const first = currentPending({ kind: "unrecognized", seen: { orderId: "o", seq: 1 } });
+  const touched = pickProduct(startChoice(first, initialValues), polo, initialValues);
+  const later = refreshChoice(touched, { ...first, seen: { orderId: "o", seq: 2 } }, initialValues, chooseValues);
+  expect(later.seen).toEqual({ orderId: "o", seq: 1 });
+  expect(refreshChoice(later, { ...first, seen: { orderId: "o", seq: 2 } }, initialValues, chooseValues, true)).toMatchObject({ seen: { orderId: "o", seq: 2 }, conflict: true });
+});
+
+test("asking saves only when it changes what is to be resolved", () => {
+  const doubtful = startChoice(currentPending({ kind: "product", options: polos }), initialValues);
+  expect(askToSave(doubtful)).toBeUndefined();
+  expect(askToSave(pickProduct(doubtful, polo, initialValues))).toEqual({ productId: polo.id });
+  expect(askToSave(startChoice(currentPending({ kind: "unrecognized" }), initialValues))).toEqual({ productId: null });
+  expect(askToSave(startChoice(currentPending({ kind: "variant", options: [polo] }), initialValues))).toBeUndefined();
+});
+
+test("drops a value that is not sold with what the buyer said now", () => {
+  const onlyInM = { ...polo, variants: polo.variants };
+  const first = currentPending({ kind: "variant", options: [onlyInM] });
+  const chosen = editChoice(startChoice(first, initialValues), { values: { Color: "Negro", Talla: "L", Material: "Algodón" } });
+  const next = refreshChoice(chosen, { ...first, revision: "2026-12-26T10:01:00.000Z", known: { Color: "Blanco" } }, initialValues, chooseValues);
+  expect(next.values).toEqual({ Color: "Blanco", Material: "Algodón" });
+});
+
+test("the first revision after the seller's own write is not the buyer writing, also after a touch", () => {
+  const first = currentPending({ kind: "variant", options: [polo] });
+  const touched = editChoice(ownChange(startChoice(first, initialValues)), { quantity: "2" });
+  const next = refreshChoice(touched, { ...first, revision: "2026-12-26T10:01:00.000Z" }, initialValues, chooseValues);
+  expect(next).toMatchObject({ conflict: false, own: false, revision: "2026-12-26T10:01:00.000Z" });
+});

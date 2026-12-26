@@ -38,6 +38,8 @@ type Props = Readonly<{
   status?: ReactNode;
   onAdd: (product: PickerProduct, variant: PickerVariant, quantity: number) => void;
   onClose: () => void;
+  /** Takes the chosen product somewhere else, as the action of a chat does: the sheet then makes no choice of values itself. */
+  onPick?: (product: PickerProduct) => void;
 }>;
 
 type Found = Readonly<{ kind: "loading" }> | Readonly<{ kind: "failed" }> | Readonly<{ kind: "ready"; text: string; products: readonly PickerProduct[] }>;
@@ -45,7 +47,7 @@ type Found = Readonly<{ kind: "loading" }> | Readonly<{ kind: "failed" }> | Read
 const noneUnavailable: ReadonlySet<string> = new Set();
 
 /** «Buscar producto»: the search of the offered catalog and the choice of one product's values and quantity. */
-export function ProductSearchSheet({ place, search, format, request, said, initialQuantity = 1, unavailable = noneUnavailable, blocked, saving, status, onAdd, onClose }: Props) {
+export function ProductSearchSheet({ place, search, format, request, said, initialQuantity = 1, unavailable = noneUnavailable, blocked, saving, status, onAdd, onClose, onPick }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [text, setText] = useState("");
@@ -67,7 +69,7 @@ export function ProductSearchSheet({ place, search, format, request, said, initi
     const timer = setTimeout(() => void run(query), query ? searchDelayMs : 0);
     return () => clearTimeout(timer);
   }, [text, run]);
-  const select = (product: PickerProduct) => { setSelected(product); setChoice({ values: initialValues(product, said), quantity: String(initialQuantity) }); };
+  const select = (product: PickerProduct) => { if (onPick) return onPick(product); setSelected(product); setChoice({ values: initialValues(product, said), quantity: String(initialQuantity) }); };
 
   const describe = (product: PickerProduct) => {
     const names = attributeNames(product);

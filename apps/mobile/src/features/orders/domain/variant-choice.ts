@@ -60,11 +60,14 @@ export function valueOptions(product: PickerProduct, values: ChosenValues, name:
 }
 
 /** Marks a value and keeps of the other marks those that are still sold with it. */
-export function chooseValue(product: PickerProduct, values: ChosenValues, name: string, value: string): ChosenValues {
-  const names = attributeNames(product);
-  let next: Record<string, string> = { [name]: value };
-  for (const other of names) {
-    const kept = other === name ? undefined : values[other];
+export const chooseValue = (product: PickerProduct, values: ChosenValues, name: string, value: string): ChosenValues =>
+  chooseValues(product, values, { [name]: value });
+
+/** Starts from `chosen` and adds each of the other marks only while some variant still has them all. */
+export function chooseValues(product: PickerProduct, values: ChosenValues, chosen: ChosenValues): ChosenValues {
+  let next: Record<string, string> = { ...chosen };
+  for (const other of attributeNames(product)) {
+    const kept = chosen[other] === undefined ? values[other] : undefined;
     if (kept !== undefined && product.variants.some((variant) => fits(variant, { ...next, [other]: kept }))) next = { ...next, [other]: kept };
   }
   return next;

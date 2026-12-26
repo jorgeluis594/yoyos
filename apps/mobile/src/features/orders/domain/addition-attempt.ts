@@ -19,14 +19,23 @@ export const startAddition = (additionId: string): AdditionAttempt => ({ kind: "
 
 /** Answers that may have been lost, or that never looked at the request: they say nothing about an earlier one. */
 const lostCodes = new Set(["NETWORK_ERROR", "SERVER_ERROR", "INTERNAL_ERROR", "INVALID_RESPONSE", "OPERATION_CANCELLED"]);
-const uninformativeCodes = new Set(["SERVICE_UNAVAILABLE", "RATE_LIMITED", "UNAUTHENTICATED"]);
+const uninformativeCodes = new Set(["SERVICE_UNAVAILABLE", "RATE_LIMITED", "UNAUTHENTICATED",
+  // The phone or the session stopped the request before core saw it.
+  "SECURE_STORAGE_ERROR", "COMPANY_REQUIRED", "INVALID_COMPANY"]);
+
+/** What a failed write leaves, for any write that core recognizes by its id. */
+export function afterFailedWrite(code: string, wasInDoubt: boolean): "in_doubt" | "not_sent" | "refused" {
+  if (lostCodes.has(code) || (wasInDoubt && uninformativeCodes.has(code))) return "in_doubt";
+  return uninformativeCodes.has(code) ? "not_sent" : "refused";
+}
 
 /**
  * What a failed send leaves. A lost answer is a doubt. A refusal of core is definite, because core looks for the id before anything else;
  * one that never got that far only ends a request that was not already in doubt.
  */
 export function afterFailedAddition(addition: Addition, code: string, wasInDoubt: boolean): AdditionAttempt {
-  if (lostCodes.has(code) || (wasInDoubt && uninformativeCodes.has(code))) return { kind: "in_doubt", addition, verifying: false };
+  const left = afterFailedWrite(code, wasInDoubt);
+  if (left === "in_doubt") return { kind: "in_doubt", addition, verifying: false };
   return { kind: "choosing", additionId: addition.additionId,
-    failure: uninformativeCodes.has(code) ? { kind: "not_sent" } : { kind: "refused", code, label: addition.label } };
+    failure: left === "not_sent" ? { kind: "not_sent" } : { kind: "refused", code, label: addition.label } };
 }

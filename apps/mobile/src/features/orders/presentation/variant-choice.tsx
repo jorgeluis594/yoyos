@@ -26,48 +26,61 @@ type Props = Readonly<{
   onAdd: (variant: PickerVariant, quantity: number) => void;
   /** What stands between the choice and its button, such as how the last press ended. */
   children?: ReactNode;
+  /** At the end of the product's row, such as **Cambiar**. */
+  headerAction?: ReactNode;
+  /** Places the parts apart, so the button can stay on screen while the values scroll. */
+  layout?: (parts: Readonly<{ values: ReactNode; quantity: ReactNode; button: ReactNode }>) => ReactNode;
 }>;
 
 /** The choice of the values, their stock and the quantity of one product, and the button that adds it. */
-export function VariantChoice({ product, values, quantity, onChange, unavailable, blocked, saving, format, onAdd, children }: Props) {
+export function VariantChoice({ product, values, quantity, onChange, unavailable, blocked, saving, format, onAdd, children, headerAction, layout }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const variant = chosenVariant(product, values, unavailable);
   const typed = choiceQuantity(quantity);
   const shown = variant ?? product.variants[0];
   const price = shown ? variantPrice(product, shown, typed.quantity ?? 1) : null;
-  return <View style={styles.choice}>
-    <View style={styles.product}>
-      <ProductTile name={product.name} url={product.photoUrl} />
-      <View style={styles.flex}>
-        <ThemedText type="smallBold">{product.name}</ThemedText>
-        {price ? <DiscountPrice before={price.regular} after={price.reduced} format={format} /> : null}
-      </View>
+  const header = <View style={styles.product}>
+    <ProductTile name={product.name} url={product.photoUrl} />
+    <View style={styles.flex}>
+      <ThemedText type="smallBold">{product.name}</ThemedText>
+      {price ? <DiscountPrice before={price.regular} after={price.reduced} format={format} /> : null}
     </View>
-    {attributeNames(product).map(name => <View key={name} style={styles.group}>
-      <ThemedText type="small" themeColor="textSecondary">{name}</ThemedText>
-      <ChipGroup accessibilityLabel={name} disabled={blocked} value={values[name] ?? null}
-        onValueChange={value => onChange({ values: chooseValue(product, values, name, value), quantity })}
-        options={valueOptions(product, values, name, unavailable).map(option => ({ value: option.value, label: option.value, disabled: !option.sold,
-          description: !option.sold ? t("productSearch.notSold") : option.stock === null ? undefined : option.stock > 0 ? t("productSearch.inStock", { count: option.stock }) : t("productSearch.outOfStock") }))} />
-    </View>)}
+    {headerAction}
+  </View>;
+  const groups = attributeNames(product).map(name => <View key={name} style={styles.group}>
+    <ThemedText type="small" themeColor="textSecondary">{name}</ThemedText>
+    <ChipGroup accessibilityLabel={name} disabled={blocked} value={values[name] ?? null}
+      onValueChange={value => onChange({ values: chooseValue(product, values, name, value), quantity })}
+      options={valueOptions(product, values, name, unavailable).map(option => ({ value: option.value, label: option.value, disabled: !option.sold,
+        description: !option.sold ? t("productSearch.notSold") : option.stock === null ? undefined : option.stock > 0 ? t("productSearch.inStock", { count: option.stock }) : t("productSearch.outOfStock") }))} />
+  </View>);
+  const stepper = <>
+    <QuantityStepper value={quantity} min={1} max={maxOrderLineQuantity} disabled={blocked} onChange={next => onChange({ values, quantity: next })}
+      accessibilityLabel={t("productSearch.quantityOf", { name: product.name })} decreaseLabel={t("productSearch.decrease", { name: product.name })} increaseLabel={t("productSearch.increase", { name: product.name })} />
+    {typed.aboveLimit ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("productSearch.aboveLimit", { max: maxOrderLineQuantity })}</ThemedText> : null}
+  </>;
+  const button = <Button loading={saving} disabled={blocked || !variant || typed.quantity === null} onPress={() => { if (variant && typed.quantity !== null) onAdd(variant, typed.quantity); }}
+    accessibilityLabel={saving ? t("productSearch.adding") : undefined}>
+    {saving ? t("productSearch.adding") : variant && typed.quantity !== null ? t("productSearch.addAmount", { amount: format(variantAmount(product, variant, typed.quantity)) }) : t("productSearch.add")}
+  </Button>;
+  if (layout) return <>{layout({ values: <View style={styles.values}>{header}{groups}</View>, quantity: stepper, button })}</>;
+  return <View style={styles.choice}>
+    {header}
+    {groups}
     <View style={styles.group}>
       <ThemedText type="small" themeColor="textSecondary">{t("productSearch.quantity")}</ThemedText>
-      <QuantityStepper value={quantity} min={1} max={maxOrderLineQuantity} disabled={blocked} onChange={next => onChange({ values, quantity: next })}
-        accessibilityLabel={t("productSearch.quantityOf", { name: product.name })} decreaseLabel={t("productSearch.decrease", { name: product.name })} increaseLabel={t("productSearch.increase", { name: product.name })} />
-      {typed.aboveLimit ? <ThemedText type="small" accessibilityRole="alert" style={{ color: theme.error }}>{t("productSearch.aboveLimit", { max: maxOrderLineQuantity })}</ThemedText> : null}
+      {stepper}
     </View>
     {children}
-    <Button loading={saving} disabled={blocked || !variant || typed.quantity === null} onPress={() => { if (variant && typed.quantity !== null) onAdd(variant, typed.quantity); }}
-      accessibilityLabel={saving ? t("productSearch.adding") : undefined}>
-      {saving ? t("productSearch.adding") : variant && typed.quantity !== null ? t("productSearch.addAmount", { amount: format(variantAmount(product, variant, typed.quantity)) }) : t("productSearch.add")}
-    </Button>
+    {button}
   </View>;
 }
 
 const styles = StyleSheet.create({
   choice: { gap: 16, paddingHorizontal: 8 },
   product: { flexDirection: "row", alignItems: "center", gap: 12 },
+  values: { gap: 12 },
   group: { gap: 8 },
   flex: { flex: 1 },
 });
