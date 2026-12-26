@@ -673,7 +673,7 @@ T3 is somewhat above the guide's reference. Splitting its core and mobile halves
 
 ### T5. Branches and warehouses
 
-Starts when PR 717 is in `main` and `main` is merged into the integration branch. If 717 is not going to be merged before this feature, the coordinator decides whether to ship without T5; criterion 22 of the product definition would then stay pending.
+PR 717 reached `main` on 26/12/2026, before T2 and T4 started, so the work of this task is split (coordinator). T5 runs before T2: it merges `main` and adapts what T1 and T3 built (the picker, `POST …/items` and its `place`, and the conflicts). T2 builds `loadChatPendings` and `resolvePending` directly with the scope of the order's warehouse or the main branch's, and covers criteria 1 and 2 for them with their tests. T4 does not change.
 
 **Scope:**
 
@@ -694,7 +694,7 @@ Starts when PR 717 is in `main` and `main` is merged into the integration branch
 **Tests:** `test("shows the stock of the order's warehouse")`, `test("an order created from the chat belongs to the main branch")`, `test("the picker of a new chat order shows the main branch to a seller of several branches")`, `test("the picker of a new chat order shows the main branch to a seller of another branch")`.
 **Files:** modifies `application/load-chat-pendings.ts`, `application/resolve-pending.ts`, `composition.ts`, `presentation/api-routes.ts`, `presentation/order-items-routes.ts`; in mobile, only the merge conflicts of the table; pattern: how 717 adapts `apply-chat-message.ts`.
 **Review:** own — stock per warehouse and isolation.
-**Depends on:** T2, T4 and PR 717 in `main`.
+**Depends on:** T1, T3 and PR 717 in `main`. T2 depends on it.
 
 ### Final verification
 
