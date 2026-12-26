@@ -26,6 +26,17 @@ export function SendLinkRow({ number, phase, blockedReason, onPress }: Readonly<
   );
 }
 
+/** Why **Enviar link** is missing when it cannot be told whether something is still to be resolved. */
+export function UnreadPendingsRow({ onRetry }: Readonly<{ onRetry: () => void }>) {
+  const { t } = useTranslation();
+  return (
+    <View style={styles.row}>
+      <ThemedText type="small" accessibilityRole="alert">{t("pending.failedRead")}</ThemedText>
+      <Button variant="secondary" onPress={onRetry}>{t("retry")}</Button>
+    </View>
+  );
+}
+
 /** The way to the store's link, for who may change it; anyone else is told who can. */
 function ChooseStoreLink() {
   const { t } = useTranslation();

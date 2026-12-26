@@ -1,0 +1,211 @@
+/** @jsxImportSource react */
+// Preserve native Pressable style callbacks outside NativeWind interop.
+import { useEffect, useState, type ReactNode } from "react";
+import { AccessibilityInfo, Keyboard, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { useTranslation } from "react-i18next";
+import type { Money } from "@shared/money";
+import { ThemedText } from "@mobile/components/themed-text";
+import { Button } from "@mobile/components/ui/button";
+import { ScaledSymbol } from "@mobile/components/ui/scaled-symbol";
+import { attributeNames, initialValues, ProductSearchSheet, searchPickerCatalog, variantLabel, VariantChoice } from "@mobile/features/orders/chat-action-composition";
+import type { WhatsAppRuntime } from "@mobile/features/whatsapp/composition";
+import type { CurrentPending } from "@mobile/features/whatsapp/domain/chat-pendings";
+import type { CompanyId } from "@mobile/features/whatsapp/domain/ids";
+import { askToSave, type PendingChoice } from "@mobile/features/whatsapp/domain/pending-choice";
+import { formatMoney, moneyLocale } from "@mobile/features/whatsapp/presentation/money";
+import { BuyerRequest, PendingOptions } from "@mobile/features/whatsapp/presentation/pending-options";
+import { usePendingAction, type PendingSender } from "@mobile/features/whatsapp/presentation/use-pending-action";
+import { useTheme } from "@mobile/hooks/use-theme";
+import tokens from "../../../../../../docs/design-tokens.json";
+
+/** The share of the screen the action takes at most; past it, its content scrolls inside. */
+const maxHeightShare = 0.55;
+
+/** Shrunk while the keyboard is open, unless the seller expands it; otherwise as the seller left it. */
+function useShrink() {
+  const [keyboard, setKeyboard] = useState(false);
+  const [bySeller, setBySeller] = useState(false);
+  const [overKeyboard, setOverKeyboard] = useState(false);
+  useEffect(() => {
+    const shown = Keyboard.addListener("keyboardDidShow", () => setKeyboard(true));
+    const hidden = Keyboard.addListener("keyboardDidHide", () => { setKeyboard(false); setOverKeyboard(false); });
+    return () => { shown.remove(); hidden.remove(); };
+  }, []);
+  return {
+    shrunk: keyboard ? !overKeyboard : bySeller,
+    toggle: () => keyboard ? setOverKeyboard((value) => !value) : setBySeller((value) => !value),
+  };
+}
+
+/** The attributes the buyer has to say for the chosen product: what names the step. */
+const missingOf = (choice: PendingChoice) => {
+  if (choice.product === null) return [];
+  const marked = initialValues(choice.product, choice.pending.known);
+  return attributeNames(choice.product).filter((name) => marked[name] === undefined);
+};
+
+type Props = Readonly<{
+  runtime: WhatsAppRuntime;
+  companyId: CompanyId;
+  current: CurrentPending | null;
+  /** The pending could not be read: nothing is offered, but a write in doubt stays. */
+  unread: boolean;
+  /** The buyer's first name, or null without one. */
+  buyer: string | null;
+  onResolved: (pendingId: string) => void;
+  onChanged: () => void;
+  /** Puts the question in the text box, or copies it where the app cannot send. */
+  onQuestion: (question: string) => void;
+  /** Set when the message of the shown pending is not on screen. */
+  onShowMessage: (() => void) | undefined;
+}>;
+
+/** The action above the text box: it resolves one product, that of the oldest buyer message. */
+export function PendingAction({ runtime, companyId, current, unread, buyer, onResolved, onChanged, onQuestion, onShowMessage }: Props) {
+  const { t, i18n } = useTranslation();
+  const theme = useTheme();
+  const { height, fontScale } = useWindowDimensions();
+  const { shrunk, toggle } = useShrink();
+  const [searching, setSearching] = useState(false);
+  const send: PendingSender = (...args) => runtime.resolvePending(...args);
+  const action = usePendingAction(current, { send, onResolved, onChanged, onQuestion });
+  const { choice, write, failure } = action;
+  const format = (value: Money) => formatMoney(value, moneyLocale(i18n.language));
+  const pendingId = choice?.pending.id;
+
+  const title = (short: boolean) => {
+    if (!choice) return "";
+    if (choice.product === null) {
+      const { kind } = choice.pending;
+      if (kind === "unrecognized") return t(short ? "pending.shortUnrecognized" : "pending.unrecognized");
+      if (kind === "unavailable") return t("pending.unavailable");
+      return t(short ? "pending.shortProduct" : "pending.which");
+    }
+    const [first, second, third] = missingOf(choice);
+    if (first === undefined) return t(short ? "pending.shortQuantity" : "pending.howMany");
+    if (third !== undefined) return t(short ? "pending.shortOptions" : "pending.options");
+    const words = { first: short ? first.toLocaleLowerCase() : first, second: second?.toLocaleLowerCase() };
+    if (second === undefined) return t(short ? "pending.shortOne" : "pending.askOne", words);
+    return t(short ? "pending.shortTwo" : "pending.askTwo", words);
+  };
+  const heading = title(false);
+
+  useEffect(() => {
+    if (pendingId !== undefined) AccessibilityInfo.announceForAccessibility(heading);
+    // Only a new pending is announced, not each step of the same one.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingId]);
+
+  const closed = action.closedOrder === null ? null
+    : <ThemedText type="small" accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.closed}>{t("pending.closedOrder", { number: action.closedOrder })}</ThemedText>;
+  if (!choice || (unread && write === null)) return closed;
+
+  if (shrunk) return <>
+    {closed}
+    <Pressable accessibilityRole="button" accessibilityLabel={title(true)} accessibilityHint={t("pending.expand")} onPress={toggle}
+      style={[styles.line, { backgroundColor: theme.warningSurface, borderTopColor: theme.border }]}>
+      <ThemedText type="smallBold" style={[styles.flex, { color: theme.warning }]}>{title(true)}</ThemedText>
+      <ScaledSymbol name={{ ios: "chevron.up", android: "keyboard_arrow_up" }} size={tokens.sizing.iconNavigation} tintColor={theme.warning} />
+    </Pressable>
+  </>;
+
+  const blocked = write !== null;
+  const saving = write?.phase === "saving" ? write.request.kind : null;
+  const ask = () => {
+    const save = askToSave(choice);
+    if (save === undefined) onQuestion(choice.pending.question);
+    else action.ask(save.productId);
+  };
+  const messages: ReactNode[] = [];
+  const say = (key: string, text: string, alert = true) => messages.push(
+    <ThemedText key={key} type="small" accessibilityRole={alert ? "alert" : undefined} accessibilityLiveRegion="polite" style={alert ? { color: theme.error } : undefined}>{text}</ThemedText>);
+  if (write?.phase === "verifying") say("doubt", t("productSearch.verifying"), false);
+  if (write?.phase === "doubt") say("doubt", t("productSearch.inDoubt"));
+  if (choice.conflict && !blocked) say("conflict", t("pending.conflict"));
+  if (failure?.kind === "not_sent") say("failure", t("productSearch.notSaved"));
+  if (failure?.kind === "refused") say("failure", t("productSearch.refused"));
+  if (failure?.kind === "quantity") say("failure", t("productSearch.aboveLimit", { max: 9999 }));
+  if (failure?.kind === "variant") say("failure", t("productSearch.unavailable", { variant: failure.label }));
+  if (write?.phase === "doubt") messages.push(<Button key="check" variant="secondary" onPress={action.check}>{t("pending.checkAgain")}</Button>);
+
+  // Three fit side by side at 360 wide; with large fonts they take more rows.
+  const cell = [styles.cell, { minWidth: 96 * fontScale }];
+  const linkRow = <View style={styles.row}>
+    <View style={[cell, styles.centered]}><Button variant="link" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
+    <View style={[cell, styles.centered]}><Button variant="link" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
+  </View>;
+
+  let body: ReactNode;
+  if (choice.product !== null) {
+    const product = choice.product;
+    const change = () => {
+      // Back to the options when the pending has them; the search otherwise.
+      if (choice.pending.kind === "product") action.drop();
+      else setSearching(true);
+    };
+    body = <VariantChoice product={product} values={choice.values} quantity={choice.quantity} onChange={action.edit} unavailable={action.unavailable}
+      blocked={blocked} saving={saving === "add"} format={format} onAdd={(variant, quantity) => action.add(variant.id, quantity, variantLabel(product, variant))}
+      headerAction={<Button variant="link" disabled={blocked} onPress={change}>{t("pending.change")}</Button>}
+      layout={({ values, quantity, button }) => <>
+        <ScrollView style={styles.scroll} keyboardShouldPersistTaps="handled">{values}</ScrollView>
+        {messages}
+        <View style={styles.addRow}>
+          <View style={styles.stepper}>{quantity}</View>
+          <View style={[styles.cell, styles.add]}>{button}</View>
+        </View>
+        {linkRow}
+      </>} />;
+  } else {
+    const unmatched = choice.pending.kind === "unrecognized" || choice.pending.kind === "unavailable";
+    body = <>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {choice.pending.name ? <ThemedText>{choice.pending.name}</ThemedText> : null}
+        {choice.pending.kind === "product" ? <PendingOptions products={choice.pending.options} disabled={blocked} format={format} onSelect={action.pick} /> : null}
+      </ScrollView>
+      {messages}
+      <View style={styles.row}>
+        <View style={cell}><Button variant={unmatched ? "default" : "secondary"} disabled={blocked} onPress={() => setSearching(true)}>{t(unmatched ? "pending.search" : "pending.searchOther")}</Button></View>
+        <View style={cell}><Button variant="secondary" disabled={blocked} loading={saving === "ask"} onPress={ask}>{t("pending.ask")}</Button></View>
+        <View style={cell}><Button variant="secondary" disabled={blocked} loading={saving === "decline"} onPress={action.decline}>{t("pending.decline")}</Button></View>
+      </View>
+    </>;
+  }
+
+  return <>
+    {closed}
+    <View testID="pending-action" style={[styles.action, { maxHeight: height * maxHeightShare, backgroundColor: theme.backgroundElement, borderColor: theme.border }]}>
+      <View style={styles.header}>
+        <ThemedText type="smallBold" accessibilityRole="header" style={styles.flex}>{heading}</ThemedText>
+        <Pressable accessibilityRole="button" accessibilityLabel={t("pending.shrink")} onPress={toggle} style={styles.arrow}>
+          <ScaledSymbol name={{ ios: "chevron.down", android: "keyboard_arrow_down" }} size={tokens.sizing.iconNavigation} tintColor={theme.text} />
+        </Pressable>
+      </View>
+      {onShowMessage ? <View style={styles.showMessage}><Button variant="link" onPress={onShowMessage}>{t("pending.showMessage")}</Button></View> : null}
+      {body}
+    </View>
+    {searching ? <ProductSearchSheet place={choice.seen ? { orderId: choice.seen.orderId } : { newChatOrder: true }} search={searchPickerCatalog} format={format}
+      request={<BuyerRequest runtime={runtime} companyId={companyId} messageId={choice.pending.messageId} buyer={buyer} />}
+      said={choice.pending.known} initialQuantity={choice.pending.quantity} blocked={false} saving={false} onAdd={() => undefined}
+      onPick={(product) => { setSearching(false); if (product.id !== choice.product?.id) action.pick(product); }}
+      onClose={() => setSearching(false)} /> : null}
+  </>;
+}
+
+const styles = StyleSheet.create({
+  action: { borderTopWidth: tokens.sizing.borderWidth, borderTopLeftRadius: tokens.radius.overlay, borderTopRightRadius: tokens.radius.overlay,
+    paddingHorizontal: tokens.spacing["4"], paddingBottom: tokens.spacing["2"], gap: tokens.spacing["2"] },
+  header: { flexDirection: "row", alignItems: "center", gap: tokens.spacing["2"], paddingTop: tokens.spacing["1"] },
+  arrow: { width: tokens.sizing.touchTargetMinSize, height: tokens.sizing.touchTargetMinSize, alignItems: "flex-end", justifyContent: "center" },
+  showMessage: { alignSelf: "flex-start" },
+  line: { flexDirection: "row", alignItems: "center", minHeight: tokens.sizing.touchTargetMinSize, paddingHorizontal: tokens.spacing["4"], borderTopWidth: tokens.sizing.borderWidth },
+  scroll: { flexGrow: 0, flexShrink: 1 },
+  content: { gap: tokens.spacing["2"] },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing["2"] },
+  addRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: tokens.spacing["2"] },
+  cell: { flexGrow: 1, flexShrink: 1, flexBasis: 0 },
+  centered: { alignItems: "center" },
+  add: { minWidth: 160 },
+  stepper: { width: 144 },
+  flex: { flex: 1 },
+  closed: { paddingHorizontal: tokens.spacing["4"], paddingVertical: tokens.spacing["2"] },
+});

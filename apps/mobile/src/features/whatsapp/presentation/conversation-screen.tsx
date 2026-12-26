@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AccessibilityInfo, ActivityIndicator, FlatList, KeyboardAvoidingView, StyleSheet, View, type CellRendererProps, type TextInput } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, FlatList, KeyboardAvoidingView, StyleSheet, View, type CellRendererProps, type TextInput, type ViewToken } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import { useTranslation } from "react-i18next";
@@ -20,10 +21,14 @@ import { DaySeparator } from "@mobile/features/whatsapp/presentation/day-separat
 import { MessageBubble } from "@mobile/features/whatsapp/presentation/message-bubble";
 import { OrderMark, orderMarkHeight } from "@mobile/features/whatsapp/presentation/order-mark";
 import { OrderStrip } from "@mobile/features/whatsapp/presentation/order-strip";
-import { LinkNotices, SendLinkRow } from "@mobile/features/whatsapp/presentation/order-link";
+import { LinkNotices, SendLinkRow, UnreadPendingsRow } from "@mobile/features/whatsapp/presentation/order-link";
 import { useOrderLink } from "@mobile/features/whatsapp/presentation/use-order-link";
 import { OrderReviewModal } from "@mobile/features/orders/ui-composition";
-import { useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
+import type { PendingResolution } from "@mobile/features/whatsapp/domain/chat-pendings";
+import { PendingAction } from "@mobile/features/whatsapp/presentation/pending-action";
+import { ResolutionLine } from "@mobile/features/whatsapp/presentation/resolution-line";
+import { useChatPendings } from "@mobile/features/whatsapp/presentation/use-chat-pendings";
+import { chatCoreIdsOf, useChatOrders } from "@mobile/features/whatsapp/presentation/use-chat-orders";
 import { MessageImage } from "@mobile/features/whatsapp/presentation/message-image";
 import { QuestionBox } from "@mobile/components/ui/question-box";
 import { addQuestion } from "@mobile/features/whatsapp/domain/draft-text";
@@ -96,9 +101,24 @@ export default function ConversationScreen() {
     const target = anchor.expectGrowth(changes);
     if (target !== null) list.current?.scrollToOffset({ offset: target, animated: false });
   }, [anchor, orders.marks]);
+  const coreIds = useMemo(() => chatCoreIdsOf(messages, accountId), [messages, accountId]);
+  const pendings = useChatPendings(runtime ? runtime.loadChatPendings ?? null : undefined, companyId as CompanyId | null, coreIds, focused);
+  const current = pendings.current;
+  // The loaded message of the shown pending, and those whose question the action replaces.
+  const shownMessage = current ? coreIds.get(current.messageId) ?? null : null;
+  const unresolvedMessages = useMemo(() => new Set(pendings.pendings.flatMap((pending) => coreIds.get(pending.messageId) ?? [])), [pendings.pendings, coreIds]);
+  const resolutionsByMessage = useMemo(() => {
+    const byMessage = new Map<string, PendingResolution[]>();
+    for (const resolution of pendings.resolutions) {
+      const id = coreIds.get(resolution.messageId);
+      if (id !== undefined) byMessage.set(id, [...(byMessage.get(id) ?? []), resolution]);
+    }
+    return byMessage;
+  }, [pendings.resolutions, coreIds]);
   const openOrder = (id: string) => router.push({ pathname: "/whatsapp/chats/order/[id]", params: { id } });
   // What the rows show besides the messages; a new object only when it changes, so rows are not rebuilt on every render.
-  const listState = useMemo(() => ({ marked, questions, marks: orders.marks }), [marked, questions, orders.marks]);
+  const listState = useMemo(() => ({ marked, questions, marks: orders.marks, shownMessage, unresolvedMessages, resolutionsByMessage }),
+    [marked, questions, orders.marks, shownMessage, unresolvedMessages, resolutionsByMessage]);
   const announce = useRef(() => undefined as void);
   useEffect(() => { announce.current = () => { if (focused) AccessibilityInfo.announceForAccessibility(t("whatsappNoticeScreenReader")); }; });
 
@@ -226,6 +246,50 @@ export default function ConversationScreen() {
     input.current?.focus();
   };
 
+  // The messages the list shows now, to offer **Ver mensaje** for the one of the action.
+  const visible = useRef<ReadonlySet<string> | null>(null);
+  const highlighted = useRef<string | null>(null);
+  const [offScreen, setOffScreen] = useState(false);
+  const checkOnScreen = useRef(() => setOffScreen(visible.current !== null && highlighted.current !== null && !visible.current.has(highlighted.current)));
+  const [onViewableItemsChanged] = useState(() => ({ viewableItems }: { viewableItems: readonly ViewToken[] }) => {
+    visible.current = new Set(viewableItems.map((token) => String(token.key)));
+    checkOnScreen.current();
+  });
+  useEffect(() => { highlighted.current = shownMessage; checkOnScreen.current(); }, [shownMessage]);
+
+  const showMessage = async () => {
+    if (!runtime || !companyId || chatId === null || !current) return;
+    const index = messages.findIndex((message) => message.id === shownMessage);
+    if (index >= 0) {
+      anchor.pin(messages[index]!.id);
+      list.current?.scrollToIndex({ index, animated: false, viewPosition: 0.3 });
+      return;
+    }
+    // Older than what is loaded: load down to it, as a notice does.
+    const located = await locateNoticeMessage(runtime.store, companyId as CompanyId, chatId, current.messageId, {});
+    if (!located.success) return;
+    setMessages(located.data.messages);
+    setHasMore(true);
+    setScrollTarget(located.data.target.id);
+  };
+
+  const pendingsChanged = () => {
+    void pendings.reload();
+    void orders.reload();
+    setNoticeArrivals((value) => value + 1);
+  };
+  // Where the app cannot send, the question is copied, and the note names the pending it was copied for.
+  const [copiedFor, setCopiedFor] = useState<string | null>(null);
+  const askBuyer = (question: string) => {
+    if (runtime?.supportsSending()) return placeQuestion(question);
+    const pendingId = current?.id ?? null;
+    void Clipboard.setStringAsync(question).then((copied) => {
+      if (!copied) return;
+      setCopiedFor(pendingId);
+      AccessibilityInfo.announceForAccessibility(t("whatsappQuestionCopied"));
+    }).catch(() => undefined);
+  };
+
   // Loaded messages still being sent or failed can be older than the newest page; a change may settle them.
   const loaded = useRef<readonly StoredMessage[]>([]);
   useEffect(() => { loaded.current = messages; }, [messages]);
@@ -271,14 +335,18 @@ export default function ConversationScreen() {
   // Kept when the strip goes, as when its order was cancelled meanwhile.
   const stripNotices = <LinkNotices notice={link.notices.get("strip")} reviewNote={link.reviewNotes.get("strip")} />;
 
+  const unresolved = pendings.status === "known" ? pendings.pendings.length : 0;
+  // The link waits until it is known that nothing is to be resolved.
+  const linkAllowed = pendings.status === "unsupported" || (pendings.status === "known" && unresolved === 0);
   const screen = (content: ReactNode) => (
     <ThemedView style={styles.root}>
-      <SafeAreaView style={styles.root} edges={["top", "left", "right"]}>
+      <SafeAreaView style={styles.root} edges={["top", "left", "right", "bottom"]}>
         <KeyboardAvoidingView style={styles.root} behavior="padding">
           <ChatHeader title={label.title} subtitle={label.subtitle} onBack={() => router.canGoBack() ? router.back() : router.replace("/whatsapp/chats")} />
           {orders.orderInProgress !== null ? (
-            <OrderStrip order={orders.orderInProgress} onPress={() => openOrder(orders.orderInProgress!.id)}>
-              {supported ? <SendLinkRow number={orders.orderInProgress.number} phase={link.phase} blockedReason={blockedReason}
+            <OrderStrip order={orders.orderInProgress} unresolved={unresolved} onPress={() => openOrder(orders.orderInProgress!.id)}>
+              {pendings.status === "failed" ? <UnreadPendingsRow onRetry={() => void pendings.reload()} /> : null}
+              {supported && linkAllowed ? <SendLinkRow number={orders.orderInProgress.number} phase={link.phase} blockedReason={blockedReason}
                 onPress={() => void link.send(orders.orderInProgress!.id)} /> : null}
               {stripNotices}
             </OrderStrip>
@@ -313,6 +381,7 @@ export default function ConversationScreen() {
           contentContainerStyle={styles.content}
           data={messages}
           extraData={listState}
+          onViewableItemsChanged={onViewableItemsChanged}
           style={styles.root}
           // With the keyboard open, a tap on Reintentar or Usar pregunta acts at once.
           keyboardShouldPersistTaps="handled"
@@ -361,6 +430,7 @@ export default function ConversationScreen() {
           ) : hasMore ? <Button variant="ghost" onPress={() => void loadOlder(oldest)}>{t("whatsappLoadMore")}</Button> : null}
           renderItem={({ item, index }) => {
             const isNotice = marked.has(item.id);
+            const toResolve = item.id === shownMessage;
             const text = item.content.type === "text" ? item.content.text : item.content.caption;
             const incoming = item.direction === "incoming";
             const time = item.sentAt === null ? t("whatsappUnknownDate") : timeLabel(item.sentAt, i18n.language);
@@ -378,7 +448,8 @@ export default function ConversationScreen() {
                   : <DaySeparator text={daySeparatorLabel(item.sentAt, now, i18n.language, words)} spoken={daySeparatorSpokenLabel(item.sentAt, now, i18n.language, words)} />) : null}
                 <MessageBubble incoming={incoming} text={text} time={time} spokenTime={spokenTime}
                   testID={isNotice ? "notice-message" : undefined}
-                  notice={isNotice ? { label: t("whatsappNoticeLabel"), spoken: t("whatsappNoticeScreenReader") } : null}
+                  notice={toResolve ? { label: t("pending.highlight"), spoken: t("pending.highlight") }
+                    : isNotice ? { label: t("whatsappNoticeLabel"), spoken: t("whatsappNoticeScreenReader") } : null}
                   turn={!newDay && older !== undefined && older.direction !== item.direction}
                   send={incoming ? null : item.send}
                   media={item.content.type === "image" && runtime && companyId ? <MessageImage runtime={runtime} companyId={companyId} messageId={item.id} /> : undefined} />
@@ -388,12 +459,21 @@ export default function ConversationScreen() {
                   {link.notices.has(item.id) || link.reviewNotes.has(item.id)
                     ? <LinkNotices notice={link.notices.get(item.id)} reviewNote={link.reviewNotes.get(item.id)} /> : null}
                   {incoming && orders.marks.get(item.id) !== undefined ? <OrderMark mark={orders.marks.get(item.id)!} onPress={() => openOrder(orders.marks.get(item.id)!.orderId)} /> : null}
-                  {(questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} onUse={supported ? placeQuestion : undefined} />)}
+                  {(resolutionsByMessage.get(item.id) ?? []).map((resolution) => <View key={resolution.id}>
+                    {resolution.added?.createdOrder && orders.marks.get(item.id) === undefined
+                      ? <OrderMark mark={{ kind: "created", orderId: resolution.added.createdOrder.id, number: resolution.added.createdOrder.number }} onPress={() => openOrder(resolution.added!.createdOrder!.id)} /> : null}
+                    {runtime ? <ResolutionLine resolution={resolution} send={runtime.resolvePending} onChanged={pendingsChanged} /> : null}
+                  </View>)}
+                  {(unresolvedMessages.has(item.id) ? [] : questions.get(item.id) ?? []).map((point) => <QuestionBox key={point.id} point={point} onUse={supported ? placeQuestion : undefined} />)}
                 </View>
               </View>
             );
           }}
         />
+        {current !== null && copiedFor === current.id ? <ThemedText type="small" accessibilityLiveRegion="polite" style={styles.gone}>{t("whatsappQuestionCopied")}</ThemedText> : null}
+        {runtime && companyId && chatId !== null ? <PendingAction runtime={runtime} companyId={companyId as CompanyId} current={current} unread={pendings.status !== "known"}
+          buyer={contact?.customerName?.trim().split(/\s+/)[0] ?? null} onResolved={pendings.markResolved} onChanged={pendingsChanged} onQuestion={askBuyer}
+          onShowMessage={current && (shownMessage === null || offScreen) ? () => void showMessage() : undefined} /> : null}
         {availability.band !== null ? <ConnectionBand band={availability.band} onReconnect={() => void runtime?.reception.connect()} onLink={() => router.push("/whatsapp")} /> : null}
         {supported && runtime && chatId !== null ? <MessageComposer inputRef={input} drafts={runtime.drafts} chatId={chatId} onSend={() => void send()} saving={saving}
           blockedReason={blockedReason} saveFailed={saveFailed} /> : null}
